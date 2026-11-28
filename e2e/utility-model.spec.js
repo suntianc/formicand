@@ -24,6 +24,7 @@ test("the general page picks the utility model from the configured models and sa
     });
     expect(main.status).toBe(200);
     expect(cheap.status).toBe(200);
+    expect((await request("/api/model-settings/context-trim", { enabled: false })).status).toBe(200);
     const openGeneral = async () => {
       await page.locator("#user-menu-button").click();
       await page.locator('[data-settings-section="general"]').click();
@@ -34,6 +35,8 @@ test("the general page picks the utility model from the configured models and sa
     await page.goto(dashboard.base);
     let select = await openGeneral();
     await expect(select.locator("option")).toHaveText(["跟随会话模型", "main-model", "cheap-model"]);
+    await expect(page.locator("#context-trim-toggle")).toHaveAttribute("aria-checked", "false");
+    await expect(page.locator("#toast")).not.toContainText("后端已切换");
     expect(
       await select.locator("optgroup").evaluateAll((groups) => groups.map((group) => group.label))
     ).toEqual(["主力", "便宜"]);

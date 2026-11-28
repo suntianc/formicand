@@ -28,21 +28,25 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
       throw new Error(typeof result?.error === "string" ? result.error : ui("模型设置无法读取"));
     return result;
   };
-  const settingsBackend = createSettingsBackend({ identity, api: transport });
-  const request = async (method, body, path = "/api/model-settings") => {
-    const options = {
-      method,
-      ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
+  // Each form keeps the backend that supplied its own values, including while sibling forms refresh.
+  function modelSettingsRequests() {
+    const backend = createSettingsBackend({ identity, api: transport });
+    const request = (method, body, path = "/api/model-settings") =>
+      backend.request(path, {
+        method,
+        ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
+      });
+    return {
+      request,
+      status() {
+        backend.bind();
+        return request("GET");
+      }
     };
-    return settingsBackend.request(path, options);
-  };
+  }
   const models = installModelProviders({
     panel: document.querySelector('[data-settings-panel="models"]'),
-    request,
-    status: () => {
-      settingsBackend.bind();
-      return request("GET");
-    },
+    ...modelSettingsRequests(),
     showToast,
     onSaved,
     errorMessage,
@@ -53,11 +57,7 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
   if (utilitySelect) {
     const utility = installUtilityModelSettings({
       select: utilitySelect,
-      request,
-      status: () => {
-        settingsBackend.bind();
-        return request("GET");
-      },
+      ...modelSettingsRequests(),
       showToast,
       errorMessage
     });
@@ -67,11 +67,7 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
   if (trimToggle) {
     const trim = installContextTrimSettings({
       toggle: trimToggle,
-      request,
-      status: () => {
-        settingsBackend.bind();
-        return request("GET");
-      },
+      ...modelSettingsRequests(),
       showToast,
       errorMessage
     });
