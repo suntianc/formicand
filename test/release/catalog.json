@@ -46,7 +46,8 @@
     "e2e/keychain-retry-desktop.spec.js": ["darwin"],
     "e2e/native-motion-desktop.spec.js": ["darwin"],
     "e2e/p45-desktop-background.spec.js": ["darwin"],
-    "e2e/p46-artifact-open-desktop.spec.js": ["darwin"]
+    "e2e/p46-artifact-open-desktop.spec.js": ["darwin"],
+    "e2e/windows-native-motion-desktop.spec.js": ["win32"]
   },
   "nativeVariants": [
     {

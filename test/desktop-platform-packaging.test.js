@@ -18,6 +18,14 @@ test("native desktop builds select their target architecture and artifact format
     assert.equal(config.appId, APPLICATION_ID);
     assert.deepEqual(config[os].target, [{ target: format, arch: [arch] }]);
     assert.equal(config.files.includes("dist/desktop/motion.node"), os === "mac");
+    const windowsMotion = config.files.find((entry) => entry.from === "dist/desktop/packaging");
+    if (os === "win")
+      assert.deepEqual(windowsMotion, {
+        from: "dist/desktop/packaging",
+        to: "dist/desktop",
+        filter: ["motion.node"]
+      });
+    else assert.equal(windowsMotion, undefined);
     assert.equal(config.files.includes("!dist/src/gui/formicand-computer-use{,.*}"), os !== "mac");
     const args = desktopPackagingArgs("pack", platform, arch);
     assert.ok(args.includes(`electron-builder.${os}.cjs`));

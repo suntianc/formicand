@@ -6,6 +6,7 @@ function desktopCapabilities({
   version,
   policy,
   nativeMotion,
+  nativeMotionKinds,
   notifications,
   tray,
   development
@@ -21,6 +22,7 @@ function desktopCapabilities({
     titlebarLayout,
     material,
     nativeMotion,
+    nativeMotionKinds,
     notifications,
     tray,
     fileOpenWith: platform === "darwin" ? "full" : "default-only",

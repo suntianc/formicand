@@ -167,6 +167,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
         ? element.parentElement
         : element;
     const loader = element.matches(".project-progress-icon > .ui-icon");
+    if (bridge.kinds && !bridge.kinds.includes(loader ? "loader" : kind)) return;
     if (kind === "ring" && !loader && element.localName !== "formicand-spinner") {
       exposeBusyIndicator(element, animation);
       return;
@@ -305,7 +306,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       refresh();
       refused = false;
     };
-    bridge.update(scene).then(settle, () => settle(false));
+    bridge.update(scene, devicePixelRatio).then(settle, () => settle(false));
   }
 
   // Hover and focus restyle only what is under the pointer, so a change away from
