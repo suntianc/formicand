@@ -524,7 +524,7 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 
 ### Computer Use (browser, desktop automation and CUA scripts)
 
-Desktop Computer Use is currently available on macOS 14+, under development on Windows, and not yet supported on Linux. Windows 11 users can also hand a signed-in Chrome or Edge tab to a local conversation through the [browser extension](docs/en/README.md#browser).
+Desktop Computer Use is currently available on macOS 14+, under development on Windows, and not yet supported on Linux. On Windows 11, the browser extension automatically opens background copies of signed-in Chrome or Edge pages in a tab group for each conversation. See the [browser guide](docs/en/README.md#browser).
 
 The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `cua` skill links it, so the browser and window detail is written there once.
 

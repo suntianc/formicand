@@ -189,6 +189,7 @@ export function registerMainLifecycle(
   const mainMaxTurns = configuredMainMaxTurns(runtimeEnv);
   const mainTimeoutMs = configuredMainTimeout(runtimeEnv);
   let mainTurns = 0;
+  let retriedIncompleteResponse = false;
   let inboxDeliveryActive = false;
   // Every wake counts, so one that arrives while a delivery pass is running
   // repeats that pass instead of being dropped.
@@ -348,6 +349,26 @@ export function registerMainLifecycle(
       runId: mainRunId
     });
 
+  async function assessMainTurn(message: unknown) {
+    const pending = await coordinator.waitForSubagents({
+      taskId,
+      runId: mainRunId,
+      workspaceRoot,
+      timeoutMs: 0
+    });
+    const assessment = assessTaskCompletion({
+      pendingCalls: pending.pending.length,
+      pendingJobs: await pollJobs(),
+      pendingCallbacks: Math.max(inboxDelivery.queuedCount, pending.callbackPending.length),
+      pendingHumanRequests: (await humanStore.list(taskId, "pending")).length,
+      pendingSubagentQuestions: (await questionStore.list(taskId, "pending")).length,
+      // eslint-disable-next-line no-restricted-syntax -- 没有 sleep 记录或记录损坏时按未 park 处理，完成判定走正常路径
+      parkedForWake: Boolean(await readSleep(workspaceRoot, taskId).catch(() => undefined)),
+      hasFinalAnswer: isFinalAssistantMessage(message)
+    });
+    return { pending, assessment };
+  }
+
   pi.on("agent_settled", async (_event, ctx) => {
     const settlingTurn = turnId;
     const failedTurn = lastMainMessage as { role?: string; stopReason?: string } | undefined;
@@ -384,22 +405,7 @@ export function registerMainLifecycle(
         if (task.pause && task.status === "running") {
           await recordPause(task.pause);
         } else if (task.status === "running" && !task.pause) {
-          const pending = await coordinator.waitForSubagents({
-            taskId,
-            runId: mainRunId,
-            workspaceRoot,
-            timeoutMs: 0
-          });
-          const assessment = assessTaskCompletion({
-            pendingCalls: pending.pending.length,
-            pendingJobs: await pollJobs(),
-            pendingCallbacks: Math.max(inboxDelivery.queuedCount, pending.callbackPending.length),
-            pendingHumanRequests: (await humanStore.list(taskId, "pending")).length,
-            pendingSubagentQuestions: (await questionStore.list(taskId, "pending")).length,
-            // eslint-disable-next-line no-restricted-syntax -- 没有 sleep 记录或记录损坏时按未 park 处理，完成判定走正常路径
-            parkedForWake: Boolean(await readSleep(workspaceRoot, taskId).catch(() => undefined)),
-            hasFinalAnswer: isFinalAssistantMessage(lastMainMessage)
-          });
+          const { pending, assessment } = await assessMainTurn(lastMainMessage);
           if (!assessment.ready) {
             await appendRunBoundary("main.run_waiting", {
               coordination: pending,
@@ -487,6 +493,7 @@ export function registerMainLifecycle(
   pi.on("agent_start", async (_event, ctx) => {
     awaitingInitialPrompt = false;
     lastMainMessage = undefined;
+    retriedIncompleteResponse = false;
     sessionContext = ctx;
     firstTurnStarted = true;
     turnActive = true;
@@ -625,6 +632,28 @@ export function registerMainLifecycle(
       // Drain accepted user messages before Pi chooses its next model call.
       // Leave follow-ups durable and promotable until the current work ends.
       await deliverCallbacks(event.message.stopReason === "stop");
+      if (
+        pausedTask.status === "running" &&
+        !retriedIncompleteResponse &&
+        event.message.stopReason === "stop" &&
+        event.message.content.every(
+          (part) => part.type === "thinking" || (part.type === "text" && !part.text.trim())
+        ) &&
+        (await assessMainTurn(event.message)).assessment.reason === "incomplete_response" &&
+        !ctx.signal?.aborted &&
+        !ctx.hasPendingMessages()
+      ) {
+        retriedIncompleteResponse = true;
+        pi.sendMessage(
+          {
+            customType: "formicand-incomplete-response",
+            content:
+              "Your last response ended without an answer or a tool call. Continue from the existing tool results. Make the needed tool call or reply directly to the user.",
+            display: false
+          },
+          { triggerTurn: true, deliverAs: "followUp" }
+        );
+      }
     }
   });
 

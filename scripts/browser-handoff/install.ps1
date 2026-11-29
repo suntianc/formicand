@@ -3,11 +3,18 @@ param()
 $ErrorActionPreference = 'Stop'
 $destination = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Formicand\BrowserHandoff'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$binary = Join-Path $destination 'FormicandBrowserHost.exe'
+$source = Join-Path $PSScriptRoot 'NativeHost.cs'
+$binary = Join-Path $destination ('FormicandBrowserHost-' + (Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash.Substring(0,16) + '.exe')
 $extension = Join-Path $destination 'extension'
 [IO.Directory]::CreateDirectory($extension) | Out-Null
-& $compiler /nologo /target:winexe /optimize+ "/out:$binary" /reference:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'NativeHost.cs')
-if ($LASTEXITCODE -ne 0) { throw 'Could not build the Windows native messaging host.' }
+if (!(Test-Path -LiteralPath $binary -PathType Leaf)) {
+  $staged = $binary + '.' + [guid]::NewGuid() + '.exe'
+  try {
+    & $compiler /nologo /target:winexe /optimize+ "/out:$staged" /reference:System.Web.Extensions.dll $source
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the Windows native messaging host.' }
+    [IO.File]::Move($staged, $binary)
+  } finally { if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) } }
+}
 Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'extension') -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $extension -Force }
 $key = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $extension 'manifest.json') | ConvertFrom-Json).key
 $sha = [Security.Cryptography.SHA256]::Create()

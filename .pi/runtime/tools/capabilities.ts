@@ -1,10 +1,12 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { atomicWrite } from "../../../dist/src/storage/atomic-file.js";
+import { selectTaskToolGroups } from "../../../dist/src/runtime/task-tool-selection.js";
 import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
 import { resolveCapabilities } from "../../../dist/src/runtime/task-capabilities.js";
+import { supportsWindowsBrowserHandoff } from "../../../dist/src/platform/windows-browser-handoff.js";
+import { errorMessage } from "../helpers.ts";
 import { SESSION_HISTORY_TOOLS } from "./session-history.ts";
 
 export const CORE_TOOLS = [
@@ -75,7 +77,6 @@ export function registerCapabilityTools(
   input: {
     workspaceRoot: string;
     taskId: string;
-    mainRunId: string;
     /** Desktop, browser and CUA tools deliver screenshots, so a text-only Main never sees them. */
     supportsImages: boolean;
     additionalGroups?: Record<string, { description: string; tools: readonly string[] }>;
@@ -84,26 +85,14 @@ export function registerCapabilityTools(
   const groups = { ...GROUPS, ...input.additionalGroups };
   const requested = new Set<Group>();
   const optional = new Set<string>(Object.values(groups).flatMap((group) => [...group.tools]));
-  const statePath = join(
-    input.workspaceRoot,
-    input.taskId,
-    "runs",
-    input.mainRunId,
-    "tool-capabilities.json"
-  );
+  const taskDirectory = join(input.workspaceRoot, input.taskId);
   let loaded = false;
   let available: Record<string, { enabled: boolean; tools: string[]; reason?: string }> = {};
   // Pi action methods are available only after session_start, never during extension loading.
-  async function refresh() {
-    if (!loaded) {
-      try {
-        const state = JSON.parse(await readFile(statePath, "utf8"));
-        if (Array.isArray(state.groups))
-          for (const name of state.groups)
-            if (typeof name === "string" && Object.hasOwn(groups, name)) requested.add(name);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError))
-          throw error;
+  async function refresh(additions: string[] = []) {
+    if (!loaded || additions.length) {
+      for (const name of await selectTaskToolGroups(taskDirectory, additions)) {
+        if (Object.hasOwn(groups, name)) requested.add(name);
       }
       loaded = true;
     }
@@ -142,6 +131,26 @@ export function registerCapabilityTools(
         /* No desktop access is granted by an unreachable host. */
       }
     }
+    let driverUnavailable = supportsWindowsBrowserHandoff && !base;
+    let driverError = "";
+    if (
+      supportsWindowsBrowserHandoff &&
+      base &&
+      (requested.has("computer") || policy?.enabled || desktop?.state === "active")
+    ) {
+      try {
+        const response = await fetch(new URL("/api/computer/status", base), {
+          signal: AbortSignal.timeout(2000),
+          headers: process.env.FORMICAND_API_TOKEN
+            ? { "x-formicand-token": process.env.FORMICAND_API_TOKEN }
+            : {}
+        });
+        driverUnavailable = !response.ok || (await response.json()).available === false;
+      } catch (error) {
+        driverError = errorMessage(error);
+        driverUnavailable = true;
+      }
+    }
     const activeDesktop =
       desktop?.state === "active" && (!desktop.expiresAt || desktop.expiresAt > Date.now());
     const globalDesktop = Boolean(policy?.enabled && !policyPaused);
@@ -156,7 +165,7 @@ export function registerCapabilityTools(
         (name === "jobs" && capabilities.longRunning) ||
         (name === "computer" && (activeDesktop || globalDesktop));
       const permitted = (name !== "jobs" || capabilities.longRunning) && (!imageOnly || input.supportsImages);
-      const hosted = name !== "computer" || Boolean(base);
+      const hosted = name !== "computer" || (Boolean(base) && !driverUnavailable);
       const names =
         name === "computer"
           ? [
@@ -169,21 +178,46 @@ export function registerCapabilityTools(
                 : [])
             ]
           : [...group.tools];
-      const enabled = wanted && permitted && hosted;
-      if (enabled) desired.push(...names);
+      const windowsBrowser =
+        name === "computer" && supportsWindowsBrowserHandoff
+          ? input.additionalGroups?.attached_browser
+          : undefined;
+      const desktopEnabled = permitted && hosted;
+      const usableTools = windowsBrowser
+        ? [...(desktopEnabled ? names : []), ...windowsBrowser.tools]
+        : name === "computer" && driverUnavailable
+          ? []
+          : names;
+      const enabled = wanted && (desktopEnabled || Boolean(windowsBrowser));
+      if (enabled) desired.push(...usableTools);
       available[name] = {
         enabled,
-        tools: names,
-        ...(!permitted
+        tools: usableTools,
+        ...(windowsBrowser
           ? {
-              reason:
-                name === "jobs"
-                  ? "Requires a recorded longRunning grant"
-                  : "Requires a model connection that accepts image input"
+              available: true,
+              nativeDesktopAvailable: desktopEnabled,
+              reason: desktopEnabled
+                ? "浏览器可用 browser_handoff。"
+                : "浏览器可用 browser_handoff；当前原生窗口驱动不可用。"
             }
-          : !hosted
-            ? { reason: "No desktop host is available" }
-            : {})
+          : name === "computer" && driverUnavailable
+            ? {
+                available: false,
+                reason:
+                  "原生桌面驱动不可用。在 Windows 上操作已登录网页请启用 attached_browser；独立浏览使用 browser。" +
+                  driverError
+              }
+            : !permitted
+              ? {
+                  reason:
+                    name === "jobs"
+                      ? "Requires a recorded longRunning grant"
+                      : "Requires a model connection that accepts image input"
+                }
+              : !hosted
+                ? { reason: "No desktop host is available" }
+                : {})
       };
     }
     pi.setActiveTools([
@@ -200,14 +234,10 @@ export function registerCapabilityTools(
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),
     async execute(_id, params) {
-      for (const name of params.groups ?? []) {
+      for (const name of params.groups ?? [])
         if (!Object.hasOwn(groups, name)) throw new Error(`Unknown capability group: ${name}`);
-        requested.add(name);
-      }
-      if (params.groups?.length)
-        await atomicWrite(statePath, JSON.stringify({ version: 1, groups: [...requested] }));
       const payload = {
-        groups: await refresh(),
+        groups: await refresh(params.groups),
         descriptions: Object.fromEntries(
           Object.entries(groups).map(([name, group]) => [name, group.description])
         )
@@ -218,10 +248,10 @@ export function registerCapabilityTools(
   return {
     refresh,
     async restoreSelection(names: string[]) {
-      for (const [name, group] of Object.entries(groups))
-        if (group.tools.some((tool) => names.includes(tool))) requested.add(name);
-      await atomicWrite(statePath, JSON.stringify({ version: 1, groups: [...requested] }));
-      await refresh();
+      const selected = Object.entries(groups)
+        .filter(([, group]) => group.tools.some((tool) => names.includes(tool)))
+        .map(([name]) => name);
+      await refresh(selected);
       const active = new Set(pi.getActiveTools());
       const missing = names.filter((name) => !active.has(name));
       if (missing.length)

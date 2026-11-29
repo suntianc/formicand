@@ -2,6 +2,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { RuntimeToolResult } from "../helpers.ts";
 import { errorMessage } from "../helpers.ts";
+import { supportsWindowsBrowserHandoff } from "../../../dist/src/platform/windows-browser-handoff.js";
 import { createVisualFeedback } from "./visual-feedback.ts";
 
 class ComputerRequestError extends Error {
@@ -163,7 +164,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
         const status = await request("", undefined, signal, true);
         return text({
           ...result,
-          authorizationRequired,
+          authorizationRequired: status.available !== false && authorizationRequired,
           availability: {
             available: status.available,
             screenRecording: status.screenRecording,
@@ -172,11 +173,13 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
             reason: status.reason
           },
           nextStep:
-            access?.paused || access?.taskBlocked
-              ? "窗口访问已暂停或任务已取消，请用户在设置或人工接管栏中点击恢复窗口访问。工具调用不能自动恢复。"
-              : status.available && status.screenRecording
-                ? "请用户在设置中开启窗口访问；随后自行发现并选择所需窗口，继续原任务。"
-                : String(status.reason || "请在 macOS 桌面版的设置中检查窗口访问与系统权限。")
+            status.available === false && supportsWindowsBrowserHandoff
+              ? "当前原生桌面驱动不可用。已登录网页请启用 attached_browser，独立浏览使用 browser。"
+              : access?.paused || access?.taskBlocked
+                ? "窗口访问已暂停或任务已取消，请用户在设置或人工接管栏中点击恢复窗口访问。工具调用不能自动恢复。"
+                : status.available && status.screenRecording
+                  ? "请用户在设置中开启窗口访问；随后自行发现并选择所需窗口，继续原任务。"
+                  : String(status.reason || "请在 macOS 桌面版的设置中检查窗口访问与系统权限。")
         });
       } catch (error) {
         return failed(error);

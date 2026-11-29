@@ -156,7 +156,8 @@ export function createConversationActivityView({
   ) {
     const { taskId, detail } = activityContext();
     const { turns, streaming: streamingState } = projectLiveActivity(events);
-    const retry = active && exchangeExecutionState(events).retry;
+    const execution = exchangeExecutionState(events);
+    const retry = active && execution.retry;
     const retryCode = retry && /\b(429|5\d\d)\b/.exec(retry.errorMessage || "")?.[1];
     const retryBanner = retry
       ? ui`<div class="request-retry" role="status" aria-live="polite"><strong>模型连接异常${retryCode ? `（HTTP ${retryCode}）` : ""}，正在重试</strong><p>第 ${esc(retry.attempt)} / ${esc(retry.maxAttempts)} 次自动重试，已有内容已保留。可以等待恢复或停止本轮。</p></div>`
@@ -169,11 +170,16 @@ export function createConversationActivityView({
       stopped && !working
         ? `<div class="activity-step turn-stopped" data-view-key="${esc(`${historyKey}:stopped`)}"><div class="activity-step-content"><div class="activity-step-head"><span class="tool-status-dot" aria-hidden="true"></span><strong>${ui("已停止")}</strong><span class="turn-stopped-note">${esc(stopped.subagents ? ui`Main 和 ${stopped.subagents} 个子助手都已停下，做完的结果保留` : ui("做完的步骤和结果已保留"))}</span></div></div></div>`
         : "";
+    const endNotice =
+      stoppedRow ||
+      (!execution.stopped && !working && execution.waitingReason === "incomplete_response"
+        ? `<div class="tool-detail-state" role="status">${esc(ui("本轮未生成完整回复，可以发送消息继续。"))}</div>`
+        : "");
     const placeholder = () => ({
       markup:
         (active
           ? renderThinkingPlaceholder(historyKey, retry ? ui("正在恢复模型连接…") : undefined, !retry)
-          : stoppedRow) + retryBanner,
+          : endNotice) + retryBanner,
       hasActivity: false,
       collapsible: false,
       streamedAnswer: "",
@@ -458,7 +464,7 @@ export function createConversationActivityView({
         active && (segments.at(-1)?.kind === "answer" || segments.at(-1)?.kind === "subagents") && !tailLive
           ? thinkingRow(historyKey, retry ? ui("正在恢复模型连接…") : undefined, !retry)
           : "";
-      return `${segmentMarkup}${trailingThinking}${stoppedRow}${retryBanner}`;
+      return `${segmentMarkup}${trailingThinking}${endNotice}${retryBanner}`;
     };
 
     if (rawL1 || !collapsible) {

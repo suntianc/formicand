@@ -15,6 +15,9 @@ main {
   padding: 16px;
 }
 h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0 0 12px;
   font-size: 17px;
 }
@@ -22,26 +25,14 @@ label {
   display: block;
   margin: 0 0 5px;
 }
-select,
 button {
   font: inherit;
   border-radius: 6px;
   padding: 7px 10px;
-}
-select {
-  width: 100%;
-  margin-bottom: 10px;
-}
-button {
   border: 0;
   background: #00665a;
   color: #fff;
   cursor: pointer;
-}
-.secondary {
-  color: CanvasText;
-  background: ButtonFace;
-  margin-left: 5px;
 }
 p:empty {
   display: none;
@@ -49,11 +40,18 @@ p:empty {
 p {
   margin: 0 0 10px;
 }
+#connections section {
+  margin: 10px 0;
+}
+#connections button + button {
+  margin-left: 6px;
+  background: ButtonFace;
+  color: ButtonText;
+}
 #notice:not(:empty) {
   margin: 8px 0 0;
 }
-button:focus-visible,
-select:focus-visible {
+button:focus-visible {
   outline: 2px solid Highlight;
   outline-offset: 2px;
 }

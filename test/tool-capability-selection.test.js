@@ -2,7 +2,7 @@ import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRequire } from "node:module";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,7 +46,7 @@ async function fixture(t) {
     }
     await rm(root, { recursive: true, force: true });
   });
-  const start = (supportsImages = true) => {
+  const start = (supportsImages = true, taskId = "task") => {
     const tools = new Map();
     let active = ["read", "write", "edit", "bash", ...CORE_TOOLS, ...optional];
     const pi = {
@@ -58,8 +58,7 @@ async function fixture(t) {
     };
     const controller = registerCapabilityTools(pi, {
       workspaceRoot: root,
-      taskId: "task",
-      mainRunId: "run",
+      taskId,
       supportsImages
     });
     return { controller, pi, enable: (groups) => tools.get("enable_tools").execute("load", { groups }) };
@@ -91,6 +90,43 @@ test("optional groups are discoverable, explicitly loadable, and durable across 
   const restarted = f.start();
   await restarted.controller.refresh();
   assert.deepEqual(restarted.pi.getActiveTools().sort(), main.pi.getActiveTools().sort());
+});
+
+test("a new run restores legacy choices from this conversation and checks current permissions", async (t) => {
+  const f = await fixture(t);
+  const legacy = async (runId, groups) => {
+    const run = await f.store.createRun("task", runId);
+    await writeFile(join(run, "tool-capabilities.json"), JSON.stringify({ version: 1, groups }));
+  };
+  await legacy("old-a", ["delivery", "removed_group"]);
+  await legacy("old-b", ["browser", "jobs"]);
+  await f.store.createRun("task", "resumed");
+  const main = f.start(false);
+  const { details } = await main.enable(["cua"]);
+  assert.ok(main.pi.getActiveTools().includes("publish_artifact"));
+  assert.equal(details.groups.removed_group, undefined);
+  for (const name of ["browser_open", "cua_script", "start_job"])
+    assert.ok(!main.pi.getActiveTools().includes(name));
+  const upgraded = f.start(true);
+  await upgraded.controller.refresh();
+  for (const name of ["publish_artifact", "browser_open", "cua_script"])
+    assert.ok(upgraded.pi.getActiveTools().includes(name));
+  assert.ok(!upgraded.pi.getActiveTools().includes("start_job"));
+
+  await f.store.createRun("other-task", "new");
+  const other = f.start(true, "other-task");
+  await other.controller.refresh();
+  assert.ok(!other.pi.getActiveTools().includes("publish_artifact"));
+});
+
+test("concurrent selections from two runs retain both groups on resume", async (t) => {
+  const f = await fixture(t);
+  await f.store.createRun("task", "second");
+  await Promise.all([f.start().enable(["cua"]), f.start(true).enable(["delivery"])]);
+  const resumed = f.start(true);
+  await resumed.controller.refresh();
+  assert.ok(resumed.pi.getActiveTools().includes("cua_script"));
+  assert.ok(resumed.pi.getActiveTools().includes("publish_artifact"));
 });
 
 test("context adds uploads without a keyword classifier", async (t) => {
@@ -176,9 +212,12 @@ test("desktop, browser and CUA tools require a Main connection that accepts imag
 test("desktop tool schemas follow active human observation/control grants and expiry", async (t) => {
   const f = await fixture(t);
   let session = null;
-  const server = createServer((_request, response) => {
+  let driverAvailable = true;
+  const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ session }));
+    response.end(
+      JSON.stringify(request.url === "/api/computer/status" ? { available: driverAvailable } : { session })
+    );
   });
   await listenOnFixtureHttpPort(server);
   t.after(async () => {
@@ -204,4 +243,11 @@ test("desktop tool schemas follow active human observation/control grants and ex
   assert.equal(main.pi.getActiveTools().includes("computer_observe"), false);
   assert.equal(main.pi.getActiveTools().includes("computer_wait"), false);
   assert.equal(main.pi.getActiveTools().includes("computer_act"), false);
+  if (process.platform === "win32") {
+    driverAvailable = false;
+    const { details } = await main.enable(["computer"]);
+    assert.equal(details.groups.computer.available, false);
+    assert.match(details.groups.computer.reason, /attached_browser/);
+    assert.deepEqual(details.groups.computer.tools, []);
+  }
 });

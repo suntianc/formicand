@@ -1899,6 +1899,26 @@ test("a round waiting on its Subagents titles its last steps with the wait, then
   assert.equal(label(), "执行了 2 项操作");
 });
 
+test("a reasoning-only stop shows why the conversation is waiting", () => {
+  const { state, document, render } = fixture("reasoning-stop-notice", "");
+  state.detail.runtime.active = false;
+  state.detail.task.status = "waiting";
+  const ended = { type: "main.run_waiting", payload: { reason: "incomplete_response" } };
+  state.detail.runtimeEvents.push(ended);
+  render();
+  const view = document.querySelector("#conversation");
+  assert.match(view.textContent, /本轮未生成完整回复/);
+  state.detail.runtimeEvents = [
+    ...state.detail.runtimeEvents.slice(0, -1),
+    {
+      ...ended,
+      payload: { reason: "pending_human" }
+    }
+  ];
+  render();
+  assert.doesNotMatch(view.textContent, /本轮未生成完整回复/);
+});
+
 test("parking hides the pending thought until the next turn starts", () => {
   const { state, document, render } = fixture("parked");
   state.detail.parked = { wakeAt: "2026-11-23T03:06:21Z" };

@@ -53,7 +53,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | 要改的                     | 先看                                                                                                                                                                                                                                                                                                     |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Main 的提示词和上下文      | [extension](../.pi/runtime/extension.ts)、`.pi/runtime/` 下的上下文模块                                                                                                                                                                                                                                  |
-| 新增一个 Main 工具         | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组                                                                                                                                                             |
+| 新增一个 Main 工具         | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                         |
 | 文件搜索与终端 `@` 补全    | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)                                                                                                                                                               |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                               |
 | 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                                   |
@@ -68,6 +68,8 @@ e2e/                    浏览器和 Electron 用户流程测试
 | 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/gui/computer-use.ts)、[Windows 标签页交接](../src/gui/browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts) |
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                 |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                     |
+
+Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
 
 改的时候：
 
@@ -133,6 +135,8 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 **Main 常驻。** 一次 Run 由同一个 Pi 进程服务，一轮结束后进程不退出，后续消息和回调由它接着处理。Main 在这几种情况下才结束：关闭会话、空闲超时、模型请求无法继续。空闲退出会保留会话，下一条消息重新拉起。后端重启后，会重新接管仍在运行的 Main。
 
+如果模型以 `stop` 结束这一步却只返回思考或空白，且当前没有待办或唤醒条件，Main 会在同一轮里带上已有工具结果继续请求一次。再次收到不完整回复时，会话显示原因，等待下一条消息。
+
 **派单经过后端。** Main 调 `call_subagent` 只是向后端登记一个工作项。后端把它写进这次 Run 的持久队列，按依赖启动一个独立的子代理 Pi 进程，结束后把结论写回队列并回调 Main。派单只有异步一种；本轮必须等结果时用 `wait_for_subagents`。每个数据目录只有一个后端负责启动和结算子代理，后端重启后从持久记录接管。
 
 **收件箱送达消息。** 发给 Main 或子代理的回调、追加消息、提问的回答和同伴消息，都先写进目标进程自己的持久收件箱。进程在每个回合边界重读收件箱；空闲时由写入方发一次通知唤醒。消息进入会话上下文后才记为已读，所以后端重启前后都能送达，而且每条只读一次。
@@ -197,6 +201,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 ```
 
 - 中间材料放 `work/`，子代理的候选文件放 `deliverables/`，Main 验收后用 `publish_artifact` 发布到 `artifacts/`。界面的产出物面板只显示 `artifacts/`。
+- `sessions/main/tool-capabilities.json` 记录本会话选过的工具组。Main 首次读取旧会话时会合并这个任务各 Run 的 `tool-capabilities.json`，并保留旧文件。恢复后的首个模型请求按当前安装的工具、模型能力和有效授权装配工具表。
 - `sessions/main/request-retry.json` 保存最近一次 Main 模型请求的原文，用于请求失败后原样重发。它含未脱敏的用户内容，权限 0600。
 - App 和 CLI 共用这个目录；开发版和正式版也共用，所以不能同时打开两个默认的桌面实例。测试时用 `FORMICAND_HOME` 或 `FORMICAND_DESKTOP_DATA` 换一个目录。
 
