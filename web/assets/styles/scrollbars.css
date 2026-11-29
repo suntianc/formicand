@@ -13,3 +13,91 @@
   scrollbar-color: color-mix(in srgb, var(--ui-border-hover) calc(var(--scroll-reveal) * 100%), transparent)
     transparent;
 }
+
+/* On Windows, Chromium's standard `scrollbar-width` / `scrollbar-color`
+   renderer draws native up/down arrow buttons that peek out at rounded
+   corners, and disables `::-webkit-scrollbar*`. Resetting both back to `auto`
+   in WebKit/Blink on Windows hands drawing back to `::-webkit-scrollbar*` with
+   buttons hidden, while macOS keeps native overlay scrollbars and Firefox keeps
+   the standard rules above. Because `--scroll-reveal` does not inherit into
+   pseudo-elements, each element resolves `--_scrollbar-thumb` locally so its
+   own `::-webkit-scrollbar-thumb` inherits it without leaking to descendants. */
+@supports selector(::-webkit-scrollbar) {
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"]),
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"]) * {
+    --_scrollbar-thumb: var(--ui-border-hover);
+    --_scrollbar-thumb-hover: var(--ui-muted);
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"]):not(
+      .no-scroll-reveal
+    ),
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *:not(.no-scroll-reveal) {
+    --_scrollbar-thumb: color-mix(
+      in srgb,
+      var(--ui-border-hover) calc(var(--scroll-reveal) * 100%),
+      transparent
+    );
+    --_scrollbar-thumb-hover: color-mix(
+      in srgb,
+      var(--ui-muted) calc(var(--scroll-reveal) * 100%),
+      transparent
+    );
+  }
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])::-webkit-scrollbar,
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  :root[data-theme]:is(
+      [data-desktop-platform="win32"],
+      [data-scrollbar-style="webkit"]
+    )::-webkit-scrollbar-button,
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  :root[data-theme]:is(
+      [data-desktop-platform="win32"],
+      [data-scrollbar-style="webkit"]
+    )::-webkit-scrollbar-track,
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *::-webkit-scrollbar-track {
+    margin: 4px;
+    background: transparent;
+  }
+  :root[data-theme]:is(
+      [data-desktop-platform="win32"],
+      [data-scrollbar-style="webkit"]
+    )::-webkit-scrollbar-thumb,
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *::-webkit-scrollbar-thumb {
+    min-height: 34px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--_scrollbar-thumb);
+    background-clip: padding-box;
+  }
+  :root[data-theme]:is(
+      [data-desktop-platform="win32"],
+      [data-scrollbar-style="webkit"]
+    )::-webkit-scrollbar-thumb:hover,
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *::-webkit-scrollbar-thumb:hover {
+    background: var(--_scrollbar-thumb-hover);
+    background-clip: padding-box;
+  }
+  :root[data-theme]:is(
+      [data-desktop-platform="win32"],
+      [data-scrollbar-style="webkit"]
+    )::-webkit-scrollbar-corner,
+  :root[data-theme]:is([data-desktop-platform="win32"], [data-scrollbar-style="webkit"])
+    *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}

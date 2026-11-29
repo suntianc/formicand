@@ -34,10 +34,14 @@ test("a scrollbar fades in while the person scrolls, fades out after, and a refl
     await page.mouse.move(450, 200);
     await page.mouse.wheel(0, 200);
     await expect.poll(() => reveal(page)).toBe(1);
-    const thumb = await page.evaluate(
-      () => getComputedStyle(document.querySelector("#scroll-probe")).scrollbarColor
-    );
-    expect(thumb).not.toMatch(/^transparent/);
+    const thumb = await page.evaluate(() => {
+      const probe = document.querySelector("#scroll-probe");
+      const style = getComputedStyle(probe);
+      return style.scrollbarColor === "auto"
+        ? getComputedStyle(probe, "::-webkit-scrollbar-thumb").backgroundColor
+        : style.scrollbarColor;
+    });
+    expect(thumb).not.toMatch(/^(transparent|rgba\(0,\s*0,\s*0,\s*0\)|color\(srgb 0 0 0 \/ 0\))/);
     // A nested area does not inherit its parent's scrollbar.
     expect(
       await page.evaluate(() =>
@@ -58,6 +62,80 @@ test("a scrollbar fades in while the person scrolls, fades out after, and a refl
       )
       .toBe(0);
     expect(samples.some((value) => value > 0 && value < 1)).toBe(true);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("Windows Chromium uses buttonless webkit scrollbars that still fade per area", async ({ page }) => {
+  const dashboard = await startDashboard();
+  try {
+    await page.goto(dashboard.base);
+    await expect(page.locator("#composer-input")).toBeVisible();
+    const idle = await page.evaluate(() => {
+      // Exercise the Windows path on every host OS as well as Windows itself.
+      document.documentElement.dataset.desktopPlatform = "win32";
+      const probe = document.createElement("div");
+      probe.id = "win-scroll-probe";
+      probe.className = "settings-scroll";
+      probe.style.cssText =
+        "position:fixed;left:300px;top:100px;width:300px;height:200px;overflow:auto;border-radius:12px;z-index:99";
+      probe.innerHTML = `<div style="height:2000px"><div id="win-scroll-child" style="height:100px;overflow:auto"><div style="height:500px"></div></div></div>`;
+      const tabs = document.createElement("div");
+      tabs.id = "win-drawer-tabs";
+      tabs.className = "drawer-tabs";
+      tabs.style.cssText = "position:fixed;left:300px;top:320px;width:160px;z-index:99";
+      tabs.innerHTML = `<div style="min-width:400px">tabs</div>`;
+      document.body.append(probe, tabs);
+      const style = getComputedStyle(probe);
+      return {
+        scrollbarWidth: style.scrollbarWidth,
+        scrollbarColor: style.scrollbarColor,
+        buttonDisplay: getComputedStyle(probe, "::-webkit-scrollbar-button").display,
+        thumbBg: getComputedStyle(probe, "::-webkit-scrollbar-thumb").backgroundColor,
+        tabsBarDisplay: getComputedStyle(tabs, "::-webkit-scrollbar").display
+      };
+    });
+    expect(idle.scrollbarWidth).toBe("auto");
+    expect(idle.scrollbarColor).toBe("auto");
+    expect(idle.buttonDisplay).toBe("none");
+    expect(idle.thumbBg).toMatch(/^(transparent|rgba\(0,\s*0,\s*0,\s*0\)|color\(srgb 0 0 0 \/ 0\))$/);
+    expect(idle.tabsBarDisplay).toBe("none");
+
+    await page.mouse.move(450, 200);
+    await page.mouse.wheel(0, 200);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Number(
+            getComputedStyle(document.querySelector("#win-scroll-probe")).getPropertyValue("--scroll-reveal")
+          )
+        )
+      )
+      .toBe(1);
+
+    const active = await page.evaluate(() => ({
+      parentThumb: getComputedStyle(document.querySelector("#win-scroll-probe"), "::-webkit-scrollbar-thumb")
+        .backgroundColor,
+      childThumb: getComputedStyle(document.querySelector("#win-scroll-child"), "::-webkit-scrollbar-thumb")
+        .backgroundColor
+    }));
+    expect(active.parentThumb).not.toMatch(
+      /^(transparent|rgba\(0,\s*0,\s*0,\s*0\)|color\(srgb 0 0 0 \/ 0\))$/
+    );
+    expect(active.childThumb).toMatch(/^(transparent|rgba\(0,\s*0,\s*0,\s*0\)|color\(srgb 0 0 0 \/ 0\))$/);
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () =>
+              getComputedStyle(document.querySelector("#win-scroll-probe"), "::-webkit-scrollbar-thumb")
+                .backgroundColor
+          ),
+        { intervals: [50], timeout: 3000 }
+      )
+      .toMatch(/^(transparent|rgba\(0,\s*0,\s*0,\s*0\)|color\(srgb 0 0 0 \/ 0\))$/);
   } finally {
     await dashboard.stop();
   }
