@@ -36,6 +36,7 @@ src/workspace/          任务数据、附件、产出物、项目和项目数�
 src/storage/            事件文件、文件锁、项目数据库适配
 src/domain/             领域类型
 src/gui/、src/security/ 浏览器、窗口操作和执行权限
+src/platform/computer-use.ts 执行后端装配窗口驱动和本机身份审批
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
 .pi/runtime/            Pi 生命周期装配和按领域分的工具
@@ -76,6 +77,8 @@ e2e/                    浏览器和 Electron 用户流程测试
 - **拆一个大模块**：先按职责拆出新文件，保持对外接口不变，测试全过后再调整调用方。
 
 ### 跨平台行为
+
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，当前仅检测系统图形捕获能力。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 

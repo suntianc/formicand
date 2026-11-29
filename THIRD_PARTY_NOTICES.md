@@ -97,3 +97,7 @@ The bundled grill-with-docs, grilling, domain-modeling, codebase-design, to-spec
 Web/App 文档预览使用 Marked 18.1.1（MIT）和 DOMPurify 3.4.17（Apache-2.0 OR MPL-2.0）。构建将浏览器依赖打包到本地静态资源，并复制上游许可证；不依赖 CDN。完整许可见 [Marked](https://registry.npmjs.org/marked/-/marked-18.1.1.tgz) 与 [DOMPurify](https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz)。
 
 Web/App document previews bundle Marked 18.1.1 (MIT) and DOMPurify 3.4.17 (Apache-2.0 OR MPL-2.0) as local browser assets, with their upstream licenses and no CDN dependency.
+
+## Windows Computer Use helper
+
+The Windows helper uses Microsoft windows-rs 0.61.3 and its runtime crates under the MIT license. The packaged Windows app includes their MIT notice in `resources/licenses/windows-rs/LICENSE-MIT`. Dependency versions are pinned in `src/gui/windows-helper/Cargo.lock`.

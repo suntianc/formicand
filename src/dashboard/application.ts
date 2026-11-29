@@ -55,8 +55,7 @@ import { createSubagentBackend } from "./subagent-backend.js";
 import { attachmentGrants } from "../workspace/attachment-capabilities.js";
 import { ComputerUse } from "../gui/computer-use.js";
 import type { ComputerDriver } from "../gui/computer-use.js";
-import { MacComputerDriver } from "../gui/macos-driver.js";
-import { createMacComputerApproval } from "../gui/macos-approval.js";
+import { createComputerPlatform } from "../platform/computer-use.js";
 import { ComputerApproval, type ComputerApprovalAuthentication } from "./computer-approval.js";
 
 import { createTaskConversationService } from "./task-conversation-service.js";
@@ -94,7 +93,8 @@ export function createDashboardApplication(
   const data = formicandDataPaths(process.env, runtimeConfig, projectRoot);
   let workspaceRoot = data.workspaceRoot;
   const coordinator = new CoordinatorRuntime();
-  const computerDriver = new MacComputerDriver();
+  const computerPlatform = createComputerPlatform(projectRoot);
+  const computerDriver = options.computerDriver ?? computerPlatform.driver;
   let folderPickerOpen = false;
   const globalIndexPath = data.globalIndex;
   /**
@@ -110,7 +110,7 @@ export function createDashboardApplication(
     () => options.localAccessToken ?? process.env.FORMICAND_API_TOKEN
   );
   const computerApproval = new ComputerApproval(
-    options.computerApprovalAuthenticate ?? createMacComputerApproval(projectRoot),
+    options.computerApprovalAuthenticate ?? computerPlatform.authenticate,
     options.computerApprovalClock,
     options.computerApprovalTtlMs
   );
@@ -350,11 +350,7 @@ export function createDashboardApplication(
         : undefined;
     }
   });
-  const computer = new ComputerUse(
-    options.computerDriver ?? computerDriver,
-    options.computerClock ?? Date.now,
-    locateTask
-  );
+  const computer = new ComputerUse(computerDriver, options.computerClock ?? Date.now, locateTask);
   const uploads = new InputStore(join(dirname(globalIndexPath), "uploads"));
   /**
    * Delegated execution for every workspace root this backend serves.
@@ -594,10 +590,7 @@ export function createDashboardApplication(
     await workspaces.switchRoot(workspaceRoot);
   }
 
-  const computerHostRequest = createComputerHostRequest(
-    computer,
-    () => options.computerDriver ?? computerDriver
-  );
+  const computerHostRequest = createComputerHostRequest(computer, () => computerDriver);
   const modelSettings = createModelSettings(projectRoot, runtimeConfig);
   const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
     workspaces,

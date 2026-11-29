@@ -610,6 +610,13 @@ export default {
   正在申请: "Requesting ",
   正在读取执行主机状态: "Reading executor host status",
   执行主机窗口访问不可用: "Window access is unavailable on the executor host",
+  此执行主机平台尚未提供窗口访问: "Window access is unavailable on this host platform",
+  "窗口访问需要 Windows 10 2004 或更高版本的 x64 系统":
+    "Window access requires x64 Windows 10 version 2004 or later",
+  "执行主机不支持 Windows 图形捕获": "The executor host does not support Windows Graphics Capture",
+  "此版本的 Windows 驱动仅支持能力检测": "This Windows driver can only check capture support",
+  "Windows 窗口驱动检测失败": "The Windows window driver probe failed",
+  "执行主机未安装 Windows 窗口驱动": "The Windows window driver is not installed on the executor host",
   执行主机窗口访问已暂停: "Window access is paused on the executor host",
   执行主机窗口访问已开启: "Window access is enabled on the executor host",
   执行主机窗口访问已关闭: "Window access is disabled on the executor host",

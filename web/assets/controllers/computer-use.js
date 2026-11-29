@@ -82,6 +82,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     toggle.setAttribute("aria-busy", String(pendingPolicy !== undefined));
     for (const button of section.querySelectorAll("[data-computer-permission]")) {
       const permission = button.dataset.computerPermission;
+      button.hidden = permissions?.requestablePermissions?.includes(permission) === false;
       const label =
         permission === "screenRecording"
           ? { enabled: ui("屏幕录制已开启"), pending: ui("正在申请屏幕录制…"), idle: ui("开启屏幕录制") }
@@ -118,7 +119,12 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
                   : ui("已开启")
               : approvalRequired
                 ? ui("等待本机确认")
-                : warning || (permissionsReady() ? ui("已关闭") : ui("请先开启屏幕录制和辅助功能"));
+                : warning ||
+                  (permissions?.available === false
+                    ? ui("执行主机窗口访问不可用")
+                    : permissionsReady()
+                      ? ui("已关闭")
+                      : ui("请先开启屏幕录制和辅助功能"));
     const permissionState = (granted) => (granted ? ui("已开启") : ui("未开启"));
     const permissionList = () =>
       ui`屏幕录制：${permissionState(permissions.screenRecording)} · 辅助功能：${permissionState(

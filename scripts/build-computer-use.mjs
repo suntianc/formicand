@@ -1,6 +1,30 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile, access } from "node:fs/promises";
+if (process.platform === "win32" && process.arch === "x64") {
+  const target = "x86_64-pc-windows-msvc";
+  const targetDir = ".tmp/windows-computer-use";
+  execFileSync(
+    "cargo",
+    [
+      "build",
+      "--release",
+      "--locked",
+      "--target",
+      target,
+      "--manifest-path",
+      "src/gui/windows-helper/Cargo.toml",
+      "--target-dir",
+      targetDir
+    ],
+    { stdio: "inherit" }
+  );
+  await mkdir("dist/src/gui", { recursive: true });
+  await copyFile(
+    `${targetDir}/${target}/release/formicand-computer-use.exe`,
+    "dist/src/gui/formicand-computer-use.exe"
+  );
+}
 if (process.platform !== "darwin") process.exit(0);
 const source = "src/gui/macos-helper.swift";
 const output = "dist/src/gui/formicand-computer-use";

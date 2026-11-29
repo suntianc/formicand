@@ -1,0 +1,8 @@
+[package]
+name = "formicand-computer-use"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+windows = { version = "0.61.3", features = ["Graphics_Capture", "Win32_System_WinRT"] }

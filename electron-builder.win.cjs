@@ -1,7 +1,12 @@
 const base = require("./electron-builder.base.cjs");
 module.exports = {
   ...base,
-  files: [...base.files, "!dist/src/gui/formicand-computer-use{,.*}"],
+  extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "win32", arch: "x64" } },
+  files: [...base.files, "dist/src/gui/formicand-computer-use.exe"],
+  extraResources: [
+    ...base.extraResources,
+    { from: "src/gui/windows-helper/windows-rs-LICENSE-MIT", to: "licenses/windows-rs/LICENSE-MIT" }
+  ],
   win: { icon: "build/formicand.ico", target: [{ target: "nsis", arch: ["x64"] }] },
   nsis: { oneClick: true, perMachine: false },
   artifactName: "Formicand-${version}-win-${arch}.${ext}"

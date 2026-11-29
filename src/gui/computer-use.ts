@@ -20,6 +20,7 @@ export interface ComputerWindow {
   title: string;
 }
 export interface ComputerStatus {
+  requestablePermissions?: ("screenRecording" | "accessibility")[];
   available: boolean;
   screenRecording: boolean;
   accessibility: boolean;

@@ -176,7 +176,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
               ? "窗口访问已暂停或任务已取消，请用户在设置或人工接管栏中点击恢复窗口访问。工具调用不能自动恢复。"
               : status.available && status.screenRecording
                 ? "请用户在设置中开启窗口访问；随后自行发现并选择所需窗口，继续原任务。"
-                : String(status.reason || "请在 macOS 桌面版的设置中检查窗口访问与系统权限。")
+                : String(status.reason || "请在执行主机的桌面版设置中检查窗口访问与系统权限。")
         });
       } catch (error) {
         return failed(error);
