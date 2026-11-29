@@ -604,6 +604,7 @@ export default {
   开启窗口访问: "Enable window access",
   电脑操作与人工接管: "Computer control and manual takeover",
   "暂停 · 人工接管": "Pause · Take over",
+  暂停接管: "Pause takeover",
   恢复窗口访问: "Resume window access",
   取消开启窗口访问: "Cancel enabling window access",
   关闭窗口访问: "Turn off window access",

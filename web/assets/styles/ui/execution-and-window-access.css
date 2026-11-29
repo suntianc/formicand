@@ -419,13 +419,18 @@
   background: color-mix(in srgb, var(--ui-raised) 55%, transparent);
   box-shadow: none;
 }
-.browser-handoff-bar[data-state="active"] {
+.browser-handoff-bar[data-state="active"],
+.computer-window-bar[data-state="active"] {
   background: color-mix(in srgb, var(--ui-success) 6%, transparent);
 }
 .browser-handoff-bar[data-state="idle"] {
   background: transparent;
 }
-.browser-handoff-controls {
+.computer-window-bar[data-state="paused"] {
+  background: color-mix(in srgb, var(--color-warn, #d97706) 7%, transparent);
+}
+.browser-handoff-controls,
+.computer-control-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -442,17 +447,20 @@
 .browser-handoff-bar[data-state="active"] .browser-handoff-dot {
   background: var(--ui-success);
 }
-.browser-handoff-icon {
+.browser-handoff-icon,
+.computer-control-icon {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
   color: var(--ui-muted);
 }
-.browser-handoff-icon .ui-icon {
+.browser-handoff-icon .ui-icon,
+.computer-control-icon .ui-icon {
   width: 14px;
   height: 14px;
 }
-.browser-handoff-title {
+.browser-handoff-title,
+.computer-control-bar [data-computer-label] {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -462,10 +470,28 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.browser-handoff-bar[data-state="active"] .browser-handoff-title {
+.browser-handoff-bar[data-state="active"] .browser-handoff-title,
+.computer-window-bar[data-state="active"] [data-computer-label] {
   color: var(--ui-secondary);
 }
-.browser-handoff-end {
+.computer-window-bar[data-state="paused"] [data-computer-label] {
+  color: var(--color-warn, var(--ui-secondary));
+}
+.computer-takeover-key {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ui-faint);
+  font: 500 11px/1.4 var(--ui-mono);
+  white-space: nowrap;
+}
+.computer-takeover-key[hidden] {
+  display: none;
+}
+.browser-handoff-end,
+.computer-control-action {
   flex: 0 0 auto;
   min-height: 24px;
   padding: 2px 8px;
@@ -474,39 +500,48 @@
   background: transparent;
   color: var(--ui-muted);
   font: 500 var(--ui-type-caption)/1.4 var(--ui-font);
+  white-space: nowrap;
   cursor: pointer;
   transition:
     color var(--motion-fast),
     background-color var(--motion-fast);
 }
-.browser-handoff-end:hover:not(:disabled) {
+.computer-control-action[hidden] {
+  display: none;
+}
+.browser-handoff-end:hover:not(:disabled),
+.computer-control-action.is-pause:hover:not(:disabled) {
   color: var(--ui-danger);
   background: color-mix(in srgb, var(--ui-danger) 10%, transparent);
 }
-.browser-handoff-end:focus-visible {
+.computer-control-action.is-resume {
+  color: var(--ui-secondary);
+  background: color-mix(in srgb, var(--ui-text) 7%, transparent);
+}
+.computer-control-action.is-resume:hover:not(:disabled) {
+  color: var(--ui-text);
+  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+}
+.browser-handoff-end:focus-visible,
+.computer-control-action:focus-visible {
   outline: 1px solid var(--ui-accent);
   outline-offset: 2px;
 }
-.browser-handoff-end:disabled {
+.browser-handoff-end:disabled,
+.computer-control-action:disabled {
   opacity: 0.45;
   cursor: default;
 }
 .computer-control-bar[hidden] {
   display: none;
 }
-.computer-control-bar [data-computer-label] {
-  flex: 1 1 260px;
-  min-width: 0;
-  color: var(--ui-secondary);
-  font-size: var(--ui-type-control);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .computer-control-bar[data-state="paused"] .computer-live-dot {
-  background: var(--ui-muted);
+  background: var(--color-warn, var(--ui-muted));
 }
-.computer-control-bar button:not(.browser-handoff-end) {
-  min-height: 28px;
+@container conversation-pane (max-width: 480px) {
+  .computer-takeover-key {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {

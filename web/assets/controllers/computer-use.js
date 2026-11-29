@@ -25,10 +25,10 @@ export function installComputerUse({
     <p data-computer-error role="alert" hidden></p></div>`;
   document.querySelector("#profile-settings-tools").append(section);
   const bar = document.createElement("div");
-  bar.className = "computer-control-bar";
+  bar.className = "computer-control-bar computer-window-bar";
   bar.hidden = true;
   bar.setAttribute("aria-label", ui("电脑操作与人工接管"));
-  bar.innerHTML = ui`<span class="computer-live-dot" aria-hidden="true"></span><span data-computer-label></span><button class="app-button is-secondary" type="button" data-computer-pause>暂停 · 人工接管</button><button class="app-button is-secondary" type="button" data-computer-bar-resume hidden>恢复窗口访问</button>`;
+  bar.innerHTML = ui`<div class="computer-control-row"><span class="computer-live-dot" aria-hidden="true"></span><span class="computer-control-icon">${icon("layout")}</span><span data-computer-label></span><kbd class="computer-takeover-key" data-computer-shortcut hidden></kbd><button class="computer-control-action is-pause" type="button" data-computer-pause>暂停接管</button><button class="computer-control-action is-resume" type="button" data-computer-bar-resume hidden>恢复窗口访问</button></div>`;
   document.querySelector("#conversation").before(bar);
   const $ = (selector) => section.querySelector(selector);
   const toggle = $("#computer-access-enabled");
@@ -162,11 +162,19 @@ export function installComputerUse({
     const focused = bar.contains(document.activeElement) ? document.activeElement : null;
     bar.hidden = !native || (!active && !(paused && enabled));
     bar.dataset.state = paused ? "paused" : "active";
-    bar.querySelector("[data-computer-label]").textContent = paused
-      ? ui("窗口访问已暂停")
+    const label = bar.querySelector("[data-computer-label]");
+    const shortcut = bar.querySelector("[data-computer-shortcut]");
+    const targetText = owner ? `${owner.target.application} · ${owner.target.title || ui("窗口")}` : "";
+    const otherTask = owner && owner.taskId !== getSelectedTaskId() ? getTaskLabel(owner.taskId) : "";
+    const labelText = paused ? ui("窗口访问已暂停") : otherTask ? `${otherTask} · ${targetText}` : targetText;
+    label.textContent = labelText;
+    label.title = paused
+      ? labelText
       : owner
-        ? `${getTaskLabel(owner.taskId)} · ${owner.target.application} · ${owner.target.title || ui("窗口")}${takeoverShortcut ? ui` · 接管 ${takeoverShortcut}` : ""}`
+        ? `${getTaskLabel(owner.taskId)} · ${targetText}${takeoverShortcut ? ui` · 接管 ${takeoverShortcut}` : ""}`
         : "";
+    shortcut.textContent = takeoverShortcut || "";
+    shortcut.hidden = paused || !takeoverShortcut;
     bar.querySelector("[data-computer-pause]").hidden = paused;
     bar.querySelector("[data-computer-bar-resume]").hidden = !paused;
     bar.querySelector("[data-computer-bar-resume]").disabled = !permissionsReady();
@@ -371,6 +379,7 @@ export function installComputerUse({
       if (selected === viewedTaskId) return;
       viewedTaskId = selected;
       taskBlocked = false;
+      paint();
       // eslint-disable-next-line no-restricted-syntax -- selecting a conversation reads access in the background; a failure keeps the last panel state until the next selection or access poll
       void refreshAccess().catch(() => {});
     }
