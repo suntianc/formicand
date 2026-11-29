@@ -590,6 +590,12 @@ export default {
   恢复并排协作: "Restore side-by-side",
   // Settings · tools: window access and manual takeover.
   窗口访问: "Window access",
+  "由执行主机确认每个应用的窗口访问。": "Approve window access for each app on the host.",
+  "窗口访问已开启，请按应用确认": "Window access enabled. Approve each app on the host.",
+  记住此应用: "Remember this app",
+  仅本次允许: "Allow once",
+  撤销应用许可: "Revoke app access",
+  允许控制: "Allow control",
   开启屏幕录制: "Enable screen recording",
   开启辅助功能: "Enable accessibility",
   屏幕录制已开启: "Screen recording on",
@@ -614,7 +620,12 @@ export default {
   "窗口访问需要 Windows 10 2004 或更高版本的 x64 系统":
     "Window access requires x64 Windows 10 version 2004 or later",
   "执行主机不支持 Windows 图形捕获": "The executor host does not support Windows Graphics Capture",
-  "此版本的 Windows 驱动仅支持能力检测": "This Windows driver can only check capture support",
+  无法确认执行主机处于已解锁的交互桌面:
+    "Could not verify an unlocked interactive desktop on the executor host",
+  "窗口访问需要执行主机的 Windows 桌面安装包": "Window access requires the installed Windows desktop backend",
+  "执行主机的 Windows Hello 窗口验证不可用":
+    "Windows Hello window verification is unavailable on the executor host",
+  "执行主机尚未配置 Windows Hello": "Windows Hello is not configured on the executor host",
   "Windows 窗口驱动检测失败": "The Windows window driver probe failed",
   "执行主机未安装 Windows 窗口驱动": "The Windows window driver is not installed on the executor host",
   执行主机窗口访问已暂停: "Window access is paused on the executor host",

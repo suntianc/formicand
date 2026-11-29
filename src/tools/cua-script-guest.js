@@ -111,13 +111,14 @@ export function installCuaGuest() {
       return value;
     }
     async act(action) {
-      if (this.requiresObservation) throw observationRequired();
-      if (!this.observation) await this.observe();
-      const observationId = this.observation.observationId;
+      if (this.requiresObservation && action.type !== "restore") throw observationRequired();
+      if (!this.observation && action.type !== "restore") await this.observe();
+      const observationId = action.type === "restore" ? undefined : this.observation?.observationId;
       this.observation = null;
       this.requiresObservation = true;
       const value = await call("computer_act", { sessionId: this.sessionId, observationId, action });
       this.observation = value.observation || null;
+      if (action.type === "restore") return value;
       if (value.requiresObservation) throw observationRequired(value);
       this.requiresObservation = false;
       return value;

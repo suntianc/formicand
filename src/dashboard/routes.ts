@@ -9,6 +9,7 @@ import {
   HttpError,
   localRequestUrl,
   readJsonBody,
+  responseSignal,
   sendJson,
   trustedClientOrigin,
   trustedClientOrigins
@@ -106,7 +107,7 @@ export interface DashboardRoutePorts {
   mainCapacity?: MainCapacityService;
   uploads?: InputStore;
   computer: ComputerUse;
-  computerHostRequest?: (input: unknown) => Promise<unknown>;
+  computerHostRequest?: (input: unknown, signal?: AbortSignal) => Promise<unknown>;
   computerApproval?: ComputerApproval;
   dashboardUrl: string;
   uiRoot: string;
@@ -224,6 +225,8 @@ export function createDashboardHandler(
         }
         const input = body.input as { operation?: unknown; enabled?: unknown } | undefined;
         const safe =
+          input?.operation === "app-library" ||
+          input?.operation === "forget-app" ||
           input?.operation === "status" ||
           input?.operation === "access" ||
           input?.operation === "permissions" ||
@@ -233,7 +236,10 @@ export function createDashboardHandler(
           (input?.operation === "policy" && input.enabled === false);
         if (
           principal.kind !== "host" &&
-          (input?.operation === "permissions" || (!safe && input?.operation !== "revoke-approval"))
+          (input?.operation === "permissions" ||
+            input?.operation === "app-library" ||
+            input?.operation === "forget-app" ||
+            (!safe && input?.operation !== "revoke-approval"))
         )
           throw new HttpError(403, "请在执行主机处理窗口访问权限", "host_credential_required");
         if (
@@ -254,8 +260,8 @@ export function createDashboardHandler(
         )
           ports.computerApproval.cancelPending();
         if (input?.operation === "policy" && input.enabled === false) ports.computerApproval.revoke();
-        const result = await ports.computerHostRequest(body.input);
-        sendJson(response, 200, { ...identity, result });
+        const result = await ports.computerHostRequest(body.input, responseSignal(response));
+        if (!response.destroyed) sendJson(response, 200, { ...identity, result });
         return;
       }
       const admitted = ports.access?.admit(request, dashboardUrl);
@@ -467,6 +473,7 @@ export function createDashboardHandler(
       if (await handleTaskFileRequest(request, response, url, ports)) return;
       await handleTaskLifecycleRequest(request, response, url, ports);
     } catch (error) {
+      if (response.destroyed) return;
       if (response.headersSent) response.destroy();
       else
         sendJson(

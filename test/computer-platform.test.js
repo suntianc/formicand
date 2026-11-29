@@ -8,8 +8,7 @@ test("the execution host selects the driver and approval mechanism together", as
   for (const [platform, arch, version, reason] of [
     ["linux", "x64", "6.1", /平台尚未提供/],
     ["win32", "x64", "10.0.18363", /2004/],
-    ["win32", "arm64", "10.0.22631", /x64/],
-    ["win32", "x64", "10.0.19041", /未安装/]
+    ["win32", "arm64", "10.0.22631", /x64/]
   ]) {
     const host = createComputerPlatform("missing-helper-fixture", platform, arch, version);
     const status = await host.driver.status();
@@ -22,4 +21,14 @@ test("the execution host selects the driver and approval mechanism together", as
     await assert.rejects(async () => host.authenticate(), rejected);
     await assert.rejects(host.driver.status(AbortSignal.abort()), { name: "AbortError" });
   }
+});
+
+test("a Windows backend without the installed helper cannot grant access", async () => {
+  const host = createComputerPlatform("missing-helper-fixture", "win32", "x64", "10.0.19041");
+  assert.match((await host.driver.status()).reason, /未安装/);
+  await assert.rejects(
+    host.authenticate({ pid: process.pid, backendId: "fixture" }, new AbortController().signal)
+  );
+  assert.equal(host.driver.approvalValid(), false);
+  host.driver.reset();
 });

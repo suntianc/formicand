@@ -23,6 +23,8 @@ async function hostFixture(page) {
   };
   await page.exposeFunction("__computerHost", async (input) => {
     state.operations.push(input);
+    if (input.operation.startsWith("app-") || input.operation === "forget-app")
+      return state.appRequest(input);
     if (input.operation === "policy-status")
       return {
         ...(state.savedPolicy ?? state.policy),
@@ -124,6 +126,44 @@ test("web settings show only the selected execution host's permission state", as
     await expect(page.locator("[data-computer-state]")).toHaveText("执行主机窗口访问不可用");
     await expect(permissions).toContainText("执行主机无图形桌面");
     expect(hostRequests).toEqual([]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("Windows app decisions are scoped to the host and saved permissions can be removed offline", async ({
+  page
+}) => {
+  const dashboard = await startDashboard();
+  const host = await hostFixture(page);
+  host.policy = { enabled: true, mode: "control" };
+  host.status.applicationApproval = true;
+  const pending = [
+    { id: "pending-1", taskId: "workspace", title: "<Draft>", application: "Fixture Editor", mode: "control" }
+  ];
+  const remembered = [];
+  host.appRequest = ({ operation, id, decision, key }) => {
+    if (operation === "app-decision" && id === "pending-1" && decision === "remember") {
+      pending.pop();
+      remembered.push({ key: "saved-1", application: "Fixture Editor", mode: "control" });
+    }
+    if (operation === "forget-app" && key === "saved-1") remembered.pop();
+    return { pending: operation === "app-library" ? [] : pending, remembered };
+  };
+  try {
+    await page.goto(dashboard.base);
+    await openSettings(page);
+    const panel = page.locator("[data-app-approvals]");
+    await expect(panel).toContainText("<Draft>");
+    await panel.getByRole("button", { name: "记住此应用" }).click();
+    await expect(panel).not.toContainText("<Draft>");
+    await expect(panel.getByRole("button", { name: "撤销应用许可" })).toBeVisible();
+    host.status.available = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => host.operations.some((r) => r.operation === "app-library")).toBe(true);
+    await panel.getByRole("button", { name: "撤销应用许可" }).click();
+    await expect(panel).toBeHidden();
+    expect(remembered).toEqual([]);
   } finally {
     await dashboard.stop();
   }

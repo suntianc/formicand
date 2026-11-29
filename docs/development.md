@@ -78,9 +78,13 @@ e2e/                    浏览器和 Electron 用户流程测试
 
 ### 跨平台行为
 
-三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，当前仅检测系统图形捕获能力。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+Windows 安装包的窗口访问由 [Windows 驱动](../src/gui/windows-driver.ts) 装配。[应用许可](../src/gui/windows-app-access.ts) 在执行主机保存按应用和模式记住的决定；[本机小窗](../src/gui/windows-helper/src/preview.rs) 根据窗口事件更新 DWM 缩略图和动作指针。
+
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道请求 Windows Hello 本机审批。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。探测捕获要求 build 19041+，桌面 Hello 窗口验证接口要求 build 22000+ 并已配置身份验证。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
+
+Windows Helper 的 `--probe` 只读检查本进程所在会话及输入桌面，再检测图形捕获。它不切换桌面、不请求身份验证，也不签发访问权限；返回 `desktop_unavailable` 表示不能确认当前是已解锁的交互桌面。
 
 | 主窗口  | 标题栏模式            | 菜单栏           | 窗口材质                                             |
 | ------- | --------------------- | ---------------- | ---------------------------------------------------- |

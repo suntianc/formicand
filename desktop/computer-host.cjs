@@ -118,6 +118,7 @@ function createComputerHost({ expected, inspect, isCurrent = () => true, fetchIm
     if (input?.operation === "policy" && input.enabled === false) approval = undefined;
     const version = generation;
     const instance = await currentInstance();
+    const appPolicy = ["app-status", "app-decision", "forget-app"].includes(input?.operation);
     const send = async () => {
       if (privileged && !approval) await requestApproval(instance, version);
       if (!isCurrent() || (privileged && version !== generation)) throw new Error("窗口访问操作已取消");
@@ -126,7 +127,7 @@ function createComputerHost({ expected, inspect, isCurrent = () => true, fetchIm
         headers: {
           "content-type": "application/json",
           "x-formicand-token": instance.token,
-          ...(privileged && approval ? { "x-computer-approval": approval } : {})
+          ...((privileged || appPolicy) && approval ? { "x-computer-approval": approval } : {})
         },
         body: JSON.stringify({ ...identity, input }),
         redirect: "error",

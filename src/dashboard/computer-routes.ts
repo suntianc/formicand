@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { HttpError, readJsonBody, sendJson } from "./http.js";
+import { HttpError, readJsonBody, responseSignal, sendJson } from "./http.js";
 import { ComputerUse, ComputerUseError } from "../gui/computer-use.js";
 
 /** Business clients consume existing grants and can pause or release them. */
@@ -15,7 +15,8 @@ export async function handleComputerRequest(
     return true;
   }
   if (url.pathname === "/api/computer/status" && request.method === "GET") {
-    sendJson(response, 200, await computer.status());
+    const status = await computer.status(responseSignal(response));
+    if (!response.destroyed) sendJson(response, 200, status);
     return true;
   }
   const match = url.pathname.match(
@@ -36,11 +37,7 @@ export async function handleComputerRequest(
   }
   if (request.method !== "POST" || !operation) throw new HttpError(405, "method not allowed");
   const body = await readJsonBody(request, 64 * 1024);
-  const controller = new AbortController();
-  const disconnect = () => {
-    if (!response.writableEnded) controller.abort();
-  };
-  response.once("close", disconnect);
+  const signal = responseSignal(response);
   try {
     if (operation === "pause" || operation === "end") {
       if (operation === "pause") computer.takeOver();
@@ -48,7 +45,7 @@ export async function handleComputerRequest(
       sendJson(response, 200, { session: computer.current(taskId) });
     } else if (operation === "discover") {
       computer.assertRequestEpoch(taskId, epoch);
-      sendJson(response, 200, await computer.discover(taskId, controller.signal));
+      sendJson(response, 200, await computer.discover(taskId, signal));
     } else if (operation === "select") {
       computer.assertRequestEpoch(taskId, epoch);
       if (
@@ -60,13 +57,7 @@ export async function handleComputerRequest(
       )
         throw new ComputerUseError(400, "窗口选择参数不合法");
       sendJson(response, 200, {
-        session: await computer.select(
-          taskId,
-          Number(body.pid),
-          Number(body.windowId),
-          body.mode,
-          controller.signal
-        )
+        session: await computer.select(taskId, Number(body.pid), Number(body.windowId), body.mode, signal)
       });
     } else {
       if (typeof body.sessionId !== "string") throw new ComputerUseError(400, "需要当前会话 ID");
@@ -74,20 +65,29 @@ export async function handleComputerRequest(
         sendJson(response, 200, { session: computer.release(taskId, body.sessionId) });
       else if (operation === "preview")
         sendJson(response, 200, {
-          preview: await computer.refreshPreview(taskId, body.sessionId, controller.signal)
+          preview: await computer.refreshPreview(taskId, body.sessionId, signal)
         });
       else if (operation === "observe")
-        sendJson(response, 200, await computer.observe(taskId, body.sessionId, controller.signal));
+        sendJson(response, 200, await computer.observe(taskId, body.sessionId, signal));
       else if (operation === "wait") {
         if (body.timeoutMs !== undefined && typeof body.timeoutMs !== "number")
           throw new ComputerUseError(400, "timeoutMs 必须是整数");
         sendJson(
           response,
           200,
-          await computer.wait(taskId, body.sessionId, body.condition, body.timeoutMs, controller.signal)
+          await computer.wait(taskId, body.sessionId, body.condition, body.timeoutMs, signal)
         );
       } else {
-        if (typeof body.observationId !== "string") throw new ComputerUseError(400, "需要最近观察 ID");
+        const observationId = typeof body.observationId === "string" ? body.observationId : undefined;
+        if (
+          observationId === undefined &&
+          (body.observationId !== undefined ||
+            !body.action ||
+            typeof body.action !== "object" ||
+            !("type" in body.action) ||
+            body.action.type !== "restore")
+        )
+          throw new ComputerUseError(400, "需要最近观察 ID");
         if (body.observeAfter !== undefined && typeof body.observeAfter !== "boolean")
           throw new ComputerUseError(400, "observeAfter 必须是布尔值");
         sendJson(
@@ -96,9 +96,9 @@ export async function handleComputerRequest(
           await computer.act(
             taskId,
             body.sessionId,
-            body.observationId,
+            observationId,
             body.action,
-            controller.signal,
+            signal,
             body.observeAfter === true
           )
         );
@@ -130,8 +130,6 @@ export async function handleComputerRequest(
       return true;
     }
     throw error;
-  } finally {
-    response.off("close", disconnect);
   }
   return true;
 }

@@ -68,9 +68,13 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
           }),
       ...(error instanceof ComputerRequestError && error.status === 403
         ? {
-            authorizationRequired: true,
+            authorizationRequired: error.metadata.errorCode !== "app_denied",
             nextStep:
-              "读取 computer_status 确认会话与系统权限；需要授权时请用户在设置中开启窗口访问，允许所有对话观察和操作全部应用窗口。"
+              error.metadata.errorCode === "app_approval_required"
+                ? "请用户在执行主机的窗口访问设置中确认本次应用请求，再重新选择窗口。"
+                : error.metadata.errorCode === "app_denied"
+                  ? "用户已拒绝此次应用访问，停止此窗口操作。"
+                  : "读取 computer_status 确认当前会话与所需的主机授权。"
           }
         : {})
     }),
@@ -142,7 +146,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_status",
     label: "Computer Use 状态",
     description:
-      "先读取当前 Task 会话、全局人类授权策略、暂停状态和控制任务。全局开启时使用 computer_discover / computer_select 消费已有授权；暂停必须由用户恢复。未开启时请用户在设置中开启窗口访问，即允许所有对话观察和操作全部应用窗口，无需人工选窗或选择模式。模型不能开启、更改或恢复人类授权。",
+      "读取当前任务会话、窗口访问策略、暂停状态和控制任务。开启后发现并选择窗口；执行主机可要求按应用确认。恢复由用户操作。",
     parameters: Type.Object({}),
     async execute(_id, _params, signal) {
       try {
@@ -200,7 +204,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_select",
     label: "选择任务窗口",
     description:
-      "消费已开启的全局策略，为当前 Task 选择 computer_discover 返回的窗口。模式不能超出人类策略。其他任务持有控制权时等待；该 Task 持有独占观察/连续操作流程直到 computer_release、暂停或取消。同一 Task 可切换窗口，旧会话及观察失效。",
+      "为当前任务选择已发现的窗口。请按会话及新观察的 actionTypes 和控件 actions 决定可执行的动作。Windows 遇到 desktop_busy 时交还给用户或稍后重新选择，不会在后台排队。换窗后重新观察。",
     parameters: Type.Object({
       pid: Type.Integer({ minimum: 1 }),
       windowId: Type.Integer({ minimum: 1 }),
@@ -285,9 +289,19 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
       "在用户已授权控制的窗口执行一个 activate/click/type/key/press/set_value 动作，并返回操作后的新观察。优先用最近 accessibility 树里的 elementId 执行 press/set_value，只用支持的 actions；控件 ID 不能跨观察复用。click 使用 PNG 像素坐标；key 接受 Meta/Control/Alt/Shift 加一个按键名称。dispatchStatus=sent 只表示已发送，unknown 表示投递不确定；两者不能自动重发。必须根据新截图或 accessibility 核对效果；effectVerified=false 不代表任务完成。requiresObservation=true 时先 observe；每个观察只允许一次动作，窗口位置、控件身份/状态或焦点变化会拒绝输入。",
     parameters: Type.Object({
       sessionId: Type.String(),
-      observationId: Type.String(),
+      observationId: Type.Optional(
+        Type.String({
+          description: "普通动作必须携带最近的观察 ID；仅显式 restore 可省略，还原后须重新观察。"
+        })
+      ),
       action: Type.Union([
         Type.Object({ type: Type.Literal("activate") }),
+        Type.Object({
+          type: Type.Literal("restore"),
+          restoreId: Type.String({
+            description: "从 computer_select 或 computer_status 返回的当前会话获取；只可使用一次。"
+          })
+        }),
         Type.Object({
           type: Type.Literal("click"),
           x: Type.Number(),

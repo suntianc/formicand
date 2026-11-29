@@ -93,8 +93,14 @@ export function createDashboardApplication(
   const data = formicandDataPaths(process.env, runtimeConfig, projectRoot);
   let workspaceRoot = data.workspaceRoot;
   const coordinator = new CoordinatorRuntime();
-  const computerPlatform = createComputerPlatform(projectRoot);
-  const computerDriver = options.computerDriver ?? computerPlatform.driver;
+  const computerPlatform = createComputerPlatform(
+    projectRoot,
+    undefined,
+    undefined,
+    undefined,
+    join(dirname(data.globalIndex), "windows-computer-apps.json")
+  );
+  const computerDriver: ComputerDriver = options.computerDriver ?? computerPlatform.driver;
   let folderPickerOpen = false;
   const globalIndexPath = data.globalIndex;
   /**
@@ -112,7 +118,8 @@ export function createDashboardApplication(
   const computerApproval = new ComputerApproval(
     options.computerApprovalAuthenticate ?? computerPlatform.authenticate,
     options.computerApprovalClock,
-    options.computerApprovalTtlMs
+    options.computerApprovalTtlMs,
+    options.computerApprovalAuthenticate ? undefined : computerDriver
   );
   /**
    * Durable receipts for idempotent change commands, beside the sessions and

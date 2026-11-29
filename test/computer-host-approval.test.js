@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createDashboardApplication } from "../dist/src/dashboard/application.js";
+import { WindowsAppAccess } from "../dist/src/gui/windows-app-access.js";
 
 async function fixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "formicand-host-approval-"));
@@ -33,6 +34,7 @@ async function fixture(t, options = {}) {
     port,
     backendIdentity: identity,
     computerApprovalAuthenticate: options.authenticate ?? (async () => true),
+    ...(options.driver ? { computerDriver: options.driver } : {}),
     ...(options.clock ? { computerApprovalClock: options.clock } : {}),
     ...(options.ttl ? { computerApprovalTtlMs: options.ttl } : {})
   });
@@ -62,6 +64,36 @@ async function fixture(t, options = {}) {
   return { app, identity, post, host };
 }
 
+test("disconnecting either HTTP status poll cancels its driver read", async (t) => {
+  let started;
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const f = await fixture(t, {
+    driver: {
+      status: (signal) => {
+        started.resolve(signal);
+        return release.promise;
+      }
+    }
+  });
+  for (const host of [false, true]) {
+    started = Promise.withResolvers();
+    const client = new AbortController();
+    const request = fetch(f.app.dashboardUrl + (host ? "/api/host/computer" : "/api/computer/status"), {
+      method: host ? "POST" : "GET",
+      headers: { "x-formicand-token": process.env.FORMICAND_API_TOKEN, "content-type": "application/json" },
+      ...(host ? { body: JSON.stringify({ ...f.identity, input: { operation: "status" } }) } : {}),
+      signal: client.signal
+    });
+    const signal = await started.promise;
+    client.abort();
+    await assert.rejects(request, { name: "AbortError" });
+    assert.ok(signal instanceof AbortSignal);
+    if (!signal.aborted) await once(signal, "abort", { signal: AbortSignal.timeout(3000) });
+  }
+  release.resolve({});
+});
+
 test("a business credential cannot grant window access before or after local approval", async (t) => {
   let requests = 0;
   const f = await fixture(t, { authenticate: async () => (++requests, true) });
@@ -87,6 +119,46 @@ test("a business credential cannot grant window access before or after local app
     headers: { "x-formicand-token": "business-fixture-token" }
   });
   assert.equal((await state.json()).policy.enabled, true);
+});
+
+test("only the local host can decide an app request or revoke a remembered permission offline", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "computer-app-policy-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const appAccess = new WindowsAppAccess(join(folder, "apps.json"));
+  let authenticated = false;
+  const f = await fixture(t, {
+    driver: {
+      appAccess,
+      approvalValid: () => authenticated,
+      async decideApp(id, decision) {
+        appAccess.decide(id, decision);
+      }
+    },
+    authenticate: async () => (authenticated = true)
+  });
+  const key = "a".repeat(64);
+  const window = { pid: 1, windowId: 2, bundleId: "fixture", title: "Draft", application: "Editor" };
+  assert.throws(() => appAccess.select(key, window, "A", "observe"), { errorCode: "app_approval_required" });
+  const library = { operation: "app-library" };
+  const status = { operation: "app-status" };
+  assert.equal((await f.host(status)).status, 403);
+  assert.deepEqual((await f.host(library)).body.result, { pending: [], remembered: [] });
+  const user = await f.post("/api/session", { clientName: "fixture", protocolVersion: "1.0" });
+  const business = user.body.session.token;
+  const grant = (await f.post("/api/host/computer/approve", f.identity)).body.approval.token;
+  const [pending] = (await f.host(status, grant)).body.result.pending;
+  assert.equal(pending.title, "Draft");
+  const decide = { operation: "app-decision", decision: "remember", id: pending.id };
+  const forget = { operation: "forget-app", key };
+  for (const input of [status, library, decide, forget]) {
+    assert.equal((await f.host(input, grant, business)).status, 403);
+  }
+  assert.equal((await f.host(decide, grant)).status, 200);
+  authenticated = false;
+  assert.equal((await f.host(status, grant)).status, 403);
+  assert.equal((await f.host(library)).body.result.remembered[0].key, key);
+  assert.equal((await f.host(forget)).status, 200);
+  assert.deepEqual((await f.host(library)).body.result.remembered, []);
 });
 
 test("approval is scoped to its backend, expires, and can be revoked", async (t) => {

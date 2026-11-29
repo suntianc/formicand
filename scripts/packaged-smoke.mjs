@@ -38,7 +38,7 @@ export async function runPackagedSmoke() {
       timeout: 5000,
       windowsHide: true
     });
-    assert.match(stdout.trim(), /^(?:true|false|unavailable)$/);
+    assert.match(stdout.trim(), /^(?:true|false|unavailable|desktop_unavailable)$/);
   }
   const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const root = await mkdtemp(join(tmpdir(), "formicand-dir-smoke-"));
@@ -102,6 +102,24 @@ export async function runPackagedSmoke() {
       assert.ok(backend.backendId && Number.isInteger(backend.pid));
       assert.equal(backend.displayedVersion, version);
       if (process.platform === "win32" && attempt === 1) {
+        const computer = await page.evaluate(async () => {
+          const response = await fetch("/api/computer/status", {
+            headers: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
+          });
+          if (!response.ok) throw new Error("Packaged computer status failed");
+          return response.json();
+        });
+        assert.deepEqual(computer.windows, []);
+        assert.ok(
+          computer.available ||
+            [
+              "无法确认执行主机处于已解锁的交互桌面",
+              "执行主机不支持 Windows 图形捕获",
+              "执行主机的 Windows Hello 窗口验证不可用",
+              "执行主机尚未配置 Windows Hello"
+            ].includes(computer.reason),
+          computer.reason
+        );
         assert.equal(await page.evaluate(() => window.formicandDesktop.capabilities.tray), true);
         assert.ok(
           await native.evaluate(async ({ app }) => !(await app.getFileIcon(process.execPath)).isEmpty())

@@ -32,10 +32,14 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 ### Native windows
 
-Mac App only, macOS 14 or newer. Under Settings → Window access click three buttons in turn: **Enable Screen Recording**, **Enable Accessibility**, then **Enable window access**, which is offered once the first two are on and needs local confirmation. Once on, every conversation on that backend can observe and operate every visible application window; clicking again turns it off.
+In Windows x64 development builds, enable Window access in Settings and confirm with Windows Hello on the execution host (Windows 11). Review the app, task, window and requested mode there. Choose Allow once or Remember this app. Revoke a saved decision in the same panel. A competing task can select again after release. Resuming after takeover requires a fresh window selection.
+
+The Windows host shows the live window locally when it is covered. Minimizing the target shows its status. Drag the title, collapse the preview or click Pause to take over. The session and observation report supported actions.
+
+On macOS 14 and later, turn on Screen Recording and Accessibility under Settings → Window access, then enable window access and confirm locally. Every conversation on that backend can then operate eligible application windows.
 
 - While operating, the interface shows the task and window being controlled plus a "Pause · take over" button. Pressing it, or `Ctrl + Option + Esc`, immediately cancels running and queued actions. After a pause the user must click "Resume window access"; an Agent cannot resume it.
-- One task controls the desktop at a time; others queue.
+- One task controls the desktop at a time. macOS queues other tasks. Windows reports that the desktop is busy.
 - Window access does not come back by itself after a backend restart; the user confirms again.
 - A locked screen, secure keyboard entry or revoked system permission makes actions fail.
 

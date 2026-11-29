@@ -62,10 +62,14 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - if: runner.os == 'Windows'
+        run: cargo test --locked --manifest-path src/gui/windows-helper/Cargo.toml --target-dir .tmp/windows-computer-use
       - if: runner.os != 'Windows'
         run: npm run desktop:pack
       - if: runner.os == 'Windows'
         run: npm run desktop:dist
+      - if: runner.os == 'Windows'
+        run: node scripts/windows-computer-smoke.mjs
       - if: runner.os != 'Linux'
         run: node scripts/desktop-smoke.mjs --basic
       - if: runner.os == 'Windows'

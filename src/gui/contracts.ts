@@ -5,7 +5,8 @@ export type GuiAction =
   | { type: "key"; keys: string[] }
   | { type: "press"; elementId: string }
   | { type: "set_value"; elementId: string; value: string }
-  | { type: "activate" };
+  | { type: "activate" }
+  | { type: "restore"; restoreId: string };
 export interface GuiObservation {
   capturedAt: string;
   width: number;
