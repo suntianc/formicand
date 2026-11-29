@@ -12,7 +12,6 @@ export function createBrowserGrant({
   dispatch,
   forget,
   postState,
-  pause,
   reply,
   failure,
   updatePopup,
@@ -25,8 +24,6 @@ export function createBrowserGrant({
   const removedFromGroup = new Set();
   let active = true,
     connected = false,
-    paused = false,
-    pauseKey,
     heartbeat;
   const changed = new Set();
   let discovering = false;
@@ -103,7 +100,6 @@ export function createBrowserGrant({
         origin,
         title,
         native,
-        paused,
         ready: false,
         epoch: 0
       };
@@ -132,16 +128,13 @@ export function createBrowserGrant({
     if (!site(url) || target.username || target.password) throw Error("只支持普通网页地址");
     const sourceId = source?.id;
     const current = () =>
-      active &&
-      !paused &&
-      (!parent || (!parent.paused && parent.current === id)) &&
-      (!source || (!source.paused && ids.get(sourceId) === source));
+      active && (!parent || parent.current === id) && (!source || ids.get(sourceId) === source);
     if (!current()) throw Error("原页操作已中断");
     const windowId =
       source?.windowId ??
       parent?.windowId ??
       (await chrome.windows.getLastFocused({ windowTypes: ["normal"] })).id;
-    if (!current()) throw Error("会话已暂停");
+    if (!current()) throw Error("原页操作已中断");
     const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: false });
     let navigating = false;
     try {
@@ -205,21 +198,6 @@ export function createBrowserGrant({
       chrome.tabs.onRemoved.removeListener(closed);
     }
   }
-  function setPaused(next) {
-    paused = next;
-    native.postMessage({ type: "browser", paused });
-    for (const s of ids.values()) {
-      if (next) {
-        pause(s);
-        s.bound?.();
-      } else if (s.paused) {
-        s.paused = false;
-        s.page?.postMessage({ type: "policy", paused: false });
-        postState(s);
-      }
-    }
-    updatePopup();
-  }
   async function command(message) {
     const s = ids.get(message.command.pageId);
     try {
@@ -233,7 +211,7 @@ export function createBrowserGrant({
           });
         return;
       }
-      if (!s || s.paused || paused) throw Error("网页授权已结束或暂停");
+      if (!s) throw Error("网页授权已结束");
       if (!s.ready && message.command.operation !== "observe") throw Error("页面已变化，请重新观察");
       if (!s.working) {
         const original = await chrome.tabs.get(s.tabId);
@@ -248,8 +226,7 @@ export function createBrowserGrant({
         await addDetail(original.url, undefined, undefined, s);
       }
       if (!s.ready) await waitForDocument(s.tabId);
-      if (!active || s.paused || paused || ids.get(message.command.pageId) !== s)
-        throw Error("页面已变化，请重新观察");
+      if (!active || ids.get(message.command.pageId) !== s) throw Error("页面已变化，请重新观察");
       if (!s.ready) {
         const ready = Promise.withResolvers();
         s.bound = ready.resolve;
@@ -263,8 +240,7 @@ export function createBrowserGrant({
         }
       }
       if (!active) return;
-      if (s.paused || paused || !s.ready || ids.get(message.command.pageId) !== s)
-        throw Error("网页尚未就绪，请重新观察");
+      if (!s.ready || ids.get(message.command.pageId) !== s) throw Error("网页尚未就绪，请重新观察");
       await dispatch(s, message);
     } catch (error) {
       if (active)
@@ -316,13 +292,13 @@ export function createBrowserGrant({
           version,
           browserName: navigator.userAgent.includes("Edg/") ? "Edge" : "Chrome"
         });
-        native.postMessage({ type: "browser", paused });
+        // Protocol 2 hosts expect this field even for a connection without pause controls.
+        native.postMessage({ type: "browser", paused: false });
       } else if (message.type === "browser-ready") handshake.resolve();
       else if (message.type === "command") void command(message);
-      else if (message.type === "pause") {
-        pauseKey = message.key;
-        setPaused(true);
-      } else if (message.error) handshake.reject(Error(message.error));
+      // Old desktop clients can still withdraw control with a protocol 2 pause frame.
+      else if (message.type === "pause") end("ended");
+      else if (message.error) handshake.reject(Error(message.error));
     });
     chrome.permissions.onRemoved.addListener(permissionsRemoved);
     try {
@@ -348,9 +324,6 @@ export function createBrowserGrant({
   }
   return {
     label,
-    get paused() {
-      return paused || [...sessions.values()].some((s) => s.paused);
-    },
     start,
     index,
     remove,
@@ -359,14 +332,6 @@ export function createBrowserGrant({
       copiedSources.delete(tabId);
       remove(tabId);
     },
-    end,
-    pause: () => setPaused(true),
-    resume() {
-      if (pauseKey) {
-        native.postMessage({ type: "resume", key: pauseKey });
-        pauseKey = undefined;
-      }
-      setPaused(false);
-    }
+    end
   };
 }

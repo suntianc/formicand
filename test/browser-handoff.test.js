@@ -13,7 +13,7 @@ import {
 } from "../dist/src/gui/browser-handoff.js";
 
 test(
-  "a handed tab belongs to one receiver, pauses pending work and disappears on disconnect",
+  "a legacy extension can withdraw a page during an in-flight command",
   { skip: process.platform !== "win32", timeout: 15000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "formicand-handoff-test-"));

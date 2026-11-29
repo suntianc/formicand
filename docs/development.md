@@ -69,7 +69,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                 |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                     |
 
-Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
+Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识，客户端可结束控制。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
 
 改的时候：
 
@@ -223,7 +223,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 | `/api/model-settings`、`/api/models`             | 模型供应商和模型                                                                                                                                              |
 | `/api/agents`、`/api/skills`、`/api/mcp`         | 自定义 Agent、技能、MCP 服务                                                                                                                                  |
 | `/api/memory`                                    | 记忆；Main 经 `/api/tasks/:id/memory` 读写，经 `/api/tasks/:id/history` 搜、读本项目的其他会话                                                                |
-| `/api/tasks/:id/browser-handoff`                 | Windows 已交接标签页的状态、暂停与释放（用户客户端）                                                                                                          |
+| `/api/tasks/:id/browser-handoff`                 | Windows 会话浏览器的连接状态与结束控制（用户客户端）                                                                                                          |
 | `/api/computer`                                  | 窗口访问状态                                                                                                                                                  |
 | `/api/web-search-settings`、`/api/main-capacity` | 联网搜索、外部 Main 名额                                                                                                                                      |
 | `/api/backend`、`/api/host`                      | 后端实例身份、桌面宿主专用接口                                                                                                                                |

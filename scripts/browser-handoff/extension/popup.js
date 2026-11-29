@@ -25,12 +25,8 @@ function row(connection) {
   const title = document.createElement("p");
   title.textContent = connection.label;
   section.append(title);
-  if (connection.stopped) section.append(button("重新连接", connection.id, "resume"));
-  else if (connection.connected)
-    section.append(
-      button(connection.paused ? "继续" : "暂停", connection.id, connection.paused ? "resume" : "pause"),
-      button("结束控制", connection.id, "end")
-    );
+  if (connection.stopped) section.append(button("重新连接", connection.id, "reconnect"));
+  else if (connection.connected) section.append(button("结束控制", connection.id, "end"));
   return section;
 }
 async function refresh() {

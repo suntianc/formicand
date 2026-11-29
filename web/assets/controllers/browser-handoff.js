@@ -25,39 +25,33 @@ export function installBrowserHandoff({ api, getSelectedTaskId, showToast }) {
       const row = document.createElement("div");
       row.className = "browser-handoff-controls";
       const title = document.createElement("span");
-      title.textContent = (page.title || page.origin) + (page.paused ? " · " + ui("已暂停") : "");
+      title.textContent = page.title || page.origin;
       title.title = page.origin;
       row.append(title);
-      for (const [operation, label] of [
-        ["pause", ui("暂停")],
-        ["end", ui("结束控制")]
-      ]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "app-button is-secondary";
-        button.textContent = label;
-        button.disabled = operation === "pause" && page.paused;
-        const id = selected,
-          version = generation;
-        button.onclick = async () => {
-          if (id !== getSelectedTaskId() || version !== generation) return;
-          button.disabled = true;
-          try {
-            ++requestId;
-            await api(endpoint(id), {
-              method: "POST",
-              body: JSON.stringify({ operation, pageId: page.pageId })
-            });
-            if (version === generation) await refresh();
-          } catch (error) {
-            if (version === generation) {
-              button.disabled = false;
-              showToast(error.message);
-            }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "app-button is-secondary";
+      button.textContent = ui("结束控制");
+      const id = selected,
+        version = generation;
+      button.onclick = async () => {
+        if (id !== getSelectedTaskId() || version !== generation) return;
+        button.disabled = true;
+        try {
+          ++requestId;
+          await api(endpoint(id), {
+            method: "POST",
+            body: JSON.stringify({ operation: "end", pageId: page.pageId })
+          });
+          if (version === generation) await refresh();
+        } catch (error) {
+          if (version === generation) {
+            button.disabled = false;
+            showToast(error.message);
           }
-        };
-        row.append(button);
-      }
+        }
+      };
+      row.append(button);
       bar.append(row);
     }
   }

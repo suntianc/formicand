@@ -12,7 +12,7 @@ const pages = z.object({
     z.object({ pageId: z.string().uuid(), title: z.string(), origin: z.string(), paused: z.boolean() })
   )
 });
-export type HandoffControl = { operation: "status" } | { operation: "pause" | "end"; pageId: string };
+export type HandoffControl = { operation: "status" } | { operation: "end"; pageId: string };
 type ListedPages = z.infer<typeof pages>["pages"];
 
 async function askReceiver(id: string, key: string, command: HandoffControl): Promise<ListedPages> {

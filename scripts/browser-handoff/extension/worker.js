@@ -45,7 +45,6 @@ const connections = connectConversations({
       dispatch,
       forget,
       postState,
-      pause,
       reply,
       failure,
       updatePopup,
@@ -69,19 +68,12 @@ function updatePopup() {
 }
 function postState(s) {
   if (s.registry.get(s.tabId) !== s || s.opening) return;
-  s.native.postMessage({ type: "tab", pageId: s.id, origin: s.origin, title: s.title, paused: s.paused });
+  s.native.postMessage({ type: "tab", pageId: s.id, origin: s.origin, title: s.title, paused: false });
 }
 function reply(s, id, result) {
   if (s.current !== id) return;
   s.current = null;
   s.native.postMessage({ type: "reply", id, result });
-}
-function pause(s) {
-  s.paused = true;
-  updatePopup();
-  s.page?.postMessage({ type: "policy", paused: true });
-  if (s.current) reply(s, s.current, failure("操作已中断，请重新观察", "unknown"));
-  postState(s);
 }
 function forget(s) {
   if (s.registry.get(s.tabId) !== s) return;
@@ -96,7 +88,7 @@ function forget(s) {
 async function groupCopy(s) {
   owners.set(s.tabId, s);
   await serializeLayout(async () => {
-    if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
+    if (s.registry.get(s.tabId) !== s) throw Error("页面已结束控制");
     const peer = [...owners.values()].find(
       (p) => p !== s && p.task === s.task && p.windowId === s.windowId && p.groupId >= 0
     );
@@ -119,7 +111,7 @@ async function openDetail(s, id, url) {
     reply(s, id, failure("扩展无法访问此网站"));
     return;
   }
-  if (s.paused || s.current !== id || s.registry.get(s.tabId) !== s) return;
+  if (s.current !== id || s.registry.get(s.tabId) !== s) return;
   await s.addDetail(url, s, id);
   reply(s, id, { ok: true, text: "详情已在后台打开，请使用 list 查看。", dispatchStatus: "sent" });
 }
@@ -132,10 +124,11 @@ async function bind(s) {
   old?.disconnect();
   const tab = await chrome.tabs.get(s.tabId);
   if (!current()) return;
-  if (owners.get(s.tabId) !== s || tab.groupId !== s.groupId || site(tab.url) !== s.origin) {
-    pause(s);
-    return;
+  if (owners.get(s.tabId) !== s || tab.groupId !== s.groupId) {
+    s.leaveGroup();
+    throw Error("标签页已移出会话组");
   }
+  if (site(tab.url) !== s.origin) throw Error("页面已导航，请重新观察");
   const [target] = await chrome.scripting.executeScript({ target: { tabId: s.tabId }, files: ["page.js"] });
   if (!current()) return;
   const port = chrome.tabs.connect(s.tabId, { documentId: target.documentId, name: "formicand-page" });
@@ -144,19 +137,14 @@ async function bind(s) {
     if (!current() || s.page !== port) return;
     if (message.type === "ready") {
       if (message.origin !== s.origin) {
-        pause(s);
+        s.bound?.();
         port.disconnect();
         return;
       }
       s.ready = true;
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
-      port.postMessage({ type: "policy", paused: s.paused });
       postState(s);
-      return;
-    }
-    if (message.type === "takeover") {
-      pause(s);
       return;
     }
     if (message.type !== "reply" || s.current !== message.id) return;
@@ -179,7 +167,7 @@ async function bind(s) {
   });
 }
 async function dispatch(s, message) {
-  if (s.paused || !s.ready || s.current) {
+  if (!s.ready || s.current) {
     s.native.postMessage({ type: "reply", id: message.id, result: failure("页面暂不可操作") });
     return;
   }
@@ -193,7 +181,7 @@ async function dispatch(s, message) {
       s.leaveGroup();
       return;
     }
-    if (site(tab.url) !== s.origin || epoch !== s.epoch || s.paused || !s.ready) {
+    if (site(tab.url) !== s.origin || epoch !== s.epoch || !s.ready) {
       reply(s, message.id, failure("页面已变化，请重新观察"));
       return;
     }
@@ -239,7 +227,7 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
 async function popup(message) {
   if (message.operation === "status") return connections.status();
   if (message.operation === "automatic") await connections.toggle(message.enabled === true);
-  else if (message.task && ["pause", "resume", "end"].includes(message.operation))
+  else if (message.task && ["reconnect", "end"].includes(message.operation))
     await connections.control(message.task, message.operation);
   else throw Error("无效操作");
   return {};

@@ -239,12 +239,28 @@ for (const vendor of ["Edge", "Chrome"])
         false
       );
       const secondCopy = ctx.pages().find((p) => p !== other && p.url() === other.url());
-      await secondCopy.locator("#draft").fill("human takeover of the copy");
-      await until(
-        () => second.execute({ operation: "list" }),
-        (r) => r.pages.find((p) => p.pageId === separate.pageId)?.paused,
-        "human takeover of copy"
-      );
+      await secondCopy.locator("#draft").fill("operator edits the working copy");
+      const previousControl = JSON.parse(otherResult.text).controls.find((c) => c.role === "textarea");
+      const stale = await second.execute({
+        operation: "fill",
+        pageId: separate.pageId,
+        elementId: previousControl.id,
+        value: "stale input"
+      });
+      assert.equal(stale.ok, false);
+      assert.equal(stale.dispatchStatus, "not_sent");
+      assert.equal(await secondCopy.locator("#draft").inputValue(), "operator edits the working copy");
+      const afterTyping = await second.execute({ operation: "observe", pageId: separate.pageId });
+      assert.equal(afterTyping.ok, true, afterTyping.text);
+      const draftControl = JSON.parse(afterTyping.text).controls.find((c) => c.role === "textarea");
+      const fillDraft = await second.execute({
+        operation: "fill",
+        pageId: separate.pageId,
+        elementId: draftControl.id,
+        value: "agent continues"
+      });
+      assert.equal(fillDraft.ok, true, fillDraft.text);
+      assert.equal(await secondCopy.locator("#draft").inputValue(), "agent continues");
       await other.bringToFront();
       const favorite = (await inspect()).controls.find((c) => c.name === "Favorites");
       const opened = await receiver.execute({
@@ -353,8 +369,6 @@ for (const vendor of ["Edge", "Chrome"])
       );
       assert.ok(await other.evaluate(() => document.hasFocus()));
       const [grant] = await control({ operation: "status" });
-      await control({ operation: "pause", pageId: grant.pageId });
-      await assert.rejects(receiver.execute({ operation: "observe", pageId: target.pageId }), /暂停/);
       await control({ operation: "end", pageId: grant.pageId });
       assert.equal((await list()).pages.length, 0);
       assert.equal(
@@ -392,24 +406,50 @@ for (const vendor of ["Edge", "Chrome"])
       assert.equal(await popup.locator("form,select").count(), 0);
       assert.ok(await popup.locator("h1 img").evaluate((img) => img.complete && img.naturalWidth > 0));
       const secondRow = popup.locator("#connections section").filter({ hasText: "Second conversation" });
-      await secondRow.getByRole("button", { name: "继续" }).click();
-      await until(
-        () => second.execute({ operation: "list" }),
-        (r) => r.pages.find((p) => p.pageId === separate.pageId)?.paused === false,
-        "resume with popup"
-      );
+      await secondRow.getByRole("button", { name: "结束控制" }).waitFor();
+      assert.deepEqual(await secondRow.getByRole("button").allTextContents(), ["结束控制"]);
       await secondCopy.bringToFront();
       await secondCopy.evaluate(() => {
         const frame = document.createElement("iframe");
         frame.srcdoc = "<textarea></textarea>";
         document.body.append(frame);
       });
-      await secondCopy.frameLocator("iframe").locator("textarea").click();
-      await until(
-        () => second.execute({ operation: "list" }),
-        (r) => r.pages.find((p) => p.pageId === separate.pageId)?.paused === true,
-        "iframe takeover"
+      const beforeFrameClick = await second.execute({ operation: "observe", pageId: separate.pageId });
+      const beforeFrameControl = JSON.parse(beforeFrameClick.text).controls.find(
+        (c) => c.role === "textarea"
       );
+      const frame = secondCopy.frameLocator("iframe");
+      await frame.locator("textarea").click();
+      const frameStale = await second.execute({
+        operation: "fill",
+        pageId: separate.pageId,
+        elementId: beforeFrameControl.id,
+        value: "stale input"
+      });
+      assert.equal(frameStale.dispatchStatus, "not_sent");
+      assert.equal(frameStale.ok, false);
+      const afterFrameClick = await second.execute({ operation: "observe", pageId: separate.pageId });
+      assert.equal(afterFrameClick.ok, true, afterFrameClick.text);
+      await frame.locator("body").evaluate((body) => {
+        const otp = document.createElement("input");
+        otp.autocomplete = "one-time-code";
+        body.append(otp);
+      });
+      const iframeLogin = await second.execute({ operation: "observe", pageId: separate.pageId });
+      assert.equal(iframeLogin.ok, false);
+      assert.match(iframeLogin.text, /身份验证/);
+      await frame.locator("input").evaluate((el) => el.remove());
+      await secondCopy.evaluate(() => {
+        const password = document.createElement("input");
+        password.type = "password";
+        document.body.append(password);
+      });
+      const login = await second.execute({ operation: "observe", pageId: separate.pageId });
+      assert.equal(login.ok, false);
+      assert.match(login.text, /身份验证/);
+      await secondCopy.locator("input[type=password]").evaluate((el) => el.remove());
+      const afterLogin = await second.execute({ operation: "observe", pageId: separate.pageId });
+      assert.equal(afterLogin.ok, true, afterLogin.text);
       await popup.getByLabel("自动连接本机会话").uncheck();
       await until(
         () => second.execute({ operation: "list" }),

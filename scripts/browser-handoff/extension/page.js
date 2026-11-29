@@ -9,7 +9,6 @@
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
     channel?.disconnect();
     channel = port;
-    let paused = true;
     let elements = new Map();
     let marker, anchor, timer, frame, resizeObserver, layoutObserver;
     function resetCursor() {
@@ -83,22 +82,17 @@
       layoutObserver.observe({ type: "layout-shift" });
       timer = setTimeout(resetCursor, 850);
     }
-    function suspend() {
-      paused = true;
+    function invalidateObservation() {
       elements.clear();
       resetCursor();
     }
     function human(event) {
-      if (!event.isTrusted || paused) return;
-      suspend();
-      port.postMessage({ type: "takeover" });
+      if (event.isTrusted) invalidateObservation();
     }
     function frameFocus() {
+      // Input in an embedded document does not bubble into this one.
       setTimeout(() => {
-        if (!paused && document.activeElement instanceof HTMLIFrameElement) {
-          suspend();
-          port.postMessage({ type: "takeover" });
-        }
+        if (channel === port && document.activeElement instanceof HTMLIFrameElement) invalidateObservation();
       }, 0);
     }
     addEventListener("blur", frameFocus);
@@ -108,7 +102,7 @@
     for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
     document.addEventListener("visibilitychange", visibility);
     port.onDisconnect.addListener(() => {
-      suspend();
+      invalidateObservation();
       if (channel === port) channel = undefined;
       for (const kind of ["pointerdown", "keydown", "beforeinput"]) removeEventListener(kind, human, true);
       removeEventListener("blur", frameFocus);
@@ -127,9 +121,17 @@
       );
     }
     function authenticationPage() {
-      return [...document.querySelectorAll('input[type=password],input[autocomplete~="one-time-code"]')].some(
-        visible
-      );
+      // Inspect only the focused document chain; cross-origin frame contents are outside this tool.
+      let doc = document;
+      while (doc) {
+        if (
+          [...doc.querySelectorAll('input[type=password],input[autocomplete~="one-time-code"]')].some(visible)
+        )
+          return true;
+        const focused = doc.activeElement;
+        doc = focused?.localName === "iframe" ? focused.contentDocument : null;
+      }
+      return false;
     }
     function name(el) {
       return (
@@ -193,15 +195,8 @@
       return { ok, text, dispatchStatus };
     }
     function execute(cmd) {
-      if (paused) return result(false, "已暂停");
-      if (document.activeElement instanceof HTMLIFrameElement) {
-        suspend();
-        port.postMessage({ type: "takeover" });
-        return result(false, "用户正在子页面中操作");
-      }
       if (authenticationPage()) {
-        suspend();
-        port.postMessage({ type: "takeover" });
+        invalidateObservation();
         return result(false, "请用户完成身份验证");
       }
       if (cmd.operation === "observe") return result(true, observe());
@@ -272,12 +267,7 @@
     }
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
-      if (message.type === "policy") {
-        suspend();
-        paused = message.paused;
-        return;
-      }
-      if (message.type !== "command") return;
+      if (message.type !== "command" || channel !== port) return;
       let reply;
       try {
         reply = execute(message.command);

@@ -93,7 +93,6 @@ export function connectConversations({ host, version, start, updatePopup }) {
         connections: [...tasks.values()].map((t) => ({
           ...t,
           stopped: Boolean(stopped[t.id]),
-          paused: scopes.get(t.id)?.paused || false,
           connected: scopes.has(t.id)
         }))
       };
@@ -119,13 +118,11 @@ export function connectConversations({ host, version, start, updatePopup }) {
       await ready;
       const scope = scopes.get(id);
       if (!tasks.has(id)) throw Error("会话已结束");
-      if (op === "resume") {
+      if (op === "reconnect") {
         delete stopped[id];
         await saveStopped();
-        if (scope) scope.resume();
-        else startTask(tasks.get(id));
-      } else if (op === "pause" && scope) scope.pause();
-      else if (op === "end") {
+        startTask(tasks.get(id));
+      } else if (op === "end") {
         stopped[id] = true;
         await saveStopped();
         scope?.end();

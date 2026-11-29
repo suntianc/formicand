@@ -18,7 +18,7 @@ export async function handleBrowserHandoffRequest(
   let command: HandoffControl = { operation: "status" };
   if (request.method === "POST") {
     const parsed = z
-      .object({ operation: z.enum(["pause", "end"]), pageId: z.string().uuid() })
+      .object({ operation: z.literal("end"), pageId: z.string().uuid() })
       .strict()
       .safeParse(await readJsonBody(request, 1024));
     if (!parsed.success) throw new HttpError(400, "无效的标签页控制请求");

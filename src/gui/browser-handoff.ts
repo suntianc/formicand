@@ -76,8 +76,8 @@ type Page = {
   socket: Socket;
   origin: string;
   title: string;
+  // Older extensions can report a suspended grant. Keep honoring it until they reconnect.
   paused: boolean;
-  pauseKey?: string;
   pending?: { id: string; finish: (reply: Reply) => void };
 };
 
@@ -213,7 +213,7 @@ export class BrowserHandoff {
         const control = z
           .object({
             key: z.literal(this.key),
-            operator: z.enum(["status", "pause", "end"]),
+            operator: z.enum(["status", "end"]),
             pageId: pageId.optional()
           })
           .strict()
@@ -224,12 +224,6 @@ export class BrowserHandoff {
           if (operator !== "status" && !held) {
             socket.end(handoffFrame({ error: "此标签页交接已结束" }));
             return;
-          }
-          if (held && operator === "pause") {
-            held.pauseKey = randomUUID();
-            held.paused = true;
-            held.pending?.finish(uncertain);
-            held.socket.write(handoffFrame({ type: "pause", key: held.pauseKey }));
           }
           if (held && operator === "end") {
             this.disconnectPeer(held);
@@ -311,14 +305,6 @@ export class BrowserHandoff {
         }
         return;
       }
-      const resume = z
-        .object({ type: z.literal("resume"), key: z.string().uuid() })
-        .strict()
-        .safeParse(message);
-      if (resume.success && page) {
-        if (page.pauseKey === resume.data.key) delete page.pauseKey;
-        return;
-      }
       const state = stateMessage.safeParse(message);
       if (state.success) {
         const { origin, title, paused } = state.data;
@@ -365,12 +351,12 @@ export class BrowserHandoff {
       pageId: p.id,
       origin: p.origin,
       title: p.title,
-      paused: p.paused || Boolean(p.pauseKey)
+      paused: p.paused
     }));
   }
   private modelPages(): ListedTab[] {
     return [...this.peers.values()].flatMap((p) => {
-      const paused = p.paused || Boolean(p.pauseKey);
+      const paused = p.paused;
       return p.tabs
         ? [...p.tabs.values()].map((t) => ({
             ...t,
@@ -418,7 +404,7 @@ export class BrowserHandoff {
               : "no_extension_contact";
     const hints = {
       ready: "",
-      paused: "请在 Formicand 扩展中点击「继续」。",
+      paused: "旧版浏览器扩展已暂停，请更新扩展或结束控制。",
       no_web_tabs: "浏览器已连接，可以用 open 在会话组内后台打开目标网址。",
       disconnected: "浏览器已断开。下次使用浏览器时，通过 list 重新连接并取得新的页面标识。",
       connecting: "请确认浏览器正在运行，且 Formicand 扩展已开启自动连接。",
@@ -428,7 +414,7 @@ export class BrowserHandoff {
       pages,
       browsers: [...this.peers.values()]
         .filter((p) => p.browserName && p.tabs)
-        .map((p) => ({ browserId: p.id, name: p.browserName, paused: p.paused || Boolean(p.pauseKey) })),
+        .map((p) => ({ browserId: p.id, name: p.browserName, paused: p.paused })),
       receiver: this.label,
       status,
       nativeHostInstalled,
@@ -486,14 +472,9 @@ export class BrowserHandoff {
         p.tabs ? p.tabs.has(command.pageId) : p.id === command.pageId
       );
     }
-    if (
-      !page ||
-      page.paused ||
-      page.pauseKey ||
-      (command.operation !== "open" && page.tabs?.get(command.pageId)?.paused) ||
-      this.closed
-    )
-      throw new Error("标签页标识已失效或已暂停，请重新 list 并 observe 后再操作");
+    if (!page || this.closed) throw new Error("标签页标识已失效，请重新 list 并 observe 后再操作");
+    if (page.paused || (command.operation !== "open" && page.tabs?.get(command.pageId)?.paused))
+      throw new Error("旧版浏览器扩展已暂停，请更新扩展或结束控制。");
     if (page.pending) throw new Error("此页仍有操作执行中");
     return new Promise<Reply>((resolve) => {
       const id = randomUUID();

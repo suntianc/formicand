@@ -39,10 +39,11 @@ test("conversation takeover controls reach only the handed page in the selected 
     await page.locator('[data-task="other-task"]').click();
     await expect(bar).toHaveCount(0);
     await page.locator('[data-task="handoff-owner"]').click();
-    await bar.getByRole("button", { name: "暂停" }).click();
-    await expect(bar).toContainText("已暂停");
-    await expect(bar.getByRole("button", { name: "暂停" })).toBeDisabled();
-    expect((await receiver.execute({ operation: "list" })).pages[0].paused).toBe(true);
+    await expect(bar.getByRole("button")).toHaveText(["结束控制"]);
+    const rejected = await page.request.post(dashboard.base + "/api/tasks/" + task + "/browser-handoff", {
+      data: { operation: "pause", pageId: (await receiver.execute({ operation: "list" })).pages[0].pageId }
+    });
+    expect(rejected.status()).toBe(400);
     await bar.getByRole("button", { name: "结束控制" }).click();
     await expect(bar).toHaveCount(0);
     expect((await receiver.execute({ operation: "list" })).pages).toEqual([]);

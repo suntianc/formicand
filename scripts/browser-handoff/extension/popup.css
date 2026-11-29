@@ -43,11 +43,6 @@ p {
 #connections section {
   margin: 10px 0;
 }
-#connections button + button {
-  margin-left: 6px;
-  background: ButtonFace;
-  color: ButtonText;
-}
 #notice:not(:empty) {
   margin: 8px 0 0;
 }
