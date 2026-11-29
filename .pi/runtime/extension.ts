@@ -843,7 +843,6 @@ async function registerMainExtension(pi: ExtensionAPI) {
     additionalGroups: handoffGroups,
     workspaceRoot,
     taskId,
-    mainRunId,
     // Read per refresh: a resident Main can move to a text-only connection
     // between turns, and image-only tools go with the model that can see.
     get supportsImages() {

@@ -7,15 +7,18 @@ import { join } from "node:path";
 import { PNG } from "pngjs";
 import { chromium } from "playwright-core";
 import { BrowserUse } from "../dist/src/gui/browser-use.js";
-import { browserFixture, browserTestOptions } from "./browser-fixture.mjs";
+import { browserFixture, browserOptions } from "./browser-fixture.mjs";
+import { installedChromium } from "../dist/src/platform/chromium-executable.js";
 
+const executable = installedChromium(chromium.executablePath());
+const browserTestOptions = browserOptions(executable);
 const role = (name, role = "button") => ({ kind: "role", role, name });
 async function setup(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "formicand-browser-use-"));
   const fixture = await browserFixture();
   const controller = new BrowserUse({
     taskDirectory: root,
-    executablePath: chromium.executablePath(),
+    executablePath: executable,
     ...options
   });
   t.after(async () => {
@@ -317,6 +320,16 @@ test(
   }
 );
 
+test(
+  "Windows opens the local browser fixture in an isolated context with the default browser discovery",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const { controller, fixture } = await setup(t, { executablePath: undefined });
+    const page = await controller.execute("browser_open", { url: fixture.url });
+    assert.match(page.ariaSnapshot, /Cookie: empty/);
+  }
+);
+
 test("model arguments cannot supply profiles/scripts/executables and a missing browser has installation guidance", async (t) => {
   const { controller } = await setup(t, { executablePath: "/formicand-browser-fixture-no-binary" });
   await assert.rejects(
@@ -333,7 +346,9 @@ test("model arguments cannot supply profiles/scripts/executables and a missing b
   await assert.rejects(
     controller.execute("browser_open", { url: "https://example.com" }),
     (value) =>
-      value.errorCode === "browser_unavailable" && /playwright-core install chromium/.test(value.message)
+      value.errorCode === "browser_unavailable" &&
+      /playwright-core install chromium/.test(value.message) &&
+      /attached_browser/.test(value.message)
   );
   await controller.dispose();
   await assert.rejects(controller.execute("browser_open", { url: "https://example.com" }), error("closed"));

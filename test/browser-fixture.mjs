@@ -3,12 +3,15 @@ import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-export const browserTestOptions = {
-  timeout: 30000,
-  skip: existsSync(chromium.executablePath())
-    ? false
-    : "Chromium absent: npx --yes --package=playwright-core@1.63.0 playwright-core install chromium"
-};
+export function browserOptions(executable) {
+  return {
+    timeout: 30000,
+    skip: existsSync(executable)
+      ? false
+      : "Chromium absent: npx --yes --package=playwright-core@1.63.0 playwright-core install chromium"
+  };
+}
+export const browserTestOptions = browserOptions(chromium.executablePath());
 
 export async function browserFixture() {
   let slowStarted;

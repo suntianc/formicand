@@ -8,10 +8,13 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { chromium } from "playwright-core";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
-import { browserFixture, browserTestOptions } from "./browser-fixture.mjs";
+import { browserFixture, browserOptions } from "./browser-fixture.mjs";
+import { installedChromium } from "../dist/src/platform/chromium-executable.js";
 import { createImageArchive } from "../dist/src/tools/image-archive.js";
 import { withoutMainState } from "./fixtures/main-state.mjs";
 
+const executable = installedChromium(chromium.executablePath());
+const browserTestOptions = browserOptions(executable);
 const exec = promisify(execFile);
 test(
   "real Main Pi → owned Chromium → semantic action → downloaded file and archived PNG feedback",
@@ -148,7 +151,7 @@ test(
           FORMICAND_WORKSPACE: workspace,
           FORMICAND_TASK_ID: "browser-task",
           FORMICAND_RUN_ID: "browser-run",
-          FORMICAND_BROWSER_EXECUTABLE: chromium.executablePath(),
+          FORMICAND_BROWSER_EXECUTABLE: executable,
           PI_CODING_AGENT_DIR: join(root, "pi"),
           FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
           FORMICAND_DISABLE_SESSION_TITLES: "1",

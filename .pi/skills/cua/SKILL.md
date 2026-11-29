@@ -8,7 +8,7 @@ description: Operate a web interface or authorized desktop window using Formican
 Choose the surface for the user's target:
 
 - Enable the `browser` group for a new, isolated Chromium session. It has no access to the user's own browser profile, cookies or tabs.
-- For a signed-in Windows Chrome or Edge tab, enable `attached_browser` and call `browser_handoff` with `operation: "list"`. If absent, ask the user to hand the tab to this task in the extension. Observe before acting and after each input. Leave sign-in to the user.
+- On Windows enable `computer` for signed-in Chrome/Edge. Start each browser task with `browser_handoff list`. It reuses the live connection or reconnects on demand. Use fresh page and element IDs after reconnecting. Observe the target to open a background copy at the same URL in this conversation’s tab group. Reuse its page ID for later actions. The copy shares profile login cookies. Unsaved forms stay in the original. Links open in the group. Human input in the copy pauses it. Verify after acting. Handle connection checks silently. If connecting fails and blocks the task, report the returned hint.
 - Enable the `computer` group for an existing native window. Start with `computer_status` and reuse an active human grant through its `sessionId`. You cannot enable or resume desktop authorization; a paused or revoked session stays paused.
 - Enable `cua` as well when JavaScript simplifies several known steps; also enable the group the script drives.
 

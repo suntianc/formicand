@@ -8,11 +8,11 @@
 
 ## Built-in capabilities
 
-`browser`, `computer` and `cua` are tool groups that start unloaded; Main opens them with `enable_tools` and Subagents do not inherit them. The `browser` group drives Formicand's own Chromium when the model takes images and Chromium is installed; `computer` operates this machine's application windows when the user turned window access on in the App; `cua` chains either group's steps in JavaScript. Every action builds on the latest observation, an observation or control ID expires after use, and a `not_sent` result may be corrected and retried while `sent` and `unknown` are never repeated before the target's real state is observed. A `condition_met` wait only proves the interface condition, not the result the user wanted.
+`browser`, `computer` and `cua` are tool groups that start unloaded; Main opens them with `enable_tools` and Subagents do not inherit them. When the conversation resumes in a new run, its selected groups are restored for the first request, subject to the current model, installed tools and permissions. The `browser` group drives Formicand's own Chromium when the model takes images and Chromium is installed; `computer` operates this machine's application windows when the user turned window access on in the App; `cua` chains either group's steps in JavaScript. Every action builds on the latest observation, an observation or control ID expires after use, and a `not_sent` result may be corrected and retried while `sent` and `unknown` are never repeated before the target's real state is observed. A `condition_met` wait only proves the interface condition, not the result the user wanted.
 
 ### Browser
 
-On Windows 11 x64, a local conversation can also work in a Chrome or Edge tab handed over by its user. Run `resources\browser-handoff\install.ps1` from the Windows installation (in a source checkout, use `scripts\browser-handoff\install.ps1`). Load the unpacked extension from the directory it prints in your browser’s extensions settings. Ask the conversation to use an existing tab, then choose that task in the Formicand extension on the original page. The optional site permission enables background detail tabs. Use the extension to pause, resume or release the page. The `attached_browser` group exposes `browser_handoff` for reading and operating controls. Clicking or typing in the target takes over from the Agent pointer. Authentication is completed by the user.
+On Windows 11 x64, run `resources\browser-handoff\install.ps1` from the installation (or `scripts\browser-handoff\install.ps1` from source) and load the unpacked extension from the directory printed by the installer in Chrome or Edge. Ask a conversation to use an open webpage. The `computer` and `attached_browser` groups expose `browser_handoff`. Listing discovers open pages. On first observation, the extension opens the same URL in a background tab in the conversation’s group, using the same browser profile and login cookies. Your original tab keeps its group, focus and unsaved form data. Further actions use the copy. Links and known URLs opened with `open` also open in the group. Different conversations can work on separate copies of the same page. Clicking or typing in a working copy pauses control there. Use the extension to resume or end control. The next browser request reuses a live connection or reconnects after release. Turn off automatic connections in the extension to keep the browser disconnected.
 
 Formicand opens a throwaway Chromium per task, fully separate from the user's browser: no bookmarks, cookies or logins are read. The tools are `browser_open`, `browser_observe`, `browser_act`, `browser_wait` and `browser_close`.
 
@@ -24,7 +24,7 @@ Formicand opens a throwaway Chromium per task, fully separate from the user's br
 - **Logins** last only while that throwaway browser lives. Closing, cancelling or restarting means logging in again.
 - At most 8 pages per task in a 1280×800 window.
 
-Without Chromium installed the tools print the install command:
+Windows can use an installed Edge or Chrome executable for the isolated session. If no supported executable is available, the tools print the Chromium install command:
 
 ```sh
 npx --yes --package=playwright-core@1.63.0 playwright-core install chromium

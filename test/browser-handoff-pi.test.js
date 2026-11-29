@@ -19,7 +19,7 @@ test(
       local = join(root, "LocalAppData");
     await Promise.all([workspace, project, local].map((path) => mkdir(path)));
     const provider = await modelProtocolFixture("openai-completions", (_body, requests) => {
-      if (requests.length === 1) return { name: "enable_tools", arguments: { groups: ["attached_browser"] } };
+      if (requests.length === 1) return { name: "enable_tools", arguments: { groups: ["computer"] } };
       if (requests.length === 2) return { name: "browser_handoff", arguments: { operation: "list" } };
       return { text: "HANDOFF_LISTED" };
     });
@@ -65,9 +65,15 @@ test(
     pending.child.stdin.end();
     const { stdout } = await pending;
     assert.match(stdout, /HANDOFF_LISTED/);
+    assert.ok(
+      provider.requests[1].body.tools.some((tool) => tool.function?.name === "browser_handoff"),
+      "computer exposes the browser tool to the model"
+    );
     const final = provider.requests.at(-1).body.messages.findLast((message) => message.role === "tool");
     const value = JSON.parse(withoutMainState(final.content));
-    assert.deepEqual(value.pages, []);
+    assert.deepEqual(value.pages, [], JSON.stringify(value));
+    assert.equal(value.status, "no_extension_contact");
+    assert.equal(value.extensionConnected, false);
     assert.match(value.receiver, /xture-tabs/);
     assert.deepEqual(await readdir(join(local, "Formicand", "BrowserHandoff", "sessions")), []);
   }

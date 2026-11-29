@@ -1,11 +1,13 @@
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { killFixtureMain } from "./fixtures/main-processes.mjs";
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
-import { hostname } from "node:os";
+import { createConnection } from "node:net";
+import { hostname, tmpdir } from "node:os";
 import { test } from "node:test";
+import { handoffFrame, handoffPipe } from "../dist/src/gui/browser-handoff.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
@@ -37,6 +39,13 @@ function stream(response, delta, finishReason = null) {
 function complete(response, text) {
   response.writeHead(200, { "content-type": "text/event-stream" });
   stream(response, { role: "assistant", content: text });
+  stream(response, {}, "stop");
+  response.end("data: [DONE]\n\n");
+}
+
+function reasoningStop(response) {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  stream(response, { role: "assistant", reasoning_content: "I will check the fixture." });
   stream(response, {}, "stop");
   response.end("data: [DONE]\n\n");
 }
@@ -221,6 +230,60 @@ test(
 );
 
 test(
+  "a reasoning-only stop continues the current step once, without replaying tools",
+  { timeout: 120_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      handle: ({ response, requests }) => {
+        if (requests.length === 1) return toolCall(response, "get_task_status", {});
+        if (requests.length === 2) return reasoningStop(response);
+        return complete(response, "RECOVERY_COMPLETE");
+      }
+    });
+    const taskId = "reasoning-stop-recovers";
+    await f.createTask(taskId, "Read the task status");
+    await f.api(`/api/tasks/${taskId}/run`, { prompt: "Read the status and reply" });
+    const settled = await f.settleTurn(taskId);
+    assert.equal(settled.task.status, "completed");
+    assert.equal(f.requests.length, 3);
+    const results = f.requests[2].messages.filter((message) => message.role === "tool");
+    assert.equal(results.length, 1);
+    assert.equal(JSON.parse(results[0].content).task.taskId, taskId);
+    assert.equal(settled.messages.filter((message) => message.role === "user").length, 1);
+    assert.equal(
+      settled.runtimeEvents.filter(
+        (record) =>
+          record.payload?.type === "tool_execution_start" && record.payload.toolName === "get_task_status"
+      ).length,
+      1
+    );
+  }
+);
+
+test(
+  "a repeated reasoning-only stop settles and a new user turn gets its own recovery",
+  { timeout: 120_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      handle: ({ response, requests }) =>
+        requests.length === 4 ? complete(response, "NEW_TURN_COMPLETE") : reasoningStop(response)
+    });
+    const taskId = "reasoning-stop-waits";
+    await f.createTask(taskId, "Test an incomplete response");
+    const { runId } = await f.api(`/api/tasks/${taskId}/run`, { prompt: "First question" });
+    assert.equal((await f.settleTurn(taskId)).task.status, "waiting");
+    assert.equal(f.requests.length, 2);
+    assert.equal(
+      (await runEvents(f, taskId, runId, "main.run_waiting")).at(-1)?.payload.reason,
+      "incomplete_response"
+    );
+    await f.api(`/api/tasks/${taskId}/run`, { prompt: "Next question" });
+    assert.equal((await f.settleTurn(taskId)).task.status, "completed");
+    assert.equal(f.requests.length, 4);
+  }
+);
+
+test(
   "a settled turn records its terminal Run event while the process stays alive",
   { timeout: 180_000 },
   async (t) => {
@@ -314,6 +377,133 @@ test(
     assert.match(continued, /IDLE_FIRST_INPUT/, "the session continued");
     assert.match(continued, /IDLE_SECOND_INPUT/);
     await waitForIdleExit(restarted.pid);
+  }
+);
+
+test(
+  "a resumed conversation advertises its selected tools in the first request of the next run",
+  { timeout: 120_000 },
+  async (t) => {
+    const groups = process.platform === "win32" ? ["computer", "delivery"] : ["delivery"];
+    const f = await fixture(t, {
+      idleTimeoutMs: 1_200,
+      handle: ({ response, requests }) =>
+        requests.length === 1
+          ? toolCall(response, "enable_tools", { groups })
+          : complete(response, "fixture reply")
+    });
+    const taskId = "resume-selected-tools";
+    await f.createTask(taskId, "Resume with the same tools");
+    const first = await f.api(`/api/tasks/${taskId}/run`, { prompt: "SELECT_GROUPS_ONCE" });
+    await f.settleTurn(taskId);
+    await waitFor(async () => !(await f.detail(taskId)).runtime.mainRunning, "first Main to exit");
+    // Upgrade a real session whose tool selection was last written by the per-Run format.
+    const taskDir = join(f.dashboard.workspaceRoot, taskId);
+    await rename(
+      join(taskDir, "sessions", "main", "tool-capabilities.json"),
+      join(taskDir, "runs", first.runId, "tool-capabilities.json")
+    );
+    const second = await f.api(`/api/tasks/${taskId}/run`, { prompt: "Continue" });
+    assert.notEqual(second.runId, first.runId);
+    await f.settleTurn(taskId);
+    assert.equal(f.requests.length, 3);
+    const names = (request) => request.tools.map((tool) => tool.function.name);
+    const expected = ["publish_artifact", ...(process.platform === "win32" ? ["browser_handoff"] : [])];
+    for (const name of expected) {
+      assert.ok(!names(f.requests[0]).includes(name), name);
+      assert.ok(names(f.requests[1]).includes(name), name);
+      assert.ok(names(f.requests[2]).includes(name), `missing on resume: ${name}`);
+    }
+    assert.match(JSON.stringify(f.requests[2].messages), /SELECT_GROUPS_ONCE/);
+  }
+);
+
+test(
+  "a conversation reconnects on its next browser use after manual release and reuses the live receiver",
+  { skip: process.platform !== "win32", timeout: 120_000 },
+  async (t) => {
+    const local = await mkdtemp(join(tmpdir(), "formicand-main-disconnect-"));
+    t.after(() => rm(local, { recursive: true, force: true, maxRetries: 5 }));
+    const f = await fixture(t, {
+      env: { LOCALAPPDATA: local },
+      handle: ({ body, response, requests }) => {
+        if (requests.length === 1) return toolCall(response, "enable_tools", { groups: ["computer"] });
+        if (requests.length === 2)
+          return toolCall(response, "browser_handoff", { operation: "wait_for_handoff", timeoutMs: 15000 });
+        if (requests.length === 3) return complete(response, "BROWSER_READY");
+        if (requests.length === 4) {
+          return body.tools.some((tool) => tool.function.name === "browser_handoff")
+            ? toolCall(response, "browser_handoff", { operation: "list" })
+            : reasoningStop(response);
+        }
+        if (requests.length === 5) return toolCall(response, "browser_handoff", { operation: "list" });
+        const result = body.messages.findLast((m) => m.role === "tool");
+        return complete(
+          response,
+          result?.content.includes('"status":"ready"') ? "BROWSER_RECONNECTED" : "UNEXPECTED_STATUS"
+        );
+      }
+    });
+    const taskId = "browser-disconnect";
+    const route = "/api/tasks/" + taskId;
+    await f.createTask(taskId, "Browser disconnect fixture");
+    const first = await f.api(route + "/run", { prompt: "Use the browser" });
+    const directory = join(local, "Formicand", "BrowserHandoff", "sessions");
+    async function connectBrowser(previous) {
+      const registration = await waitFor(
+        async () => {
+          const files = await readdir(directory).catch((error) => {
+            if (error.code === "ENOENT") return [];
+            throw error;
+          });
+          return files.find((file) => file.endsWith(".json") && file !== previous);
+        },
+        "new receiver registration",
+        7000
+      );
+      const socket = createConnection(handoffPipe(registration.slice(0, -5)));
+      t.after(() => socket.destroy());
+      socket.resume();
+      const { key } = JSON.parse(await readFile(join(directory, registration), "utf8"));
+      socket.write(handoffFrame({ key }));
+      socket.write(handoffFrame({ type: "client", version: "0.4.0", browserName: "Chrome" }));
+      socket.write(handoffFrame({ type: "browser", paused: false }));
+      socket.write(
+        handoffFrame({
+          type: "tab",
+          pageId: "6ab0b650-190b-4bd6-bf5f-627133ff012a",
+          title: "Fixture",
+          origin: "https://example.test",
+          paused: false
+        })
+      );
+      return registration;
+    }
+    const registration = await connectBrowser();
+    await writeFile(join(directory, "..", "native-host.json"), "{}");
+    assert.equal((await f.settleTurn(taskId)).task.status, "completed");
+    const endpoint = route + "/browser-handoff";
+    const {
+      pages: [peer]
+    } = await f.api(endpoint);
+    await f.api(endpoint, { operation: "end", pageId: peer.pageId });
+    const next = await f.api(route + "/run", { prompt: "Continue" });
+    assert.equal(next.runId, first.runId);
+    const reconnected = await connectBrowser(registration);
+    const settled = await f.settleTurn(taskId);
+    assert.equal(settled.task.status, "completed");
+    assert.equal(f.requests.length, 6);
+    assert.deepEqual(await readdir(directory), [reconnected]);
+    assert.equal(
+      settled.messages.some(
+        (m) => m.role === "assistant" && JSON.stringify(m).includes("BROWSER_RECONNECTED")
+      ),
+      true,
+      "the model used the reconnected browser and replied"
+    );
+    const connected = (await f.api(endpoint)).pages;
+    assert.equal(connected.length, 1);
+    assert.notEqual(connected[0].pageId, peer.pageId);
   }
 );
 

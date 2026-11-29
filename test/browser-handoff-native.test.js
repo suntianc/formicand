@@ -15,281 +15,416 @@ async function until(read, accept, label) {
   for (;;) {
     const value = await read();
     if (accept(value)) return value;
-    if (Date.now() >= end) throw Error("Timed out: " + label);
+    if (Date.now() >= end) throw Error("Timed out: " + label + " " + JSON.stringify(value));
     await new Promise((r) => setTimeout(r, 50));
   }
 }
-for (const detailMode of [false, true])
-  for (const vendor of ["Edge", "Chrome"])
-    test(
-      "Windows " +
-        vendor +
-        " (background details " +
-        detailMode +
-        ")" +
-        " hands its original signed-in tab to a task without changing the user's active tab",
-      { skip: process.platform !== "win32", timeout: 70000 },
-      async (t) => {
-        const root = await mkdtemp(join(tmpdir(), "formicand-native-tab-test-"));
-        const ext = join(root, "extension"),
-          source = resolve("scripts/browser-handoff");
-        await cp(join(source, "extension"), ext, { recursive: true });
-        const host = "com.formicand.fixture_" + randomUUID().replaceAll("-", "");
-        const worker = join(ext, "worker.js");
-        await writeFile(
-          worker,
-          (await readFile(worker, "utf8")).replace("com.formicand.browser_handoff", host)
-        );
-        const manifest = JSON.parse(await readFile(join(ext, "manifest.json"), "utf8"));
-        if (detailMode) {
-          manifest.host_permissions = ["http://127.0.0.1/*"];
-          await writeFile(join(ext, "manifest.json"), JSON.stringify(manifest));
-        }
-        const hash = createHash("sha256")
-          .update(Buffer.from(manifest.key, "base64"))
-          .digest("hex")
-          .slice(0, 32);
-        const id = Array.from(hash, (x) => String.fromCharCode(97 + parseInt(x, 16))).join("");
-        const binary = join(root, "FixtureHost.exe");
-        execFileSync(
-          join(process.env.WINDIR, "Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
-          [
-            "/nologo",
-            "/target:winexe",
-            "/out:" + binary,
-            "/reference:System.Web.Extensions.dll",
-            join(source, "NativeHost.cs")
-          ],
-          { windowsHide: true }
-        );
-        const hostFile = join(root, "fixture-host.json");
-        await writeFile(
-          hostFile,
-          JSON.stringify({
-            name: host,
-            description: "Temporary local fixture",
-            path: binary,
-            type: "stdio",
-            allowed_origins: ["chrome-extension://" + id + "/"]
-          })
-        );
-        const reg =
-          "HKCU\\Software\\" +
-          (vendor === "Edge" ? "Microsoft\\Edge" : "Google\\Chrome") +
-          "\\NativeMessagingHosts\\" +
-          host;
-        const workspace = join(root, "task-A");
-        const receiver = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
-        const control = (command) => controlHandedTabs("task-A", async () => workspace, command, root);
-        const fixture = createServer((req, res) => {
-          res.setHeader("Content-Type", "text/html; charset=utf-8");
-          if (req.url === "/login") {
-            res.writeHead(302, {
-              location: "/console",
-              "set-cookie": "fixture=authenticated; HttpOnly; SameSite=Strict; Path=/"
-            });
-            res.end();
-            return;
-          }
-          if (req.url === "/work") {
-            res.end('<textarea id="draft"></textarea>');
-            return;
-          }
-          if (!req.headers.cookie?.includes("fixture=authenticated")) {
-            res.writeHead(401);
-            res.end();
-            return;
-          }
-          res.setHeader("Content-Type", "text/html; charset=utf-8");
-          res.end(
-            `<main data-doc="${randomUUID()}"><base target="_blank"><h1>Container console</h1><a href="/detail">Details</a><input aria-label="Filter"><select aria-label="Environment"><option>Production</option><option>Staging</option></select><textarea aria-label="Note"></textarea><button onclick="document.querySelector('output').textContent='pod-A: 3 restarts'">Query</button><output></output></main>`
-          );
-        });
-        let ctx,
-          registered = false;
-        t.after(async () => {
-          try {
-            await ctx?.close();
-            await receiver.close();
-            fixture.closeAllConnections();
-            await new Promise((r) => fixture.close(r));
-          } finally {
-            if (registered) execFileSync("reg.exe", ["delete", reg, "/f"], { windowsHide: true });
-            await rm(root, { recursive: true, force: true, maxRetries: 4 });
-          }
-        });
-        execFileSync("reg.exe", ["add", reg, "/ve", "/t", "REG_SZ", "/d", hostFile, "/f"], {
-          windowsHide: true
-        });
-        registered = true;
-        await receiver.start();
-        await new Promise((r) => fixture.listen(0, "127.0.0.1", r));
-        const origin = "http://127.0.0.1:" + fixture.address().port;
-        const executablePath =
-          vendor === "Edge"
-            ? join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")
-            : join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe");
-        ctx = await chromium.launchPersistentContext(join(root, "profile"), {
-          executablePath,
-          headless: true,
-          deviceScaleFactor: detailMode ? 1.5 : 1,
-          ignoreDefaultArgs: ["--disable-extensions"],
-          args: ["--enable-unsafe-extension-debugging"]
-        });
-        const pipe = await ctx.browser().newBrowserCDPSession();
-        assert.equal((await pipe.send("Extensions.loadUnpacked", { path: ext })).id, id);
-        const platform = await ctx.newPage();
-        await platform.goto(origin + "/login");
-        await platform.getByLabel("Environment").selectOption("Staging");
-        await platform.getByLabel("Note").fill("unsaved operator draft");
-        await platform.addStyleTag({ content: "main { padding-top: 40vh; min-height: 180vh; }" });
-        const original = await platform.locator("main").getAttribute("data-doc");
-        const popup = await ctx.newPage();
-        await popup.goto("chrome-extension://" + id + "/popup.html");
-        await platform.bringToFront();
-        const { targetInfos } = await pipe.send("Target.getTargets", { filter: [{ type: "tab" }] });
-        const targetInfo = targetInfos.find((t) => t.url === platform.url());
-        assert.ok(targetInfo, JSON.stringify(targetInfos));
-        await pipe.send("Extensions.triggerAction", { id, targetId: targetInfo.targetId });
-        // Exercise the actual popup document while the handed-over tab is selected.
-        await popup.reload();
-        await popup.waitForFunction(() => document.querySelector("#task")?.options.length > 0);
-        await popup.evaluate((details) => {
-          document.querySelector("#details").checked = details;
-          document.querySelector("#handoff").requestSubmit();
-        }, detailMode);
-        const list = () => receiver.execute({ operation: "list" });
-        const pages = await until(list, (x) => x.pages.some((p) => !p.paused), "page handoff");
-        const pageId = pages.pages[0].pageId;
-        const observe = async () => {
-          const r = await receiver.execute({ operation: "observe", pageId });
-          assert.equal(r.ok, true, r.text);
-          return JSON.parse(r.text);
-        };
-        const find = async (name) => (await observe()).controls.find((c) => c.name === name).id;
-        const bridge = ctx
-          .serviceWorkers()
-          .find((w) => w.url() === "chrome-extension://" + id + "/worker.js");
-        if (detailMode)
-          await bridge.evaluate(async () => {
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            await chrome.tabs.setZoom(tab.id, 1.25);
+for (const vendor of ["Edge", "Chrome"])
+  test(
+    "Windows " + vendor + " works in background copies while preserving the original signed-in tab",
+    { skip: process.platform !== "win32", timeout: 70000 },
+    async (t) => {
+      const root = await mkdtemp(join(tmpdir(), "formicand-native-tab-test-"));
+      const ext = join(root, "extension"),
+        source = resolve("scripts/browser-handoff");
+      await cp(join(source, "extension"), ext, { recursive: true });
+      const host = "com.formicand.fixture_" + randomUUID().replaceAll("-", "");
+      const workerPath = join(ext, "worker.js");
+      await writeFile(
+        workerPath,
+        (await readFile(workerPath, "utf8")).replace("com.formicand.browser_handoff", host)
+      );
+      const manifest = JSON.parse(await readFile(join(ext, "manifest.json"), "utf8"));
+      const hash = createHash("sha256")
+        .update(Buffer.from(manifest.key, "base64"))
+        .digest("hex")
+        .slice(0, 32);
+      const id = Array.from(hash, (x) => String.fromCharCode(97 + parseInt(x, 16))).join("");
+      const binary = join(root, "FixtureHost.exe");
+      execFileSync(
+        join(process.env.WINDIR, "Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
+        [
+          "/nologo",
+          "/target:winexe",
+          "/out:" + binary,
+          "/reference:System.Web.Extensions.dll",
+          join(source, "NativeHost.cs")
+        ],
+        { windowsHide: true }
+      );
+      const hostFile = join(root, "fixture-host.json");
+      await writeFile(
+        hostFile,
+        JSON.stringify({
+          name: host,
+          description: "Temporary local fixture",
+          path: binary,
+          type: "stdio",
+          allowed_origins: ["chrome-extension://" + id + "/"]
+        })
+      );
+      const reg =
+        "HKCU\\Software\\" +
+        (vendor === "Edge" ? "Microsoft\\Edge" : "Google\\Chrome") +
+        "\\NativeMessagingHosts\\" +
+        host;
+      const workspace = join(root, "task-A");
+      const receiver = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
+      const control = (command) => controlHandedTabs("task-A", async () => workspace, command, root);
+      const fixture = createServer((req, res) => {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        if (req.url === "/login") {
+          res.writeHead(302, {
+            location: "/console",
+            "set-cookie": "fixture=authenticated; HttpOnly; SameSite=Strict; Path=/"
           });
-        assert.equal(await platform.getByLabel("Environment").inputValue(), "Staging");
-        assert.equal(await platform.getByLabel("Note").inputValue(), "unsaved operator draft");
-        const input = await find("Filter");
-        assert.equal(
-          (await receiver.execute({ operation: "fill", pageId, elementId: input, value: "qa" })).ok,
-          true
-        );
-        assert.equal(await platform.locator("input").inputValue(), "qa");
-        const marker = platform.locator('html > span[aria-hidden="true"]');
-        assert.equal(await marker.count(), 1);
-        await platform.evaluate(async () => {
-          window.scrollBy(0, 35);
-          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        });
-        assert.equal(await marker.evaluate((el) => getComputedStyle(el).pointerEvents), "none");
-        assert.equal(
-          await marker.evaluate((el) => {
-            const r = el.getBoundingClientRect();
-            return document.elementFromPoint(r.x, r.y) === document.querySelector("input");
-          }),
-          true
-        );
-        assert.equal(
-          (await receiver.execute({ operation: "fill", pageId, elementId: input, value: "stale" })).ok,
-          false
-        );
-        const other = await ctx.newPage();
-        await other.goto(origin + "/work");
-        await other.bringToFront();
-        await other.locator("#draft").fill("editing");
-        await bridge.evaluate(() => {
-          globalThis.fixtureActivations = [];
-          chrome.tabs.onActivated.addListener((e) => fixtureActivations.push(e.tabId));
-        });
-        const detailId = await find("Details");
-        const detailReply = await receiver.execute({ operation: "click", pageId, elementId: detailId });
-        assert.equal(detailReply.ok, detailMode, detailReply.text);
-        if (detailMode) {
-          const all = await until(
-            list,
-            (x) => x.pages.length === 2 && x.pages.every((p) => !p.paused),
-            "background detail grant"
-          );
-          const child = all.pages.find((p) => p.pageId !== pageId);
-          assert.match(
-            (await receiver.execute({ operation: "observe", pageId: child.pageId })).text,
-            /Container console/
-          );
-          await control({ operation: "end", pageId: child.pageId });
+          res.end();
+          return;
         }
-        const button = await find("Query");
-        const [reply] = await Promise.all([
-          receiver.execute({ operation: "click", pageId, elementId: button }),
-          other.keyboard.type(" here")
-        ]);
-        assert.equal(reply.ok, true, reply.text);
-        const observed = await observe();
-        assert.match(observed.text, /pod-A: 3 restarts/);
-        assert.doesNotMatch(JSON.stringify(observed), /editing here/);
-        assert.equal(await other.locator("#draft").inputValue(), "editing here");
-        assert.equal(await platform.locator("main").getAttribute("data-doc"), original);
-        assert.deepEqual(await bridge.evaluate(() => fixtureActivations), []);
-        await platform.bringToFront();
-        await popup.reload();
-        await popup.waitForFunction(() => !document.querySelector("#controls").hidden);
-        assert.equal((await control({ operation: "pause", pageId }))[0].paused, true);
-        await assert.rejects(receiver.execute({ operation: "observe", pageId }), /暂停/);
-        await popup.waitForFunction(() => document.querySelector("#pause").textContent === "继续");
-        await popup.evaluate(() => document.querySelector("#pause").click());
-        await until(list, (x) => x.pages.some((p) => !p.paused), "resume after conversation pause");
-        await platform.locator("input").click();
-        await until(list, (x) => x.pages[0]?.paused, "human takeover");
-        await assert.rejects(receiver.execute({ operation: "observe", pageId }), /暂停/);
-        await popup.reload();
-        await popup.waitForFunction(() => !document.querySelector("#controls").hidden);
-        await popup.evaluate(() => document.querySelector("#pause").click());
-        await until(list, (x) => x.pages.some((p) => !p.paused), "human resume");
-        await platform.evaluate((cross) => {
-          document.documentElement.dataset.crossFrame = cross ? "yes" : "no";
-        }, detailMode);
-        const frameVisible = await platform.evaluate(() => {
-          const frame = document.createElement("iframe");
-          if (location.hostname === "127.0.0.1" && document.documentElement.dataset.crossFrame === "yes")
-            frame.src = location.origin.replace("127.0.0.1", "localhost") + "/work";
-          else frame.srcdoc = '<textarea aria-label="inside frame"></textarea>';
-          document.body.append(frame);
-          return true;
-        });
-        assert.ok(frameVisible);
-        await platform.frameLocator("iframe").locator("textarea").click();
-        await until(list, (x) => x.pages[0]?.paused, "iframe takeover");
-        await control({ operation: "end", pageId });
-        await until(list, (x) => !x.pages.length, "release");
-        await popup.waitForFunction(() => !document.querySelector("#handoff").hidden);
-        assert.equal(await platform.locator("main").getAttribute("data-doc"), original);
-        await platform.evaluate(() => document.querySelector("iframe").remove());
-        const attachAgain = async () => {
-          await popup.reload();
-          await popup.waitForFunction(() => document.querySelector("#task")?.options.length > 0);
-          await popup.evaluate(() => document.querySelector("#handoff").requestSubmit());
-          return (await until(list, (x) => x.pages.some((p) => !p.paused), "fresh tab grant")).pages[0]
-            .pageId;
-        };
-        const newId = await attachAgain();
-        assert.notEqual(newId, pageId);
-        await bridge.evaluate(async () => {
-          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-          await chrome.tabs.ungroup(tab.id);
-        });
-        await until(list, (x) => !x.pages.length, "manual ungroup");
-        const lastId = await attachAgain();
-        await platform.goto(origin.replace("127.0.0.1", "localhost") + "/work");
-        await until(list, (x) => x.pages.some((p) => p.paused), "cross-origin pause");
-        await assert.rejects(receiver.execute({ operation: "observe", pageId: lastId }), /暂停/);
-        await platform.close();
-        await until(list, (x) => !x.pages.length, "closed tab");
+        if (req.url === "/work") {
+          res.end('<textarea id="draft"></textarea>');
+          return;
+        }
+        if (!req.headers.cookie?.includes("fixture=authenticated")) {
+          res.writeHead(401);
+          res.end();
+          return;
+        }
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end(
+          `<main data-doc="${randomUUID()}"><base target="_blank"><h1>Container console</h1><a href="/detail">Details</a><a href="http://localhost:${fixture.address().port}/work">Favorites</a><input aria-label="Filter"><select aria-label="Environment"><option>Production</option><option>Staging</option></select><textarea aria-label="Note"></textarea><button onclick="document.querySelector('output').textContent='pod-A: 3 restarts'">Query</button><output></output></main>`
+        );
+      });
+      let ctx,
+        registered = false;
+      t.after(async () => {
+        try {
+          await ctx?.close();
+          await receiver.close();
+          fixture.closeAllConnections();
+          await new Promise((r) => fixture.close(r));
+        } finally {
+          if (registered) execFileSync("reg.exe", ["delete", reg, "/f"], { windowsHide: true });
+          await rm(root, { recursive: true, force: true, maxRetries: 4 });
+        }
+      });
+      execFileSync("reg.exe", ["add", reg, "/ve", "/t", "REG_SZ", "/d", hostFile, "/f"], {
+        windowsHide: true
+      });
+      registered = true;
+      await receiver.start();
+      await new Promise((r) => fixture.listen(0, "127.0.0.1", r));
+      const origin = "http://127.0.0.1:" + fixture.address().port;
+      const executablePath =
+        vendor === "Edge"
+          ? join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")
+          : join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe");
+      ctx = await chromium.launchPersistentContext(join(root, "profile"), {
+        executablePath,
+        headless: true,
+        deviceScaleFactor: 1.5,
+        ignoreDefaultArgs: ["--disable-extensions"],
+        args: ["--enable-unsafe-extension-debugging"]
+      });
+      const pipe = await ctx.browser().newBrowserCDPSession();
+      assert.equal((await pipe.send("Extensions.loadUnpacked", { path: ext })).id, id);
+      const platform = await ctx.newPage();
+      await platform.goto(origin + "/login");
+      await platform.getByLabel("Environment").selectOption("Staging");
+      await platform.getByLabel("Note").fill("unsaved operator draft");
+      await platform.addStyleTag({ content: "main { padding-top: 40vh; min-height: 180vh; }" });
+      const original = await platform.locator("main").getAttribute("data-doc");
+      const list = () => receiver.execute({ operation: "list" });
+
+      const automatic = await receiver.execute({ operation: "wait_for_handoff", timeoutMs: 3500 });
+      assert.equal(automatic.extensionConnected, true, "must connect before the popup is ever opened");
+      const beforeReload = await list();
+      assert.equal(beforeReload.extensionVersion, manifest.version);
+      const oldPage = beforeReload.pages.find((p) => p.origin === origin);
+      assert.equal((await receiver.execute({ operation: "observe", pageId: oldPage.pageId })).ok, true);
+      assert.equal(
+        ctx.pages().filter((p) => p.url() === platform.url()).length,
+        2,
+        "observation opens a background copy"
+      );
+      const version = manifest.version.split(".").map(Number);
+      version[version.length - 1]++;
+      const nextVersion = version.join(".");
+      await writeFile(join(ext, "manifest.json"), JSON.stringify({ ...manifest, version: nextVersion }));
+      assert.equal((await pipe.send("Extensions.loadUnpacked", { path: ext })).id, id);
+      const linked = await until(
+        list,
+        (state) =>
+          state.extensionConnected &&
+          state.extensionVersion === nextVersion &&
+          state.pages.some(
+            (p) => p.origin === origin && !beforeReload.pages.some((old) => old.pageId === p.pageId)
+          ),
+        "updated extension reconnects to the existing receiver without opening its popup"
+      );
+      assert.ok(linked.lastHeartbeatAt);
+      const target = linked.pages.find((p) => p.origin === origin);
+      const inspect = async () =>
+        JSON.parse((await receiver.execute({ operation: "observe", pageId: target.pageId })).text);
+      const other = await ctx.newPage();
+      await other.goto(origin.replace("127.0.0.1", "localhost") + "/work");
+      await other.bringToFront();
+      const refreshed = await until(
+        list,
+        (x) => x.pages.some((p) => p.origin.includes("localhost")),
+        "new tab across sites"
+      );
+      assert.equal(refreshed.pages.length, 2);
+      const bridge = ctx.serviceWorkers().find((w) => w.url().endsWith("/worker.js"));
+      await bridge.evaluate(async (url) => {
+        const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === url && t.groupId < 0);
+        const group = await chrome.tabs.group({ tabIds: tab.id });
+        await chrome.tabGroups.update(group, { title: "Formicand · Operator tabs", color: "blue" });
+      }, platform.url());
+      await other.locator("#draft").fill("editing during takeover");
+      await bridge.evaluate(() => {
+        globalThis.fixtureActivations = [];
+        chrome.tabs.onActivated.addListener((event) => fixtureActivations.push(event.tabId));
+      });
+      const beforeFirstObserve = new Set(ctx.pages());
+      assert.match((await inspect()).text, /Container console/);
+      assert.equal(
+        await other.locator("#draft").evaluate((el) => document.hasFocus() && document.activeElement === el),
+        true
+      );
+      assert.deepEqual(await bridge.evaluate(() => fixtureActivations), []);
+      const workingCopy = ctx
+        .pages()
+        .find((page) => !beforeFirstObserve.has(page) && page.url() === platform.url());
+      assert.ok(workingCopy);
+      assert.equal(await workingCopy.getByLabel("Note").inputValue(), "");
+      assert.equal(await workingCopy.getByLabel("Environment").inputValue(), "Production");
+      assert.equal(await platform.getByLabel("Environment").inputValue(), "Staging");
+      assert.equal(await platform.locator("main").getAttribute("data-doc"), original);
+      assert.equal(await platform.getByLabel("Note").inputValue(), "unsaved operator draft");
+      const groups = () =>
+        bridge.evaluate(async () =>
+          Promise.all(
+            (await chrome.tabs.query({}))
+              .filter((t) => t.url?.startsWith("http"))
+              .map(async (t) => ({
+                url: t.url,
+                id: t.id,
+                active: t.active,
+                group: t.groupId,
+                title: t.groupId < 0 ? "" : (await chrome.tabGroups.get(t.groupId)).title
+              }))
+          )
+        );
+      const consoleTabs = (await groups()).filter((t) => t.url.endsWith("/console"));
+      assert.ok(consoleTabs.some((t) => t.title === "Formicand · Operator tabs"));
+      assert.ok(consoleTabs.some((t) => t.title.includes("Fixture conversation") && !t.active));
+      assert.equal((await groups()).find((t) => t.url.endsWith("/work")).group, -1);
+      const second = new BrowserHandoff(join(root, "sessions"), "Second conversation", join(root, "task-B"));
+      t.after(() => second.close());
+      const secondList = await second.execute({ operation: "wait_for_handoff", timeoutMs: 6000 });
+      const sameSource = secondList.pages.find((p) => p.origin === origin);
+      assert.equal((await second.execute({ operation: "observe", pageId: sameSource.pageId })).ok, true);
+      const separate = secondList.pages.find((p) => p.origin.includes("localhost"));
+      const otherResult = await second.execute({ operation: "observe", pageId: separate.pageId });
+      assert.equal(otherResult.ok, true, otherResult.text);
+      assert.ok(
+        (await groups()).some(
+          (t) => t.url.endsWith("/work") && t.title.includes("Second conversation") && !t.active
+        )
+      );
+      await other.locator("#draft").fill("operator keeps typing");
+      assert.equal(
+        (await second.execute({ operation: "list" })).pages.find((p) => p.pageId === separate.pageId).paused,
+        false
+      );
+      const secondCopy = ctx.pages().find((p) => p !== other && p.url() === other.url());
+      await secondCopy.locator("#draft").fill("human takeover of the copy");
+      await until(
+        () => second.execute({ operation: "list" }),
+        (r) => r.pages.find((p) => p.pageId === separate.pageId)?.paused,
+        "human takeover of copy"
+      );
+      await other.bringToFront();
+      const favorite = (await inspect()).controls.find((c) => c.name === "Favorites");
+      const opened = await receiver.execute({
+        operation: "click",
+        pageId: target.pageId,
+        elementId: favorite.id
+      });
+      assert.equal(opened.ok, true, opened.text);
+      const withFavorites = await until(list, (x) => x.pages.length === 3, "cross-site background detail");
+      await until(
+        groups,
+        (ts) => ts.some((t) => t.url.includes("localhost") && t.title.includes("Fixture conversation")),
+        "new detail already belongs to the first group"
+      );
+      const detail = withFavorites.pages.find((p) => !refreshed.pages.some((old) => old.pageId === p.pageId));
+      await until(
+        async () => (await receiver.execute({ operation: "observe", pageId: detail.pageId })).text,
+        (t) => t.includes("textarea"),
+        "observe cross-site detail"
+      );
+      const button = (await inspect()).controls.find((c) => c.name === "Query");
+      assert.equal(
+        (await receiver.execute({ operation: "click", pageId: target.pageId, elementId: button.id })).ok,
+        true
+      );
+      assert.match((await inspect()).text, /pod-A: 3 restarts/);
+      assert.equal(await platform.locator("output").textContent(), "");
+      const filter = (await inspect()).controls.find((c) => c.name === "Filter");
+      assert.ok(
+        (
+          await receiver.execute({
+            operation: "fill",
+            pageId: target.pageId,
+            elementId: filter.id,
+            value: "copy only"
+          })
+        ).ok
+      );
+      assert.equal(await platform.getByLabel("Filter").inputValue(), "");
+      assert.equal(await platform.getByLabel("Note").inputValue(), "unsaved operator draft");
+      assert.equal(await workingCopy.getByLabel("Filter").inputValue(), "copy only");
+      assert.equal(
+        (
+          await receiver.execute({
+            operation: "fill",
+            pageId: target.pageId,
+            elementId: filter.id,
+            value: "stale"
+          })
+        ).ok,
+        false
+      );
+      assert.equal(await platform.locator('html > span[aria-hidden="true"]').count(), 0);
+      const copiesBefore = ctx.pages().length;
+      await inspect();
+      assert.equal(ctx.pages().length, copiesBefore);
+      // When the user views the working tab, the agent's cursor appears only there.
+      await workingCopy.bringToFront();
+      const visibleFilter = (await inspect()).controls.find((c) => c.name === "Filter");
+      assert.equal(
+        (
+          await receiver.execute({
+            operation: "fill",
+            pageId: target.pageId,
+            elementId: visibleFilter.id,
+            value: "visible cursor"
+          })
+        ).ok,
+        true
+      );
+      const marker = workingCopy.locator('html > span[aria-hidden="true"]');
+      assert.equal(await marker.evaluate((el) => getComputedStyle(el).pointerEvents), "none");
+      await other.bringToFront();
+
+      assert.ok(await other.evaluate(() => document.hasFocus()));
+      const worker = ctx.serviceWorkers().find((w) => w.url().endsWith("/worker.js"));
+      const grouped = await worker.evaluate(async (url) => {
+        const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const group = active.groupId;
+        const ids = await Promise.all(
+          Array.from({ length: 14 }, () => chrome.tabs.create({ url, active: false }).then((t) => t.id))
+        );
+        return { ids, group, active: active.id };
+      }, origin + "/work");
+      await until(list, (x) => x.pages.length === 17, "all tabs over single-page grant limit");
+      assert.equal(
+        await worker.evaluate(async (id) => (await chrome.tabs.get(id)).groupId, grouped.active),
+        grouped.group
+      );
+      await worker.evaluate((ids) => chrome.tabs.remove(ids), grouped.ids);
+      const fresh = await receiver.execute({ operation: "open", url: origin + "/console?new" });
+      assert.equal(fresh.ok, true, fresh.text);
+      await until(
+        groups,
+        (ts) =>
+          ts.some((t) => t.url.endsWith("?new") && t.title.includes("Fixture conversation") && !t.active),
+        "new URL in conversation group"
+      );
+      await until(
+        async () => {
+          const found = (await list()).pages.some((p) => p.pageId === fresh.pageId);
+          return found ? (await receiver.execute({ operation: "observe", pageId: fresh.pageId })).text : "";
+        },
+        (t) => t.includes("Container console"),
+        "new tab shares login"
+      );
+      assert.ok(await other.evaluate(() => document.hasFocus()));
+      const [grant] = await control({ operation: "status" });
+      await control({ operation: "pause", pageId: grant.pageId });
+      await assert.rejects(receiver.execute({ operation: "observe", pageId: target.pageId }), /暂停/);
+      await control({ operation: "end", pageId: grant.pageId });
+      assert.equal((await list()).pages.length, 0);
+      assert.equal(
+        (await receiver.execute({ operation: "wait_for_handoff", timeoutMs: 20 })).extensionConnected,
+        false
+      );
+      await until(
+        groups,
+        (ts) => ts.some((t) => t.url.endsWith("/console") && t.title === "Formicand · Operator tabs"),
+        "original group is preserved throughout"
+      );
+      // On the next browser request the tool publishes a new receiver for the same conversation.
+      await receiver.close();
+      const resumed = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
+      t.after(() => resumed.close());
+      const restored = await resumed.execute({ operation: "wait_for_handoff", timeoutMs: 5000 });
+      assert.equal(restored.extensionConnected, true);
+      assert.notEqual(restored.browsers[0].browserId, grant.pageId);
+      const restoredPage = restored.pages.find((p) => p.origin === origin);
+      assert.ok(restoredPage);
+      const resumedTabs = await resumed.execute({ operation: "list" });
+      assert.equal(resumedTabs.browsers[0].browserId, restored.browsers[0].browserId);
+      assert.equal(resumedTabs.pages.find((p) => p.origin === origin).pageId, restoredPage.pageId);
+      assert.match(
+        (await resumed.execute({ operation: "observe", pageId: restoredPage.pageId })).text,
+        /Container console/
+      );
+      await assert.rejects(
+        resumed.execute({ operation: "click", pageId: target.pageId, elementId: button.id }),
+        /标识/
+      );
+      assert.equal(await platform.locator("output").textContent(), "");
+      const popup = await ctx.newPage();
+      await popup.goto("chrome-extension://" + id + "/popup.html");
+      assert.equal(await popup.locator("form,select").count(), 0);
+      assert.ok(await popup.locator("h1 img").evaluate((img) => img.complete && img.naturalWidth > 0));
+      const secondRow = popup.locator("#connections section").filter({ hasText: "Second conversation" });
+      await secondRow.getByRole("button", { name: "继续" }).click();
+      await until(
+        () => second.execute({ operation: "list" }),
+        (r) => r.pages.find((p) => p.pageId === separate.pageId)?.paused === false,
+        "resume with popup"
+      );
+      await secondCopy.bringToFront();
+      await secondCopy.evaluate(() => {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<textarea></textarea>";
+        document.body.append(frame);
+      });
+      await secondCopy.frameLocator("iframe").locator("textarea").click();
+      await until(
+        () => second.execute({ operation: "list" }),
+        (r) => r.pages.find((p) => p.pageId === separate.pageId)?.paused === true,
+        "iframe takeover"
+      );
+      await popup.getByLabel("自动连接本机会话").uncheck();
+      await until(
+        () => second.execute({ operation: "list" }),
+        (r) => !r.extensionConnected,
+        "disconnect when automatic connections are off"
+      );
+      assert.equal(await popup.locator("form,select").count(), 0);
+      for (const size of [16, 32, 48, 128]) {
+        assert.equal(manifest.action.default_icon[size], manifest.icons[size]);
+        const icon = manifest.icons[size];
+        assert.ok(icon);
+        const bytes = await readFile(join(ext, icon));
+        assert.equal(bytes.readUInt32BE(16), size);
+        assert.equal(bytes.readUInt32BE(20), size);
       }
-    );
+      await second.close();
+    }
+  );

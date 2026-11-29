@@ -1,5 +1,57 @@
+import { createBrowserGrant } from "./browser-grant.js";
+import { connectConversations } from "./browser-connection.js";
+const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
-const sessions = new Map();
+const owners = new Map();
+const groupPrefix = "Formicand · ";
+// Keep the identity of actual copies across extension reloads. A group name alone can also belong to a user tab.
+const copies = new Map();
+const copyKey = (id) => "workingTab:" + id;
+const copiesReady = chrome.storage.local.get(null).then(async (saved) => {
+  const tabs = new Map((await chrome.tabs.query({})).map((tab) => [tab.id, tab]));
+  const expired = [];
+  for (const [key, group] of Object.entries(saved)) {
+    if (!key.startsWith("workingTab:")) continue;
+    const id = Number(key.slice("workingTab:".length));
+    if (tabs.get(id)?.groupId === group) copies.set(id, group);
+    else expired.push(key);
+  }
+  if (expired.length) await chrome.storage.local.remove(expired);
+});
+function forgetCopy(id) {
+  if (copies.delete(id)) void chrome.storage.local.remove(copyKey(id));
+}
+let layout = Promise.resolve();
+function serializeLayout(fn) {
+  const next = layout.then(fn, fn);
+  layout = next.catch(() => {});
+  return next;
+}
+const connections = connectConversations({
+  host,
+  version,
+  updatePopup,
+  start: ({ id: task, label }, ended) =>
+    createBrowserGrant({
+      host,
+      version,
+      task,
+      label,
+      groupCopy,
+      copiesReady,
+      isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId),
+      site,
+      bind,
+      dispatch,
+      forget,
+      postState,
+      pause,
+      reply,
+      failure,
+      updatePopup,
+      ended
+    })
+});
 const failure = (text, dispatchStatus = "not_sent") => ({ ok: false, text, dispatchStatus });
 const errorText = (error) => (error instanceof Error ? error.message : String(error));
 function site(url) {
@@ -10,98 +62,77 @@ function site(url) {
     return null;
   }
 }
-function updatePopup(tabId) {
-  void chrome.runtime.sendMessage({ event: "handoff-changed", tabId }).catch(() => {
+function updatePopup() {
+  void chrome.runtime.sendMessage({ event: "handoff-changed" }).catch(() => {
     /* The toolbar popup normally closes as soon as the user returns to the page. */
   });
 }
 function postState(s) {
-  if (sessions.get(s.tabId) !== s) return;
-  s.native.postMessage({ type: "state", origin: s.origin, title: s.title, paused: s.paused || !s.ready });
-  updatePopup(s.tabId);
+  if (s.registry.get(s.tabId) !== s || s.opening) return;
+  s.native.postMessage({ type: "tab", pageId: s.id, origin: s.origin, title: s.title, paused: s.paused });
 }
 function reply(s, id, result) {
   if (s.current !== id) return;
   s.current = null;
   s.native.postMessage({ type: "reply", id, result });
 }
-function cancelChildren(s) {
-  for (const child of s.pendingChildren) forget(child);
-  s.pendingChildren.clear();
-}
 function pause(s) {
-  cancelChildren(s);
   s.paused = true;
+  updatePopup();
   s.page?.postMessage({ type: "policy", paused: true });
   if (s.current) reply(s, s.current, failure("操作已中断，请重新观察", "unknown"));
   postState(s);
 }
-function forget(s, restore = true) {
-  if (sessions.get(s.tabId) !== s) return;
-  sessions.delete(s.tabId);
-  updatePopup(s.tabId);
-  cancelChildren(s);
-  s.parent?.pendingChildren.delete(s);
+function forget(s) {
+  if (s.registry.get(s.tabId) !== s) return;
+  s.registry.delete(s.tabId);
+  if (owners.get(s.tabId) === s) owners.delete(s.tabId);
   s.page?.disconnect();
-  s.native.disconnect();
-  if (restore && s.groupId !== undefined)
-    void restoreGroup(s).catch(() => {
-      /* Tab or group already closed. */
-    });
+  s.bound?.();
+  updatePopup();
 }
-async function restoreGroup(s) {
-  const tab = await chrome.tabs.get(s.tabId);
-  if (tab.groupId !== s.groupId) return;
-  if (s.previousGroup >= 0) {
-    const previous = await chrome.tabGroups.get(s.previousGroup).catch(() => null);
-    if (previous?.windowId === tab.windowId) {
-      await chrome.tabs.group({ tabIds: s.tabId, groupId: previous.id });
-      return;
-    }
-  }
-  await chrome.tabs.ungroup(s.tabId);
-}
-async function group(s, tab) {
-  const peer = [...sessions.values()].find(
-    (other) => other !== s && other.task === s.task && other.windowId === tab.windowId && other.groupId >= 0
-  );
-  const groupId = await chrome.tabs.group({ tabIds: tab.id, ...(peer ? { groupId: peer.groupId } : {}) });
-  s.groupId = groupId;
-  if (sessions.get(s.tabId) !== s) {
-    await restoreGroup(s);
-    throw new Error("交接已结束");
-  }
-  if (!peer)
-    await chrome.tabGroups.update(groupId, { title: "Formicand · " + s.label.slice(0, 35), color: "cyan" });
+
+// Only called for a newly-created background tab, before it navigates away from about:blank.
+async function groupCopy(s) {
+  owners.set(s.tabId, s);
+  await serializeLayout(async () => {
+    if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
+    const peer = [...owners.values()].find(
+      (p) => p !== s && p.task === s.task && p.windowId === s.windowId && p.groupId >= 0
+    );
+    const groupId = await chrome.tabs.group({ tabIds: s.tabId, ...(peer ? { groupId: peer.groupId } : {}) });
+    s.groupId = groupId;
+    copies.set(s.tabId, groupId);
+    await chrome.storage.local.set({ [copyKey(s.tabId)]: groupId });
+    if (!peer)
+      await chrome.tabGroups.update(groupId, { title: groupPrefix + s.label.slice(0, 35), color: "cyan" });
+  });
 }
 async function openDetail(s, id, url) {
-  if (!s.allowDetails) {
-    reply(s, id, failure("本次交接未授权后台详情页"));
+  const origin = site(url);
+  if (!origin) throw new Error("只支持普通网页地址");
+  if (
+    !(await chrome.permissions.contains({
+      origins: [new URL(origin).protocol + "//" + new URL(origin).hostname + "/*"]
+    }))
+  ) {
+    reply(s, id, failure("扩展无法访问此网站"));
     return;
   }
-  if (site(url) !== s.origin) throw new Error("详情页不是已授权的来源");
-  const pattern = new URL(s.origin).protocol + "//" + new URL(s.origin).hostname + "/*";
-  if (!(await chrome.permissions.contains({ origins: [pattern] }))) {
-    reply(s, id, failure("请手动打开并交接该详情页"));
-    return;
-  }
-  if (s.paused || s.current !== id || sessions.get(s.tabId) !== s) return;
-  const detail = await chrome.tabs.create({ windowId: s.windowId, url, active: false });
-  // Never activate the new page. Only the explicit, same-origin child inherits the grant.
-  if (s.paused || sessions.get(s.tabId) !== s || s.current !== id) return;
-  await attach(detail, s.task, s.label, s.allowDetails, s.origin, { session: s, id });
-  reply(s, id, { ok: true, text: "已在后台打开详情，使用 list 查看新页面。", dispatchStatus: "sent" });
+  if (s.paused || s.current !== id || s.registry.get(s.tabId) !== s) return;
+  await s.addDetail(url, s, id);
+  reply(s, id, { ok: true, text: "详情已在后台打开，请使用 list 查看。", dispatchStatus: "sent" });
 }
 async function bind(s) {
   const epoch = ++s.epoch;
-  const current = () => sessions.get(s.tabId) === s && s.epoch === epoch;
+  const current = () => s.registry.get(s.tabId) === s && s.epoch === epoch;
   const old = s.page;
   s.page = null;
   s.ready = false;
   old?.disconnect();
   const tab = await chrome.tabs.get(s.tabId);
   if (!current()) return;
-  if (site(tab.url) !== s.origin) {
+  if (owners.get(s.tabId) !== s || tab.groupId !== s.groupId || site(tab.url) !== s.origin) {
     pause(s);
     return;
   }
@@ -118,6 +149,7 @@ async function bind(s) {
         return;
       }
       s.ready = true;
+      s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
       port.postMessage({ type: "policy", paused: s.paused });
       postState(s);
@@ -141,6 +173,7 @@ async function bind(s) {
     if (!current() || s.page !== port) return;
     s.page = null;
     s.ready = false;
+    s.bound?.();
     if (s.current) reply(s, s.current, failure("页面已发生导航，请重新观察", "unknown"));
     postState(s);
   });
@@ -154,9 +187,10 @@ async function dispatch(s, message) {
   const epoch = s.epoch;
   try {
     const tab = await chrome.tabs.get(s.tabId);
-    if (sessions.get(s.tabId) !== s || s.current !== message.id) return;
+    if (s.registry.get(s.tabId) !== s || s.current !== message.id) return;
     if (tab.groupId !== s.groupId || tab.windowId !== s.windowId) {
-      forget(s, false);
+      reply(s, message.id, failure("标签页已移出会话组"));
+      s.leaveGroup();
       return;
     }
     if (site(tab.url) !== s.origin || epoch !== s.epoch || s.paused || !s.ready) {
@@ -165,146 +199,49 @@ async function dispatch(s, message) {
     }
     s.page.postMessage(message);
   } catch {
-    if (sessions.get(s.tabId) === s) forget(s);
-  }
-}
-async function attach(tab, task, label, allowDetails, origin = site(tab.url), parentAction) {
-  if (!origin || !Number.isInteger(tab.id)) throw new Error("请选择普通网页");
-  if (sessions.has(tab.id)) throw new Error("此页已由另一个任务接管");
-  if (sessions.size >= 12) throw new Error("已达到交接页数量上限");
-  const native = chrome.runtime.connectNative(host);
-  const s = {
-    tabId: tab.id,
-    windowId: tab.windowId,
-    previousGroup: tab.groupId,
-    task,
-    label,
-    allowDetails,
-    pendingChildren: new Set(),
-    parent: parentAction?.session,
-    origin,
-    native,
-    title: tab.title?.slice(0, 256) || origin,
-    paused: false,
-    ready: false,
-    epoch: 0
-  };
-  sessions.set(tab.id, s);
-  s.parent?.pendingChildren.add(s);
-  try {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("本机任务未响应")), 5000);
-      native.onDisconnect.addListener(() => {
-        const reason = chrome.runtime.lastError?.message;
-        clearTimeout(timer);
-        forget(s);
-        reject(new Error(reason || "本机任务已结束"));
-      });
-      native.onMessage.addListener((message) => {
-        if (sessions.get(tab.id) !== s) return;
-        if (message.type === "connected") {
-          clearTimeout(timer);
-          resolve();
-          return;
-        }
-        if (message.type === "pause") {
-          s.pauseKey = message.key;
-          pause(s);
-          return;
-        }
-        if (message.error) {
-          reject(new Error(message.error));
-          return;
-        }
-        if (message.type !== "command") return;
-        void dispatch(s, message);
-      });
-      native.postMessage({ type: "connect", id: task });
-    });
-    if (sessions.get(s.tabId) !== s) throw new Error("交接已结束");
-    await group(s, tab);
-    if (parentAction && (parentAction.session.paused || parentAction.session.current !== parentAction.id))
-      throw new Error("原页交接已暂停或结束");
-    postState(s);
-    const grouped = await chrome.tabs.get(s.tabId);
-    if (grouped.status !== "loading" && !s.ready && sessions.get(s.tabId) === s) await bind(s);
-    if (sessions.get(s.tabId) !== s) throw new Error("交接已结束");
-    s.parent?.pendingChildren.delete(s);
-    s.parent = null;
-  } catch (error) {
-    forget(s);
-    throw error;
+    if (s.registry.get(s.tabId) === s) {
+      reply(s, message.id, failure("页面已变化，请重新观察", "unknown"));
+    }
   }
 }
 chrome.tabs.onRemoved.addListener((id) => {
-  const s = sessions.get(id);
-  if (s) forget(s, false);
+  forgetCopy(id);
+  for (const scope of connections.scopes.values()) scope.closed(id);
 });
 chrome.tabs.onDetached.addListener((id) => {
-  const s = sessions.get(id);
-  if (s) forget(s, false);
+  for (const scope of connections.scopes.values()) scope.remove(id);
 });
+chrome.tabs.onAttached.addListener((id) => {
+  chrome.tabs.get(id).then(indexAll, () => {});
+});
+chrome.tabs.onReplaced.addListener((added, removed) => {
+  forgetCopy(removed);
+  for (const scope of connections.scopes.values()) scope.remove(removed);
+  chrome.tabs.get(added).then(indexAll, () => {});
+});
+function indexAll(tab, loading = false) {
+  for (const scope of connections.scopes.values()) scope.index(tab, loading);
+}
+chrome.tabs.onCreated.addListener((tab) => indexAll(tab));
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
-  const s = sessions.get(id);
-  if (!s) return;
-  if (s.groupId !== undefined && tab.groupId !== s.groupId) {
-    forget(s, false);
-    return;
-  }
-  if (change.url && site(change.url) !== s.origin) {
-    pause(s);
-    return;
-  }
-  if (change.status === "loading") {
-    ++s.epoch;
-    s.page?.disconnect();
-    s.page = null;
-    s.ready = false;
-    if (s.current) reply(s, s.current, failure("页面开始导航，请重新观察", "unknown"));
-    postState(s);
-  }
-  if (change.status === "complete" && s.groupId !== undefined && !s.paused) {
-    void bind(s).catch(() => {
-      if (sessions.get(id) === s) pause(s);
-    });
+  indexAll(tab, change.status === "loading");
+  const owner = owners.get(id);
+  if (owner?.groupId !== undefined && owner.groupId !== tab.groupId && owner.registry.get(id) === owner) {
+    void chrome.tabs.get(id).then(
+      (latest) => {
+        if (owners.get(id) === owner && latest.groupId !== owner.groupId && owner.registry.get(id) === owner)
+          owner.leaveGroup();
+      },
+      () => {}
+    );
   }
 });
 async function popup(message) {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || tab.id !== message.tabId) throw new Error("当前标签页已切换");
-  const s = sessions.get(tab.id);
-  if (message.operation === "status") {
-    if (s) return { session: { label: s.label, paused: s.paused } };
-    if (!site(tab.url)) throw new Error("请在要交接的网页上打开扩展");
-    let list;
-    try {
-      list = await chrome.runtime.sendNativeMessage(host, { type: "list" });
-    } catch {
-      throw new Error("请先安装 Formicand 的 Windows 浏览器连接程序");
-    }
-    return { tasks: list.tasks || [] };
-  }
-  if (message.operation === "attach") {
-    await attach(tab, message.task, String(message.label).slice(0, 160), message.allowDetails === true);
-    return {};
-  }
-  if (!s) throw new Error("交接已结束");
-  if (message.operation === "end") forget(s);
-  else if (message.operation === "pause") pause(s);
-  else if (message.operation === "resume") {
-    if (site(tab.url) !== s.origin) throw new Error("请回到原网站后继续，或结束并重新交接");
-    if (s.pauseKey) {
-      s.native.postMessage({ type: "resume", key: s.pauseKey });
-      s.pauseKey = null;
-    }
-    s.paused = false;
-    try {
-      await bind(s);
-    } catch (error) {
-      pause(s);
-      throw error;
-    }
-  } else throw new Error("无效操作");
+  if (message.operation === "status") return connections.status();
+  if (message.operation === "automatic") await connections.toggle(message.enabled === true);
+  else if (message.task && ["pause", "resume", "end"].includes(message.operation))
+    await connections.control(message.task, message.operation);
+  else throw Error("无效操作");
   return {};
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

@@ -64,6 +64,8 @@ export default {
   "用时 ": "Elapsed ",
   " 项操作": " operations",
   次调用未成功: " calls failed",
+  "本轮未生成完整回复，可以发送消息继续。":
+    "The model ended this turn without a complete reply. Send a message to continue.",
   思考已停止: "Thinking stopped",
   处理过程: "Process",
   "Main 工作中": "Main is working",

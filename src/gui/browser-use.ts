@@ -2,6 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { installedChromium } from "../platform/chromium-executable.js";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   chromium,
@@ -443,7 +444,7 @@ export class BrowserUse {
         const executablePath =
           this.options.executablePath ??
           process.env.FORMICAND_BROWSER_EXECUTABLE ??
-          chromium.executablePath();
+          installedChromium(chromium.executablePath());
         if (!isAbsolute(executablePath))
           throw new BrowserUseError(
             "browser_unavailable",
@@ -454,7 +455,7 @@ export class BrowserUse {
         } catch {
           throw new BrowserUseError(
             "browser_unavailable",
-            "Chromium is unavailable. Install with: npx --yes --package=playwright-core@1.63.0 playwright-core install chromium; or configure FORMICAND_BROWSER_EXECUTABLE. No browser was installed automatically."
+            "Chromium is unavailable. Install with: npx --yes --package=playwright-core@1.63.0 playwright-core install chromium; or configure FORMICAND_BROWSER_EXECUTABLE. For an existing signed-in Windows Chrome/Edge page, enable attached_browser."
           );
         }
         let browser: Browser | undefined;

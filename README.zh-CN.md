@@ -534,9 +534,9 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 #### Windows 已登录标签页
 
-Windows 11 x64 可以把当前 Chrome 或 Edge 标签页交给一个正在运行的本机任务。首次使用，在 PowerShell 运行安装目录的 `resources\browser-handoff\install.ps1`（源码版为 `scripts\browser-handoff\install.ps1`）。在浏览器扩展管理页打开开发者模式，选择“加载已解压的扩展”，打开脚本输出的目录。企业策略禁用扩展时，请联系浏览器管理员。
+Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通网页标签。首次使用，在 PowerShell 运行安装目录的 `resources\browser-handoff\install.ps1`（源码版为 `scripts\browser-handoff\install.ps1`）。在浏览器扩展管理页打开开发者模式，选择“加载已解压的扩展”，打开脚本输出的目录。企业策略禁用扩展时，请联系浏览器管理员。
 
-在会话中请求查看已打开的网页，然后在原标签页点击 Formicand 扩展，选中该任务并交接。可选的同站点权限用于在后台打开详情。Agent 通过 `attached_browser` 组的 `browser_handoff` 读取页面和操作控件；「Agent」指针标记当前操作。使用其他标签页不会中断任务。在目标页开始输入或点击会暂停，对话内可以暂停或结束控制，也可在扩展内继续或结束。登录和验证码由你处理。
+扩展启用后，直接在会话中说要查看哪个网页。首次查看时，扩展在同一浏览器配置中按原网址打开后台副本，放入以会话命名的标签组。副本可沿用网站的登录 Cookie，原标签仍在原处，未提交的表单留在原页。后续操作复用这个副本，详情页也在同一组内后台打开。不同会话可以分别使用同一网页的副本。在副本里点击或输入会暂停该页，扩展中可以继续、结束控制或关闭自动连接。会话下次需要网页时会复用已有连接，或在断开后自动重连。关闭扩展的自动连接开关可持续停用。Windows 上的隔离浏览器仍可用于需要全新登录状态的任务。
 
 ### 操作本机窗口
 

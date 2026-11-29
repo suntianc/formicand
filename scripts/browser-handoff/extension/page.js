@@ -222,11 +222,7 @@
         const link = el.closest("a[href]");
         if (link) {
           const url = new URL(link.href, location.href);
-          if (
-            url.origin !== location.origin ||
-            link.hasAttribute("download") ||
-            !["http:", "https:"].includes(url.protocol)
-          )
+          if (link.hasAttribute("download") || !["http:", "https:"].includes(url.protocol))
             return result(false, "此链接需要人工处理");
           const target = (link.target || baseTarget).toLowerCase();
           if (target !== "_self") {

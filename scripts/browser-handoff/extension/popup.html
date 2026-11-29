@@ -8,17 +8,9 @@
   </head>
   <body>
     <main>
-      <h1>Formicand</h1>
-      <form id="handoff" hidden>
-        <label for="task">交给任务</label
-        ><select id="task" required></select
-        ><label class="details"><input type="checkbox" id="details" /> 允许同站点详情在后台另开标签页</label
-        ><button type="submit">交接此标签页</button>
-      </form>
-      <section hidden id="controls">
-        <p id="state"></p>
-        <button id="pause"></button><button id="end" class="secondary">结束控制</button>
-      </section>
+      <h1><img src="icon-32.png" width="24" height="24" alt="" />Formicand</h1>
+      <label><input type="checkbox" id="automatic" disabled /> 自动连接本机会话</label>
+      <section id="connections" aria-label="浏览器会话"></section>
       <p id="notice" role="status" aria-live="polite"></p>
     </main>
     <script src="popup.js"></script>

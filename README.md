@@ -521,7 +521,7 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 
 ### Browser, native windows and CUA scripts
 
-Windows 11 users can hand a signed-in Chrome or Edge tab to a local conversation through the [browser extension](docs/en/README.md#browser).
+Windows 11 conversations can automatically open background copies of signed-in Chrome or Edge pages in a per-conversation tab group through the [browser extension](docs/en/README.md#browser).
 
 The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `cua` skill links it, so the browser and window detail is written there once.
 
