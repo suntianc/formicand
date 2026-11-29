@@ -39,7 +39,7 @@ export class WindowsComputerDriver implements ComputerDriver {
   readonly reselectAfterPause = true;
   readonly exclusiveDesktop = true;
   readonly automaticWindowAccess = true;
-  readonly actionTypes = ["activate", "click", "press", "set_value", "restore"] as const;
+  readonly actionTypes = ["click", "press", "set_value", "restore"] as const;
   private readonly transport: WindowsComputerTransport;
   private sessionId?: string;
   private onPause?: (reason: string) => void;

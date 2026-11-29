@@ -1,3 +1,4 @@
+import { isWindowsForegroundCommand } from "../../dist/src/platform/computer-use.js";
 import { resetMainSupervisorBackoff } from "../../dist/src/runtime/main-supervisor.js";
 import { queuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -74,6 +75,8 @@ export function registerMainLifecycle(
   // cannot continue (a model request that failed).
   const resident = process.env.FORMICAND_MAIN_RESIDENT === "1";
   let agentStartedAt = 0;
+  let usedComputer = false;
+  let requestedVisibleAnswer = false;
   let sessionContext: ExtensionContext | undefined;
   let turnActive = false;
   // Until the process's first turn starts, the Inbox is read as one batch: the
@@ -86,6 +89,17 @@ export function registerMainLifecycle(
   let turnCount = 0;
   pi.on("agent_start", () => {
     agentStartedAt = Date.now();
+    usedComputer = false;
+    requestedVisibleAnswer = false;
+  });
+  pi.on("tool_call", (event) => {
+    if (requestedVisibleAnswer) return { block: true, reason: "这次补答只需根据已有观察给用户说明结果。" };
+    if (event.toolName.startsWith("computer_") || event.toolName === "cua_script") usedComputer = true;
+    if (usedComputer && event.toolName === "bash" && isWindowsForegroundCommand(event.input.command))
+      return {
+        block: true,
+        reason: "请保持用户的前台窗口。使用目标窗口提供的后台动作，无法继续时向用户说明受阻步骤。"
+      };
   });
   // Pi 1.5 enables prompt-cache warming by default. Formicand does not adopt the
   // capability in this upgrade, so every refresh stops until the next real
@@ -149,6 +163,7 @@ export function registerMainLifecycle(
     const replaying = isReplaying();
     await inboxDelivery.deliver(
       async (message, options) => {
+        requestedVisibleAnswer = false;
         if (options.userTurn) {
           // The first message of a Run is the person's own turn. The identity
           // marker lets the Inbox receipt be confirmed from saved context.
@@ -348,6 +363,26 @@ export function registerMainLifecycle(
       runId: mainRunId
     });
 
+  async function completionState(message: unknown) {
+    const pending = await coordinator.waitForSubagents({
+      taskId,
+      runId: mainRunId,
+      workspaceRoot,
+      timeoutMs: 0
+    });
+    const assessment = assessTaskCompletion({
+      pendingCalls: pending.pending.length,
+      pendingJobs: await pollJobs(),
+      pendingCallbacks: Math.max(inboxDelivery.queuedCount, pending.callbackPending.length),
+      pendingHumanRequests: (await humanStore.list(taskId, "pending")).length,
+      pendingSubagentQuestions: (await questionStore.list(taskId, "pending")).length,
+      // eslint-disable-next-line no-restricted-syntax -- 没有 sleep 记录或记录损坏时按未 park 处理，完成判定走正常路径
+      parkedForWake: Boolean(await readSleep(workspaceRoot, taskId).catch(() => undefined)),
+      hasFinalAnswer: isFinalAssistantMessage(message)
+    });
+    return { pending, assessment };
+  }
+
   pi.on("agent_settled", async (_event, ctx) => {
     const settlingTurn = turnId;
     const failedTurn = lastMainMessage as { role?: string; stopReason?: string } | undefined;
@@ -384,22 +419,7 @@ export function registerMainLifecycle(
         if (task.pause && task.status === "running") {
           await recordPause(task.pause);
         } else if (task.status === "running" && !task.pause) {
-          const pending = await coordinator.waitForSubagents({
-            taskId,
-            runId: mainRunId,
-            workspaceRoot,
-            timeoutMs: 0
-          });
-          const assessment = assessTaskCompletion({
-            pendingCalls: pending.pending.length,
-            pendingJobs: await pollJobs(),
-            pendingCallbacks: Math.max(inboxDelivery.queuedCount, pending.callbackPending.length),
-            pendingHumanRequests: (await humanStore.list(taskId, "pending")).length,
-            pendingSubagentQuestions: (await questionStore.list(taskId, "pending")).length,
-            // eslint-disable-next-line no-restricted-syntax -- 没有 sleep 记录或记录损坏时按未 park 处理，完成判定走正常路径
-            parkedForWake: Boolean(await readSleep(workspaceRoot, taskId).catch(() => undefined)),
-            hasFinalAnswer: isFinalAssistantMessage(lastMainMessage)
-          });
+          const { pending, assessment } = await completionState(lastMainMessage);
           if (!assessment.ready) {
             await appendRunBoundary("main.run_waiting", {
               coordination: pending,
@@ -625,6 +645,44 @@ export function registerMainLifecycle(
       // Drain accepted user messages before Pi chooses its next model call.
       // Leave follow-ups durable and promotable until the current work ends.
       await deliverCallbacks(event.message.stopReason === "stop");
+      if (requestedVisibleAnswer && event.toolResults.length && !ctx.hasPendingMessages()) {
+        ctx.abort();
+        return;
+      }
+      if (
+        usedComputer &&
+        !requestedVisibleAnswer &&
+        pausedTask.status === "running" &&
+        event.message.stopReason === "stop" &&
+        event.message.content.every(
+          (part) => part.type === "thinking" || (part.type === "text" && !part.text.trim())
+        ) &&
+        event.outcome === "completed" &&
+        !event.continue &&
+        !ctx.signal?.aborted &&
+        !ctx.hasPendingMessages()
+      ) {
+        if (
+          (await completionState(event.message)).assessment.reason !== "incomplete_response" ||
+          ctx.signal?.aborted ||
+          ctx.hasPendingMessages()
+        )
+          return;
+        requestedVisibleAnswer = true;
+        return {
+          entries: [
+            ...event.entries,
+            {
+              type: "custom_message",
+              customType: "formicand-computer-result",
+              display: false,
+              content:
+                "Your last reply ended without any user-visible text. Give the user a concise answer from the existing window observations and tool results. Identify any unfinished step or uncertain effect. Do not repeat actions or call more tools to write this answer."
+            }
+          ],
+          continue: true
+        };
+      }
     }
   });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createComputerPlatform } from "../dist/src/platform/computer-use.js";
+import { createComputerPlatform, isWindowsForegroundCommand } from "../dist/src/platform/computer-use.js";
 import { MacComputerDriver } from "../dist/src/gui/macos-driver.js";
 
 test("the execution host selects the driver and approval mechanism together", async () => {
@@ -29,5 +29,13 @@ test("a Windows backend without the installed helper cannot grant access", async
   assert.match((await host.driver.status()).reason, /未安装/);
   assert.equal(host.authenticate, undefined);
   assert.equal(host.driver.automaticWindowAccess, true);
+  assert.equal(host.driver.actionTypes.includes("activate"), false);
   host.driver.reset();
+});
+
+test("direct Windows shell foreground calls are distinguished from ordinary commands", () => {
+  assert.equal(isWindowsForegroundCommand("[Test]::SetForegroundWindow($hwnd)", "win32"), true);
+  assert.equal(isWindowsForegroundCommand("obj.AppActivate(42)", "win32"), true);
+  assert.equal(isWindowsForegroundCommand("rg SetForegroundWindow src", "win32"), false);
+  assert.equal(isWindowsForegroundCommand("obj.AppActivate(42)", "darwin"), false);
 });

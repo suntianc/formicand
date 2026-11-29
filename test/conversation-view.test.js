@@ -1646,6 +1646,18 @@ test("an ended question and queued message use action-specific labels", () => {
   assert.doesNotMatch(document.querySelector(".workflow-rail").textContent, /已完成|等待你的答复/);
 });
 
+test("a stored incomplete model response explains the missing answer after reopening the conversation", () => {
+  const { document, state, render } = fixture("incomplete-response", "");
+  state.detail.runtime.active = false;
+  state.detail.task.status = "waiting";
+  state.detail.runtimeEvents = [
+    { type: "message_start", message: user },
+    { type: "main.run_waiting", payload: { reason: "incomplete_response" } }
+  ];
+  render();
+  assert.match(document.querySelector("#conversation").textContent, /模型未返回最终答复/);
+});
+
 test("retry status is visible even before content arrives and clears after recovery", () => {
   const { document, state, render } = fixture("retry-visible", "");
   state.detail.runtimeEvents = [

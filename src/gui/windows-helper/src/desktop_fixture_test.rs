@@ -176,6 +176,13 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         element(&next, "Fixture Button 0")["actions"]
     );
     act(&target,&json!({"frame":frame(&next),"action":{"type":"press"},"element":element(&next,"Fixture Button 0")})).unwrap();
+    assert_eq!(
+        act(
+            &target,
+            &json!({"frame":frame(&next),"action":{"type":"activate"}})
+        ),
+        Err(("unsupported_action", "not_sent"))
+    );
     let result = if manual_typing {
         wait_for_typing(&mut fixture, 9)
     } else {

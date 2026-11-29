@@ -73,7 +73,14 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
         ? {
             nextStep: "读取 computer_status 检查执行主机与当前窗口会话。"
           }
-        : {})
+        : error instanceof ComputerRequestError && error.metadata.dispatchStatus === "unknown"
+          ? { nextStep: "投递结果不确定。只读观察核对实际效果；无法确认时向用户说明，勿重发或改走 Shell。" }
+          : error instanceof ComputerRequestError && error.metadata.errorCode === "unsupported_action"
+            ? {
+                nextStep:
+                  "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions；缺少可用动作时向用户说明受阻步骤，保留前台焦点。"
+              }
+            : {})
     }),
     isError: true
   });
@@ -221,6 +228,9 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   pi.registerTool({
     name: "computer_select",
     label: "选择任务窗口",
+    promptGuidelines: [
+      "On Windows, operate native windows in the background using only the window session and its advertised actions. Keep the user's foreground window in place. Do not substitute shell commands, PowerShell, hotkeys or other desktop automation for a rejected window action. If the available controls cannot complete the step, tell the user which step was blocked. Restore a minimized window only when the user explicitly asks for restoration."
+    ],
     description:
       "为当前任务选择已发现的窗口。请按会话及新观察的 actionTypes 和控件 actions 决定可执行的动作。Windows 遇到 desktop_busy 时交还给用户或稍后重新选择，不会在后台排队。换窗后重新观察。",
     parameters: Type.Object({
@@ -304,7 +314,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "在当前控制会话选定的窗口执行一个 activate/click/type/key/press/set_value 动作，并返回操作后的新观察。优先用最近 accessibility 树里的 elementId 执行 press/set_value，只用支持的 actions；控件 ID 不能跨观察复用。click 使用 PNG 像素坐标；key 接受 Meta/Control/Alt/Shift 加一个按键名称。dispatchStatus=sent 只表示已发送，unknown 表示投递不确定；两者不能自动重发。必须根据新截图或 accessibility 核对效果；effectVerified=false 不代表任务完成。requiresObservation=true 时先 observe；每个观察只允许一次动作，窗口位置、控件身份/状态或焦点变化会拒绝输入。",
+      "按当前窗口返回的 actionTypes 执行一个动作并返回新观察。Windows 保持后台操作；若窗口只支持前台操作，说明受阻步骤。优先用最近 accessibility 树里的 elementId 执行 press/set_value，只用支持的 actions；控件 ID 不能跨观察复用。click 使用 PNG 像素坐标；key 接受 Meta/Control/Alt/Shift 加一个按键名称。dispatchStatus=sent 只表示已发送，unknown 表示投递不确定；两者不能自动重发。必须根据新截图或 accessibility 核对效果；effectVerified=false 不代表任务完成。requiresObservation=true 时先 observe；每个观察只允许一次动作，窗口位置、控件身份/状态或焦点变化会拒绝输入。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(

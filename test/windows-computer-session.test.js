@@ -81,7 +81,7 @@ test("a busy Windows desktop rejects a competing task, and stopping a task frees
   const driver = {
     exclusiveDesktop: true,
     automaticWindowAccess: true,
-    actionTypes: ["press", "activate", "restore"],
+    actionTypes: ["press", "restore"],
     async status() {
       await ready.promise;
       return { available: true, screenRecording: true, accessibility: true, windows: [target] };
@@ -94,7 +94,7 @@ test("a busy Windows desktop rejects a competing task, and stopping a task frees
   await assert.rejects(computer.select("B", 2, 3, "control"), { errorCode: "desktop_busy" });
   ready.resolve();
   const a = await selecting;
-  assert.deepEqual(a.actionTypes, ["press", "activate"]);
+  assert.deepEqual(a.actionTypes, ["press"]);
   await assert.rejects(computer.authorize("B", 2, 3, "control"), { errorCode: "desktop_busy" });
   await assert.rejects(computer.act("A", a.sessionId, "old", { type: "type", text: "sample" }), {
     errorCode: "unsupported_action",

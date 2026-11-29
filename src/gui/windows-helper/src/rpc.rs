@@ -125,13 +125,6 @@ fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
     let check = || guard(target, Some(expected)).map(|_| ());
     let hwnd = guard(target, Some(expected))?;
     match action["type"].as_str() {
-        Some("activate") => {
-            if !unsafe { SetForegroundWindow(hwnd) }.as_bool()
-                || unsafe { GetForegroundWindow() } != hwnd
-            {
-                return Err(("activate_unconfirmed", "unknown"));
-            }
-        }
         Some("press" | "set_value") => {
             Tree::open(target)
                 .map_err(reject)?

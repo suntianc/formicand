@@ -156,7 +156,8 @@ export function createConversationActivityView({
   ) {
     const { taskId, detail } = activityContext();
     const { turns, streaming: streamingState } = projectLiveActivity(events);
-    const retry = active && exchangeExecutionState(events).retry;
+    const execution = exchangeExecutionState(events);
+    const retry = active && execution.retry;
     const retryCode = retry && /\b(429|5\d\d)\b/.exec(retry.errorMessage || "")?.[1];
     const retryBanner = retry
       ? ui`<div class="request-retry" role="status" aria-live="polite"><strong>模型连接异常${retryCode ? `（HTTP ${retryCode}）` : ""}，正在重试</strong><p>第 ${esc(retry.attempt)} / ${esc(retry.maxAttempts)} 次自动重试，已有内容已保留。可以等待恢复或停止本轮。</p></div>`
@@ -165,6 +166,12 @@ export function createConversationActivityView({
     const working = active || Object.values(pendingWork).some((count) => count > 0);
     // A stop before the model wrote anything still ends this request, so the
     // row shows with or without activity above it.
+    const incompleteRow =
+      execution.incomplete && !working
+        ? '<div class="activity-step turn-stopped" role="status">' +
+          esc(ui("模型未返回最终答复。已执行的步骤已保留，可以发送消息继续。")) +
+          "</div>"
+        : "";
     const stoppedRow =
       stopped && !working
         ? `<div class="activity-step turn-stopped" data-view-key="${esc(`${historyKey}:stopped`)}"><div class="activity-step-content"><div class="activity-step-head"><span class="tool-status-dot" aria-hidden="true"></span><strong>${ui("已停止")}</strong><span class="turn-stopped-note">${esc(stopped.subagents ? ui`Main 和 ${stopped.subagents} 个子助手都已停下，做完的结果保留` : ui("做完的步骤和结果已保留"))}</span></div></div></div>`
@@ -173,7 +180,7 @@ export function createConversationActivityView({
       markup:
         (active
           ? renderThinkingPlaceholder(historyKey, retry ? ui("正在恢复模型连接…") : undefined, !retry)
-          : stoppedRow) + retryBanner,
+          : stoppedRow + incompleteRow) + retryBanner,
       hasActivity: false,
       collapsible: false,
       streamedAnswer: "",
@@ -470,7 +477,7 @@ export function createConversationActivityView({
           ? renderedStreamingKey
           : undefined;
       return {
-        markup,
+        markup: markup + incompleteRow,
         hasActivity: true,
         collapsible,
         streamedAnswer,
@@ -484,7 +491,7 @@ export function createConversationActivityView({
     const heading = settled ? ui`用时 ${settled}` : ui("处理过程");
     const body = l0Open ? `<div class="execution-timeline">${renderL1()}</div>` : "";
     return {
-      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>`,
+      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${incompleteRow}`,
       hasActivity: true,
       collapsible: true,
       streamedAnswer,

@@ -56,7 +56,7 @@ export function finalAnswerIndex(messages, detail, isCurrent = true) {
 
 /** Each request keeps its own terminal state, even after the task is resumed. */
 export function exchangeExecutionState(events = []) {
-  let terminal, retry, stopped;
+  let terminal, retry, stopped, incomplete;
   for (const record of events) {
     const event = record?.type === "runtime_event" ? record.payload : record;
     // The person stopped this round; whatever settles after it, it stays stopped.
@@ -66,10 +66,11 @@ export function exchangeExecutionState(events = []) {
     if (event?.type === "auto_retry_end") retry = undefined;
     if (/^main\.run_(completed|failed|paused|waiting|cancelled)$/.test(event?.type || "")) {
       terminal = event.type.slice("main.run_".length);
+      incomplete = terminal === "waiting" && event.payload?.reason === "incomplete_response";
       retry = undefined;
     }
   }
-  return { terminal, retry, stopped };
+  return { terminal, retry, stopped, ...(incomplete && !stopped && { incomplete: true }) };
 }
 
 // Split activity at user input's actual context position, including steering

@@ -34,7 +34,7 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 On x64 Windows 10 version 2004 (build 19041) or later, tasks can discover and select windows when the desktop client connects. A competing task can select a window after the current task releases the desktop.
 
-The Windows host shows a live preview when the target is covered. Drag the title to move it or collapse the preview. A minimized window shows its status. Ending the task, closing its target or quitting the client releases the window.
+The Windows host shows a live preview when the target is covered. Drag the title to move it or collapse the preview. Windows tasks use background actions and leave foreground focus with the user. A minimized window shows its status. Ending the task, closing its target or quitting the client releases the window.
 
 On macOS 14 and later, turn on Screen Recording and Accessibility under Settings → Window access, then enable window access and confirm locally. Every conversation on that backend can then operate eligible application windows.
 
@@ -43,7 +43,7 @@ On macOS 14 and later, turn on Screen Recording and Accessibility under Settings
 - On macOS, window access does not come back by itself after a backend restart; the user confirms again.
 - A locked screen, secure keyboard entry or revoked system permission makes actions fail.
 
-The tools are `computer_status`, `computer_discover`, `computer_select`, `computer_observe`, `computer_act`, `computer_wait` and `computer_release`; `computer_wait` waits for text or a control to appear or disappear, up to 30 seconds. Actions are `activate`, `click` (left or right), `type`, `key`, `press` and `set_value`.
+The tools are `computer_status`, `computer_discover`, `computer_select`, `computer_observe`, `computer_act`, `computer_wait` and `computer_release`; `computer_wait` waits for text or a control to appear or disappear, up to 30 seconds. On macOS, actions include `activate`, `click` (left or right), `type`, `key`, `press` and `set_value`.
 
 - Prefer the control's `elementId` from an observation; coordinate clicks use pixels from the latest screenshot.
 - Observations expire after 30 seconds. A moved, resized or refocused window, or a changed control, rejects the old observation.

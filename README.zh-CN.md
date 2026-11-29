@@ -413,7 +413,7 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 Windows x64 桌面版连接执行主机后，任务可直接发现并选择窗口。支持 Windows 10 2004（build 19041）及以上版本。一个任务占用桌面期间，其他任务可在它释放后重新选窗。
 
-目标窗口被遮挡时，执行主机上的画中画显示实时预览。可拖动标题或折叠小窗。最小化时只显示状态。结束任务、关闭目标或退出客户端会释放窗口。
+目标窗口被遮挡时，执行主机上的画中画显示实时预览。可拖动标题或折叠小窗。任务使用窗口提供的后台动作，前台焦点留给用户。最小化时只显示状态。结束任务、关闭目标或退出客户端会释放窗口。
 
 Mac App 需要 macOS 14 或更新版本。在“设置 → 窗口访问”依次开启屏幕录制、辅助功能和窗口访问，再在本机确认身份。开启后，这个后端的所有对话都能观察和操作符合条件的应用窗口。
 
@@ -422,7 +422,7 @@ Mac App 需要 macOS 14 或更新版本。在“设置 → 窗口访问”依次
 - macOS 后端重启后，窗口访问不会自动重新开启，要用户重新确认。
 - 锁屏、开启了安全键盘输入、或系统权限被撤销时，操作会被拒绝。
 
-工具是 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_act`、`computer_wait`、`computer_release`。动作有六种：激活窗口 `activate`、左右键点击 `click`、输入文字 `type`、快捷键 `key`、按下控件 `press`、给文本框设值 `set_value`。
+工具是 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_act`、`computer_wait`、`computer_release`。macOS 动作包括激活窗口 `activate`、左右键点击 `click`、输入文字 `type`、快捷键 `key`、按下控件 `press`、给文本框设值 `set_value`。
 
 - 优先用观察结果里的控件 `elementId`；坐标点击用最近一张截图的像素坐标。
 - 观察 30 秒后作废。窗口移动、缩放、换焦点，或目标控件变了，旧的观察会被拒绝。
