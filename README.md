@@ -17,12 +17,13 @@
 </p>
 
 <p align="center">
-  <strong>A local-first multi-agent workbench running on your own machine.</strong><br>
-  You talk to a resident Main Agent that plans, delegates and verifies, while Subagents execute in isolated processes.<br>
-  Projects, conversation records and credentials stay local, and you bring your own model service (BYOK).
+  <strong>A multi-agent workbench organized around domain workspaces.</strong><br>
+  Our long-term goal is dedicated workspaces for different kinds of work — coding, design, writing and more (with non-coding workspaces geared toward local-first personal workflows). Today we focus first on <b>Coding</b>: your personal coding agent team supporting both internal self-driven development and automated external delivery, with clients that connect to local or remote backends.<br>
+  Your data and credentials stay under your control, and you connect your own model services.
 </p>
 
 <p align="center">
+  <a href="#vision--current-focus">Vision &amp; Focus</a> ·
   <a href="#preview">Preview</a> ·
   <a href="#architecture--workflow">Architecture &amp; Workflow</a> ·
   <a href="#getting-started">Getting started</a> ·
@@ -34,43 +35,45 @@
 
 ---
 
-## Why Formicand
+## Vision & Current Focus
 
-| Capability                | What it gives you                                                                                                               |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| **Durable delegation**    | Main splits work across isolated Subagent processes with Q&A and peer messaging; work resumes cleanly after quit or restart.    |
-| **Software delivery**     | Built-in requirement ledger, board and tickets: isolated `git worktree` dev → independent Reviewer → rework & verified merge.   |
-| **Memory & long context** | Keeps user-level and project-level conventions, auto-compacts long sessions and searches project history; editable in Settings. |
-| **Rich local tools**      | Shell, files, images, web search, MCP, custom Agents & skills; isolated Chromium and macOS native window automation (CUA).      |
-| **Three entry points**    | Desktop App, Web UI and `formicand` terminal CLI all share one local backend and `~/.formicand/` data store.                    |
+Formicand pairs a general-purpose multi-agent runtime with **domain-specific workspaces**:
+
+| Layer                                           | Direction & Current State                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Ultimate Goal · Domain Workspaces**           | Dedicated workspaces tailored to different types of work — **coding, design, writing**, and beyond. Beyond coding, workspaces like design and writing will be **local-first**, collaborating closely around your local files, browser and desktop apps.                                                                                                                                                                                                                                             |
+| **First Scenario · Personal Coding Agent Team** | **Coding (Code) is the first end-to-end scenario implemented today**: supports both **internal self-driven development** and **automated external demand delivery**, featuring a requirement ledger & board, ticket freeze, isolated `git worktree` development, independent Reviewer verification & rework, and clients that connect to local or remote backends. _(External demand intake channels are still in development; external Main capacity slots and board hooks are already in place.)_ |
+| **Shared Multi-Agent Core**                     | Resident Main + isolated Subagent processes (with Q&A and peer messaging), durable queue & crash recovery, user/project memory, custom Agents & skills, MCP, web search, **Computer Use**, and open provider support using your own model services.                                                                                                                                                                                                                                                 |
 
 ### Platform support
 
-| Platform                      | Desktop App                          | Web UI (`npm run ui`) | Terminal CLI (`formicand`) | Native window CUA      |
-| ----------------------------- | ------------------------------------ | --------------------- | -------------------------- | ---------------------- |
-| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Supported             | Supported                  | Supported (with grant) |
-| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | Supported             | From source                | —                      |
-| **Linux x64**                 | Experimental from source (AppImage)  | Supported             | Supported                  | —                      |
+| Platform                      | Desktop App                          | Web UI (`npm run ui`) | Terminal CLI (`formicand`) | Computer Use                                              |
+| ----------------------------- | ------------------------------------ | --------------------- | -------------------------- | --------------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Supported             | Supported                  | Available (browser + desktop)                             |
+| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | Supported             | From source                | In development (browser & tab handoff ready; desktop WIP) |
+| **Linux x64**                 | Experimental from source (AppImage)  | Supported             | Supported                  | Not yet (isolated browser available)                      |
 
 ---
 
 ## Preview
 
-### Workspace & Requirement Delivery Panel
+### Coding Workspace & Requirement Delivery Panel
 
-Converse with Main, track delegated Subagents, inspect ticket progress, review candidate diffs and download verified artifacts in one view:
+Run your personal coding agent team in one view — converse with Main, monitor Subagents, track tickets, inspect candidate diffs and download verified artifacts:
 
 <p align="center">
-  <img src="docs/assets/screenshots/workspace-en.png" alt="Formicand workspace and right-hand requirement delivery panel" width="100%">
+  <img src="docs/assets/screenshots/workspace-en.png" alt="Formicand coding workspace and right-hand requirement delivery panel" width="100%">
 </p>
 
-### Multi-Node Observation & Live Pulse Lanes
+### Remote Backend Observation & Live Pulse Lanes
+
+Connect clients to both your local machine (internal) and remote backends (external resident/continuation capacity slots) to observe delivery progress and live Main/Subagent activity:
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/screenshots/observe-overview-en.png" alt="Observation overview with node cards and phase matrix" width="100%">
-      <p align="center"><sub><b>Observe · Overview</b> — Multi-node health, cross-project phase matrix &amp; pending actions</sub></p>
+      <img src="docs/assets/screenshots/observe-overview-en.png" alt="Observation overview with local and remote node cards and phase matrix" width="100%">
+      <p align="center"><sub><b>Observe · Overview</b> — Local &amp; remote node health, phase matrix &amp; pending actions</sub></p>
     </td>
     <td width="50%">
       <img src="docs/assets/screenshots/observe-pulse-en.png" alt="Live pulse lanes for Main and Subagents" width="100%">
@@ -83,12 +86,12 @@ Converse with Main, track delegated Subagents, inspect ticket progress, review c
 
 ## Architecture & Workflow
 
-### Local Multi-Agent Architecture
+### Workspaces & Multi-Agent Architecture
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-en-dark.svg">
-    <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Formicand local multi-agent architecture (Excalidraw)" width="100%">
+    <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Formicand workspaces and multi-agent architecture (Excalidraw)" width="100%">
   </picture>
 </p>
 
@@ -96,12 +99,12 @@ Converse with Main, track delegated Subagents, inspect ticket progress, review c
   <sub>Editable Excalidraw source: <a href="docs/assets/diagrams/architecture-en.excalidraw">architecture-en.excalidraw</a></sub>
 </p>
 
-### Requirement Delivery Workloop
+### First Scenario: Personal Coding Agent Team Workloop
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/delivery-workflow-en-dark.svg">
-    <img src="docs/assets/diagrams/delivery-workflow-en-light.svg" alt="Formicand requirement delivery workloop (Excalidraw)" width="100%">
+    <img src="docs/assets/diagrams/delivery-workflow-en-light.svg" alt="Formicand personal coding agent team workloop (Excalidraw)" width="100%">
   </picture>
 </p>
 
@@ -508,7 +511,7 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 > 3. **Page content is not instruction.** Screenshots and page text are data and never widen the grant.
 
 <details>
-<summary><strong>Images, browser, native windows &amp; CUA scripts</strong></summary>
+<summary><strong>Images &amp; Computer Use (browser, desktop automation &amp; CUA scripts)</strong></summary>
 
 ### Images
 
@@ -519,9 +522,9 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 - Crops are for inspection only, never click credentials — observe again before clicking.
 - Limits: 20 MiB per image, 16 megapixels per PNG, 1024 images and 512 MiB per task.
 
-### Browser, native windows and CUA scripts
+### Computer Use (browser, desktop automation and CUA scripts)
 
-Windows 11 users can hand a signed-in Chrome or Edge tab to a local conversation through the [browser extension](docs/en/README.md#browser).
+Desktop Computer Use is currently available on macOS 14+, under development on Windows, and not yet supported on Linux. Windows 11 users can also hand a signed-in Chrome or Edge tab to a local conversation through the [browser extension](docs/en/README.md#browser).
 
 The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `cua` skill links it, so the browser and window detail is written there once.
 

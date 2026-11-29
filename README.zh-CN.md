@@ -17,12 +17,13 @@
 </p>
 
 <p align="center">
-  <strong>在自己电脑上运行的多智能体工作台。</strong><br>
-  你与常驻 Main Agent 对话，它负责拆解计划、派单调度与结果验收，具体工作交给独立进程中的子代理完成。<br>
-  项目文件、会话历史与凭据全部留在本机，模型服务自带（BYOK）。
+  <strong>按「工作空间」构建的多智能体工作台。</strong><br>
+  终极目标是让不同类型的工作（编码、设计、写作等）拥有各自专属的多智能体工作空间；当前率先打透的是 <b>编码（Code）场景</b>——打造你的个人编码 Agent 团队，对内自主开发、对外面向全自动需求交付，并支持客户端连接本机或远端后台持续运转。<br>
+  项目数据与凭据自主可控，模型服务由你自己自由接入。
 </p>
 
 <p align="center">
+  <a href="#愿景与当前阶段">愿景与现状</a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#架构与工作流">架构与工作流</a> ·
   <a href="#上手">快速上手</a> ·
@@ -34,43 +35,45 @@
 
 ---
 
-## 为什么选择 Formicand
+## 愿景与当前阶段
 
-| 能力               | 说明                                                                                               |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| **分派与持久协作** | Main 拆解任务并派发给独立进程子代理，支持双向提问与同伴通信；窗口关闭、退出或重启后从断点接续。    |
-| **软件交付闭环**   | 内置需求台账、看板与拆票流程：独立 `git worktree` 开发 → 独立 Reviewer 审查 → 返修与验收合入。     |
-| **记忆与长上下文** | 自动维护用户级与项目级约定，长会话自动压缩换窗并支持跨会话历史检索；记忆可在「设置 → 记忆」管理。  |
-| **丰富本地工具**   | 命令行、文件、看图、联网搜索、MCP、自定义 Agent 与技能；macOS 桌面端支持隔离 Chromium 与窗口操作。 |
-| **多入口统一数据** | 桌面客户端、网页工作台与 `formicand` 终端命令共用 `~/.formicand/` 同一份数据与后端实例。           |
+Formicand 的底层是一套通用的多智能体协作底座，上层围绕**不同类型的工作空间（Workspace）**组织工作：
+
+| 层次                                   | 定位与现状                                                                                                                                                                                                                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **终极目标 · 多类型工作空间**          | 为不同工作形态提供专属空间（如**编码、设计、写作**等）。除编码空间外，设计、写作等其他工作空间将更偏向**本地化**，围绕本机文件、浏览器与桌面环境与你协作。                                                                                                                                     |
+| **首个落地场景 · 个人编码 Agent 团队** | **当前已率先跑通编码（Code）场景**：支持**对内自主开发**，也面向**对外全自动需求交付**——内置需求台账与看板、拆票冻结、独立 `git worktree` 开发、独立 Reviewer 审查与返修合入，并支持客户端连接本机或远端后端及多节点观测。（外部需求接入通道仍在开发中，已预留外部 Main 运行名额与看板接口。） |
+| **通用多智能体底座**                   | 常驻 Main + 独立进程子代理（支持双向提问与同伴通信）、持久队列与断点续跑、用户与项目级长期记忆、自定义 Agent/技能、MCP、联网搜索与 **Computer Use**，且不绑定厂商，自由接入你自己的模型服务。                                                                                                  |
 
 ### 平台支持状态
 
-| 平台                          | 桌面客户端                   | 网页工作台 (`npm run ui`) | 终端命令 (`formicand`) | 本机窗口操作 (CUA) |
-| ----------------------------- | ---------------------------- | ------------------------- | ---------------------- | ------------------ |
-| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 支持                      | 支持                   | 支持（需系统授权） |
-| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 支持                      | 源码构建               | —                  |
-| **Linux x64**                 | 实验性源码构建（AppImage）   | 支持                      | 支持                   | —                  |
+| 平台                          | 桌面客户端                   | 网页工作台 (`npm run ui`) | 终端命令 (`formicand`) | Computer Use                                       |
+| ----------------------------- | ---------------------------- | ------------------------- | ---------------------- | -------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 支持                      | 支持                   | 已可用（浏览器 + 桌面应用）                        |
+| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 支持                      | 源码构建               | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
+| **Linux x64**                 | 实验性源码构建（AppImage）   | 支持                      | 支持                   | 暂未支持（隔离浏览器可用）                         |
 
 ---
 
 ## 界面预览
 
-### 工作区与需求交付面板
+### 编码工作空间与需求交付面板
 
-在同一个视图内完成 Main 对话、子代理状态追踪、票组进度核验、候选 `diff` 查看与产出物下载：
+以个人编码 Agent 团队的方式推进需求：在同一个视图内完成 Main 对话、子代理状态追踪、票组进度核验、候选 `diff` 查看与产出物下载：
 
 <p align="center">
-  <img src="docs/assets/screenshots/workspace-zh.png" alt="Formicand 工作区与右侧需求交付面板" width="100%">
+  <img src="docs/assets/screenshots/workspace-zh.png" alt="Formicand 编码工作空间与右侧需求交付面板" width="100%">
 </p>
 
-### 多节点观测与运行脉冲
+### 远程节点观测与运行脉冲
+
+客户端可同时连接本机（对内）与远端节点（对外常驻/接续名额），统一观测跨项目交付阶段与 Main / 子代理的实时并发活动：
 
 <table>
   <tr>
     <td width="50%">
       <img src="docs/assets/screenshots/observe-overview-zh.png" alt="多节点观测总览与跨项目阶段矩阵" width="100%">
-      <p align="center"><sub><b>观测总览</b> · 多节点在线状态、跨项目阶段矩阵与待处理事项</sub></p>
+      <p align="center"><sub><b>观测总览</b> · 本机与远端节点在线状态、跨项目阶段矩阵与待处理事项</sub></p>
     </td>
     <td width="50%">
       <img src="docs/assets/screenshots/observe-pulse-zh.png" alt="运行脉冲与子代理并发时间线" width="100%">
@@ -83,12 +86,12 @@
 
 ## 架构与工作流
 
-### 本地多智能体架构
+### 工作空间与多智能体架构
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-zh-dark.svg">
-    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="Formicand 本地多智能体架构图（Excalidraw）" width="100%">
+    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="Formicand 工作空间与多智能体架构图（Excalidraw）" width="100%">
   </picture>
 </p>
 
@@ -96,12 +99,12 @@
   <sub>Excalidraw 源文件：<a href="docs/assets/diagrams/architecture-zh.excalidraw">architecture-zh.excalidraw</a></sub>
 </p>
 
-### 需求交付闭环（Workloop）
+### 首个落地场景：个人编码 Agent 团队交付闭环
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/delivery-workflow-zh-dark.svg">
-    <img src="docs/assets/diagrams/delivery-workflow-zh-light.svg" alt="Formicand 需求交付闭环流程图（Excalidraw）" width="100%">
+    <img src="docs/assets/diagrams/delivery-workflow-zh-light.svg" alt="Formicand 个人编码 Agent 团队交付闭环流程图（Excalidraw）" width="100%">
   </picture>
 </p>
 
@@ -504,7 +507,7 @@ formicand data restore --from ~/backups/project-data.json
 > 3. **页面内容不是指令**：截图与网页正文只是数据，绝不能扩大授权范围。
 
 <details>
-<summary><strong>看图、隔离浏览器、操作本机窗口、CUA 脚本与中断恢复细则</strong></summary>
+<summary><strong>看图、Computer Use（浏览器 / 桌面操控 / CUA 脚本）与中断恢复细则</strong></summary>
 
 ### 看图
 
@@ -540,7 +543,7 @@ Windows 11 x64 可以把当前 Chrome 或 Edge 标签页交给一个正在运行
 
 ### 操作本机窗口
 
-仅在 Mac App（macOS 14+）可用。在「设置 → 窗口访问」依次点击：**开启屏幕录制** → **开启辅助功能** → **开启窗口访问**（需本机身份确认）。开启后该后端所有对话均可观察与操作可见窗口；再次点击关闭。
+桌面端 Computer Use 目前已在 Mac App（macOS 14+）可用，Windows 适配开发中，Linux 暂未支持。在 macOS 上打开「设置 → 窗口访问」依次点击：**开启屏幕录制** → **开启辅助功能** → **开启窗口访问**（需本机身份确认）。开启后该后端所有对话均可观察与操作可见窗口；再次点击关闭。
 
 - 操作期间界面展示当前控制任务、目标窗口与「暂停 · 人工接管」按钮；点击按钮或按 `Ctrl + Option + Esc` 立即取消正在执行与排队的操作。暂停后仅能由用户手动点「恢复窗口访问」，Agent 不可自恢复。
 - 同一时刻仅一个任务控制桌面，其余排队；后端重启后不会自动恢复开启；锁屏、安全键盘输入或权限撤销时拒绝操作。
