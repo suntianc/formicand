@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   messagesWithRuntimeHistory,
+  orderStartupSteering,
   readTaskRuntimeEvents,
   runtimeEventRecord,
   settledRuntimeEvents,
@@ -911,6 +912,40 @@ test("withPendingMainInput projects an accepted edit before Pi saves it and dedu
   );
   // Human resume records are never projected as new user messages.
   assert.equal(withPendingMainInput(prefix, { ...pending, source: "human" }).length, 2);
+});
+
+test("startup steering is shown after its accepted prompt, before and after Pi persists it", async () => {
+  const input = {
+    source: "composer",
+    messageId: "opening",
+    runId: "run",
+    prompt: "same text",
+    submittedAt: 100
+  };
+  const steer = (id, timestamp) => ({ id, role: "user", delivery: "steer", timestamp, content: "same text" });
+  const steers = [steer("prior", 90), steer("second", 120), steer("third", 130)];
+  const events = steers.map((m) => ({
+    type: "user.interjected",
+    runId: "run",
+    payload: { messageId: m.id, createdAt: new Date(m.timestamp).toISOString() }
+  }));
+  const prompt = { id: "opening", role: "user", content: input.prompt, timestamp: 140 };
+  const answer = { role: "assistant", content: "reply", timestamp: 150 };
+  for (const snapshot of [withPendingMainInput(steers, input), [...steers, prompt, answer]]) {
+    const result = await orderStartupSteering(snapshot, events, async (id) =>
+      id === prompt.id ? input : undefined
+    );
+    assert.deepEqual(
+      result.filter((m) => m.role === "user").map((m) => m.id),
+      ["prior", "opening", "second", "third"]
+    );
+    assert.equal(result[1].timestamp, input.submittedAt);
+  }
+  const otherRun = await orderStartupSteering([...steers, prompt], events, async () => ({
+    ...input,
+    runId: "another"
+  }));
+  assert.equal(otherRun.at(-1).id, "opening");
 });
 
 test("an accepted input keeps its exchange key when the delivered timestamp arrives", () => {

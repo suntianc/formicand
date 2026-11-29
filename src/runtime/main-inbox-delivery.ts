@@ -69,7 +69,7 @@ export function isMainControlType(value: unknown): value is MainControlType {
 /** What the receiver should do beyond appending a custom message. */
 export interface MainInboxSendOptions {
   triggerTurn: boolean;
-  deliverAs: "steer" | "followUp";
+  deliverAs: "steer" | "followUp" | "nextTurn";
   /**
    * The first user turn of a Run carries the person's own message, not the
    * Inbox envelope. It starts the turn as a real user message.
@@ -103,12 +103,10 @@ export interface MainInboxDeliveryOptions {
   /**
    * Hand everything ready in this pass to Pi before any turn starts.
    *
-   * A resident Main's startup read uses this: the person's turn is appended
-   * last and is the only message that starts a run, so a callback that was
-   * already queued before the process started joins that first request instead
-   * of opening a second run once the first has settled.
+   * At process startup, one trigger starts the Run. On a later idle wake,
+   * "userTurn" batches only when an opening user prompt is in this pass.
    */
-  batchStart?: boolean;
+  batchStart?: boolean | "userTurn";
 }
 
 /** Pi's sendMessage is fire-and-forget. Queuing is not acknowledgement:
@@ -367,7 +365,8 @@ export class MainInboxDelivery {
       // contain: everything but one message is appended without opening a
       // turn, and the initial user turn (or, without one, the resume command
       // or the last message) is what starts the single run.
-      const trigger = batchStart ? startupTrigger(ready) : undefined;
+      const openingUserTurn = batchStart && !paused ? ready.find(isOpeningUserTurn) : undefined;
+      const trigger = openingUserTurn ?? (batchStart === true ? startupTrigger(ready) : undefined);
       const candidates = trigger
         ? [...ready.filter((message) => message.messageId !== trigger.messageId), trigger]
         : ready;
@@ -493,7 +492,12 @@ export class MainInboxDelivery {
               triggerTurn:
                 !isCancelledCallback(message) &&
                 (trigger === undefined ? true : message.messageId === trigger.messageId),
-              deliverAs: followUp ? "followUp" : "steer",
+              // Pi appends nextTurn messages immediately after its opening prompt.
+              deliverAs: followUp
+                ? "followUp"
+                : openingUserTurn && isUserMessage && !initialTurn
+                  ? "nextTurn"
+                  : "steer",
               ...(initialTurn ? { userTurn: { messageId: message.messageId } } : {})
             }
           );
@@ -621,31 +625,12 @@ export class MainInboxDelivery {
   }
 }
 
-/**
- * How the runtime state line names an event without restating its content.
- *
- * The model already reads the message itself; the `Last runtime event` line is
- * context about which event was last recorded, so it carries only the identity
- * it can be correlated with.
- */
-/**
- * Which message in a startup batch starts the one run.
- *
- * The initial user turn is the person's request and belongs in that run's first
- * request after the context that was already queued. Without one, a resume
- * command is the trigger; with neither, the last message is.
- */
+function isOpeningUserTurn(message: InboxMessage): boolean {
+  return isSteeredHumanMessage(message) && (message.payload as { initial?: unknown }).initial === true;
+}
+
+/** Without an opening user prompt, resume or the last eligible message wakes Main. */
 function startupTrigger(messages: readonly InboxMessage[]): InboxMessage | undefined {
-  const userTurn = [...messages].reverse().find((message) => {
-    const payload = message.payload as { type?: unknown; delivery?: unknown; initial?: unknown } | undefined;
-    return (
-      message.kind === "human_command" &&
-      payload?.type === "human.message" &&
-      payload.initial === true &&
-      payload.delivery !== "followUp"
-    );
-  });
-  if (userTurn) return userTurn;
   const control = [...messages].reverse().find((message) => {
     const payload = message.payload as { type?: unknown } | undefined;
     return isMainControlType(payload?.type) && payload.type !== "main.compact";
@@ -653,6 +638,7 @@ function startupTrigger(messages: readonly InboxMessage[]): InboxMessage | undef
   return control ?? [...messages].reverse().find((message) => !isCancelledCallback(message));
 }
 
+/** Name the runtime event without repeating its model input. */
 function runtimeEventReference(
   message: InboxMessage,
   payload: Record<string, unknown> | undefined

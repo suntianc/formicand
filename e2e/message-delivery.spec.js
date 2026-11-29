@@ -2,6 +2,48 @@ import { test, expect } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
+test("two messages before the first reply stay in send order through reload", async ({ page }) => {
+  const gate = Promise.withResolvers();
+  const provider = await modelProtocolFixture("openai-completions", async () => {
+    await gate.promise;
+    return { text: "两句都收到了" };
+  });
+  const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
+  try {
+    await page.goto(dashboard.base);
+    const composer = page.locator("#composer-input");
+    await composer.fill("稍微输出时间长一点");
+    const started = page.waitForResponse((response) => response.url().endsWith("/run") && response.ok());
+    await page.locator("#send-button").click();
+    await started;
+    await expect(composer).toHaveValue("");
+    await composer.fill("ok。没问题");
+    const inserted = page.waitForResponse(
+      (response) => response.url().endsWith("/interject") && response.ok()
+    );
+    await composer.press("Enter");
+    await inserted;
+    const bubbles = page.locator("#conversation .user-message-bubble");
+    const expected = ["稍微输出时间长一点", "ok。没问题"];
+    await expect(bubbles).toContainText(expected);
+    await page.reload();
+    await expect(bubbles).toContainText(expected);
+    gate.resolve();
+    await expect(page.locator("#stop-button")).toBeHidden({ timeout: 30_000 });
+    await page.reload();
+    await expect(bubbles).toHaveCount(2);
+    await expect(bubbles).toContainText(expected);
+    const users = provider.requests.at(-1).body.messages.filter((message) => message.role === "user");
+    expect(
+      users.flatMap((message) => expected.filter((input) => JSON.stringify(message.content).includes(input)))
+    ).toEqual(expected);
+  } finally {
+    gate.resolve();
+    await dashboard.stop();
+    await provider.close();
+  }
+});
+
 test("steering reaches the next model call while queued input waits until the current work finishes", async ({
   page
 }) => {

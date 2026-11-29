@@ -181,6 +181,27 @@ async function fixture(t, { handle, idleTimeoutMs, env = {} } = {}) {
 }
 
 test(
+  "steering during startup reaches the first model request after the initial prompt",
+  { timeout: 120_000 },
+  async (t) => {
+    const f = await fixture(t, { handle: ({ response }) => complete(response, "both received") });
+    const id = "startup-order";
+    const inputs = ["FIRST_STARTUP_INPUT", "SECOND_STARTUP_INPUT"];
+    await f.createTask(id, "Check startup input order");
+    await f.api(`/api/tasks/${id}/run`, { prompt: inputs[0] });
+    await f.api(`/api/tasks/${id}/interject`, { message: inputs[1], delivery: "steer" });
+    const settled = await f.settleTurn(id);
+    const order = (messages) =>
+      messages
+        .filter((message) => message.role === "user")
+        .flatMap((message) => inputs.filter((input) => JSON.stringify(message.content).includes(input)));
+    assert.equal(f.requests.length, 1);
+    assert.deepEqual(order(f.requests[0].messages), inputs);
+    assert.deepEqual(order(settled.messages), inputs);
+  }
+);
+
+test(
   "AC1: a finished turn leaves the same Main running and the next message uses that process",
   { timeout: 180_000 },
   async (t) => {
