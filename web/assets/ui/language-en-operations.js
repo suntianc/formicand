@@ -592,6 +592,7 @@ export default {
   窗口访问: "Window access",
   "由执行主机确认每个应用的窗口访问。": "Approve window access for each app on the host.",
   "窗口访问已开启，请按应用确认": "Window access enabled. Approve each app on the host.",
+  "仅观察": "Observe only",
   记住此应用: "Remember this app",
   仅本次允许: "Allow once",
   撤销应用许可: "Revoke app access",
