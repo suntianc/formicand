@@ -23,7 +23,7 @@ function buildMotion() {
         JSON.stringify([process.arch, process.version, require("node-gyp/package.json").version])
       );
       digest.update(readFileSync(new URL(import.meta.url)));
-      for (const file of ["binding.gyp", "motion.cpp"]) {
+      for (const file of ["binding.gyp", "motion.cpp", "ant.h"]) {
         const source = readFileSync(join("desktop/windows-motion", file));
         digest.update(source);
         writeFileSync(join(staging, file), source);

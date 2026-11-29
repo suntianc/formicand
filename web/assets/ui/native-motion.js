@@ -80,11 +80,13 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   let nextId = 1;
   let active = new Set();
   let previous = "";
+  let retainingAtlas = false;
+  let atlasReady = false;
+  let atlasUnavailable = false;
   let frame = 0;
-  let scrolling = false;
+  const scrolling = new Map();
   let refused = false;
   let sent = 0;
-  let timer;
   const schedule = () => {
     if (!frame && candidates.size) frame = requestAnimationFrame(refresh);
   };
@@ -116,6 +118,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   const overlay = "dialog, [popover], [role=dialog], [role=menu], [role=tooltip], .modal-backdrop";
   const mutations = new MutationObserver((records) => {
     for (const record of records) {
+      if (record.attributeName === "href" && candidates.has(record.target.parentElement)) return schedule();
       if (record.type === "childList" && candidates.has(record.target)) return schedule();
       if (
         record.target.matches?.(overlay) ||
@@ -134,6 +137,9 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   function release(host) {
     const candidate = candidates.get(host);
     if (!candidate) return;
+    clearTimeout(candidate.delayTimer);
+    if (candidate.symbol && !candidate.animation.effect.target)
+      candidate.animation.effect.target = candidate.target;
     clips.unobserve(candidate.area);
     resize.unobserve(host);
     visibility.unobserve(candidate.area);
@@ -167,7 +173,11 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
         ? element.parentElement
         : element;
     const loader = element.matches(".project-progress-icon > .ui-icon");
-    if (bridge.kinds && !bridge.kinds.includes(loader ? "loader" : kind)) return;
+    if (
+      (kind === "ant" && atlasUnavailable) ||
+      (bridge.kinds && !bridge.kinds.includes(loader ? "loader" : kind))
+    )
+      return;
     if (kind === "ring" && !loader && element.localName !== "formicand-spinner") {
       exposeBusyIndicator(element, animation);
       return;
@@ -175,8 +185,6 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     const existing = candidates.get(host);
     if (existing?.animation === animation) return;
     if (existing) {
-      if (existing.symbol && !existing.animation.effect.target)
-        existing.animation.effect.target = existing.target;
       release(host);
       refresh();
     }
@@ -190,6 +198,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
         attributeFilter: [
           "class",
           "style",
+          "href",
           "hidden",
           "open",
           "inert",
@@ -209,7 +218,6 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       animation,
       target: element,
       symbol,
-
       id: nextId++,
       visible: false
     });
@@ -231,9 +239,16 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     if (
       !item.unclipped ||
       !item.uncovered ||
+      (kind === "ant" && atlasUnavailable) ||
       !host.isConnected ||
       host.closest("[inert]") ||
       document.body.dataset.layoutAnimating
+    )
+      return;
+    if (
+      item.symbol &&
+      (item.target.parentElement !== host ||
+        item.target.getAttribute("href") !== (kind === "checked-circle" ? "#i-circle-check" : "#i-check"))
     )
       return;
     const rect = host.getBoundingClientRect();
@@ -266,7 +281,16 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
           ? parseFloat(paint.borderLeftWidth)
           : 0;
     const localTime = (animation.currentTime || 0) - timing.delay;
-    if (item.symbol && (localTime < 0 || localTime >= timing.activeDuration)) return;
+    if (item.symbol && localTime < 0) {
+      // A staggered glyph can be fully visible before its Web Animation starts.
+      if (!item.delayTimer && animation.playState === "running")
+        item.delayTimer = setTimeout(() => {
+          item.delayTimer = 0;
+          schedule();
+        }, -localTime);
+      return;
+    }
+    if (item.symbol && localTime >= timing.activeDuration) return;
     return {
       id,
       kind,
@@ -297,16 +321,29 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
 
   // The page hides its drawings as soon as a scene is sent. If the window refuses
   // it, every drawing goes back to the page, and the next change tries again.
-  function send(scene) {
+  function send(scene, retainAtlas) {
     const ticket = ++sent;
     const settle = (ok) => {
-      if (ok || ticket !== sent || !scene.length) return;
+      if (ticket !== sent) return;
+      if (ok === "ant" && !atlasUnavailable) {
+        atlasUnavailable = true;
+        refresh();
+        return;
+      }
+      if (ok === true && bridge.waitForAtlas && !atlasReady && scene.some((item) => item.kind === "ant")) {
+        // Keep the Web strip visible through the first native decode and upload.
+        atlasReady = true;
+        schedule();
+      }
+      if (ok) return;
+      atlasReady = false;
+      if (!scene.length) return;
       previous = "";
       refused = true;
       refresh();
       refused = false;
     };
-    bridge.update(scene, devicePixelRatio).then(settle, () => settle(false));
+    bridge.update(scene, devicePixelRatio, retainAtlas).then(settle, () => settle(false));
   }
 
   // Hover and focus restyle only what is under the pointer, so a change away from
@@ -334,21 +371,30 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     const scene = [];
     const next = new Set();
     const ancestors = new Map();
-    if (!document.hidden && !reducedMotion() && !scrolling && !refused) {
+    if (!document.hidden && !reducedMotion() && !scrolling.has(document) && !refused) {
       for (const [host, item] of candidates) {
         if (scene.length === 64) break;
+        if (scrolling.size && [...scrolling.keys()].some((scope) => scope.contains(host))) continue;
         const drawing = describe(host, item, ancestors);
         if (drawing) {
-          next.add(host);
+          if (drawing.kind !== "ant" || !bridge.waitForAtlas || atlasReady) next.add(host);
           scene.push(drawing);
         }
       }
     }
     // Phase matters when starting a layer, never as a reason to send another IPC.
     const stamp = devicePixelRatio + JSON.stringify(scene.map(({ phase: _phase, ...drawing }) => drawing));
-    if (stamp !== previous && (scene.length || active.size)) {
+    // Keep the uploaded strip through a scroll handoff and release it as soon
+    // as the last waiting indicator disappears, even if the native scene was empty.
+    const retainAtlas = !atlasUnavailable && [...candidates.values()].some((item) => item.kind === "ant");
+    if (!retainAtlas) atlasReady = false;
+    if (
+      (stamp !== previous || retainAtlas !== retainingAtlas) &&
+      (scene.length || active.size || retainingAtlas)
+    ) {
       previous = stamp;
-      send(scene);
+      retainingAtlas = retainAtlas;
+      send(scene, retainAtlas);
     }
     for (const host of active) {
       if (next.has(host)) continue;
@@ -415,17 +461,36 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   }
   // The compositor scrolls before the scroll event reaches the page, so a wheel
   // hands the drawings back to the page one step earlier.
-  const scrolled = () => {
+  const scrolled = (event) => {
     if (!candidates.size) return;
-    if (!scrolling) {
-      scrolling = true;
-      refresh();
+    let scope = document;
+    if (document.documentElement.dataset.desktopPlatform === "win32" && event.target instanceof Element) {
+      if (event.type === "scroll") scope = event.target;
+      else {
+        // A wheel may chain to an outer scroller. A real scroll event there will
+        // include its drawings too. Other panes keep their compositor clocks.
+        for (let node = event.target; node; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (
+            (event.deltaY && /^(auto|scroll|overlay)$/.test(style.overflowY)) ||
+            (event.deltaX && /^(auto|scroll|overlay)$/.test(style.overflowX))
+          ) {
+            scope = node;
+            break;
+          }
+        }
+      }
     }
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      scrolling = false;
-      schedule();
-    }, 100);
+    const pending = scrolling.get(scope);
+    clearTimeout(pending);
+    scrolling.set(
+      scope,
+      setTimeout(() => {
+        scrolling.delete(scope);
+        schedule();
+      }, 100)
+    );
+    if (!pending) refresh();
   };
   for (const name of ["wheel", "scroll"])
     document.addEventListener(name, scrolled, { capture: true, passive: true });
@@ -433,7 +498,9 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   document.addEventListener("visibilitychange", refresh);
   onPreference(refresh);
   bridge.onRefresh(() => {
+    ++sent;
     previous = "";
+    atlasReady = false;
     schedule();
   });
   return (animation, symbol) => collect(animation, symbol);

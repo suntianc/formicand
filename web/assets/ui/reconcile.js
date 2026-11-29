@@ -16,7 +16,8 @@ function patchChildren(parent, source, start = parent.firstChild) {
   for (const next of [...source.childNodes]) {
     if (!matches(current, next)) {
       const found = key(next) && [...parent.childNodes].find((node) => matches(node, next));
-      if (found) parent.insertBefore(found, current);
+      if (found && parent.moveBefore) parent.moveBefore(found, current);
+      else if (found) parent.insertBefore(found, current);
       // The source is a throwaway fragment: its nodes move in, uncopied.
       else parent.insertBefore(next, current);
       current = found || (current ? current.previousSibling : parent.lastChild);

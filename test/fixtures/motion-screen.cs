@@ -29,6 +29,7 @@ class MotionScreen {
     [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr target, int x, int y, int w, int h,
         IntPtr source, int left, int top, int operation);
@@ -59,7 +60,8 @@ class MotionScreen {
         var work = screen.WorkingArea;
         var corner = new Rectangle(work.Left, work.Bottom - Math.Min(150, work.Height / 5),
             Math.Min(420, work.Width / 3), Math.Min(150, work.Height / 5));
-        var at = new Rectangle(corner.Left + 8, corner.Bottom - 10 - clip.Height, clip.Width, clip.Height);
+        // Leave space for an auto-hidden taskbar to rise below the sample.
+        var at = new Rectangle(corner.Left + 8, corner.Bottom - 52 - clip.Height, clip.Width, clip.Height);
         var moved = at;
         moved.Offset(15, -15);
         if (!corner.Contains(at) || !corner.Contains(moved)) throw new InvalidOperationException("Requested sample exceeds the lower-left corner.");
@@ -69,8 +71,9 @@ class MotionScreen {
             DeleteObject(region);
             throw new InvalidOperationException("Cannot clip the transparent test window.");
         }
-        // User32 owns the region on success. Preserve z-order and keyboard focus.
-        if (!SetWindowPos(window, IntPtr.Zero, at.X - clip.X, at.Y - clip.Y, 0, 0, 0x0015))
+        // HWND_TOP exposes only the clipped region in the normal, non-topmost band.
+        // SWP_NOACTIVATE preserves the foreground window and its keyboard focus.
+        if (!SetWindowPos(window, IntPtr.Zero, at.X - clip.X, at.Y - clip.Y, 0, 0, 0x0011))
             throw new InvalidOperationException("Cannot move the transparent test window.");
         var check = CreateRectRgn(0, 0, 0, 0);
         try {
@@ -157,7 +160,15 @@ class MotionScreen {
                 minY = Math.Min(y, minY); maxY = Math.Max(y, maxY);
             }
             if (ink == 0 && first != null && diagnostic != null) SaveContext(window,desktop,box,diagnostic);
-            if (report) Console.WriteLine("{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14}", hash, ink, bg.ToArgb() & 0xffffff, minX, minY, maxX, maxY, darkest, lightest,box.X,box.Y,box.Width,box.Height,maxDelta,String.Join(",",colors));
+            if (report) {
+                Console.Write("{0} {1} {2} {3} {4} {5} {6} {7} {8} {9} {10} {11} {12} {13} {14}", hash, ink, bg.ToArgb() & 0xffffff, minX, minY, maxX, maxY, darkest, lightest,box.X,box.Y,box.Width,box.Height,maxDelta,String.Join(",",colors));
+                if (Environment.GetEnvironmentVariable("MOTION_TEST_PIXELS") == "1") {
+                    var bgra = new byte[pixels.Length * 4];
+                    Buffer.BlockCopy(pixels, 0, bgra, 0, bgra.Length);
+                    Console.Write(" " + Convert.ToBase64String(bgra));
+                }
+                Console.WriteLine();
+            }
             return pixels;
         }
     }
@@ -170,12 +181,25 @@ class MotionScreen {
         if (!GetClientRect(window, out initial)) throw new InvalidOperationException("Missing native client bounds.");
         double scale = initial.Width / viewport;
         if (args[1] == "place") { Place(window, args, scale); return; }
+        Marshal.ThrowExceptionForHR(DwmFlush());
         int frames = int.Parse(args[1]);
         var desktop = GetDC(IntPtr.Zero);
         var reference = new Dictionary<int, int[]>();
+        bool raised = false;
         try {
             NativeRect start;
             if (!GetWindowRect(window, out start)) throw new InvalidOperationException("The test window is unavailable.");
+            // Only the verified lower-left crop is exposed. A foreground app may
+            // cover the normal Z band; raise the crop for this acquisition without focus.
+            var firstBox = PixelBox(args, 3, scale);
+            var firstOrigin = new Point();
+            if (!ClientToScreen(window, ref firstOrigin)) throw new InvalidOperationException("Missing sample origin.");
+            firstBox.Offset(firstOrigin);
+            if (!Owned(window, firstBox)) {
+                raised = SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x0013);
+                if (!raised) throw new InvalidOperationException("Cannot present the clipped sample window.");
+                Marshal.ThrowExceptionForHR(DwmFlush());
+            }
             bool move = Environment.GetEnvironmentVariable("MOTION_TEST_MOVE_WINDOW") == "1";
             var offsets = new [] {0, 3, 6, 10, 15, 12, 8, 3, 0};
             if (Environment.GetEnvironmentVariable("MOTION_TEST_SETTLE") == "1") {
@@ -228,6 +252,9 @@ class MotionScreen {
                     if (first == null) reference[i] = pixels;
                 }
             }
-        } finally { ReleaseDC(IntPtr.Zero, desktop); }
+        } finally {
+            if (raised) SetWindowPos(window, new IntPtr(-2), 0, 0, 0, 0, 0x0013);
+            ReleaseDC(IntPtr.Zero, desktop);
+        }
     }
 }

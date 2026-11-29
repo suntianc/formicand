@@ -4,7 +4,7 @@ const binary = path.join(__dirname, "../dist/desktop/motion.node");
 const sprite = path.join(__dirname, "../web/assets/brand/working-ant-20fps.png");
 const finite = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const kinds = new Set(["ring", "ant", "head", "loader", "checked", "copied"]);
-const windowsKinds = new Set(["ring", "loader", "head"]);
+const windowsKinds = new Set(["ring", "loader", "head", "ant", "copied", "checked", "checked-circle"]);
 const color = (value) => Number.isInteger(value) && finite(value, 0, 0xffffffff);
 
 function validMotionScene(scene, supportedKinds = kinds) {
@@ -49,7 +49,7 @@ function installDesktopMotion(ipc, getWindow, trust) {
   const supportedKinds = process.platform === "win32" ? windowsKinds : kinds;
   // Asynchronous, so a busy main process never stalls the page. A refused
   // scene makes the page draw everything itself again.
-  ipc.handle("formicand:motion", (event, scene, pixelRatio) => {
+  ipc.handle("formicand:motion", (event, scene, pixelRatio, retainAtlas) => {
     try {
       trust(event);
       const win = getWindow();
@@ -75,7 +75,11 @@ function installDesktopMotion(ipc, getWindow, trust) {
           top
         })
       );
-      return native.update(win.getNativeWindowHandle(), JSON.stringify(items), sprite);
+      const handle = win.getNativeWindowHandle();
+      const json = JSON.stringify(items);
+      return process.platform === "win32"
+        ? native.update(handle, json, sprite, retainAtlas === true)
+        : native.update(handle, json, sprite);
     } catch (error) {
       console.warn("Desktop motion rejected:", error.message);
       return false;

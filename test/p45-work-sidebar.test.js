@@ -64,6 +64,28 @@ function fixture(t, records = new Map()) {
   return { state, $, controller, storage, records };
 }
 
+test("a running conversation keeps its spinner when its Subagents or another row change", (t) => {
+  const { $, controller } = fixture(t);
+  const main = { taskId: "runner", projectId: "a", goal: "Working", status: "running" };
+  function render(tasks) {
+    controller.accept({ projects: [project("a", tasks)], tasks });
+    controller.render();
+  }
+  const ring = () => $('[data-task="runner"] > .conversation-activity');
+  render([main]);
+  const original = ring();
+  assert.ok(original);
+  const agent = { agentId: "subagent_1", role: "subagent", name: "Atta", state: "running" };
+  const active = { ...main, activity: { agents: [agent] } };
+  render([active]);
+  assert.equal(original === ring(), true, "the disclosure can appear without restarting the spinner");
+  const other = { ...main, taskId: "newer", updatedAt: "2026-01-01" };
+  render([active, other]);
+  assert.equal(original === ring(), true, "an unrelated row can appear above the conversation");
+  render([main]);
+  assert.equal(original === ring(), true, "the disclosure can disappear without restarting the spinner");
+});
+
 test("the work tree marks running sessions, nests Subagents with their time, marks questions and remembers a folded project", (t) => {
   const records = new Map();
   const first = fixture(t, records);

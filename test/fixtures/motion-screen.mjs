@@ -38,6 +38,7 @@ export async function sampleScreen(app, page, probe, selectors, frames, screensh
         ...process.env,
         MOTION_TEST_SCREEN_PNG: screenshot || "",
         MOTION_TEST_MOVE_WINDOW: options.move ? "1" : "0",
+        MOTION_TEST_PIXELS: options.pixels ? "1" : "0",
         MOTION_TEST_SETTLE: options.settle ? "1" : "0"
       }
     }));
@@ -81,6 +82,7 @@ export async function sampleScreen(app, page, probe, selectors, frames, screensh
             darkest,
             lightest,
             colors,
+            ...(options.pixels ? { bgra: row[15] } : {}),
             maxDelta: Number(row[13])
           };
         })

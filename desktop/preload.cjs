@@ -213,7 +213,9 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   motion: capabilities?.nativeMotion
     ? {
         kinds: capabilities.nativeMotionKinds,
-        update: (scene, pixelRatio) => ipcRenderer.invoke("formicand:motion", scene, pixelRatio),
+        waitForAtlas: process.platform === "win32",
+        update: (scene, pixelRatio, retainAtlas) =>
+          ipcRenderer.invoke("formicand:motion", scene, pixelRatio, retainAtlas),
         onRefresh: (handler) => {
           ipcRenderer.on("formicand:motion-refresh", () => handler());
           if (process.platform === "win32") {

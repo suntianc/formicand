@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { reconcileMarkup } from "../ui/reconcile.js";
 import { icon } from "../ui/icons.js";
 import { createModal } from "../ui/modal.js";
 import { playMotion, reducedMotion } from "../ui/motion.js";
@@ -106,9 +107,9 @@ export function createProjectController({
       : '<span class="conversation-indent" aria-hidden="true"></span>';
     const subagents =
       expanded && agents.length
-        ? `<div class="subagent-list" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task.status === "paused")).join("")}</div>`
+        ? `<div class="subagent-list" data-view-key="agents:${id}" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task.status === "paused")).join("")}</div>`
         : "";
-    return ui`<div class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button class="conversation-item ${task.taskId === state.selected ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${task.taskId === state.selected ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(ui("归档"))}" title="${esc(ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
+    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${task.taskId === state.selected ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${task.taskId === state.selected ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(ui("归档"))}" title="${esc(ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
   };
   // An archived conversation stays listed while it is open, so its row menu
   // can restore it; it leaves the list once another conversation is selected.
@@ -221,18 +222,15 @@ export function createProjectController({
     };
     for (const id of added) resize(after.get(id), true);
     for (const id of removed) {
-      const old = before.get(id);
-      const previousId = old.previousElementSibling?.querySelector(".conversation-item[data-task]")?.dataset
-        .task;
+      const { row: old, previousId, projectId } = before.get(id);
       const anchor = previousId ? after.get(previousId) : undefined;
       const list = anchor
         ? undefined
-        : root.querySelector(
-            `[data-project="${CSS.escape(old.closest("[data-project]")?.dataset.project ?? "")}"] .project-rail-head`
-          );
+        : root.querySelector(`[data-project="${CSS.escape(projectId ?? "")}"] .project-rail-head`);
       if (!anchor && !list) continue;
       // The copy is inert and carries no Task id, so nothing can select it.
       const ghost = old.cloneNode(true);
+      ghost.removeAttribute("data-view-key");
       ghost.setAttribute("aria-hidden", "true");
       ghost.inert = true;
       ghost.classList.add("is-leaving");
@@ -263,6 +261,84 @@ export function createProjectController({
       return clocks.length > 0;
     };
     if (tick()) clockTimer ??= setInterval(tick, 1000);
+  }
+
+  const boundTrees = new WeakSet();
+  function bindTree(scope, root, pinnedRoot) {
+    if (!scope || boundTrees.has(scope)) return;
+    boundTrees.add(scope);
+    const on = (eventName, selector, handler) =>
+      scope.addEventListener(eventName, (event) => {
+        const node = event.target.closest?.(selector);
+        if (node && scope.contains(node)) handler(node, event);
+      });
+    on("click", "[data-session-toggle]", (node) => {
+      const id = node.dataset.sessionToggle;
+      if (state.collapsedSessions?.has(id)) state.collapsedSessions.delete(id);
+      else state.collapsedSessions?.add(id);
+      render();
+    });
+    on("click", ".conversation-item[data-task]", (node) => {
+      const task = state.tasks.find((entry) => entry.taskId === node.dataset.task);
+      const project = projectForTask(task);
+      if (project) select(project.projectId);
+      selectConversation(node.dataset.task);
+    });
+    on("contextmenu", ".conversation-item[data-task]", (node, event) => {
+      event.preventDefault();
+      openTaskMenu(node, node.dataset.task, { at: { x: event.clientX, y: event.clientY } });
+    });
+    on("keydown", ".conversation-item[data-task]", (node, event) => {
+      if ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") {
+        event.preventDefault();
+        openTaskMenu(node, node.dataset.task);
+      }
+    });
+    on("click", "[data-quick-action]", (node, event) => {
+      event.stopPropagation();
+      quickTaskAction(node.dataset.quickAction, node.dataset.quickTask);
+    });
+    if (scope === pinnedRoot) {
+      on("click", "[data-pinned-toggle]", () => {
+        const snapshot = captureFold("pinned", pinnedRoot.querySelector(".pinned-list"));
+        pinnedCollapsed = !pinnedCollapsed;
+        rememberPinnedCollapsed();
+        render({
+          fold: snapshot && {
+            ...snapshot,
+            collapsed: pinnedCollapsed,
+            findTarget: () => pinnedRoot.querySelector(".pinned-list")
+          }
+        });
+      });
+      return;
+    }
+    const listFor = (id) => () =>
+      root.querySelector(`[data-project="${CSS.escape(id)}"] > .conversation-list`);
+    on("click", "[data-project-more]", (node) => {
+      const id = node.dataset.projectMore;
+      const findTarget = listFor(id);
+      const snapshot = captureFold(`project:${id}`, findTarget());
+      projectLimits.set(id, (projectLimits.get(id) ?? PROJECT_PAGE_SIZE) + PROJECT_PAGE_SIZE);
+      render({ fold: snapshot && { ...snapshot, collapsed: false, findTarget } });
+    });
+    on("click", "[data-project-create], [data-rail-create]", (node) =>
+      beginConversation(node.dataset.projectCreate ?? node.dataset.railCreate)
+    );
+    on("click", "[data-project-settings], [data-rail-settings]", (node) =>
+      openProjectMenu(node, node.dataset.projectSettings ?? node.dataset.railSettings)
+    );
+    on("click", "[data-project-id]", (node) => {
+      const id = node.dataset.projectId;
+      select(id);
+      if (!state.selected) beginConversation(id);
+      const findTarget = listFor(id);
+      const snapshot = captureFold(`project:${id}`, findTarget());
+      if (state.collapsedProjects.has(id)) state.collapsedProjects.delete(id);
+      else state.collapsedProjects.add(id);
+      rememberCollapsed();
+      render({ fold: snapshot && { ...snapshot, collapsed: state.collapsedProjects.has(id), findTarget } });
+    });
   }
 
   function render({ fold } = {}) {
@@ -334,7 +410,7 @@ export function createProjectController({
             (allVisible.length ? "" : ui('<div class="project-empty" data-project-empty>还没有对话</div>'));
           const question =
             (collapsed || railWindow.matches) && projectTasks.some((task) => task.pendingQuestion);
-          return ui`<section class="project-group ${collapsed ? "collapsed" : ""} ${state.selectedProjectId === id ? "is-selected" : ""}" data-project="${esc(id)}">
+          return ui`<section data-view-key="project:${esc(id)}" class="project-group ${collapsed ? "collapsed" : ""} ${state.selectedProjectId === id ? "is-selected" : ""}" data-project="${esc(id)}">
         <div class="project-heading"><button class="project-row" type="button" data-project-id="${esc(id)}" aria-expanded="${!collapsed}" title="${esc(project.projectDirectory || project.workspaceRoot || "")}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(collapsed ? "folder" : "folder-open")}</span></span><span class="project-name">${esc(project.projectName)}</span>${question ? `<span class="project-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : ""}${collapsed && projectTasks.length ? `<span class="project-count">${projectTasks.length}</span>` : ""}</button><button class="project-settings" type="button" data-project-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="项目操作：${esc(project.projectName)}" title="项目操作">${icon("more")}</button><button class="project-create" type="button" data-project-create="${esc(id)}" aria-label="在 ${esc(project.projectName)} 中新建会话" title="在此项目新建会话">${icon("plus")}</button></div>
         <div class="conversation-list" aria-label="${esc(project.projectName)}中的对话"><div class="project-rail-head"><span class="project-rail-name">${esc(project.projectName)}</span><button class="project-rail-action" type="button" data-rail-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(ui("项目操作"))}" title="${esc(ui("项目操作"))}">${icon("more")}</button><button class="project-rail-action" type="button" data-rail-create="${esc(id)}" aria-label="${esc(ui("新建会话"))}" title="${esc(ui("在此项目新建会话"))}">${icon("plus")}</button></div>${listBody}</div></section>`;
         })
@@ -343,136 +419,38 @@ export function createProjectController({
     const rootChanged = root.conversationMarkup !== markup;
     const pinnedChanged = Boolean(pinnedRoot && pinnedRoot.pinnedMarkup !== pinnedMarkup);
     if (!rootChanged && !pinnedChanged) return;
-    const rowsBefore = root.conversationMarkup === undefined ? undefined : rowsById(scrollHost);
+    const rowsBefore =
+      root.conversationMarkup === undefined
+        ? undefined
+        : new Map(
+            [...rowsById(scrollHost)].map(([id, row]) => [
+              id,
+              {
+                row,
+                previousId: row.previousElementSibling?.querySelector(".conversation-item[data-task]")
+                  ?.dataset.task,
+                projectId: row.closest("[data-project]")?.dataset.project
+              }
+            ])
+          );
     if (pinnedChanged) {
       pinnedRoot.pinnedMarkup = pinnedMarkup;
       pinnedRoot.hidden = !pinned.length;
       pinnedRoot.classList.toggle("collapsed", pinnedCollapsed);
-      pinnedRoot.innerHTML = pinnedMarkup;
+      reconcileMarkup(pinnedRoot, pinnedMarkup);
     }
     if (rootChanged) {
       root.conversationMarkup = markup;
-      root.innerHTML = markup;
+      reconcileMarkup(root, markup);
     }
     if (fold) playFold(fold);
     syncClocks([root, pinnedRoot]);
     scrollHost.scrollTop = scrollTop;
     if (!fold) animateRowChanges(scrollHost, rowsBefore);
 
-    const bindRows = (scope) => {
-      scope.querySelectorAll("[data-session-toggle]").forEach((node) =>
-        node.addEventListener("click", () => {
-          const id = node.dataset.sessionToggle;
-          if (state.collapsedSessions?.has(id)) state.collapsedSessions.delete(id);
-          else state.collapsedSessions?.add(id);
-          render();
-        })
-      );
-      scope.querySelectorAll("[data-task]").forEach((node) =>
-        node.addEventListener("click", () => {
-          const task = state.tasks.find((entry) => entry.taskId === node.dataset.task);
-          const project = projectForTask(task);
-          if (project) select(project.projectId);
-          selectConversation(node.dataset.task);
-        })
-      );
-      // The context menu opens from the row itself: right click at the pointer,
-      // Shift+F10 or the Menu key beside the row.
-      scope.querySelectorAll(".conversation-item[data-task]").forEach((node) => {
-        node.addEventListener("contextmenu", (event) => {
-          event.preventDefault();
-          openTaskMenu(node, node.dataset.task, { at: { x: event.clientX, y: event.clientY } });
-        });
-        node.addEventListener("keydown", (event) => {
-          if ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") {
-            event.preventDefault();
-            openTaskMenu(node, node.dataset.task);
-          }
-        });
-      });
-      scope.querySelectorAll("[data-quick-action]").forEach((node) =>
-        node.addEventListener("click", (event) => {
-          event.stopPropagation();
-          quickTaskAction(node.dataset.quickAction, node.dataset.quickTask);
-        })
-      );
-    };
-    if (pinnedChanged) {
-      bindRows(pinnedRoot);
-      pinnedRoot.querySelector("[data-pinned-toggle]")?.addEventListener("click", () => {
-        const snapshot = captureFold("pinned", pinnedRoot.querySelector(".pinned-list"));
-        pinnedCollapsed = !pinnedCollapsed;
-        rememberPinnedCollapsed();
-        render({
-          fold: snapshot && {
-            ...snapshot,
-            collapsed: pinnedCollapsed,
-            findTarget: () => pinnedRoot.querySelector(".pinned-list")
-          }
-        });
-      });
-    }
-    if (rootChanged) {
-      bindRows(root);
-      root.querySelectorAll("[data-project-more]").forEach((node) =>
-        node.addEventListener("click", () => {
-          const id = node.dataset.projectMore;
-          const findTarget = () =>
-            root.querySelector(`[data-project="${CSS.escape(id)}"] > .conversation-list`);
-          const snapshot = captureFold(`project:${id}`, findTarget());
-          const currentLimit = projectLimits.get(id) ?? PROJECT_PAGE_SIZE;
-          projectLimits.set(id, currentLimit + PROJECT_PAGE_SIZE);
-          render({
-            fold: snapshot && {
-              ...snapshot,
-              collapsed: false,
-              findTarget
-            }
-          });
-        })
-      );
-      root
-        .querySelectorAll("[data-project-create]")
-        .forEach((node) =>
-          node.addEventListener("click", () => beginConversation(node.dataset.projectCreate))
-        );
-      root
-        .querySelectorAll("[data-project-settings]")
-        .forEach((node) =>
-          node.addEventListener("click", () => openProjectMenu(node, node.dataset.projectSettings))
-        );
-      // The icon rail repeats the same two project commands inside its hover tree.
-      root
-        .querySelectorAll("[data-rail-create]")
-        .forEach((node) => node.addEventListener("click", () => beginConversation(node.dataset.railCreate)));
-      root
-        .querySelectorAll("[data-rail-settings]")
-        .forEach((node) =>
-          node.addEventListener("click", () => openProjectMenu(node, node.dataset.railSettings))
-        );
-      root.querySelectorAll("[data-project-id]").forEach((node) =>
-        node.addEventListener("click", () => {
-          const id = node.dataset.projectId;
-          select(id);
-          if (!state.selected) beginConversation(id);
-          const findTarget = () =>
-            root.querySelector(`[data-project="${CSS.escape(id)}"] > .conversation-list`);
-          const snapshot = captureFold(`project:${id}`, findTarget());
-          if (state.collapsedProjects.has(id)) state.collapsedProjects.delete(id);
-          else state.collapsedProjects.add(id);
-          rememberCollapsed();
-          render({
-            fold: snapshot && {
-              ...snapshot,
-              collapsed: state.collapsedProjects.has(id),
-              findTarget
-            }
-          });
-        })
-      );
-    }
-    // The icon rail's hover tree is a fixed panel, so it follows the icon it
-    // belongs to. Delegated, because every render replaces the rows.
+    bindTree(root, root, pinnedRoot);
+    bindTree(pinnedRoot, root, pinnedRoot);
+    // The icon rail's fixed hover panel follows its project heading.
     if (!root.dataset.railPinned) {
       root.dataset.railPinned = "1";
       const pin = (event) => {

@@ -7,6 +7,12 @@ import { promisify } from "node:util";
 import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { sampleScreen, compareRingColors } from "../test/fixtures/motion-screen.mjs";
+import {
+  sampleCopyFeedback,
+  sampleOccludedGlyph,
+  sampleRequirementCheck,
+  sampleWalkingAnt
+} from "../test/fixtures/motion-symbols.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { dashboardWindow, developmentExecutable, quitDesktop } from "./desktop-runtime-helper.js";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
@@ -14,7 +20,7 @@ import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
 const run = promisify(execFile);
 const kinds = ["ring", "loader", "head"];
 
-test("Windows Composition draws ring, loader and head while the page owns the ant and copied glyph", async ({}, info) => {
+test("Windows Composition draws the working conversation, controls and requirement feedback", async ({}, info) => {
   test.skip(process.platform !== "win32", "Requires the Windows desktop compositor");
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "formicand-composition-"));
@@ -25,6 +31,7 @@ test("Windows Composition draws ring, loader and head while the page owns the an
     release = done;
   });
   const samples = {};
+  const nativeSymbols = process.env.FORMICAND_MOTION_REFERENCE !== "web";
   try {
     await run(
       join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"),
@@ -80,24 +87,88 @@ test("Windows Composition draws ring, loader and head while the page owns the an
     await page.locator("#send-button").click();
     const badge = ".conversation-row formicand-spinner.conversation-activity";
     const realRing = page.locator(badge).first();
-    const ant = page.locator(".thinking-spinner.ant-mark").last();
+    const ant = page.locator(".thinking-spinner.ant-mark").first();
     await expect(ant).toBeVisible();
     await expect(realRing).toHaveAttribute("data-native-motion", "ring");
-    await expect(ant).not.toHaveAttribute("data-native-motion", /.+/);
+    // A streaming reply scrolls its own pane, even while the pointer is stationary.
+    // Count every handoff so an immediate reattachment cannot mask a flash.
+    const changes = await realRing.evaluate(async (ring) => {
+      const pane = document.querySelector("#conversation");
+      const spacer = document.createElement("div");
+      spacer.style.minHeight = "160vh";
+      pane.append(spacer);
+      let handoffs = 0,
+        scrolls = 0;
+      const countScroll = () => {
+        scrolls++;
+      };
+      pane.addEventListener("scroll", countScroll);
+      const observer = new MutationObserver((records) => (handoffs += records.length));
+      observer.observe(ring, { attributes: true, attributeFilter: ["data-native-motion"] });
+      try {
+        for (let i = 1; i <= 5; i++) {
+          pane.scrollTop = i * 8;
+          await new Promise((resolve) => setTimeout(resolve, 160));
+        }
+        return { handoffs, scrolls };
+      } finally {
+        observer.disconnect();
+        pane.removeEventListener("scroll", countScroll);
+        spacer.remove();
+      }
+    });
+    expect(changes.scrolls).toBeGreaterThan(1);
+    expect(changes.handoffs, "scrolling the conversation must leave its sidebar ring spinning").toBe(0);
+    if (nativeSymbols) await expect(ant).toHaveAttribute("data-native-motion", "ant");
+    else await expect(ant).not.toHaveAttribute("data-native-motion", /.+/);
     await expect
       .poll(() => ant.locator(".ant-frames").evaluate((node) => node.getAnimations()[0]?.playState))
-      .toBe("running");
-
-    samples.rendererScale = await page.evaluate(() => window.devicePixelRatio);
-    expect(samples.rendererScale).toBeCloseTo(Number(process.env.FORMICAND_MOTION_TEST_SCALE || 1.25), 2);
+      .toBe(nativeSymbols ? "paused" : "running");
     const preview = info.outputPath("conversation-running.png");
-    [samples.conversation] = await sampleScreen(app, page, probe, [badge], 15, preview);
+    [samples.continuousConversation] = await sampleScreen(app, page, probe, [badge], 216, preview);
     expect(
-      new Set(samples.conversation.frames.map((f) => f.hash)).size,
+      new Set(samples.continuousConversation.frames.map((f) => f.hash)).size,
       "the real running row visibly rotates"
     ).toBeGreaterThan(2);
     await info.attach("actual-conversation-spinner", { path: preview, contentType: "image/png" });
 
+    let unchanged = 0,
+      priorHash;
+    for (const frame of samples.continuousConversation.frames) {
+      expect(frame.ink).toBeGreaterThan(0);
+      unchanged = frame.hash === priorHash ? unchanged + 1 : 0;
+      expect(unchanged, "the visible ring must keep advancing across successive revolutions").toBeLessThan(4);
+      priorHash = frame.hash;
+    }
+    samples.conversationScroll = changes;
+    // Pixel-for-pixel comparisons need an opaque backdrop. The sustained ring
+    // above used the default material; use the app preference for the remaining controls.
+    await page.locator("#window-material-toggle").evaluate((toggle) => {
+      if (toggle.getAttribute("aria-checked") === "true") toggle.click();
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
+    samples.walkingAnt = await sampleWalkingAnt({ app, page, probe, info, native: nativeSymbols });
+    samples.coveredAnt = await sampleOccludedGlyph({ app, page, probe }, ".thinking-spinner.ant-mark");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(ant).not.toHaveAttribute("data-native-motion", /.+/);
+    await expect(ant.locator(".ant-frames")).toHaveCSS("animation-name", "none");
+    [samples.reducedAnt] = await sampleScreen(
+      app,
+      page,
+      probe,
+      [".thinking-spinner.ant-mark"],
+      6,
+      undefined,
+      { settle: true }
+    );
+    expect(samples.reducedAnt.frames.every((frame) => frame.ink > 0 && frame.maxDelta === 0)).toBe(true);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    if (nativeSymbols) await expect(ant).toHaveAttribute("data-native-motion", "ant");
+    samples.rendererScale = await page.evaluate(() => window.devicePixelRatio);
+    expect(samples.rendererScale).toBeCloseTo(Number(process.env.FORMICAND_MOTION_TEST_SCALE || 1.25), 2);
+    // Match the short color reference on the same settled window material as CSS.
+    [samples.conversation] = await sampleScreen(app, page, probe, [badge], 15);
     const declared = await realRing.evaluate((node) => {
       const pixel = document.createElement("canvas");
       pixel.width = pixel.height = 1;
@@ -110,12 +181,13 @@ test("Windows Composition draws ring, loader and head while the page owns the an
     let scrolling = true;
     const wheel = (async () => {
       while (scrolling) {
-        await page.mouse.wheel(0, 2);
+        await page.evaluate(() => document.dispatchEvent(new Event("scroll")));
         await new Promise((done) => setTimeout(done, 30));
       }
     })();
     try {
       await expect(realRing).not.toHaveAttribute("data-native-motion", /.+/);
+      samples.cssAnt = await sampleWalkingAnt({ app, page, probe, info, native: false });
       [samples.cssConversation] = await sampleScreen(
         app,
         page,
@@ -152,30 +224,7 @@ test("Windows Composition draws ring, loader and head while the page owns the an
     [samples.resizedConversation] = await sampleScreen(app, page, probe, [badge], 5);
     expect(samples.resizedConversation.frames.every((f) => f.ink > 0)).toBe(true);
 
-    const message = page.locator(".chat-message.user").last();
-    await message.hover();
-    // Exercise the product's copy handler without changing the user's system clipboard.
-    await page.evaluate(() => {
-      Object.defineProperty(navigator.clipboard, "writeText", { value: async () => {} });
-      document.documentElement.style.setProperty("--motion-copy", "3s");
-    });
-    const copy = message.locator("[data-user-copy]");
-    await copy.click();
-    await expect
-      .poll(() =>
-        copy
-          .locator("svg")
-          .evaluate((svg) =>
-            svg
-              .getAnimations({ subtree: true })
-              .some(
-                (a) => a.playState === "running" && (a.effect.target === svg || svg.contains(a.effect.target))
-              )
-          )
-      )
-      .toBe(true);
-    await expect(copy.locator("svg")).not.toHaveAttribute("data-native-motion", /.+/);
-    await expect(realRing).toHaveAttribute("data-native-motion", "ring");
+    samples.copied = await sampleCopyFeedback({ app, page, probe, info, native: nativeSymbols });
     // Keep the actual production indicators side by side on a plain background, independent
     // of provider latency or similarly colored text elsewhere in the user's window.
     await page.evaluate(() => {
@@ -320,9 +369,53 @@ test("Windows Composition draws ring, loader and head while the page owns the an
       .toBe(false);
     await moving("restored", false);
     await stage.evaluate((element) => element.remove());
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+    samples.checked = await sampleRequirementCheck({ app, page, probe, info, native: nativeSymbols });
     release();
     await expect(page.locator("#conversation")).toContainText("Motion complete.");
     await expect(realRing).toHaveCount(0);
+    if (nativeSymbols) {
+      const replies = await app.evaluate(({ app, BrowserWindow }) => {
+        const path = process.getBuiltinModule("node:path");
+        const root = app.getAppPath();
+        const require = process
+          .getBuiltinModule("node:module")
+          .createRequire(path.join(root, "package.json"));
+        const motion = require("./dist/desktop/motion.node");
+        const handle = BrowserWindow.getAllWindows()[0].getNativeWindowHandle();
+        const atlas = path.join(root, "web/assets/brand/working-ant-20fps.png");
+        const missing = path.join(root, "missing-ant.png");
+        const ring = {
+          id: 1,
+          kind: "ring",
+          size: 8,
+          stroke: 1,
+          x: 5,
+          y: 5,
+          duration: 1,
+          phase: 0,
+          color: 255,
+          accent: 0,
+          top: false
+        };
+        const scene = JSON.stringify([ring, { ...ring, id: 2, x: 20, kind: "ant", size: 14 }]);
+        motion.release(handle);
+        try {
+          const first = motion.update(handle, scene, missing, true);
+          const loaded = motion.update(handle, scene, atlas, true);
+          motion.update(handle, "[]", missing, true);
+          const retained = motion.update(handle, scene, missing, true);
+          motion.update(handle, "[]", missing, false);
+          return [first, loaded, retained, motion.update(handle, scene, missing, false)];
+        } finally {
+          motion.release(handle);
+        }
+      });
+      expect(
+        replies,
+        "release the atlas at task end, keep it during scrolling, and isolate decode failures"
+      ).toEqual(["ant", true, true, "ant"]);
+    }
   } finally {
     release();
     try {
