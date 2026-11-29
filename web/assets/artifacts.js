@@ -1,4 +1,5 @@
 import { escapeHtml } from "./ui/html.js";
+import { isDrivePath, normalizeDrivePath } from "./ui/file-path.js";
 
 export function formatArtifactSize(value) {
   if (value === null || value === undefined || value === "") return "—";
@@ -87,11 +88,16 @@ export function resolveArtifactLink(detail, absolutePath) {
   // Project files and Task storage can live in different directories. Older
   // detail responses exposed only workspaceRoot; current ones name storageRoot.
   const storageRoot = detail?.storageRoot ?? detail?.workspaceRoot;
-  if (typeof storageRoot !== "string" || !storageRoot.startsWith("/") || !taskId) return;
-  const root = `${storageRoot.replace(/\/+$/, "")}/${taskId}/artifacts/`;
-  const candidates = [absolutePath];
+  if (
+    typeof storageRoot !== "string" ||
+    !(storageRoot.startsWith("/") || isDrivePath(storageRoot)) ||
+    !taskId
+  )
+    return;
+  const root = `${normalizeDrivePath(storageRoot).replace(/\/+$/, "")}/${taskId}/artifacts/`;
+  const candidates = [normalizeDrivePath(absolutePath)];
   try {
-    candidates.push(decodeURIComponent(absolutePath));
+    candidates.push(normalizeDrivePath(decodeURIComponent(absolutePath)));
     // eslint-disable-next-line no-restricted-syntax -- a clicked href may carry a malformed %-escape and throw URIError; the literal path is still a registered filename
   } catch {
     /* A malformed URL can still name a literal, registered filename. */

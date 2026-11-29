@@ -3,13 +3,17 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "../test/http-request-body-fixture.mjs";
 
 test("a final local artifact link downloads its indexed file without leaving the draft", async ({ page }) => {
   const dashboard = await startDashboard({ defaultProject: false });
   const taskId = "markdown_task";
-  const path = "exports/res_scene/光影 场景_01 & #?.blend";
+  const path =
+    process.platform === "win32"
+      ? "exports/res_scene/光影 场景_01 & #_.blend"
+      : "exports/res_scene/光影 场景_01 & #?.blend";
   const bytes = Buffer.from("ISOLATED_SYNTHETIC_BLEND_LINK_CONTENT");
   const errors = [];
   const artifactRequests = [];
@@ -398,6 +402,7 @@ test("file:// project links render as file chips and open the project preview at
     const projectDirectory = join(dashboard.root, "file-link-project");
     await mkdir(join(projectDirectory, "desktop"), { recursive: true });
     const targetFile = join(projectDirectory, "desktop", "main.cjs");
+    await writeFile(join(projectDirectory, "desktop", "config.json"), '{"sample": "PROJECT_FILE_BODY"}');
     await writeFile(targetFile, "// line 1\nconst beforeApply = true;\n// line 3\n");
     const { project } = await (
       await page.request.post(`${dashboard.base}/api/projects`, {
@@ -408,7 +413,21 @@ test("file:// project links render as file chips and open the project preview at
       data: { taskId, goal: "验证 file:// 链接预览", projectId: project.projectId }
     });
     const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
-    const reply = `- 入口：[desktop/main.cjs](file://${targetFile}#L2-L3)，远端：[remote](file://other-host${targetFile})`;
+    const url = pathToFileURL(targetFile);
+    const wrongDrivePath = "Z:/unrelated/artifacts/main.cjs";
+    const shortPath = "...\\desktop\\config.json";
+    const literal = "Z:\\unrelated\\desktop\\config.json";
+    const reply = [
+      `- 入口：[desktop/main.cjs](${url}#L2-L3)，远端：[remote](file://other-host${url.pathname})\n- 正文路径：${targetFile}:3\n- 目录外：${wrongDrivePath}`,
+      "",
+      "| 类型 | 路径 |",
+      "| --- | --- |",
+      `| JSON | \`${shortPath}\` |`,
+      "",
+      "```",
+      literal,
+      "```"
+    ].join("\n");
     await page.route(`**/api/tasks/${taskId}`, (route) =>
       route.fulfill({
         json: {
@@ -433,13 +452,43 @@ test("file:// project links render as file chips and open the project preview at
     await expect(chip).toBeVisible();
     await expect(chip.locator(".file-chip-line")).toHaveText(":2");
     await expect(final.locator("a")).toHaveCount(0);
-    await expect(final).toContainText(`[remote](file://other-host${targetFile})`);
+    await expect(final).toContainText(`[remote](file://other-host${url.pathname})`);
+    await expect(final.locator("span.file-chip").filter({ hasText: "main.cjs" })).toHaveAttribute(
+      "title",
+      wrongDrivePath
+    );
 
     await chip.click();
     const drawer = page.locator("#artifact-drawer");
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".drawer-tab.active")).toHaveText("main.cjs");
     await expect(drawer.locator(".code-line.is-target")).toContainText("const beforeApply = true;");
+    await final.getByRole("button", { name: "main.cjs :3" }).click();
+    await expect(drawer.locator(".code-line.is-target")).toContainText("// line 3");
+    const table = final.locator(".table-block");
+    await table.getByRole("button", { name: shortPath }).click();
+    await expect(drawer.locator(".drawer-tab.active")).toHaveText("config.json");
+    await expect(drawer).toContainText("PROJECT_FILE_BODY");
+    await drawer.getByRole("button", { name: "关闭预览" }).click();
+    await expect(drawer).toBeHidden();
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text) => {
+            window.copiedFileTable = text;
+          }
+        }
+      })
+    );
+    await table.hover();
+    await table.locator("[data-code-copy]").click();
+    await expect
+      .poll(() => page.evaluate(() => window.copiedFileTable))
+      .toBe(`| 类型 | 路径 |\n| --- | --- |\n| JSON | ${shortPath} |`);
+    const code = final.locator(".code-block");
+    await code.hover();
+    await code.locator("[data-code-copy]").click();
+    await expect.poll(() => page.evaluate(() => window.copiedFileTable)).toBe(literal);
     expect(errors).toEqual([]);
   } finally {
     await dashboard.stop();

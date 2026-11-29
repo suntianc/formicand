@@ -45,7 +45,11 @@ export function confirmCopied(button, label) {
 
 /** A rendered table back to Markdown, cell text only. */
 function tableMarkdown(table) {
-  const cell = (node) => node.textContent.trim().replace(/\|/g, "\\|").replace(/\n+/g, " ");
+  const cell = (node) => {
+    const content = node.cloneNode(true);
+    for (const icon of content.querySelectorAll('[aria-hidden="true"]')) icon.remove();
+    return content.textContent.trim().replace(/\|/g, "\\|").replace(/\n+/g, " ");
+  };
   const rows = [...table.rows].map((row) => `| ${[...row.cells].map(cell).join(" | ")} |`);
   if (!rows.length) return "";
   const columns = table.rows[0].cells.length;
