@@ -23,6 +23,7 @@ function desktopCapabilities({
     nativeMotion,
     notifications,
     tray,
+    browserTabHandoff: platform === "win32",
     fileOpenWith: platform === "darwin" ? "full" : "default-only",
     credentialBackend: platform === "darwin" ? "keychain" : "safe-storage",
     updates: development ? "source" : "manual"

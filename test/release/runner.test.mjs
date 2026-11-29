@@ -151,6 +151,7 @@ test("native and package selection follows the target desktop platform", async (
     assert.ok(native.deferred.some((item) => item.file === "e2e/p45-desktop-background.spec.js"));
     assert.ok(native.groups.some((group) => group.browser.includes("e2e/external-links-desktop.spec.js")));
     assert.ok(native.steps.some((step) => step.id === "app-package"));
+    assert.equal(native.groups.some((group) => group.node.includes("test/browser-handoff-native.test.js")), platform === "win32");
     assert.equal(native.deferredVariants.length, 1);
   }
 });

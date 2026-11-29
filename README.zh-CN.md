@@ -532,6 +532,12 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 或使用 `FORMICAND_BROWSER_EXECUTABLE` 指定已有浏览器路径。
 
+#### Windows 已登录标签页
+
+Windows 11 x64 可以把当前 Chrome 或 Edge 标签页交给一个正在运行的本机任务。首次使用，在 PowerShell 运行安装目录的 `resources\browser-handoff\install.ps1`（源码版为 `scripts\browser-handoff\install.ps1`）。在浏览器扩展管理页打开开发者模式，选择“加载已解压的扩展”，打开脚本输出的目录。企业策略禁用扩展时，请联系浏览器管理员。
+
+在会话中请求查看已打开的网页，然后在原标签页点击 Formicand 扩展，选中该任务并交接。可选的同站点权限用于在后台打开详情。Agent 通过 `attached_browser` 组的 `browser_handoff` 读取页面和操作控件；「Agent」指针标记当前操作。使用其他标签页不会中断任务。在目标页开始输入或点击会暂停，对话内可以暂停或结束控制，也可在扩展内继续或结束。登录和验证码由你处理。
+
 ### 操作本机窗口
 
 仅在 Mac App（macOS 14+）可用。在「设置 → 窗口访问」依次点击：**开启屏幕录制** → **开启辅助功能** → **开启窗口访问**（需本机身份确认）。开启后该后端所有对话均可观察与操作可见窗口；再次点击关闭。

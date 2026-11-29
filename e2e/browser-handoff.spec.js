@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BrowserHandoff, handoffFrame, handoffPipe } from "../dist/src/gui/browser-handoff.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+
+test("conversation takeover controls reach only the handed page in the selected task", async ({ page }) => {
+  test.skip(process.platform !== "win32", "The handoff receiver uses a Windows named pipe.");
+  const local = await mkdtemp(join(tmpdir(), "formicand-handoff-ui-"));
+  const dashboard = await startConfiguredDashboard({ env: { LOCALAPPDATA: local } });
+  const task = "handoff-owner";
+  const directory = join(local, "Formicand", "BrowserHandoff", "sessions");
+  const receiver = new BrowserHandoff(directory, task, join(dashboard.workspaceRoot, task));
+  let socket;
+  try {
+    for (const taskId of [task, "other-task"]) {
+      const created = await page.request.post(dashboard.base + "/api/tasks", {
+        data: { taskId, goal: taskId }
+      });
+      expect(created.ok()).toBe(true);
+    }
+    await receiver.start();
+    const [file] = await readdir(directory);
+    const { key } = JSON.parse(await readFile(join(directory, file), "utf8"));
+    socket = createConnection(handoffPipe(file.split(".")[0]));
+    socket.write(handoffFrame({ key }));
+    socket.write(
+      handoffFrame({ type: "state", title: "Container list", origin: "https://console.test", paused: false })
+    );
+    await page.addInitScript(() => {
+      window.formicandDesktop = { capabilities: { browserTabHandoff: true }, onPrepareClose() {} };
+    });
+    await page.goto(dashboard.base);
+    await page.locator('[data-task="handoff-owner"]').click();
+    const bar = page.locator(".browser-handoff-controls");
+    await expect(bar).toHaveText(/Container list/);
+    await page.locator('[data-task="other-task"]').click();
+    await expect(bar).toHaveCount(0);
+    await page.locator('[data-task="handoff-owner"]').click();
+    await bar.getByRole("button", { name: "暂停" }).click();
+    await expect(bar).toContainText("已暂停");
+    await expect(bar.getByRole("button", { name: "暂停" })).toBeDisabled();
+    expect((await receiver.execute({ operation: "list" })).pages[0].paused).toBe(true);
+    await bar.getByRole("button", { name: "结束控制" }).click();
+    await expect(bar).toHaveCount(0);
+    expect((await receiver.execute({ operation: "list" })).pages).toEqual([]);
+  } finally {
+    socket?.destroy();
+    await receiver.close();
+    await dashboard.stop();
+    await rm(local, { recursive: true, force: true });
+  }
+});

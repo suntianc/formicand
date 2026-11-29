@@ -37,9 +37,14 @@ test(
       baseline.tools.map((tool) => tool.name),
       "Main offers the same tools in the same order"
     );
+    const expectedTools = structuredClone(baseline.tools);
+    if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+      const groups = expectedTools.find((tool) => tool.name === "enable_tools").parameters.properties.groups;
+      groups.items.anyOf.push({ type: "string", const: "attached_browser" });
+    }
     assert.deepEqual(
       current.tools,
-      baseline.tools,
+      expectedTools,
       "tool descriptions and schemas match the reviewed request"
     );
 

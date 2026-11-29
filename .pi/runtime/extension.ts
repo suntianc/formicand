@@ -90,6 +90,7 @@ import { registerMemoryTool } from "./tools/memory.ts";
 import { createProjectLedgerClient } from "../../dist/src/runtime/project-ledger-client.js";
 import { registerWorkspaceTools } from "./tools/workspace.ts";
 import { registerComputerTools } from "./tools/computer-use.ts";
+import { registerBrowserHandoff } from "./tools/browser-handoff.ts";
 import { registerBrowserTools } from "./tools/browser-use.ts";
 import { createCuaDispatcher } from "./tools/cua-dispatch.ts";
 import { registerCuaScriptTools } from "./tools/cua-script.ts";
@@ -819,6 +820,7 @@ async function registerMainExtension(pi: ExtensionAPI) {
   registerSearchTools(pi, projectDirectory);
   registerWebSearchTools(pi, web);
   registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace);
+  const handoffGroups = registerBrowserHandoff(pi, toolContext);
   const browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
   const cuaScripts = registerCuaScriptTools(cuaBridge.capturePi, cuaBridge.dispatch);
   pi.on("session_shutdown", async () => {
@@ -838,6 +840,7 @@ async function registerMainExtension(pi: ExtensionAPI) {
     await runtimeWrites;
   });
   const capabilityTools = registerCapabilityTools(pi, {
+    additionalGroups: handoffGroups,
     workspaceRoot,
     taskId,
     mainRunId,

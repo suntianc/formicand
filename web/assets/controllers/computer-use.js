@@ -1,8 +1,10 @@
+import { installBrowserHandoff } from "./browser-handoff.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 
 /** One host-wide setting grants access; task ownership remains a runtime concern. */
 export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showToast }) {
+  const handedTabs = installBrowserHandoff({ api, getSelectedTaskId, showToast });
   const settings = document.querySelector("#settings-entry");
   const section = document.createElement("details");
   section.className = "computer-setting";
@@ -341,6 +343,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
   return {
     refresh,
     reset() {
+      handedTabs?.reset();
       generation++;
       access = { policy: { enabled: false }, paused: false };
       permissions = undefined;
@@ -357,6 +360,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       paint();
     },
     syncTask() {
+      handedTabs?.syncTask();
       const selected = getSelectedTaskId();
       if (selected === viewedTaskId) return;
       viewedTaskId = selected;

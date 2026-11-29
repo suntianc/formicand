@@ -31,14 +31,16 @@
     },
     {
       "stage": "app",
-      "node": "^(desktop-|composer-|conversation-view|artifact-ui|markdown|model-settings|app-boot|request-error|computer-)"
+      "node": "^(desktop-|composer-|conversation-view|artifact-ui|markdown|model-settings|app-boot|request-error|computer-|browser-handoff)"
     }
   ],
   "nativeNode": [
+    "test/browser-handoff-native.test.js",
     "test/computer-native.test.js"
   ],
   "nativeBrowserPattern": "-desktop\\.spec\\.js$",
   "nativePlatforms": {
+    "test/browser-handoff-native.test.js": ["win32"],
     "test/computer-native.test.js": ["darwin"],
     "e2e/appearance-desktop.spec.js": ["darwin"],
     "e2e/backdrop-desktop.spec.js": ["darwin"],

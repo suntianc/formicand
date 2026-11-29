@@ -12,6 +12,8 @@
 
 ### Browser
 
+On Windows 11 x64, a local conversation can also work in a Chrome or Edge tab handed over by its user. Run `resources\browser-handoff\install.ps1` from the Windows installation (in a source checkout, use `scripts\browser-handoff\install.ps1`). Load the unpacked extension from the directory it prints in your browser’s extensions settings. Ask the conversation to use an existing tab, then choose that task in the Formicand extension on the original page. The optional site permission enables background detail tabs. Use the extension to pause, resume or release the page. The `attached_browser` group exposes `browser_handoff` for reading and operating controls. Clicking or typing in the target takes over from the Agent pointer. Authentication is completed by the user.
+
 Formicand opens a throwaway Chromium per task, fully separate from the user's browser: no bookmarks, cookies or logins are read. The tools are `browser_open`, `browser_observe`, `browser_act`, `browser_wait` and `browser_close`.
 
 - **Find elements** semantically: role plus name, label, text or `testId`, matching exactly one element. Several matches raise `ambiguous_target`; narrow with a container `scope` or `nth`. CSS selectors and running arbitrary code in the page are not supported.

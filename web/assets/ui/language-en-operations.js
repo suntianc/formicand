@@ -171,6 +171,8 @@ export default {
   "打开对话 ↗": "Open conversation ↗",
   恢复: "Resume",
   暂停: "Pause",
+  浏览器标签页交接: "Browser tab handoff",
+  结束控制: "Release control",
   修改要求: "Edit requirements",
   "读取 PPT": "Read presentation",
   "编辑 PPT": "Edit presentation",

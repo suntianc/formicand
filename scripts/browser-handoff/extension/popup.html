@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Formicand</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Formicand</h1>
+      <form id="handoff" hidden>
+        <label for="task">交给任务</label
+        ><select id="task" required></select
+        ><label class="details"><input type="checkbox" id="details" /> 允许同站点详情在后台另开标签页</label
+        ><button type="submit">交接此标签页</button>
+      </form>
+      <section hidden id="controls">
+        <p id="state"></p>
+        <button id="pause"></button><button id="end" class="secondary">结束控制</button>
+      </section>
+      <p id="notice" role="status" aria-live="polite"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

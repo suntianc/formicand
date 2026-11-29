@@ -149,6 +149,11 @@ export default [
     }
   },
   {
+    files: ["scripts/browser-handoff/extension/*.js"],
+    languageOptions: { globals: { ...globals.browser, chrome: "readonly" } },
+    rules: { ...js.configs.recommended.rules }
+  },
+  {
     files: ["e2e/**/*.spec.js"],
     // Playwright inspects fixture names in the first destructured parameter.
     rules: { "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }] }

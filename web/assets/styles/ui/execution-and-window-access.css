@@ -414,6 +414,18 @@
   background: var(--ui-raised);
   box-shadow: var(--ui-popup-shadow);
 }
+.browser-handoff-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.browser-handoff-controls > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .computer-control-bar[hidden] {
   display: none;
 }

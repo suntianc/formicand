@@ -302,6 +302,10 @@ export class LocalAccess {
     };
   }
 
+  isRunRequest(request: IncomingMessage): boolean {
+    return sameSecret(presentedCredential(request), this.runToken);
+  }
+
   principalOf(request: IncomingMessage): LocalPrincipal {
     const presented = presentedCredential(request);
     if (!presented) return HOST_PRINCIPAL;
