@@ -71,7 +71,7 @@ test("Formicand's own program is refused, except its skills and guides", async (
   assert.ok(refusedInstall({ command: "cat ~/project/Formicand/package.json" }));
   assert.ok(refusedInstall({ command: `cat ${install}/.pi/skills/../runtime/extension.ts` }));
   // Skills and the docs directory shipped beside them are meant to be read.
-  assert.equal(refusedInstall({ path: `${install}/.pi/skills/cua/SKILL.md` }), undefined);
+  assert.equal(refusedInstall({ path: `${install}/.pi/skills/computer-use/SKILL.md` }), undefined);
   assert.equal(refusedInstall({ path: `${install}/docs/en/README.md` }), undefined);
   assert.equal(refusedInstall({ command: `cd ${project} && npm test` }), undefined);
   assert.equal(refusedInstall({ command: "ls /Users/example/project/Formicand-fork" }), undefined);

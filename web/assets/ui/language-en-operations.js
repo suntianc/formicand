@@ -175,6 +175,7 @@ export default {
   暂停: "Pause",
   浏览器标签页交接: "Browser tab handoff",
   结束控制: "Release control",
+  断开连接并保留浏览器标签页: "Disconnect while keeping browser tabs open",
   修改要求: "Edit requirements",
   "读取 PPT": "Read presentation",
   "编辑 PPT": "Edit presentation",

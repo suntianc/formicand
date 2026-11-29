@@ -330,7 +330,7 @@ test(
     // A delegated process does the same kind of work Main does, so it discovers
     // the same bundled catalog even though it runs outside the install root.
     assert.match(system, /<available_skills>/, "the process is given a skill catalog");
-    assert.match(system, /<name>cua<\/name>/, "a bundled skill is in that catalog");
+    assert.match(system, /<name>computer-use<\/name>/, "a bundled skill is in that catalog");
     assert.match(system, /load it with load_skill by name/, "skills are loaded one way: load_skill");
     assert.ok(!system.includes("SKILL.md"), "the catalog names skills; load_skill returns their files");
     assert.doesNotMatch(system, /\brun_command\b/, "the catalog and role text name only tools it holds");
@@ -450,7 +450,10 @@ test("the prompt and skill text name only tools a Subagent actually holds", asyn
       else if (entry.name.endsWith(".md")) files.push(join(directory, entry.name));
     }
   }
-  for (const file of [join(".pi", "prompts", "formicand-main.md"), join(".pi", "skills", "cua", "SKILL.md")])
+  for (const file of [
+    join(".pi", "prompts", "formicand-main.md"),
+    join(".pi", "skills", "computer-use", "SKILL.md")
+  ])
     assert.ok(files.includes(file), `the scan covers ${file}`);
   for (const path of files) {
     const text = await readFile(path, "utf8").catch(() => undefined);

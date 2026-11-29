@@ -21,13 +21,13 @@ const packaged = new FileMatcher(root, root, (pattern) => pattern, config.files)
 const shipped = async (file) => packaged(resolve(root, file), await stat(resolve(root, file)));
 
 test("the CUA skill opens shipped, readable guide content", async () => {
-  const skill = await readFile(".pi/skills/cua/SKILL.md", "utf8");
+  const skill = await readFile(".pi/skills/computer-use/SKILL.md", "utf8");
   const link = markdownLinks(skill).find((entry) =>
     /(?:^|\/)docs\/en\/README\.md(?:#|$)/.test(entry.destination ?? "")
   );
   assert.ok(link, "the CUA skill links an English guide");
   const [path, anchor] = link.destination.split("#");
-  const target = resolve(".pi/skills/cua", path);
+  const target = resolve(".pi/skills/computer-use", path);
   // Agents may read their skills and the docs beside them, nothing else in an install.
   assert.ok(target.startsWith(resolve("docs") + sep), `${path} lives under docs/`);
   assert.equal(await shipped(target), true, `${path} is shipped by the desktop package`);

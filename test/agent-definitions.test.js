@@ -216,7 +216,7 @@ test("the settings service saves, renames, switches off and deletes, and names b
         "code-review",
         "domain-modeling",
         "codebase-design",
-        "cua"
+        "computer-use"
       ],
       mcp: [],
       prompt: ""
@@ -229,7 +229,7 @@ test("the settings service saves, renames, switches off and deletes, and names b
         "code-review",
         "domain-modeling",
         "codebase-design",
-        "cua"
+        "computer-use"
       ],
       mcp: [],
       prompt: ""

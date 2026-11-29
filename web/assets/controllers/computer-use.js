@@ -3,8 +3,14 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 
 /** One host-wide setting grants access; task ownership remains a runtime concern. */
-export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showToast }) {
-  const handedTabs = installBrowserHandoff({ api, getSelectedTaskId, showToast });
+export function installComputerUse({
+  api,
+  getSelectedTaskId,
+  isSelectedTaskRunning,
+  getTaskLabel,
+  showToast
+}) {
+  const handedTabs = installBrowserHandoff({ api, getSelectedTaskId, isSelectedTaskRunning, showToast });
   const settings = document.querySelector("#settings-entry");
   const section = document.createElement("details");
   section.className = "computer-setting";

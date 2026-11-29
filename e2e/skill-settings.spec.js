@@ -50,8 +50,8 @@ test("global skills list every source, remove one from the index and restore it"
     await expect(rows).toHaveCount(1);
     await expect(list.getByRole("button", { name: /docx/ })).toContainText("通用");
     await filter("bundled");
-    await settings.locator("[data-skill-search]").fill("cua");
-    await expect(list.getByRole("button", { name: /^cua/ })).toContainText("自带");
+    await settings.locator("[data-skill-search]").fill("computer-use");
+    await expect(list.getByRole("button", { name: /^computer-use/ })).toContainText("自带");
     await settings.locator("[data-skill-search]").fill("");
     await expectNoHorizontalOverflow(page, settings.locator(".settings-content"));
 

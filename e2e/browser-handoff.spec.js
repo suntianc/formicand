@@ -34,12 +34,23 @@ test("conversation takeover controls reach only the handed page in the selected 
     });
     await page.goto(dashboard.base);
     await page.locator('[data-task="handoff-owner"]').click();
+    const strip = page.locator(".browser-handoff-bar");
     const bar = page.locator(".browser-handoff-controls");
     await expect(bar).toHaveText(/Container list/);
+    await expect(strip).toHaveAttribute("data-state", "idle");
+    const stripStyle = await strip.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { boxShadow: cs.boxShadow, borderRadius: cs.borderRadius };
+    });
+    expect(stripStyle).toEqual({ boxShadow: "none", borderRadius: "0px" });
     await page.locator('[data-task="other-task"]').click();
     await expect(bar).toHaveCount(0);
     await page.locator('[data-task="handoff-owner"]').click();
     await expect(bar.getByRole("button")).toHaveText(["结束控制"]);
+    await expect(bar.getByRole("button", { name: "结束控制" })).toHaveAttribute(
+      "title",
+      "断开连接并保留浏览器标签页"
+    );
     const rejected = await page.request.post(dashboard.base + "/api/tasks/" + task + "/browser-handoff", {
       data: { operation: "pause", pageId: (await receiver.execute({ operation: "list" })).pages[0].pageId }
     });

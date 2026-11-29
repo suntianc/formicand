@@ -332,8 +332,11 @@ test("the actual CLI packer excludes retained Mac helpers and tolerates optional
       "CLI archive excludes editor implementations and contract fixtures"
     );
     assert.ok(files.includes("package/dist/src/gui/driver.js"));
-    assert.ok(files.includes("package/.pi/skills/cua/SKILL.md"), "CLI archive excludes cua");
-    // The cua skill and the product notices cite guides by relative path; an
+    assert.ok(
+      files.includes("package/.pi/skills/computer-use/SKILL.md"),
+      "CLI archive excludes computer-use"
+    );
+    // The computer-use skill and the product notices cite guides by relative path; an
     // installed CLI resolves them against the same tree, so the targets ship too.
     assert.ok(files.includes("package/docs/en/README.md"), "CLI archive carries the CUA guide");
     assert.ok(files.includes("package/GLOSSARY.md"), "CLI archive carries the product glossary");

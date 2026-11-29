@@ -99,7 +99,7 @@ ${state === "confirmed" ? `- confirmed: ${operation} saved; evidence ${download.
         if (result?.machineChecked) verifiedFile = result;
       };
       const initialSteps = [
-        () => tool("load_skill", { name: "cua" }),
+        () => tool("load_skill", { name: "computer-use" }),
         () => tool("enable_tools", { groups: ["browser"] }),
         () => tool("browser_open", { url: business.url }),
         () =>

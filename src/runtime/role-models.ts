@@ -251,9 +251,9 @@ const DEFAULT_ROLE_SKILLS: Record<BuiltinRole, string[] | "all"> = {
     "code-review",
     "domain-modeling",
     "codebase-design",
-    "cua"
+    "computer-use"
   ],
-  reviewer: ["code-review", "domain-modeling", "codebase-design", "cua"]
+  reviewer: ["code-review", "domain-modeling", "codebase-design", "computer-use"]
 };
 
 /** What a built-in Agent runs with when the user has set nothing. */

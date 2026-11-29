@@ -47,7 +47,7 @@ test(
       }
       switch (requests.length) {
         case 1:
-          return { name: "load_skill", arguments: { name: "cua" } };
+          return { name: "load_skill", arguments: { name: "computer-use" } };
         case 2:
           return { name: "enable_tools", arguments: { groups: ["browser", "cua"] } };
         case 3:
@@ -143,8 +143,8 @@ test(
     const { stdout, stderr } = await pending;
     assert.ok(stdout.includes("SCRIPT_BROWSER_SKILL_VERIFIED"), stderr);
     assert.equal(provider.requests.length, 9);
-    assert.equal(results[0].name, "cua");
-    assert.equal(results[0].directory, resolve(".pi/skills/cua"));
+    assert.equal(results[0].name, "computer-use");
+    assert.equal(results[0].directory, resolve(".pi/skills/computer-use"));
     assert.ok(results[1].groups.browser.enabled);
     assert.ok(results[1].groups.cua.enabled);
     assert.equal(results[1].groups.computer.enabled, false);

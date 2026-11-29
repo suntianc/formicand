@@ -14,7 +14,7 @@ import { checkDocumentation } from "../scripts/check-docs.mjs";
 import { builtinAgentDefaults } from "../dist/src/runtime/role-models.js";
 
 const names = [
-  "cua",
+  "computer-use",
   "task-routing",
   "requirement-delivery",
   "grill-with-docs",

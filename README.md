@@ -248,11 +248,11 @@ A connection has four core parts:
 - A model or provider actively used by an Agent or as the utility model cannot be deleted or disabled until reassigned under **Settings → Agents** or **Settings → General**.
 - **Settings → Agents** includes three built-in Agents whose core duties, permissions and tools are fixed, while models, reasoning effort, skills, MCP servers and extra prompts can be customized globally or per project:
 
-| Agent    | With no model chosen                          | Default skills                                                                                    | Default MCP          |
-| -------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------- |
-| Main     | The first model of the first enabled provider | Everything                                                                                        | Every enabled server |
-| Executor | Same as Main                                  | `implement`, `tdd`, `diagnosing-bugs`, `code-review`, `domain-modeling`, `codebase-design`, `cua` | None                 |
-| Reviewer | Same as Main                                  | `code-review`, `domain-modeling`, `codebase-design`, `cua`                                        | None                 |
+| Agent    | With no model chosen                          | Default skills                                                                                             | Default MCP          |
+| -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- |
+| Main     | The first model of the first enabled provider | Everything                                                                                                 | Every enabled server |
+| Executor | Same as Main                                  | `implement`, `tdd`, `diagnosing-bugs`, `code-review`, `domain-modeling`, `codebase-design`, `computer-use` | None                 |
+| Reviewer | Same as Main                                  | `code-review`, `domain-modeling`, `codebase-design`, `computer-use`                                        | None                 |
 
 > [!NOTE]
 >
@@ -526,7 +526,7 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 
 Desktop Computer Use is currently available on macOS 14+, under development on Windows, and not yet supported on Linux. On Windows 11, the browser extension automatically opens background copies of signed-in Chrome or Edge pages in a tab group for each conversation. See the [browser guide](docs/en/README.md#browser).
 
-The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `cua` skill links it, so the browser and window detail is written there once.
+The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `computer-use` skill links it, so the browser and window detail is written there once.
 
 </details>
 

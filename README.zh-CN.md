@@ -248,11 +248,11 @@ formicand update
 - 正被 Agent 或辅助模型使用的模型或供应商不能直接删除或停用，需先在「设置 → Agent」或「设置 → 通用」替换。
 - 「设置 → Agent」内置三个角色（职责与基础权限固定，模型、推理强度、技能、MCP 和附加提示词均可按全局或单项目覆盖）：
 
-| Agent    | 未指定模型时                 | 默认技能                                                                                          | 默认 MCP         |
-| -------- | ---------------------------- | ------------------------------------------------------------------------------------------------- | ---------------- |
-| Main     | 第一个启用供应商的第一个模型 | 全部                                                                                              | 全部已启用的服务 |
-| Executor | 与 Main 一致                 | `implement`、`tdd`、`diagnosing-bugs`、`code-review`、`domain-modeling`、`codebase-design`、`cua` | 不用             |
-| Reviewer | 与 Main 一致                 | `code-review`、`domain-modeling`、`codebase-design`、`cua`                                        | 不用             |
+| Agent    | 未指定模型时                 | 默认技能                                                                                                   | 默认 MCP         |
+| -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
+| Main     | 第一个启用供应商的第一个模型 | 全部                                                                                                       | 全部已启用的服务 |
+| Executor | 与 Main 一致                 | `implement`、`tdd`、`diagnosing-bugs`、`code-review`、`domain-modeling`、`codebase-design`、`computer-use` | 不用             |
+| Reviewer | 与 Main 一致                 | `code-review`、`domain-modeling`、`codebase-design`、`computer-use`                                        | 不用             |
 
 > [!NOTE]
 >
@@ -574,7 +574,7 @@ await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownlo
 - 仅存入 `state` 的数据保留到下一段（仅驻留内存、不跨进程）；每个异步操作须 `await`，等待超时默认抛错。
 - 通过 `return` 或 `console.log` 返回文本，通过 `cua.emitImage(imageRef)` 返回图片。
 - 沙箱无文件、命令行、网络和模块加载权限；单段默认 15s（上限 60s）、64 KiB 代码、64 MiB 内存、64 次工具调用、最多返回 4 张图；异常或取消自动重置环境。
-- 完整 API 见随附技能 [cua](.pi/skills/cua/SKILL.md)。
+- 完整 API 见随附技能 [computer-use](.pi/skills/computer-use/SKILL.md)。
 
 ### 中断后怎么接着做
 

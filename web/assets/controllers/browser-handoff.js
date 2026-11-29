@@ -1,11 +1,13 @@
 import { createVisiblePoll } from "../ui/visible-poll.js";
+import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 
-export function installBrowserHandoff({ api, getSelectedTaskId, showToast }) {
+export function installBrowserHandoff({ api, getSelectedTaskId, isSelectedTaskRunning, showToast }) {
   if (!window.formicandDesktop?.capabilities?.browserTabHandoff) return;
   const bar = document.createElement("div");
-  bar.className = "computer-control-bar";
+  bar.className = "computer-control-bar browser-handoff-bar";
   bar.hidden = true;
+  bar.dataset.state = "idle";
   bar.setAttribute("aria-label", ui("浏览器标签页交接"));
   document.querySelector("#conversation").before(bar);
   let selected,
@@ -14,8 +16,12 @@ export function installBrowserHandoff({ api, getSelectedTaskId, showToast }) {
     last = "",
     hasPages = false;
   const endpoint = (id) => "/api/tasks/" + encodeURIComponent(id) + "/browser-handoff";
+  function syncState() {
+    bar.dataset.state = isSelectedTaskRunning?.() ? "active" : "idle";
+  }
   function paint(pages) {
     hasPages = pages.length > 0;
+    syncState();
     const revision = JSON.stringify(pages);
     if (revision === last) return;
     last = revision;
@@ -24,14 +30,21 @@ export function installBrowserHandoff({ api, getSelectedTaskId, showToast }) {
     for (const page of pages) {
       const row = document.createElement("div");
       row.className = "browser-handoff-controls";
+      const dot = document.createElement("span");
+      dot.className = "browser-handoff-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const glyph = document.createElement("span");
+      glyph.className = "browser-handoff-icon";
+      glyph.innerHTML = icon("globe");
       const title = document.createElement("span");
+      title.className = "browser-handoff-title";
       title.textContent = page.title || page.origin;
-      title.title = page.origin;
-      row.append(title);
+      title.title = page.origin || title.textContent;
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "app-button is-secondary";
+      button.className = "browser-handoff-end";
       button.textContent = ui("结束控制");
+      button.title = ui("断开连接并保留浏览器标签页");
       const id = selected,
         version = generation;
       button.onclick = async () => {
@@ -51,7 +64,7 @@ export function installBrowserHandoff({ api, getSelectedTaskId, showToast }) {
           }
         }
       };
-      row.append(button);
+      row.append(dot, glyph, title, button);
       bar.append(row);
     }
   }
@@ -74,9 +87,13 @@ export function installBrowserHandoff({ api, getSelectedTaskId, showToast }) {
     reset,
     syncTask() {
       const id = getSelectedTaskId();
-      if (id === selected) return;
+      if (id === selected) {
+        syncState();
+        return;
+      }
       reset();
       selected = id;
+      syncState();
       poll.setActive(Boolean(id));
     }
   };

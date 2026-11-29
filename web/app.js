@@ -321,6 +321,13 @@ const computerUse = installComputerUse({
   api,
   showToast,
   getSelectedTaskId: () => state.selected,
+  isSelectedTaskRunning: () => {
+    const task =
+      state.detail?.task?.taskId === state.selected
+        ? state.detail.task
+        : state.tasks.find((item) => item.taskId === state.selected);
+    return task?.status === "running";
+  },
   getTaskLabel: (taskId) =>
     conversationTitle(state.tasks.find((task) => task.taskId === taskId) || state.detail?.task)
 });

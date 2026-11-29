@@ -32,7 +32,7 @@ test(
     const image =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     const steps = [
-      { name: "load_skill", params: { name: "cua" } },
+      { name: "load_skill", params: { name: "computer-use" } },
       { name: "enable_tools", params: { groups: ["computer", "cua"] } },
       {
         name: "cua_script",
@@ -161,7 +161,7 @@ test(
       assert.equal(
         (
           await post("/api/tasks/cua-script-agent/run", {
-            prompt: "Load cua skill and execute the isolated script protocol."
+            prompt: "Load computer-use skill and execute the isolated script protocol."
           })
         ).status,
         202
