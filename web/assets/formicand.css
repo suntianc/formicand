@@ -244,6 +244,8 @@ html[data-theme] .conversation-sidebar {
    process while Main waited (e2e/perf/waiting.perf.js). */
 html[data-theme] .chat-pane {
   overflow: hidden;
+}
+html[data-theme] :is(.chat-pane, .settings-content) {
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius-panel);
   background-color: var(--panel-fill);

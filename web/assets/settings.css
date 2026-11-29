@@ -293,11 +293,6 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   padding: 48px 24px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--panel-edge);
-  border-radius: var(--radius-panel);
-  background-color: var(--panel-fill);
-  background-image: var(--panel-sheen);
-  box-shadow: var(--panel-shadow);
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-strong) transparent;
 }
