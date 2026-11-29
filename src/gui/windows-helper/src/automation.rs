@@ -322,7 +322,7 @@ impl Tree {
                         guard()?;
                         self.safe(&element).map_err(reject)?;
                         if !self.button(child) {
-                            return Err(reject("human_takeover"));
+                            return Err(reject("unsupported_action"));
                         }
                         let parent = GetParent(child).map_err(|_| reject("target_changed"))?;
                         let mut pid = 0;
@@ -355,7 +355,7 @@ impl Tree {
                             guard()?;
                             self.safe(&element).map_err(reject)?;
                             if GetForegroundWindow().0 as usize != self.target.window_id {
-                                return Err(reject("human_takeover"));
+                                return Err(reject("unsupported_action"));
                             }
                             return pattern
                                 .Invoke()
@@ -376,7 +376,7 @@ impl Tree {
                     guard()?;
                     self.safe(&element).map_err(reject)?;
                     if !self.button(child) {
-                        return Err(reject("human_takeover"));
+                        return Err(reject("unsupported_action"));
                     }
                     PostMessageW(Some(child), BM_CLICK, WPARAM(0), LPARAM(0))
                         .map_err(|_| reject("native_action_failed"))
@@ -400,7 +400,7 @@ impl Tree {
                     self.safe(&element).map_err(reject)?;
                     if GetForegroundWindow().0 as usize != self.target.window_id {
                         if !self.edit(child) {
-                            return Err(reject("human_takeover"));
+                            return Err(reject("unsupported_action"));
                         }
                         let mut result = 0;
                         if SendMessageTimeoutW(
@@ -423,7 +423,7 @@ impl Tree {
                         .SetValue(&wide)
                         .map_err(|_| ("native_action_failed", "unknown"))
                 }
-                _ => Err(reject("human_takeover")),
+                _ => Err(reject("unsupported_action")),
             }
         }
     }

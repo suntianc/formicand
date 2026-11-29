@@ -337,6 +337,7 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       assert.equal(denied.isError, true);
       assert.equal(denied.details.status, 403);
       assert.equal(denied.details.authorizationRequired, true);
+      assert.equal(denied.details.dispatchStatus, "not_sent");
       assert.match(denied.details.nextStep, /computer_status/);
     } finally {
       if (pausedPreviousBase === undefined) delete process.env.FORMICAND_DASHBOARD_URL;

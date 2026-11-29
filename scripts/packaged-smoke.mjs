@@ -101,6 +101,21 @@ export async function runPackagedSmoke() {
         .toBe(200);
       assert.ok(backend.backendId && Number.isInteger(backend.pid));
       assert.equal(backend.displayedVersion, version);
+      if (process.platform === "win32") {
+        await expect
+          .poll(() =>
+            page.evaluate(async () => {
+              const response = await fetch("/api/computer/access", {
+                headers: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
+              });
+              const access = await response.json();
+              return access.automaticWindowAccess === true && access.policy?.enabled === true;
+            })
+          )
+          .toBe(true);
+        await expect(page.locator(".computer-setting")).toBeHidden();
+        await expect(page.locator(".computer-control-bar")).toBeHidden();
+      }
       if (process.platform === "win32" && attempt === 1) {
         const computer = await page.evaluate(async () => {
           const response = await fetch("/api/computer/status", {
@@ -112,12 +127,9 @@ export async function runPackagedSmoke() {
         assert.deepEqual(computer.windows, []);
         assert.ok(
           computer.available ||
-            [
-              "无法确认执行主机处于已解锁的交互桌面",
-              "执行主机不支持 Windows 图形捕获",
-              "执行主机的 Windows Hello 窗口验证不可用",
-              "执行主机尚未配置 Windows Hello"
-            ].includes(computer.reason),
+            ["无法确认执行主机处于已解锁的交互桌面", "执行主机不支持 Windows 图形捕获"].includes(
+              computer.reason
+            ),
           computer.reason
         );
         assert.equal(await page.evaluate(() => window.formicandDesktop.capabilities.tray), true);

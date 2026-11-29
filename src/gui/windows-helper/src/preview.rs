@@ -552,7 +552,7 @@ pub unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
             };
             let _ = ScreenToClient(hwnd, &mut p);
             Some(LRESULT(
-                if p.y < scale(hwnd, 36) && p.x < scale(hwnd, 145) {
+                if p.y < scale(hwnd, 36) && p.x < scale(hwnd, 275) {
                     HTCAPTION
                 } else {
                     HTCLIENT
@@ -562,13 +562,9 @@ pub unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
         WM_LBUTTONDOWN => {
             let y = ((lp.0 >> 16) as u16 as i16) as i32;
             let x = (lp.0 as u16 as i16) as i32;
-            if y < scale(hwnd, 36) {
-                if x >= scale(hwnd, 210) {
-                    crate::takeover::pause("user_pause");
-                } else if x >= scale(hwnd, 145) {
-                    VIEW.with_borrow_mut(|v| v.collapsed = !v.collapsed);
-                    schedule();
-                }
+            if y < scale(hwnd, 36) && x >= scale(hwnd, 275) {
+                VIEW.with_borrow_mut(|v| v.collapsed = !v.collapsed);
+                schedule();
             }
             Some(LRESULT(0))
         }
@@ -585,15 +581,9 @@ pub unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
                     .unwrap_or_default()
             });
             let folded = VIEW.with(|v| v.try_borrow().is_ok_and(|v| v.collapsed));
-            let stop = if crate::takeover::has_shortcut() {
-                "暂停 · 接管"
-            } else {
-                "点击暂停 · 接管"
-            };
             for (left, right, label) in [
-                (4, 145, label.as_str()),
-                (145, 210, if folded { "展开" } else { "折叠" }),
-                (210, 348, stop),
+                (4, 275, label.as_str()),
+                (275, 348, if folded { "展开" } else { "折叠" }),
             ] {
                 let mut text = label.encode_utf16().collect::<Vec<_>>();
                 let mut area = RECT {

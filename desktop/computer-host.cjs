@@ -1,6 +1,7 @@
 /** Bound host capability: neither business nor approval credentials reach the page. */
 function createComputerHost({ expected, inspect, isCurrent = () => true, fetchImpl = fetch }) {
   let approval;
+  let windowConnection;
   let pending;
   let pendingController;
   let generation = 0;
@@ -118,7 +119,6 @@ function createComputerHost({ expected, inspect, isCurrent = () => true, fetchIm
     if (input?.operation === "policy" && input.enabled === false) approval = undefined;
     const version = generation;
     const instance = await currentInstance();
-    const appPolicy = ["app-status", "app-decision", "forget-app"].includes(input?.operation);
     const send = async () => {
       if (privileged && !approval) await requestApproval(instance, version);
       if (!isCurrent() || (privileged && version !== generation)) throw new Error("窗口访问操作已取消");
@@ -127,7 +127,7 @@ function createComputerHost({ expected, inspect, isCurrent = () => true, fetchIm
         headers: {
           "content-type": "application/json",
           "x-formicand-token": instance.token,
-          ...((privileged || appPolicy) && approval ? { "x-computer-approval": approval } : {})
+          ...(privileged && approval ? { "x-computer-approval": approval } : {})
         },
         body: JSON.stringify({ ...identity, input }),
         redirect: "error",
@@ -151,7 +151,64 @@ function createComputerHost({ expected, inspect, isCurrent = () => true, fetchIm
     if (!isCurrent()) throw new Error("后端已切换，请重新操作窗口访问");
     return result.value.result;
   };
+  // The open response ties automatic Windows access to this desktop process,
+  // including an unexpected exit. Reconnect only to the same verified backend.
+  computer.connectWindows = async () => {
+    if (windowConnection) return;
+    const controller = new AbortController();
+    windowConnection = controller;
+    const open = async () => {
+      const instance = await currentInstance();
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), 5000);
+      try {
+        const response = await fetchImpl(instance.url + "/api/host/computer/connect", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-formicand-token": instance.token },
+          body: JSON.stringify(identity),
+          redirect: "error",
+          signal: AbortSignal.any([controller.signal, deadline.signal])
+        });
+        if (!response.ok || !response.body) {
+          await response.body?.cancel();
+          throw new Error("桌面窗口连接失败");
+        }
+        return response.body;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    try {
+      const body = await open();
+      void (async () => {
+        let stream = body;
+        while (!controller.signal.aborted && isCurrent()) {
+          try {
+            if (stream) await stream.pipeTo(new WritableStream());
+          } catch (error) {
+            if (!controller.signal.aborted)
+              console.warn("Windows desktop connection interrupted", error.name);
+          }
+          if (controller.signal.aborted || !isCurrent()) return;
+          await new Promise((resolve) => setTimeout(resolve, 1000).unref());
+          if (controller.signal.aborted || !isCurrent()) return;
+          try {
+            stream = await open();
+          } catch (error) {
+            stream = undefined;
+            if (!controller.signal.aborted) console.warn("Windows desktop reconnect failed", error.name);
+          }
+        }
+      })();
+    } catch (error) {
+      if (windowConnection === controller) windowConnection = undefined;
+      controller.abort();
+      throw error;
+    }
+  };
   computer.revoke = async () => {
+    windowConnection?.abort();
+    windowConnection = undefined;
     cancelPending();
     const token = approval;
     approval = undefined;

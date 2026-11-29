@@ -32,15 +32,15 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 ### Native windows
 
-In Windows x64 development builds, enable Window access in Settings and confirm with Windows Hello on the execution host (Windows 11). Review the app, task, window and requested mode there. Choose Allow once or Remember this app. Revoke a saved decision in the same panel. A competing task can select again after release. Resuming after takeover requires a fresh window selection.
+On x64 Windows 10 version 2004 (build 19041) or later, tasks can discover and select windows when the desktop client connects. A competing task can select a window after the current task releases the desktop.
 
-The Windows host shows the live window locally when it is covered. Minimizing the target shows its status. Drag the title, collapse the preview or click Pause to take over. The session and observation report supported actions.
+The Windows host shows a live preview when the target is covered. Drag the title to move it or collapse the preview. A minimized window shows its status. Ending the task, closing its target or quitting the client releases the window.
 
 On macOS 14 and later, turn on Screen Recording and Accessibility under Settings → Window access, then enable window access and confirm locally. Every conversation on that backend can then operate eligible application windows.
 
-- While operating, the interface shows the task and window being controlled plus a "Pause · take over" button. Pressing it, or `Ctrl + Option + Esc`, immediately cancels running and queued actions. After a pause the user must click "Resume window access"; an Agent cannot resume it.
+- On macOS, the interface shows the task and window being controlled plus a "Pause · take over" button. Pressing it, or `Ctrl + Option + Esc`, immediately cancels running and queued actions. After a pause the user must click "Resume window access"; an Agent cannot resume it.
 - One task controls the desktop at a time. macOS queues other tasks. Windows reports that the desktop is busy.
-- Window access does not come back by itself after a backend restart; the user confirms again.
+- On macOS, window access does not come back by itself after a backend restart; the user confirms again.
 - A locked screen, secure keyboard entry or revoked system permission makes actions fail.
 
 The tools are `computer_status`, `computer_discover`, `computer_select`, `computer_observe`, `computer_act`, `computer_wait` and `computer_release`; `computer_wait` waits for text or a control to appear or disappear, up to 30 seconds. Actions are `activate`, `click` (left or right), `type`, `key`, `press` and `set_value`.

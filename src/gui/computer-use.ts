@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { GuiAction } from "./contracts.js";
-import type { AppDecision, WindowsAppAccess } from "./windows-app-access.js";
 import { computerAction, ComputerUseError } from "./computer-action.js";
 import {
   accessibilityObservation,
@@ -22,7 +21,6 @@ export interface ComputerWindow {
   title: string;
 }
 export interface ComputerStatus {
-  applicationApproval?: boolean;
   requestablePermissions?: ("screenRecording" | "accessibility")[];
   available: boolean;
   screenRecording: boolean;
@@ -45,14 +43,7 @@ export interface ComputerFrame {
 export interface ComputerDriver {
   exclusiveDesktop?: boolean;
   actionTypes?: readonly GuiAction["type"][];
-  appAccess?: Pick<WindowsAppAccess, "status" | "begin" | "forget" | "reset">;
-  decideApp?(id: string, decision: AppDecision, signal: AbortSignal): Promise<void>;
-  approveSelection?(
-    target: ComputerWindow,
-    taskId: string,
-    mode: "observe" | "control",
-    signal: AbortSignal
-  ): Promise<ComputerWindow>;
+  automaticWindowAccess?: boolean;
   status(signal?: AbortSignal, includeWindows?: boolean): Promise<ComputerStatus>;
   restore?(target: ComputerWindow, signal: AbortSignal): Promise<void>;
   onInterruption?(listener: (reason: string) => void): void;
@@ -65,8 +56,6 @@ export interface ComputerDriver {
     mode: "observe" | "control",
     signal: AbortSignal
   ): Promise<void>;
-  approvalValid?(): boolean;
-  revokeApproval?(): void;
   reselectAfterPause?: boolean;
   requestPermissions?(permission: "screenRecording" | "accessibility"): Promise<unknown>;
   observe(target: ComputerWindow, signal: AbortSignal): Promise<ComputerFrame>;
@@ -138,10 +127,14 @@ export class ComputerUse {
         this.endSession(this.session, "ended", new ComputerUseError(409, "目标窗口已关闭", "target_closed"));
     });
     driver.onInterruption?.((reason) => {
+      if (this.automaticWindowAccess) return this.releaseSessions();
       if (this.policy.enabled || this.session?.state === "active" || this.pendingSelections.size)
         this.takeOver(reason);
       else this.driver.reset?.();
     });
+  }
+  get automaticWindowAccess() {
+    return this.driver.automaticWindowAccess === true;
   }
   status(signal?: AbortSignal) {
     return this.driver.status(signal);
@@ -157,6 +150,7 @@ export class ComputerUse {
   /** Read-only policy metadata never grants access or exposes another Task's image. */
   access(taskId?: string) {
     return {
+      automaticWindowAccess: this.automaticWindowAccess,
       policy: { ...this.policy },
       paused: this.paused,
       ...(this.paused && this.pauseReason ? { pauseReason: this.pauseReason } : {}),
@@ -166,7 +160,7 @@ export class ComputerUse {
           ? {
               taskId: this.session.taskId,
               target:
-                this.driver.appAccess && this.session.taskId !== taskId
+                this.driver.exclusiveDesktop && this.session.taskId !== taskId
                   ? { ...this.session.target, title: "" }
                   : this.session.target,
               state: this.session.state,
@@ -182,7 +176,6 @@ export class ComputerUse {
     if (!value || typeof value.enabled !== "boolean" || !["observe", "control"].includes(value.mode))
       throw new ComputerUseError(400, "全局策略不合法");
     if (!value.enabled || value.enabled !== this.policy.enabled || value.mode !== this.policy.mode) {
-      this.driver.appAccess?.reset();
       this.invalidateSelections();
       this.intentVersion++;
       if (this.session) this.endSession(this.session, "ended");
@@ -213,7 +206,13 @@ export class ComputerUse {
     this.notify();
   }
   private assertPolicy(taskId: string, mode: "observe" | "control") {
-    if (!this.policy.enabled) throw new ComputerUseError(403, "全局窗口访问尚未开启，请使用桌面设置");
+    if (!this.policy.enabled)
+      throw new ComputerUseError(
+        403,
+        this.automaticWindowAccess
+          ? "请连接执行主机的 Formicand 桌面版"
+          : "全局窗口访问尚未开启，请使用桌面设置"
+      );
     if (this.paused) throw new ComputerUseError(403, "窗口访问已暂停，请用户显式恢复");
     if (this.cancelledTasks.has(taskId))
       throw new ComputerUseError(403, "任务窗口访问已取消，请用户显式恢复");
@@ -268,14 +267,13 @@ export class ComputerUse {
     try {
       this.assertPolicy(taskId, mode);
       this.assertDesktopFree(taskId);
-      if (this.driver.appAccess)
+      if (this.driver.exclusiveDesktop)
         for (const older of this.pendingSelections)
           if (
             older.taskId === taskId &&
             (older.pid !== pid || older.windowId !== windowId || older.mode !== mode)
           )
             older.abort.abort();
-      this.driver.appAccess?.begin(taskId, pid, windowId, mode);
     } catch (error) {
       return Promise.reject(error);
     }
@@ -320,7 +318,7 @@ export class ComputerUse {
       this.selecting = request;
       const owned =
         this.session?.taskId === taskId && this.session.state === "active" ? this.session : undefined;
-      let target = await this.validateTarget(pid, windowId, mode, combined, owned);
+      const target = await this.validateTarget(pid, windowId, mode, combined, owned);
       check();
       if (owned && this.session !== owned) throw new ComputerUseError(409, "控制会话已改变，请重新选择窗口");
       const current = this.session;
@@ -334,10 +332,6 @@ export class ComputerUse {
         current.target.bundleId === target.bundleId
       )
         return this.current(taskId);
-      if (this.driver.approveSelection) {
-        target = await this.driver.approveSelection(target, taskId, mode, combined);
-        check();
-      }
       if (current) this.endSession(current, "ended");
       this.session = {
         source: "global",
@@ -363,7 +357,6 @@ export class ComputerUse {
     if (!this.session || this.session.taskId !== taskId || this.session.sessionId !== sessionId)
       throw new ComputerUseError(403, "Computer Use 会话未授权");
     this.taskVersions.set(taskId, (this.taskVersions.get(taskId) ?? 0) + 1);
-    this.driver.appAccess?.reset(taskId);
     this.invalidateSelections(taskId);
     this.endSession(this.session, "ended");
     return this.current(taskId);
@@ -379,10 +372,10 @@ export class ComputerUse {
       throw new ComputerUseError(409, "另一任务正在使用桌面，请在它释放窗口后重新选择", "desktop_busy");
   }
   private async bindSelected(session: Session, signal?: AbortSignal) {
-    if (this.driver.approveSelection) {
+    if (this.driver.prepare) {
       const combined = signal ? AbortSignal.any([signal, session.abort.signal]) : session.abort.signal;
       try {
-        await this.driver.prepare?.(session.target, session.sessionId, session.mode, combined);
+        await this.driver.prepare(session.target, session.sessionId, session.mode, combined);
         combined.throwIfAborted();
       } catch (error) {
         if (this.session === session) this.endSession(session, "ended");
@@ -392,7 +385,6 @@ export class ComputerUse {
     return this.current(session.taskId);
   }
   finishTask(taskId: string) {
-    this.driver.appAccess?.reset(taskId);
     this.taskVersions.set(taskId, (this.taskVersions.get(taskId) ?? 0) + 1);
     this.invalidateSelections(taskId);
     if (this.session?.taskId === taskId && this.session.source === "global")
@@ -510,13 +502,12 @@ export class ComputerUse {
     return this.current(taskId);
   }
   stop(taskId: string, state: "paused" | "ended" = "paused") {
-    this.driver.appAccess?.reset(taskId);
     this.taskVersions.set(taskId, (this.taskVersions.get(taskId) ?? 0) + 1);
     if (this.pendingAuthorization?.taskId === taskId || this.session?.taskId === taskId) this.intentVersion++;
     this.invalidateSelections(taskId);
-    this.cancelledTasks.add(taskId);
+    if (!this.automaticWindowAccess) this.cancelledTasks.add(taskId);
     const session = this.session;
-    if (session?.taskId === taskId) this.endSession(session, state);
+    if (session?.taskId === taskId) this.endSession(session, this.automaticWindowAccess ? "ended" : state);
     return this.current(taskId);
   }
   takeOver(reason = "user_pause") {

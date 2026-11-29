@@ -13,18 +13,11 @@ use windows::Win32::{
 };
 use windows::{
     core::w,
-    Win32::{
-        Foundation::*,
-        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-    },
+    Win32::{Foundation::*, UI::WindowsAndMessaging::*},
 };
 
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static WINDOW: OnceLock<usize> = OnceLock::new();
-static SHORTCUT: AtomicBool = AtomicBool::new(false);
-pub fn has_shortcut() -> bool {
-    SHORTCUT.load(Ordering::Relaxed)
-}
 pub fn hwnd() -> Option<HWND> {
     WINDOW
         .get()
@@ -55,7 +48,7 @@ pub fn stopped() -> bool {
 pub fn pause(reason: &str) {
     if !PAUSED.swap(true, Ordering::SeqCst) {
         crate::preview::bind(None);
-        crate::rpc::emit(json!({"event":"human_takeover","eventId":1,"reason":reason}));
+        crate::rpc::emit(json!({"event":"desktop_interrupted","eventId":1,"reason":reason}));
     }
 }
 
@@ -76,34 +69,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
             pause("desktop_unavailable");
             LRESULT(0)
         }
-        WM_TIMER if wp.0 == 1 => {
-            pause("approval_expired");
-            LRESULT(0)
-        }
         WM_APP => {
             if wp.0 == 0 {
                 crate::preview::clear_view(hwnd);
-                let _ = UnregisterHotKey(Some(hwnd), 1);
                 let _ = ShowWindow(hwnd, SW_HIDE);
             } else if !IsWindowVisible(hwnd).as_bool() {
-                let registered = RegisterHotKey(
-                    Some(hwnd),
-                    1,
-                    MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-                    VK_ESCAPE.0 as u32,
-                )
-                .is_ok();
-                SHORTCUT.store(registered, Ordering::Relaxed);
                 let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
             LRESULT(1)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        WM_HOTKEY | WM_CLOSE => {
-            pause("user_pause");
-            LRESULT(0)
-        }
+        WM_CLOSE => LRESULT(0),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
@@ -124,7 +101,7 @@ fn window() -> usize {
     *WINDOW.get_or_init(|| {
         let (send, receive) = mpsc::sync_channel(1);
         thread::spawn(move || unsafe {
-            let class = w!("FormicandWindowAccessPause");
+            let class = w!("FormicandWindowPreview");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(window_proc),
                 lpszClassName: class,
@@ -137,7 +114,7 @@ fn window() -> usize {
             let Ok(hwnd) = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class,
-                w!("暂停窗口访问"),
+                w!("Formicand 窗口预览"),
                 WS_POPUP | WS_BORDER,
                 (GetSystemMetrics(SM_CXSCREEN)
                     - 368 * windows::Win32::UI::HiDpi::GetDpiForSystem() as i32 / 96)
@@ -164,7 +141,6 @@ fn window() -> usize {
                     WINEVENT_OUTOFCONTEXT,
                 )
                 .is_invalid()
-                || SetTimer(Some(hwnd), 1, 30 * 60 * 1000, None) == 0
             {
                 return;
             }
@@ -176,13 +152,10 @@ fn window() -> usize {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            pause("pause_control_closed");
+            pause("desktop_unavailable");
         });
         receive.recv_timeout(Duration::from_secs(2)).unwrap_or(0)
     })
-}
-pub fn watch() -> bool {
-    window() != 0 && !stopped() && crate::desktop::interactive()
 }
 pub fn arm() -> bool {
     let raw = window();

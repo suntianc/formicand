@@ -40,6 +40,8 @@ export async function handleComputerRequest(
   const signal = responseSignal(response);
   try {
     if (operation === "pause" || operation === "end") {
+      if (operation === "pause" && computer.automaticWindowAccess)
+        throw new ComputerUseError(400, "此主机使用自动窗口访问");
       if (operation === "pause") computer.takeOver();
       else computer.stop(taskId, "ended");
       sendJson(response, 200, { session: computer.current(taskId) });
@@ -108,6 +110,7 @@ export async function handleComputerRequest(
     if (error instanceof ComputerUseError) {
       sendJson(response, error.status, {
         error: error.message,
+        ...(error.status === 403 ? { authorizationRequired: !computer.automaticWindowAccess } : {}),
         errorCode: error.errorCode,
         dispatchStatus: error.dispatchStatus,
         requiresObservation: error.requiresObservation

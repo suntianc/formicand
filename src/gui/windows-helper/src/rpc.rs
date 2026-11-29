@@ -31,7 +31,7 @@ pub fn emit(value: Value) {
 
 fn guard(target: &Target, expected: Option<Bounds>) -> Result<HWND, NativeError> {
     if takeover::stopped() {
-        return Err(reject("human_takeover"));
+        return Err(reject("desktop_unavailable"));
     }
     let hwnd = target.check().map_err(reject)?;
     if let Some(expected) = expected {
@@ -99,7 +99,7 @@ fn hit(root: HWND, x: i32, y: i32) -> Option<usize> {
 fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
     let action = &request["action"];
     if !takeover::arm() {
-        return Err(reject("human_takeover"));
+        return Err(reject("desktop_unavailable"));
     }
     if action["type"] == "restore" {
         let hwnd = guard(target, None)?;
@@ -147,14 +147,14 @@ fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
                 .ok_or(reject("invalid_frame"))?;
             let y = scaled(&action["y"], &frame["height"], expected.y, expected.height)
                 .ok_or(reject("invalid_frame"))?;
-            let child = hit(hwnd, x, y).ok_or(reject("human_takeover"))?;
+            let child = hit(hwnd, x, y).ok_or(reject("unsupported_action"))?;
             let old = frame["frame"]["hits"]
                 .as_array()
                 .and_then(|hits| {
                     hits.iter()
                         .find(|entry| entry["hwnd"].as_u64() == Some(child as u64))
                 })
-                .ok_or(reject("human_takeover"))?;
+                .ok_or(reject("unsupported_action"))?;
             Tree::open(target).map_err(reject)?.act(
                 &json!({"type":"press"}),
                 &old["element"],
@@ -168,14 +168,13 @@ fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
                 },
             )?;
         }
-        _ => return Err(reject("human_takeover")),
+        _ => return Err(reject("unsupported_action")),
     }
     Ok(Value::Null)
 }
 
 #[derive(Default)]
 struct Authority {
-    expires: Option<Instant>,
     binding: Option<(String, Target, bool)>,
 }
 
@@ -187,27 +186,8 @@ fn handle(
     let op = request["operation"]
         .as_str()
         .ok_or(reject("invalid_argument"))?;
-    if op == "approve" {
-        *authority = Authority::default();
-        let pid = request["pid"]
-            .as_u64()
-            .and_then(|pid| pid.try_into().ok())
-            .ok_or(reject("invalid_argument"))?;
-        if backend != Some(pid) || takeover::stopped() {
-            return Err(reject("untrusted_host"));
-        }
-        let result = crate::approval::approve(
-            request["backendId"]
-                .as_str()
-                .ok_or(reject("invalid_argument"))?,
-        );
-        if result == "verified" {
-            if !takeover::watch() {
-                return Err(reject("desktop_unavailable"));
-            }
-            authority.expires = Some(Instant::now() + Duration::from_secs(30 * 60));
-        }
-        return Ok(json!(result));
+    if backend.is_none() && !(op == "status" && request["list"] != true) {
+        return Err(reject("untrusted_host"));
     }
     if op == "unbind" {
         authority.binding = None;
@@ -215,12 +195,8 @@ fn handle(
         crate::takeover::hide();
         return Ok(Value::Null);
     }
-    let granted = authority
-        .expires
-        .is_some_and(|deadline| Instant::now() < deadline)
-        && !takeover::stopped();
-    if !(op == "status" && request["list"] != true) && !granted {
-        return Err(reject("host_approval_required"));
+    if op != "status" && (!desktop::interactive() || takeover::stopped()) {
+        return Err(reject("desktop_unavailable"));
     }
     if op == "status" {
         let active = desktop::interactive();
@@ -230,22 +206,12 @@ fn handle(
             .as_u64()
             .and_then(|pid| pid.try_into().ok())
             .is_some_and(|pid: u32| backend == Some(pid));
-        let auth = if !trusted {
-            "untrusted_host"
-        } else if capture {
-            crate::approval::readiness()
-        } else {
-            "unavailable"
-        };
         return Ok(
-            json!({"desktop":active,"capture":capture,"approval":auth,"windows":if capture && request["list"]==true {crate::target::list()}else{Vec::new()}}),
+            json!({"desktop":active,"capture":capture,"trusted":trusted,"windows":if trusted && capture && request["list"]==true {crate::target::list()}else{Vec::new()}}),
         );
     }
     let target: Target =
         serde_json::from_value(request["target"].clone()).map_err(|_| reject("invalid_target"))?;
-    if op == "identify" {
-        return Ok(json!(target.image_path().map_err(reject)?));
-    }
     let session = request["sessionId"]
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= 80)
@@ -259,7 +225,7 @@ fn handle(
         crate::preview::bind(Some((target.clone(), session)));
         if !takeover::arm() {
             crate::preview::bind(None);
-            return Err(reject("human_takeover"));
+            return Err(reject("desktop_unavailable"));
         }
         authority.binding = Some((session.to_owned(), target, mode == "control"));
         return Ok(Value::Null);
@@ -321,14 +287,7 @@ pub fn run() -> bool {
             match handle(&mut authority, backend, &request) {
                 Ok(result) => emit(json!({"id":id,"result":result})),
                 Err((code, delivery)) => {
-                    if code == "human_takeover" {
-                        emit(
-                            json!({"id":id,"errorCode":code,"dispatchStatus":delivery,"eventId":1}),
-                        );
-                        takeover::pause("manual_control_required");
-                    } else {
-                        emit(json!({"id":id,"errorCode":code,"dispatchStatus":delivery}));
-                    }
+                    emit(json!({"id":id,"errorCode":code,"dispatchStatus":delivery}));
                 }
             }
         }

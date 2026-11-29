@@ -1,6 +1,5 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
-import { installAppApprovals } from "./computer-app-approvals.js";
 
 /** One host-wide setting grants access; task ownership remains a runtime concern. */
 export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showToast }) {
@@ -15,7 +14,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       <button class="app-button" id="computer-access-enabled" type="button" aria-pressed="false" aria-describedby="computer-access-state">开启窗口访问</button>
     </div>
     <p data-computer-permissions role="status" hidden></p>
-    <div data-app-approvals hidden></div><p data-computer-error role="alert" hidden></p></div>`;
+    <p data-computer-error role="alert" hidden></p></div>`;
   document.querySelector("#profile-settings-tools").append(section);
   const bar = document.createElement("div");
   bar.className = "computer-control-bar";
@@ -26,9 +25,9 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
   const $ = (selector) => section.querySelector(selector);
   const toggle = $("#computer-access-enabled");
   const native = window.formicandDesktop?.computerUse;
-  const appApprovals = installAppApprovals($("[data-app-approvals]"), native, getTaskLabel, error);
   section.querySelector(".computer-permission-actions").hidden = !native;
   let access = { policy: { enabled: false }, paused: false },
+    hostKnown = false,
     taskBlocked = false,
     pendingPolicy,
     warning,
@@ -66,9 +65,11 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     return permissionGranted("screenRecording") && permissionGranted("accessibility");
   }
   function paint() {
-    section.querySelector(".computer-setting-content > p").textContent = permissions?.applicationApproval
-      ? ui("由执行主机确认每个应用的窗口访问。")
-      : ui("允许所有对话观察并操作全部应用窗口。");
+    section.hidden = !hostKnown || access.automaticWindowAccess === true;
+    if (section.hidden) {
+      bar.hidden = true;
+      return;
+    }
     const enabled = access.policy.enabled;
     const paused = access.paused;
     const missing = missingPermissions();
@@ -182,7 +183,10 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     }
   }
   function needsPolling() {
-    return !settings.hidden || (native && (access.policy.enabled || access.owner));
+    return (
+      !access.automaticWindowAccess &&
+      (!settings.hidden || (native && (access.policy.enabled || access.owner)))
+    );
   }
   function beginPolling() {
     if (timer || !needsPolling()) return;
@@ -220,12 +224,8 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     const current = await api("/api/computer/access");
     const task = selected ? await api(`/api/tasks/${encodeURIComponent(selected)}/computer`) : null;
     if (version !== generation || request !== accessRequest || selected !== getSelectedTaskId()) return;
+    hostKnown = true;
     access = current;
-    await appApprovals.refresh(
-      !settings.hidden && permissions?.applicationApproval,
-      permissions?.available && access.policy.enabled && !access.paused && !approvalRequired
-    );
-    if (version !== generation || request !== accessRequest) return;
     taskBlocked = Boolean(task?.access?.taskBlocked);
     paint();
     beginPolling();
@@ -248,6 +248,12 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       if (native) {
         const policy = await native({ operation: "policy-status" });
         if (version !== generation) return;
+        hostKnown = true;
+        if (policy.automaticWindowAccess) {
+          access = { ...access, automaticWindowAccess: true };
+          paint();
+          return;
+        }
         warning = policy.warning;
         approvalRequired = policy.approvalRequired === true;
       }
@@ -280,11 +286,9 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       showToast(
         !enabled
           ? ui("已关闭窗口访问")
-          : permissions?.applicationApproval
-            ? ui("窗口访问已开启，请按应用确认")
-            : permissions?.available && !missingPermissions().length
-              ? ui("已允许所有对话观察和操作窗口")
-              : ui("请完成系统授权后使用窗口访问")
+          : permissions?.available && !missingPermissions().length
+            ? ui("已允许所有对话观察和操作窗口")
+            : ui("请完成系统授权后使用窗口访问")
       );
     } catch (reason) {
       if (version !== generation) return;
@@ -360,7 +364,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     refresh,
     reset() {
       generation++;
-      appApprovals.clear();
+      hostKnown = false;
       access = { policy: { enabled: false }, paused: false };
       permissions = undefined;
       pendingPolicy = undefined;

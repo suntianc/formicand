@@ -7,42 +7,6 @@ export function createComputerHostRequest(computer: ComputerUse, driver: () => C
       throw new HttpError(400, "无效 Computer Use 请求");
     const input = value as Record<string, unknown>;
     const exact = (...keys: string[]) => Object.keys(input).every((key) => keys.includes(key));
-    if (
-      input.operation === "app-status" ||
-      input.operation === "app-library" ||
-      input.operation === "app-decision" ||
-      input.operation === "forget-app"
-    ) {
-      const native = driver();
-      if (!native.appAccess) throw new HttpError(400, "此驱动不支持按应用授权");
-      if (input.operation === "app-library" && exact("operation"))
-        return { pending: [], remembered: native.appAccess.status().remembered };
-      if (input.operation !== "forget-app" && !native.approvalValid?.())
-        throw new HttpError(403, "需在执行主机重新确认", "host_approval_required");
-      if (input.operation === "app-status" && exact("operation")) return native.appAccess.status();
-      if (
-        input.operation === "app-decision" &&
-        exact("operation", "id", "decision") &&
-        typeof input.id === "string" &&
-        input.id.length === 36 &&
-        (input.decision === "once" || input.decision === "remember" || input.decision === "deny")
-      ) {
-        if (!native.decideApp) throw new HttpError(400, "此驱动不支持按应用授权");
-        await native.decideApp(input.id, input.decision, signal ?? new AbortController().signal);
-        return native.appAccess.status();
-      }
-      if (
-        input.operation === "forget-app" &&
-        exact("operation", "key") &&
-        typeof input.key === "string" &&
-        /^[0-9a-f]{64}$/.test(input.key)
-      ) {
-        native.appAccess.forget(input.key);
-        computer.takeOver("approval_revoked");
-        return null;
-      }
-      throw new HttpError(400, "无效应用许可请求");
-    }
     if (input.operation === "policy") {
       if (
         !exact("operation", "enabled", "mode") ||

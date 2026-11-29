@@ -9,8 +9,7 @@ export function createComputerPlatform(
   projectRoot: string,
   platform = process.platform,
   arch = process.arch,
-  version = release(),
-  grantsFile?: string
+  version = release()
 ) {
   if (platform === "darwin")
     return {
@@ -23,13 +22,13 @@ export function createComputerPlatform(
   const [major, , build] = version.split(".").map(Number);
   if (platform === "win32" && arch === "x64" && major >= 10 && build >= 19041) {
     const executable = resolve(projectRoot, "dist/src/gui/formicand-computer-use.exe");
-    const driver = new WindowsComputerDriver(executable, grantsFile);
-    return { driver, authenticate: driver.authenticate.bind(driver) };
+    return { driver: new WindowsComputerDriver(executable) };
   }
   const unsupported = () => {
     throw new ComputerUseError(503, "执行主机窗口访问不可用", "driver_unavailable");
   };
   const driver: ComputerDriver = {
+    automaticWindowAccess: platform === "win32",
     async status(signal) {
       signal?.throwIfAborted();
       return unavailable(
@@ -41,5 +40,5 @@ export function createComputerPlatform(
     observe: unsupported,
     act: unsupported
   };
-  return { driver, authenticate: unsupported };
+  return platform === "win32" ? { driver } : { driver, authenticate: unsupported };
 }

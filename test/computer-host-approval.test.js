@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createDashboardApplication } from "../dist/src/dashboard/application.js";
-import { WindowsAppAccess } from "../dist/src/gui/windows-app-access.js";
 
 async function fixture(t, options = {}) {
   const root = await mkdtemp(join(tmpdir(), "formicand-host-approval-"));
@@ -33,7 +32,7 @@ async function fixture(t, options = {}) {
     projectRoot: resolve("."),
     port,
     backendIdentity: identity,
-    computerApprovalAuthenticate: options.authenticate ?? (async () => true),
+    ...(!options.automatic && { computerApprovalAuthenticate: options.authenticate ?? (async () => true) }),
     ...(options.driver ? { computerDriver: options.driver } : {}),
     ...(options.clock ? { computerApprovalClock: options.clock } : {}),
     ...(options.ttl ? { computerApprovalTtlMs: options.ttl } : {})
@@ -121,44 +120,60 @@ test("a business credential cannot grant window access before or after local app
   assert.equal((await state.json()).policy.enabled, true);
 });
 
-test("only the local host can decide an app request or revoke a remembered permission offline", async (t) => {
-  const folder = await mkdtemp(join(tmpdir(), "computer-app-policy-"));
-  t.after(() => rm(folder, { recursive: true, force: true }));
-  const appAccess = new WindowsAppAccess(join(folder, "apps.json"));
-  let authenticated = false;
+test("Windows access follows connected desktop clients without prompting", async (t) => {
+  const window = { pid: 7, windowId: 11, bundleId: "fixture", application: "Editor", title: "Fixture" };
   const f = await fixture(t, {
+    automatic: true,
     driver: {
-      appAccess,
-      approvalValid: () => authenticated,
-      async decideApp(id, decision) {
-        appAccess.decide(id, decision);
-      }
-    },
-    authenticate: async () => (authenticated = true)
+      automaticWindowAccess: true,
+      exclusiveDesktop: true,
+      status: async () => ({ available: true, accessibility: true, screenRecording: true, windows: [window] })
+    }
   });
-  const key = "a".repeat(64);
-  const window = { pid: 1, windowId: 2, bundleId: "fixture", title: "Draft", application: "Editor" };
-  assert.throws(() => appAccess.select(key, window, "A", "observe"), { errorCode: "app_approval_required" });
-  const library = { operation: "app-library" };
-  const status = { operation: "app-status" };
-  assert.equal((await f.host(status)).status, 403);
-  assert.deepEqual((await f.host(library)).body.result, { pending: [], remembered: [] });
-  const user = await f.post("/api/session", { clientName: "fixture", protocolVersion: "1.0" });
-  const business = user.body.session.token;
-  const grant = (await f.post("/api/host/computer/approve", f.identity)).body.approval.token;
-  const [pending] = (await f.host(status, grant)).body.result.pending;
-  assert.equal(pending.title, "Draft");
-  const decide = { operation: "app-decision", decision: "remember", id: pending.id };
-  const forget = { operation: "forget-app", key };
-  for (const input of [status, library, decide, forget]) {
-    assert.equal((await f.host(input, grant, business)).status, 403);
+  const access = async () => (await f.host({ operation: "access" })).body.result;
+  const connect = (signal, token) =>
+    fetch(f.app.dashboardUrl + "/api/host/computer/connect", {
+      method: "POST",
+      headers: { "x-formicand-token": token, "content-type": "application/json" },
+      body: JSON.stringify(f.identity),
+      signal
+    });
+  assert.equal((await access()).automaticWindowAccess, true);
+  const authorization = await f.post("/api/session", { clientName: "fixture", protocolVersion: "1.0" });
+  const refused = await connect(undefined, authorization.body.session.token);
+  assert.equal(refused.status, 403);
+  assert.equal((await access()).policy.enabled, false);
+  assert.equal((await f.post("/api/host/computer/approve", f.identity)).status, 404);
+  const clients = [new AbortController(), new AbortController()];
+  try {
+    for (const client of clients)
+      assert.equal((await connect(client.signal, process.env.FORMICAND_API_TOKEN)).status, 200);
+    assert.deepEqual((await access()).policy, { enabled: true, mode: "control" });
+    const taskId = "windows-task";
+    assert.equal((await f.post("/api/tasks", { taskId, goal: "fixture" })).status, 201);
+    const select = () => f.post("/api/tasks/" + taskId + "/computer/select", { ...window, mode: "control" });
+    assert.equal((await select()).status, 200);
+    f.app.runs.cancellations.add(taskId);
+    f.app.routePorts.computer.stop(taskId, "ended");
+    assert.equal((await select()).body.errorCode, "task_ended");
+    f.app.runs.cancellations.delete(taskId);
+    const next = await mkdtemp(join(tmpdir(), "windows-workspace-"));
+    t.after(() => rm(next, { recursive: true, force: true }));
+    await f.app.routePorts.switchWorkspace(next);
+    assert.equal((await access()).paused, false);
+    assert.equal((await select()).status, 200);
+    for (const operation of ["policy", "pause", "resume", "authorize", "app-decision"])
+      assert.equal((await f.host({ operation })).status, 400);
+    clients[0].abort();
+    assert.equal((await access()).policy.enabled, true);
+  } finally {
+    for (const client of clients) client.abort();
   }
-  assert.equal((await f.host(decide, grant)).status, 200);
-  authenticated = false;
-  assert.equal((await f.host(status, grant)).status, 403);
-  assert.equal((await f.host(library)).body.result.remembered[0].key, key);
-  assert.equal((await f.host(forget)).status, 200);
-  assert.deepEqual((await f.host(library)).body.result.remembered, []);
+  const deadline = AbortSignal.timeout(3000);
+  while ((await access()).policy.enabled) {
+    deadline.throwIfAborted();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 });
 
 test("approval is scoped to its backend, expires, and can be revoked", async (t) => {

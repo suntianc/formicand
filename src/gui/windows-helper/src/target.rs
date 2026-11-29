@@ -42,7 +42,7 @@ impl Drop for Owned {
     }
 }
 
-fn normal_process(pid: u32) -> Option<(String, u64, String)> {
+fn normal_process(pid: u32) -> Option<(String, u64)> {
     unsafe {
         let process = Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
         let mut protection = PROCESS_PROTECTION_LEVEL_INFORMATION::default();
@@ -130,7 +130,6 @@ fn normal_process(pid: u32) -> Option<(String, u64, String)> {
         Some((
             name,
             (u64::from(start.dwHighDateTime) << 32) | u64::from(start.dwLowDateTime),
-            path,
         ))
     }
 }
@@ -202,7 +201,7 @@ fn inspect(hwnd: HWND) -> Option<Target> {
         {
             return None;
         }
-        let (application, started, _) = normal_process(pid)?;
+        let (application, started) = normal_process(pid)?;
         if !IsIconic(hwnd).as_bool() {
             let frame = bounds(hwnd)?;
             let mut info = MONITORINFO {
@@ -253,15 +252,9 @@ pub fn list() -> Vec<Target> {
 }
 
 impl Target {
-    pub fn image_path(&self) -> Result<String, &'static str> {
-        self.check()?;
-        let (_, _, path) = normal_process(self.pid).ok_or("target_changed")?;
-        self.check()?;
-        Ok(path)
-    }
     pub fn check(&self) -> Result<HWND, &'static str> {
         if !crate::desktop::interactive() {
-            return Err("human_takeover");
+            return Err("desktop_unavailable");
         }
         let hwnd = HWND(self.window_id as *mut c_void);
         let current = inspect(hwnd).ok_or("target_changed")?;

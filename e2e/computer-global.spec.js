@@ -23,11 +23,10 @@ async function hostFixture(page) {
   };
   await page.exposeFunction("__computerHost", async (input) => {
     state.operations.push(input);
-    if (input.operation.startsWith("app-") || input.operation === "forget-app")
-      return state.appRequest(input);
     if (input.operation === "policy-status")
       return {
         ...(state.savedPolicy ?? state.policy),
+        automaticWindowAccess: state.automatic === true,
         ...(state.approvalRequired ? { approvalRequired: true } : {})
       };
     if (input.operation === "policy") {
@@ -68,6 +67,7 @@ async function hostFixture(page) {
       ? route.abort()
       : route.fulfill({
           json: {
+            automaticWindowAccess: state.automatic === true,
             policy: state.policy,
             paused: state.paused,
             owner: state.session && state.session.state !== "ended" ? state.session : null,
@@ -106,6 +106,9 @@ test("web settings show only the selected execution host's permission state", as
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/host/computer")) hostRequests.push(request.url());
   });
+  await page.route("**/api/computer/access", (route) =>
+    route.fulfill({ json: { policy: { enabled: false }, paused: false } })
+  );
   await page.route("**/api/computer/status", (route) => route.fulfill({ json: status }));
   try {
     await page.goto(dashboard.base);
@@ -131,39 +134,24 @@ test("web settings show only the selected execution host's permission state", as
   }
 });
 
-test("Windows app decisions are scoped to the host and saved permissions can be removed offline", async ({
+test("Windows shows neither window access settings nor takeover controls during active use", async ({
   page
 }) => {
   const dashboard = await startDashboard();
   const host = await hostFixture(page);
+  host.automatic = true;
   host.policy = { enabled: true, mode: "control" };
-  host.status.applicationApproval = true;
-  const pending = [
-    { id: "pending-1", taskId: "workspace", title: "<Draft>", application: "Fixture Editor", mode: "control" }
-  ];
-  const remembered = [];
-  host.appRequest = ({ operation, id, decision, key }) => {
-    if (operation === "app-decision" && id === "pending-1" && decision === "remember") {
-      pending.pop();
-      remembered.push({ key: "saved-1", application: "Fixture Editor", mode: "control" });
-    }
-    if (operation === "forget-app" && key === "saved-1") remembered.pop();
-    return { pending: operation === "app-library" ? [] : pending, remembered };
-  };
+  host.takeControl();
   try {
     await page.goto(dashboard.base);
-    await openSettings(page);
-    const panel = page.locator("[data-app-approvals]");
-    await expect(panel).toContainText("<Draft>");
-    await panel.getByRole("button", { name: "记住此应用" }).click();
-    await expect(panel).not.toContainText("<Draft>");
-    await expect(panel.getByRole("button", { name: "撤销应用许可" })).toBeVisible();
-    host.status.available = false;
+    await page.locator("#user-menu-button").click();
+    await page.locator('[data-settings-section="tools"]').click();
+    await expect.poll(() => host.operations.some((r) => r.operation === "policy-status")).toBe(true);
+    await expect(page.locator(".computer-setting")).toBeHidden();
+    await page.locator("#settings-back").click();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect.poll(() => host.operations.some((r) => r.operation === "app-library")).toBe(true);
-    await panel.getByRole("button", { name: "撤销应用许可" }).click();
-    await expect(panel).toBeHidden();
-    expect(remembered).toEqual([]);
+    await expect(page.locator(".computer-control-bar")).toBeHidden();
+    expect(host.operations.every((r) => r.operation === "policy-status")).toBe(true);
   } finally {
     await dashboard.stop();
   }

@@ -7,20 +7,21 @@ const transport = new WindowsComputerTransport(resolve("dist/src/gui/formicand-c
 try {
   const result = await transport.request({ operation: "status", pid: process.pid });
   assert.deepEqual(result.windows, []);
-  assert.notEqual(result.approval, "available", "a standalone process is not the packaged backend");
+  assert.equal(result.trusted, false, "a standalone process is not the packaged backend");
   for (const request of [
     { operation: "status", list: true },
-    { operation: "identify" },
     { operation: "bind", mode: "control" },
     { operation: "observe" },
     { operation: "act", action: { type: "restore" } }
   ]) {
     await assert.rejects(transport.request(request), {
-      errorCode: "host_approval_required",
+      errorCode: "untrusted_host",
       dispatchStatus: "not_sent"
     });
   }
-  console.log("Passed: standalone Helper cannot enumerate windows, bind, observe or act without approval.");
+  console.log(
+    "Passed: standalone Helper cannot enumerate windows, bind, observe or act as the packaged backend."
+  );
 } finally {
   transport.reset();
 }

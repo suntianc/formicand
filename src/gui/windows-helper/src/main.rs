@@ -1,4 +1,3 @@
-mod approval;
 mod automation;
 mod capture;
 mod desktop;
@@ -22,7 +21,7 @@ fn main() -> ExitCode {
         };
     }
     match args.as_slice() {
-        [arg] if arg == "--probe" || arg == "--approval-status" => (),
+        [arg] if arg == "--probe" => (),
         _ => return ExitCode::FAILURE,
     }
     if !desktop::interactive() {
@@ -31,12 +30,6 @@ fn main() -> ExitCode {
     }
     if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
         println!("unavailable");
-        return ExitCode::SUCCESS;
-    }
-    if args[0] != "--probe" {
-        let answer = approval::readiness();
-        println!("{answer}");
-        unsafe { RoUninitialize() };
         return ExitCode::SUCCESS;
     }
     let support = GraphicsCaptureSession::IsSupported();

@@ -194,7 +194,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
             popup,
             WM_LBUTTONDOWN,
             None,
-            Some(LPARAM(((10 * dpi / 96) << 16 | 172 * dpi / 96) as isize)),
+            Some(LPARAM(((10 * dpi / 96) << 16 | 306 * dpi / 96) as isize)),
         )
     };
     click();
@@ -217,15 +217,15 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     await_state(|| !crate::preview::bound("fixture-b"));
     crate::preview::bind(Some((target.clone(), "fixture-a")));
     assert!(takeover::arm());
-    takeover::pause("user_pause");
+    takeover::pause("desktop_unavailable");
     assert_eq!(
         act(&target, &json!({"action":{"type":"restore"}}))
             .unwrap_err()
             .0,
-        "human_takeover"
+        "desktop_unavailable"
     );
     await_state(|| unsafe { !IsWindowVisible(popup).as_bool() });
     eprintln!(
-        "Native thumbnail, field update, button dispatch, collapse, minimize and pause verified."
+        "Native thumbnail, field update, button dispatch, collapse, minimize and desktop interruption verified."
     );
 }

@@ -10,7 +10,7 @@ export interface ComputerApprovalIdentity {
 export type ComputerApprovalAuthentication = (
   identity: ComputerApprovalIdentity,
   signal: AbortSignal
-) => Promise<boolean | "cancelled" | "not_configured">;
+) => Promise<boolean>;
 
 /** A backend owns one short-lived desktop approval, never a business credential. */
 export class ComputerApproval {
@@ -22,15 +22,12 @@ export class ComputerApproval {
   constructor(
     private readonly authenticate: ComputerApprovalAuthentication,
     private readonly clock = Date.now,
-    private readonly ttlMs = 30 * 60_000,
-    private readonly native?: { approvalValid?(): boolean; revokeApproval?(): void }
+    private readonly ttlMs = 30 * 60_000
   ) {}
 
   async approve(identity: ComputerApprovalIdentity, signal: AbortSignal) {
     if (this.pending) throw new HttpError(409, "已有本机身份验证正在进行", "approval_pending");
     signal.throwIfAborted();
-    // Authentication replaces the process that owned the previous native grant.
-    if (this.native?.approvalValid) this.current = undefined;
     const controller = new AbortController();
     this.pending = controller;
     let finish!: () => void;
@@ -42,20 +39,16 @@ export class ComputerApproval {
     const timeout = setTimeout(() => controller.abort(), 120_000);
     const combined = AbortSignal.any([signal, controller.signal]);
     try {
-      let accepted: Awaited<ReturnType<ComputerApprovalAuthentication>>;
+      let accepted: boolean;
       try {
         accepted = await this.authenticate(identity, combined);
       } catch {
         if (combined.aborted) throw new HttpError(409, "本机身份验证已取消", "approval_cancelled");
         throw new HttpError(503, "本机身份验证不可用", "approval_unavailable");
       }
-      if (combined.aborted || version !== this.generation || accepted === "cancelled") {
-        if (accepted === true) this.native?.revokeApproval?.();
+      if (combined.aborted || version !== this.generation)
         throw new HttpError(409, "本机身份验证已取消", "approval_cancelled");
-      }
-      if (accepted === "not_configured")
-        throw new HttpError(503, "执行主机尚未配置本机身份验证", "approval_not_configured");
-      if (accepted !== true) throw new HttpError(403, "本机身份验证未通过", "approval_denied");
+      if (!accepted) throw new HttpError(403, "本机身份验证未通过", "approval_denied");
       const approval = { token: randomBytes(32).toString("hex"), expiresAt: this.clock() + this.ttlMs };
       this.current = approval;
       return approval;
@@ -68,8 +61,7 @@ export class ComputerApproval {
   }
 
   valid(token: string | undefined): boolean {
-    if (this.current && (this.clock() >= this.current.expiresAt || this.native?.approvalValid?.() === false))
-      this.revoke();
+    if (this.current && this.clock() >= this.current.expiresAt) this.current = undefined;
     return Boolean(this.current && sameSecret(token, this.current.token));
   }
 
@@ -79,7 +71,6 @@ export class ComputerApproval {
   }
 
   revoke(): void {
-    this.native?.revokeApproval?.();
     this.current = undefined;
     this.cancelPending();
   }

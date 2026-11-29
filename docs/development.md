@@ -78,9 +78,9 @@ e2e/                    浏览器和 Electron 用户流程测试
 
 ### 跨平台行为
 
-Windows 安装包的窗口访问由 [Windows 驱动](../src/gui/windows-driver.ts) 装配。[应用许可](../src/gui/windows-app-access.ts) 在执行主机保存按应用和模式记住的决定；[本机小窗](../src/gui/windows-helper/src/preview.rs) 根据窗口事件更新 DWM 缩略图和动作指针。
+Windows 安装包的窗口访问由 [Windows 驱动](../src/gui/windows-driver.ts) 装配。桌面宿主与所选执行后端保持本地连接，最后一个宿主断开时释放会话。[本机小窗](../src/gui/windows-helper/src/preview.rs) 根据窗口事件更新 DWM 缩略图和动作指针。
 
-三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道请求 Windows Hello 本机审批。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。探测捕获要求 build 19041+，桌面 Hello 窗口验证接口要求 build 22000+ 并已配置身份验证。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。图形捕获要求 build 19041+。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 
@@ -184,7 +184,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 ├── client-sessions.json           App 连接后端的加密凭据
 ├── composer-drafts.json           输入框草稿
 ├── ui-preferences.json            界面上记住的选择
-├── computer-policy.json           窗口访问的开关
+├── computer-policy.json           macOS 窗口访问的开关
 └── logs/
 ```
 
@@ -247,7 +247,7 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 
 - 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。
 - 密钥不进页面状态、源码、日志和安装包。
-- 窗口访问需要用户在 App 里开启并在本机确认身份，Agent 不能自己开启或恢复，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
+- macOS 窗口访问需要用户在 App 里开启并在本机确认身份，Agent 不能自己开启或恢复，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
 - 这个授权只管窗口操作，不是整个产品的系统沙箱：Agent 执行的命令不受操作系统隔离。
 - 当前公开 Beta 面向 macOS 14+ Apple Silicon。Windows 11 x64 为下一交付目标，Windows 10 x64 为兼容验证目标，Linux x64 为实验性适配目标。
 

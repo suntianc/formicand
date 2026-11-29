@@ -53,7 +53,7 @@ import { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import { createProjectDevelopmentService } from "./project-development-service.js";
 import { createSubagentBackend } from "./subagent-backend.js";
 import { attachmentGrants } from "../workspace/attachment-capabilities.js";
-import { ComputerUse } from "../gui/computer-use.js";
+import { ComputerUse, ComputerUseError } from "../gui/computer-use.js";
 import type { ComputerDriver } from "../gui/computer-use.js";
 import { createComputerPlatform } from "../platform/computer-use.js";
 import { ComputerApproval, type ComputerApprovalAuthentication } from "./computer-approval.js";
@@ -93,13 +93,7 @@ export function createDashboardApplication(
   const data = formicandDataPaths(process.env, runtimeConfig, projectRoot);
   let workspaceRoot = data.workspaceRoot;
   const coordinator = new CoordinatorRuntime();
-  const computerPlatform = createComputerPlatform(
-    projectRoot,
-    undefined,
-    undefined,
-    undefined,
-    join(dirname(data.globalIndex), "windows-computer-apps.json")
-  );
+  const computerPlatform = createComputerPlatform(projectRoot);
   const computerDriver: ComputerDriver = options.computerDriver ?? computerPlatform.driver;
   let folderPickerOpen = false;
   const globalIndexPath = data.globalIndex;
@@ -115,12 +109,12 @@ export function createDashboardApplication(
     () => process.env.FORMICAND_API_TOKEN,
     () => options.localAccessToken ?? process.env.FORMICAND_API_TOKEN
   );
-  const computerApproval = new ComputerApproval(
-    options.computerApprovalAuthenticate ?? computerPlatform.authenticate,
-    options.computerApprovalClock,
-    options.computerApprovalTtlMs,
-    options.computerApprovalAuthenticate ? undefined : computerDriver
-  );
+  const authenticate =
+    options.computerApprovalAuthenticate ??
+    (computerDriver.automaticWindowAccess ? undefined : computerPlatform.authenticate);
+  const computerApproval = authenticate
+    ? new ComputerApproval(authenticate, options.computerApprovalClock, options.computerApprovalTtlMs)
+    : undefined;
   /**
    * Durable receipts for idempotent change commands, beside the sessions and
    * the backend identity so a restart can answer a retry with the saved result.
@@ -357,7 +351,18 @@ export function createDashboardApplication(
         : undefined;
     }
   });
-  const computer = new ComputerUse(computerDriver, options.computerClock ?? Date.now, locateTask);
+  const computer: ComputerUse = new ComputerUse(
+    computerDriver,
+    options.computerClock ?? Date.now,
+    async (taskId) => {
+      const location = await locateTask(taskId);
+      if (
+        computerDriver.automaticWindowAccess &&
+        (runs.cancellations.has(taskId) || location.task.status === "cancelled")
+      )
+        throw new ComputerUseError(409, "任务已结束", "task_ended");
+    }
+  );
   const uploads = new InputStore(join(dirname(globalIndexPath), "uploads"));
   /**
    * Delegated execution for every workspace root this backend serves.
@@ -592,8 +597,10 @@ export function createDashboardApplication(
 
   async function switchWorkspace(nextRoot: string): Promise<void> {
     if (activeRuns.size > 0) throw new Error("请先等待运行中的任务结束，再切换工作空间");
-    computer.close();
-    workspaceRoot = await resolveWorkspacePath(nextRoot);
+    const root = await resolveWorkspacePath(nextRoot);
+    if (computer.automaticWindowAccess) computer.releaseSessions();
+    else computer.close();
+    workspaceRoot = root;
     await workspaces.switchRoot(workspaceRoot);
   }
 
@@ -736,7 +743,7 @@ export function createDashboardApplication(
     async stop() {
       await subagents.stop();
       await developments.stopDeliveryRecovery();
-      await computerApproval.close();
+      await computerApproval?.close();
       await catalogEvents.close();
       computer.close();
       // A recovery cycle must not start a Main into a service that is going

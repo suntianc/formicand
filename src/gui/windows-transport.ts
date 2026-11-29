@@ -11,8 +11,6 @@ type Generation = {
   child: ChildProcessWithoutNullStreams;
   pending: Map<number, Pending>;
   discarded: number;
-  paused: boolean;
-  approving: boolean;
 };
 const maximum = 12 * 1024 * 1024;
 // Matches the Rust RPC worker's sync_channel capacity, including reads awaiting late replies.
@@ -45,7 +43,7 @@ export class WindowsComputerTransport {
       );
     }
     instance.pending.clear();
-    if (interrupt && !instance.paused) this.onInterruption?.(code);
+    if (interrupt) this.onInterruption?.(code);
   }
 
   reset() {
@@ -64,9 +62,7 @@ export class WindowsComputerTransport {
     const instance = {
       child,
       pending: new Map<number, Pending>(),
-      discarded: 0,
-      paused: false,
-      approving: false
+      discarded: 0
     };
     this.current = instance;
     let chunks: Buffer[] = [],
@@ -116,33 +112,16 @@ export class WindowsComputerTransport {
       this.onTargetClosed?.(message.sessionId);
       return;
     }
-    const interrupt = (reason: string) => {
-      if (message.eventId !== 1) throw new Error("Invalid native takeover");
-      if (!instance.paused) {
-        instance.paused = true;
-        this.onInterruption?.(reason);
-      }
-    };
-    if (message.event === "human_takeover") {
-      const reason = message.reason;
-      interrupt(
-        typeof reason === "string" &&
-          ["user_pause", "approval_expired", "desktop_unavailable", "pause_control_closed"].includes(reason)
-          ? reason
-          : "manual_control_required"
-      );
+    if (message.event === "desktop_interrupted") {
+      if (message.reason !== "desktop_unavailable") throw new Error("Invalid native interruption");
+      this.stop(instance, "desktop_unavailable", true);
       return;
     }
     const pending = typeof message.id === "number" && instance.pending.get(message.id);
     if (!pending || typeof message.id !== "number") throw new Error("Unmatched native reply");
     if ("errorCode" in message) {
       const code = message.errorCode;
-      if (
-        typeof code !== "string" ||
-        !/^[a-z_]{1,64}$/.test(code) ||
-        (code === "human_takeover" && message.eventId !== 1)
-      )
-        throw new Error("Invalid native error");
+      if (typeof code !== "string" || !/^[a-z_]{1,64}$/.test(code)) throw new Error("Invalid native error");
       const delivery =
         pending.acting && message.dispatchStatus !== "not_sent"
           ? message.dispatchStatus === "sent"
@@ -152,7 +131,7 @@ export class WindowsComputerTransport {
       instance.pending.delete(message.id);
       pending.cleanup();
       pending.reject(new ComputerUseError(409, code, code, delivery, pending.acting));
-      if (code === "human_takeover") interrupt("manual_control_required");
+      if (code === "desktop_unavailable") this.stop(instance, code, true);
     } else {
       if (!("result" in message)) throw new Error("Missing native result");
       instance.pending.delete(message.id);
@@ -165,11 +144,6 @@ export class WindowsComputerTransport {
     signal?.throwIfAborted();
     const instance = this.start();
     const id = ++this.nextId;
-    if (instance.paused) throw new ComputerUseError(409, "窗口访问已暂停", "human_takeover");
-    if (instance.approving) throw new ComputerUseError(409, "正在等待本机身份确认", "approval_pending");
-    const approving = body.operation === "approve";
-    if (approving && instance.pending.size > 0)
-      throw new ComputerUseError(409, "Windows 窗口驱动正忙", "driver_busy");
     if (instance.pending.size - instance.discarded >= 8 || instance.pending.size >= nativeQueueCapacity)
       throw new ComputerUseError(409, "Windows 窗口驱动正忙", "driver_busy");
     const line = JSON.stringify({ ...body, id }) + "\n";
@@ -178,7 +152,7 @@ export class WindowsComputerTransport {
     return new Promise<unknown>((resolve, reject) => {
       let discarded = false;
       const timedOut = () => this.stop(instance, "driver_timeout", true);
-      let timer = setTimeout(timedOut, approving ? 115000 : 15000);
+      let timer = setTimeout(timedOut, 15000);
       const abort = () => {
         // A closed target cannot receive new actions. Keep the outstanding native
         // receipt (or its timeout), which alone knows whether this one was sent.
@@ -188,7 +162,7 @@ export class WindowsComputerTransport {
           signal.reason.errorCode === "target_closed"
         )
           return;
-        if (["status", "observe", "bind", "identify"].some((operation) => operation === body.operation)) {
+        if (["status", "observe", "bind"].some((operation) => operation === body.operation)) {
           clearTimeout(timer);
           discarded = true;
           instance.discarded++;
@@ -197,14 +171,12 @@ export class WindowsComputerTransport {
           reject(signal?.reason);
         } else this.stop(instance, "cancelled", true);
       };
-      if (approving) instance.approving = true;
       instance.pending.set(id, {
         acting: body.operation === "act",
         resolve,
         reject,
         cleanup: () => {
           if (discarded) instance.discarded--;
-          if (approving) instance.approving = false;
           clearTimeout(timer);
           signal?.removeEventListener("abort", abort);
         }

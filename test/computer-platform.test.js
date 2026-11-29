@@ -18,7 +18,8 @@ test("the execution host selects the driver and approval mechanism together", as
     assert.deepEqual(status.requestablePermissions, []);
     const rejected = { errorCode: "driver_unavailable", dispatchStatus: "not_sent" };
     await assert.rejects(async () => host.driver.act(), rejected);
-    await assert.rejects(async () => host.authenticate(), rejected);
+    if (platform === "win32") assert.equal(host.authenticate, undefined);
+    else await assert.rejects(async () => host.authenticate(), rejected);
     await assert.rejects(host.driver.status(AbortSignal.abort()), { name: "AbortError" });
   }
 });
@@ -26,9 +27,7 @@ test("the execution host selects the driver and approval mechanism together", as
 test("a Windows backend without the installed helper cannot grant access", async () => {
   const host = createComputerPlatform("missing-helper-fixture", "win32", "x64", "10.0.19041");
   assert.match((await host.driver.status()).reason, /未安装/);
-  await assert.rejects(
-    host.authenticate({ pid: process.pid, backendId: "fixture" }, new AbortController().signal)
-  );
-  assert.equal(host.driver.approvalValid(), false);
+  assert.equal(host.authenticate, undefined);
+  assert.equal(host.driver.automaticWindowAccess, true);
   host.driver.reset();
 });
