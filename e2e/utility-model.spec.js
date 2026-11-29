@@ -1,6 +1,46 @@
 import { test, expect } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
+import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
+
+test("the sidebar and title bar show the title from the model picked in General", async ({ page }) => {
+  const main = await modelProtocolFixture("openai-completions", () => ({ text: "已检查跳转设置。" }));
+  const utility = await modelProtocolFixture("openai-completions", () => ({ text: "排查登录跳转" }));
+  const dashboard = await startDashboard({ sessionTitles: true });
+  try {
+    const request = pageRequest(page, dashboard.base);
+    for (const [model, endpoint, activate] of [
+      ["main-fixture", main, true],
+      ["title-fixture", utility, false]
+    ]) {
+      const result = await saveTestConnection(request, {
+        model,
+        baseUrl: endpoint.baseUrl,
+        apiKey: model,
+        activate
+      });
+      expect(result.status).toBe(200);
+    }
+    await page.goto(dashboard.base);
+    await page.locator("#user-menu-button").click();
+    const [selected] = await page.locator("#utility-model-select").selectOption({ label: "title-fixture" });
+    await expect.poll(async () => (await request("/api/model-settings")).body.utilityModel).toBe(selected);
+    await page.locator("#settings-back").click();
+    await page.locator("#composer-input").fill("帮我看看登录后为什么又跳回首页了");
+    await page.locator("#send-button").click();
+    const sidebarTitle = page.locator(".conversation-item.active .conversation-title-text");
+    await expect(sidebarTitle).toHaveText("排查登录跳转", { timeout: 30_000 });
+    await expect(page.locator("#topbar-task")).toHaveText("排查登录跳转");
+    await page.reload();
+    await expect(sidebarTitle).toHaveText("排查登录跳转");
+    expect(utility.requests.map((request) => request.body.model)).toEqual(["title-fixture"]);
+    expect(main.requests.map((request) => request.body.model)).toEqual(["main-fixture"]);
+  } finally {
+    await dashboard.stop();
+    await main.close();
+    await utility.close();
+  }
+});
 
 test("the general page picks the utility model from the configured models and saves it on the host", async ({
   page

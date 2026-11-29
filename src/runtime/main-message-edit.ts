@@ -277,8 +277,7 @@ function userText(entry: SessionEntry): string | undefined {
   );
 }
 /**
- * The conversation's first user message and the reply that ended its first
- * turn, or undefined while that turn has no reply.
+ * The user's opening messages (including early steering) and the reply to them.
  */
 export async function firstMainExchange(
   root: string,
@@ -286,20 +285,21 @@ export async function firstMainExchange(
 ): Promise<{ user: string; assistant: string } | undefined> {
   const { session } = await currentMainSession(root, taskId);
   if (!session) return undefined;
-  let user: string | undefined;
+  const user: string[] = [];
   let assistant = "";
   for (const entry of session.getBranch()) {
     const text = userText(entry);
     if (text !== undefined) {
-      if (user !== undefined) break;
-      user = stripReferencesBlock(text).trim();
+      if (assistant) break;
+      const body = stripReferencesBlock(text).trim();
+      if (body) user.push(body);
       continue;
     }
-    if (user === undefined || entry.type !== "message" || entry.message.role !== "assistant") continue;
+    if (!user.length || entry.type !== "message" || entry.message.role !== "assistant") continue;
     const reply = entry.message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
     if (reply.trim()) assistant = reply.trim();
   }
-  return user && assistant ? { user, assistant } : undefined;
+  return assistant ? { user: user.join("\n\n"), assistant } : undefined;
 }
 /** The Pi session the next Main run continues: the edited version, else the most recent file. */
 export async function currentMainSession(root: string, taskId: string) {
