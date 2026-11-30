@@ -2,6 +2,7 @@ use crate::{
     automation::{reject, NativeError, Tree},
     capture, desktop, takeover,
     target::{bounds, Bounds, Target},
+    window_input::{self, Menu},
 };
 use serde_json::{json, Value};
 use std::{
@@ -46,8 +47,9 @@ fn guard(target: &Target, expected: Option<Bounds>) -> Result<HWND, NativeError>
 }
 
 fn observe(target: &Target) -> Result<Value, NativeError> {
-    guard(target, None)?;
-    if unsafe { IsIconic(HWND(target.window_id as *mut _)) }.as_bool() {
+    let root = guard(target, None)?;
+    let menu = window_input::menu(root)?;
+    if unsafe { IsIconic(root) }.as_bool() {
         return Err(reject("window_minimized"));
     }
     let mut tree = Tree::open(target).map_err(reject)?;
@@ -62,7 +64,32 @@ fn observe(target: &Target) -> Result<Value, NativeError> {
         return Err(reject("observation_changed"));
     }
     guard(target, serde_json::from_value(result["frame"].clone()).ok())?;
-    result["coordinateClick"] = json!(!after.hits.is_empty());
+    if window_input::menu(root)? != menu {
+        return Err(reject("observation_changed"));
+    }
+    let canvas = menu == Menu::Closed && window_input::canvas(target, root);
+    let keys: Vec<&str> = if menu == Menu::Owned {
+        vec!["Escape"]
+    } else if canvas {
+        window_input::KEYS.iter().map(|(name, _)| *name).collect()
+    } else {
+        Vec::new()
+    };
+    result["supportedKeys"] = json!(keys);
+    result["textInput"] = json!(canvas);
+    result["coordinateClick"] = json!(menu == Menu::Closed && (canvas || !after.hits.is_empty()));
+    result["frame"]["canvas"] = json!(canvas);
+    result["frame"]["ownedMenu"] = json!(menu == Menu::Owned);
+    if menu != Menu::Closed {
+        result["nativeMenu"] = json!(if menu == Menu::Owned {
+            "target"
+        } else {
+            "other"
+        });
+        for element in &mut after.elements {
+            element["actions"] = json!([]);
+        }
+    }
     result["frame"]["hits"] = Value::Array(after.hits);
     result["accessibilityText"] = json!(after
         .elements
@@ -107,12 +134,16 @@ fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
             if !unsafe { ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE) }.as_bool() {
                 return Err(("restore_failed", "unknown"));
             }
-            let until = Instant::now() + Duration::from_secs(1);
-            while unsafe { IsIconic(hwnd) }.as_bool() {
-                if takeover::stopped() || target.check().is_err() || Instant::now() >= until {
+            // Minimize/restore animations can briefly leave DWM bounds outside a monitor.
+            let until = Instant::now() + Duration::from_secs(3);
+            loop {
+                if takeover::stopped() || Instant::now() >= until {
                     return Err(("restore_unconfirmed", "unknown"));
                 }
-                thread::sleep(Duration::from_millis(16));
+                if !unsafe { IsIconic(hwnd) }.as_bool() && target.check().is_ok() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(25));
             }
         } else {
             return Err(reject("window_not_minimized"));
@@ -122,9 +153,37 @@ fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
     let frame = &request["frame"];
     let expected: Bounds =
         serde_json::from_value(frame["frame"].clone()).map_err(|_| reject("invalid_frame"))?;
-    let check = || guard(target, Some(expected)).map(|_| ());
     let hwnd = guard(target, Some(expected))?;
+    let menu = window_input::menu(hwnd)?;
+    if frame["frame"]["ownedMenu"] == true {
+        if action["type"] == "key" && window_input::single_key(action) == Some("Escape") {
+            window_input::cancel_menu(hwnd)?;
+            return Ok(Value::Null);
+        }
+        return Err(reject("observation_changed"));
+    }
+    let check = || {
+        guard(target, Some(expected))?;
+        if !unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(hwnd) }.as_bool()
+        {
+            return Err(reject("target_unavailable"));
+        }
+        if window_input::menu(hwnd)? != Menu::Closed {
+            return Err(reject("observation_changed"));
+        }
+        Ok(())
+    };
+    if menu != Menu::Closed {
+        return Err(reject("observation_changed"));
+    }
+    let canvas = frame["frame"]["canvas"] == true && window_input::canvas(target, hwnd);
     match action["type"].as_str() {
+        Some("type") if canvas => window_input::type_text(
+            hwnd,
+            action["text"].as_str().ok_or(reject("invalid_argument"))?,
+            check,
+        )?,
+        Some("key") if canvas => window_input::key(hwnd, action, check)?,
         Some("press" | "set_value") => {
             Tree::open(target)
                 .map_err(reject)?
@@ -141,6 +200,26 @@ fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
             let y = scaled(&action["y"], &frame["height"], expected.y, expected.height)
                 .ok_or(reject("invalid_frame"))?;
             let child = hit(hwnd, x, y).ok_or(reject("unsupported_action"))?;
+            if canvas && child == target.window_id {
+                window_input::click(hwnd, POINT { x, y }, || {
+                    check()?;
+                    if hit(hwnd, x, y) != Some(child) {
+                        return Err(reject("target_changed"));
+                    }
+                    Ok(())
+                })?;
+                crate::preview::point(
+                    target,
+                    RECT {
+                        left: x,
+                        top: y,
+                        right: x + 1,
+                        bottom: y + 1,
+                    },
+                    true,
+                );
+                return Ok(Value::Null);
+            }
             let old = frame["frame"]["hits"]
                 .as_array()
                 .and_then(|hits| {
@@ -234,11 +313,21 @@ fn handle(
     {
         return Err(reject("access_denied"));
     }
-    if !crate::preview::bound(session) || bound.check().is_err() {
-        crate::preview::bind(None);
-        authority.binding = None;
-        emit(json!({"event":"target_closed","sessionId":session}));
-        return Err(reject("target_changed"));
+    let current = if crate::preview::bound(session) {
+        bound.current()
+    } else {
+        Err("target_closed")
+    };
+    match current {
+        Err(reason @ ("target_closed" | "target_changed")) => {
+            crate::preview::bind(None);
+            authority.binding = None;
+            emit(json!({"event":"target_closed","sessionId":session}));
+            return Err(reject(reason));
+        }
+        Err(reason) => return Err(reject(reason)),
+        Ok(target) if op == "target" => return Ok(json!(target)),
+        Ok(_) => {}
     }
     match op {
         "observe" => observe(bound),

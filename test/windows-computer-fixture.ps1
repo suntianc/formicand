@@ -7,6 +7,8 @@ public static class ComputerFixtureNative {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetSystemMenu(IntPtr window, bool revert);
+    [DllImport("user32.dll")] public static extern bool TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr owner, IntPtr rect);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 }
 "@
@@ -61,6 +63,18 @@ try {
             $command=$pending.GetAwaiter().GetResult()
             if ($null -eq $command -or $command -eq 'quit') {break}
             switch ($command) {
+                'menu' {
+                    $script:menuTimer=New-Object Windows.Forms.Timer
+                    $script:menuTimer.Interval=120
+                    $script:menuTimer.Add_Tick({
+                        $script:menuTimer.Stop()
+                        $owner=$forms[0]
+                        $menu=[ComputerFixtureNative]::GetSystemMenu($owner.Handle,$false)
+                        [void][ComputerFixtureNative]::TrackPopupMenu($menu,256,$owner.Left+20,$owner.Top+30,0,$owner.Handle,[IntPtr]::Zero)
+                        $script:menuTimer.Dispose()
+                    })
+                    $script:menuTimer.Start()
+                }
                 'minimize' {$forms[0].WindowState='Minimized'}
                 'foreground' {$forms[1].Activate(); [void]$edits[1].Focus()}
                 'expose' {$forms[1].Hide()}

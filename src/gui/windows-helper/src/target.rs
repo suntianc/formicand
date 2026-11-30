@@ -253,17 +253,24 @@ pub fn list() -> Vec<Target> {
 
 impl Target {
     pub fn check(&self) -> Result<HWND, &'static str> {
+        self.current().map(|_| HWND(self.window_id as *mut c_void))
+    }
+
+    pub fn current(&self) -> Result<Target, &'static str> {
         if !crate::desktop::interactive() {
             return Err("desktop_unavailable");
         }
         let hwnd = HWND(self.window_id as *mut c_void);
-        let current = inspect(hwnd).ok_or("target_changed")?;
+        if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+            return Err("target_closed");
+        }
+        let current = inspect(hwnd).ok_or("target_unavailable")?;
         if current.pid != self.pid
             || current.bundle_id != self.bundle_id
             || current.application != self.application
         {
             return Err("target_changed");
         }
-        Ok(hwnd)
+        Ok(current)
     }
 }

@@ -106,3 +106,83 @@ test("a busy Windows desktop rejects a competing task, and stopping a task frees
   assert.deepEqual(b.actionTypes, []);
   await assert.rejects(computer.observe("A", a.sessionId), { errorCode: "session_unavailable" });
 });
+
+test("automatic Windows sessions retain fresh observations across five minutes and end with their task", async () => {
+  let now = 0;
+  let sent = 0;
+  const computer = new ComputerUse(
+    {
+      automaticWindowAccess: true,
+      actionTypes: ["click", "key", "type"],
+      status: async () => ({
+        available: true,
+        screenRecording: true,
+        accessibility: true,
+        windows: [target]
+      }),
+      observe: async () => ({
+        width: 1,
+        height: 1,
+        frame: { x: 0, y: 0, width: 1, height: 1 },
+        image: "iVBORw0KGgo=",
+        nativeMenu: "target",
+        coordinateClick: false,
+        textInput: false,
+        supportedKeys: ["Escape"]
+      }),
+      act: async () => {
+        sent++;
+      }
+    },
+    () => now
+  );
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const session = await computer.select("A", 2, 3, "control");
+  assert.equal(session.expiresAt, null);
+  now = 299_999;
+  const frame = await computer.observe("A", session.sessionId);
+  assert.deepEqual(frame.actionTypes, ["key"]);
+  now += 2;
+  for (const action of [
+    { type: "type", text: "x" },
+    { type: "key", keys: ["Control", "s"] }
+  ]) {
+    await assert.rejects(computer.act("A", session.sessionId, frame.observationId, action), {
+      dispatchStatus: "not_sent"
+    });
+  }
+  await computer.act("A", session.sessionId, frame.observationId, { type: "key", keys: ["Escape"] });
+  assert.equal(sent, 1);
+  now += 60 * 60_000;
+  assert.equal(computer.current("A").sessionId, session.sessionId);
+  computer.finishTask("A");
+  await assert.rejects(computer.observe("A", session.sessionId), { errorCode: "session_unavailable" });
+});
+
+test("a window omitted by discovery during restore keeps its native binding", async () => {
+  let visible = true;
+  let minimized = false;
+  const computer = new ComputerUse({
+    automaticWindowAccess: true,
+    exclusiveDesktop: true,
+    status: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      windows: visible ? [target] : []
+    }),
+    boundTarget: async () => {
+      if (!minimized)
+        throw Object.assign(new Error("target_unavailable"), { errorCode: "target_unavailable" });
+      return { ...target, minimized };
+    }
+  });
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const selected = await computer.select("A", 2, 3, "control");
+  visible = false;
+  await assert.rejects(computer.select("A", 2, 3, "control"), { errorCode: "target_unavailable" });
+  minimized = true;
+  const found = await computer.select("A", 2, 3, "control");
+  assert.equal(found.sessionId, selected.sessionId);
+  assert.ok(found.restoreId);
+});

@@ -39,7 +39,7 @@ export class WindowsComputerDriver implements ComputerDriver {
   readonly reselectAfterPause = true;
   readonly exclusiveDesktop = true;
   readonly automaticWindowAccess = true;
-  readonly actionTypes = ["click", "press", "set_value", "restore"] as const;
+  readonly actionTypes = ["click", "press", "set_value", "key", "type", "restore"] as const;
   private readonly transport: WindowsComputerTransport;
   private sessionId?: string;
   private onPause?: (reason: string) => void;
@@ -112,6 +112,17 @@ export class WindowsComputerDriver implements ComputerDriver {
           : "Windows 窗口驱动检测失败"
       );
     }
+  }
+  async boundTarget(target: ComputerWindow, sessionId: string, signal?: AbortSignal) {
+    const result = await this.transport.request({ operation: "target", sessionId, target }, signal);
+    if (
+      !windowRecord(result) ||
+      result.pid !== target.pid ||
+      result.windowId !== target.windowId ||
+      result.bundleId !== target.bundleId
+    )
+      throw new ComputerUseError(502, "Windows 驱动返回了无效窗口", "invalid_driver_response");
+    return result;
   }
   async observe(target: ComputerWindow, signal: AbortSignal): Promise<ComputerFrame> {
     const result = await this.transport.request(

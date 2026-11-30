@@ -162,7 +162,7 @@ export class WindowsComputerTransport {
           signal.reason.errorCode === "target_closed"
         )
           return;
-        if (["status", "observe", "bind"].some((operation) => operation === body.operation)) {
+        if (["status", "observe", "bind", "target"].some((operation) => operation === body.operation)) {
           clearTimeout(timer);
           discarded = true;
           instance.discarded++;

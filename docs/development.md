@@ -78,7 +78,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 
 ### 跨平台行为
 
-Windows 安装包的窗口访问由 [Windows 驱动](../src/gui/windows-driver.ts) 装配。桌面宿主与所选执行后端保持本地连接，最后一个宿主断开时释放会话。[本机小窗](../src/gui/windows-helper/src/preview.rs) 根据窗口事件更新 DWM 缩略图和动作指针。
+Windows 安装包的窗口访问由 [Windows 驱动](../src/gui/windows-driver.ts) 装配。桌面宿主与所选执行后端保持本地连接，最后一个宿主断开时释放会话。[本机小窗](../src/gui/windows-helper/src/preview.rs) 根据窗口事件更新 DWM 缩略图和动作指针。[窗口消息输入](../src/gui/windows-helper/src/window_input.rs) 按目标窗口核对原生菜单和 Zed 编辑区可用动作。
 
 三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。图形捕获要求 build 19041+。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 

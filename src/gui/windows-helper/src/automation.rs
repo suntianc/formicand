@@ -210,6 +210,20 @@ impl Tree {
         el: IUIAutomationElement,
         path: &mut Vec<usize>,
     ) -> Result<(), &'static str> {
+        // UIA can graft the native menu HWND onto the owner's tree. WGC captures the
+        // bound root only. Omit that separate surface without authorizing its items.
+        if !path.is_empty() {
+            let hwnd = el.CurrentNativeWindowHandle().unwrap_or_default();
+            let root = HWND(self.target.window_id as *mut _);
+            if !hwnd.is_invalid()
+                && GetAncestor(hwnd, GA_ROOT) != root
+                && crate::target::class(hwnd) == "#32768"
+                && GetWindowThreadProcessId(hwnd, None) == GetWindowThreadProcessId(root, None)
+                && crate::window_input::menu(root).ok() == Some(crate::window_input::Menu::Owned)
+            {
+                return Ok(());
+            }
+        }
         let item = self.describe(&el, path)?;
         let native = el.CurrentNativeWindowHandle().unwrap_or_default();
         if self.button(native)

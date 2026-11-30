@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { GuiAction } from "./contracts.js";
-import { computerAction, ComputerUseError } from "./computer-action.js";
+import { computerAction, ComputerUseError, COMPUTER_KEYS } from "./computer-action.js";
 import {
   accessibilityObservation,
   computerWaitCondition,
@@ -33,6 +33,9 @@ export interface ComputerStatus {
 }
 export interface ComputerFrame {
   coordinateClick?: boolean;
+  supportedKeys?: string[];
+  textInput?: boolean;
+  nativeMenu?: "target" | "other";
   width: number;
   height: number;
   image: string;
@@ -45,6 +48,7 @@ export interface ComputerDriver {
   actionTypes?: readonly GuiAction["type"][];
   automaticWindowAccess?: boolean;
   status(signal?: AbortSignal, includeWindows?: boolean): Promise<ComputerStatus>;
+  boundTarget?(target: ComputerWindow, sessionId: string, signal?: AbortSignal): Promise<ComputerWindow>;
   restore?(target: ComputerWindow, signal: AbortSignal): Promise<void>;
   onInterruption?(listener: (reason: string) => void): void;
   onTargetClosed?(listener: (sessionId: string) => void): void;
@@ -253,8 +257,11 @@ export class ComputerUse {
         this.session === owner &&
         owner.target.pid === pid &&
         owner.target.windowId === windowId
-      )
+      ) {
+        // Enumeration is a snapshot. A bound native handle can outlive a restore animation.
+        if (this.driver.boundTarget) return this.driver.boundTarget(owner.target, owner.sessionId, signal);
         this.endSession(owner, "ended", error);
+      }
       throw error;
     }
     return target;
@@ -330,8 +337,14 @@ export class ComputerUse {
         current.target.pid === pid &&
         current.target.windowId === windowId &&
         current.target.bundleId === target.bundleId
-      )
+      ) {
+        current.target = target;
+        if (mode === "control" && target.minimized) {
+          current.restoreId ??= randomUUID();
+          current.observation = undefined;
+        } else current.restoreId = undefined;
         return this.current(taskId);
+      }
       if (current) this.endSession(current, "ended");
       this.session = {
         source: "global",
@@ -341,7 +354,7 @@ export class ComputerUse {
         target,
         mode,
         state: "active",
-        expiresAt: this.clock() + 5 * 60_000,
+        expiresAt: this.automaticWindowAccess ? Infinity : this.clock() + 5 * 60_000,
         abort: new AbortController(),
         activity: []
       };
@@ -443,7 +456,7 @@ export class ComputerUse {
           }
         : {}),
       state: session.state,
-      expiresAt: session.expiresAt,
+      expiresAt: Number.isFinite(session.expiresAt) ? session.expiresAt : null,
       activity: [...session.activity],
       previewCapturedAt: session.state === "active" ? session.preview?.capturedAt : undefined
     };
@@ -551,7 +564,13 @@ export class ComputerUse {
           session.state !== "active" ||
           session.expiresAt <= now
         )
-          throw new ComputerUseError(403, "Computer Use 会话未授权、已暂停或已过期", "session_unavailable");
+          throw new ComputerUseError(
+            403,
+            this.automaticWindowAccess
+              ? "窗口会话已释放或被替换，请重新发现并选择目标窗口"
+              : "Computer Use 会话未授权、已暂停或已过期",
+            "session_unavailable"
+          );
         const combined = AbortSignal.any([
           session.abort.signal,
           AbortSignal.timeout(
@@ -644,6 +663,13 @@ export class ComputerUse {
         .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
     )
       throw new ComputerUseError(502, "屏幕驱动返回了无效图像");
+    if (
+      (frame.supportedKeys !== undefined &&
+        (!Array.isArray(frame.supportedKeys) ||
+          frame.supportedKeys.some((key) => !COMPUTER_KEYS.includes(key)))) ||
+      (frame.textInput !== undefined && typeof frame.textInput !== "boolean")
+    )
+      throw new ComputerUseError(502, "窗口驱动返回了无效输入能力");
     if (frame.accessibility !== undefined) {
       try {
         frame.accessibility = driverAccessibility(frame.accessibility);
@@ -676,6 +702,9 @@ export class ComputerUse {
                     if (type === "press" || type === "set_value")
                       return accessibility?.elements.some((el) => el.actions.includes(type));
                     if (type === "click") return captured.coordinateClick === true;
+                    if (type === "type") return captured.textInput !== false;
+                    if (type === "key")
+                      return captured.supportedKeys === undefined || captured.supportedKeys.length > 0;
                     return true;
                   })
           }
@@ -837,6 +866,21 @@ export class ComputerUse {
             "not_sent",
             true
           );
+        if (
+          (action.type === "click" && observed.coordinateClick === false) ||
+          (action.type === "type" && observed.textInput === false)
+        )
+          throw new ComputerUseError(
+            409,
+            "当前窗口观察不支持此动作，请检查 actionTypes",
+            "unsupported_action"
+          );
+        if (
+          action.type === "key" &&
+          observed.supportedKeys !== undefined &&
+          (action.keys.length !== 1 || !observed.supportedKeys.includes(action.keys[0]))
+        )
+          throw new ComputerUseError(409, "请使用当前观察 supportedKeys 中的单个按键", "unsupported_key");
         if (action.type === "click" && (action.x >= observed.width || action.y >= observed.height))
           throw new ComputerUseError(400, "点击坐标超出观察图像");
         let nativeAction = action;

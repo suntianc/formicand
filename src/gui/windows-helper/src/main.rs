@@ -6,6 +6,7 @@ mod preview;
 mod rpc;
 mod takeover;
 mod target;
+mod window_input;
 
 use std::{env, process::ExitCode};
 use windows::Graphics::Capture::GraphicsCaptureSession;

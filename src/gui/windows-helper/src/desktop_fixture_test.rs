@@ -208,6 +208,20 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     await_state(|| !thumb());
     click();
     await_state(thumb);
+    let hwnd = target.check().unwrap();
+    fixture.command("menu");
+    await_state(|| window_input::menu(hwnd).ok() == Some(Menu::Owned));
+    let menu_frame = observe(&target).unwrap();
+    assert_eq!(menu_frame["nativeMenu"], "target");
+    assert_eq!(menu_frame["supportedKeys"], json!(["Escape"]));
+    assert_eq!(menu_frame["coordinateClick"], false);
+    act(
+        &target,
+        &json!({"frame":frame(&menu_frame),"action":{"type":"key","keys":["Escape"]}}),
+    )
+    .unwrap();
+    await_state(|| window_input::menu(hwnd).ok() == Some(Menu::Closed));
+    assert_eq!(observe(&target).unwrap()["nativeMenu"], Value::Null);
     fixture.command("password");
     assert_eq!(observe(&target).unwrap_err().0, "sensitive_window");
     assert!(
@@ -218,6 +232,9 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     await_state(|| !thumb());
     assert_eq!(observe(&target).unwrap_err().0, "window_minimized");
     assert_eq!(fixture.command("state")["minimized"], true);
+    act(&target, &json!({"action":{"type":"restore"}})).unwrap();
+    assert_eq!(fixture.command("state")["minimized"], false);
+    check_focus(&fixture.command("state")["foreground"]);
     let other: Target = serde_json::from_value(targets["targets"][1].clone()).unwrap();
     crate::preview::bind(Some((other, "fixture-b")));
     fixture.command("close-b");
