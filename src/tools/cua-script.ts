@@ -65,6 +65,7 @@ interface Cell {
 const HOST_TOOLS = new Set([
   "computer_status",
   "computer_discover",
+  "computer_open_app",
   "computer_select",
   "computer_release",
   "computer_observe",
@@ -76,7 +77,7 @@ const HOST_TOOLS = new Set([
   "browser_wait",
   "browser_close"
 ]);
-const MUTATIONS = new Set(["computer_act", "browser_act", "browser_open"]);
+const MUTATIONS = new Set(["computer_act", "computer_open_app", "browser_act", "browser_open"]);
 const imageRefPattern = /^img_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 class ScriptFailure extends Error {
   constructor(
@@ -516,8 +517,9 @@ export class CuaScriptController {
             Object.entries(failure.metadata)
               .filter(
                 ([key, value]) =>
-                  ["name", "stack", "status", "authorizationRequired", "nextStep"].includes(key) &&
-                  ["string", "number", "boolean"].includes(typeof value)
+                  ["name", "stack", "status", "timeoutReason", "authorizationRequired", "nextStep"].includes(
+                    key
+                  ) && ["string", "number", "boolean"].includes(typeof value)
               )
               .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 2048) : value])
           )),

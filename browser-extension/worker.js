@@ -1,0 +1,260 @@
+import { backgroundCursorBounds, createBrowserGrant } from "./browser-grant.js";
+import { connectConversations } from "./browser-connection.js";
+const version = chrome.runtime.getManifest().version;
+const host = "com.formicand.browser_handoff";
+const owners = new Map();
+const groupColors = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"];
+// Keep the identity of actual copies across extension reloads. A group name alone can also belong to a user tab.
+const copies = new Map();
+const copyKey = (id) => "workingTab:" + id;
+const copiesReady = chrome.storage.local.get(null).then(async (saved) => {
+  const tabs = new Map((await chrome.tabs.query({})).map((tab) => [tab.id, tab]));
+  const expired = [];
+  for (const [key, group] of Object.entries(saved)) {
+    if (!key.startsWith("workingTab:")) continue;
+    const id = Number(key.slice("workingTab:".length));
+    if (tabs.get(id)?.groupId === group) copies.set(id, group);
+    else expired.push(key);
+  }
+  if (expired.length) await chrome.storage.local.remove(expired);
+});
+function forgetCopy(id) {
+  if (copies.delete(id)) void chrome.storage.local.remove(copyKey(id));
+}
+let layout = Promise.resolve();
+function serializeLayout(fn) {
+  const next = layout.then(fn, fn);
+  layout = next.catch(() => {});
+  return next;
+}
+const connections = connectConversations({
+  host,
+  version,
+  updatePopup,
+  start: ({ id: task, label, initiallyPaused }, ended) =>
+    createBrowserGrant({
+      host,
+      version,
+      task,
+      label,
+      initiallyPaused,
+      groupCopy,
+      copiesReady,
+      isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId),
+      site,
+      bind,
+      dispatch,
+      forget,
+      postState,
+      pause,
+      reply,
+      failure,
+      updatePopup,
+      ended
+    })
+});
+const failure = (text, dispatchStatus = "not_sent") => ({ ok: false, text, dispatchStatus });
+const errorText = (error) => (error instanceof Error ? error.message : String(error));
+function site(url) {
+  try {
+    const u = new URL(url);
+    return ["http:", "https:"].includes(u.protocol) ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+function updatePopup() {
+  void chrome.runtime.sendMessage({ event: "handoff-changed" }).catch(() => {
+    /* The toolbar popup normally closes as soon as the user returns to the page. */
+  });
+}
+function postState(s) {
+  if (s.registry.get(s.tabId) !== s || s.opening) return;
+  s.native.postMessage({ type: "tab", pageId: s.id, origin: s.origin, title: s.title, paused: s.paused });
+}
+function reply(s, id, result) {
+  if (s.current !== id) return;
+  s.current = null;
+  s.native.postMessage({ type: "reply", id, result });
+}
+function pause(s) {
+  s.paused = true;
+  updatePopup();
+  s.page?.postMessage({ type: "policy", paused: true });
+  if (s.current) reply(s, s.current, failure("操作已中断，请重新观察", "unknown"));
+  postState(s);
+}
+function forget(s) {
+  if (s.registry.get(s.tabId) !== s) return;
+  s.registry.delete(s.tabId);
+  if (owners.get(s.tabId) === s) owners.delete(s.tabId);
+  s.page?.disconnect();
+  s.bound?.();
+  updatePopup();
+}
+
+// Only called for a newly-created background tab, before it navigates away from about:blank.
+async function groupCopy(s, groupName) {
+  owners.set(s.tabId, s);
+  await serializeLayout(async () => {
+    if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
+    const peer = [...owners.values()].find(
+      (p) => p !== s && p.task === s.task && p.windowId === s.windowId && p.groupId >= 0
+    );
+    const groupId = await chrome.tabs.group({ tabIds: s.tabId, ...(peer ? { groupId: peer.groupId } : {}) });
+    s.groupId = groupId;
+    copies.set(s.tabId, groupId);
+    await chrome.storage.local.set({ [copyKey(s.tabId)]: groupId });
+    if (!peer)
+      await chrome.tabGroups.update(groupId, {
+        title: groupName || "Formicand · " + s.label.slice(0, 35),
+        color: groupColors[Math.floor(Math.random() * groupColors.length)]
+      });
+  });
+}
+async function openDetail(s, id, url) {
+  const origin = site(url);
+  if (!origin) throw new Error("只支持普通网页地址");
+  if (
+    !(await chrome.permissions.contains({
+      origins: [new URL(origin).protocol + "//" + new URL(origin).hostname + "/*"]
+    }))
+  ) {
+    reply(s, id, failure("扩展无法访问此网站"));
+    return;
+  }
+  if (s.paused || s.current !== id || s.registry.get(s.tabId) !== s) return;
+  await s.addDetail(url, s, id);
+  reply(s, id, { ok: true, text: "详情已在后台打开，请使用 list 查看。", dispatchStatus: "sent" });
+}
+async function bind(s) {
+  const epoch = ++s.epoch;
+  const current = () => s.registry.get(s.tabId) === s && s.epoch === epoch;
+  const old = s.page;
+  s.page = null;
+  s.ready = false;
+  old?.disconnect();
+  const tab = await chrome.tabs.get(s.tabId);
+  if (!current()) return;
+  if (owners.get(s.tabId) !== s || tab.groupId !== s.groupId || site(tab.url) !== s.origin) {
+    pause(s);
+    return;
+  }
+  const [target] = await chrome.scripting.executeScript({ target: { tabId: s.tabId }, files: ["page.js"] });
+  if (!current()) return;
+  const port = chrome.tabs.connect(s.tabId, { documentId: target.documentId, name: "formicand-page" });
+  s.page = port;
+  port.onMessage.addListener((message) => {
+    if (!current() || s.page !== port) return;
+    if (message.type === "ready") {
+      if (message.origin !== s.origin) {
+        pause(s);
+        port.disconnect();
+        return;
+      }
+      s.ready = true;
+      s.bound?.();
+      s.title = tab.title?.slice(0, 256) || s.origin;
+      port.postMessage({ type: "policy", paused: s.paused });
+      postState(s);
+      return;
+    }
+    if (message.type === "takeover") {
+      pause(s);
+      return;
+    }
+    if (message.type !== "reply" || s.current !== message.id) return;
+    if (typeof message.detail === "string") {
+      void openDetail(s, message.id, message.detail).catch((error) =>
+        reply(s, message.id, failure(errorText(error), "unknown"))
+      );
+      return;
+    }
+    reply(s, message.id, message.result);
+  });
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    if (!current() || s.page !== port) return;
+    s.page = null;
+    s.ready = false;
+    s.bound?.();
+    if (s.current) reply(s, s.current, failure("页面已发生导航，请重新观察", "unknown"));
+    postState(s);
+  });
+}
+async function dispatch(s, message) {
+  if (s.paused || !s.ready || s.current) {
+    s.native.postMessage({ type: "reply", id: message.id, result: failure("页面暂不可操作") });
+    return;
+  }
+  s.current = message.id;
+  const epoch = s.epoch;
+  try {
+    const tab = await chrome.tabs.get(s.tabId);
+    const bounds = await backgroundCursorBounds(tab).catch(() => undefined);
+    if (s.registry.get(s.tabId) !== s || s.current !== message.id) return;
+    if (tab.groupId !== s.groupId || tab.windowId !== s.windowId) {
+      reply(s, message.id, failure("标签页已移出会话组"));
+      s.leaveGroup();
+      return;
+    }
+    if (site(tab.url) !== s.origin || epoch !== s.epoch || s.paused || !s.ready) {
+      reply(s, message.id, failure("页面已变化，请重新观察"));
+      return;
+    }
+    s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
+    s.page.postMessage(message);
+  } catch {
+    if (s.registry.get(s.tabId) === s) {
+      reply(s, message.id, failure("页面已变化，请重新观察", "unknown"));
+    }
+  }
+}
+chrome.tabs.onRemoved.addListener((id) => {
+  forgetCopy(id);
+  for (const scope of connections.scopes.values()) scope.closed(id);
+});
+chrome.tabs.onDetached.addListener((id) => {
+  for (const scope of connections.scopes.values()) scope.remove(id);
+});
+chrome.tabs.onAttached.addListener((id) => {
+  chrome.tabs.get(id).then(indexAll, () => {});
+});
+chrome.tabs.onReplaced.addListener((added, removed) => {
+  forgetCopy(removed);
+  for (const scope of connections.scopes.values()) scope.remove(removed);
+  chrome.tabs.get(added).then(indexAll, () => {});
+});
+function indexAll(tab, loading = false) {
+  for (const scope of connections.scopes.values()) scope.index(tab, loading);
+}
+chrome.tabs.onCreated.addListener((tab) => indexAll(tab));
+chrome.tabs.onUpdated.addListener((id, change, tab) => {
+  indexAll(tab, change.status === "loading");
+  const owner = owners.get(id);
+  if (owner?.groupId !== undefined && owner.groupId !== tab.groupId && owner.registry.get(id) === owner) {
+    void chrome.tabs.get(id).then(
+      (latest) => {
+        if (owners.get(id) === owner && latest.groupId !== owner.groupId && owner.registry.get(id) === owner)
+          owner.leaveGroup();
+      },
+      () => {}
+    );
+  }
+});
+async function popup(message) {
+  if (message.operation === "status") return connections.status();
+  if (message.operation === "automatic") await connections.toggle(message.enabled === true);
+  else if (message.task && ["pause", "resume", "end"].includes(message.operation))
+    await connections.control(message.task, message.operation);
+  else throw Error("无效操作");
+  return {};
+}
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("popup.html")) return false;
+  popup(message).then(
+    (result) => respond({ ok: true, ...result }),
+    (error) => respond({ ok: false, error: errorText(error) })
+  );
+  return true;
+});

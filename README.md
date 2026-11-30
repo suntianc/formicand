@@ -368,14 +368,15 @@ Subagents have their own tools: `submit_report` and `submit_review` return concl
 
 These come as tool groups that start unloaded; Main opens them with `enable_tools`:
 
-| Group         | Purpose                                         | Condition                                              |
-| ------------- | ----------------------------------------------- | ------------------------------------------------------ |
-| `attachments` | Read files the user uploaded                    | None                                                   |
-| `delivery`    | Publish checked files as downloadable artifacts | None                                                   |
-| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first |
-| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed          |
-| `computer`    | Operate application windows on this machine     | The model takes images; the user enabled window access |
-| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open    |
+| Group         | Purpose                                         | Condition                                                       |
+| ------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| `attachments` | Read files the user uploaded                    | None                                                            |
+| `delivery`    | Publish checked files as downloadable artifacts | None                                                            |
+| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first          |
+| `chrome`      | Operate signed-in websites in background tabs   | macOS desktop app and extension (0.4.4+ for Agent-named groups) |
+| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                   |
+| `computer`    | Operate application windows on this machine     | The model takes images; the user enabled window access          |
+| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open             |
 
 Image tools (`read_image` and friends) are always available. Browser, window and script tools belong to Main alone; Subagents do not inherit them.
 
@@ -396,7 +397,7 @@ Three rules apply to all of them:
 
 ### Browser, native windows and CUA scripts
 
-The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled cua skill links it, so the browser and window detail is written there once.
+The browser and desktop tools — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled cua skill links it, so the browser and window detail is written there once.
 
 ## Development
 

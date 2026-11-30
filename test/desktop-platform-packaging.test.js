@@ -29,6 +29,8 @@ test("native desktop builds select their target architecture and artifact format
     ).createFilter();
     for (const [suffix, target] of [
       ["", "mac"],
+      ["-consent", "mac"],
+      ["-consent.sha256", null],
       [".exe", "win"],
       [".exe.sha256", null],
       [".sha256", null],

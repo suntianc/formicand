@@ -125,7 +125,11 @@ function createComputerTargetCoordinator({
       return this.request({ operation: "pause" });
     },
     async dispose() {
-      await current?.backend.computer.revoke?.();
+      try {
+        await this.releaseForNavigation();
+      } finally {
+        await current?.backend.computer.revoke?.();
+      }
     },
     status() {
       return current

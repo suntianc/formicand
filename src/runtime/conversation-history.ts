@@ -62,7 +62,14 @@ async function readRuntimeLog(path: string, window?: LogWindow): Promise<Positio
     const info = await stat(path);
     const key = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
     if (window) {
-      const tail = await runtimeLogWindow(path, key, info.size, window);
+      const tail = await runtimeLogWindow(
+        path,
+        key,
+        info.size,
+        window,
+        info.size > logByteBudget,
+        pageLogEvent
+      );
       if (tail) return [...tail.events, ...(liveRuntimeOutput(path)?.openDeltas(tail.next) ?? [])];
     }
     parsed = parsedLogs.get(path);
@@ -522,6 +529,23 @@ export function settledRuntimeEvents(
   });
   if (!dropped.size && !slimmed.size) return records;
   return records.flatMap((record, index) => (dropped.has(index) ? [] : [slimmed.get(index) ?? record]));
+}
+
+/** Discard duplicate envelopes as large log lines arrive, before collecting the visible runs together.
+ * Keep every message timestamp and all input used to reconstruct turns and resolve history windows. */
+function pageLogEvent(event: Record<string, unknown>) {
+  const role = (event.message as { role?: string } | undefined)?.role;
+  if (
+    event.type === "agent_end" ||
+    ((event.type === "message_start" || event.type === "message_end") &&
+      (role === "toolResult" || role === "system")) ||
+    event.type === "tool_execution_update" ||
+    event.type === "tool_execution_end" ||
+    event.type === "tool_execution_start"
+  ) {
+    return viewRuntimeEvent({ type: "runtime_event", payload: event }).payload as Record<string, unknown>;
+  }
+  return event;
 }
 
 const ASSISTANT_START_KEYS = new Set(["role", "id", "timestamp", "stopReason", "errorMessage"]);

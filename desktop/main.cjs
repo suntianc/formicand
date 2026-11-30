@@ -70,6 +70,8 @@ const {
 } = require("./artifact-viewer.cjs");
 const { createSettingsTargetGuard } = require("./settings-target.cjs");
 const { installBundledWeb } = require("./bundled-web.cjs");
+const { installBrowserHandoff } = require("./browser-handoff.cjs");
+const { homedir: browserHostHome } = require("node:os");
 const { desktopProfile } = require("./profile.cjs");
 
 const profile = desktopProfile({
@@ -721,6 +723,11 @@ if (owner)
         await fs.writeFile(paths.configPath, "{}\n", { flag: "wx", mode: 0o600 });
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
+      }
+      if (process.platform === "darwin" && !background) {
+        await installBrowserHandoff({ home: browserHostHome(), appRoot: paths.appRoot }).catch((error) => {
+          console.warn("浏览器扩展宿主注册失败", error.message);
+        });
       }
       await initializeUpdates(userData);
       createWindow();

@@ -28,11 +28,11 @@ export async function runPackagedSmoke() {
     name.startsWith("formicand-computer-use")
   );
   const expectedHelpers = {
-    darwin: ["formicand-computer-use"],
+    darwin: ["formicand-computer-use", "formicand-computer-use-consent"],
     win32: ["formicand-computer-use.exe"],
     linux: []
   };
-  assert.deepEqual(helpers, expectedHelpers[process.platform]);
+  assert.deepEqual(helpers.sort(), expectedHelpers[process.platform]);
   if (process.platform === "win32") {
     const { stdout } = await promisify(execFile)(join(appRoot, "dist/src/gui", helpers[0]), ["--probe"], {
       timeout: 5000,

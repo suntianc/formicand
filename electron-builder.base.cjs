@@ -9,6 +9,7 @@ module.exports = {
   electronDist: "node_modules/electron/dist",
   files: [
     "desktop/**/*.cjs",
+    "browser-extension/**/*",
     "dist/src/**/*",
     "!dist/src/gui/formicand-computer-use*",
     "!dist/src/tools/science/**/*",

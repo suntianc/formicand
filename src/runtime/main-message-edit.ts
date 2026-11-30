@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { conversationMessages, type ConversationMessage } from "./conversation-view.js";
 import { readTaskRuntimeEvents } from "./conversation-history.js";
+import { historyFileIdentity } from "./conversation-page.js";
 import { mainContextPaths, persistMainSessionContext } from "./main-context.js";
 import { mainContextUsagePath, type SessionContextUsage } from "./session-context-usage.js";
 import { recentContextTail, sessionHandoff, type HandoffScope } from "./session-handoff.js";
@@ -301,8 +302,8 @@ export async function firstMainExchange(
   }
   return user && assistant ? { user, assistant } : undefined;
 }
-/** The Pi session the next Main run continues: the edited version, else the most recent file. */
-export async function currentMainSession(root: string, taskId: string) {
+/** The edited branch, or the most recent Pi file when the task has no explicit version. */
+async function currentMainSessionFile(root: string, taskId: string) {
   const versions = await readMessageVersions(root, taskId);
   const directory = join(root, taskId, "sessions", "main", "pi");
   const files = versions
@@ -320,6 +321,10 @@ export async function currentMainSession(root: string, taskId: string) {
       }))
   );
   const file = versions?.sessionFile ?? recent.sort((a, b) => b.modified - a.modified)[0]?.path;
+  return { versions, directory, file };
+}
+export async function currentMainSession(root: string, taskId: string) {
+  const { versions, directory, file } = await currentMainSessionFile(root, taskId);
   return { versions, session: file ? SessionManager.open(file, directory) : undefined };
 }
 
@@ -382,10 +387,10 @@ export async function compactStoredMainSession(
   return true;
 }
 /** Editable identities are accepted composer inputs or persisted Inbox submissions, never arbitrary Pi user messages. */
-export async function latestEditableMessage(root: string, taskId: string, runId?: string) {
+async function editableSource(root: string, taskId: string, runId: string | undefined) {
   if (!runId) return;
-  const { versions, session } = await currentMainSession(root, taskId);
-  if (!session) return;
+  const { versions, directory, file } = await currentMainSessionFile(root, taskId);
+  if (!file) return;
   const allEvents = await readTaskRuntimeEvents(root, taskId, undefined, true);
   const events = versionRuntimeEvents(allEvents, versions);
   const runIds = [...new Set(events.map((event) => String(event.runId)))];
@@ -445,7 +450,13 @@ export async function latestEditableMessage(root: string, taskId: string, runId?
   const latest = accepted[0];
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- accepted 由输入事件与快照拼出，任务还没有任何用户输入时数组为空
   if (!latest) return;
-  const entry = session.getBranch().find((entry) => {
+  return { latest, runId, file, directory, versions, events, allEvents };
+}
+
+type EditableSource = NonNullable<Awaited<ReturnType<typeof editableSource>>>;
+
+function findEditableEntry(session: SessionManager, latest: EditableSource["latest"]) {
+  return session.getBranch().find((entry) => {
     if (userText(entry) !== latest.text || Date.parse(entry.timestamp) < latest.time - 1000) return false;
     const identity =
       entry.type === "message" && entry.message.role === "user"
@@ -456,7 +467,15 @@ export async function latestEditableMessage(root: string, taskId: string, runId?
           : undefined;
     return latest.messageId ? identity === latest.messageId : true;
   });
-  if (!entry) return; // A queued or pre-spawn input has not entered Pi yet.
+}
+
+async function editableTarget(
+  root: string,
+  taskId: string,
+  { latest, versions, runId }: EditableSource,
+  entryId: string,
+  sessionId: string
+): Promise<MessageEditTarget> {
   let body = latest.body ?? latest.text;
   const attachments: Array<InputFile | EditTextFile> = [];
   let inlineSource = latest.text;
@@ -503,20 +522,60 @@ export async function latestEditableMessage(root: string, taskId: string, runId?
     .update(JSON.stringify(await mainRequestEnvironment(root, taskId, task.projectDirectory ?? root)))
     .digest("hex");
   return {
-    target: {
-      scopeToken,
-      messageId: latest.messageId ?? entry.id,
-      versionId: versions?.versionId ?? session.getSessionId(),
-      runId,
-      body,
-      attachments
-    } satisfies MessageEditTarget,
+    scopeToken,
+    messageId: latest.messageId ?? entryId,
+    versionId: versions?.versionId ?? sessionId,
+    runId,
+    body,
+    attachments
+  };
+}
+
+/** Edits always reopen the authoritative branch under the task lock. */
+export async function latestEditableMessage(root: string, taskId: string, runId?: string) {
+  const source = await editableSource(root, taskId, runId);
+  if (!source) return;
+  const session = SessionManager.open(source.file, source.directory);
+  const entry = findEditableEntry(session, source.latest);
+  if (!entry) return;
+  const target = await editableTarget(root, taskId, source, entry.id, session.getSessionId());
+  return {
+    target,
     entry,
     session,
-    versions,
-    events,
-    allEvents
+    versions: source.versions,
+    events: source.events,
+    allEvents: source.allEvents
   };
+}
+
+interface EditableBranchMatch {
+  stamp: string;
+  entryId?: string;
+  sessionId: string;
+}
+// A detail poll only needs the matched IDs. Retaining the SDK session would pin the entire transcript.
+const editableMatches = new Map<string, EditableBranchMatch>();
+
+export async function latestEditableTarget(root: string, taskId: string, runId?: string) {
+  const source = await editableSource(root, taskId, runId);
+  if (!source) return;
+  const { file, directory, latest } = source;
+  const revision = await historyFileIdentity(file);
+  if (!revision) return;
+  const stamp = createHash("sha256")
+    .update(JSON.stringify([revision, latest.messageId, latest.time]))
+    .update(latest.text)
+    .digest("hex");
+  let match = editableMatches.get(file);
+  if (match?.stamp !== stamp) {
+    const session = SessionManager.open(file, directory);
+    match = { stamp, entryId: findEditableEntry(session, latest)?.id, sessionId: session.getSessionId() };
+    editableMatches.delete(file);
+    editableMatches.set(file, match);
+    if (editableMatches.size > 64) editableMatches.delete(editableMatches.keys().next().value!);
+  }
+  if (match.entryId) return editableTarget(root, taskId, source, match.entryId, match.sessionId);
 }
 /** Caller holds the Task's idle/project lock. A branch copies only the prefix, retaining the old immutable session. */
 export async function prepareMessageEdit(

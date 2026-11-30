@@ -8,7 +8,8 @@ export async function handleComputerRequest(
   response: ServerResponse,
   url: URL,
   computer: ComputerUse,
-  locateTask: (id: string) => Promise<unknown>
+  locateTask: (id: string) => Promise<unknown>,
+  hostRequest?: (input: unknown) => Promise<unknown>
 ): Promise<boolean> {
   if (url.pathname === "/api/computer/access" && request.method === "GET") {
     sendJson(response, 200, computer.access());
@@ -19,7 +20,7 @@ export async function handleComputerRequest(
     return true;
   }
   const match = url.pathname.match(
-    /^\/api\/tasks\/([^/]+)\/computer(?:\/(observe|act|wait|pause|end|preview|discover|select|release))?$/
+    /^\/api\/tasks\/([^/]+)\/computer(?:\/(observe|act|wait|pause|end|preview|discover|open-app|select|release))?$/
   );
   if (!match) return false;
   const taskId = decodeURIComponent(match[1]);
@@ -43,12 +44,17 @@ export async function handleComputerRequest(
   response.once("close", disconnect);
   try {
     if (operation === "pause" || operation === "end") {
-      if (operation === "pause") computer.takeOver();
-      else computer.stop(taskId, "ended");
+      if (operation === "pause") {
+        if (hostRequest) await hostRequest({ operation: "pause" });
+        else computer.takeOver();
+      } else computer.stop(taskId, "ended");
       sendJson(response, 200, { session: computer.current(taskId) });
     } else if (operation === "discover") {
       computer.assertRequestEpoch(taskId, epoch);
       sendJson(response, 200, await computer.discover(taskId, controller.signal));
+    } else if (operation === "open-app") {
+      computer.assertRequestEpoch(taskId, epoch);
+      sendJson(response, 200, await computer.openApp(taskId, body.app, body.activate, controller.signal));
     } else if (operation === "select") {
       computer.assertRequestEpoch(taskId, epoch);
       if (
@@ -77,7 +83,11 @@ export async function handleComputerRequest(
           preview: await computer.refreshPreview(taskId, body.sessionId, controller.signal)
         });
       else if (operation === "observe")
-        sendJson(response, 200, await computer.observe(taskId, body.sessionId, controller.signal));
+        sendJson(
+          response,
+          200,
+          await computer.observe(taskId, body.sessionId, controller.signal, body.maxElements, body.cursor)
+        );
       else if (operation === "wait") {
         if (body.timeoutMs !== undefined && typeof body.timeoutMs !== "number")
           throw new ComputerUseError(400, "timeoutMs 必须是整数");

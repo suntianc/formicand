@@ -110,6 +110,8 @@ test(
           arguments: { pageId, observationId, action: { type: "click_at", x: 50, y: 330 } }
         };
       if (index === 12) return { name: "browser_close", arguments: {} };
+      if (index === 13 && process.platform === "darwin")
+        return { name: "browser_handoff", arguments: { operation: "release" } };
       return { text: "BROWSER_PI_VERIFIED" };
     });
     t.after(() => provider.close());
@@ -159,11 +161,16 @@ test(
     pending.child.stdin.end();
     const { stdout, stderr } = await pending;
     assert.ok(stdout.includes("BROWSER_PI_VERIFIED"), stderr);
-    assert.equal(provider.requests.length, 13);
+    assert.equal(provider.requests.length, process.platform === "darwin" ? 14 : 13);
     const results = provider.requests.slice(1).map((request) => {
       const message = request.body.messages.findLast((entry) => entry.role === "tool");
       return message?.content.startsWith("{") ? JSON.parse(withoutMainState(message.content)) : undefined;
     });
+    if (process.platform === "darwin") {
+      assert.ok(provider.requests[12].body.tools.some((tool) => tool.function.name === "browser_handoff"));
+      assert.equal(results.at(-1).transport, "extension");
+      assert.equal(results.at(-1).released, true);
+    }
     assert.equal(results[2].observationStatus, "omitted");
     assert.equal(results[2].observation, undefined);
     assert.equal(results[3].observation.imageRef, undefined);

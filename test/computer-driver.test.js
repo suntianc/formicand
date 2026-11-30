@@ -82,3 +82,75 @@ test("native subprocess error envelopes preserve dispatch certainty; aborted sen
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("capture host keeps observation and overlapping projections in one process and retires after the last stream", async () => {
+  const { MacCaptureHost } = await import("../dist/src/gui/macos-share-process.js");
+  const root = await mkdtemp(join(tmpdir(), "formicand-capture-protocol-"));
+  const executable = join(root, "helper.cjs");
+  const log = join(root, "requests.jsonl");
+  const broker = new MacCaptureHost(executable);
+  try {
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+const fs = require("node:fs");
+const lines = require("node:readline").createInterface({input:process.stdin});
+lines.on("line", line => {
+  const m = JSON.parse(line);
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.pid, m.operation]) + "\\n");
+  if (m.operation === "close") console.log(JSON.stringify({closed:m.id,userStopped:false}));
+  else if (m.target.windowId === 99) console.log(JSON.stringify({id:m.id,error:"窗口不可用",errorCode:"window_unavailable"}));
+  else console.log(JSON.stringify({id:m.id,result:m.operation==="open" ? m.target : {pid:process.pid,maxElements:m.maxElements}}));
+});
+`,
+      { mode: 0o700 }
+    );
+    const target = {
+      pid: 11,
+      windowId: 12,
+      bundleId: "org.formicand.one",
+      application: "One",
+      title: "Test"
+    };
+    const signals = [new AbortController(), new AbortController()];
+    const ended = [];
+    for (let i = 0; i < 2; i++)
+      await broker.project(signals[i].signal, i, (user) => ended.push(user), { ...target, windowId: 12 + i });
+    const live = new AbortController();
+    const initial = await broker.observe(target, live.signal, 640);
+    assert.equal(initial.maxElements, 640);
+    await assert.rejects(broker.observe({ ...target, windowId: 99 }, live.signal), {
+      errorCode: "window_unavailable",
+      dispatchStatus: "not_sent"
+    });
+    signals[0].abort();
+    for (let i = 0; i < 100 && !ended.length; i++) await delay(10);
+    assert.deepEqual(ended, [false]);
+    await delay(1200);
+    assert.equal((await broker.observe(target, live.signal)).pid, initial.pid);
+    const calls = (await readFile(log, "utf8")).trim().split("\n").map(JSON.parse);
+    assert.equal(new Set(calls.map((row) => row[0])).size, 1);
+    signals[1].abort();
+    for (let i = 0; i < 200; i++) {
+      try {
+        process.kill(initial.pid, 0);
+      } catch (error) {
+        if (error.code === "ESRCH") break;
+        throw error;
+      }
+      await delay(15);
+    }
+    assert.throws(() => process.kill(initial.pid, 0), { code: "ESRCH" });
+    assert.notEqual((await broker.observe(target, live.signal)).pid, initial.pid);
+    broker.stop();
+    await writeFile(
+      executable,
+      `#!${process.execPath}\nprocess.stdin.once("data",()=> console.log("null"));\n`,
+      { mode: 0o700 }
+    );
+    await assert.rejects(broker.observe(target, live.signal), /格式无效/);
+  } finally {
+    broker.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

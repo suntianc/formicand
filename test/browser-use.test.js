@@ -53,7 +53,7 @@ test(
     await filling;
     const saved = await saving;
     assert.equal(saved.dispatchStatus, "sent");
-    assert.equal(saved.effectVerified, false);
+    assert.equal(Object.hasOwn(saved, "effectVerified"), false);
     assert.match(saved.observation.ariaSnapshot, /Saved Formicand 中文/);
     const selected = await controller.execute("browser_act", {
       pageId,

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+import { PNG } from "pngjs";
 import { MacComputerDriver } from "../dist/src/gui/macos-driver.js";
 import { ComputerUse } from "../dist/src/gui/computer-use.js";
 
@@ -30,7 +32,8 @@ test(
       return;
     }
     const root = await mkdtemp(join(tmpdir(), "formicand-computer-native-"));
-    let child, fixturePid;
+    let child, fixturePid, foregroundChild, foregroundPid;
+    const foregroundRoot = join(root, "foreground-state");
     const computer = new ComputerUse(driver);
     try {
       const contents = join(root, "FormicandCUAProbe.app", "Contents");
@@ -67,8 +70,17 @@ test(
       const ready = await wait((value) => value.ready);
       fixturePid = ready.pid;
       await delay(300);
-      const grant = await computer.authorize("native-probe", ready.pid, ready.windowId, "control");
+      computer.configurePolicy({ enabled: true, mode: "control" });
+      const grant = await computer.select("native-probe", ready.pid, ready.windowId, "control");
       let observation = await computer.observe("native-probe", grant.sessionId);
+      await writeFile(join(root, "control"), "rename");
+      await wait((entry) => entry.renamed);
+      observation = await computer.observe("native-probe", grant.sessionId);
+      assert.equal(observation.target.title, "Renamed native document");
+      assert.equal(
+        (await computer.select("native-probe", ready.pid, ready.windowId, "control")).sessionId,
+        grant.sessionId
+      );
       const focusObservation = async () => {
         const latest = await computer.observe("native-probe", grant.sessionId);
         await computer.act("native-probe", grant.sessionId, latest.observationId, { type: "activate" });
@@ -131,8 +143,48 @@ test(
         field: fieldText,
         document: documentText
       });
-      // Verify genuine AXSetValue / AXPress effects through the fixture's saved output.
-      observation = await focusObservation();
+      // Keep a second, distinct app in the foreground for the rest of the input checks.
+      await mkdir(foregroundRoot);
+      await writeFile(join(foregroundRoot, "events"), "");
+      const foregroundApp = join(root, "ForegroundProbe.app");
+      await cp(join(root, "FormicandCUAProbe.app"), foregroundApp, { recursive: true });
+      const plist = join(foregroundApp, "Contents", "Info.plist");
+      await writeFile(
+        plist,
+        (await readFile(plist, "utf8")).replace(
+          "org.formicand.computer-use-probe",
+          "org.formicand.foreground-probe"
+        )
+      );
+      await writeFile(join(root, "control"), "focus-input");
+      await wait((value) => value.inputFocused);
+      foregroundChild = spawn("/usr/bin/open", ["-n", "-W", foregroundApp, "--args", foregroundRoot], {
+        stdio: "ignore"
+      });
+      for (let i = 0; i < 200; i++) {
+        const events = (await readFile(join(foregroundRoot, "events"), "utf8"))
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map(JSON.parse);
+        foregroundPid = events.find((event) => event.active)?.pid;
+        if (foregroundPid) break;
+        await delay(50);
+      }
+      assert.ok(foregroundPid, "second fixture must own the foreground");
+      // The save control advertises AXLink/AXPress. Clicks must use that action in the background.
+      // A coordinate in the other editor must not report a successful caret move while input owns focus.
+      const unfocusedEditor = await computer.observe("native-probe", grant.sessionId);
+      await assert.rejects(
+        computer.act("native-probe", grant.sessionId, unfocusedEditor.observationId, {
+          type: "click",
+          x: 90,
+          y: unfocusedEditor.height - 77,
+          button: "left"
+        }),
+        { errorCode: "background_input_unavailable", dispatchStatus: "not_sent" }
+      );
+      observation = await computer.observe("native-probe", grant.sessionId);
       assert.equal(observation.accessibility.available, true);
       const inputElement = observation.accessibility.elements.find(
         (element) => element.name === "Probe input" && element.actions.includes("set_value")
@@ -165,6 +217,39 @@ test(
         await delay(50);
       }
       assert.equal(JSON.parse(await readFile(join(root, "saved.json"), "utf8")).field, axText);
+      observation = await computer.observe("native-probe", grant.sessionId);
+      await computer.act("native-probe", grant.sessionId, observation.observationId, {
+        type: "key",
+        keys: ["Enter"]
+      });
+      await wait((event) => event.characters === "\r" && event.foreground === foregroundPid);
+      const previousSaveCount = Math.max(
+        0,
+        ...events.filter((entry) => entry.saved).map((entry) => entry.saveCount)
+      );
+      await writeFile(join(root, "control"), "delay-save-title");
+      await wait((event) => event.delayArmed);
+      observation = await computer.observe("native-probe", grant.sessionId);
+      const delayedClick = await computer.act(
+        "native-probe",
+        grant.sessionId,
+        observation.observationId,
+        { type: "click", x: 550, y: observation.height - 276, button: "left" },
+        undefined,
+        true
+      );
+      assert.equal(delayedClick.dispatchStatus, "sent");
+      assert.equal(delayedClick.observation.target.title, "Delayed save completed");
+      assert.equal(delayedClick.observation.renderStability, "verified");
+      assert.notEqual(delayedClick.observation.image, observation.image);
+      await wait(
+        (event) =>
+          event.saved &&
+          event.foreground === foregroundPid &&
+          event.field === axText &&
+          event.saveCount > previousSaveCount
+      );
+      assert.doesNotMatch(await readFile(join(foregroundRoot, "events"), "utf8"), /"resigned":true/);
       // Replacing the control with an identical label/value/identifier at its old
       // position must reject the old native identity, even with a fresh window credential.
       observation = await computer.observe("native-probe", grant.sessionId);
@@ -211,26 +296,177 @@ test(
       await assert.rejects(computer.observe("native-probe", grant.sessionId), /已暂停/);
     } finally {
       computer.close();
-      if (child) {
-        const exited =
-          child.exitCode === null && child.signalCode === null ? once(child, "exit") : Promise.resolve();
-        await writeFile(join(root, "control"), "quit");
-        try {
-          await Promise.race([
-            exited,
-            delay(3000).then(() => {
-              throw new Error("probe quit timed out");
-            })
-          ]);
-        } catch {
-          if (fixturePid)
+      for (const [launcher, pid, directory] of [
+        [foregroundChild, foregroundPid, foregroundRoot],
+        [child, fixturePid, root]
+      ]) {
+        if (!launcher || launcher.exitCode !== null || launcher.signalCode !== null) continue;
+        const exited = once(launcher, "exit");
+        await writeFile(join(directory, "control"), "quit");
+        const finished = await Promise.race([exited.then(() => true), delay(3000, false, { ref: false })]);
+        if (!finished) {
+          if (pid) {
             try {
-              process.kill(fixturePid, "SIGTERM");
-            } catch {}
-          child.kill("SIGTERM");
+              process.kill(pid, "SIGTERM");
+            } catch (error) {
+              if (error.code !== "ESRCH") throw error;
+            }
+          }
+          launcher.kill("SIGTERM");
         }
       }
       await rm(root, { recursive: true, force: true });
     }
+  }
+);
+
+test("native cursor is ordered above its target without taking focus or receiving mouse input", async (t) => {
+  if (process.platform !== "darwin") return t.skip("macOS native cursor");
+  const root = await mkdtemp(join(tmpdir(), "formicand-cursor-"));
+  try {
+    const binary = join(root, "cursor-probe");
+    execFileSync("/usr/bin/xcrun", [
+      "swiftc",
+      "-parse-as-library",
+      "src/gui/macos-cursor.swift",
+      "test/fixtures/computer-cursor.swift",
+      "-o",
+      binary
+    ]);
+    try {
+      execFileSync(binary, { timeout: 10000 });
+    } catch (error) {
+      if (error.status === 77) return t.skip("No display attached");
+      throw error;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test(
+  "native Chrome observations distinguish static content, slow navigation, and a loading screen",
+  { timeout: 40_000 },
+  async (t) => {
+    if (process.platform !== "darwin") return t.skip("requires macOS");
+    try {
+      await access("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    } catch (error) {
+      if (error.code === "ENOENT") return t.skip("requires installed Chrome");
+      throw error;
+    }
+    const driver = new MacComputerDriver();
+    const status = await driver.status();
+    if (
+      !status.available ||
+      !status.screenRecording ||
+      !status.accessibility ||
+      status.controlAvailable === false
+    )
+      return t.skip("requires an unlocked desktop with native capture and input permissions");
+
+    const browser = await chromium.launch({ channel: "chrome", headless: false });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const title = `Formicand render fixture ${process.pid}`;
+    const inputs = [];
+    page.on("console", (message) => {
+      if (message.text() === "fixture click") inputs.push(message.text());
+    });
+    await page.route(/^http:\/\/(?:formicand-render|formicand-topic)\.test\//, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>${title}</title>
+        <style>body{background:#385ea8}main,main a{position:fixed;inset:0;display:grid;place-items:center}</style>
+        <nav>Forum navigation</nav><main><a href="http://formicand-topic.test/topic">Topic list</a></main>
+        <script>
+          const main = document.querySelector("main");
+          function loading() {
+            document.body.style.background = "white";
+            main.setAttribute("aria-busy", "true");
+            main.innerHTML = '<div role="status">Loading…</div>';
+          }
+          if (location.pathname === "/topic") {
+            loading();
+            setTimeout(() => {
+              document.body.style.background = "#299765";
+              main.removeAttribute("aria-busy");
+              main.innerHTML = '<a href="/next">Topic body</a>';
+            }, 4800);
+          }
+          main.onclick = event => {
+            console.log("fixture click");
+            if (location.pathname !== "/topic") return;
+            event.preventDefault();
+            history.pushState(null, "", "/next");
+            loading();
+          };
+        </script>`
+      })
+    );
+    await page.goto("http://formicand-render.test/");
+    let target;
+    for (let attempt = 0; attempt < 20 && !target; attempt++) {
+      target = (await driver.status()).windows.find((window) => window.title.includes(title));
+      if (!target) await delay(100);
+    }
+    assert.ok(target, "isolated Chrome window missing");
+    const computer = new ComputerUse(driver);
+    t.after(() => computer.stop("fixture", "ended"));
+    const { sessionId } = await computer.authorize("fixture", target.pid, target.windowId, "control");
+    const observed = await computer.observe("fixture", sessionId, undefined, 1);
+    assert.equal(observed.accessibility.elements.length, 1);
+    assert.equal(observed.pageLoadState, "content_present");
+    assert.equal(observed.renderStability, "verified");
+    async function click(frame) {
+      const result = await computer.act(
+        "fixture",
+        sessionId,
+        frame.observationId,
+        {
+          type: "click",
+          x: Math.floor(frame.width * 0.5),
+          y: Math.floor(frame.height * 0.6),
+          button: "left"
+        },
+        undefined,
+        true
+      );
+      assert.equal(result.dispatchStatus, "sent");
+      assert.ok(result.observation, result.observationError);
+      return result.observation;
+    }
+    function isWhite(frame) {
+      const pixels = PNG.sync.read(Buffer.from(frame.image, "base64"));
+      const offset = 4 * (Math.floor(pixels.height * 0.75) * pixels.width + Math.floor(pixels.width * 0.7));
+      return pixels.data.subarray(offset, offset + 3).every((channel) => channel > 230);
+    }
+    const topic = await click(observed);
+    assert.equal(topic.renderStability, "verified");
+    assert.equal(topic.pageLoadState, "content_present");
+    assert.match(topic.accessibilityText, /Topic body/);
+    assert.equal(isWhite(topic), false);
+    const loading = await click(topic);
+    assert.equal(loading.renderStability, "unverified");
+    assert.equal(loading.pageLoadState, "loading");
+    assert.equal(isWhite(loading), true);
+    await page.evaluate(() => {
+      const main = document.querySelector("main");
+      main.removeAttribute("aria-busy");
+      main.innerHTML = "<p>Animated topic</p>";
+      main.animate([{ opacity: 1 }, { opacity: 0.2 }], {
+        duration: 1200,
+        iterations: Infinity,
+        direction: "alternate"
+      });
+    });
+    const animated = await computer.observe("fixture", sessionId);
+    assert.equal(animated.pageLoadState, "content_present");
+    assert.equal(animated.renderStability, "unverified");
+    await page.evaluate(() => document.querySelector("main").replaceChildren());
+    const empty = await computer.observe("fixture", sessionId);
+    assert.equal(empty.pageLoadState, "empty");
+    assert.equal(empty.renderStability, "unverified");
+    assert.equal(inputs.length, 2);
   }
 );

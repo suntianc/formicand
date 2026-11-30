@@ -1,4 +1,8 @@
 export default {
+  选择共享应用或窗口: "Share an app or window",
+  已共享目标数: "Shared targets",
+  "开启后，Agent 可访问所有可见应用窗口，选中窗口时自动共享。":
+    "Once enabled, the agent can access all visible app windows. Selecting a window starts sharing it.",
   执行进程退出: "Execution process exited",
   "本次执行进程未能正常结束。": "The execution process did not finish normally.",
   模型服务安全策略拒绝: "Request rejected by provider safety policy",
@@ -626,6 +630,11 @@ export default {
   "当前对话已停止，需手动恢复窗口访问": "This conversation stopped; resume window access manually",
   窗口访问暂不可用: "Window access is temporarily unavailable",
   等待系统授权: "Waiting for system permission",
+  "窗口访问设置已保留，升级授权组件后需确认一次":
+    "Window access settings were kept. Confirm once for the updated authorization helper.",
+  "窗口访问设置已保留，系统钥匙串暂不可用":
+    "Window access settings were kept. The system Keychain is currently unavailable.",
+  重新读取窗口授权: "Check saved window access",
   等待本机确认: "Waiting for confirmation on this machine",
   请先开启屏幕录制和辅助功能: "Enable screen recording and accessibility first",
   "执行主机：": "Executor host: ",

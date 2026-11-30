@@ -123,6 +123,7 @@ test("client sessions can inspect and pause but cannot prompt or grant host perm
     (await fixture.request("/api/host/computer/approve", { token, body: fixture.identity })).status,
     403
   );
+  assert.equal((await fixture.host({ operation: "retry-consent" }, token)).status, 403);
   assert.equal(prompts, 0);
   assert.equal(approvals, 0);
   assert.equal((await fixture.host({ operation: "permissions", permission: "accessibility" })).status, 200);
@@ -355,9 +356,22 @@ test("host permission recovery and takeover invalidate old observations and targ
   let screenRecording = false;
   let permissionPrompts = 0;
   let confirmations = 0;
+  let approvedReceipt;
   const effects = [];
   const fixture = await dashboardFixture(t, {
-    computerApprovalAuthenticate: async () => (++confirmations, true),
+    computerApprovalAuthenticate: async ({ receipt }) => {
+      confirmations++;
+      approvedReceipt = receipt;
+      return true;
+    },
+    computerConsentNative: async (op, _backendId, receipt) => {
+      assert.ok(approvedReceipt && receipt === approvedReceipt);
+      if (op === "forget") {
+        approvedReceipt = undefined;
+        return "absent";
+      }
+      return op === "pause" ? "paused" : "active";
+    },
     computerDriver: {
       status: async () => ({
         available: true,

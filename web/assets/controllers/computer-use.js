@@ -7,11 +7,12 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
   const section = document.createElement("details");
   section.className = "computer-setting";
   section.setAttribute("aria-label", ui("窗口访问"));
-  section.innerHTML = ui`<summary class="profile-setting"><span class="settings-row-copy"><span class="settings-row-icon">${icon("layout")}</span><span><strong>窗口访问</strong><small id="computer-access-state" data-computer-state role="status"></small></span></span><span class="settings-row-action">设置${icon("chevron-right")}</span></summary><div class="computer-setting-content"><p>允许所有对话观察并操作全部应用窗口。</p>
+  section.innerHTML = ui`<summary class="profile-setting"><span class="settings-row-copy"><span class="settings-row-icon">${icon("layout")}</span><span><strong>窗口访问</strong><small id="computer-access-state" data-computer-state role="status"></small></span></span><span class="settings-row-action">设置${icon("chevron-right")}</span></summary><div class="computer-setting-content"><p data-computer-scope>允许所有对话观察并操作全部应用窗口。</p>
     <div class="computer-permission-actions">
       <button class="app-button is-secondary" type="button" data-computer-permission="screenRecording">开启屏幕录制</button>
       <button class="app-button is-secondary" type="button" data-computer-permission="accessibility">开启辅助功能</button>
       <button class="app-button" id="computer-access-enabled" type="button" aria-pressed="false" aria-describedby="computer-access-state">开启窗口访问</button>
+      <button class="app-button is-secondary" data-computer-share type="button" hidden>选择共享应用或窗口</button>
     </div>
     <p data-computer-permissions role="status" hidden></p>
     <p data-computer-error role="alert" hidden></p></div>`;
@@ -31,6 +32,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     pendingPolicy,
     warning,
     approvalRequired = false,
+    consentRestoreIssue,
     permissions,
     takeoverShortcut,
     generation = 0,
@@ -38,6 +40,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     permissionRequest = 0,
     viewedTaskId,
     timer,
+    picking = false,
     polling = false;
   const pendingPermissions = new Set();
 
@@ -77,7 +80,9 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
           ? ui("取消开启窗口访问")
           : ui("关闭窗口访问")
       : approvalRequired
-        ? ui("确认并开启窗口访问")
+        ? consentRestoreIssue === "keychain_unavailable"
+          ? ui("重新读取窗口授权")
+          : ui("确认并开启窗口访问")
         : ui("开启窗口访问");
     toggle.setAttribute("aria-busy", String(pendingPolicy !== undefined));
     for (const button of section.querySelectorAll("[data-computer-permission]")) {
@@ -118,13 +123,25 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
                   ? ui("等待系统授权")
                   : ui("已开启")
               : approvalRequired
-                ? ui("等待本机确认")
+                ? consentRestoreIssue === "upgrade_required"
+                  ? ui("窗口访问设置已保留，升级授权组件后需确认一次")
+                  : consentRestoreIssue === "keychain_unavailable"
+                    ? ui("窗口访问设置已保留，系统钥匙串暂不可用")
+                    : ui("等待本机确认")
                 : warning ||
                   (permissions?.available === false
                     ? ui("执行主机窗口访问不可用")
                     : permissionsReady()
                       ? ui("已关闭")
                       : ui("请先开启屏幕录制和辅助功能"));
+    const shareButton = $("[data-computer-share]");
+    shareButton.hidden = !native || !permissions?.sharingPickerAvailable || !enabled || paused;
+    shareButton.disabled = shareButton.hidden || picking || pendingPolicy !== undefined;
+    $("[data-computer-scope]").textContent = permissions?.sharingPickerAvailable
+      ? permissions.sharedTargetCount
+        ? `${ui("已共享目标数")}: ${permissions.sharedTargetCount}`
+        : ui("开启后，Agent 可访问所有可见应用窗口，选中窗口时自动共享。")
+      : ui("允许所有对话观察并操作全部应用窗口。");
     const permissionState = (granted) => (granted ? ui("已开启") : ui("未开启"));
     const permissionList = () =>
       ui`屏幕录制：${permissionState(permissions.screenRecording)} · 辅助功能：${permissionState(
@@ -240,6 +257,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
         if (version !== generation) return;
         warning = policy.warning;
         approvalRequired = policy.approvalRequired === true;
+        consentRestoreIssue = policy.consentRestoreIssue;
       }
       await Promise.all([refreshAccess(), refreshPermissions()]);
       if (version === generation) error();
@@ -262,6 +280,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       if (version !== generation || result.cancelled) return;
       warning = result.warning;
       approvalRequired = false;
+      consentRestoreIssue = undefined;
       takeoverShortcut = result.takeoverShortcut;
       access = { policy: { enabled: result.enabled, mode: "control" }, paused: false };
       taskBlocked = false;
@@ -279,7 +298,10 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       error(reason.message);
       // eslint-disable-next-line no-restricted-syntax -- this is the recovery read after a failed save whose error is already shown; without a snapshot the previous approval flag stays
       const policy = await native({ operation: "policy-status" }).catch(() => undefined);
-      if (version === generation && policy) approvalRequired = policy.approvalRequired === true;
+      if (version === generation && policy) {
+        approvalRequired = policy.approvalRequired === true;
+        consentRestoreIssue = policy.consentRestoreIssue;
+      }
       // eslint-disable-next-line no-restricted-syntax -- the same recovery path: failing to re-read access leaves the last known values behind the already-reported error
       await Promise.all([refreshAccess(), refreshPermissions()]).catch(() => {});
     } finally {
@@ -296,6 +318,10 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
     try {
       const result = await native({ operation });
       if (version !== generation || result?.cancelled) return;
+      if (operation === "retry-consent") {
+        await refresh();
+        return;
+      }
       pendingPolicy = undefined;
       access = { ...access, paused: operation === "pause" };
       if (operation === "resume") taskBlocked = false;
@@ -323,9 +349,26 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       paint();
     }
   }
+  $("[data-computer-share]").addEventListener("click", async () => {
+    if (!native || picking) return;
+    picking = true;
+    error();
+    paint();
+    try {
+      await native({ operation: "share" });
+      await refreshPermissions();
+    } catch (reason) {
+      error(reason.message);
+    } finally {
+      picking = false;
+      paint();
+    }
+  });
   toggle.addEventListener("click", () => {
     if (access.policy.enabled && (access.paused || taskBlocked) && pendingPolicy === undefined)
       void control("resume");
+    else if (approvalRequired && consentRestoreIssue === "keychain_unavailable")
+      void control("retry-consent");
     else void savePolicy();
   });
   for (const button of section.querySelectorAll("[data-computer-permission]"))
@@ -352,6 +395,7 @@ export function installComputerUse({ api, getSelectedTaskId, getTaskLabel, showT
       permissions = undefined;
       pendingPolicy = undefined;
       approvalRequired = false;
+      consentRestoreIssue = undefined;
       warning = undefined;
       takeoverShortcut = undefined;
       taskBlocked = false;

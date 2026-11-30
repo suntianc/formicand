@@ -228,6 +228,9 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   function describe(host, item, ancestors) {
     const { kind, animation, id } = item;
     if (
+      // Expanded process rows move as tool output streams. Keep their ant in the same
+      // scrolling surface as the text so each scroll does not hand it between two layers.
+      (kind === "ant" && host.closest(".process-segment[open], .execution-history[open]")) ||
       !item.unclipped ||
       !item.uncovered ||
       !host.isConnected ||

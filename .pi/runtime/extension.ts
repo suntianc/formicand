@@ -820,6 +820,9 @@ async function registerMainExtension(pi: ExtensionAPI) {
   registerWebSearchTools(pi, web);
   registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace);
   const browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
+  pi.on("agent_end", async () => {
+    await browserTools.releaseHandoff();
+  });
   const cuaScripts = registerCuaScriptTools(cuaBridge.capturePi, cuaBridge.dispatch);
   pi.on("session_shutdown", async () => {
     if (lifecycle.sessionContext) {

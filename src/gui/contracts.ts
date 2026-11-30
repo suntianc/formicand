@@ -3,7 +3,7 @@ export type GuiAction =
   | { type: "click"; x: number; y: number; button: "left" | "right" }
   | { type: "type"; text: string }
   | { type: "key"; keys: string[] }
-  | { type: "press"; elementId: string }
+  | { type: "press" | "confirm"; elementId: string }
   | { type: "set_value"; elementId: string; value: string }
   | { type: "activate" };
 export interface GuiObservation {

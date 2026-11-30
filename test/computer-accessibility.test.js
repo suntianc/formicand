@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PNG } from "pngjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { ComputerUse, ComputerUseError, computerAction } from "../dist/src/gui/computer-use.js";
 
@@ -31,7 +32,7 @@ const frame = (elements = [node()], fields = {}) => ({
   accessibility: { elements, available: true, truncated: false },
   ...fields
 });
-function fixture(overrides = {}) {
+function fixture(overrides = {}, clock) {
   const effects = [];
   const driver = {
     status: async () => ({ available: true, screenRecording: true, accessibility: true, windows: [target] }),
@@ -41,10 +42,86 @@ function fixture(overrides = {}) {
     },
     ...overrides
   };
-  return { computer: new ComputerUse(driver), effects };
+  return { computer: new ComputerUse(driver, clock), effects };
 }
 const authorize = (computer, mode = "control") =>
   computer.authorize("task", target.pid, target.windowId, mode);
+
+test("coordinate clicks, AX presses and keys request settled feedback against the consumed frame", async () => {
+  let inputs = 0;
+  const { computer } = fixture({
+    act: async () => {
+      inputs++;
+    },
+    observe: async (_target, _signal, _limit, _start, sampling) => {
+      const changed = inputs > 0 && sampling?.beforeAction === String(inputs - 1).repeat(64);
+      const pixels = new PNG({ width: 1, height: 1 });
+      pixels.data.set([changed ? inputs : 0, 0, 0, 255]);
+      return frame([node()], {
+        image: PNG.sync.write(pixels).toString("base64"),
+        pixelDigest: String(changed ? inputs : 0).repeat(64),
+        previousImageHash: changed ? String(inputs).repeat(64) : undefined,
+        accessibilityText: changed ? "destination " + inputs : "old page"
+      });
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  let observed = await computer.observe("task", sessionId);
+  for (const type of ["click", "press", "key"]) {
+    const action =
+      type === "click"
+        ? { type, x: 0, y: 0, button: "left" }
+        : type === "press"
+          ? { type, elementId: observed.accessibility.elements[0].elementId }
+          : { type, keys: ["PageDown"] };
+    const result = await computer.act("task", sessionId, observed.observationId, action, undefined, true);
+    assert.equal(result.dispatchStatus, "sent");
+    assert.equal(Object.hasOwn(result, "effectVerified"), false);
+    assert.notEqual(result.observation.image, observed.image);
+    observed = result.observation;
+    assert.equal(observed.accessibilityText, "destination " + inputs);
+    assert.equal(observed.renderStability, "verified");
+    assert.equal(observed.renderEvidence, "pixels_settled");
+    assert.equal(observed.pixelDigest, undefined);
+  }
+  assert.equal(inputs, 3);
+});
+
+test("web screenshot verification requires matching consecutive images and readable page content", async () => {
+  for (const [previousImageHash, pageLoadState, expected] of [
+    ["static", "content_present", "verified"],
+    ["different", "content_present", "unverified"],
+    ["static", "loading", "unverified"],
+    ["static", "empty", "unverified"],
+    ["static", "unknown", "unverified"],
+    [undefined, "content_present", "unverified"],
+    ["static", undefined, "verified"]
+  ]) {
+    const { computer, effects } = fixture({
+      observe: async () =>
+        frame([], { pixelDigest: "static", previousImageHash, pageLoadState, documentId: "legacy-private" })
+    });
+    const { sessionId } = await authorize(computer);
+    const before = await computer.observe("task", sessionId);
+    const result = await computer.act(
+      "task",
+      sessionId,
+      before.observationId,
+      { type: "click", button: "left", x: 0, y: 0 },
+      undefined,
+      true
+    );
+    for (const observed of [before, result.observation, computer.preview("task")]) {
+      assert.equal(observed.renderStability, expected);
+      assert.equal(observed.pageLoadState, pageLoadState);
+      assert.equal(observed.renderEvidence, expected === "verified" ? "pixels_settled" : undefined);
+      assert.equal(Object.hasOwn(observed, "previousImageHash"), false);
+      assert.equal(Object.hasOwn(observed, "documentId"), false);
+    }
+    assert.equal(effects.length, 1);
+    computer.stop("task", "ended");
+  }
+});
 
 test("AX actions use observation-scoped IDs, preserve internal native identity, and never expose native references", async () => {
   const { computer, effects } = fixture();
@@ -75,6 +152,42 @@ test("AX actions use observation-scoped IDs, preserve internal native identity, 
     }),
     { errorCode: "stale_observation" }
   );
+});
+
+test("a slow AX action reobserves the same control once and refuses a replaced control or a timed-out coordinate", async () => {
+  let now = 1000,
+    state = "first",
+    captures = 0;
+  const { computer, effects } = fixture(
+    {
+      observe: async () => {
+        captures++;
+        return frame([node({ role: "AXTextField", actions: ["set_value"], fingerprint: state })]);
+      }
+    },
+    () => now
+  );
+  const grant = await authorize(computer);
+  const observe = () => computer.observe("task", grant.sessionId);
+  const act = (obs, action) => computer.act("task", grant.sessionId, obs.observationId, action);
+  const fill = (obs) =>
+    act(obs, { type: "set_value", value: "updated", elementId: obs.accessibility.elements[0].elementId });
+  const first = await observe();
+  now += 100_000;
+  await fill(first);
+  await assert.rejects(fill(first), { errorCode: "stale_observation" });
+  assert.equal(captures, 2);
+  const second = await observe();
+  now += 100_000;
+  state = "changed";
+  await assert.rejects(fill(second), { errorCode: "stale_element", dispatchStatus: "not_sent" });
+  const third = await observe();
+  now += 31_000;
+  await assert.rejects(act(third, { type: "click", button: "left", x: 0, y: 0 }), {
+    errorCode: "stale_observation",
+    dispatchStatus: "not_sent"
+  });
+  assert.deepEqual(effects, [{ type: "set_value", elementId: "root", value: "updated" }]);
 });
 
 test("AX actions reject unsupported/disabled/secure controls and observation-only grants", async () => {
@@ -161,10 +274,81 @@ test("text/value waits and timeout supply current observation without claiming t
     30
   );
   assert.equal(timeout.status, "timeout");
+  assert.equal(timeout.timeoutReason, "condition_not_met");
   assert.equal(typeof timeout.observation.observationId, "string");
   assert.equal(timeout.observation.image, image);
-  assert.equal(timeout.effectVerified, undefined);
+  assert.equal(Object.hasOwn(timeout, "effectVerified"), false);
   assert.ok(timeout.waitedMs < 300, "polling must respect the deadline");
+});
+
+test("deep window text and actionable controls beyond the first 200 remain reachable", async () => {
+  let now = 1;
+  const tree = Array.from({ length: 520 }, (_, i) =>
+    node({
+      elementId: String(i),
+      ...(i ? { parentId: "0" } : {}),
+      path: i ? [i - 1] : [],
+      identity: "node-" + i,
+      name: i === 440 ? "默认收藏夹" : "row " + i,
+      role: i === 440 ? "AXLink" : "AXGroup"
+    })
+  );
+  const limits = [];
+  let slow = false;
+  const { computer, effects } = fixture(
+    {
+      observe: async (_target, _signal, limit = 200) => {
+        limits.push(limit);
+        return frame([], {
+          accessibilityText: "summary prefix",
+          accessibility: {
+            available: true,
+            truncated: tree.length > limit,
+            elements: tree.slice(0, slow && limit === 200 ? 33 : limit)
+          }
+        });
+      }
+    },
+    () => now
+  );
+  const grant = await authorize(computer);
+  const initial = await computer.observe("task", grant.sessionId);
+  assert.equal(initial.accessibility.elements.length, 200);
+  const expanded = await computer.observe("task", grant.sessionId, undefined, 600);
+  assert.equal(expanded.accessibility.elements.length, 520);
+  await assert.rejects(async () => computer.observe("task", grant.sessionId, undefined, 1201), /maxElements/);
+  slow = true;
+  const waited = await computer.wait(
+    "task",
+    grant.sessionId,
+    { type: "accessibility_text", text: "默认收藏夹", state: "present" },
+    1500
+  );
+  assert.equal(waited.status, "condition_met");
+  const result = waited.observation;
+  assert.deepEqual(waited.scan, { elementCount: 520, available: true, truncated: false });
+  assert.equal(result.accessibility.truncated, true);
+  assert.ok(result.accessibility.elements.length <= 200);
+  assert.ok(result.accessibilityText.includes("默认收藏夹"));
+  const link = result.accessibility.elements.find((el) => el.name === "默认收藏夹");
+  assert.equal(result.accessibility.elements[0].elementId, link.parentId);
+  now += 100_000;
+  await computer.act("task", grant.sessionId, result.observationId, {
+    type: "press",
+    elementId: link.elementId
+  });
+  assert.deepEqual(effects, [{ type: "press", elementId: "440" }]);
+  assert.ok(limits.at(-1) > 440);
+  const joined = "默认收藏夹\nAXGroup · row 441";
+  const multiline = await computer.wait(
+    "task",
+    grant.sessionId,
+    { type: "accessibility_text", text: joined, state: "present" },
+    1500
+  );
+  assert.equal(multiline.status, "condition_met");
+  assert.ok(multiline.observation.accessibilityText.includes(joined));
+  assert.ok(multiline.observation.accessibility.elements.some((el) => el.name === "row 441"));
 });
 
 test("incomplete/unavailable AX observations cannot prove text or element absence", async () => {
@@ -180,8 +364,14 @@ test("incomplete/unavailable AX observations cannot prove text or element absenc
     for (const condition of [
       { type: "element", name: "missing", state: "absent" },
       { type: "accessibility_text", text: "not in visible prefix", state: "absent" }
-    ])
-      assert.equal((await computer.wait("task", grant.sessionId, condition, 10)).status, "timeout");
+    ]) {
+      const timeout = await computer.wait("task", grant.sessionId, condition, 10);
+      assert.equal(timeout.status, "timeout");
+      assert.equal(
+        timeout.timeoutReason,
+        fields.available ? "accessibility_truncated" : "accessibility_unavailable"
+      );
+    }
   }
   const { computer } = fixture({
     observe: async () =>
@@ -349,4 +539,148 @@ test("unknown native delivery stays unknown, explicit sent failure stays sent, n
     });
     assert.equal(attempts, 1);
   }
+});
+
+test("confirmation is scoped to a control that explicitly supports it", async () => {
+  const { computer, effects } = fixture({ observe: async () => frame([node({ actions: ["confirm"] })]) });
+  const { sessionId } = await authorize(computer);
+  const observed = await computer.observe("task", sessionId);
+  const elementId = observed.accessibility.elements[0].elementId;
+  await assert.rejects(computer.act("task", sessionId, observed.observationId, { type: "press", elementId }));
+  await computer.act("task", sessionId, observed.observationId, { type: "confirm", elementId });
+  assert.deepEqual(effects, [{ type: "confirm", elementId: "root" }]);
+});
+
+test("window cursors resume past 1200, expire on replacement and preserve deep AX credentials", async () => {
+  let now = 1;
+  const total = 1505;
+  const budgets = [];
+  const { computer, effects } = fixture(
+    {
+      observe: async (_target, _signal, limit, cursor) => {
+        const start = cursor?.path[0] ?? 0;
+        budgets.push(limit);
+        const end = Math.min(total, start + limit);
+        const elements = Array.from({ length: end - start }, (_, n) => {
+          const i = start + n;
+          return node({ elementId: String(i), path: [i], name: i === total - 1 ? "下一页" : "row " + i });
+        });
+        return frame(elements, {
+          accessibilityText: "",
+          accessibility: {
+            available: true,
+            elements,
+            truncated: end < total,
+            ...(end < total
+              ? { next: { path: [end], identities: ["root", String(end)] }, incomplete: false }
+              : {})
+          }
+        });
+      }
+    },
+    () => now
+  );
+  const { sessionId } = await authorize(computer);
+  const first = await computer.observe("task", sessionId, undefined, 1200);
+  assert.equal(typeof first.nextCursor, "string");
+  const last = await computer.observe("task", sessionId, undefined, 1200, first.nextCursor);
+  assert.equal(last.accessibility.elements[0].name, "row 1200");
+  assert.equal(last.nextCursor, undefined);
+  await assert.rejects(computer.observe("task", sessionId, undefined, 10, first.nextCursor), {
+    errorCode: "stale_cursor"
+  });
+  const result = await computer.wait(
+    "task",
+    sessionId,
+    { type: "element", name: "下一页", state: "present" },
+    2000
+  );
+  assert.equal(result.scan.elementCount, total);
+  assert.equal(result.status, "condition_met");
+  now += 60000;
+  await computer.act("task", sessionId, result.observation.observationId, {
+    type: "press",
+    elementId: result.observation.accessibility.elements.find((e) => e.name === "下一页").elementId
+  });
+  assert.deepEqual(effects, [{ type: "press", elementId: "1504" }]);
+  assert.equal(budgets.at(-1), 1200);
+  for (const [name, expected] of [
+    ["row 10", "timeout"],
+    ["不存在", "condition_met"]
+  ]) {
+    assert.equal(
+      (await computer.wait("task", sessionId, { type: "element", name, state: "absent" }, 350)).status,
+      expected
+    );
+  }
+});
+
+test("stalled pages keep the same continuation and never invent cross-page text", async () => {
+  const anchor = { path: [1], identities: ["root", "node"] };
+  let stall = true;
+  const { computer } = fixture({
+    observe: async (_target, _signal, _limit, start) => {
+      const elements = start && stall ? [] : [node({ name: start ? "B" : "A" })];
+      const next = (!start || stall) && anchor;
+      return frame(elements, {
+        accessibilityText: "",
+        accessibility: { available: true, elements, truncated: !!next, ...(next ? { next } : {}) }
+      });
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  const page = await computer.observe("task", sessionId);
+  await assert.rejects(computer.observe("task", sessionId, undefined, 200, page.nextCursor), {
+    errorCode: "scan_stalled"
+  });
+  stall = false;
+  assert.equal(
+    (await computer.observe("task", sessionId, undefined, 200, page.nextCursor)).accessibility.elements[0]
+      .name,
+    "B"
+  );
+  const cond = (text) => ({ type: "accessibility_text", text, state: "present" });
+  stall = true;
+  const timeout = await computer.wait("task", sessionId, cond("A\n\nAXButton · B"), 100);
+  assert.equal(timeout.timeoutReason, "accessibility_truncated");
+  stall = false;
+  assert.equal(
+    (await computer.wait("task", sessionId, cond("A\nAXButton · B"), 200)).status,
+    "condition_met"
+  );
+  assert.equal((await computer.wait("task", sessionId, cond("A\n\nAXButton · B"), 100)).status, "timeout");
+});
+
+test("wait restarts at the root after navigation invalidates a native page anchor", async () => {
+  const starts = [];
+  let navigated = false;
+  const { computer } = fixture({
+    observe: async (_target, _signal, _limit, start) => {
+      starts.push(start?.path);
+      if (start) {
+        navigated = true;
+        throw new ComputerUseError(409, "tree changed", "stale_cursor", "not_sent", true);
+      }
+      const elements = [node({ name: navigated ? "新页面" : "旧页面" })];
+      return frame(elements, {
+        accessibilityText: "",
+        accessibility: {
+          elements,
+          available: true,
+          truncated: !navigated,
+          ...(!navigated ? { next: { path: [2], identities: ["old-root", "old-child"] } } : {})
+        }
+      });
+    }
+  });
+  const { sessionId } = await authorize(computer);
+  const result = await computer.wait(
+    "task",
+    sessionId,
+    { type: "element", name: "新页面", state: "present" },
+    500
+  );
+  assert.equal(result.status, "condition_met");
+  assert.deepEqual(starts, [undefined, [2], undefined]);
+  assert.equal(result.scan.elementCount, 1);
 });

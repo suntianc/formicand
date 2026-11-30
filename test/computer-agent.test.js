@@ -316,6 +316,7 @@ for (const globalPolicy of [false, true, "run-exit"])
         );
         const observation = payload.observation ?? payload;
         assert.match(observation.imageRef, /^img_/);
+        assert.deepEqual(observation.visualFeedback, { imageIncluded: true });
         const stored = await createImageArchive({
           taskDirectory: join(root, "workspace", "computer-agent")
         }).read(observation.imageRef);
@@ -330,7 +331,7 @@ for (const globalPolicy of [false, true, "run-exit"])
         );
         assert.equal(result.dispatched, true);
         assert.equal(result.dispatchStatus, "sent");
-        assert.equal(result.effectVerified, false);
+        assert.equal(Object.hasOwn(result, "effectVerified"), false);
         assert.equal(result.requiresObservation, false);
         assert.equal(typeof result.observation.observationId, "string");
         assert.equal(result.observation.image, undefined);

@@ -1,3 +1,5 @@
+import { atomicWrite } from "../storage/atomic-file.js";
+import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { id } from "../domain/types.js";
@@ -176,10 +178,15 @@ export async function ensureBackendIdentity(paths: BackendPaths): Promise<Backen
 }
 
 export async function writeBackendInstance(paths: BackendPaths, value: BackendInstance): Promise<void> {
-  await mkdir(paths.runtimeDir, { recursive: true });
-  const temporary = `${paths.instancePath}.tmp-${process.pid}-${Date.now()}`;
-  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  await rename(temporary, paths.instancePath);
+  const endpoint = runBackendEndpointPath(paths.runtimeDir, value.backendId);
+  await atomicWrite(endpoint, JSON.stringify({ pid: value.pid, port: value.port }), { mode: 0o600 });
+  try {
+    // Publish readiness after the resident tools can find their listener.
+    await atomicWrite(paths.instancePath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  } catch (error) {
+    await rm(endpoint, { force: true });
+    throw error;
+  }
 }
 
 export async function writeBackendStarting(paths: BackendPaths, value: BackendStarting): Promise<void> {
@@ -194,8 +201,8 @@ export async function removeBackendInstance(
   paths: BackendPaths,
   expected?: { pid: number; token?: string }
 ): Promise<void> {
+  const current = await readBackendInstance(paths);
   if (expected) {
-    const current = await readBackendInstance(paths);
     if (
       current.value &&
       (current.value.pid !== expected.pid ||
@@ -203,6 +210,8 @@ export async function removeBackendInstance(
     )
       return;
   }
+  if (current.value)
+    await rm(runBackendEndpointPath(paths.runtimeDir, current.value.backendId), { force: true });
   await rm(paths.instancePath, { force: true });
 }
 

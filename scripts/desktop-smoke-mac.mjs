@@ -97,7 +97,7 @@ const model = createServer(async (req, res) => {
       if (
         result?.mimeType !== "image/png" ||
         !result?.observationId ||
-        result?.visualFeedback?.delivered !== false
+        result?.visualFeedback?.imageIncluded !== false
       )
         throw new Error("Desktop computer observation failed");
       send({ content: "电脑操作观察验证成功" });

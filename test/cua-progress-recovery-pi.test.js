@@ -66,7 +66,7 @@ Expected outcome: a saved receipt for ${operation}, containing receipt-1.
 ${state === "confirmed" ? `- confirmed: ${operation} saved; evidence ${download.path}; sha256 ${download.sha256}.` : "- (no confirmed business milestone yet)"}
 
 ## Important information/constraints
-- Progress: ${state}; dispatchStatus: sent; effectVerified: false.
+- Progress: ${state}; dispatchStatus: sent.
 - Evidence: imageRef ${imageRef}; status URL ${business.url}/status.
 - Machine check: ${checked ? `file reread matched operation, receiptId and saved flag; sha256 ${download.sha256}.` : "input delivery only; no saved receipt has been checked."}
 - Model judgment: ${checked ? "live status page reports the saved receipt; visual interpretation is separate from the file check." : "the UI says dispatched, which does not establish business completion."}
@@ -161,7 +161,7 @@ ${state === "confirmed" ? `- confirmed: ${operation} saved; evidence ${download.
               withoutMainState(text(body.messages.findLast((message) => message.role === "tool").content))
             );
             assert.equal(action.dispatchStatus, "sent");
-            assert.equal(action.effectVerified, false);
+            assert.equal(Object.hasOwn(action, "effectVerified"), false);
             assert.equal((await business.receipts()).length, 1);
             oldPageId = pageId;
             hardCrash = killFixtureChild(child);
@@ -316,7 +316,7 @@ ${state === "confirmed" ? `- confirmed: ${operation} saved; evidence ${download.
         (event) => event.type === "tool_execution_end" && event.toolName === "browser_act"
       ).result.details;
       assert.equal(submitted.dispatchStatus, "sent");
-      assert.equal(submitted.effectVerified, false, "delivery alone must not claim business verification");
+      assert.equal(Object.hasOwn(submitted, "effectVerified"), false);
       assert.equal(
         (await business.receipts()).length,
         1,

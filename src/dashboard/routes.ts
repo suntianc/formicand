@@ -193,8 +193,10 @@ export function createDashboardHandler(
         if (request.url === "/api/host/computer/approve") {
           if (principal.kind !== "host")
             throw new HttpError(403, "只有执行主机可以请求本机确认", "host_credential_required");
-          if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt"].includes(key)))
+          if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt", "remember"].includes(key)))
             throw new HttpError(400, "无效的本机身份验证请求");
+          if (body.remember !== undefined && body.remember !== true)
+            throw new HttpError(400, "无效的授权用途");
           const controller = new AbortController();
           let issued: string | undefined;
           const disconnected = () => {
@@ -207,7 +209,11 @@ export function createDashboardHandler(
           response.once("close", disconnected);
           response.once("finish", finished);
           try {
-            const approval = await ports.computerApproval.approve(identity, controller.signal);
+            const approval = await ports.computerApproval.approve(
+              identity,
+              controller.signal,
+              body.remember === true
+            );
             if (controller.signal.aborted) {
               ports.computerApproval.revokeIfCurrent(approval.token);
               return;
@@ -223,18 +229,16 @@ export function createDashboardHandler(
           return;
         }
         const input = body.input as { operation?: unknown; enabled?: unknown } | undefined;
+        const hostOnly = input?.operation === "permissions" || input?.operation === "retry-consent";
         const safe =
           input?.operation === "status" ||
           input?.operation === "access" ||
-          input?.operation === "permissions" ||
+          hostOnly ||
           input?.operation === "pause" ||
           input?.operation === "end" ||
           input?.operation === "release-sessions" ||
           (input?.operation === "policy" && input.enabled === false);
-        if (
-          principal.kind !== "host" &&
-          (input?.operation === "permissions" || (!safe && input?.operation !== "revoke-approval"))
-        )
+        if (principal.kind !== "host" && (hostOnly || (!safe && input?.operation !== "revoke-approval")))
           throw new HttpError(403, "请在执行主机处理窗口访问权限", "host_credential_required");
         if (
           !safe &&
@@ -323,7 +327,17 @@ export function createDashboardHandler(
       }
       // Bind desktop request epochs before any awaited router can cross a
       // stop/revoke/resume boundary while this request is still being admitted.
-      if (await handleComputerRequest(request, response, url, ports.computer, locateTask)) return;
+      if (
+        await handleComputerRequest(
+          request,
+          response,
+          url,
+          ports.computer,
+          locateTask,
+          ports.computerHostRequest
+        )
+      )
+        return;
       if (
         ports.projectData &&
         (await handleProjectDataRequest(request, response, url, {

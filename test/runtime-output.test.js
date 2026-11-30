@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { streamRunEvents } from "../dist/src/dashboard/event-stream.js";
-import { readTaskRuntimeEvents } from "../dist/src/runtime/conversation-history.js";
+import {
+  readTaskRuntimeEvents,
+  settledRuntimeEvents,
+  viewRuntimeEvent
+} from "../dist/src/runtime/conversation-history.js";
 import { RuntimeOutputRecorder, runtimeLogEvents } from "../dist/src/runtime/runtime-output.js";
 
 const delta = (text) => ({
@@ -26,6 +30,34 @@ async function fixture(t) {
 
 const ids = (records) =>
   records.filter((record) => record.type === "runtime_event").map((record) => record.eventId);
+
+test("a page streams large untrimmed logs and keeps full tool detail available to the raw reader", async (t) => {
+  const { root, path } = await fixture(t);
+  const data = "a".repeat(256 * 1024);
+  const result = { content: [{ type: "image", data, mimeType: "image/png" }] };
+  const group = [
+    { type: "tool_execution_start", toolCallId: "c", args: { path: "demo", body: data } },
+    { type: "tool_execution_update", toolCallId: "c", partialResult: result },
+    { type: "tool_execution_end", toolCallId: "c", result },
+    { type: "message_end", message: { role: "toolResult", toolCallId: "c", timestamp: 1, ...result } },
+    { type: "agent_end", messages: [result] }
+  ]
+    .map(line)
+    .join("");
+  await fs.writeFile(
+    path,
+    "incomplete input\r\n" + group.repeat(21) + line({ type: "turn_start" }).trimEnd()
+  );
+  const raw = await readTaskRuntimeEvents(root, "task");
+  const page = await readTaskRuntimeEvents(root, "task", undefined, false, { limit: 12 });
+  assert.equal(
+    raw.find((row) => row.payload?.type === "tool_execution_end").payload.result.content[0].data,
+    data
+  );
+  assert.ok(JSON.stringify(page).length < 100_000);
+  const display = (rows) => settledRuntimeEvents(rows).map(viewRuntimeEvent);
+  assert.deepEqual(display(page), display(raw));
+});
 
 test("the log leaves out ended deltas but every event keeps its position", async (t) => {
   const { root, path } = await fixture(t);

@@ -2,7 +2,7 @@ import { ui } from "../ui/language.js";
 import { installWebSearchSettings } from "./web-search-settings.js";
 import { createSettingsBackend } from "./settings-backend.js";
 import { installModelProviders } from "./model-providers.js";
-import { installContextTrimSettings, installUtilityModelSettings } from "./utility-model-settings.js";
+import { installGeneralModelSettings } from "./utility-model-settings.js";
 
 /** Both hosts share one settings UI; keys are submitted once and never read back. */
 export function installDesktopSettings({ showToast, onSaved, host, api, identity = () => location.origin }) {
@@ -36,47 +36,22 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
     };
     return settingsBackend.request(path, options);
   };
+  const status = () => {
+    settingsBackend.bind();
+    return request("GET");
+  };
   const models = installModelProviders({
     panel: document.querySelector('[data-settings-panel="models"]'),
     request,
-    status: () => {
-      settingsBackend.bind();
-      return request("GET");
-    },
+    status,
     showToast,
     onSaved,
     errorMessage,
     identity
   });
   host?.onSection?.("models", () => void models.refresh());
-  const utilitySelect = document.querySelector("#utility-model-select");
-  if (utilitySelect) {
-    const utility = installUtilityModelSettings({
-      select: utilitySelect,
-      request,
-      status: () => {
-        settingsBackend.bind();
-        return request("GET");
-      },
-      showToast,
-      errorMessage
-    });
-    host?.onSection?.("general", () => void utility.refresh());
-  }
-  const trimToggle = document.querySelector("#context-trim-toggle");
-  if (trimToggle) {
-    const trim = installContextTrimSettings({
-      toggle: trimToggle,
-      request,
-      status: () => {
-        settingsBackend.bind();
-        return request("GET");
-      },
-      showToast,
-      errorMessage
-    });
-    host?.onSection?.("general", () => void trim.refresh());
-  }
+  const general = installGeneralModelSettings({ request, status, showToast, errorMessage });
+  host?.onSection?.("general", general.refresh);
   installWebSearchSettings({ showToast, host, api, identity });
   return {
     /** Open settings on the model page; without providers the add dialog opens too. */

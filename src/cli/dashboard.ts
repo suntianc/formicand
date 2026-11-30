@@ -9,6 +9,7 @@ import {
   type BackendInstance
 } from "../dashboard/backend-instance.js";
 import { claimBackendServing, publishBackendServing, releaseBackendServing } from "./backend.js";
+import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
 import { formicandHome } from "../../scripts/data-home.cjs";
 
 applyProxyEnvironment(readFormicandConfig());
@@ -39,6 +40,7 @@ if (served.kind === "existing") {
   if (!identity.value) throw new Error(`后端身份记录无法解析：${paths.identityPath}`);
   const startedAt = new Date().toISOString();
   const dashboard = createDashboardApplication({
+    runBackendEndpoint: runBackendEndpointPath(paths.runtimeDir, identity.value.backendId),
     backendIdentity: { backendId: identity.value.backendId, startedAt },
     localAccessToken
   });

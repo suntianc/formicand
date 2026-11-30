@@ -262,10 +262,7 @@ test("desktop policy controller rejects late enable after takeover and explicit 
   );
   assert.equal(shortcuts.at(-1), false);
   await controller.request({ operation: "resume" });
-  assert.deepEqual(calls.slice(-2), [
-    { operation: "policy", enabled: true, mode: "control" },
-    { operation: "resume" }
-  ]);
+  assert.deepEqual(calls.at(-1), { operation: "resume-policy" });
   assert.equal(shortcuts.at(-1), true);
 });
 
@@ -312,7 +309,7 @@ test("a human pause cancels a resume still waiting to apply saved policy", async
   const backend = {
     computer: async (input) => {
       calls.push(input);
-      if (input.operation === "policy") {
+      if (input.operation === "status") {
         started();
         await held;
       }
@@ -332,7 +329,7 @@ test("a human pause cancels a resume still waiting to apply saved policy", async
   release();
   assert.equal((await resuming).cancelled, true);
   assert.equal(
-    calls.some((input) => input.operation === "resume"),
+    calls.some((input) => input.operation === "resume-policy"),
     false
   );
 });
@@ -368,4 +365,33 @@ test("renderer session cleanup leaves the saved policy and takeover shortcut ena
   });
   await controller.initialize(backend);
   assert.equal(calls.at(-1).operation, "access");
+});
+
+test("cancelled reconfirmation preserves a saved window grant", async () => {
+  const { createComputerPolicyController } = createRequire(import.meta.url)("../desktop/computer-policy.cjs");
+  const operations = [];
+  const policy = { enabled: true, mode: "control" };
+  const backend = {
+    computer: async (input) => {
+      operations.push(input.operation);
+      if (input.operation === "status")
+        return { available: true, screenRecording: true, accessibility: true };
+      if (input.operation === "access")
+        return { policy: { enabled: false }, consentRestoreIssue: "upgrade_required" };
+      if (input.operation === "resume-policy") throw Error("cancelled");
+      assert.fail("must not revoke a saved grant while asking to confirm it");
+    }
+  };
+  const controller = createComputerPolicyController({
+    store: { snapshot: () => policy, save: async (next) => assert.deepEqual(next, policy) },
+    getBackend: () => backend,
+    registerTakeover: () => {}
+  });
+  await controller.initialize(backend);
+  assert.equal(
+    (await controller.request({ operation: "policy-status" })).consentRestoreIssue,
+    "upgrade_required"
+  );
+  await assert.rejects(controller.request({ operation: "policy", ...policy }), /cancelled/);
+  assert.deepEqual(operations, ["access", "access", "status", "resume-policy"]);
 });

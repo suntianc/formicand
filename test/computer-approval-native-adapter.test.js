@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createMacComputerApproval } from "../dist/src/gui/macos-approval.js";
 
@@ -10,7 +11,7 @@ async function helper(t, script) {
   const directory = join(root, "dist/src/gui");
   await mkdir(directory, { recursive: true });
   const source = typeof script === "function" ? script(root) : script;
-  await writeFile(join(directory, "formicand-computer-use"), `#!${process.execPath}\n${source}\n`, {
+  await writeFile(join(directory, "formicand-computer-use-consent"), `#!${process.execPath}\n${source}\n`, {
     mode: 0o700
   });
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -63,5 +64,38 @@ test(
       controller.abort();
     }
     await assert.rejects(pending);
+  }
+);
+
+test(
+  "updating the window driver leaves the macOS consent helper byte-identical, including a clean build",
+  { skip: process.platform !== "darwin" },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-native-update-"));
+    t.after(() => rm(root, { force: true, recursive: true }));
+    const sources = join(root, "src", "gui"),
+      dist = join(root, "dist", "src", "gui");
+    await mkdir(sources, { recursive: true });
+    await copyFile("src/gui/macos-consent.swift", join(sources, "macos-consent.swift"));
+    for (const name of ["macos-sharing.swift", "macos-cursor.swift"])
+      await writeFile(join(sources, name), "");
+    const build = async (version) => {
+      await writeFile(
+        join(sources, "macos-helper.swift"),
+        "@main struct Driver {static func main() {print(" + version + ")}}"
+      );
+      execFileSync(process.execPath, [resolve("scripts/build-computer-use.mjs")], { cwd: root });
+      const binary = join(dist, "formicand-computer-use-consent");
+      execFileSync("/usr/bin/codesign", ["--verify", "--strict", binary]);
+      assert.equal(
+        execFileSync(join(dist, "formicand-computer-use"), { encoding: "utf8" }).trim(),
+        String(version)
+      );
+      return readFile(binary);
+    };
+    const before = await build(1);
+    assert.deepEqual(await build(2), before);
+    await rm(dist, { recursive: true });
+    assert.deepEqual(await build(3), before);
   }
 );

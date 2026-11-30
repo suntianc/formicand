@@ -2,8 +2,8 @@ import { createImageArchive, type ImageSource } from "../../../dist/src/tools/im
 import type { RuntimeToolResult } from "../helpers.ts";
 
 /** Archive observed pixels as evidence; only the live backend supplies action credentials. */
-export function createVisualFeedback(taskDirectory: string) {
-  const archive = createImageArchive({ taskDirectory });
+export function createVisualFeedback(taskDirectory?: string) {
+  const archive = taskDirectory ? createImageArchive({ taskDirectory }) : undefined;
   return async function feedback(
     result: Record<string, unknown>,
     supportsImages: boolean,
@@ -11,9 +11,9 @@ export function createVisualFeedback(taskDirectory: string) {
     signal?: AbortSignal
   ): Promise<RuntimeToolResult> {
     const { image, ...metadata } = result;
-    const delivered = supportsImages && typeof image === "string";
+    const imageIncluded = supportsImages && typeof image === "string";
     let history: Record<string, unknown> = {};
-    if (typeof image === "string") {
+    if (archive && typeof image === "string") {
       signal?.throwIfAborted();
       try {
         const record = await archive.put({
@@ -37,15 +37,15 @@ export function createVisualFeedback(taskDirectory: string) {
     const details = {
       ...metadata,
       ...history,
-      visualFeedback: { delivered },
-      ...(!delivered
+      visualFeedback: { imageIncluded },
+      ...(!supportsImages
         ? { reason: "当前模型不支持图像输入；请使用结构化控件或页面文本，不能猜测点击坐标" }
         : {})
     };
     return {
       content: [
         { type: "text", text: JSON.stringify(details) },
-        ...(delivered ? [{ type: "image" as const, mimeType: "image/png", data: image }] : [])
+        ...(imageIncluded ? [{ type: "image" as const, mimeType: "image/png", data: image }] : [])
       ],
       details
     };

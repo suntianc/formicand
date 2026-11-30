@@ -79,6 +79,7 @@ export function computerAction(value: unknown): GuiAction {
         break;
       return { type: "key", keys };
     }
+    case "confirm":
     case "press":
     case "set_value": {
       if (
@@ -88,7 +89,8 @@ export function computerAction(value: unknown): GuiAction {
         action.elementId.includes("\0")
       )
         break;
-      if (action.type === "press") return { type: "press", elementId: action.elementId };
+      if (action.type === "press" || action.type === "confirm")
+        return { type: action.type, elementId: action.elementId };
       if (
         typeof action.value !== "string" ||
         action.value.includes("\0") ||
@@ -98,5 +100,5 @@ export function computerAction(value: unknown): GuiAction {
       return { type: "set_value", elementId: action.elementId, value: action.value };
     }
   }
-  throw new ComputerUseError(400, "不支持的操作或参数；使用 activate/click/type/key/press/set_value");
+  throw new ComputerUseError(400, "不支持的操作或参数；使用 activate/click/type/key/press/confirm/set_value");
 }

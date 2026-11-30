@@ -7,6 +7,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     let root = CommandLine.arguments[1]
     var timer: Timer?
     var lastCommand = ""
+    var saveCount = 0
+    func applicationDidBecomeActive(_ notification: Notification) { emit(["active": true, "pid": Int(getpid())]) }
+    func applicationDidResignActive(_ notification: Notification) { emit(["resigned": true]) }
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
@@ -32,6 +35,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         window.contentView!.addSubview(scroll)
         let save = NSButton(frame: NSRect(x: 490, y: 260, width: 120, height: 32))
         save.title = "Save probe"
+        save.setAccessibilityRole(.link)
         save.setAccessibilityIdentifier("probe-save")
         save.target = self; save.action = #selector(saveProbe)
         window.contentView!.addSubview(save)
@@ -49,7 +53,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             guard let command = try? String(contentsOfFile: self.root + "/control", encoding: .utf8),
                   command != self.lastCommand else { return }
             self.lastCommand = command
+            if command == "delay-save-title" { self.emit(["delayArmed": true]) }
             if command == "quit" { NSApp.terminate(nil) }
+            if command == "rename" {
+                self.window.title = "Renamed native document"; self.emit(["renamed": true])
+            }
+            if command == "focus-input" { self.window.makeFirstResponder(self.input); self.emit(["inputFocused": true]) }
             if command == "move" {
                 self.window.setFrameOrigin(NSPoint(x: 220, y: 220)); self.emit(["moved": true])
             }
@@ -78,13 +87,19 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let value: [String: Any] = ["field": input.stringValue, "document": document.string]
         let data = try! JSONSerialization.data(withJSONObject: value)
         try! data.write(to: URL(fileURLWithPath: root + "/saved.json"), options: .atomic)
-        emit(["saved": true])
+        if lastCommand == "delay-save-title" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { self.window.title = "Delayed save completed" }
+        }
+        saveCount += 1
+        emit(["saved": true, "field": input.stringValue, "saveCount": saveCount])
     }
     func controlTextDidChange(_ notification: Notification) {
         if let field = notification.object as? NSTextField { emit(["text": field.stringValue]) }
     }
     func emit(_ value: [String: Any]) {
-        let data = try! JSONSerialization.data(withJSONObject: value)
+        var record = value
+        record["foreground"] = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let data = try! JSONSerialization.data(withJSONObject: record)
         let file = try! FileHandle(forWritingTo: URL(fileURLWithPath: root + "/events"))
         file.seekToEndOfFile(); file.write(data); file.write(Data([10])); try! file.close()
     }

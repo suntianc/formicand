@@ -15,7 +15,11 @@ for (const surface of ["browser", "computer"])
     const calls = [];
     const dispatch = async (name) => {
       calls.push(name);
-      return result({ status: "timeout", observation: { observationId: "fresh", pageId: "owned" } });
+      return result({
+        status: "timeout",
+        ...(surface === "computer" ? { timeoutReason: "accessibility_truncated" } : {}),
+        observation: { observationId: "fresh", pageId: "owned" }
+      });
     };
     const binding = surface === "browser" ? "cua.browser.use('owned')" : "cua.computer.use('owned')";
     const condition =
@@ -30,6 +34,7 @@ for (const surface of ["browser", "computer"])
     );
     assert.equal(output.isError, true);
     assert.equal(output.details.errorCode, "wait_timeout");
+    if (surface === "computer") assert.equal(output.details.timeoutReason, "accessibility_truncated");
     assert.deepEqual(calls, [`${surface}_wait`]);
     const tolerant = await vm.execute(
       { code: `const target=${binding}; return await target.wait(${condition},{allowTimeout:true});` },

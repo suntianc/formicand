@@ -8,8 +8,9 @@ export function createSettingsBackend({ identity, api }) {
   };
   return {
     bind() {
-      target = identity();
-      generation++;
+      const current = identity();
+      if (current !== target) generation++;
+      target = current;
       assertCurrent(target, generation);
     },
     async request(path, options) {

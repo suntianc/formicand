@@ -1,3 +1,5 @@
+export const DEFAULT_AX_ELEMENTS = 200;
+export const MAX_AX_ELEMENTS = 1200;
 /** IDs in public observations are scoped to that observation, never reusable handles. */
 export interface ComputerAccessibilityElement {
   elementId: string;
@@ -6,14 +8,20 @@ export interface ComputerAccessibilityElement {
   name: string;
   value?: string;
   enabled: boolean;
-  actions: Array<"press" | "set_value">;
+  actions: Array<"press" | "confirm" | "set_value">;
 }
 export interface DriverAccessibilityElement extends ComputerAccessibilityElement {
   path: number[];
   identity: string;
   fingerprint: string;
 }
+export interface AXPageAnchor {
+  path: number[];
+  identities: string[];
+}
 export interface DriverAccessibility {
+  next?: AXPageAnchor;
+  incomplete?: boolean;
   elements: DriverAccessibilityElement[];
   truncated: boolean;
   available: boolean;
@@ -33,12 +41,12 @@ function boundedText(value: unknown, maximum: number): value is string {
 }
 
 /** Validate the trusted driver boundary too; omit opaque native identity data from public results. */
-export function driverAccessibility(value: unknown): DriverAccessibility {
+export function driverAccessibility(value: unknown, maxElements = DEFAULT_AX_ELEMENTS): DriverAccessibility {
   if (!value || typeof value !== "object") throw new Error("辅助功能树格式无效");
   const tree = value as DriverAccessibility;
   if (
     !Array.isArray(tree.elements) ||
-    tree.elements.length > 200 ||
+    tree.elements.length > maxElements ||
     typeof tree.available !== "boolean" ||
     typeof tree.truncated !== "boolean"
   )
@@ -58,11 +66,11 @@ export function driverAccessibility(value: unknown): DriverAccessibility {
       (element.parentId !== undefined && !ids.has(element.parentId)) ||
       typeof element.enabled !== "boolean" ||
       !Array.isArray(element.actions) ||
-      element.actions.length > 2 ||
-      element.actions.some((action) => !["press", "set_value"].includes(action)) ||
+      element.actions.length > 3 ||
+      element.actions.some((action) => !["press", "confirm", "set_value"].includes(action)) ||
       new Set(element.actions).size !== element.actions.length ||
       !Array.isArray(element.path) ||
-      element.path.length > 8 ||
+      element.path.length > 32 ||
       element.path.some((index) => !Number.isSafeInteger(index) || index < 0 || index > 100_000) ||
       !boundedText(element.identity, 128) ||
       !element.identity ||
@@ -85,7 +93,30 @@ export function driverAccessibility(value: unknown): DriverAccessibility {
       fingerprint: element.fingerprint
     };
   });
-  return { elements, available: tree.available, truncated: tree.truncated };
+  const next = (value as { next?: AXPageAnchor | null }).next;
+  const { incomplete } = tree;
+  if (incomplete !== undefined && typeof incomplete !== "boolean") throw Error("无效的辅助功能扫描状态");
+  if (
+    next !== undefined &&
+    (typeof next !== "object" ||
+      next === null ||
+      !tree.available ||
+      !tree.truncated ||
+      !Array.isArray(next.path) ||
+      next.path.length > 32 ||
+      next.path.some((i) => !Number.isSafeInteger(i) || i < 0 || i > 100_000) ||
+      !Array.isArray(next.identities) ||
+      next.identities.length !== next.path.length + 1 ||
+      next.identities.some((id) => !boundedText(id, 128) || !id))
+  )
+    throw Error("无效的辅助功能续读位置");
+  return {
+    elements,
+    available: tree.available,
+    truncated: tree.truncated,
+    ...(next ? { next } : {}),
+    ...(incomplete !== undefined ? { incomplete } : {})
+  };
 }
 
 export function accessibilityObservation(tree: DriverAccessibility | undefined, observationId?: string) {
@@ -138,6 +169,84 @@ export function computerWaitCondition(input: unknown): ComputerWaitCondition {
   throw new Error("不支持的等待条件；使用 accessibility_text 或 element");
 }
 
+export function elementText(element: ComputerAccessibilityElement) {
+  return [element.role, element.name, element.value].filter(Boolean).join(" · ");
+}
+
+function matchesElement(element: ComputerAccessibilityElement, condition: ComputerWaitCondition) {
+  if (condition.type === "accessibility_text") return elementText(element).includes(condition.text);
+  return (
+    (condition.role === undefined || element.role === condition.role) &&
+    (condition.name === undefined || element.name === condition.name) &&
+    (condition.value === undefined || element.value === condition.value) &&
+    (condition.state !== "enabled" || element.enabled)
+  );
+}
+
+function matchingRange(elements: ComputerAccessibilityElement[], condition: ComputerWaitCondition) {
+  if (condition.type !== "accessibility_text" || !condition.text.includes("\n")) {
+    const index = elements.findIndex((el) => matchesElement(el, condition));
+    return index < 0 ? undefined : { first: index, last: index };
+  }
+  const lines = elements.map(elementText);
+  const start = lines.join("\n").indexOf(condition.text);
+  if (start < 0) return undefined;
+  const end = start + condition.text.length - 1;
+  let offset = 0,
+    first = -1;
+  for (const [index, line] of lines.entries()) {
+    const next = offset + line.length + 1;
+    if (first < 0 && start < next) first = index;
+    if (end < next) return { first, last: index };
+    offset = next;
+  }
+}
+
+/** Limit model feedback from an automatic deep scan. Keep the match, nearby controls and their real parents. */
+export function waitFeedback<
+  T extends { accessibilityText?: string; accessibility?: ReturnType<typeof accessibilityObservation> }
+>(observation: T, condition: ComputerWaitCondition): T {
+  const tree = observation.accessibility;
+  if (!tree) return observation;
+  const elements = tree.elements;
+  const match = matchingRange(elements, condition);
+  const matchText =
+    match &&
+    elements
+      .slice(match.first, match.last + 1)
+      .map(elementText)
+      .join("\n");
+  const withEvidence = (text?: string) =>
+    matchText && !text?.includes(matchText) ? (matchText + "\n" + (text ?? "")).slice(0, 16_000) : text;
+  if (elements.length <= DEFAULT_AX_ELEMENTS)
+    return { ...observation, accessibilityText: withEvidence(observation.accessibilityText) };
+  const selected = new Set<string>();
+  const byId = new Map(elements.map((el) => [el.elementId, el]));
+  function include(element: ComputerAccessibilityElement) {
+    const branch: string[] = [];
+    let current: ComputerAccessibilityElement | undefined = element;
+    while (current && !selected.has(current.elementId)) {
+      branch.push(current.elementId);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+    if (selected.size + branch.length <= DEFAULT_AX_ELEMENTS) for (const id of branch) selected.add(id);
+  }
+  if (match) {
+    include(elements[match.last]);
+    for (let i = match.first; i <= match.last; i++) include(elements[i]);
+  }
+  const start = Math.max(0, (match?.first ?? 0) - 15);
+  for (let i = start; i < elements.length && selected.size < DEFAULT_AX_ELEMENTS; i++) include(elements[i]);
+  const nearby = elements.filter((el) => selected.has(el.elementId));
+  return {
+    ...observation,
+    accessibility: { ...tree, elements: nearby, truncated: true },
+    accessibilityText: match
+      ? withEvidence(nearby.map(elementText).join("\n").slice(0, 16_000))
+      : observation.accessibilityText
+  };
+}
+
 export function waitConditionMet(
   frame: { accessibilityText?: string; accessibility?: DriverAccessibility },
   condition: ComputerWaitCondition
@@ -145,17 +254,15 @@ export function waitConditionMet(
   // Absence cannot be established from unavailable or truncated accessibility data.
   if (frame.accessibility?.available === false) return false;
   if (condition.type === "accessibility_text") {
-    if (typeof frame.accessibilityText !== "string") return false;
-    const present = frame.accessibilityText.includes(condition.text);
-    return condition.state === "present" ? present : !present && !frame.accessibility?.truncated;
+    if (!frame.accessibility && typeof frame.accessibilityText !== "string") return false;
+    const present =
+      frame.accessibilityText?.includes(condition.text) ||
+      (frame.accessibility && matchingRange(frame.accessibility.elements, condition));
+    return condition.state === "present"
+      ? Boolean(present)
+      : !present && frame.accessibility?.truncated === false;
   }
   if (!frame.accessibility) return false;
-  const matching = frame.accessibility.elements.filter(
-    (element) =>
-      (condition.role === undefined || element.role === condition.role) &&
-      (condition.name === undefined || element.name === condition.name) &&
-      (condition.value === undefined || element.value === condition.value)
-  );
-  if (condition.state === "absent") return matching.length === 0 && !frame.accessibility.truncated;
-  return condition.state === "enabled" ? matching.some((element) => element.enabled) : matching.length > 0;
+  const present = frame.accessibility.elements.some((el) => matchesElement(el, condition));
+  return condition.state === "absent" ? !present && !frame.accessibility.truncated : present;
 }

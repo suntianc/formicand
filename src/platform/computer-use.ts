@@ -26,14 +26,19 @@ export function createComputerPlatform(
   arch = process.arch,
   version = release()
 ) {
-  if (platform === "darwin")
+  if (platform === "darwin") {
+    const trusted = new MacComputerDriver(
+      resolve(projectRoot, "dist/src/gui/formicand-computer-use-consent")
+    );
     return {
+      consent: trusted.windowConsent.bind(trusted),
       driver: new MacComputerDriver(
         process.env.FORMICAND_COMPUTER_USE_EXECUTABLE ||
           resolve(projectRoot, "dist/src/gui/formicand-computer-use")
       ),
       authenticate: createMacComputerApproval(projectRoot)
     };
+  }
   const unsupported = () => {
     throw new ComputerUseError(503, "执行主机窗口访问不可用", "driver_unavailable");
   };
