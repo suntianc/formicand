@@ -223,7 +223,22 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     await_state(|| window_input::menu(hwnd).ok() == Some(Menu::Closed));
     assert_eq!(observe(&target).unwrap()["nativeMenu"], Value::Null);
     fixture.command("password");
-    assert_eq!(observe(&target).unwrap_err().0, "sensitive_window");
+    let login = observe(&target).expect("a window containing a password field can be observed");
+    assert!(login["image"].as_str().unwrap().starts_with("iVBOR"));
+    assert_eq!(
+        element(&login, "Fixture password")["name"],
+        "Fixture password"
+    );
+    assert!(!login["accessibility"]
+        .to_string()
+        .contains("fixture-secret"));
+    act(&target, &json!({"frame":frame(&login),"action":{"type":"press"},"element":element(&login,"Fixture Button 0")})).unwrap();
+    assert_eq!(fixture.command("state")["counts"], json!([2, 0]));
+    fixture.command("deep-tree");
+    let partial =
+        observe(&target).expect("a bounded accessibility tree accompanies the screenshot");
+    assert!(partial["image"].as_str().unwrap().starts_with("iVBOR"));
+    assert_eq!(partial["accessibility"]["truncated"], true);
     assert!(
         thumb(),
         "local preview remains enabled for an approved ordinary app"

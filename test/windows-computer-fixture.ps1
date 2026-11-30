@@ -85,10 +85,21 @@ try {
                 'close-b' {$forms[1].Close()}
                 'password' {
                     $edit=New-Object Windows.Forms.TextBox
+                    $edit.AccessibleName='Fixture password'
                     $edit.UseSystemPasswordChar=$true
                     $edit.Text='fixture-secret'
                     $edit.SetBounds(24,80,160,20)
                     $forms[0].Controls.Add($edit)
+                }
+                'deep-tree' {
+                    $parent=$forms[0]
+                    foreach ($level in 1..12) {
+                        $group=New-Object Windows.Forms.GroupBox
+                        $group.Text="Level $level"
+                        $group.SetBounds(0,0,100,100)
+                        $parent.Controls.Add($group)
+                        $parent=$group
+                    }
                 }
             }
             [Windows.Forms.Application]::DoEvents()

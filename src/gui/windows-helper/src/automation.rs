@@ -90,12 +90,9 @@ impl Tree {
         }
     }
 
-    unsafe fn safe(&self, el: &IUIAutomationElement) -> Result<(), &'static str> {
-        if el.CurrentProcessId().ok() != Some(self.target.pid as i32) {
+    unsafe fn check_owner(&self, el: &IUIAutomationElement) -> Result<(), &'static str> {
+        if el.CurrentProcessId().map_err(|_| "uia_unavailable")? != self.target.pid as i32 {
             return Err("target_changed");
-        }
-        if el.CurrentIsPassword().map_or(true, |flag| flag.as_bool()) {
-            return Err("sensitive_window");
         }
         let native = el
             .CurrentNativeWindowHandle()
@@ -112,7 +109,7 @@ impl Tree {
         el: &IUIAutomationElement,
         path: &[usize],
     ) -> Result<Value, &'static str> {
-        self.safe(el)?;
+        self.check_owner(el)?;
         let mut actions = Vec::new();
         let name = short(el.CurrentName().map_err(|_| "uia_unavailable")?);
         let role = short(
@@ -241,7 +238,10 @@ impl Tree {
             let node = match child {
                 Ok(node) => node,
                 Err(error) if error.code() == windows::core::Error::empty().code() => break,
-                Err(_) => return Err("incomplete_sensitive_scan"),
+                Err(_) => {
+                    self.truncated = true;
+                    break;
+                }
             };
             if self.elements.len() >= 200 || path.len() >= 8 {
                 self.truncated = true;
@@ -256,8 +256,14 @@ impl Tree {
         Ok(())
     }
 
-    pub fn inspect(&mut self) -> Result<(), &'static str> {
-        unsafe { self.visit(self.root.clone(), &mut Vec::new()) }
+    pub fn inspect(target: &Target) -> Result<Self, &'static str> {
+        let mut tree = Self::open(target)?;
+        match unsafe { tree.visit(tree.root.clone(), &mut Vec::new()) } {
+            Ok(()) => {}
+            Err("uia_unavailable") if !tree.elements.is_empty() => tree.truncated = true,
+            Err(reason) => return Err(reason),
+        }
+        Ok(tree)
     }
 
     unsafe fn resolve(&self, old: &Value) -> Result<IUIAutomationElement, NativeError> {
@@ -268,7 +274,7 @@ impl Tree {
         let mut element = self.root.clone();
         let mut indices = Vec::new();
         for part in path {
-            self.safe(&element).map_err(reject)?;
+            self.check_owner(&element).map_err(reject)?;
             let index = part
                 .as_u64()
                 .filter(|&v| v < 200)
@@ -334,7 +340,7 @@ impl Tree {
                 Some("press") => {
                     if GetForegroundWindow().0 as usize != self.target.window_id {
                         guard()?;
-                        self.safe(&element).map_err(reject)?;
+                        self.check_owner(&element).map_err(reject)?;
                         if !self.button(child) {
                             return Err(reject("unsupported_action"));
                         }
@@ -367,7 +373,7 @@ impl Tree {
                     {
                         Ok(pattern) => {
                             guard()?;
-                            self.safe(&element).map_err(reject)?;
+                            self.check_owner(&element).map_err(reject)?;
                             if GetForegroundWindow().0 as usize != self.target.window_id {
                                 return Err(reject("unsupported_action"));
                             }
@@ -388,7 +394,7 @@ impl Tree {
                         .CurrentNativeWindowHandle()
                         .map_err(|_| reject("element_unavailable"))?;
                     guard()?;
-                    self.safe(&element).map_err(reject)?;
+                    self.check_owner(&element).map_err(reject)?;
                     if !self.button(child) {
                         return Err(reject("unsupported_action"));
                     }
@@ -411,7 +417,7 @@ impl Tree {
                     }
                     let wide = BSTR::from(value);
                     guard()?;
-                    self.safe(&element).map_err(reject)?;
+                    self.check_owner(&element).map_err(reject)?;
                     if GetForegroundWindow().0 as usize != self.target.window_id {
                         if !self.edit(child) {
                             return Err(reject("unsupported_action"));

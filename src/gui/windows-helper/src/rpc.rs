@@ -52,17 +52,12 @@ fn observe(target: &Target) -> Result<Value, NativeError> {
     if unsafe { IsIconic(root) }.as_bool() {
         return Err(reject("window_minimized"));
     }
-    let mut tree = Tree::open(target).map_err(reject)?;
-    tree.inspect().map_err(reject)?;
-    if tree.truncated {
-        return Err(reject("incomplete_sensitive_scan"));
-    }
     let mut result = capture::observe(target).map_err(reject)?;
-    let mut after = Tree::open(target).map_err(reject)?;
-    after.inspect().map_err(reject)?;
-    if after.truncated || tree.elements != after.elements {
-        return Err(reject("observation_changed"));
-    }
+    let (mut elements, hits, available, truncated) = match Tree::inspect(target) {
+        Ok(tree) => (tree.elements, tree.hits, true, tree.truncated),
+        Err("uia_unavailable") => (Vec::new(), Vec::new(), false, false),
+        Err(reason) => return Err(reject(reason)),
+    };
     guard(target, serde_json::from_value(result["frame"].clone()).ok())?;
     if window_input::menu(root)? != menu {
         return Err(reject("observation_changed"));
@@ -77,7 +72,7 @@ fn observe(target: &Target) -> Result<Value, NativeError> {
     };
     result["supportedKeys"] = json!(keys);
     result["textInput"] = json!(canvas);
-    result["coordinateClick"] = json!(menu == Menu::Closed && (canvas || !after.hits.is_empty()));
+    result["coordinateClick"] = json!(menu == Menu::Closed && (canvas || !hits.is_empty()));
     result["frame"]["canvas"] = json!(canvas);
     result["frame"]["ownedMenu"] = json!(menu == Menu::Owned);
     if menu != Menu::Closed {
@@ -86,18 +81,18 @@ fn observe(target: &Target) -> Result<Value, NativeError> {
         } else {
             "other"
         });
-        for element in &mut after.elements {
+        for element in &mut elements {
             element["actions"] = json!([]);
         }
     }
-    result["frame"]["hits"] = Value::Array(after.hits);
-    result["accessibilityText"] = json!(after
-        .elements
+    result["frame"]["hits"] = Value::Array(hits);
+    result["accessibilityText"] = json!(elements
         .iter()
         .filter_map(|el| el["name"].as_str())
         .collect::<Vec<_>>()
         .join("\n"));
-    result["accessibility"] = json!({"available":true,"truncated":false,"elements":after.elements});
+    result["accessibility"] =
+        json!({"available":available,"truncated":truncated,"elements":elements});
     Ok(result)
 }
 
