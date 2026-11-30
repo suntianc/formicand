@@ -55,11 +55,11 @@ import { createSubagentBackend } from "./subagent-backend.js";
 import { attachmentGrants } from "../workspace/attachment-capabilities.js";
 import { ComputerUse } from "../gui/computer-use.js";
 import type { ComputerDriver } from "../gui/computer-use.js";
-import { MacComputerDriver } from "../gui/macos-driver.js";
-import { createMacComputerApproval } from "../gui/macos-approval.js";
+import { createComputerPlatform } from "../platform/computer-use.js";
 import { ComputerApproval, type ComputerApprovalAuthentication } from "./computer-approval.js";
 
 import { createTaskConversationService } from "./task-conversation-service.js";
+import { ComputerConsent } from "./computer-consent.js";
 import { createComputerHostRequest } from "./computer-host-service.js";
 /** Assemble one local Dashboard; importing this module never opens a port or installs signals. */
 export function createDashboardApplication(
@@ -70,9 +70,12 @@ export function createDashboardApplication(
     computerClock?: () => number;
     /** Local management credential used by the optional open development dashboard. */
     localAccessToken?: string;
+    /** Published by the managed backend after it starts listening. */
+    runBackendEndpoint?: string;
     computerApprovalAuthenticate?: ComputerApprovalAuthentication;
     computerApprovalClock?: () => number;
     computerApprovalTtlMs?: number;
+    computerConsentNative?: ComputerDriver["windowConsent"];
     /** Supplied by a host that persists identity; otherwise this process is the identity. */
     backendIdentity?: { backendId: string; startedAt: string };
   } = {}
@@ -94,7 +97,8 @@ export function createDashboardApplication(
   const data = formicandDataPaths(process.env, runtimeConfig, projectRoot);
   let workspaceRoot = data.workspaceRoot;
   const coordinator = new CoordinatorRuntime();
-  const computerDriver = new MacComputerDriver();
+  const computerPlatform = createComputerPlatform(projectRoot);
+  const computerDriver = options.computerDriver ?? computerPlatform.driver;
   let folderPickerOpen = false;
   const globalIndexPath = data.globalIndex;
   /**
@@ -110,7 +114,7 @@ export function createDashboardApplication(
     () => options.localAccessToken ?? process.env.FORMICAND_API_TOKEN
   );
   const computerApproval = new ComputerApproval(
-    options.computerApprovalAuthenticate ?? createMacComputerApproval(projectRoot),
+    options.computerApprovalAuthenticate ?? computerPlatform.authenticate,
     options.computerApprovalClock,
     options.computerApprovalTtlMs
   );
@@ -350,11 +354,7 @@ export function createDashboardApplication(
         : undefined;
     }
   });
-  const computer = new ComputerUse(
-    options.computerDriver ?? computerDriver,
-    options.computerClock ?? Date.now,
-    locateTask
-  );
+  const computer = new ComputerUse(computerDriver, options.computerClock ?? Date.now, locateTask);
   const uploads = new InputStore(join(dirname(globalIndexPath), "uploads"));
   /**
    * Delegated execution for every workspace root this backend serves.
@@ -429,6 +429,7 @@ export function createDashboardApplication(
     projectRoot,
     dashboardUrl,
     runCredential: access.runCredential(),
+    runBackendEndpoint: options.runBackendEndpoint,
     coordinator,
     subagents,
     locateTask,
@@ -594,10 +595,18 @@ export function createDashboardApplication(
     await workspaces.switchRoot(workspaceRoot);
   }
 
-  const computerHostRequest = createComputerHostRequest(
+  const applyComputerRequest = createComputerHostRequest(computer, () => computerDriver);
+  const consent = new ComputerConsent(
+    join(dirname(globalIndexPath), "window-consent.json"),
+    backendIdentity.backendId,
+    options.computerConsentNative ?? computerPlatform.consent,
     computer,
-    () => options.computerDriver ?? computerDriver
+    () => computerApproval.rememberedReceipt()
   );
+  const restoredConsent = consent.restore().catch((error: unknown) => {
+    console.warn("窗口访问授权未恢复", error instanceof Error ? error.message : "读取失败");
+  });
+  const computerHostRequest = (input: unknown) => consent.request(input, applyComputerRequest);
   const modelSettings = createModelSettings(projectRoot, runtimeConfig);
   const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
     workspaces,
@@ -732,7 +741,7 @@ export function createDashboardApplication(
     routePorts: routes,
     computerHostRequest,
     /** Resolves when the project data service is migrated and reachable. */
-    ready: projectData.ready,
+    ready: Promise.all([projectData.ready, restoredConsent]),
     async stop() {
       await subagents.stop();
       await developments.stopDeliveryRecovery();

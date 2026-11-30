@@ -1,9 +1,10 @@
 import { createBrowserGrant } from "./browser-grant.js";
+import { backgroundCursorBounds, createBrowserGrant as createMacGrant } from "./macos-grant.js";
 import { connectConversations } from "./browser-connection.js";
 const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
 const owners = new Map();
-const groupPrefix = "Formicand · ";
+const groupColors = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"];
 // Keep the identity of actual copies across extension reloads. A group name alone can also belong to a user tab.
 const copies = new Map();
 const copyKey = (id) => "workingTab:" + id;
@@ -27,16 +28,22 @@ function serializeLayout(fn) {
   layout = next.catch(() => {});
   return next;
 }
+let macOS = false;
+const platformReady = chrome.runtime.getPlatformInfo().then(({ os }) => {
+  macOS = os === "mac";
+});
 const connections = connectConversations({
+  platformReady,
   host,
   version,
   updatePopup,
-  start: ({ id: task, label }, ended) =>
-    createBrowserGrant({
+  start: ({ id: task, label, initiallyPaused }, ended) =>
+    (macOS ? createMacGrant : createBrowserGrant)({
       host,
       version,
       task,
       label,
+      initiallyPaused,
       groupCopy,
       copiesReady,
       isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId),
@@ -45,6 +52,7 @@ const connections = connectConversations({
       dispatch,
       forget,
       postState,
+      pause,
       reply,
       failure,
       updatePopup,
@@ -68,12 +76,25 @@ function updatePopup() {
 }
 function postState(s) {
   if (s.registry.get(s.tabId) !== s || s.opening) return;
-  s.native.postMessage({ type: "tab", pageId: s.id, origin: s.origin, title: s.title, paused: false });
+  s.native.postMessage({
+    type: "tab",
+    pageId: s.id,
+    origin: s.origin,
+    title: s.title,
+    paused: Boolean(s.paused)
+  });
 }
 function reply(s, id, result) {
   if (s.current !== id) return;
   s.current = null;
   s.native.postMessage({ type: "reply", id, result });
+}
+function pause(s) {
+  s.paused = true;
+  updatePopup();
+  s.page?.postMessage({ type: "policy", paused: true });
+  if (s.current) reply(s, s.current, failure("操作已中断，请重新观察", "unknown"));
+  postState(s);
 }
 function forget(s) {
   if (s.registry.get(s.tabId) !== s) return;
@@ -85,10 +106,10 @@ function forget(s) {
 }
 
 // Only called for a newly-created background tab, before it navigates away from about:blank.
-async function groupCopy(s) {
+async function groupCopy(s, groupName) {
   owners.set(s.tabId, s);
   await serializeLayout(async () => {
-    if (s.registry.get(s.tabId) !== s) throw Error("页面已结束控制");
+    if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
     const peer = [...owners.values()].find(
       (p) => p !== s && p.task === s.task && p.windowId === s.windowId && p.groupId >= 0
     );
@@ -97,7 +118,10 @@ async function groupCopy(s) {
     copies.set(s.tabId, groupId);
     await chrome.storage.local.set({ [copyKey(s.tabId)]: groupId });
     if (!peer)
-      await chrome.tabGroups.update(groupId, { title: groupPrefix + s.label.slice(0, 35), color: "cyan" });
+      await chrome.tabGroups.update(groupId, {
+        title: groupName || "Formicand · " + s.label.slice(0, 35),
+        color: macOS ? groupColors[Math.floor(Math.random() * groupColors.length)] : "cyan"
+      });
   });
 }
 async function openDetail(s, id, url) {
@@ -111,7 +135,7 @@ async function openDetail(s, id, url) {
     reply(s, id, failure("扩展无法访问此网站"));
     return;
   }
-  if (s.current !== id || s.registry.get(s.tabId) !== s) return;
+  if (s.paused || s.current !== id || s.registry.get(s.tabId) !== s) return;
   await s.addDetail(url, s, id);
   reply(s, id, { ok: true, text: "详情已在后台打开，请使用 list 查看。", dispatchStatus: "sent" });
 }
@@ -128,8 +152,14 @@ async function bind(s) {
     s.leaveGroup();
     throw Error("标签页已移出会话组");
   }
-  if (site(tab.url) !== s.origin) throw Error("页面已导航，请重新观察");
-  const [target] = await chrome.scripting.executeScript({ target: { tabId: s.tabId }, files: ["page.js"] });
+  if (site(tab.url) !== s.origin) {
+    if (macOS) pause(s);
+    throw Error("页面已导航，请重新观察");
+  }
+  const [target] = await chrome.scripting.executeScript({
+    target: { tabId: s.tabId },
+    files: [macOS ? "macos-page.js" : "page.js"]
+  });
   if (!current()) return;
   const port = chrome.tabs.connect(s.tabId, { documentId: target.documentId, name: "formicand-page" });
   s.page = port;
@@ -137,6 +167,7 @@ async function bind(s) {
     if (!current() || s.page !== port) return;
     if (message.type === "ready") {
       if (message.origin !== s.origin) {
+        if (macOS) pause(s);
         s.bound?.();
         port.disconnect();
         return;
@@ -144,7 +175,12 @@ async function bind(s) {
       s.ready = true;
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
+      if (macOS) port.postMessage({ type: "policy", paused: s.paused });
       postState(s);
+      return;
+    }
+    if (macOS && message.type === "takeover") {
+      pause(s);
       return;
     }
     if (message.type !== "reply" || s.current !== message.id) return;
@@ -167,7 +203,7 @@ async function bind(s) {
   });
 }
 async function dispatch(s, message) {
-  if (!s.ready || s.current) {
+  if (s.paused || !s.ready || s.current) {
     s.native.postMessage({ type: "reply", id: message.id, result: failure("页面暂不可操作") });
     return;
   }
@@ -175,16 +211,18 @@ async function dispatch(s, message) {
   const epoch = s.epoch;
   try {
     const tab = await chrome.tabs.get(s.tabId);
+    const bounds = macOS ? await backgroundCursorBounds(tab).catch(() => undefined) : undefined;
     if (s.registry.get(s.tabId) !== s || s.current !== message.id) return;
     if (tab.groupId !== s.groupId || tab.windowId !== s.windowId) {
       reply(s, message.id, failure("标签页已移出会话组"));
       s.leaveGroup();
       return;
     }
-    if (site(tab.url) !== s.origin || epoch !== s.epoch || !s.ready) {
+    if (site(tab.url) !== s.origin || epoch !== s.epoch || s.paused || !s.ready) {
       reply(s, message.id, failure("页面已变化，请重新观察"));
       return;
     }
+    if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
     s.page.postMessage(message);
   } catch {
     if (s.registry.get(s.tabId) === s) {
@@ -225,9 +263,12 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
   }
 });
 async function popup(message) {
-  if (message.operation === "status") return connections.status();
+  if (message.operation === "status") return { ...(await connections.status()), supportsPause: macOS };
   if (message.operation === "automatic") await connections.toggle(message.enabled === true);
-  else if (message.task && ["reconnect", "end"].includes(message.operation))
+  else if (
+    message.task &&
+    (macOS ? ["pause", "resume", "end"] : ["reconnect", "end"]).includes(message.operation)
+  )
     await connections.control(message.task, message.operation);
   else throw Error("无效操作");
   return {};

@@ -7,10 +7,10 @@ import type { ConversationMessage } from "./conversation-view.js";
 type HistoryEvent = Record<string, unknown>;
 
 /** File identities invalidate idle history even for external writes without a Task revision. */
-async function identity(path: string) {
+export async function historyFileIdentity(path: string) {
   try {
     const s = await stat(path, { bigint: true });
-    return [s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
+    return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
     throw error;
@@ -31,7 +31,7 @@ export async function historySources(
     ids.map(async (id) =>
       Promise.all(
         ["run.json", "run_events.jsonl", "runtime-output.log"].map((name) =>
-          identity(join(task, "runs", id, name))
+          historyFileIdentity(join(task, "runs", id, name))
         )
       )
     )
@@ -43,7 +43,7 @@ export async function historySources(
         version,
         ids,
         revisions,
-        await Promise.all(paths.map((path) => identity(join(task, path))))
+        await Promise.all(paths.map((path) => historyFileIdentity(join(task, path))))
       ])
     )
     .digest("hex");

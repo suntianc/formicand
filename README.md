@@ -492,14 +492,15 @@ Subagents have their own tools: `submit_report` and `submit_review` return concl
 
 ### On-demand tool groups (`enable_tools`)
 
-| Group         | Purpose                                         | Condition                                              |
-| ------------- | ----------------------------------------------- | ------------------------------------------------------ |
-| `attachments` | Read files the user uploaded                    | None                                                   |
-| `delivery`    | Publish checked files as downloadable artifacts | None                                                   |
-| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first |
-| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed          |
-| `computer`    | Operate application windows on this machine     | The model takes images; the user enabled window access |
-| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open    |
+| Group         | Purpose                                         | Condition                                                       |
+| ------------- | ----------------------------------------------- | --------------------------------------------------------------- |
+| `attachments` | Read files the user uploaded                    | None                                                            |
+| `delivery`    | Publish checked files as downloadable artifacts | None                                                            |
+| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first          |
+| `chrome`      | Operate signed-in websites in background tabs   | macOS desktop app and extension (0.4.4+ for Agent-named groups) |
+| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                   |
+| `computer`    | Operate application windows on this machine     | The model takes images; the user enabled window access          |
+| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open             |
 
 Browser, window and script tools belong to Main alone; Subagents do not inherit them.
 
@@ -524,7 +525,7 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 
 ### Computer Use (browser, desktop automation and CUA scripts)
 
-Desktop Computer Use is currently available on macOS 14+, under development on Windows, and not yet supported on Linux. On Windows 11, the browser extension automatically opens background copies of signed-in Chrome or Edge pages in a tab group for each conversation. See the [browser guide](docs/en/README.md#browser).
+Desktop Computer Use is currently available on macOS 14+, under development on Windows, and not yet supported on Linux. On macOS and Windows 11, the browser extension automatically opens background copies of signed-in Chrome or Edge pages in a tab group for each conversation. See the [browser guide](docs/en/README.md#browser).
 
 The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `computer-use` skill links it, so the browser and window detail is written there once.
 

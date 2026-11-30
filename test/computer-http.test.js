@@ -83,39 +83,51 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
   };
   const effects = [];
   let agentTools;
+  let observedLimit;
   const dashboard = createDashboardApplication({
     projectRoot: root,
     port,
     computerDriver: {
+      openApp: async (app, activate) => ({
+        application: app,
+        activate,
+        pid: target.pid,
+        windows: [target],
+        dispatchStatus: "sent"
+      }),
       status: async () => ({
         available: true,
         screenRecording: true,
         accessibility: true,
         windows: [target]
       }),
-      observe: async () => ({
-        width: 1,
-        height: 1,
-        image: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-        frame: { x: 0, y: 0, width: 1, height: 1 },
-        accessibilityText: "AXButton · Save",
-        accessibility: {
-          available: true,
-          truncated: false,
-          elements: [
-            {
-              elementId: "root",
-              role: "AXButton",
-              name: "Save",
-              enabled: true,
-              actions: ["press"],
-              path: [],
-              identity: "native-button",
-              fingerprint: "snapshot"
-            }
-          ]
-        }
-      }),
+      observe: async (_target, _signal, limit) => {
+        observedLimit = limit;
+        return {
+          width: 1,
+          height: 1,
+          image:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          frame: { x: 0, y: 0, width: 1, height: 1 },
+          accessibilityText: "AXButton · Save",
+          accessibility: {
+            available: true,
+            truncated: false,
+            elements: [
+              {
+                elementId: "root",
+                role: "AXButton",
+                name: "Save",
+                enabled: true,
+                actions: ["press"],
+                path: [],
+                identity: "native-button",
+                fingerprint: "snapshot"
+              }
+            ]
+          }
+        };
+      },
       act: async (_target, action) => {
         effects.push(action.type);
       }
@@ -157,6 +169,14 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       await post("/api/tasks/computer-task/computer/observe", { sessionId: grant.sessionId })
     ).json();
     assert.equal(typeof observed.observationId, "string");
+    assert.equal(observedLimit, 200);
+    for (const maxElements of [0, 1201, "800", null, 1.5]) {
+      const invalid = await post("/api/tasks/computer-task/computer/observe", {
+        sessionId: grant.sessionId,
+        maxElements
+      });
+      assert.equal(invalid.status, 400);
+    }
     const previewRead = await post("/api/tasks/computer-task/computer/preview", {
       sessionId: grant.sessionId
     });
@@ -203,6 +223,7 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
         [
           "computer_status",
           "computer_discover",
+          "computer_open_app",
           "computer_select",
           "computer_release",
           "computer_observe",
@@ -210,17 +231,22 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
           "computer_act"
         ]
       );
+      const deniedLaunch = await tools.get("computer_open_app").execute("launch", { app: "Probe" });
+      assert.equal(deniedLaunch.details.status, 403);
       const ready = await tools.get("computer_status").execute("status", {});
       assert.equal(ready.details.authorizationRequired, false);
       assert.equal(ready.details.session.sessionId, grant.sessionId);
       const imageResult = await tools
         .get("computer_observe")
-        .execute("visual", { sessionId: grant.sessionId }, undefined, undefined, {
+        .execute("visual", { sessionId: grant.sessionId, maxElements: 800 }, undefined, undefined, {
           model: { input: ["text", "image"] }
         });
       assert.equal(imageResult.isError, undefined);
+      assert.equal(observedLimit, 800);
       const picture = imageResult.content.find((block) => block.type === "image");
       assert.equal(picture.mimeType, "image/png");
+      assert.deepEqual(imageResult.details.visualFeedback, { imageIncluded: true });
+      assert.equal(imageResult.details.dispatchStatus, undefined);
       assert.deepEqual(
         Buffer.from(picture.data, "base64").subarray(0, 8),
         Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -240,7 +266,7 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       );
       assert.equal(acted.isError, undefined);
       assert.equal(acted.details.dispatched, true);
-      assert.equal(acted.details.effectVerified, false);
+      assert.equal(Object.hasOwn(acted.details, "effectVerified"), false);
       assert.equal(acted.details.requiresObservation, false);
       assert.equal(acted.content[1].type, "image");
       assert.equal(acted.details.observation.image, undefined);
@@ -260,7 +286,11 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
           model: { input: ["text"] }
         });
       assert.equal(textResult.content.length, 1);
-      assert.equal(textResult.details.delivered, false);
+      assert.deepEqual(textResult.details.visualFeedback, { imageIncluded: false });
+      assert.deepEqual(
+        JSON.parse(textResult.content[0].text).visualFeedback,
+        textResult.details.visualFeedback
+      );
       const denied = await tools.get("computer_act").execute(
         "click",
         {
@@ -286,6 +316,7 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
         { model: { input: ["text"] } }
       );
       assert.equal(waited.details.status, "condition_met");
+      assert.deepEqual(waited.details.scan, { available: true, truncated: false, elementCount: 1 });
       assert.equal(waited.details.observation.image, undefined);
       const pressed = await tools.get("computer_act").execute(
         "press",
@@ -300,6 +331,7 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       );
       assert.equal(pressed.isError, undefined);
       assert.equal(pressed.details.dispatchStatus, "sent");
+      assert.deepEqual(pressed.details.observation.visualFeedback, { imageIncluded: false });
       const stale = await post("/api/tasks/computer-task/computer/act", {
         sessionId: grant.sessionId,
         observationId: waited.details.observation.observationId,
@@ -372,6 +404,12 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       (await post("/api/tasks/computer-task/computer/select", { ...target, mode: "control" })).status,
       403
     );
+    assert.equal((await post("/api/tasks/computer-task/computer/open-app", { app: "Probe" })).status, 403);
+    await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "control" });
+    const opened = await post("/api/tasks/computer-task/computer/open-app", { app: "Probe" });
+    assert.equal(opened.status, 200);
+    assert.equal((await opened.json()).activate, false);
+    await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "observe" });
     const discovered = await (await post("/api/tasks/computer-task/computer/discover", {})).json();
     assert.deepEqual(discovered.windows, [target]);
     const selected = (

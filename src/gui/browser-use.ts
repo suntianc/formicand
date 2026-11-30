@@ -271,7 +271,6 @@ export class BrowserUse {
           {
             dispatchStatus: "sent",
             dispatched: true,
-            effectVerified: false,
             ...(download ? { download } : {})
           },
           remaining(),

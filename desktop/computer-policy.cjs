@@ -95,7 +95,21 @@ function createComputerPolicyController({ store, getBackend, registerTakeover, o
         const live = await current.computer({ operation: "access" });
         if (current !== getBackend()) return { ...store.snapshot(), cancelled: true };
         approvalRequired = store.snapshot().enabled && live?.policy?.enabled !== true;
-        return { ...store.snapshot(), ...(approvalRequired ? { approvalRequired: true } : {}) };
+        return {
+          ...store.snapshot(),
+          ...(approvalRequired
+            ? { approvalRequired: true, consentRestoreIssue: live?.consentRestoreIssue }
+            : {})
+        };
+      }
+      if (input?.operation === "retry-consent") {
+        const version = intent;
+        const live = await current.computer({ operation: "retry-consent" });
+        if (version !== intent || current !== getBackend()) return { cancelled: true };
+        const enabled = live?.policy?.enabled === true;
+        approvalRequired = store.snapshot().enabled && !enabled;
+        registerTakeover(enabled && !live.paused);
+        return live;
       }
       if (input?.operation === "permissions") {
         const permission = input.permission;
@@ -121,8 +135,9 @@ function createComputerPolicyController({ store, getBackend, registerTakeover, o
       if (input?.operation === "policy") {
         const next = validatePolicy({ enabled: input.enabled, mode: input.mode });
         const version = ++intent;
-        // Revoke before checks and disk I/O. Failure cannot expand authority.
-        await current.computer({ operation: "policy", enabled: false, mode: next.mode });
+        // A saved, inactive grant has nothing to revoke. Keep its record if confirmation is cancelled.
+        const reconfirm = next.enabled && next.mode === "control" && approvalRequired;
+        if (!reconfirm) await current.computer({ operation: "policy", enabled: false, mode: next.mode });
         if (version !== intent || current !== getBackend()) return { ...store.snapshot(), cancelled: true };
         if (next.enabled) {
           const status = await current.computer({ operation: "status" });
@@ -133,7 +148,7 @@ function createComputerPolicyController({ store, getBackend, registerTakeover, o
         await store.save(next);
         if (version !== intent || current !== getBackend()) return { ...store.snapshot(), cancelled: true };
         approvalRequired = next.enabled;
-        await current.computer({ operation: "policy", ...next });
+        await current.computer(reconfirm ? { operation: "resume-policy" } : { operation: "policy", ...next });
         if (version !== intent || current !== getBackend()) return { ...store.snapshot(), cancelled: true };
         approvalRequired = false;
         return {
@@ -149,14 +164,12 @@ function createComputerPolicyController({ store, getBackend, registerTakeover, o
         if (version !== intent || current !== getBackend()) return { cancelled: true };
         if (!systemPermissionsReady(status))
           throw new Error("请先开启屏幕录制和辅助功能系统权限，再恢复窗口访问");
-        // A takeover may interrupt an enable while it is being persisted.
-        const { enabled, mode } = store.snapshot();
-        // Disabled policy is an explicit revocation. Resuming a legacy grant
-        // must not issue another close before restoring its temporary session.
-        if (enabled) await current.computer({ operation: "policy", enabled, mode });
-        if (version !== intent || current !== getBackend()) return { cancelled: true };
       }
-      const result = await current.computer(input);
+      const result = await current.computer(
+        input?.operation === "resume" && store.snapshot().enabled && store.snapshot().mode === "control"
+          ? { operation: "resume-policy" }
+          : input
+      );
       if (version !== intent || current !== getBackend()) return { ...result, cancelled: true };
       if (input?.operation === "authorize" || input?.operation === "resume")
         return { ...result, takeoverShortcut: registerTakeover(true) };

@@ -7,6 +7,7 @@ import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 const CUA_TOOLS = new Set([
   "computer_status",
   "computer_discover",
+  "computer_open_app",
   "computer_select",
   "computer_release",
   "computer_observe",
@@ -122,7 +123,11 @@ export function createCuaDispatcher(pi: ExtensionAPI) {
       // The original tool keeps Task path boundaries, browser ownership and human desktop policy.
       return await tool.invoke(id, validated, signal, ctx);
     } catch (error) {
-      return failed("tool_failed", errorMessage(error), name === "computer_act" || name === "browser_act");
+      return failed(
+        "tool_failed",
+        errorMessage(error),
+        name === "computer_act" || name === "computer_open_app" || name === "browser_act"
+      );
     }
   }
   return { capturePi, dispatch };

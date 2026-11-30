@@ -121,7 +121,45 @@ test("follow-up opens an assistant message before inference and animates each th
     await expect(liveProcess).not.toHaveAttribute("open", "");
     await expect(liveProcess.locator(":scope > summary")).toContainText("思考中");
     await expect(liveProcess.locator(":scope > summary .thinking-spinner")).toHaveCount(1);
+    // Exercise the same renderer handoff as Electron while the live details row is streaming.
+    await page.evaluate(async () => {
+      const { installNativeMotion } = await import("/assets/ui/native-motion.js");
+      installNativeMotion(
+        { update: async () => true, onRefresh() {} },
+        () => false,
+        () => {}
+      );
+    });
+    const ant = liveProcess.locator(":scope > summary .ant-mark");
+    await expect(ant).toHaveAttribute("data-native-motion", "ant");
     await liveProcess.locator(":scope > summary").click();
+    await expect(ant).not.toHaveAttribute("data-native-motion", "ant");
+    const playback = await ant.evaluate(async (host) => {
+      const strip = host.querySelector(".ant-frames");
+      const animation = strip.getAnimations()[0];
+      const start = animation.currentTime;
+      let transfers = 0;
+      const observer = new MutationObserver((records) => {
+        transfers += records.length;
+      });
+      observer.observe(host, { attributes: true, attributeFilter: ["data-native-motion"] });
+      try {
+        for (let i = 0; i < 4; i++) {
+          host.closest("details").dispatchEvent(new Event("scroll"));
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return {
+          transfers,
+          same: strip.getAnimations()[0] === animation,
+          elapsed: animation.currentTime - start,
+          state: animation.playState
+        };
+      } finally {
+        observer.disconnect();
+      }
+    });
+    expect(playback).toMatchObject({ transfers: 0, same: true, state: "running" });
+    expect(playback.elapsed).toBeGreaterThan(300);
     await expect(pending.locator(".reasoning-copy")).toHaveCSS("font-size", thinkingSize);
     await expect(pending.locator(".reasoning-step")).toContainText("先查看可用工具。", { timeout: 30_000 });
     await expect(liveProcess.locator(":scope > summary .thinking-spinner")).toHaveCount(1);

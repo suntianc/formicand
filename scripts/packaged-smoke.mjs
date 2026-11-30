@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { dashboardWindow, quitDesktop } from "../e2e/desktop-runtime-helper.js";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -22,6 +22,24 @@ export async function runPackagedSmoke() {
   const candidate = resolve(process.env.FORMICAND_DESKTOP_APP || join(".tmp/release", directory));
   const executablePath = join(candidate, executable);
   const appRoot = await realpath(join(candidate, application));
+  const manifest = JSON.parse(await readFile(join(appRoot, "package.json"), "utf8"));
+  assert.deepEqual(manifest.formicandDesktopTarget, { platform: process.platform, arch: process.arch });
+  const helpers = (await readdir(join(appRoot, "dist/src/gui"))).filter((name) =>
+    name.startsWith("formicand-computer-use")
+  );
+  const expectedHelpers = {
+    darwin: ["formicand-computer-use", "formicand-computer-use-consent"],
+    win32: ["formicand-computer-use.exe"],
+    linux: []
+  };
+  assert.deepEqual(helpers.sort(), expectedHelpers[process.platform]);
+  if (process.platform === "win32") {
+    const { stdout } = await promisify(execFile)(join(appRoot, "dist/src/gui", helpers[0]), ["--probe"], {
+      timeout: 5000,
+      windowsHide: true
+    });
+    assert.match(stdout.trim(), /^(?:true|false|unavailable)$/);
+  }
   const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const root = await mkdtemp(join(tmpdir(), "formicand-dir-smoke-"));
   const data = join(root, "data");

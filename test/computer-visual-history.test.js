@@ -18,7 +18,7 @@ const { registerComputerTools } = await createJiti(import.meta.url).import(
   resolve(".pi/runtime/tools/computer-use.ts")
 );
 
-async function fixture(t) {
+async function fixture(t, frameMetadata = () => ({})) {
   const taskDirectory = await mkdtemp(join(tmpdir(), "formicand-computer-visual-"));
   const image = new PNG({ width: 8, height: 6 });
   for (let y = 0; y < image.height; y++)
@@ -39,7 +39,8 @@ async function fixture(t) {
       height: 6,
       image: data.toString("base64"),
       frame: { x: 20, y: 30, width: 4, height: 3 },
-      accessibilityText: "Fixture"
+      accessibilityText: "Fixture",
+      ...frameMetadata(effects.length)
     }),
     act: async (_target, action) => effects.push(action)
   });
@@ -73,6 +74,68 @@ async function fixture(t) {
     tools.get(name).execute("test", params, signal, undefined, { model: { input: ["text", "image"] } });
   return { taskDirectory, session, execute, data, effects, computer };
 }
+
+test("post-action feedback distinguishes an unchanged screenshot from a newer accessibility read", async (t) => {
+  const f = await fixture(t, (step) => ({
+    screenshotReceivedAt: `2026-01-01T12:45:2${step}.100Z`,
+    accessibilityReadAt: `2026-01-01T12:45:2${step}.180Z`,
+    accessibility: { available: true, truncated: false, elements: [] },
+    accessibilityText: step ? "列表页" : "帖子页"
+  }));
+  const sessionId = f.session.sessionId;
+  const first = (await f.execute("computer_observe", { sessionId })).details;
+  let observation = first;
+  for (const action of [
+    { type: "key", keys: ["Escape"] },
+    { type: "click", x: 1, y: 1, button: "left" }
+  ]) {
+    const result = await f.execute("computer_act", {
+      sessionId,
+      observationId: observation.observationId,
+      action
+    });
+    assert.equal(result.details.dispatchStatus, "sent");
+    observation = result.details.observation;
+    assert.equal(observation.imageHash, first.imageHash);
+    assert.equal(observation.accessibilityText, "列表页");
+    assert.equal(observation.renderStability, "unverified");
+    assert.equal(observation.screenshotReceivedAt, `2026-01-01T12:45:2${f.effects.length}.100Z`);
+    assert.equal(observation.accessibilityReadAt, `2026-01-01T12:45:2${f.effects.length}.180Z`);
+    assert.deepEqual(JSON.parse(result.content[0].text).observation, observation);
+  }
+  assert.equal(f.effects.length, 2);
+});
+
+test("the model receives navigation evidence with the new screenshot after a single click", async (t) => {
+  const f = await fixture(t, (step) => {
+    const pixels = new PNG({ width: 8, height: 6 });
+    pixels.data.fill(step ? 255 : 0);
+    return {
+      pageLoadState: "content_present",
+      previousImageHash: step ? "white" : "transparent",
+      pixelDigest: step ? "white" : "transparent",
+      image: PNG.sync.write(pixels).toString("base64"),
+      accessibilityText: step ? "Topic" : "List"
+    };
+  });
+  const { sessionId } = f.session;
+  const before = (await f.execute("computer_observe", { sessionId })).details;
+  const result = await f.execute("computer_act", {
+    sessionId,
+    observationId: before.observationId,
+    action: { type: "click", x: 1, y: 1, button: "left" }
+  });
+  const payload = JSON.parse(result.content[0].text);
+  assert.equal(payload.dispatchStatus, "sent");
+  assert.equal(Object.hasOwn(payload, "effectVerified"), false);
+  assert.equal(payload.observation.renderStability, "verified");
+  assert.equal(payload.observation.renderEvidence, "pixels_settled");
+  assert.equal(payload.observation.pageLoadState, "content_present");
+  assert.equal(payload.observation.accessibilityText, "Topic");
+  assert.notEqual(payload.observation.imageHash, before.imageHash);
+  assert.equal(Object.hasOwn(payload.observation, "documentId"), false);
+  assert.equal(f.effects.length, 1);
+});
 
 test("window screenshot crop maps original pixels without granting or renewing action credentials", async (t) => {
   const f = await fixture(t);

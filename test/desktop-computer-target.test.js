@@ -238,3 +238,14 @@ test("a confirmed stopped target cannot be restored when restart fails", async (
   assert.equal(f.shortcuts.at(-1), false);
   await assert.rejects(f.coordinator.request({ operation: "status" }), /不可用/);
 });
+
+test("quitting waits for all shared windows to be released before revoking the host approval", async () => {
+  const f = fixtures();
+  const backend = f.control("a");
+  backend.computer.revoke = () => f.calls.push(["revoked"]);
+  await f.coordinator.beginSwitch();
+  await f.coordinator.activate("/a", backend);
+  f.coordinator.endSwitch();
+  await f.coordinator.dispose();
+  assert.deepEqual(f.calls.slice(-2), [["a", "release-sessions", undefined], ["revoked"]]);
+});

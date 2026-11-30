@@ -28,6 +28,7 @@ import { singleConnectionMainModel } from "./role-model-fixture.mjs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   latestEditableMessage,
+  latestEditableTarget,
   prepareMessageEdit,
   readMessageVersions,
   readArchivedMessageVersion,
@@ -135,6 +136,44 @@ async function fixture(t, first = false) {
     }
   };
 }
+test("detail polls reuse the verified branch match and notice new inputs and session writes", async (t) => {
+  const f = await fixture(t);
+  const open = t.mock.method(SessionManager, "open");
+  const target = () => latestEditableTarget(f.root, "task", "old-run");
+  assert.deepEqual(await target(), f.latest.target);
+  assert.deepEqual(await target(), f.latest.target);
+  assert.equal(open.mock.callCount(), 1);
+
+  const next = {
+    version: 1,
+    source: "composer",
+    runId: "old-run",
+    messageId: randomUUID(),
+    prompt: "next message",
+    submittedAt: f.time + 10
+  };
+  await saveAcceptedMainMessage(f.root, "task", next);
+  assert.equal(await target(), undefined);
+  assert.equal(await target(), undefined);
+  assert.equal(open.mock.callCount(), 2);
+  f.session.appendMessage(
+    textMessage(
+      "user",
+      queuedUserTurn({
+        taskId: "task",
+        runId: next.runId,
+        messageId: next.messageId,
+        text: next.prompt
+      }),
+      next.submittedAt
+    )
+  );
+  assert.equal((await target()).messageId, next.messageId);
+  assert.equal(open.mock.callCount(), 3);
+  await assert.rejects(prepareMessageEdit(f.root, "task", f.request, "replacement", "new-run"), /会话版本/);
+  assert.equal(open.mock.callCount(), 4);
+});
+
 test("SDK branch retains full prefix, archives old records and resumes only the new version", async (t) => {
   const f = await fixture(t);
   const originalFile = f.session.getSessionFile();

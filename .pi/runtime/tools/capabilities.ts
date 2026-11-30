@@ -1,3 +1,5 @@
+import { browserHandoffDirectory } from "../../../dist/src/platform/browser-handoff.js";
+import { runBackendUrl } from "../../../dist/src/runtime/run-backend-endpoint.js";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readdir } from "node:fs/promises";
@@ -44,6 +46,11 @@ const GROUPS = {
     description: "Supervised background jobs. Requires a recorded longRunning grant.",
     tools: ["start_job", "check_job", "kill_job"]
   },
+  chrome: {
+    description:
+      "Use the installed Formicand browser extension for the user’s Chrome tabs and signed-in websites in the background. First choice for personal accounts, favourites and existing browser pages.",
+    tools: ["browser_handoff"]
+  },
   browser: {
     description:
       "Operate a Task's isolated Chromium browser using semantic locators, screenshots, condition waits and verified downloads. Requires an installed browser executable.",
@@ -56,10 +63,11 @@ const GROUPS = {
   },
   computer: {
     description:
-      "Consume an active human window grant or the enabled desktop global policy. Paused access requires human resume. Host dependent.",
+      "On macOS select the chrome group first for signed-in webpages. Consume an active human window grant or the enabled desktop global policy. Paused access requires human resume. Host dependent.",
     tools: [
       "computer_status",
       "computer_discover",
+      "computer_open_app",
       "computer_select",
       "computer_release",
       "computer_observe",
@@ -108,10 +116,14 @@ export function registerCapabilityTools(
     let desktop: DesktopSession | null = null;
     let policy: { enabled?: boolean; mode?: string } | undefined;
     let policyPaused = false;
+    let supportsOpenApp = false;
+    let desktopStatusUnavailable = false;
     const base = process.env.FORMICAND_DASHBOARD_URL;
     if (base) {
       try {
-        const response = await fetch(`${base}/api/tasks/${encodeURIComponent(input.taskId)}/computer`, {
+        const origin = await runBackendUrl(base);
+        const response = await fetch(`${origin}/api/tasks/${encodeURIComponent(input.taskId)}/computer`, {
+          redirect: "error",
           signal: AbortSignal.timeout(2000),
           headers: process.env.FORMICAND_API_TOKEN
             ? { "x-formicand-token": process.env.FORMICAND_API_TOKEN }
@@ -120,15 +132,21 @@ export function registerCapabilityTools(
         if (response.ok) {
           const result = (await response.json()) as {
             session?: DesktopSession | null;
-            access?: { policy?: typeof policy; paused?: boolean; taskBlocked?: boolean };
+            access?: {
+              policy?: typeof policy;
+              paused?: boolean;
+              taskBlocked?: boolean;
+              supportsOpenApp?: boolean;
+            };
           };
           desktop = result.session ?? null;
           policy = result.access?.policy;
+          supportsOpenApp = result.access?.supportsOpenApp === true;
           policyPaused = Boolean(result.access?.paused || result.access?.taskBlocked);
-        }
-        // eslint-disable-next-line no-restricted-syntax -- Dashboard 不可达时视为没有授予桌面访问，工具发现继续
+        } else desktopStatusUnavailable = true;
+        // eslint-disable-next-line no-restricted-syntax -- 通过工具组 reason 报告状态读取失败，其他工具组仍可发现
       } catch {
-        /* No desktop access is granted by an unreachable host. */
+        desktopStatusUnavailable = true;
       }
     }
     let driverUnavailable = supportsWindowsBrowserHandoff && !base;
@@ -139,7 +157,7 @@ export function registerCapabilityTools(
       (requested.has("computer") || policy?.enabled || desktop?.state === "active")
     ) {
       try {
-        const response = await fetch(new URL("/api/computer/status", base), {
+        const response = await fetch(new URL("/api/computer/status", await runBackendUrl(base)), {
           signal: AbortSignal.timeout(2000),
           headers: process.env.FORMICAND_API_TOKEN
             ? { "x-formicand-token": process.env.FORMICAND_API_TOKEN }
@@ -163,13 +181,20 @@ export function registerCapabilityTools(
         (name === "attachments" &&
           uploads.some((entry) => entry.isDirectory() && entry.name.startsWith("upload-"))) ||
         (name === "jobs" && capabilities.longRunning) ||
-        (name === "computer" && (activeDesktop || globalDesktop));
+        (name === "computer" && (activeDesktop || globalDesktop)) ||
+        (name === "chrome" &&
+          (activeDesktop || globalDesktop || requested.has("computer") || requested.has("browser")));
       const permitted = (name !== "jobs" || capabilities.longRunning) && (!imageOnly || input.supportsImages);
-      const hosted = name !== "computer" || (Boolean(base) && !driverUnavailable);
+      const hosted =
+        (name !== "computer" || (Boolean(base) && !driverUnavailable)) &&
+        (name !== "chrome" || Boolean(browserHandoffDirectory()));
       const names =
         name === "computer"
           ? [
               "computer_status",
+              ...(globalDesktop && policy?.mode === "control" && supportsOpenApp
+                ? ["computer_open_app"]
+                : []),
               ...(globalDesktop ? ["computer_discover", "computer_select", "computer_release"] : []),
               ...(activeDesktop || globalDesktop ? ["computer_observe", "computer_wait"] : []),
               ...((activeDesktop && desktop?.mode === "control") ||
@@ -217,7 +242,9 @@ export function registerCapabilityTools(
                 }
               : !hosted
                 ? { reason: "No desktop host is available" }
-                : {})
+                : name === "computer" && desktopStatusUnavailable
+                  ? { reason: "暂时无法读取执行后端的窗口访问状态，连接恢复后会自动刷新工具。" }
+                  : {})
       };
     }
     pi.setActiveTools([
@@ -229,7 +256,7 @@ export function registerCapabilityTools(
     name: "enable_tools",
     label: "Load Task Tools",
     description:
-      "Discover and enable optional tool groups for the current task. Omit groups to list availability. Attachments, delivery, jobs, computer, browser and cua are loaded only when needed; desktop, browser and CUA tools require a model connection that accepts image input. Enabling is not authorization: job grants and desktop grants remain enforced. Scripts need their underlying browser/computer tools enabled. CLI and App share all non-host-specific groups.",
+      "Discover and enable optional tool groups for the current task. Omit groups to list availability. Use chrome first for a signed-in site, an existing tab or personal favourites on macOS. On Windows use attached_browser for signed-in Chrome or Edge. browser uses isolated Chromium; computer operates native windows. chrome returns text and works without image input. Enabling is not authorization: job grants and desktop grants remain enforced. Scripts need their underlying browser/computer tools enabled. CLI and App share all non-host-specific groups.",
     parameters: Type.Object({
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),

@@ -91,6 +91,14 @@ test("source gate reports private files and symlinks without following them", as
       { path: "public-link.json", line: 1, rule: "source-symlink-needs-review" }
     ]);
     assert.ok(!JSON.stringify(result).includes(token));
+    const alias = join(root, "browser-extension");
+    await symlink("scripts/browser-handoff/extension", alias);
+    assert.deepEqual((await checkSource(root, ["browser-extension"])).findings, []);
+    await rm(alias);
+    await symlink("config.json", alias);
+    assert.deepEqual((await checkSource(root, ["browser-extension"])).findings, [
+      { path: "browser-extension", line: 1, rule: "source-symlink-needs-review" }
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

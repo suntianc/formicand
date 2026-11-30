@@ -768,6 +768,32 @@ test(
   }
 );
 
+test("a resident computer_status follows its backend to a new port", { timeout: 90_000 }, async (t) => {
+  const f = await fixture(t, {
+    env: { FORMICAND_SUPPORTS_IMAGES: "1" },
+    handle: async ({ response, requests }) => {
+      if (requests.length === 1) return toolCall(response, "enable_tools", { groups: ["computer"] });
+      if (requests.length === 3) return toolCall(response, "computer_status", {});
+      complete(response, "done");
+    }
+  });
+  const taskId = "resident-computer-port";
+  await f.createTask(taskId, "Computer bridge restart");
+  await f.api(`/api/tasks/${taskId}/run`, { prompt: "Load the computer group." });
+  await f.settleTurn(taskId);
+  const pid = (await f.mainRecord(taskId)).pid;
+  const oldBase = f.dashboard.base;
+  await f.dashboard.restart({ newPort: true });
+  assert.notEqual(f.dashboard.base, oldBase);
+  await f.api(`/api/tasks/${taskId}/run`, { prompt: "Check window access." });
+  await f.settleTurn(taskId);
+  assert.equal((await f.mainRecord(taskId)).pid, pid);
+  assert.equal(f.requests.length, 4);
+  const last = f.requests[3].messages.findLast((message) => message.role === "tool");
+  assert.doesNotMatch(JSON.stringify(last?.content), /transport_failed/);
+  assert.match(JSON.stringify(last?.content), /authorizationRequired/);
+});
+
 test(
   "AC3: a backend restart adopts the running Main, and closing the session ends it",
   { timeout: 180_000 },

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { npmCommand } from "./npm-command.mjs";
 import { access, mkdtemp, cp, mkdir, readFile, writeFile, rm, chmod, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve, relative, sep } from "node:path";
+import { basename, join, resolve, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import {
   cliBundleDependencies,
@@ -96,8 +96,7 @@ try {
         ) &&
         !path.endsWith(".map") &&
         !path.endsWith(".DS_Store") &&
-        !path.endsWith("formicand-computer-use") &&
-        !path.endsWith("formicand-computer-use.sha256") &&
+        !basename(path).startsWith("formicand-computer-use") &&
         !path.endsWith("formicand-speech-input") &&
         !path.endsWith("formicand-speech-input.sha256") &&
         !path.endsWith("formicand-icon.png")

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createComputerHostRequest } from "../dist/src/dashboard/computer-host-service.js";
 import { ComputerUse } from "../dist/src/gui/computer-use.js";
 
 const target = {
@@ -39,6 +40,27 @@ function fixture(overrides = {}) {
     }
   };
 }
+
+test("renaming a selected window refreshes its metadata without replacing the session", async () => {
+  let title = "Home";
+  const { computer } = fixture({
+    status: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      windows: [{ ...target, title }]
+    })
+  });
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const select = () => computer.select("task", target.pid, target.windowId, "control");
+  const grant = await select();
+  title = "Favourites";
+  assert.equal((await computer.observe("task", grant.sessionId)).target.title, title);
+  title = "Document";
+  const again = await select();
+  assert.equal(again.sessionId, grant.sessionId);
+  assert.equal(again.target.title, title);
+});
 
 test("global access defaults off, consumes human policy and renews without reusing observation credentials", async () => {
   const { computer, advance, effects } = fixture();
@@ -277,4 +299,144 @@ test("renderer cleanup does not undo a human pause or disabled policy", async ()
   computer.releaseSessions();
   assert.equal(computer.access().policy.enabled, false);
   await assert.rejects(computer.select("a", 11, 12, "control"));
+});
+
+test("approved discovery works with zero projections; selection auto-shares and recovers from a lost stream", async () => {
+  const other = { ...target, windowId: 13 };
+  const calls = [];
+  const driver = {
+    supportsProjections: true,
+    status: async () => ({
+      available: true,
+      accessibility: true,
+      screenRecording: true,
+      windows: [target, other]
+    }),
+    projectWindow: async (signal, slot, ended, window) => {
+      calls.push({ signal, slot, ended, window });
+      return window ?? other;
+    }
+  };
+  const { computer, effects } = fixture(driver);
+  const host = createComputerHostRequest(computer, () => driver);
+  assert.deepEqual((await host({ operation: "status" })).windows, []);
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  assert.deepEqual((await computer.discover("task")).windows, [target, other]);
+  assert.equal((await computer.status()).sharedTargetCount, 0);
+  const session = await computer.select("task", target.pid, target.windowId, "control");
+  assert.deepEqual(
+    calls.map((call) => call.window),
+    [target]
+  );
+  const observed = await computer.observe("task", session.sessionId);
+  calls[0].ended(false);
+  assert.equal((await computer.status()).sharedTargetCount, 0);
+  assert.equal(computer.current("task").state, "active");
+  await computer.act("task", session.sessionId, observed.observationId, { type: "key", keys: ["Enter"] });
+  assert.deepEqual(
+    calls.map((call) => call.window),
+    [target, target]
+  );
+  assert.deepEqual(
+    effects.map((effect) => effect[0]),
+    ["observe", "key"]
+  );
+  await host({ operation: "share" });
+  assert.equal((await computer.status()).sharedTargetCount, 2);
+  calls[1].ended(true);
+  assert.equal(computer.current("task").state, "paused");
+  await assert.rejects(computer.select("task", target.pid, target.windowId, "control"), /已取消/);
+  computer.takeOver();
+  assert.equal(calls[2].signal.aborted, true);
+  assert.deepEqual((await computer.status()).windows, []);
+});
+
+test("cancelling or completing a stale picker never opens the old grant", async () => {
+  let resolvePicker;
+  const { computer } = fixture({
+    supportsProjections: true,
+    projectWindow: () =>
+      new Promise((resolve) => {
+        resolvePicker = resolve;
+      })
+  });
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const pending = computer.pickShare();
+  await assert.rejects(computer.pickShare(), /已打开/);
+  computer.releaseSessions();
+  resolvePicker(target);
+  assert.deepEqual(await pending, { shared: false });
+  assert.equal((await computer.status()).sharedTargetCount, 0);
+  const cancelled = computer.pickShare();
+  resolvePicker(null);
+  assert.deepEqual(await cancelled, { shared: false });
+  assert.equal((await computer.status()).sharedTargetCount, 0);
+});
+
+test("unsupported system pickers leave the existing host policy and visible windows intact", async () => {
+  const { computer } = fixture({
+    supportsProjections: false,
+    projectWindow: () => assert.fail("must not launch")
+  });
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  assert.throws(() => computer.pickShare(), /不支持/);
+  assert.deepEqual((await computer.discover("task")).windows, [target]);
+});
+
+test("a concurrent observation reuses the projection being opened by select", async () => {
+  let ready,
+    started,
+    starts = 0;
+  const waiting = new Promise((resolve) => {
+    started = resolve;
+  });
+  const { computer } = fixture({
+    supportsProjections: true,
+    projectWindow: async () => {
+      starts++;
+      started();
+      return new Promise((resolve) => {
+        ready = resolve;
+      });
+    }
+  });
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const selection = computer.select("task", target.pid, target.windowId, "control");
+  await waiting;
+  const observing = computer.observe("task", computer.current("task").sessionId);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(starts, 1);
+  ready(target);
+  await Promise.all([selection, observing]);
+  assert.equal((await computer.status()).sharedTargetCount, 1);
+  computer.close();
+});
+
+test("opening applications consumes global control, defaults to background, and honours queued takeover", async () => {
+  const calls = [];
+  const { computer } = fixture({
+    openApp: async (app, activate) => {
+      calls.push([app, activate]);
+      return { windows: [target] };
+    }
+  });
+  const launch = () => computer.openApp("work", "  Fixture  ");
+  await assert.rejects(launch(), /全局/);
+  computer.configurePolicy({ enabled: true, mode: "observe" });
+  await assert.rejects(launch(), /仅观察/);
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  for (const app of ["", "/tmp/fixture.app", "https://example.com", "a\nb"])
+    assert.throws(() => computer.openApp("work", app), { status: 400 });
+  assert.deepEqual((await launch()).windows, [target]);
+  assert.equal(computer.current("work"), null);
+  await computer.openApp("work", target.bundleId, true);
+  assert.deepEqual(calls, [
+    ["Fixture", false],
+    [target.bundleId, true]
+  ]);
+  await computer.select("owner", target.pid, target.windowId, "control");
+  const queued = launch();
+  computer.takeOver();
+  await assert.rejects(queued, /取消|暂停/);
+  assert.equal(calls.length, 2);
 });

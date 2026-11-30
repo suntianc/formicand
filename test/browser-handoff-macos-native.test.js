@@ -1,0 +1,223 @@
+import { execFileSync } from "node:child_process";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, cp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { chromium } from "playwright-core";
+import { BrowserHandoff } from "../dist/src/gui/macos-browser-handoff.js";
+import installer from "../desktop/browser-handoff.cjs";
+
+function processAlive(pid) {
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+    return false;
+  }
+}
+
+test(
+  "releasing a receiver during its first list completes both calls and permits reuse",
+  { timeout: 5000 },
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "formicand-receiver-lifecycle-"));
+    const task = new BrowserHandoff(directory, "startup");
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const listing = task.run({ operation: "list" }, AbortSignal.timeout(2000));
+        const [result] = await Promise.all([listing, task.close()]);
+        assert.equal(result.ok, false);
+        assert.equal(result.dispatchStatus, "not_sent");
+        assert.deepEqual(await readdir(directory), []);
+      }
+    } finally {
+      await task.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  "the installed extension reads a logged-in site in a background copy and preserves the active typing tab",
+  { timeout: 45000, skip: process.platform !== "darwin" },
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "formicand-browser-handoff-"));
+    const data = join(home, "profile"),
+      support = join(home, "Library", "Application Support");
+    const task = new BrowserHandoff(join(support, "Formicand", "BrowserHandoff", "receivers"), "Test");
+    const web = createServer((req, res) => {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      const content =
+        req.url === "/typing"
+          ? '<input id="typing" autofocus>'
+          : req.headers.cookie?.includes("probe=mine")
+            ? '<a href="/saved">My favourites</a><p>' +
+              (req.url === "/saved" ? "Verified saved item" : "Start") +
+              "</p>"
+            : "Signed out";
+      res.end("<title>" + (req.url === "/original" ? "Existing page" : "Test page") + "</title>" + content);
+    });
+    let context;
+    try {
+      const cursorProbe = join(home, "cursor-probe");
+      execFileSync("/usr/bin/xcrun", [
+        "swiftc",
+        "-parse-as-library",
+        "src/gui/macos-cursor.swift",
+        "test/fixtures/computer-cursor.swift",
+        "-o",
+        cursorProbe
+      ]);
+      web.listen(0, "127.0.0.1");
+      await once(web, "listening");
+      const url = "http://127.0.0.1:" + web.address().port;
+      await installer.installBrowserHandoff({
+        home,
+        appRoot: resolve("."),
+        executable: process.execPath,
+        brands: ["Chromium", "Google/Chrome", "Google/Chrome for Testing"]
+      });
+      await mkdir(join(data, "NativeMessagingHosts"), { recursive: true });
+      await cp(join(support, "Chromium/NativeMessagingHosts"), join(data, "NativeMessagingHosts"), {
+        recursive: true
+      });
+      const ext = resolve("browser-extension");
+      context = await chromium.launchPersistentContext(data, {
+        headless: true,
+        executablePath: chromium.executablePath(),
+        env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home },
+        args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext]
+      });
+      await context.addCookies([{ name: "probe", value: "mine", url }]);
+      const source = await context.newPage();
+      await source.goto(url + "/original");
+      const typing = await context.newPage();
+      await typing.goto(url + "/typing");
+      await typing.bringToFront();
+      await typing.locator("input").pressSequentially("before ");
+      let worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+      const selected = () =>
+        worker.evaluate(
+          async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url
+        );
+      assert.equal(await selected(), url + "/typing");
+      await worker.evaluate(() => {
+        globalThis.activatedDuringHandoff = [];
+        chrome.tabs.onActivated.addListener(({ tabId }) => globalThis.activatedDuringHandoff.push(tabId));
+      });
+      const list = await task.run({ operation: "list" });
+      assert.equal(list.ok, true, JSON.stringify(list));
+      const identity = list.pages.find((p) => p.title === "Existing page" && p.origin === url);
+      assert.ok(identity);
+      const unnamed = await task.run({ operation: "observe", pageId: identity.pageId });
+      assert.equal(unnamed.dispatchStatus, "not_sent");
+      assert.match(unnamed.text, /groupName/);
+      const copied = await task.run({ operation: "observe", pageId: identity.pageId, groupName: "我的收藏" });
+      assert.ok(copied.ok && copied.text.includes("My favourites"), JSON.stringify(copied));
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      const cursorPid = () => {
+        const candidates = execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" })
+          .split("\n")
+          .map((row) => row.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
+          .filter(
+            (row) =>
+              row &&
+              Number(row[2]) === process.pid &&
+              row[3].endsWith("/formicand-computer-use --cursor-host")
+          );
+        assert.equal(candidates.length, 1);
+        return candidates[0][1];
+      };
+      const pid = cursorPid();
+      const windowId = () => execFileSync(cursorProbe, ["--cursor-pid", pid], { encoding: "utf8" }).trim();
+      const initialCursor = windowId();
+      assert.equal(source.url(), url + "/original");
+      assert.equal(await selected(), url + "/typing");
+      const conflict = await task.run({ operation: "list", groupName: "另一个名称" });
+      assert.equal(conflict.dispatchStatus, "not_sent");
+      const groups = () => worker.evaluate(() => chrome.tabGroups.query({}));
+      const [group] = await groups();
+      assert.equal(group.title, "我的收藏");
+      assert.ok(
+        ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"].includes(group.color)
+      );
+      const opened = await task.run({ operation: "open", url: url + "/original", pageId: identity.pageId });
+      assert.equal(opened.ok, true, JSON.stringify(opened));
+      assert.deepEqual(
+        (await groups()).map(({ id, title, color }) => [id, title, color]),
+        [[group.id, group.title, group.color]]
+      );
+      const observed = await task.run({ operation: "observe", pageId: opened.pageId });
+      assert.ok(observed.ok, JSON.stringify(observed));
+      assert.equal(cursorPid(), pid);
+      assert.equal(windowId(), initialCursor);
+      const link = JSON.parse(observed.text).controls.find((el) => el.name === "My favourites");
+      assert.ok(link);
+      const [clicked] = await Promise.all([
+        task.run({ operation: "click", pageId: opened.pageId, elementId: link.id }),
+        typing.keyboard.type("during ", { delay: 40 })
+      ]);
+      if (!clicked.ok) assert.equal(clicked.dispatchStatus, "unknown", JSON.stringify(clicked));
+      await context.waitForEvent("page", { timeout: 100 }).catch(() => {});
+      let result;
+      for (let i = 0; i < 10; i++) {
+        result = await task.run({ operation: "observe", pageId: opened.pageId });
+        if (result.ok && result.text.includes("Verified saved item")) break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.ok(result.ok && result.text.includes("Verified saved item"), JSON.stringify(result));
+      assert.equal(await selected(), url + "/typing");
+      await typing.keyboard.type("after");
+      assert.equal(await typing.locator("input").inputValue(), "before during after");
+      assert.deepEqual(await worker.evaluate(() => globalThis.activatedDuringHandoff), []);
+      assert.equal(source.url(), url + "/original");
+      // After the background typing check, select the working tab as a user would.
+      const working = context.pages().find((page) => page.url() === url + "/saved");
+      assert.ok(working);
+      await worker.evaluate(async (href) => {
+        const [tab] = await chrome.tabs.query({ url: href });
+        await chrome.tabs.update(tab.id, { active: true });
+      }, working.url());
+      await working.bringToFront();
+      assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
+      const marker = working.locator("html > span[aria-hidden=true]");
+      await marker.waitFor({ state: "attached", timeout: 2500 });
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      assert.equal(await marker.count(), 1);
+      assert.equal(await marker.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
+      const popup = await context.newPage();
+      await popup.goto("chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/popup.html");
+      const control = (operation) =>
+        popup.evaluate(async (op) => {
+          const { connections } = await chrome.runtime.sendMessage({ operation: "status" });
+          if (!connections[0]) throw Error("No test task in extension popup");
+          return chrome.runtime.sendMessage({ operation: op, task: connections[0].id });
+        }, operation);
+      assert.equal((await control("pause")).ok, true);
+      for (let i = 0; i < 40 && processAlive(pid); i++) await new Promise((r) => setTimeout(r, 25));
+      assert.equal(processAlive(pid), false);
+      await task.close();
+      const paused = await task.run({ operation: "list", groupName: "继续整理" });
+      assert.ok(paused.ok);
+      assert.ok(paused.pages.length && paused.pages.every((page) => page.paused));
+      assert.equal((await task.run({ operation: "open", url })).ok, false);
+      assert.equal((await control("resume")).ok, true);
+      assert.equal((await task.run({ operation: "open", url })).ok, true);
+      assert.equal((await control("end")).ok, true);
+      await task.close();
+      assert.equal((await task.run({ operation: "list" })).ok, false);
+      assert.equal((await control("resume")).ok, true);
+      assert.equal((await task.run({ operation: "list" })).ok, true);
+    } finally {
+      await task.close();
+      await context?.close();
+      web.closeAllConnections();
+      await new Promise((resolve) => web.close(resolve));
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+);

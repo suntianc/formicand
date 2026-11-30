@@ -84,9 +84,13 @@ export function runtimeLogEvents(text: string, firstIndex = 0): { events: Positi
   const positions = new RuntimeLogPositions();
   positions.next = firstIndex;
   const events = text.split(/\r?\n/).flatMap((line) => positions.read(line));
+  return orderedRuntimeLog(events, positions.next);
+}
+
+export function orderedRuntimeLog(events: PositionedEvent[], next: number) {
   if (events.some((entry, index) => index > 0 && entry.index < events[index - 1].index))
     events.sort((a, b) => a.index - b.index);
-  return { events, next: positions.next };
+  return { events, next };
 }
 
 const recorders = new Map<string, RuntimeOutputRecorder>();

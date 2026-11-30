@@ -47,6 +47,8 @@ async function isolatedBackend(data, helper) {
     projectRoot: resolve("."),
     port,
     backendIdentity: { backendId: identity.backendId, startedAt },
+    computerConsentNative: async (action) =>
+      action === "forget" ? "absent" : action === "pause" ? "paused" : "active",
     computerApprovalAuthenticate: async () => (++approvals, true)
   });
   application.server.listen(port, "127.0.0.1");
@@ -101,6 +103,16 @@ async function isolatedDriver(data, windows, grant = true, confirmationDelay = 0
     helper,
     `#!${process.execPath}
 const fs = require("node:fs");
+if (process.argv[2] === "--capture-host") {
+  const windows = ${JSON.stringify(windows)};
+  require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+    const m = JSON.parse(line);
+    if (m.operation === "close") { console.log(JSON.stringify({closed:m.id,userStopped:false})); return; }
+    const result = m.operation === "pick" ? windows[0] : m.operation === "open" ? m.target
+      : {width:1,height:1,image:${JSON.stringify(image)},frame:{x:0,y:0,width:1,height:1},accessibilityText:"Synthetic isolated fixture"};
+    console.log(JSON.stringify({id:m.id,result}));
+  });
+} else {
 let raw = "";
 process.stdin.on("data", c => raw += c);
 process.stdin.on("end", async () => {
@@ -118,18 +130,19 @@ process.stdin.on("end", async () => {
     }
   }
   const access = JSON.parse(fs.readFileSync(${JSON.stringify(permissions)}, "utf8"));
-  const result = operation === "status" ? {available:true,...access,controlAvailable:access.accessibility && access.postEventAccess,windows:${JSON.stringify(windows)}}
+  const result = operation === "window-consent" ? {state:input.action==="forget"?"absent":input.action==="pause"?"paused":"active"} : operation === "status" ? {available:true,sharingPickerAvailable:true,...access,controlAvailable:access.accessibility && access.postEventAccess,windows:${JSON.stringify(windows)}}
     : operation === "permissions" ? {requested:true,screenRecording:access.screenRecording}
     : operation === "observe" ? {width:1,height:1,image:${JSON.stringify(image)},frame:{x:0,y:0,width:1,height:1},accessibilityText:"Synthetic isolated fixture"} : {};
   console.log(JSON.stringify(result));
 });
+}
 `,
     { mode: 0o700 }
   );
   return { helper, effects, requests, permissions };
 }
 
-test("native three-button settings grant both windows to new tasks, persists across restart and revokes queued work", async () => {
+test("native settings allow selecting unshared targets directly, release projections on reload and revoke queued work", async () => {
   test.skip(process.platform !== "darwin", "Native settings acceptance requires macOS");
   test.setTimeout(120_000);
   const data = await mkdtemp(join(tmpdir(), "formicand-computer-settings-"));
@@ -254,6 +267,8 @@ test("native three-button settings grant both windows to new tasks, persists acr
       fullPage: true,
       animations: "disabled"
     });
+    expect((await call(page, "/api/computer/status")).value.sharedTargetCount).toBe(0);
+    expect((await call(page, "/api/computer/status")).value.windows).toHaveLength(2);
     await page.locator("#settings-back").click();
     let previousGrant, previousFrame;
     for (const [index, window] of [target, second].entries()) {
@@ -269,6 +284,7 @@ test("native three-button settings grant both windows to new tasks, persists acr
       });
       expect(selected.status).toBe(200);
       const grant = selected.value.session;
+      expect((await call(page, "/api/computer/status")).value.sharedTargetCount).toBe(1);
       expect(grant.source).toBe("global");
       const observed = await call(page, `/api/tasks/${taskId}/computer/observe`, {
         sessionId: grant.sessionId
@@ -283,19 +299,22 @@ test("native three-button settings grant both windows to new tasks, persists acr
       expect(acted.value.dispatched).toBe(true);
       previousGrant = grant;
       previousFrame = observed.value;
-      await page.reload();
-      await page.locator("#user-menu-button").waitFor();
-      const access = (await call(page, "/api/computer/access")).value;
-      expect(access.policy.enabled).toBe(true);
-      expect(access.paused).toBe(false);
-      expect(access.owner).toBeNull();
-      expect(
-        (
-          await call(page, `/api/tasks/${taskId}/computer/observe`, {
-            sessionId: grant.sessionId
-          })
-        ).status
-      ).toBe(403);
+      if (index === 0) {
+        expect(
+          (await call(page, `/api/tasks/${taskId}/computer/release`, { sessionId: grant.sessionId })).status
+        ).toBe(200);
+      } else {
+        await page.reload();
+        await page.locator("#user-menu-button").waitFor();
+        const access = (await call(page, "/api/computer/access")).value;
+        expect(access.policy.enabled).toBe(true);
+        expect(access.paused).toBe(false);
+        expect(access.owner).toBeNull();
+        expect((await call(page, "/api/computer/status")).value.sharedTargetCount).toBe(0);
+        expect(
+          (await call(page, `/api/tasks/${taskId}/computer/observe`, { sessionId: grant.sessionId })).status
+        ).toBe(403);
+      }
     }
     expect(
       (await readFile(effects, "utf8"))
@@ -325,6 +344,7 @@ test("native three-button settings grant both windows to new tasks, persists acr
         })
       ).status
     ).toBe(403);
+    expect((await call(page, "/api/computer/status")).value.windows).toHaveLength(2);
     const selected = await call(page, "/api/tasks/settings-task-0/computer/select", {
       pid: target.pid,
       windowId: target.windowId,

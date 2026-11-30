@@ -12,10 +12,12 @@ import {
   addProviderThroughUi,
   dismissModelSetup,
   leaveSettings,
+  openModelParams,
   setupDialog
 } from "../e2e/model-provider-ui.js";
 import { signAsync } from "@electron/osx-sign";
 
+import { withoutMainState } from "../test/fixtures/main-state.mjs";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 const settingsOnly = process.argv.includes("--settings-only");
@@ -26,6 +28,7 @@ const packagedMetadata = JSON.parse(
 );
 const originalVersion = packagedMetadata.version;
 await access(executablePath);
+await access(join(appPath, "Contents/Resources/app/browser-extension/manifest.json"));
 const plist = await readFile(join(appPath, "Contents/Info.plist"), "utf8");
 const iconFile = plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
 expect(iconFile).toBeTruthy();
@@ -85,19 +88,33 @@ const model = createServer(async (req, res) => {
     send({ reasoning_content: reasoningText[1] });
     await reasoningGates[1].promise;
   }
-  const computerPrompt = JSON.stringify(
-    request.messages.findLast((message) => message.role === "user")?.content
-  ).includes("检查电脑操作");
-  if (computerPrompt) {
-    const lastUser = request.messages.findLastIndex((message) => message.role === "user");
-    const calls = request.messages.slice(lastUser + 1).flatMap((message) => message.tool_calls ?? []);
-    const previous = request.messages.findLast((message) => message.role === "tool");
-    const result = previous && JSON.parse(previous.content);
+  // The OpenAI adapter places a tool screenshot in a following user message.
+  const lastPrompt = request.messages.findLastIndex(
+    (message) =>
+      message.role === "user" &&
+      !(Array.isArray(message.content) && message.content.some((block) => block.type === "image_url"))
+  );
+  if (JSON.stringify(request.messages[lastPrompt]?.content ?? "").includes("检查电脑操作")) {
+    const turn = request.messages.slice(lastPrompt + 1);
+    const calls = turn.flatMap((message) => message.tool_calls ?? []);
+    const previous = turn.findLast((message) => message.role === "tool");
+    const result = previous && JSON.parse(withoutMainState(previous.content));
     if (calls.some((call) => call.function.name === "computer_observe")) {
       if (
         result?.mimeType !== "image/png" ||
         !result?.observationId ||
-        result?.visualFeedback?.delivered !== false
+        result?.visualFeedback?.imageIncluded !== true ||
+        !turn
+          .slice(turn.lastIndexOf(previous) + 1)
+          .some(
+            (message) =>
+              message.role === "user" &&
+              Array.isArray(message.content) &&
+              message.content.some(
+                (block) =>
+                  block.type === "image_url" && block.image_url.url.startsWith("data:image/png;base64,")
+              )
+          )
       )
         throw new Error("Desktop computer observation failed");
       send({ content: "电脑操作观察验证成功" });
@@ -488,6 +505,10 @@ async function runSmoke() {
     model: "desktop-fixture",
     apiKey: "desktop-fake-key"
   });
+  const params = await openModelParams(page, "desktop-fixture");
+  await params.locator('[data-model-switch="supportsImages"]').click();
+  await params.locator("[data-model-save]").click();
+  await expect(params).toBeHidden();
   await leaveSettings(page);
   await expect(page.locator("#apps-nav")).toBeHidden();
   await expect(page.locator("#composer-input")).toHaveValue(setupDraft);
@@ -521,7 +542,7 @@ async function runSmoke() {
           {
             id: "desktop-fixture",
             profileId: modelStatus.activeProfileId,
-            supportsImages: false,
+            supportsImages: true,
             reasoningEffort: "off",
             supportsReasoningEffort: false,
             contextWindow: 256000,

@@ -10,6 +10,7 @@ module.exports = {
   files: [
     "desktop/**/*.cjs",
     "dist/src/**/*",
+    "!dist/src/gui/formicand-computer-use*",
     "!dist/src/tools/science/**/*",
     "!dist/src/tools/science-tools.*",
     "!dist/src/runtime/science-*",

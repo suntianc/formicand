@@ -30,7 +30,6 @@ test("QuickJS state persists explicit variables and real SDK objects; local decl
     if (name === "browser_act")
       return result({
         dispatchStatus: "sent",
-        effectVerified: false,
         observation: { pageId: "page-1", url: "https://fixture.invalid/next" }
       });
     return result({ status: "condition_met", observation: { pageId: "page-1" } });
@@ -76,12 +75,18 @@ test("Window SDK executes continuous actions with successive real ComputerUse cr
   };
   const computer = new ComputerUse({
     status: async () => ({ available: true, screenRecording: true, accessibility: true, windows: [target] }),
-    observe: async () => ({
+    observe: async (_target, _signal, _limit, start) => ({
       width: 1,
       height: 1,
       image,
       frame: { x: 0, y: 0, width: 1, height: 1 },
-      accessibilityText: "Ready"
+      accessibilityText: "Ready",
+      accessibility: {
+        elements: [],
+        available: true,
+        truncated: !start,
+        ...(!start ? { next: { path: [1], identities: ["root", "next"] } } : {})
+      }
     }),
     act: async (_target, action) => effects.push(action)
   });
@@ -91,8 +96,12 @@ test("Window SDK executes continuous actions with successive real ComputerUse cr
       return result({
         session: await computer.select("script", params.pid, params.windowId, params.mode, signal)
       });
-    if (name === "computer_observe")
-      return result(await computer.observe("script", params.sessionId, signal));
+    if (name === "computer_observe") {
+      assert.equal(params.maxElements, 800);
+      return result(
+        await computer.observe("script", params.sessionId, signal, params.maxElements, params.cursor)
+      );
+    }
     if (name === "computer_wait")
       return result(
         await computer.wait("script", params.sessionId, params.condition, params.timeoutMs, signal)
@@ -107,7 +116,7 @@ test("Window SDK executes continuous actions with successive real ComputerUse cr
   };
   const first = await vm.execute(
     {
-      code: "state.win=await cua.computer.select({pid:1,windowId:2,mode:'control'}); await state.win.act({type:'activate'}); await state.win.act({type:'type',text:'fixture input'}); return state.win.observation.observationId;"
+      code: "state.win=await cua.computer.select({pid:1,windowId:2,mode:'control'}); const page=await state.win.observe({maxElements:800}); if (!page.nextCursor) throw Error('missing cursor'); await state.win.observe({maxElements:800,cursor:page.nextCursor}); await state.win.act({type:'activate'}); await state.win.act({type:'type',text:'fixture input'}); return state.win.observation.observationId;"
     },
     dispatch
   );
@@ -478,4 +487,20 @@ test("the isolated guest has no Node, filesystem, network or arbitrary module br
   assert.equal(imported.isError, true);
   await vm.dispose();
   assert.equal((await vm.execute({ code: "return 1;" }, unavailable)).details.errorCode, "session_reset");
+});
+
+test("script openApp sends one application request and preserves the launch receipt", async (t) => {
+  const vm = controller(t);
+  const run = await vm.execute(
+    { code: 'return (await cua.computer.openApp({app: "Probe"})).pid;' },
+    async (name, params) => {
+      assert.equal(name, "computer_open_app");
+      assert.deepEqual(params, { app: "Probe" });
+      return result({ pid: 101, windows: [], alreadyRunning: true, dispatchStatus: "not_sent" });
+    }
+  );
+  assert.equal(run.isError, undefined);
+  assert.equal(run.details.value, 101);
+  assert.equal(run.details.calls.length, 1);
+  assert.equal(run.details.calls[0].dispatchStatus, "not_sent");
 });

@@ -26,7 +26,9 @@ async function hostFixture(page) {
     if (input.operation === "policy-status")
       return {
         ...(state.savedPolicy ?? state.policy),
-        ...(state.approvalRequired ? { approvalRequired: true } : {})
+        ...(state.approvalRequired
+          ? { approvalRequired: true, consentRestoreIssue: state.consentRestoreIssue }
+          : {})
       };
     if (input.operation === "policy") {
       if (state.save) return state.save(input);
@@ -41,6 +43,11 @@ async function hostFixture(page) {
       state.paused = true;
       if (state.session) state.session.state = "paused";
       return state.session;
+    }
+    if (input.operation === "retry-consent") {
+      state.policy = state.savedPolicy;
+      state.approvalRequired = false;
+      return {};
     }
     if (input.operation === "resume") {
       state.paused = false;
@@ -167,25 +174,33 @@ test("three settings buttons gate full access for all conversations and persists
   }
 });
 
-test("saved window access waits for an explicit local confirmation", async ({ page }) => {
-  const dashboard = await startDashboard();
-  const host = await hostFixture(page);
-  host.savedPolicy = { enabled: true, mode: "control" };
-  host.approvalRequired = true;
-  try {
-    await page.goto(dashboard.base);
-    await openSettings(page);
-    await expect(page.locator("[data-computer-state]")).toHaveText("等待本机确认");
-    const toggle = page.locator("#computer-access-enabled");
-    await expect(toggle).toHaveText("确认并开启窗口访问");
-    expect(host.operations.some((input) => input.operation === "policy")).toBe(false);
-    await toggle.click();
-    await expect.poll(() => host.policy.enabled).toBe(true);
-    await expect(page.locator("[data-computer-state]")).toHaveText("已开启");
-  } finally {
-    await dashboard.stop();
-  }
-});
+for (const [issue, status] of [
+  [undefined, "等待本机确认"],
+  ["upgrade_required", "窗口访问设置已保留，升级授权组件后需确认一次"],
+  ["keychain_unavailable", "窗口访问设置已保留，系统钥匙串暂不可用"]
+])
+  test("saved window access shows " + status, async ({ page }) => {
+    const dashboard = await startDashboard();
+    const host = await hostFixture(page);
+    host.savedPolicy = { enabled: true, mode: "control" };
+    host.approvalRequired = true;
+    host.consentRestoreIssue = issue;
+    try {
+      await page.goto(dashboard.base);
+      await openSettings(page);
+      await expect(page.locator("[data-computer-state]")).toHaveText(status);
+      const toggle = page.locator("#computer-access-enabled");
+      await expect(toggle).toHaveText(
+        issue === "keychain_unavailable" ? "重新读取窗口授权" : "确认并开启窗口访问"
+      );
+      expect(host.operations.some((input) => input.operation === "policy")).toBe(false);
+      await toggle.click();
+      await expect.poll(() => host.policy.enabled).toBe(true);
+      await expect(page.locator("[data-computer-state]")).toHaveText("已开启");
+    } finally {
+      await dashboard.stop();
+    }
+  });
 
 test("the active owner stays visible across conversations; takeover needs explicit human resume", async ({
   page,
@@ -297,7 +312,7 @@ test("three buttons grant each OS permission independently and require a separat
     const access = page.locator("#computer-access-enabled");
     const screen = page.locator('[data-computer-permission="screenRecording"]');
     const accessibility = page.locator('[data-computer-permission="accessibility"]');
-    await expect(page.locator(".computer-setting button")).toHaveCount(3);
+    await expect(page.locator(".computer-setting button:visible")).toHaveCount(3);
     await expect(access).toBeDisabled();
     await screen.click();
     await expect.poll(() => requests).toEqual(["screenRecording"]);

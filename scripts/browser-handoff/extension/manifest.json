@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Formicand",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "授权本机 Formicand 会话使用浏览器中的网页标签。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj1qRnJRKV+Kucy2xBHe5s84pP7IQeCT/ENzmkrs3/B1V/GnnzfCI2kiRYYAXE4dca+pC7Fi5niaJZkFDwSyotlyzJIjfqi2a+oNGMOWg8AtkQDPh9oq1VMNEYKF7dgRql4/TdS1ZN7XID+w/dHvgAnj1dSWUBvxvJ+B0ER9eSZnmDh4YnCT+xDX10RYhfAc/WtIZY1lAzRbrLHm74qYVzieOXeoj+X84Rdz2oDo2AyVK9dVJMHxtDjGcDpqqJq6iuSybeY0a3sk7F3wiun8FugmXnBalvh3ANoynFg6j4eB5Z2sVu+Wlwt3GSoo9V4872hhUgO/hRIKAGBNn3mxTGwIDAQAB",
   "permissions": ["scripting", "tabGroups", "nativeMessaging", "storage", "alarms"],

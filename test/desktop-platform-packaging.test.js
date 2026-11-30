@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Data } from "resedit";
+import { FileMatcher } from "app-builder-lib/out/fileMatcher.js";
+import { resolve } from "node:path";
 import { desktopPackagingArgs } from "../scripts/package-desktop.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
 
@@ -18,7 +20,27 @@ test("native desktop builds select their target architecture and artifact format
     assert.equal(config.appId, APPLICATION_ID);
     assert.deepEqual(config[os].target, [{ target: format, arch: [arch] }]);
     assert.equal(config.files.includes("dist/desktop/motion.node"), os === "mac");
-    assert.equal(config.files.includes("!dist/src/gui/formicand-computer-use{,.*}"), os !== "mac");
+    assert.deepEqual(config.extraMetadata.formicandDesktopTarget, { platform, arch });
+    const filter = new FileMatcher(
+      resolve("."),
+      resolve("dist"),
+      (pattern) => pattern,
+      config.files
+    ).createFilter();
+    for (const [suffix, target] of [
+      ["", "mac"],
+      ["-consent", "mac"],
+      ["-consent.sha256", null],
+      [".exe", "win"],
+      [".exe.sha256", null],
+      [".sha256", null],
+      [".old", null]
+    ]) {
+      assert.equal(
+        filter(resolve(`dist/src/gui/formicand-computer-use${suffix}`), { isDirectory: () => false }),
+        os === target
+      );
+    }
     const args = desktopPackagingArgs("pack", platform, arch);
     assert.ok(args.includes(`electron-builder.${os}.cjs`));
     assert.ok(args.includes("--dir"));

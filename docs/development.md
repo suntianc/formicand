@@ -36,6 +36,8 @@ src/workspace/          任务数据、附件、产出物、项目和项目数�
 src/storage/            事件文件、文件锁、项目数据库适配
 src/domain/             领域类型
 src/gui/、src/security/ 浏览器、窗口操作和执行权限
+scripts/browser-handoff/extension/  两个平台共用的浏览器扩展；browser-extension/ 保留 macOS 加载入口
+src/platform/computer-use.ts 执行后端装配窗口驱动和本机身份审批
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
 .pi/runtime/            Pi 生命周期装配和按领域分的工具
@@ -78,6 +80,14 @@ Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/br
 - **拆一个大模块**：先按职责拆出新文件，保持对外接口不变，测试全过后再调整调用方。
 
 ### 跨平台行为
+
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用全局控制策略与任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，当前仅检测系统图形捕获能力。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+
+macOS 输入由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口与控件，键盘投递校验应用内焦点。[共享选择器](../src/gui/macos-sharing.swift) 在同一进程中处理窗口投影和截图。[窗口授权程序](../src/gui/macos-consent.swift)独立构建并负责本机身份确认和钥匙串校验，更新输入或截图驱动时沿用同一授权程序。全局策略决定窗口访问，[投影管理](../src/gui/computer-sharing.ts) 按需启动捕获并处理暂停和停止。
+
+浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。
+
+原生窗口观察和等待由 [ComputerUse](../src/gui/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，接管或释放时关闭。[辅助功能匹配](../src/gui/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 
@@ -244,7 +254,7 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 
 ## 信任边界
 
-- 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。
+- 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。常驻 Main 的窗口工具在发现和执行时读取所属后端发布的当前端口，沿用业务凭据。后端重启换端口后，同一个 Main 可继续读取窗口授权。
 - 密钥不进页面状态、源码、日志和安装包。
 - 窗口访问需要用户在 App 里开启并在本机确认身份，Agent 不能自己开启或恢复，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
 - 这个授权只管窗口操作，不是整个产品的系统沙箱：Agent 执行的命令不受操作系统隔离。

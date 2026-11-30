@@ -142,6 +142,7 @@ test(
     });
     assert.equal(semantic.details.dispatchStatus, "sent");
     assert.match(semantic.details.observation.ariaSnapshot, /Saved/);
+    assert.deepEqual(semantic.details.observation.visualFeedback, { imageIncluded: false });
     assert.equal(
       semantic.content.some((part) => part.type === "image"),
       false
@@ -177,6 +178,7 @@ test(
     const opened = await execute("browser_open", { url: fixture.url });
     assert.equal(opened.isError, undefined);
     assert.equal(opened.details.imageArchive.saved, false);
+    assert.deepEqual(opened.details.visualFeedback, { imageIncluded: true });
     assert.equal(opened.content.filter((part) => part.type === "image").length, 1);
     const pageId = opened.details.pageId;
     const sent = await execute("browser_act", {
@@ -186,11 +188,12 @@ test(
     assert.equal(sent.details.dispatchStatus, "sent");
     assert.equal(sent.details.requiresObservation, false);
     assert.equal(sent.details.observation.imageArchive.saved, false);
+    assert.deepEqual(sent.details.observation.visualFeedback, { imageIncluded: true });
     assert.match(sent.details.observation.ariaSnapshot, /Saved/);
     assert.equal(sent.content.filter((part) => part.type === "image").length, 1);
     assert.equal(sent.content[0].text.includes('"image":"'), false);
     const textOnly = await execute("browser_observe", { pageId }, ["text"]);
-    assert.equal(textOnly.details.visualFeedback.delivered, false);
+    assert.deepEqual(textOnly.details.visualFeedback, { imageIncluded: false });
     assert.equal(
       textOnly.content.some((part) => part.type === "image"),
       false

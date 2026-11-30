@@ -1,6 +1,32 @@
 import { test, expect } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
+import { openSettings } from "./settings-helper.js";
+
+test("each visit to General loads both controls from a single backend response", async ({ page }) => {
+  const dashboard = await startDashboard({ defaultProject: false });
+  try {
+    await page.goto(dashboard.base);
+    await openSettings(page, "nodes");
+    let reads = 0;
+    await page.route("**/api/model-settings", (route) => {
+      reads++;
+      return route.fulfill({
+        json: { providers: [], utilityModel: `model-${reads}`, contextTrim: reads === 2 }
+      });
+    });
+    for (let visit = 1; visit <= 2; visit++) {
+      await openSettings(page, "general");
+      await expect(page.locator("#utility-model-select")).toHaveValue(`model-${visit}`);
+      await expect(page.locator("#context-trim-toggle")).toHaveAttribute("aria-checked", String(visit === 2));
+      expect(reads).toBe(visit);
+      await expect(page.locator("#toast")).not.toContainText("后端已切换");
+      await openSettings(page, "nodes");
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 test("the general page picks the utility model from the configured models and saves it on the host", async ({
   page

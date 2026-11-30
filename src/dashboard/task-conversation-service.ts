@@ -1,5 +1,5 @@
 import {
-  latestEditableMessage,
+  latestEditableTarget,
   readMessageVersions,
   messageVersionSummaries,
   readArchivedMessageVersion,
@@ -175,7 +175,7 @@ export function createTaskConversationService({
     let editableMessage;
     let editableMessageError;
     try {
-      editableMessage = (await latestEditableMessage(taskWorkspace, taskId, runId))?.target;
+      editableMessage = await latestEditableTarget(taskWorkspace, taskId, runId);
       // eslint-disable-next-line no-restricted-syntax -- 校验失败的原因已经由 editableMessageError 反馈给用户，历史消息保留
     } catch {
       editableMessageError = "原消息或附件记录无法校验，历史已保留，请重新添加有效附件并主动发送新消息。";

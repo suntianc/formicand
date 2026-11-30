@@ -94,6 +94,7 @@ export interface RunServicePorts {
   projectRoot: string;
   dashboardUrl: string;
   runCredential: string;
+  runBackendEndpoint?: string;
   coordinator: CoordinatorRuntime;
   /**
    * The backend that owns delegated processes.

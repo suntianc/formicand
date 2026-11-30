@@ -16,6 +16,11 @@ export function createComputerHostRequest(computer: ComputerUse, driver: () => C
         throw new HttpError(400, "无效 Computer Use 策略");
       return computer.configurePolicy({ enabled: input.enabled, mode: input.mode });
     }
+    if (input.operation === "share" && exact("operation")) return computer.pickShare();
+    if (input.operation === "resume-policy" && exact("operation")) {
+      computer.configurePolicy({ enabled: true, mode: "control" });
+      return computer.resume();
+    }
     if (input.operation === "resume" && exact("operation")) return computer.resume();
     if (input.operation === "pause" && exact("operation")) return computer.takeOver();
     if (input.operation === "release-sessions") {
@@ -29,7 +34,7 @@ export function createComputerHostRequest(computer: ComputerUse, driver: () => C
       return null;
     }
     if (input.operation === "access" && exact("operation")) return computer.access();
-    if (input.operation === "status" && exact("operation")) return driver().status();
+    if (input.operation === "status" && exact("operation")) return computer.status();
     if (input.operation === "permissions") {
       if (
         !exact("operation", "permission") ||

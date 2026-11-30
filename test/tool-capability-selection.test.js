@@ -19,6 +19,7 @@ const optional = [
   "start_job",
   "check_job",
   "kill_job",
+  "browser_handoff",
   "browser_open",
   "browser_observe",
   "browser_act",
@@ -37,10 +38,20 @@ async function fixture(t) {
   await store.createTask("task");
   await store.createRun("task", "run");
   const previous = { ...process.env };
-  for (const name of ["FORMICAND_DASHBOARD_URL", "FORMICAND_API_TOKEN", "FORMICAND_PROJECT_WRITE"])
+  for (const name of [
+    "FORMICAND_DASHBOARD_URL",
+    "FORMICAND_RUN_BACKEND_ENDPOINT",
+    "FORMICAND_API_TOKEN",
+    "FORMICAND_PROJECT_WRITE"
+  ])
     delete process.env[name];
   t.after(async () => {
-    for (const name of ["FORMICAND_DASHBOARD_URL", "FORMICAND_API_TOKEN", "FORMICAND_PROJECT_WRITE"]) {
+    for (const name of [
+      "FORMICAND_DASHBOARD_URL",
+      "FORMICAND_RUN_BACKEND_ENDPOINT",
+      "FORMICAND_API_TOKEN",
+      "FORMICAND_PROJECT_WRITE"
+    ]) {
       if (previous[name] === undefined) delete process.env[name];
       else process.env[name] = previous[name];
     }
@@ -191,6 +202,9 @@ test("desktop, browser and CUA tools require a Main connection that accepts imag
     "computer_act"
   ];
   const textOnly = f.start(false);
+  const chrome = await textOnly.enable(["chrome"]);
+  assert.equal(chrome.details.groups.chrome.enabled, process.platform === "darwin");
+  assert.equal(textOnly.pi.getActiveTools().includes("browser_handoff"), process.platform === "darwin");
   const requested = await textOnly.enable(["browser", "cua", "computer"]);
   for (const name of ["browser", "cua", "computer"])
     assert.equal(requested.details.groups[name].enabled, false, `${name} needs an image-capable connection`);
@@ -228,9 +242,12 @@ test("desktop tool schemas follow active human observation/control grants and ex
   const main = f.start();
   await main.controller.refresh();
   assert.equal(main.pi.getActiveTools().includes("computer_observe"), false);
+  session = { state: "active", mode: "observe", expiresAt: Date.now() + 60000 };
+  const resumed = f.start();
+  await resumed.controller.refresh();
+  assert.equal(resumed.pi.getActiveTools().includes("browser_handoff"), process.platform === "darwin");
   await main.enable(["computer"]);
   assert.ok(main.pi.getActiveTools().includes("computer_status"));
-  session = { state: "active", mode: "observe", expiresAt: Date.now() + 60000 };
   await main.controller.refresh();
   assert.ok(main.pi.getActiveTools().includes("computer_observe"));
   assert.ok(main.pi.getActiveTools().includes("computer_wait"));
@@ -250,4 +267,51 @@ test("desktop tool schemas follow active human observation/control grants and ex
     assert.match(details.groups.computer.reason, /attached_browser/);
     assert.deepEqual(details.groups.computer.tools, []);
   }
+});
+
+test("computer discovery recovers all authorized tools when the managed listener returns", async (t) => {
+  const f = await fixture(t);
+  const endpoint = join(f.root, "endpoint.json");
+  process.env.FORMICAND_DASHBOARD_URL = "http://127.0.0.1:1";
+  process.env.FORMICAND_RUN_BACKEND_ENDPOINT = endpoint;
+  const main = f.start();
+  const unavailable = await main.enable(["computer"]);
+  assert.deepEqual(unavailable.details.groups.computer.tools, ["computer_status"]);
+  assert.match(unavailable.details.groups.computer.reason, /执行后端/);
+  const server = createServer((_request, response) =>
+    response.end(
+      JSON.stringify({
+        access: { policy: { enabled: true, mode: "control" }, paused: false, supportsOpenApp: true }
+      })
+    )
+  );
+  const port = await listenOnFixtureHttpPort(server);
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  });
+  await writeFile(endpoint, JSON.stringify({ pid: process.pid, port }));
+  await main.controller.refresh();
+  assert.deepEqual(
+    main.pi
+      .getActiveTools()
+      .filter((name) => name.startsWith("computer_"))
+      .sort(),
+    [
+      "computer_act",
+      "computer_discover",
+      "computer_observe",
+      "computer_open_app",
+      "computer_release",
+      "computer_select",
+      "computer_status",
+      "computer_wait"
+    ]
+  );
+  await rm(endpoint);
+  await main.controller.refresh();
+  assert.deepEqual(
+    main.pi.getActiveTools().filter((name) => name.startsWith("computer_")),
+    ["computer_status"]
+  );
 });

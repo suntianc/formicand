@@ -53,6 +53,7 @@ export function createMainRunProcess({
   appendRunEvent,
   pendingTurns,
   runCredential,
+  runBackendEndpoint,
   dashboardUrl,
   projectRoot,
   residentMains,
@@ -72,6 +73,7 @@ export function createMainRunProcess({
   appendRunEvent: RunServicePorts["appendRunEvent"];
   pendingTurns: Map<string, number>;
   runCredential: RunServicePorts["runCredential"];
+  runBackendEndpoint?: string;
   dashboardUrl: RunServicePorts["dashboardUrl"];
   projectRoot: RunServicePorts["projectRoot"];
   residentMains: Map<string, ResidentMain>;
@@ -355,6 +357,7 @@ export function createMainRunProcess({
     const launchEnv: NodeJS.ProcessEnv = {
       ...process.env,
       FORMICAND_API_TOKEN: runCredential,
+      FORMICAND_RUN_BACKEND_ENDPOINT: runBackendEndpoint,
       ...mainRunEnv({
         baseUrl,
         apiKey,

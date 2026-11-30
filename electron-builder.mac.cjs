@@ -2,7 +2,17 @@ const base = require("./electron-builder.base.cjs");
 const signingConfigured = Boolean(process.env.CSC_NAME?.trim());
 module.exports = {
   ...base,
-  files: [...base.files, "dist/desktop/motion.node"],
+  extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "darwin", arch: "arm64" } },
+  files: [
+    ...base.files,
+    "dist/src/gui/formicand-computer-use",
+    "dist/src/gui/formicand-computer-use-consent",
+    "dist/desktop/motion.node"
+  ],
+  extraResources: [
+    ...base.extraResources,
+    { from: "scripts/browser-handoff/extension", to: "app/browser-extension" }
+  ],
   forceCodeSigning: signingConfigured,
   mac: {
     icon: "build/formicand.icns",

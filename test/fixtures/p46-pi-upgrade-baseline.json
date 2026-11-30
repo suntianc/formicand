@@ -1721,6 +1721,10 @@
                 },
                 {
                   "type": "string",
+                  "const": "chrome"
+                },
+                {
+                  "type": "string",
                   "const": "browser"
                 },
                 {

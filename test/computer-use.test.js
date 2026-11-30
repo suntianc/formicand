@@ -234,7 +234,7 @@ test("post-action feedback is atomic; preview reads do not replace the next obse
     true
   );
   assert.equal(result.dispatched, true);
-  assert.equal(result.effectVerified, false);
+  assert.equal(Object.hasOwn(result, "effectVerified"), false);
   assert.equal(result.requiresObservation, false);
   assert.notEqual(result.observation.observationId, first.observationId);
   const preview = computer.preview("task");
@@ -275,7 +275,7 @@ test("capture failure after delivery reports an unverified effect and never rese
     true
   );
   assert.equal(result.dispatched, true);
-  assert.equal(result.effectVerified, false);
+  assert.equal(Object.hasOwn(result, "effectVerified"), false);
   assert.equal(result.requiresObservation, true);
   assert.match(result.observationError, /window closed/);
   await assert.rejects(

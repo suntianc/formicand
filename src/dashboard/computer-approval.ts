@@ -5,6 +5,7 @@ export interface ComputerApprovalIdentity {
   backendId: string;
   pid: number;
   startedAt: string;
+  receipt?: string;
 }
 
 export type ComputerApprovalAuthentication = (
@@ -15,6 +16,7 @@ export type ComputerApprovalAuthentication = (
 /** A backend owns one short-lived desktop approval, never a business credential. */
 export class ComputerApproval {
   private current?: { token: string; expiresAt: number };
+  private receipt?: string;
   private pending?: AbortController;
   private settled?: Promise<void>;
   private generation = 0;
@@ -25,7 +27,7 @@ export class ComputerApproval {
     private readonly ttlMs = 30 * 60_000
   ) {}
 
-  async approve(identity: ComputerApprovalIdentity, signal: AbortSignal) {
+  async approve(identity: ComputerApprovalIdentity, signal: AbortSignal, remember = false) {
     if (this.pending) throw new HttpError(409, "已有本机身份验证正在进行", "approval_pending");
     signal.throwIfAborted();
     const controller = new AbortController();
@@ -39,9 +41,10 @@ export class ComputerApproval {
     const timeout = setTimeout(() => controller.abort(), 120_000);
     const combined = AbortSignal.any([signal, controller.signal]);
     try {
+      const receipt = remember ? randomBytes(32).toString("hex") : undefined;
       let accepted: boolean;
       try {
-        accepted = await this.authenticate(identity, combined);
+        accepted = await this.authenticate(receipt ? { ...identity, receipt } : identity, combined);
       } catch {
         if (combined.aborted) throw new HttpError(409, "本机身份验证已取消", "approval_cancelled");
         throw new HttpError(503, "本机身份验证不可用", "approval_unavailable");
@@ -51,6 +54,7 @@ export class ComputerApproval {
       if (!accepted) throw new HttpError(403, "本机身份验证未通过", "approval_denied");
       const approval = { token: randomBytes(32).toString("hex"), expiresAt: this.clock() + this.ttlMs };
       this.current = approval;
+      this.receipt = receipt;
       return approval;
     } finally {
       clearTimeout(timeout);
@@ -58,6 +62,10 @@ export class ComputerApproval {
       finish();
       if (this.settled === settled) this.settled = undefined;
     }
+  }
+
+  rememberedReceipt() {
+    return this.current && this.receipt;
   }
 
   valid(token: string | undefined): boolean {
@@ -72,6 +80,7 @@ export class ComputerApproval {
 
   revoke(): void {
     this.current = undefined;
+    this.receipt = undefined;
     this.cancelPending();
   }
 

@@ -34,7 +34,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
       await page.keyboard.press("Enter");
       await expect(access).toHaveJSProperty("open", true);
       await expect(page.locator("[data-computer-state]")).toContainText("执行主机窗口访问不可用");
-      await expect(settings.locator(".computer-setting button")).toHaveCount(3);
+      await expect(settings.locator(".computer-setting button")).toHaveCount(4);
       for (const button of await settings.locator(".computer-setting button").all()) {
         await expect(button).toBeDisabled();
         await expect(button).toBeHidden();

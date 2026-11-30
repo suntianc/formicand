@@ -305,6 +305,8 @@ test(
       port,
       computerDriver: driver,
       computerApprovalAuthenticate: async () => true,
+      computerConsentNative: async (op) =>
+        op === "forget" ? "absent" : op === "pause" ? "paused" : "active",
       backendIdentity: { backendId: "backend_permission_fixture", startedAt: "2026-01-01T00:00:00.000Z" }
     });
     await new Promise((done, fail) => {

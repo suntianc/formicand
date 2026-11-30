@@ -20,13 +20,20 @@ function button(label, task, operation) {
     });
   return el;
 }
-function row(connection) {
+function row(connection, supportsPause) {
   const section = document.createElement("section");
   const title = document.createElement("p");
   title.textContent = connection.label;
   section.append(title);
-  if (connection.stopped) section.append(button("重新连接", connection.id, "reconnect"));
-  else if (connection.connected) section.append(button("结束控制", connection.id, "end"));
+  if (connection.stopped)
+    section.append(button("重新连接", connection.id, supportsPause ? "resume" : "reconnect"));
+  else if (connection.connected) {
+    if (supportsPause)
+      section.append(
+        button(connection.paused ? "继续" : "暂停", connection.id, connection.paused ? "resume" : "pause")
+      );
+    section.append(button("结束控制", connection.id, "end"));
+  }
   return section;
 }
 async function refresh() {
@@ -35,7 +42,9 @@ async function refresh() {
   if (id !== refreshId) return;
   $("automatic").disabled = false;
   $("automatic").checked = state.automatic;
-  $("connections").replaceChildren(...state.connections.map(row));
+  $("connections").replaceChildren(
+    ...state.connections.map((connection) => row(connection, state.supportsPause))
+  );
   $("notice").textContent = "";
   if (state.automatic) {
     if (!state.live) $("notice").textContent = state.reason || "正在连接本机";

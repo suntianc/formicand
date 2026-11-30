@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { observeBackendStop, requestBackendStop, clearBackendStop } from "../platform/backend-stop.js";
 import { backendStartupTrace } from "./backend-startup-trace.js";
+import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
 import { formicandHome } from "../../scripts/data-home.cjs";
 import { readFormicandConfig } from "../runtime/config.js";
 import { processIsAlive } from "../runtime/process-identity.js";
@@ -518,6 +519,7 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   const startedAt = new Date().toISOString();
   const application = createDashboardApplication({
     port,
+    runBackendEndpoint: runBackendEndpointPath(paths.runtimeDir, identity.backendId),
     backendIdentity: { backendId: identity.backendId, startedAt }
   });
   try {

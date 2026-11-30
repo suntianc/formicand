@@ -35,11 +35,13 @@
     }
   ],
   "nativeNode": [
+    "test/browser-handoff-macos-native.test.js",
     "test/browser-handoff-native.test.js",
     "test/computer-native.test.js"
   ],
   "nativeBrowserPattern": "-desktop\\.spec\\.js$",
   "nativePlatforms": {
+    "test/browser-handoff-macos-native.test.js": ["darwin"],
     "test/browser-handoff-native.test.js": ["win32"],
     "test/computer-native.test.js": ["darwin"],
     "e2e/appearance-desktop.spec.js": ["darwin"],

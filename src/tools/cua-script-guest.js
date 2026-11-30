@@ -32,6 +32,7 @@ export function installCuaGuest() {
         "name",
         "stack",
         "errorCode",
+        "timeoutReason",
         "dispatchStatus",
         "requiresObservation",
         "status",
@@ -92,6 +93,7 @@ export function installCuaGuest() {
       throw Object.assign(new GuestError("CUA wait condition was not met"), {
         errorCode: "wait_timeout",
         status: value.status,
+        ...(value.timeoutReason ? { timeoutReason: value.timeoutReason } : {}),
         dispatchStatus: "not_sent"
       });
     return value;
@@ -102,10 +104,13 @@ export function installCuaGuest() {
       this.observation = null;
       this.requiresObservation = false;
     }
-    async observe() {
+    async observe(options = {}) {
       this.observation = null;
       this.requiresObservation = true;
-      const value = await call("computer_observe", { sessionId: this.sessionId });
+      const value = await call("computer_observe", {
+        sessionId: this.sessionId,
+        ...optionsFor(options, ["maxElements", "cursor"])
+      });
       this.observation = value;
       this.requiresObservation = false;
       return value;
@@ -286,6 +291,7 @@ export function installCuaGuest() {
     value: Object.freeze({
       computer: Object.freeze({
         status: () => call("computer_status", {}),
+        openApp: (params) => call("computer_open_app", params),
         discover: () => call("computer_discover", {}),
         async select(params) {
           const value = await call("computer_select", params);

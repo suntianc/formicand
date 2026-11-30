@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readFile, readlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -72,7 +72,12 @@ export async function checkSource(root, files) {
       continue;
     }
     if (metadata.isSymbolicLink()) {
-      findings.push({ path, line: 1, rule: "source-symlink-needs-review" });
+      // Unpacked macOS installations retain this path. Its tracked target is scanned separately.
+      if (
+        path !== "browser-extension" ||
+        (await readlink(resolve(root, path))) !== "scripts/browser-handoff/extension"
+      )
+        findings.push({ path, line: 1, rule: "source-symlink-needs-review" });
       continue;
     }
     let bytes;
