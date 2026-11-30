@@ -299,7 +299,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作授权窗口",
     description:
-      "在已授权窗口执行一个动作并返回新观察。dispatchStatus 记录输入派发状态，observation.visualFeedback.imageIncluded 记录是否附带截图。用最近 AX 树支持的 elementId 做 press、set_value 或 confirm；set_value 不会设置键盘接收方。click 使用截图像素坐标；key 接受 Meta/Control/Alt/Shift 和按键名。macOS 动作后最多采样约 7 秒。renderStability=verified 表示连续两帧 imageHash 相同，网页还须在两帧间读到 AX 正文。pageLoadState=loading 或 empty 时用 computer_wait 等目标内容；unknown 表示读不到足够证据。按预期地址、正文或控件状态核对点击结果；若浮层遮住目标，先观察当前界面。若已达目标就结束；unverified 时按需只读核对，sent 或 unknown 不自动重发。requiresObservation=true 时重新 observe。每个观察只用一次，目标位置、控件身份或状态变化会拒绝输入。macOS 已登录网页优先用 chrome 组 browser_handoff，断连时报告状态。后台原生控件优先用 press/set_value，坐标点击会命中该窗口中支持相应动作的控件或定位文本插入点，key/type 需要匹配目标应用内的接收窗口。仅在用户要求切到前台时使用 activate。",
+      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。仅按用户要求 activate。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，requiresObservation=true 时重新 observe。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.String(),
