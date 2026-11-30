@@ -34,7 +34,7 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 On x64 Windows 10 version 2004 (build 19041) or later, tasks can discover and select windows when the desktop client connects. A competing task can select a window after the current task releases the desktop.
 
-On Windows, the bundled Cua Driver sends background actions to the selected window. Screenshots, accessibility information, and action feedback appear in the task. Applications vary in their support for clicks, text, and shortcuts. The agent checks the next observation for the expected effect. A minimized window can be explicitly restored. Ending the task, closing the target, or quitting the client releases the window.
+On Windows, the bundled Cua Driver sends background actions to the selected window. Screenshots, accessibility information, and action feedback appear in the task. A draggable desktop indicator names the application the agent is observing or controlling. After an action is sent, a virtual cursor briefly marks its visible location. For covered targets and actions without coordinates, the cursor pulses in the indicator. Applications vary in their support for clicks, text, and shortcuts. The agent checks the next observation for the expected effect. A minimized window can be explicitly restored. Ending the task, closing the target, or quitting the client releases the window.
 
 On macOS 14 and later, turn on Screen Recording and Accessibility under Settings → Window access, then enable window access and confirm locally. Every conversation on that backend can then operate eligible application windows.
 

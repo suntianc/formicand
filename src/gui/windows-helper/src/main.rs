@@ -1,6 +1,7 @@
 mod cua;
 mod desktop;
 mod host;
+mod indicator;
 mod rpc;
 mod takeover;
 mod target;

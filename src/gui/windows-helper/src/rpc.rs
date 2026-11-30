@@ -126,7 +126,7 @@ fn handle(
             return Err(reject("desktop_unavailable"));
         }
         let driver = cua::Driver::start(&cua::executable().ok_or(reject("cua_unavailable"))?)?;
-        takeover::bind(Some((&target, session)));
+        takeover::bind(Some((&target, session, mode == "control")));
         if let Err(reason) = target.check() {
             takeover::bind(None);
             return Err(reject(reason));
@@ -164,7 +164,11 @@ fn handle(
         Ok(_) => {}
     }
     match op {
-        "act" if request["action"]["type"] == "restore" => restore(bound),
+        "act" if request["action"]["type"] == "restore" => {
+            let result = restore(bound)?;
+            takeover::action(session, None);
+            Ok(result)
+        }
         "observe" | "act" => {
             let hwnd = guard(bound, None)?;
             if unsafe { IsIconic(hwnd) }.as_bool() {

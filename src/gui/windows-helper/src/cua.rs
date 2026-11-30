@@ -60,6 +60,7 @@ impl Driver {
     pub fn start(path: &Path) -> Result<Self, NativeError> {
         let unavailable = reject("cua_unavailable");
         let job = Job::new().map_err(|_| unavailable)?;
+        // The session helper owns the activity bar and cursor in direct mode.
         let mut child = Command::new(path)
             .args(["mcp", "--direct", "--no-overlay"])
             .stdin(Stdio::piped())
