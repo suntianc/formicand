@@ -39,6 +39,12 @@ test("native desktop builds select their target architecture and artifact format
         os === target
       );
     }
+    for (const name of ["cua-driver.exe", "cua-driver-uia.exe", "unused.exe"]) {
+      assert.equal(
+        filter(resolve("dist/src/gui/formicand-computer-use-cua", name), { isDirectory: () => false }),
+        os === "win" && name !== "unused.exe"
+      );
+    }
     const args = desktopPackagingArgs("pack", platform, arch);
     assert.ok(args.includes(`electron-builder.${os}.cjs`));
     assert.ok(args.includes("--dir"));

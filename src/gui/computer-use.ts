@@ -62,8 +62,13 @@ export interface ComputerDriver {
   ): Promise<void>;
   reselectAfterPause?: boolean;
   requestPermissions?(permission: "screenRecording" | "accessibility"): Promise<unknown>;
-  observe(target: ComputerWindow, signal: AbortSignal): Promise<ComputerFrame>;
-  act(target: ComputerWindow, action: GuiAction, frame: ComputerFrame, signal: AbortSignal): Promise<void>;
+  observe(target: ComputerWindow, signal: AbortSignal, preview?: boolean): Promise<ComputerFrame>;
+  act(
+    target: ComputerWindow,
+    action: GuiAction,
+    frame: ComputerFrame,
+    signal: AbortSignal
+  ): Promise<void | { effectVerified: boolean }>;
 }
 export interface ComputerPolicy {
   enabled: boolean;
@@ -645,8 +650,8 @@ export class ComputerUse {
       mimeType: "image/png" as const
     };
   }
-  private async captureFrame(session: Session, signal: AbortSignal) {
-    const frame = await this.driver.observe(session.target, signal);
+  private async captureFrame(session: Session, signal: AbortSignal, preview = false) {
+    const frame = await this.driver.observe(session.target, signal, preview);
     if (
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 原生屏幕驱动可能返回空帧，声明类型比运行期窄
       !frame ||
@@ -721,7 +726,7 @@ export class ComputerUse {
       sessionId,
       "preview",
       async (session, combined) => {
-        const { frame: _frame, accessibility, ...preview } = await this.captureFrame(session, combined);
+        const { frame: _frame, accessibility, ...preview } = await this.captureFrame(session, combined, true);
         return {
           ...preview,
           accessibility: accessibilityObservation(accessibility),
@@ -818,11 +823,7 @@ export class ComputerUse {
       action.type,
       async (session, combined) => {
         if (session.mode !== "control") throw new ComputerUseError(403, "当前会话只允许观察");
-        if (
-          this.driver.actionTypes &&
-          (!this.driver.actionTypes.includes(action.type) ||
-            (action.type === "click" && action.button !== "left"))
-        )
+        if (this.driver.actionTypes && !this.driver.actionTypes.includes(action.type))
           throw new ComputerUseError(
             409,
             "此驱动不支持该动作，请选择可用动作或交给用户",
@@ -912,8 +913,9 @@ export class ComputerUse {
         // Every input consumes its observation, even when delivery fails: retrying
         // an uncertain click or keystroke must never duplicate a physical effect.
         session.observation = undefined;
+        let receipt;
         try {
-          await this.driver.act(session.target, nativeAction, observed, combined);
+          receipt = await this.driver.act(session.target, nativeAction, observed, combined);
         } catch (error) {
           if (error instanceof ComputerUseError) throw error;
           if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
@@ -939,7 +941,7 @@ export class ComputerUse {
           completed: true,
           dispatched: true,
           dispatchStatus: "sent" as const,
-          effectVerified: false
+          effectVerified: receipt?.effectVerified === true
         };
         if (!observeAfter) return { ...result, requiresObservation: true };
         try {

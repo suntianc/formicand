@@ -314,7 +314,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "按当前窗口返回的 actionTypes 执行一个动作并返回新观察。Windows 保持后台操作，按最近观察的 supportedKeys 使用单键，textInput 为 true 时能输入单行文字。nativeMenu 为 target 时用 Escape 关闭目标的系统菜单后重新观察。优先用最近 accessibility 树里的 elementId 执行 press/set_value，只用支持的 actions；控件 ID 不能跨观察复用。click 使用 PNG 像素坐标；key 接受 Meta/Control/Alt/Shift 加一个按键名称。dispatchStatus=sent 只表示已发送，unknown 表示投递不确定；两者不能自动重发。必须根据新截图或 accessibility 核对效果；effectVerified=false 不代表任务完成。requiresObservation=true 时先 observe；每个观察只允许一次动作，窗口位置、控件身份/状态或焦点变化会拒绝输入。",
+      "按当前窗口返回的 actionTypes 执行一个动作并返回新观察。Windows 使用 Cua Driver 向所选窗口后台投递。应用可能忽略文字、按键或坐标点击；如果新观察里没有预期变化，说明效果未确认，告诉用户该步未能验证。优先用最近 accessibility 树里的 elementId 执行 press/set_value，只用支持的 actions；控件 ID 不能跨观察复用。click 使用 PNG 像素坐标；key 接受 Meta/Control/Alt/Shift 加一个按键名称。dispatchStatus=sent 只表示已发送，unknown 表示投递不确定；两者不能自动重发。必须根据新截图或 accessibility 核对效果；effectVerified=false 不代表任务完成。requiresObservation=true 时先 observe；每个观察只允许一次动作，窗口位置、控件身份/状态或焦点变化会拒绝输入。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(

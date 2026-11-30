@@ -29,15 +29,28 @@ export async function runPackagedSmoke() {
   );
   const expectedHelpers = {
     darwin: ["formicand-computer-use"],
-    win32: ["formicand-computer-use.exe"],
+    win32: ["formicand-computer-use.exe", "formicand-computer-use-cua"],
     linux: []
   };
-  assert.deepEqual(helpers, expectedHelpers[process.platform]);
+  assert.deepEqual(helpers.sort(), expectedHelpers[process.platform].sort());
   if (process.platform === "win32") {
-    const { stdout } = await promisify(execFile)(join(appRoot, "dist/src/gui", helpers[0]), ["--probe"], {
-      timeout: 5000,
-      windowsHide: true
-    });
+    const cuaRoot = join(appRoot, "dist/src/gui/formicand-computer-use-cua");
+    assert.deepEqual((await readdir(cuaRoot)).sort(), ["cua-driver-uia.exe", "cua-driver.exe"]);
+    assert.match(
+      (await promisify(execFile)(join(cuaRoot, "cua-driver.exe"), ["--version"], { windowsHide: true }))
+        .stdout,
+      /0\.69\.0/
+    );
+    for (const notice of ["LICENSE.md", "THIRD_PARTY_NOTICES.md"])
+      assert.match(await readFile(join(appRoot, "../licenses/cua-driver", notice), "utf8"), /MIT License/);
+    const { stdout } = await promisify(execFile)(
+      join(appRoot, "dist/src/gui/formicand-computer-use.exe"),
+      ["--probe"],
+      {
+        timeout: 5000,
+        windowsHide: true
+      }
+    );
     assert.match(stdout.trim(), /^(?:true|false|unavailable|desktop_unavailable)$/);
   }
   const { version } = JSON.parse(await readFile("package.json", "utf8"));

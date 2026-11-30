@@ -2,9 +2,19 @@ const base = require("./electron-builder.base.cjs");
 module.exports = {
   ...base,
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "win32", arch: "x64" } },
-  files: [...base.files, "dist/src/gui/formicand-computer-use.exe"],
+  files: [
+    ...base.files,
+    "dist/src/gui/formicand-computer-use.exe",
+    "dist/src/gui/formicand-computer-use-cua/cua-driver.exe",
+    "dist/src/gui/formicand-computer-use-cua/cua-driver-uia.exe"
+  ],
   extraResources: [
     ...base.extraResources,
+    {
+      from: ".tmp/windows-computer-use/cua-cache",
+      to: "licenses/cua-driver",
+      filter: ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]
+    },
     { from: "src/gui/windows-helper/windows-rs-LICENSE-MIT", to: "licenses/windows-rs/LICENSE-MIT" },
     {
       from: ".tmp/windows-computer-use/third-party-notices.txt",

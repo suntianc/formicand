@@ -88,7 +88,7 @@ export class WindowsComputerDriver implements ComputerDriver {
       if (result.desktop !== true) {
         return unavailable("无法确认执行主机处于已解锁的交互桌面");
       }
-      if (result.capture !== true) return unavailable("执行主机不支持 Windows 图形捕获");
+      if (result.capture !== true) return unavailable("执行主机未安装完整的 Cua Driver");
       if (result.trusted !== true) return unavailable("窗口访问需要执行主机的 Windows 桌面安装包");
       if (
         !Array.isArray(result.windows) ||
@@ -124,9 +124,9 @@ export class WindowsComputerDriver implements ComputerDriver {
       throw new ComputerUseError(502, "Windows 驱动返回了无效窗口", "invalid_driver_response");
     return result;
   }
-  async observe(target: ComputerWindow, signal: AbortSignal): Promise<ComputerFrame> {
+  async observe(target: ComputerWindow, signal: AbortSignal, preview = false): Promise<ComputerFrame> {
     const result = await this.transport.request(
-      { operation: "observe", sessionId: this.sessionId, target },
+      { operation: "observe", preview, sessionId: this.sessionId, target },
       signal
     );
     if (!result || typeof result !== "object" || !("frame" in result))
@@ -140,20 +140,23 @@ export class WindowsComputerDriver implements ComputerDriver {
     );
   }
   async act(target: ComputerWindow, action: GuiAction, frame: ComputerFrame, signal: AbortSignal) {
-    const element =
-      action.type === "press" || action.type === "set_value"
-        ? frame.accessibility?.elements.find((el) => el.elementId === action.elementId)
-        : undefined;
-    await this.transport.request(
+    const result = await this.transport.request(
       {
         operation: "act",
         sessionId: this.sessionId,
         target,
         action,
-        frame: { width: frame.width, height: frame.height, frame: frame.frame },
-        element
+        frame: { width: frame.width, height: frame.height, frame: frame.frame }
       },
       signal
     );
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !("effectVerified" in result) ||
+      typeof result.effectVerified !== "boolean"
+    )
+      throw new ComputerUseError(502, "Windows 输入回执无效", "invalid_driver_response", "unknown", true);
+    return { effectVerified: result.effectVerified };
   }
 }

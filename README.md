@@ -368,14 +368,14 @@ Subagents have their own tools: `submit_report` and `submit_review` return concl
 
 These come as tool groups that start unloaded; Main opens them with `enable_tools`:
 
-| Group         | Purpose                                         | Condition                                              |
-| ------------- | ----------------------------------------------- | ------------------------------------------------------ |
-| `attachments` | Read files the user uploaded                    | None                                                   |
-| `delivery`    | Publish checked files as downloadable artifacts | None                                                   |
-| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first |
-| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed          |
-| `computer`    | Operate application windows on this machine     | The model takes images; the user enabled window access |
-| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open    |
+| Group         | Purpose                                         | Condition                                                                                                       |
+| ------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `attachments` | Read files the user uploaded                    | None                                                                                                            |
+| `delivery`    | Publish checked files as downloadable artifacts | None                                                                                                            |
+| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first                                                          |
+| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                                                                   |
+| `computer`    | Operate application windows on this machine     | The model accepts images; Windows uses the bundled Cua Driver, macOS uses the enabled window access permissions |
+| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open                                                             |
 
 Image tools (`read_image` and friends) are always available. Browser, window and script tools belong to Main alone; Subagents do not inherit them.
 

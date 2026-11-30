@@ -268,6 +268,7 @@ test("the actual CLI packer excludes retained Mac helpers and tolerates optional
       "dist/src/gui/formicand-computer-use.sha256",
       "dist/src/gui/formicand-computer-use.exe",
       "dist/src/gui/formicand-computer-use.exe.sha256",
+      "dist/src/gui/formicand-computer-use-cua/cua-driver.exe",
       "dist/src/gui/formicand-speech-input",
       "dist/src/gui/formicand-speech-input.sha256",
       "dist/src/gui/formicand-icon.png",
@@ -333,6 +334,7 @@ test("the actual CLI packer excludes retained Mac helpers and tolerates optional
       ),
       "CLI archive excludes editor implementations and contract fixtures"
     );
+    assert.ok(!files.some((file) => file.includes("formicand-computer-use-cua")));
     assert.ok(files.includes("package/dist/src/gui/driver.js"));
     assert.ok(files.includes("package/.pi/skills/cua/SKILL.md"), "CLI archive excludes cua");
     // The cua skill and the product notices cite guides by relative path; an

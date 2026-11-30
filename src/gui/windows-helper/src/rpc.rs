@@ -1,8 +1,7 @@
 use crate::{
-    automation::{reject, NativeError, Tree},
-    capture, desktop, takeover,
+    cua, desktop, takeover,
     target::{bounds, Bounds, Target},
-    window_input::{self, Menu},
+    window_actions,
 };
 use serde_json::{json, Value};
 use std::{
@@ -13,10 +12,13 @@ use std::{
 };
 use windows::Win32::{
     Foundation::*,
-    Graphics::Gdi::ScreenToClient,
-    System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED},
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };
+
+pub type NativeError = (&'static str, &'static str);
+pub fn reject(reason: &'static str) -> NativeError {
+    (reason, "not_sent")
+}
 
 pub fn emit(value: Value) {
     let mut stdout = io::stdout().lock();
@@ -46,202 +48,31 @@ fn guard(target: &Target, expected: Option<Bounds>) -> Result<HWND, NativeError>
     Ok(hwnd)
 }
 
-fn observe(target: &Target) -> Result<Value, NativeError> {
-    let root = guard(target, None)?;
-    let menu = window_input::menu(root)?;
-    if unsafe { IsIconic(root) }.as_bool() {
-        return Err(reject("window_minimized"));
-    }
-    let mut result = capture::observe(target).map_err(reject)?;
-    let (mut elements, hits, available, truncated) = match Tree::inspect(target) {
-        Ok(tree) => (tree.elements, tree.hits, true, tree.truncated),
-        Err("uia_unavailable") => (Vec::new(), Vec::new(), false, false),
-        Err(reason) => return Err(reject(reason)),
-    };
-    guard(target, serde_json::from_value(result["frame"].clone()).ok())?;
-    if window_input::menu(root)? != menu {
-        return Err(reject("observation_changed"));
-    }
-    let canvas = menu == Menu::Closed && window_input::canvas(target, root);
-    let keys: Vec<&str> = if menu == Menu::Owned {
-        vec!["Escape"]
-    } else if canvas {
-        window_input::KEYS.iter().map(|(name, _)| *name).collect()
+fn restore(target: &Target) -> Result<Value, NativeError> {
+    let hwnd = guard(target, None)?;
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        if !unsafe { ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE) }.as_bool() {
+            return Err(("restore_failed", "unknown"));
+        }
+        // Minimize/restore animations can briefly leave DWM bounds outside a monitor.
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            if takeover::stopped() || Instant::now() >= until {
+                return Err(("restore_unconfirmed", "unknown"));
+            }
+            if !unsafe { IsIconic(hwnd) }.as_bool() && target.check().is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
     } else {
-        Vec::new()
-    };
-    result["supportedKeys"] = json!(keys);
-    result["textInput"] = json!(canvas);
-    result["coordinateClick"] = json!(menu == Menu::Closed && (canvas || !hits.is_empty()));
-    result["frame"]["canvas"] = json!(canvas);
-    result["frame"]["ownedMenu"] = json!(menu == Menu::Owned);
-    if menu != Menu::Closed {
-        result["nativeMenu"] = json!(if menu == Menu::Owned {
-            "target"
-        } else {
-            "other"
-        });
-        for element in &mut elements {
-            element["actions"] = json!([]);
-        }
-    }
-    result["frame"]["hits"] = Value::Array(hits);
-    result["accessibilityText"] = json!(elements
-        .iter()
-        .filter_map(|el| el["name"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n"));
-    result["accessibility"] =
-        json!({"available":available,"truncated":truncated,"elements":elements});
-    Ok(result)
-}
-
-fn hit(root: HWND, x: i32, y: i32) -> Option<usize> {
-    let mut parent = root;
-    for _ in 0..10 {
-        let mut point = POINT { x, y };
-        if !unsafe { ScreenToClient(parent, &mut point) }.as_bool() {
-            return None;
-        }
-        let next = unsafe {
-            ChildWindowFromPointEx(
-                parent,
-                point,
-                CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT,
-            )
-        };
-        if next.is_invalid() || next == parent {
-            return Some(parent.0 as usize);
-        }
-        parent = next;
-    }
-    None
-}
-
-fn act(target: &Target, request: &Value) -> Result<Value, NativeError> {
-    let action = &request["action"];
-    if !takeover::arm() {
-        return Err(reject("desktop_unavailable"));
-    }
-    if action["type"] == "restore" {
-        let hwnd = guard(target, None)?;
-        if unsafe { IsIconic(hwnd) }.as_bool() {
-            if !unsafe { ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE) }.as_bool() {
-                return Err(("restore_failed", "unknown"));
-            }
-            // Minimize/restore animations can briefly leave DWM bounds outside a monitor.
-            let until = Instant::now() + Duration::from_secs(3);
-            loop {
-                if takeover::stopped() || Instant::now() >= until {
-                    return Err(("restore_unconfirmed", "unknown"));
-                }
-                if !unsafe { IsIconic(hwnd) }.as_bool() && target.check().is_ok() {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(25));
-            }
-        } else {
-            return Err(reject("window_not_minimized"));
-        }
-        return Ok(Value::Null);
-    }
-    let frame = &request["frame"];
-    let expected: Bounds =
-        serde_json::from_value(frame["frame"].clone()).map_err(|_| reject("invalid_frame"))?;
-    let hwnd = guard(target, Some(expected))?;
-    let menu = window_input::menu(hwnd)?;
-    if frame["frame"]["ownedMenu"] == true {
-        if action["type"] == "key" && window_input::single_key(action) == Some("Escape") {
-            window_input::cancel_menu(hwnd)?;
-            return Ok(Value::Null);
-        }
-        return Err(reject("observation_changed"));
-    }
-    let check = || {
-        guard(target, Some(expected))?;
-        if !unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(hwnd) }.as_bool()
-        {
-            return Err(reject("target_unavailable"));
-        }
-        if window_input::menu(hwnd)? != Menu::Closed {
-            return Err(reject("observation_changed"));
-        }
-        Ok(())
-    };
-    if menu != Menu::Closed {
-        return Err(reject("observation_changed"));
-    }
-    let canvas = frame["frame"]["canvas"] == true && window_input::canvas(target, hwnd);
-    match action["type"].as_str() {
-        Some("type") if canvas => window_input::type_text(
-            hwnd,
-            action["text"].as_str().ok_or(reject("invalid_argument"))?,
-            check,
-        )?,
-        Some("key") if canvas => window_input::key(hwnd, action, check)?,
-        Some("press" | "set_value") => {
-            Tree::open(target)
-                .map_err(reject)?
-                .act(action, &request["element"], None, check)?
-        }
-        Some("click") if action["button"] == "left" => {
-            let scaled = |coordinate: &Value, dimension: &Value, origin: i32, extent: i32| {
-                let size = dimension.as_u64().filter(|&s| s > 0 && s <= 2048)? as f64;
-                let pixel = coordinate.as_f64().filter(|p| *p >= 0.0 && *p < size)?;
-                origin.checked_add((pixel * f64::from(extent) / size).floor() as i32)
-            };
-            let x = scaled(&action["x"], &frame["width"], expected.x, expected.width)
-                .ok_or(reject("invalid_frame"))?;
-            let y = scaled(&action["y"], &frame["height"], expected.y, expected.height)
-                .ok_or(reject("invalid_frame"))?;
-            let child = hit(hwnd, x, y).ok_or(reject("unsupported_action"))?;
-            if canvas && child == target.window_id {
-                window_input::click(hwnd, POINT { x, y }, || {
-                    check()?;
-                    if hit(hwnd, x, y) != Some(child) {
-                        return Err(reject("target_changed"));
-                    }
-                    Ok(())
-                })?;
-                crate::preview::point(
-                    target,
-                    RECT {
-                        left: x,
-                        top: y,
-                        right: x + 1,
-                        bottom: y + 1,
-                    },
-                    true,
-                );
-                return Ok(Value::Null);
-            }
-            let old = frame["frame"]["hits"]
-                .as_array()
-                .and_then(|hits| {
-                    hits.iter()
-                        .find(|entry| entry["hwnd"].as_u64() == Some(child as u64))
-                })
-                .ok_or(reject("unsupported_action"))?;
-            Tree::open(target).map_err(reject)?.act(
-                &json!({"type":"press"}),
-                &old["element"],
-                Some(POINT { x, y }),
-                || {
-                    check()?;
-                    if hit(hwnd, x, y) != Some(child) {
-                        return Err(reject("target_changed"));
-                    }
-                    Ok(())
-                },
-            )?;
-        }
-        _ => return Err(reject("unsupported_action")),
+        return Err(reject("window_not_minimized"));
     }
     Ok(Value::Null)
 }
-
 #[derive(Default)]
 struct Authority {
+    driver: Option<cua::Driver>,
     binding: Option<(String, Target, bool)>,
 }
 
@@ -258,8 +89,8 @@ fn handle(
     }
     if op == "unbind" {
         authority.binding = None;
-        crate::preview::bind(None);
-        crate::takeover::hide();
+        takeover::bind(None);
+        authority.driver = None;
         return Ok(Value::Null);
     }
     if op != "status" && (!desktop::interactive() || takeover::stopped()) {
@@ -267,8 +98,7 @@ fn handle(
     }
     if op == "status" {
         let active = desktop::interactive();
-        let capture = active
-            && windows::Graphics::Capture::GraphicsCaptureSession::IsSupported().unwrap_or(false);
+        let capture = active && cua::installed();
         let trusted = request["pid"]
             .as_u64()
             .and_then(|pid| pid.try_into().ok())
@@ -288,12 +118,20 @@ fn handle(
             .as_str()
             .filter(|mode| matches!(*mode, "control" | "observe"))
             .ok_or(reject("invalid_mode"))?;
-        target.check().map_err(reject)?;
-        crate::preview::bind(Some((target.clone(), session)));
+        // Commit the new binding only after startup succeeds. Track destruction during startup.
+        authority.binding = None;
+        authority.driver = None;
+        takeover::bind(None);
         if !takeover::arm() {
-            crate::preview::bind(None);
             return Err(reject("desktop_unavailable"));
         }
+        let driver = cua::Driver::start(&cua::executable().ok_or(reject("cua_unavailable"))?)?;
+        takeover::bind(Some((&target, session)));
+        if let Err(reason) = target.check() {
+            takeover::bind(None);
+            return Err(reject(reason));
+        }
+        authority.driver = Some(driver);
         authority.binding = Some((session.to_owned(), target, mode == "control"));
         return Ok(Value::Null);
     }
@@ -308,15 +146,16 @@ fn handle(
     {
         return Err(reject("access_denied"));
     }
-    let current = if crate::preview::bound(session) {
+    let current = if takeover::bound(session) {
         bound.current()
     } else {
         Err("target_closed")
     };
     match current {
         Err(reason @ ("target_closed" | "target_changed")) => {
-            crate::preview::bind(None);
+            takeover::bind(None);
             authority.binding = None;
+            authority.driver = None;
             emit(json!({"event":"target_closed","sessionId":session}));
             return Err(reject(reason));
         }
@@ -325,8 +164,36 @@ fn handle(
         Ok(_) => {}
     }
     match op {
-        "observe" => observe(bound),
-        "act" => act(bound, request),
+        "act" if request["action"]["type"] == "restore" => restore(bound),
+        "observe" | "act" => {
+            let hwnd = guard(bound, None)?;
+            if unsafe { IsIconic(hwnd) }.as_bool() {
+                return Err(reject("window_minimized"));
+            }
+            let geometry = bounds(hwnd).ok_or(reject("geometry_changed"))?;
+            let driver = authority
+                .driver
+                .as_mut()
+                .ok_or(reject("session_unavailable"))?;
+            if op == "observe" {
+                let mut preview_driver;
+                let client = if request["preview"] == true {
+                    preview_driver =
+                        cua::Driver::start(&cua::executable().ok_or(reject("cua_unavailable"))?)?;
+                    &mut preview_driver
+                } else {
+                    driver
+                };
+                let observation = window_actions::observe(client, bound, session, geometry)?;
+                guard(bound, Some(geometry))?;
+                Ok(observation)
+            } else {
+                let expected = serde_json::from_value(request["frame"]["frame"].clone())
+                    .map_err(|_| reject("invalid_frame"))?;
+                guard(bound, Some(expected))?;
+                window_actions::act(driver, bound, session, request)
+            }
+        }
         _ => Err(reject("invalid_argument")),
     }
 }
@@ -355,9 +222,6 @@ pub fn run() -> bool {
     let (send, recv) = mpsc::sync_channel::<Value>(16);
     let backend = crate::host::packaged_backend();
     thread::spawn(move || {
-        if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
-            std::process::exit(1)
-        }
         let mut authority = Authority::default();
         for request in recv {
             let id = &request["id"];
@@ -367,10 +231,6 @@ pub fn run() -> bool {
                     emit(json!({"id":id,"errorCode":code,"dispatchStatus":delivery}));
                 }
             }
-        }
-        capture::release_device();
-        unsafe {
-            windows::Win32::System::WinRT::RoUninitialize();
         }
     });
     let mut input = io::stdin().lock();

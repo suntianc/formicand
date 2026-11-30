@@ -131,7 +131,7 @@ export class WindowsComputerTransport {
       instance.pending.delete(message.id);
       pending.cleanup();
       pending.reject(new ComputerUseError(409, code, code, delivery, pending.acting));
-      if (code === "desktop_unavailable") this.stop(instance, code, true);
+      if (code === "desktop_unavailable" || code === "cua_disconnected") this.stop(instance, code, true);
     } else {
       if (!("result" in message)) throw new Error("Missing native result");
       instance.pending.delete(message.id);

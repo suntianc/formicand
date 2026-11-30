@@ -87,7 +87,7 @@ Windows x64 在构建后运行 `node scripts/windows-computer-smoke.mjs` 验证�
 
 **附件解析。** 需要 Python 3.11 和 [document-requirements.txt](../scripts/document-requirements.txt) 里的库，用 `FORMICAND_PYTHON` 指向它。缺库要修环境，不能把跳过当通过。
 
-Windows 小窗实机回归在解锁桌面运行 `cargo test --manifest-path src/gui/windows-helper/Cargo.toml covered_window_can_be_observed -- --ignored --nocapture`。测试创建两个夹具窗口，检查 DWM 注册、遮挡下的字段写入与按钮投递、折叠、最小化、关闭目标和系统桌面中断。默认运行记录前台窗口。要验证真人同时打字，设置 `FORMICAND_REQUIRE_FIXTURE_FOCUS=1`，按终端提示点击 B 的输入框并逐字输入 `formicand`。测试核对 B 的完整文本、输入期间的失焦次数和 A 的保存结果。
+Windows 后台操作实机回归在解锁桌面先运行 `npm run build:computer-use`，再运行 `cargo test --manifest-path src/gui/windows-helper/Cargo.toml covered_window_can_be_observed -- --ignored --nocapture`。两个临时窗口验证遮挡下的截图、控件写入、按钮投递、前台焦点、显式还原和目标关闭通知。设置 `FORMICAND_REQUIRE_FIXTURE_FOCUS=1` 时可按终端提示在 B 窗口逐字输入 `formicand`，同时验证 A 的操作结果。
 
 ## 发版验收
 
