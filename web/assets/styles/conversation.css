@@ -633,11 +633,12 @@ html[data-theme] :is(.process-segment > summary, .process-segment.is-thought-onl
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The count, like the failure note, keeps the title's size so the line reads in one size. */
 html[data-theme] .process-segment > summary small {
   order: 1;
   flex: 0 0 auto;
   color: var(--color-text-3);
-  font-size: 12px;
+  font-size: inherit;
 }
 html[data-theme] .process-segment > summary small::before {
   content: "· ";
