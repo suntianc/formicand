@@ -164,9 +164,10 @@ impl Canvas {
         );
     }
 
-    /// The rounded arrow from the design file: a 24×26 box whose hotspot is (3, 3).
+    /// The rounded arrow from the design file: a 24×26 box whose hotspot is (3, 3),
+    /// drawn at 82% of its height so it reads closer to a system pointer.
     pub fn cursor(&self, x: f32, y: f32, fill: u32, stroke: u32) {
-        let p = |px: f32, py: f32| (x + px - 3.0, y + py - 3.0);
+        let p = |px: f32, py: f32| (x + px - 3.0, y + (py - 3.0) * 0.82);
         self.path(
             |path| unsafe {
                 let segments: [&[(f32, f32)]; 8] = [

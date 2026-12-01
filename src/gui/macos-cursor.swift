@@ -25,9 +25,10 @@ final class AgentPointerView: NSView {
     var dy: CGFloat = -1
     var light = false
     override var isFlipped: Bool { false }
-    // The rounded arrow from the design file, in a 24×26 box whose hotspot is (3, 3), y down.
+    // The rounded arrow from the design file, in a 24×26 box whose hotspot is (3, 3), y down,
+    // drawn at 82% of its height so it reads closer to a system pointer.
     override func draw(_ dirtyRect: NSRect) {
-        func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: tip.x + dx*(x-3), y: tip.y + dy*(y-3)) }
+        func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: tip.x + dx*(x-3), y: tip.y + dy*(y-3)*0.82) }
         let arrow = NSBezierPath()
         arrow.move(to: at(4.3, 4.6))
         arrow.curve(to: at(6.4, 3.1), controlPoint1: at(3.9, 2.9), controlPoint2: at(5.2, 2.2))
