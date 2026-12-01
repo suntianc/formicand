@@ -1,3 +1,4 @@
+mod canvas;
 mod cua;
 mod desktop;
 mod foreground_input;

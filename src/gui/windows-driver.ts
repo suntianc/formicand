@@ -57,6 +57,9 @@ export class WindowsComputerDriver implements ComputerDriver {
   onTargetClosed(listener: (sessionId: string) => void) {
     this.transport.onTargetClosed = listener;
   }
+  onUserStop(listener: (sessionId: string) => void) {
+    this.transport.onUserStop = listener;
+  }
   reset() {
     this.sessionId = undefined;
     this.transport.reset();

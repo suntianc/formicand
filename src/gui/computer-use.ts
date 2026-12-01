@@ -93,6 +93,8 @@ export interface ComputerDriver {
   restore?(target: ComputerWindow, signal: AbortSignal): Promise<void>;
   onInterruption?(listener: (reason: string) => void): void;
   onTargetClosed?(listener: (sessionId: string) => void): void;
+  /** The human pressed stop on the driver's own desktop indicator. */
+  onUserStop?(listener: (sessionId: string) => void): void;
   reset?(): void;
   unbind?(): void;
   prepare?(
@@ -181,6 +183,7 @@ export class ComputerUse {
   private policy: ComputerPolicy = { enabled: false, mode: "observe" };
   private paused = false;
   private pauseReason?: string;
+  private userStopped?: (taskId: string) => void;
   private cancelledTasks = new Set<string>();
   private taskVersions = new Map<string, number>();
   private pendingSelections = new Set<SelectionRequest>();
@@ -200,12 +203,22 @@ export class ComputerUse {
       if (this.session?.sessionId === id && this.session.state === "active")
         this.endSession(this.session, "ended", new ComputerUseError(409, "目标窗口已关闭", "target_closed"));
     });
+    driver.onUserStop?.((id) => {
+      const session = this.session;
+      if (session?.sessionId !== id || session.state !== "active") return;
+      this.stop(session.taskId, "ended");
+      this.userStopped?.(session.taskId);
+    });
     driver.onInterruption?.((reason) => {
       if (this.automaticWindowAccess) return this.releaseSessions();
       if (this.policy.enabled || this.session?.state === "active" || this.pendingSelections.size)
         this.takeOver(reason);
       else this.driver.reset?.();
     });
+  }
+  /** Called with the task whose round the human stopped from the desktop indicator. */
+  onUserStop(listener: (taskId: string) => void) {
+    this.userStopped = listener;
   }
   get automaticWindowAccess() {
     return this.driver.automaticWindowAccess === true;

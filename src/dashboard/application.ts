@@ -468,6 +468,11 @@ export function createDashboardApplication(
     readJsonFile
   });
   const { activeRuns, startMainRun, resumeHumanAnswers } = runs;
+  computer.onUserStop((taskId) => {
+    runs.stopTask(taskId).catch((error: unknown) => {
+      console.warn("桌面提示的停止未生效", error instanceof Error ? error.message : "停止失败");
+    });
+  });
   /**
    * Whether any resident Main is producing an answer right now.
    *

@@ -21,6 +21,7 @@ export class WindowsComputerTransport {
   private nextId = 0;
   onInterruption?: (reason: string) => void;
   onTargetClosed?: (sessionId: string) => void;
+  onUserStop?: (sessionId: string) => void;
   constructor(
     private readonly executable: string,
     private readonly args = ["--rpc"]
@@ -106,10 +107,11 @@ export class WindowsComputerTransport {
   private receive(instance: Generation, input: unknown) {
     if (!input || typeof input !== "object") throw new Error("Invalid native message");
     const message = input as Record<string, unknown>;
-    if (message.event === "target_closed") {
+    if (message.event === "target_closed" || message.event === "user_stop") {
       if (typeof message.sessionId !== "string" || !/^[\w-]{1,80}$/.test(message.sessionId))
         throw new Error("Invalid native session");
-      this.onTargetClosed?.(message.sessionId);
+      if (message.event === "user_stop") this.onUserStop?.(message.sessionId);
+      else this.onTargetClosed?.(message.sessionId);
       return;
     }
     if (message.event === "desktop_interrupted") {

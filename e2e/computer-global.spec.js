@@ -157,7 +157,7 @@ test("Windows shows neither window access settings nor takeover controls during 
     await expect(page.locator(".computer-setting")).toBeHidden();
     await page.locator("#settings-back").click();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.locator(".computer-control-bar")).toBeHidden();
+    await expect(page.locator(".computer-status-pill")).toBeHidden();
     expect(host.operations.every((r) => r.operation === "policy-status")).toBe(true);
   } finally {
     await dashboard.stop();
@@ -243,11 +243,11 @@ test("the active owner stays visible across conversations; takeover needs explic
     host.takeControl();
     await expect(page.locator("[data-computer-label]")).toContainText("Fixture");
     await page.locator("[data-computer-pause]").click();
-    await expect(page.locator(".computer-control-bar")).toHaveAttribute("data-state", "paused");
+    await expect(page.locator(".computer-status-pill")).toHaveAttribute("data-state", "paused");
     await expect(page.locator("[data-computer-bar-resume]")).toBeVisible();
     await page.locator("[data-computer-bar-resume]").click();
     await expect.poll(() => host.paused).toBe(false);
-    await expect(page.locator(".computer-control-bar")).toHaveAttribute("data-state", "active");
+    await expect(page.locator(".computer-status-pill")).toHaveAttribute("data-state", "active");
     await page.locator('#project-list [data-task="owner-task"]').click();
     host.session.state = "ended";
     host.blocked = true;
@@ -259,7 +259,7 @@ test("the active owner stays visible across conversations; takeover needs explic
     await page.locator("#computer-access-enabled").click();
     await expect.poll(() => host.blocked).toBe(false);
     await page.locator("#computer-access-enabled").click();
-    await expect(page.locator(".computer-control-bar")).toBeHidden();
+    await expect(page.locator(".computer-status-pill")).toBeHidden();
     expect(host.operations.some((input) => input.operation === "authorize")).toBe(false);
   } finally {
     await dashboard.stop();
@@ -296,7 +296,7 @@ test("switching off while enable is pending ignores its late response", async ({
     await page.waitForFunction(() => window.__lastPolicyResult?.enabled === true);
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator("[data-computer-state]")).toContainText("已关闭");
-    await expect(page.locator(".computer-control-bar")).toBeHidden();
+    await expect(page.locator(".computer-status-pill")).toBeHidden();
   } finally {
     release();
     await dashboard.stop();
@@ -445,7 +445,7 @@ test("disconnect leaves native takeover usable and a cancelled read cannot reviv
     await page.locator("#settings-back").click();
     await page.locator("[data-computer-pause]").click();
     await expect.poll(() => host.paused).toBe(true);
-    await expect(page.locator(".computer-control-bar")).toHaveAttribute("data-state", "paused");
+    await expect(page.locator(".computer-status-pill")).toHaveAttribute("data-state", "paused");
   } finally {
     await dashboard.stop();
   }

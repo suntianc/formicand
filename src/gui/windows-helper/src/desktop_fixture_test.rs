@@ -248,7 +248,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     await_state(|| !visible(bar) && marker().is_none());
     takeover::bind(Some((&other, "fixture-b", false)));
     await_state(|| visible(bar) && title(bar).contains("正在观察"));
-    takeover::action("fixture", None);
+    takeover::action("fixture", None, crate::indicator::Cue::Agent);
     assert!(marker().is_none());
     fixture.command("close-b");
     await_state(|| !takeover::bound("fixture-b"));
