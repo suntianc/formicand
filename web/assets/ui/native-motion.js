@@ -131,7 +131,20 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       )
         return schedule();
     }
+    // Content added or removed above a drawing moves it without resizing or
+    // clipping it, so no observer reports the move. Compare positions once per frame.
+    if (active.size && !moveCheck && !frame) moveCheck = requestAnimationFrame(checkMoved);
   });
+  let moveCheck = 0;
+  function checkMoved() {
+    moveCheck = 0;
+    for (const host of active) {
+      const was = candidates.get(host)?.rect;
+      const now = host.getBoundingClientRect();
+      if (!was || now.x !== was.x || now.y !== was.y || now.width !== was.width || now.height !== was.height)
+        return refresh();
+    }
+  }
   const shift = new PerformanceObserver(schedule);
 
   function release(host) {
@@ -378,6 +391,11 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       for (const [host, item] of candidates) {
         if (scene.length === 64) break;
         if (scrolling.size && [...scrolling.keys()].some((scope) => scope.contains(host))) continue;
+        // A re-rendered row can turn the host into another icon; its drawing goes with the old content.
+        if (!item.symbol && !host.contains(item.target)) {
+          release(host);
+          continue;
+        }
         const drawing = describe(host, item, ancestors);
         if (drawing) {
           if (drawing.kind !== "ant" || !bridge.waitForAtlas || atlasReady) next.add(host);
