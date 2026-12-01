@@ -2,7 +2,7 @@ import { ComputerSharing, includesWindow, type ProjectWindow } from "./computer-
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { GuiAction } from "./contracts.js";
-import { computerAction, ComputerUseError } from "./computer-action.js";
+import { computerAction, ComputerUseError, COMPUTER_KEYS } from "./computer-action.js";
 import {
   accessibilityObservation,
   computerWaitCondition,
@@ -19,6 +19,7 @@ import {
 export { computerAction, ComputerUseError, COMPUTER_KEYS } from "./computer-action.js";
 
 export interface ComputerWindow {
+  minimized?: boolean;
   pid: number;
   windowId: number;
   bundleId: string;
@@ -42,6 +43,10 @@ export interface RenderSampling {
   beforeAction?: string;
 }
 export interface ComputerFrame {
+  coordinateClick?: boolean;
+  supportedKeys?: string[];
+  textInput?: boolean;
+  nativeMenu?: "target" | "other";
   width: number;
   height: number;
   image: string;
@@ -80,7 +85,23 @@ export interface ComputerDriver {
   supportsProjections?: boolean;
   projectWindow?: ProjectWindow;
   stopProjections?(): void;
-  status(signal?: AbortSignal): Promise<ComputerStatus>;
+  exclusiveDesktop?: boolean;
+  actionTypes?: readonly GuiAction["type"][];
+  automaticWindowAccess?: boolean;
+  status(signal?: AbortSignal, includeWindows?: boolean): Promise<ComputerStatus>;
+  boundTarget?(target: ComputerWindow, sessionId: string, signal?: AbortSignal): Promise<ComputerWindow>;
+  restore?(target: ComputerWindow, signal: AbortSignal): Promise<void>;
+  onInterruption?(listener: (reason: string) => void): void;
+  onTargetClosed?(listener: (sessionId: string) => void): void;
+  reset?(): void;
+  unbind?(): void;
+  prepare?(
+    target: ComputerWindow,
+    sessionId: string,
+    mode: "observe" | "control",
+    signal: AbortSignal
+  ): Promise<void>;
+  reselectAfterPause?: boolean;
   requestPermissions?(permission: "screenRecording" | "accessibility"): Promise<unknown>;
   observe(
     target: ComputerWindow,
@@ -89,7 +110,13 @@ export interface ComputerDriver {
     start?: AXPageAnchor,
     sampling?: RenderSampling
   ): Promise<ComputerFrame>;
-  act(target: ComputerWindow, action: GuiAction, frame: ComputerFrame, signal: AbortSignal): Promise<void>;
+  preview?(target: ComputerWindow, signal: AbortSignal): Promise<ComputerFrame>;
+  act(
+    target: ComputerWindow,
+    action: GuiAction,
+    frame: ComputerFrame,
+    signal: AbortSignal
+  ): Promise<void | { effectVerified: boolean }>;
 }
 export interface ComputerPolicy {
   enabled: boolean;
@@ -113,6 +140,7 @@ interface Session {
   state: "active" | "paused" | "ended";
   expiresAt: number;
   abort: AbortController;
+  restoreId?: string;
   projecting?: Promise<{ shared: boolean }>;
   expiry?: ReturnType<typeof setTimeout>;
   observation?: CapturedFrame & {
@@ -126,8 +154,22 @@ interface Session {
 }
 interface SelectionRequest {
   taskId: string;
+  pid?: number;
+  windowId?: number;
+  mode: "observe" | "control";
   abort: AbortController;
   signal: AbortSignal;
+}
+
+function abortAfterDispatch(signal: AbortSignal): never {
+  const reason = signal.reason as Error;
+  if (reason instanceof ComputerUseError)
+    throw new ComputerUseError(reason.status, reason.message, reason.errorCode, "sent", true);
+  throw Object.assign(reason, {
+    errorCode: reason.name === "TimeoutError" ? "driver_timeout" : "cancelled",
+    dispatchStatus: "sent",
+    requiresObservation: true
+  });
 }
 
 /** One desktop owner. Trusted IPC grants policy; consumers select only within that policy. */
@@ -135,9 +177,10 @@ export class ComputerUse {
   private session?: Session;
   private tail: Promise<unknown> = Promise.resolve();
   private intentVersion = 0;
-  private pendingTaskId?: string;
+  private pendingAuthorization?: { taskId: string };
   private policy: ComputerPolicy = { enabled: false, mode: "observe" };
   private paused = false;
+  private pauseReason?: string;
   private cancelledTasks = new Set<string>();
   private taskVersions = new Map<string, number>();
   private pendingSelections = new Set<SelectionRequest>();
@@ -153,9 +196,22 @@ export class ComputerUse {
       const session = this.session;
       if (session?.state === "active" && includesWindow(target, session.target)) this.stop(session.taskId);
     });
+    driver.onTargetClosed?.((id) => {
+      if (this.session?.sessionId === id && this.session.state === "active")
+        this.endSession(this.session, "ended", new ComputerUseError(409, "目标窗口已关闭", "target_closed"));
+    });
+    driver.onInterruption?.((reason) => {
+      if (this.automaticWindowAccess) return this.releaseSessions();
+      if (this.policy.enabled || this.session?.state === "active" || this.pendingSelections.size)
+        this.takeOver(reason);
+      else this.driver.reset?.();
+    });
   }
-  async status(signal?: AbortSignal) {
-    const status = await this.driver.status(signal);
+  get automaticWindowAccess() {
+    return this.driver.automaticWindowAccess === true;
+  }
+  async status(signal?: AbortSignal, includeWindows = false) {
+    const status = await this.driver.status(signal, includeWindows);
     return this.driver.supportsProjections
       ? {
           ...status,
@@ -199,15 +255,20 @@ export class ComputerUse {
   /** Read-only policy metadata never grants access or exposes another Task's image. */
   access(taskId?: string) {
     return {
+      automaticWindowAccess: this.automaticWindowAccess,
       policy: { ...this.policy },
       paused: this.paused,
       supportsOpenApp: Boolean(this.driver.openApp),
+      ...(this.paused && this.pauseReason ? { pauseReason: this.pauseReason } : {}),
       taskBlocked: Boolean(taskId && this.cancelledTasks.has(taskId)),
       owner:
         this.session && this.session.state !== "ended"
           ? {
               taskId: this.session.taskId,
-              target: this.session.target,
+              target:
+                this.driver.exclusiveDesktop && this.session.taskId !== taskId
+                  ? { ...this.session.target, title: "" }
+                  : this.session.target,
               state: this.session.state,
               mode: this.session.mode
             }
@@ -243,16 +304,24 @@ export class ComputerUse {
       if (!taskId || request.taskId === taskId) request.abort.abort();
     this.notify();
   }
-  private endSession(session: Session, state: "paused" | "ended") {
+  private endSession(session: Session, state: "paused" | "ended", reason?: ComputerUseError) {
     session.state = state;
     clearTimeout(session.expiry);
-    session.abort.abort();
+    session.restoreId = undefined;
+    this.driver.unbind?.();
+    session.abort.abort(reason);
     session.observation = undefined;
     session.preview = undefined;
     this.notify();
   }
   private assertPolicy(taskId: string, mode: "observe" | "control") {
-    if (!this.policy.enabled) throw new ComputerUseError(403, "全局窗口访问尚未开启，请使用桌面设置");
+    if (!this.policy.enabled)
+      throw new ComputerUseError(
+        403,
+        this.automaticWindowAccess
+          ? "请连接执行主机的 Formicand 桌面版"
+          : "全局窗口访问尚未开启，请使用桌面设置"
+      );
     if (this.paused) throw new ComputerUseError(403, "窗口访问已暂停，请用户显式恢复");
     if (this.cancelledTasks.has(taskId))
       throw new ComputerUseError(403, "任务窗口访问已取消，请用户显式恢复");
@@ -262,7 +331,7 @@ export class ComputerUse {
   async discover(taskId: string, signal?: AbortSignal) {
     this.assertPolicy(taskId, "observe");
     const version = this.intentVersion;
-    const status = await this.status(signal);
+    const status = await this.status(signal, true);
     signal?.throwIfAborted();
     this.assertPolicy(taskId, "observe");
     if (version !== this.intentVersion) throw new ComputerUseError(403, "窗口发现已取消");
@@ -272,9 +341,10 @@ export class ComputerUse {
     pid: number,
     windowId: number,
     mode: "observe" | "control",
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    owner?: Session
   ) {
-    const status = await this.status(signal);
+    const status = await this.status(signal, true);
     signal?.throwIfAborted();
     if (!status.available || !status.screenRecording || (mode === "control" && !status.accessibility))
       throw new ComputerUseError(403, status.reason || "请先在系统设置中开启屏幕录制及辅助功能权限");
@@ -284,7 +354,21 @@ export class ComputerUse {
     )
       throw new ComputerUseError(403, status.reason || "当前没有可操作的前台桌面，请解锁屏幕后重试");
     const target = status.windows.find((window) => window.pid === pid && window.windowId === windowId);
-    if (!target) throw new ComputerUseError(409, "目标窗口已关闭或不可见，请重新选择");
+    if (!target) {
+      const error = new ComputerUseError(409, "目标窗口已关闭或不可见，请重新选择", "target_closed");
+      if (
+        this.driver.exclusiveDesktop &&
+        owner &&
+        this.session === owner &&
+        owner.target.pid === pid &&
+        owner.target.windowId === windowId
+      ) {
+        // Enumeration is a snapshot. A bound native handle can outlive a restore animation.
+        if (this.driver.boundTarget) return this.driver.boundTarget(owner.target, owner.sessionId, signal);
+        this.endSession(owner, "ended", error);
+      }
+      throw error;
+    }
     return target;
   }
   /** FIFO acquisition holds the desktop across the complete observe/action workflow. */
@@ -292,50 +376,63 @@ export class ComputerUse {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mode 由 HTTP/IPC 请求传入，声明为联合类型但运行期可能是任意字符串
     if (mode !== "observe" && mode !== "control")
       return Promise.reject(new ComputerUseError(400, "授权模式不合法"));
-    return this.withDesktopOwner(taskId, mode, signal, async (combined, check) => {
-      const owned =
-        this.session?.taskId === taskId && this.session.state === "active" ? this.session : undefined;
-      const target = await this.validateTarget(pid, windowId, mode, combined);
-      check();
-      if (owned && this.session !== owned) throw new ComputerUseError(409, "控制会话已改变，请重新选择窗口");
-      const current = this.session;
-      if (
-        current?.source === "global" &&
-        current.taskId === taskId &&
-        current.state === "active" &&
-        current.mode === mode &&
-        current.target.pid === pid &&
-        current.target.windowId === windowId &&
-        current.target.bundleId === target.bundleId
-      ) {
-        current.target = target;
-        await this.project(current, combined);
+    return this.withDesktopOwner(
+      taskId,
+      mode,
+      signal,
+      async (combined, check) => {
+        const owned =
+          this.session?.taskId === taskId && this.session.state === "active" ? this.session : undefined;
+        const target = await this.validateTarget(pid, windowId, mode, combined, owned);
         check();
+        if (owned && this.session !== owned)
+          throw new ComputerUseError(409, "控制会话已改变，请重新选择窗口");
+        const current = this.session;
+        if (
+          current?.source === "global" &&
+          current.taskId === taskId &&
+          current.state === "active" &&
+          current.mode === mode &&
+          current.target.pid === pid &&
+          current.target.windowId === windowId &&
+          current.target.bundleId === target.bundleId
+        ) {
+          current.target = target;
+          if (mode === "control" && target.minimized) {
+            current.restoreId ??= randomUUID();
+            current.observation = undefined;
+          } else current.restoreId = undefined;
+          await this.project(current, combined);
+          check();
+          return this.current(taskId);
+        }
+        if (current) this.endSession(current, "ended");
+        this.session = {
+          source: "global",
+          restoreId: mode === "control" && target.minimized ? randomUUID() : undefined,
+          sessionId: randomUUID(),
+          taskId,
+          target,
+          mode,
+          state: "active",
+          expiresAt: this.automaticWindowAccess ? Infinity : this.clock() + 5 * 60_000,
+          abort: new AbortController(),
+          activity: []
+        };
+        const session = this.session;
+        try {
+          await this.bindSelected(session, combined);
+          await this.project(session, combined);
+          check();
+          this.driver.startCursor?.(target, session.abort.signal);
+        } catch (error) {
+          this.endSession(session, "ended");
+          throw error;
+        }
         return this.current(taskId);
-      }
-      if (current) this.endSession(current, "ended");
-      this.session = {
-        source: "global",
-        sessionId: randomUUID(),
-        taskId,
-        target,
-        mode,
-        state: "active",
-        expiresAt: this.clock() + 5 * 60_000,
-        abort: new AbortController(),
-        activity: []
-      };
-      const session = this.session;
-      try {
-        await this.project(session, combined);
-        check();
-        this.driver.startCursor?.(target, session.abort.signal);
-      } catch (error) {
-        this.endSession(session, "ended");
-        throw error;
-      }
-      return this.current(taskId);
-    });
+      },
+      { pid, windowId }
+    );
   }
   openApp(taskId: string, app: unknown, activate: unknown = false, signal?: AbortSignal) {
     if (
@@ -356,16 +453,25 @@ export class ComputerUse {
     taskId: string,
     mode: "observe" | "control",
     signal: AbortSignal | undefined,
-    perform: (combined: AbortSignal, check: () => void) => Promise<T>
+    perform: (combined: AbortSignal, check: () => void) => Promise<T>,
+    target?: Pick<ComputerWindow, "pid" | "windowId">
   ): Promise<T> {
     try {
       this.assertPolicy(taskId, mode);
+      this.assertDesktopFree(taskId);
+      if (this.driver.exclusiveDesktop)
+        for (const older of this.pendingSelections)
+          if (
+            older.taskId === taskId &&
+            (older.pid !== target?.pid || older.windowId !== target?.windowId || older.mode !== mode)
+          )
+            older.abort.abort();
     } catch (error) {
       return Promise.reject(error);
     }
     const abort = new AbortController();
     const combined = AbortSignal.any([abort.signal, ...(signal ? [signal] : [])]);
-    const request = { taskId, abort, signal: combined };
+    const request = { taskId, ...target, mode, abort, signal: combined };
     this.pendingSelections.add(request);
     const execute = async () => {
       const check = () => {
@@ -418,6 +524,28 @@ export class ComputerUse {
     this.endSession(this.session, "ended");
     return this.current(taskId);
   }
+  private assertDesktopFree(taskId: string) {
+    if (!this.driver.exclusiveDesktop) return;
+    const owner = this.session;
+    if (
+      (owner && owner.taskId !== taskId && this.current(owner.taskId)?.state === "active") ||
+      [...this.pendingSelections].some((item) => !item.signal.aborted && item.taskId !== taskId) ||
+      (this.pendingAuthorization && this.pendingAuthorization.taskId !== taskId)
+    )
+      throw new ComputerUseError(409, "另一任务正在使用桌面，请在它释放窗口后重新选择", "desktop_busy");
+  }
+  private async bindSelected(session: Session, signal?: AbortSignal) {
+    if (this.driver.prepare) {
+      const combined = signal ? AbortSignal.any([signal, session.abort.signal]) : session.abort.signal;
+      try {
+        await this.driver.prepare(session.target, session.sessionId, session.mode, combined);
+        combined.throwIfAborted();
+      } catch (error) {
+        if (this.session === session) this.endSession(session, "ended");
+        throw error;
+      }
+    }
+  }
   finishTask(taskId: string) {
     this.taskVersions.set(taskId, (this.taskVersions.get(taskId) ?? 0) + 1);
     this.invalidateSelections(taskId);
@@ -426,12 +554,17 @@ export class ComputerUse {
   }
   /** Explicit human resume clears the takeover gate; old IDs are always discarded. */
   async resume() {
+    this.pauseReason = undefined;
     this.intentVersion++;
     this.invalidateSelections();
     this.paused = false;
     this.cancelledTasks.clear();
     const session = this.session;
     if (!session || session.state !== "paused") return this.access();
+    if (this.driver.reselectAfterPause) {
+      this.endSession(session, "ended");
+      return this.access();
+    }
     if (session.source === "global") {
       this.endSession(session, "ended");
       await this.select(session.taskId, session.target.pid, session.target.windowId, session.mode);
@@ -457,25 +590,55 @@ export class ComputerUse {
     return {
       source: session.source,
       sessionId: session.sessionId,
+      ...(session.restoreId && session.state === "active" ? { restoreId: session.restoreId } : {}),
       taskId: session.taskId,
       target: session.target,
       mode: session.mode,
+      ...(this.driver.actionTypes
+        ? {
+            actionTypes:
+              session.mode !== "control" || session.state !== "active"
+                ? []
+                : this.driver.actionTypes.filter((type) =>
+                    session.restoreId ? type === "restore" : type !== "restore"
+                  )
+          }
+        : {}),
       state: session.state,
-      expiresAt: session.expiresAt,
+      expiresAt: Number.isFinite(session.expiresAt) ? session.expiresAt : null,
       activity: [...session.activity],
       previewCapturedAt: session.state === "active" ? session.preview?.capturedAt : undefined
     };
   }
-  async authorize(taskId: string, pid: number, windowId: number, mode: "observe" | "control") {
+  async authorize(
+    taskId: string,
+    pid: number,
+    windowId: number,
+    mode: "observe" | "control",
+    signal?: AbortSignal
+  ) {
+    signal?.throwIfAborted();
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mode 由 HTTP/IPC 请求传入，声明为联合类型但运行期可能是任意字符串
     if (mode !== "observe" && mode !== "control") throw new ComputerUseError(400, "授权模式不合法");
-    this.paused = false;
-    this.cancelledTasks.delete(taskId);
+    if (this.driver.exclusiveDesktop) {
+      this.assertDesktopFree(taskId);
+      if (this.paused) throw new ComputerUseError(403, "窗口访问已暂停，请先恢复");
+      // The Windows host uses the same application gate for both selection entry points.
+      return this.select(taskId, pid, windowId, mode, signal);
+    }
     this.invalidateSelections();
     const version = ++this.intentVersion;
-    this.pendingTaskId = taskId;
-    await this.authorizeTask(taskId);
-    const status = await this.driver.status();
+    const pending = { taskId };
+    this.pendingAuthorization = pending;
+    let status: ComputerStatus;
+    try {
+      await this.authorizeTask(taskId);
+      signal?.throwIfAborted();
+      status = await this.driver.status(signal, true);
+      signal?.throwIfAborted();
+    } finally {
+      if (this.pendingAuthorization === pending) this.pendingAuthorization = undefined;
+    }
     if (version !== this.intentVersion) throw new ComputerUseError(403, "授权请求已取消，请重新开启会话");
     if (!status.available || !status.screenRecording || (mode === "control" && !status.accessibility))
       throw new ComputerUseError(403, status.reason || "请先在系统设置中开启屏幕录制及辅助功能权限");
@@ -483,10 +646,12 @@ export class ComputerUse {
     if (mode === "control" && status.controlAvailable === false)
       throw new ComputerUseError(403, status.reason || "当前没有可操作的前台桌面，请解锁屏幕后重试");
     if (!target) throw new ComputerUseError(409, "目标窗口已关闭或不可见，请重新选择");
-    this.pendingTaskId = undefined;
+    this.paused = false;
+    this.cancelledTasks.delete(taskId);
     if (this.session) this.endSession(this.session, "ended");
     this.session = {
       source: "task",
+      restoreId: mode === "control" && target.minimized ? randomUUID() : undefined,
       sessionId: randomUUID(),
       taskId,
       target,
@@ -512,14 +677,16 @@ export class ComputerUse {
   }
   stop(taskId: string, state: "paused" | "ended" = "paused") {
     this.taskVersions.set(taskId, (this.taskVersions.get(taskId) ?? 0) + 1);
-    if (this.pendingTaskId === taskId || this.session?.taskId === taskId) this.intentVersion++;
+    if (this.pendingAuthorization?.taskId === taskId || this.session?.taskId === taskId) this.intentVersion++;
     this.invalidateSelections(taskId);
-    this.cancelledTasks.add(taskId);
+    if (!this.automaticWindowAccess) this.cancelledTasks.add(taskId);
     const session = this.session;
-    if (session?.taskId === taskId) this.endSession(session, state);
+    if (session?.taskId === taskId) this.endSession(session, this.automaticWindowAccess ? "ended" : state);
     return this.current(taskId);
   }
-  takeOver() {
+  takeOver(reason = "user_pause") {
+    this.driver.reset?.();
+    this.pauseReason = reason;
     this.sharing.stop();
     this.driver.stopProjections?.();
     this.intentVersion++;
@@ -531,6 +698,7 @@ export class ComputerUse {
   releaseSessions() {
     this.sharing.stop();
     this.driver.stopProjections?.();
+    this.driver.reset?.();
     this.intentVersion++;
     this.invalidateSelections();
     if (this.session) this.endSession(this.session, "ended");
@@ -561,7 +729,13 @@ export class ComputerUse {
           session.state !== "active" ||
           session.expiresAt <= now
         )
-          throw new ComputerUseError(403, "Computer Use 会话未授权、已暂停或已过期", "session_unavailable");
+          throw new ComputerUseError(
+            403,
+            this.automaticWindowAccess
+              ? "窗口会话已释放或被替换，请重新发现并选择目标窗口"
+              : "Computer Use 会话未授权、已暂停或已过期",
+            "session_unavailable"
+          );
         const combined = AbortSignal.any([
           session.abort.signal,
           AbortSignal.timeout(
@@ -577,7 +751,8 @@ export class ComputerUse {
               session.target.pid,
               session.target.windowId,
               session.mode,
-              combined
+              combined,
+              session
             );
             if (target.bundleId !== session.target.bundleId) {
               this.endSession(session, "ended");
@@ -587,6 +762,8 @@ export class ComputerUse {
             session.target = target;
           }
           await this.project(session, combined);
+          await this.driver.prepare?.(session.target, session.sessionId, session.mode, combined);
+          combined.throwIfAborted();
           const value = await work(session, combined);
           if (
             combined.aborted &&
@@ -596,16 +773,21 @@ export class ComputerUse {
             "dispatchStatus" in value &&
             value.dispatchStatus === "sent"
           ) {
-            Object.assign(combined.reason as Error, {
-              errorCode: combined.reason?.name === "TimeoutError" ? "driver_timeout" : "cancelled",
-              dispatchStatus: "sent",
-              requiresObservation: true
-            });
+            abortAfterDispatch(combined);
           }
           combined.throwIfAborted();
-          if (operation === "observe") this.record(session, operation, "completed");
+          if (operation === "observe" || operation === "preview")
+            this.record(session, operation, "completed");
           return value;
         } catch (error) {
+          if (
+            error instanceof ComputerUseError &&
+            error.errorCode === "window_minimized" &&
+            session.mode === "control" &&
+            !combined.aborted &&
+            operation === "observe"
+          )
+            session.restoreId ??= randomUUID();
           this.record(session, operation, "failed");
           throw error;
         }
@@ -641,9 +823,13 @@ export class ComputerUse {
     signal: AbortSignal,
     maxElements = DEFAULT_AX_ELEMENTS,
     start?: AXPageAnchor,
-    sampling?: RenderSampling
+    sampling?: RenderSampling,
+    preview = false
   ) {
-    const frame = await this.driver.observe(session.target, signal, maxElements, start, sampling);
+    const frame =
+      preview && this.driver.preview
+        ? await this.driver.preview(session.target, signal)
+        : await this.driver.observe(session.target, signal, maxElements, start, sampling);
     if (
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 原生屏幕驱动可能返回空帧，声明类型比运行期窄
       !frame ||
@@ -660,6 +846,13 @@ export class ComputerUse {
         .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
     )
       throw new ComputerUseError(502, "屏幕驱动返回了无效图像");
+    if (
+      (frame.supportedKeys !== undefined &&
+        (!Array.isArray(frame.supportedKeys) ||
+          frame.supportedKeys.some((key) => !COMPUTER_KEYS.includes(key)))) ||
+      (frame.textInput !== undefined && typeof frame.textInput !== "boolean")
+    )
+      throw new ComputerUseError(502, "窗口驱动返回了无效输入能力");
     if (frame.accessibility !== undefined) {
       try {
         frame.accessibility = driverAccessibility(frame.accessibility, maxElements);
@@ -709,6 +902,7 @@ export class ComputerUse {
     // A failed replacement observation must not leave an older action credential usable.
     session.observation = undefined;
     const captured = await this.captureFrame(session, signal, maxElements, start, sampling);
+    session.restoreId = undefined;
     session.observation = {
       ...captured,
       start,
@@ -729,6 +923,23 @@ export class ComputerUse {
     return {
       ...observation,
       ...(accessibility?.next ? { nextCursor: observation.observationId } : {}),
+      ...(this.driver.actionTypes
+        ? {
+            actionTypes:
+              session.mode === "observe"
+                ? []
+                : this.driver.actionTypes.filter((type) => {
+                    if (type === "restore") return false;
+                    if (type === "press" || type === "set_value")
+                      return accessibility?.elements.some((el) => el.actions.includes(type));
+                    if (type === "click") return captured.coordinateClick === true;
+                    if (type === "type") return captured.textInput !== false;
+                    if (type === "key")
+                      return captured.supportedKeys === undefined || captured.supportedKeys.length > 0;
+                    return true;
+                  })
+          }
+        : {}),
       accessibility: accessibilityObservation(accessibility, observation.observationId),
       target: session.target,
       mimeType: "image/png" as const
@@ -739,7 +950,7 @@ export class ComputerUse {
     return this.enqueue(
       taskId,
       sessionId,
-      "observe",
+      "preview",
       async (session, combined) => {
         const {
           frame: _frame,
@@ -747,7 +958,7 @@ export class ComputerUse {
           previousImageHash: _previousImageHash,
           accessibility,
           ...preview
-        } = await this.captureFrame(session, combined);
+        } = await this.captureFrame(session, combined, DEFAULT_AX_ELEMENTS, undefined, undefined, true);
         return {
           ...preview,
           accessibility: accessibilityObservation(accessibility),
@@ -957,7 +1168,7 @@ export class ComputerUse {
   act(
     taskId: string,
     sessionId: string,
-    observationId: string,
+    observationId: string | undefined,
     input: unknown,
     signal?: AbortSignal,
     observeAfter = false
@@ -969,6 +1180,41 @@ export class ComputerUse {
       action.type,
       async (session, combined) => {
         if (session.mode !== "control") throw new ComputerUseError(403, "当前会话只允许观察");
+        if (this.driver.actionTypes && !this.driver.actionTypes.includes(action.type))
+          throw new ComputerUseError(
+            409,
+            "此驱动不支持该动作，请选择可用动作或交给用户",
+            "unsupported_action"
+          );
+        if (action.type === "restore") {
+          if (!this.driver.restore)
+            throw new ComputerUseError(409, "此驱动不支持显式还原", "unsupported_action");
+          if (observationId !== undefined || !session.restoreId || action.restoreId !== session.restoreId)
+            throw new ComputerUseError(
+              409,
+              "还原凭据已过期，请重新检查窗口状态",
+              "stale_restore",
+              "not_sent",
+              true
+            );
+          session.restoreId = undefined;
+          session.observation = undefined;
+          session.preview = undefined;
+          try {
+            await this.driver.restore(session.target, combined);
+          } catch (error) {
+            if (error instanceof ComputerUseError) throw error;
+            throw new ComputerUseError(502, "还原投递状态未知", "driver_failed", "unknown", true);
+          }
+          this.record(session, "restore", "dispatched");
+          return {
+            completed: true,
+            dispatched: true,
+            dispatchStatus: "sent" as const,
+            effectVerified: false,
+            requiresObservation: true
+          };
+        }
         const observed = session.observation;
         if (!observed || observed.observationId !== observationId)
           throw new ComputerUseError(
@@ -979,7 +1225,7 @@ export class ComputerUse {
             true
           );
         const expired = this.clock() - observed.at > 30_000;
-        if (expired && !("elementId" in action))
+        if (expired && (this.driver.exclusiveDesktop || !("elementId" in action)))
           throw new ComputerUseError(
             409,
             "窗口观察结果已超过 30 秒，请重新观察后再操作",
@@ -987,6 +1233,21 @@ export class ComputerUse {
             "not_sent",
             true
           );
+        if (
+          (action.type === "click" && observed.coordinateClick === false) ||
+          (action.type === "type" && observed.textInput === false)
+        )
+          throw new ComputerUseError(
+            409,
+            "当前窗口观察不支持此动作，请检查 actionTypes",
+            "unsupported_action"
+          );
+        if (
+          action.type === "key" &&
+          observed.supportedKeys !== undefined &&
+          (action.keys.length !== 1 || !observed.supportedKeys.includes(action.keys[0]))
+        )
+          throw new ComputerUseError(409, "请使用当前观察 supportedKeys 中的单个按键", "unsupported_key");
         if (action.type === "click" && (action.x >= observed.width || action.y >= observed.height))
           throw new ComputerUseError(400, "点击坐标超出观察图像");
         let nativeAction = action;
@@ -1045,8 +1306,9 @@ export class ComputerUse {
         // Every input consumes its observation, even when delivery fails: retrying
         // an uncertain click or keystroke must never duplicate a physical effect.
         session.observation = undefined;
+        let receipt;
         try {
-          await this.driver.act(session.target, nativeAction, dispatchFrame, combined);
+          receipt = await this.driver.act(session.target, nativeAction, dispatchFrame, combined);
         } catch (error) {
           if (error instanceof ComputerUseError) throw error;
           if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
@@ -1066,20 +1328,13 @@ export class ComputerUse {
           );
         }
         this.record(session, action.type, "dispatched");
-        if (combined.aborted) {
-          const error = combined.reason as Error;
-          Object.assign(error, {
-            errorCode: error.name === "TimeoutError" ? "driver_timeout" : "cancelled",
-            dispatchStatus: "sent",
-            requiresObservation: true
-          });
-          throw error;
-        }
+        if (combined.aborted) abortAfterDispatch(combined);
         // completed is retained for existing HTTP consumers; it only acknowledges dispatch.
         const result = {
           completed: true,
           dispatched: true,
-          dispatchStatus: "sent" as const
+          dispatchStatus: "sent" as const,
+          ...(receipt && { effectVerified: receipt.effectVerified })
         };
         if (!observeAfter) return { ...result, requiresObservation: true };
         try {
@@ -1092,15 +1347,7 @@ export class ComputerUse {
           return { ...result, requiresObservation: false, observation };
         } catch (error) {
           // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 上面的 throw 分支让 TS 把 combined.aborted 收窄为 false，但 delay 等待期间中止时 catch 仍会带着已中止的 signal 到达这里
-          if (combined.aborted) {
-            const aborted = combined.reason as Error;
-            Object.assign(aborted, {
-              errorCode: aborted.name === "TimeoutError" ? "driver_timeout" : "cancelled",
-              dispatchStatus: "sent",
-              requiresObservation: true
-            });
-            throw aborted;
-          }
+          if (combined.aborted) abortAfterDispatch(combined);
           this.record(session, "observe", "failed");
           // The action was already sent. A capture failure must not invite a retry of it.
           return {

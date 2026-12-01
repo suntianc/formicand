@@ -43,6 +43,14 @@ export function computerAction(value: unknown): GuiAction {
   if (!value || typeof value !== "object") throw new ComputerUseError(400, "操作必须是对象");
   const action = value as Record<string, unknown>;
   switch (action.type) {
+    case "restore":
+      if (
+        typeof action.restoreId === "string" &&
+        action.restoreId.length > 0 &&
+        action.restoreId.length <= 80
+      )
+        return { type: "restore", restoreId: action.restoreId };
+      throw new ComputerUseError(400, "需要当前会话的一次性还原凭据");
     case "activate":
       return { type: "activate" };
     case "click":
@@ -100,5 +108,8 @@ export function computerAction(value: unknown): GuiAction {
       return { type: "set_value", elementId: action.elementId, value: action.value };
     }
   }
-  throw new ComputerUseError(400, "不支持的操作或参数；使用 activate/click/type/key/press/confirm/set_value");
+  throw new ComputerUseError(
+    400,
+    "不支持的操作或参数；使用 restore/activate/click/type/key/press/confirm/set_value"
+  );
 }

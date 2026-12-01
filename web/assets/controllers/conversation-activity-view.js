@@ -490,7 +490,7 @@ export function createConversationActivityView({
     const heading = settled ? ui`用时 ${settled}` : ui("处理过程");
     const body = l0Open ? `<div class="execution-timeline">${renderL1()}</div>` : "";
     return {
-      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>`,
+      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${!l0Open && !stoppedRow ? endNotice : ""}`,
       hasActivity: true,
       collapsible: true,
       streamedAnswer,

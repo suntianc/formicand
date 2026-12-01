@@ -77,13 +77,35 @@ function systemPermissionsReady(status) {
 }
 /** Sender trust is checked by main before entering this host-only controller. */
 function createComputerPolicyController({ store, getBackend, registerTakeover, openPermissionSettings }) {
+  let automatic = false;
   let intent = 0;
   let approvalRequired = false;
   return {
+    get automaticWindowAccess() {
+      return automatic;
+    },
     async initialize(backend) {
       const version = ++intent;
       const live = await backend.computer({ operation: "access" });
       if (version !== intent || backend !== getBackend()) return;
+      automatic = live?.automaticWindowAccess === true;
+      if (automatic) {
+        await backend.computer.connectWindows();
+        if (version !== intent || backend !== getBackend()) await backend.computer.revoke();
+        return;
+      }
+      if (
+        live?.policy &&
+        live.automaticWindowAccess === undefined &&
+        typeof backend.computer.connectWindows === "function"
+      ) {
+        const status = await backend.computer({ operation: "status" });
+        if (version !== intent || backend !== getBackend()) return;
+        if (status?.applicationApproval)
+          throw Object.assign(new Error("请重启 Windows 执行后端以使用新版窗口访问"), {
+            code: "computer_backend_upgrade_required"
+          });
+      }
       const enabled = live?.policy?.enabled === true;
       approvalRequired = store.snapshot().enabled && !enabled;
       registerTakeover(enabled);
@@ -91,6 +113,12 @@ function createComputerPolicyController({ store, getBackend, registerTakeover, o
     async request(input) {
       const current = getBackend();
       if (!current) throw new Error("Computer Use 本地服务不可用");
+      if (automatic) {
+        if (input?.operation === "policy-status") return { automaticWindowAccess: true };
+        if (["access", "status", "release-sessions"].includes(input?.operation))
+          return current.computer(input);
+        throw new Error("此主机使用自动窗口访问");
+      }
       if (input?.operation === "policy-status") {
         const live = await current.computer({ operation: "access" });
         if (current !== getBackend()) return { ...store.snapshot(), cancelled: true };

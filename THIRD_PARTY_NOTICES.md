@@ -100,4 +100,6 @@ Web/App document previews bundle Marked 18.1.1 (MIT) and DOMPurify 3.4.17 (Apach
 
 ## Windows Computer Use helper
 
+The Windows desktop package distributes the Windows x64 executables of [Cua Driver 0.69.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.69.0) (MIT, Copyright (c) 2025 Cua AI, Inc.). Its license and upstream third-party notices ship in `resources/licenses/cua-driver/`.
+
 The Windows helper uses Microsoft windows-rs 0.61.3 and its runtime crates under the MIT license. The packaged Windows app includes their MIT notice in `resources/licenses/windows-rs/LICENSE-MIT`. Dependency versions are pinned in `src/gui/windows-helper/Cargo.lock`.

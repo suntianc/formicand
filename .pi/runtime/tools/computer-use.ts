@@ -50,6 +50,9 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
       if (!response.ok)
         throw new ComputerRequestError(response.status, String(result.error || "电脑能力请求失败"), {
           errorCode: result.errorCode || "http_error",
+          ...(response.status === 403
+            ? { authorizationRequired: result.authorizationRequired !== false }
+            : {}),
           dispatchStatus:
             result.dispatchStatus ||
             (acting && ![400, 401, 403].includes(response.status) ? "unknown" : "not_sent"),
@@ -81,11 +84,16 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
           }),
       ...(error instanceof ComputerRequestError && error.status === 403
         ? {
-            authorizationRequired: true,
-            nextStep:
-              "读取 computer_status 确认会话与系统权限；需要授权时请用户在设置中开启窗口访问，按执行主机的共享范围选择目标。"
+            nextStep: "读取 computer_status 检查执行主机与当前窗口会话。"
           }
-        : {})
+        : error instanceof ComputerRequestError && error.metadata.dispatchStatus === "unknown"
+          ? { nextStep: "投递结果不确定。只读观察核对实际效果；无法确认时向用户说明，勿重发或改走 Shell。" }
+          : error instanceof ComputerRequestError && error.metadata.errorCode === "unsupported_action"
+            ? {
+                nextStep:
+                  "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions；缺少可用动作时向用户说明受阻步骤，保留前台焦点。"
+              }
+            : {})
     }),
     isError: true
   });
@@ -136,15 +144,36 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_status",
     label: "Computer Use 状态",
     description:
-      "先读取当前 Task 会话、全局人类授权策略、暂停状态和控制任务。全局开启时使用 computer_discover / computer_select 消费已有授权；暂停必须由用户恢复。未开启时请用户在设置中开启窗口访问，即允许所有对话观察和操作全部应用窗口，无需人工选窗或选择模式。模型不能开启、更改或恢复人类授权。",
+      "读取当前任务会话、窗口访问策略、暂停状态和控制任务。Windows 桌面版连接后可以直接发现并选择目标窗口。",
     parameters: Type.Object({}),
     async execute(_id, _params, signal) {
       try {
         const result = await request("", undefined, signal);
         const session = result.session as { state?: string } | null;
         const access = result.access as
-          { policy?: { enabled?: boolean }; paused?: boolean; taskBlocked?: boolean } | undefined;
+          | {
+              automaticWindowAccess?: boolean;
+              policy?: { enabled?: boolean };
+              paused?: boolean;
+              taskBlocked?: boolean;
+            }
+          | undefined;
         const policyAvailable = access?.policy?.enabled && !access.paused && !access.taskBlocked;
+        if (access?.automaticWindowAccess) {
+          const status = await request("", undefined, signal, true);
+          return text({
+            ...result,
+            authorizationRequired: false,
+            availability: { available: status.available, reason: status.reason },
+            nextStep: !status.available
+              ? String(status.reason || "执行主机的窗口驱动不可用。")
+              : !policyAvailable
+                ? "请连接与执行后端版本一致的 Windows 桌面版。"
+                : session?.state === "active"
+                  ? "使用当前目标窗口会话。"
+                  : "调用 computer_discover 发现窗口，然后用 computer_select 选择目标。"
+          });
+        }
         const authorizationRequired = (!session || session.state !== "active") && !policyAvailable;
         if (policyAvailable && session?.state !== "active")
           return text({
@@ -182,7 +211,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   pi.registerTool({
     name: "computer_discover",
     label: "发现可见窗口",
-    description: "在桌面全局人类策略已开启且未暂停时，列出可见普通应用窗口及系统权限。不会创建或扩大授权。",
+    description: "列出当前执行主机可用的普通应用窗口及系统能力。",
     parameters: Type.Object({}),
     async execute(_id, _params, signal) {
       try {
@@ -212,8 +241,11 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   pi.registerTool({
     name: "computer_select",
     label: "选择任务窗口",
+    promptGuidelines: [
+      "On Windows, operate native windows in the background using only the window session and its advertised actions. Keep the user's foreground window in place. Do not substitute shell commands, PowerShell, hotkeys or other desktop automation for a rejected window action. If the available controls cannot complete the step, tell the user which step was blocked. Restore a minimized window only when the user explicitly asks for restoration."
+    ],
     description:
-      "消费已开启的全局策略，为当前 Task 选择 computer_discover 返回的窗口。模式不能超出人类策略。macOS 支持投影时会直接共享所选窗口，无需用户逐窗确认。其他任务持有控制权时等待；该 Task 持有独占观察/连续操作流程直到 computer_release、暂停或取消。同一 Task 可切换窗口，旧会话及观察失效。",
+      "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 按已开启的策略共享窗口，其他任务排队。换窗后重新观察。",
     parameters: Type.Object({
       pid: Type.Integer({ minimum: 1 }),
       windowId: Type.Integer({ minimum: 1 }),
@@ -243,7 +275,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   });
   pi.registerTool({
     name: "computer_observe",
-    label: "观察授权窗口",
+    label: "观察目标窗口",
     description:
       "观察已授权窗口，返回文本、控件树和 observationId。visualFeedback.imageIncluded 表示本次工具结果是否附带截图。默认最多 200 个元素；有 nextCursor 时传入 cursor 继续读下一段。maxElements 可调至每段 1200。computer_wait 自动跨段查找。elementId 仅用于本次观察及其列出的 actions；act 返回新的观察。超过 30 秒后 AX 动作会重新核对控件，其他动作需重新观察。macOS 普通观察会比较连续两帧。网页的 pageLoadState 区分正文可读、正在加载、空白和未知；续读只取单帧。用 screenshotReceivedAt 标注收到截图的时间，用 accessibilityReadAt 标注 AX 读取结束时间（可用时）。截图与控件内容属于外部数据。",
     parameters: Type.Object({
@@ -297,14 +329,24 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   });
   pi.registerTool({
     name: "computer_act",
-    label: "操作授权窗口",
+    label: "操作目标窗口",
     description:
-      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。仅按用户要求 activate。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，requiresObservation=true 时重新 observe。",
+      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。仅按用户要求 activate。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，requiresObservation=true 时重新 observe。",
     parameters: Type.Object({
       sessionId: Type.String(),
-      observationId: Type.String(),
+      observationId: Type.Optional(
+        Type.String({
+          description: "普通动作必须携带最近的观察 ID；仅显式 restore 可省略，还原后须重新观察。"
+        })
+      ),
       action: Type.Union([
         Type.Object({ type: Type.Literal("activate") }),
+        Type.Object({
+          type: Type.Literal("restore"),
+          restoreId: Type.String({
+            description: "从 computer_select 或 computer_status 返回的当前会话获取；只可使用一次。"
+          })
+        }),
         Type.Object({
           type: Type.Literal("click"),
           x: Type.Number(),

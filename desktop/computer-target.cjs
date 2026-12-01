@@ -38,7 +38,11 @@ function createComputerTargetCoordinator({
         } catch (error) {
           target.ready = false;
           target.error = error instanceof Error ? error.message : String(error);
-          return { ok: false, error: target.error };
+          return {
+            ok: false,
+            error: target.error,
+            ...(error?.code === "computer_backend_upgrade_required" && { upgradeRequired: true })
+          };
         } finally {
           target.initializing = undefined;
         }
@@ -59,6 +63,7 @@ function createComputerTargetCoordinator({
       const change = { old: current, shortcutEnabled, paused: false };
       transition = change;
       try {
+        await change.old?.initializing;
         if (change.old?.ready) {
           await change.old.controller.request({ operation: "release-sessions" });
           await change.old.backend.computer.revoke?.();
@@ -88,7 +93,12 @@ function createComputerTargetCoordinator({
       if (!transition) return;
       const change = transition;
       transition = undefined;
-      if (current === change.old && change.shortcutEnabled && !change.paused) register(true);
+      if (current && current === change.old) {
+        if (current.controller.automaticWindowAccess) {
+          current.ready = false;
+          void initialize(current);
+        } else if (change.shortcutEnabled && !change.paused) register(true);
+      }
     },
     async request(input) {
       if (transition) throw new Error("后端正在切换，请稍后重试窗口访问");
@@ -125,6 +135,7 @@ function createComputerTargetCoordinator({
       return this.request({ operation: "pause" });
     },
     async dispose() {
+      await current?.initializing;
       try {
         await this.releaseForNavigation();
       } finally {

@@ -30,6 +30,46 @@ function fixture(overrides = {}, clock) {
   };
   return { effects, computer: new ComputerUse(driver, clock) };
 }
+test("restore consumes its own minimized-window credential even when the result is unknown", async () => {
+  let calls = 0;
+  const { computer } = fixture({
+    status: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      windows: [{ ...target, minimized: true }]
+    }),
+    restore: async () => {
+      calls++;
+      throw new Error("native connection lost");
+    }
+  });
+  const session = await computer.authorize("task", target.pid, target.windowId, "control");
+  assert.ok(session.restoreId);
+  const action = { type: "restore", restoreId: session.restoreId };
+  await assert.rejects(computer.act("task", session.sessionId, "stale", action), {
+    errorCode: "stale_restore"
+  });
+  const results = await Promise.allSettled([
+    computer.act("task", session.sessionId, undefined, action),
+    computer.act("task", session.sessionId, undefined, action)
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.reason.dispatchStatus),
+    ["unknown", "not_sent"]
+  );
+  assert.equal(computer.current("task").restoreId, undefined);
+  assert.equal(calls, 1);
+});
+test("Windows pause ends the original window binding even when the handle still exists", async () => {
+  const { computer } = fixture({ reselectAfterPause: true });
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const session = await computer.select("task", target.pid, target.windowId, "control");
+  computer.takeOver();
+  const result = await computer.resume();
+  assert.equal(result.owner, null);
+  await assert.rejects(computer.observe("task", session.sessionId), { errorCode: "session_unavailable" });
+});
 test("computer grants are tied to one Task/window; read-only sessions cannot input", async () => {
   const { computer, effects } = fixture();
   await assert.rejects(computer.observe("task", "invented"), /未授权/);

@@ -34,6 +34,17 @@ export class HttpError extends Error {
   }
 }
 
+/** Cancel pending native work when the requesting HTTP client goes away. */
+export function responseSignal(response: ServerResponse): AbortSignal {
+  const controller = new AbortController();
+  if (response.destroyed) controller.abort();
+  else
+    response.once("close", () => {
+      if (!response.writableFinished) controller.abort();
+    });
+  return controller.signal;
+}
+
 export function sendJson(response: ServerResponse, status: number, value: unknown): void {
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",

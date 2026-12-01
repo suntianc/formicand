@@ -9,6 +9,7 @@ import {
   HttpError,
   localRequestUrl,
   readJsonBody,
+  responseSignal,
   sendJson,
   trustedClientOrigin,
   trustedClientOrigins
@@ -107,7 +108,7 @@ export interface DashboardRoutePorts {
   mainCapacity?: MainCapacityService;
   uploads?: InputStore;
   computer: ComputerUse;
-  computerHostRequest?: (input: unknown) => Promise<unknown>;
+  computerHostRequest?: (input: unknown, signal?: AbortSignal) => Promise<unknown>;
   computerApproval?: ComputerApproval;
   dashboardUrl: string;
   uiRoot: string;
@@ -168,9 +169,14 @@ export function createDashboardHandler(
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   const { dashboardUrl, uiRoot, globalTaskPayload, locateTask, chooseLocalDirectory, resolveWorkspacePath } =
     ports;
+  const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
-      if (request.url === "/api/host/computer" || request.url === "/api/host/computer/approve") {
+      if (
+        request.url === "/api/host/computer" ||
+        request.url === "/api/host/computer/approve" ||
+        request.url === "/api/host/computer/connect"
+      ) {
         if (request.method !== "POST") throw new HttpError(405, "method not allowed");
         if (
           request.headers.origin !== undefined ||
@@ -182,7 +188,7 @@ export function createDashboardHandler(
         )
           throw new HttpError(403, "需要本地连接凭据", "host_credential_required");
         const { principal } = ports.access.admit(request, dashboardUrl);
-        if (!ports.computerHostRequest || !ports.computerApproval) throw new HttpError(404, "窗口访问不可用");
+        if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
         const body = await readJsonBody(request, 16 * 1024);
         const identity = ports.backendInfo();
         if (
@@ -191,7 +197,30 @@ export function createDashboardHandler(
           body.startedAt !== identity.startedAt
         )
           throw new HttpError(409, "后端身份已改变，请重新连接", "backend_identity_changed");
+        if (request.url === "/api/host/computer/connect") {
+          if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
+          if (!ports.computer.automaticWindowAccess || ports.computerApproval)
+            throw new HttpError(404, "此主机不支持自动窗口访问");
+          if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt"].includes(key)))
+            throw new HttpError(400, "无效的桌面连接");
+          if (response.destroyed) return;
+          desktopConnections.add(response);
+          const heartbeat = setInterval(() => response.write("\n"), 30_000);
+          response.once("close", () => {
+            clearInterval(heartbeat);
+            desktopConnections.delete(response);
+            if (!desktopConnections.size) {
+              ports.computer.configurePolicy({ enabled: false, mode: "control" });
+              ports.computer.releaseSessions();
+            }
+          });
+          ports.computer.configurePolicy({ enabled: true, mode: "control" });
+          response.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+          response.write("connected\n");
+          return;
+        }
         if (request.url === "/api/host/computer/approve") {
+          if (!ports.computerApproval) throw new HttpError(404, "请使用与执行后端版本一致的 Windows 桌面版");
           if (principal.kind !== "host")
             throw new HttpError(403, "只有执行主机可以请求本机确认", "host_credential_required");
           if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt", "remember"].includes(key)))
@@ -242,13 +271,22 @@ export function createDashboardHandler(
         if (principal.kind !== "host" && (hostOnly || (!safe && input?.operation !== "revoke-approval")))
           throw new HttpError(403, "请在执行主机处理窗口访问权限", "host_credential_required");
         if (
+          !ports.computerApproval &&
+          !(
+            input?.operation === "access" ||
+            input?.operation === "status" ||
+            input?.operation === "release-sessions"
+          )
+        )
+          throw new HttpError(400, "此主机使用自动窗口访问");
+        if (
           !safe &&
-          !ports.computerApproval.valid(request.headers["x-computer-approval"] as string | undefined)
+          !ports.computerApproval?.valid(request.headers["x-computer-approval"] as string | undefined)
         )
           throw new HttpError(403, "请先完成本机身份验证", "host_approval_required");
         if (input?.operation === "revoke-approval") {
           if (Object.keys(input).length !== 1) throw new HttpError(400, "无效的本机身份验证请求");
-          ports.computerApproval.revoke();
+          ports.computerApproval?.revoke();
           sendJson(response, 200, { ...identity, result: null });
           return;
         }
@@ -257,10 +295,10 @@ export function createDashboardHandler(
           input?.operation === "end" ||
           input?.operation === "release-sessions"
         )
-          ports.computerApproval.cancelPending();
-        if (input?.operation === "policy" && input.enabled === false) ports.computerApproval.revoke();
-        const result = await ports.computerHostRequest(body.input);
-        sendJson(response, 200, { ...identity, result });
+          ports.computerApproval?.cancelPending();
+        if (input?.operation === "policy" && input.enabled === false) ports.computerApproval?.revoke();
+        const result = await ports.computerHostRequest(body.input, responseSignal(response));
+        if (!response.destroyed) sendJson(response, 200, { ...identity, result });
         return;
       }
       const admitted = ports.access?.admit(request, dashboardUrl);
@@ -493,6 +531,7 @@ export function createDashboardHandler(
       if (await handleTaskFileRequest(request, response, url, ports)) return;
       await handleTaskLifecycleRequest(request, response, url, ports);
     } catch (error) {
+      if (response.destroyed) return;
       if (response.headersSent) response.destroy();
       else
         sendJson(

@@ -128,4 +128,3 @@ test("the sidebar and title bar show the title from the model picked in General"
     await utility.close();
   }
 });
-

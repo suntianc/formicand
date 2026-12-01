@@ -2,11 +2,26 @@ const base = require("./electron-builder.base.cjs");
 module.exports = {
   ...base,
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "win32", arch: "x64" } },
-  files: [...base.files, { from: "dist/desktop/packaging", to: "dist/desktop", filter: ["motion.node"] }, "dist/src/gui/formicand-computer-use.exe"],
+  files: [
+    ...base.files,
+    { from: "dist/desktop/packaging", to: "dist/desktop", filter: ["motion.node"] },
+    "dist/src/gui/formicand-computer-use.exe",
+    "dist/src/gui/formicand-computer-use-cua/cua-driver.exe",
+    "dist/src/gui/formicand-computer-use-cua/cua-driver-uia.exe"
+  ],
   extraResources: [
     ...base.extraResources,
     { from: "scripts/browser-handoff", to: "browser-handoff" },
-    { from: "src/gui/windows-helper/windows-rs-LICENSE-MIT", to: "licenses/windows-rs/LICENSE-MIT" }
+    {
+      from: ".tmp/windows-computer-use/cua-cache",
+      to: "licenses/cua-driver",
+      filter: ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]
+    },
+    { from: "src/gui/windows-helper/windows-rs-LICENSE-MIT", to: "licenses/windows-rs/LICENSE-MIT" },
+    {
+      from: ".tmp/windows-computer-use/third-party-notices.txt",
+      to: "licenses/windows-computer-use/third-party-notices.txt"
+    }
   ],
   win: { icon: "build/formicand.ico", target: [{ target: "nsis", arch: ["x64"] }] },
   nsis: { oneClick: true, perMachine: false },

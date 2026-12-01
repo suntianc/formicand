@@ -209,7 +209,7 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
       selectedRoot || paths.userData,
       backendAuthorization.computerBackend(selectedBackend)
     );
-    if (!target.ok) console.warn("窗口访问策略恢复失败", target.error);
+    reportComputerConnection(target);
     computerTargets.endSwitch();
     if (window !== mainWindow) return;
     trace?.mark("renderer_connect");
@@ -444,6 +444,21 @@ ipcMain.handle("formicand:open-artifact-viewer", async (event, value, pdf) => {
 });
 // Electron loses the click of a collected notification, so each is held until it is clicked or dismissed.
 const shownNotices = new Set();
+function reportComputerConnection(target) {
+  if (target.ok) return;
+  console.warn("窗口访问连接失败", target.error);
+  if (!target.upgradeRequired) return;
+  const title = "Formicand 窗口访问";
+  if (Notification.isSupported()) {
+    const notice = new Notification({ title, body: target.error });
+    shownNotices.add(notice);
+    notice.once("close", () => shownNotices.delete(notice));
+    notice.show();
+  } else {
+    void dialog.showMessageBox({ type: "info", title, message: target.error });
+  }
+}
+
 /** A clicked notice brings the window forward on the conversation it is about. */
 function openNoticedTask(backendId, taskId) {
   if (!mainWindow) {
@@ -522,7 +537,7 @@ ipcMain.handle("formicand:choose-backend", async (event) => {
       selectedRoot = home;
       selectedBackend = selected;
       const target = await computerTargets.activate(home, backendAuthorization.computerBackend(selected));
-      if (!target.ok) console.warn("窗口访问策略恢复失败", target.error);
+      reportComputerConnection(target);
       setTimeout(() => {
         void connectSelectedRenderer(selected).catch((error) =>
           dialog.showErrorBox("无法连接后端", error.message)

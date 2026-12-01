@@ -34,7 +34,11 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 ### Native windows
 
-Mac App only, macOS 14 or newer. Under Settings → Window access click three buttons in turn: **Enable Screen Recording**, **Enable Accessibility**, then **Enable window access**, which is offered once the first two are on and needs local confirmation. Click again to turn access off.
+On x64 Windows 10 version 2004 (build 19041) or later, tasks can discover and select windows when the desktop client connects. A competing task can select a window after the current task releases the desktop.
+
+On Windows, the bundled Cua Driver sends background actions to the selected window. Screenshots, accessibility information, and action feedback appear in the task. A draggable desktop indicator names the application the agent is observing or controlling. After an action is sent, a virtual cursor briefly marks its visible location. For covered targets and actions without coordinates, the cursor pulses in the indicator. Applications vary in their support for clicks, text, and shortcuts. The agent checks the next observation for the expected effect. A minimized window can be explicitly restored. Ending the task, closing the target, or quitting the client releases the window.
+
+On macOS 14 or newer, use the Mac app. Under Settings → Window access click three buttons in turn: **Enable Screen Recording**, **Enable Accessibility**, then **Enable window access**, which is offered once the first two are on and needs local confirmation. Click again to turn access off.
 
 - While operating, the interface shows the task and window being controlled plus a "Pause · take over" button. Pressing it, or `Ctrl + Option + Esc`, immediately cancels running and queued actions. After a pause the user must click "Resume window access"; an Agent cannot resume it.
 - Enabling access lets conversations discover and operate visible application windows. On macOS 15.2 and later, selecting a window automatically starts a live preview without another prompt. You can also use **Share an app or window** to open a preview ahead of time. Stopping the active target's preview pauses that task. An unexpected capture interruption is retried on the next operation.

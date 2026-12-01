@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile, access, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { stageWindowsCua } from "./stage-windows-cua.mjs";
 if (process.platform === "win32" && process.arch === "x64") {
+  await stageWindowsCua();
   const target = "x86_64-pc-windows-msvc";
   const targetDir = ".tmp/windows-computer-use";
   execFileSync(
@@ -24,6 +27,33 @@ if (process.platform === "win32" && process.arch === "x64") {
     `${targetDir}/${target}/release/formicand-computer-use.exe`,
     "dist/src/gui/formicand-computer-use.exe"
   );
+  const metadata = JSON.parse(
+    execFileSync(
+      "cargo",
+      [
+        "metadata",
+        "--manifest-path",
+        "src/gui/windows-helper/Cargo.toml",
+        "--format-version",
+        "1",
+        "--locked"
+      ],
+      { encoding: "utf8" }
+    )
+  );
+  const notices = [];
+  for (const pkg of metadata.packages.filter((pkg) => pkg.source)) {
+    const source = dirname(pkg.manifest_path);
+    const files = (await readdir(source))
+      .filter((name) => /^(?:license|copying|copyright|notice|unlicense)(?:[-.]|$)/i.test(name))
+      .sort();
+    if (!files.length) throw new Error("Missing Rust license: " + pkg.name);
+    for (const file of files)
+      notices.push(
+        pkg.name + " " + pkg.version + " / " + file + "\n" + (await readFile(join(source, file), "utf8"))
+      );
+  }
+  await writeFile(join(targetDir, "third-party-notices.txt"), notices.join("\n\n"));
 }
 if (process.platform !== "darwin") process.exit(0);
 const target = `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macosx13.0`;
