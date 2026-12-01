@@ -203,11 +203,11 @@ test("completed tool batches are compact, keyboard accessible, and keep failures
       const sizes = await segment
         .locator(":scope > summary")
         .evaluate((summary) =>
-          [summary.querySelector(".process-live-state"), summary.querySelector(".history-failures")].map(
-            (node) => getComputedStyle(node).fontSize
+          [".process-live-state", "small", ".history-failures"].map(
+            (selector) => getComputedStyle(summary.querySelector(selector)).fontSize
           )
         );
-      expect(sizes[1]).toBe(sizes[0]);
+      expect(new Set(sizes).size).toBe(1);
       await expect(segment).not.toHaveAttribute("open", "");
       await expect(segment.locator(".tool-step")).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath(`tool-group-${width}.png`) });
