@@ -5,17 +5,6 @@ import { createMacComputerApproval } from "../gui/macos-approval.js";
 import { MacComputerDriver } from "../gui/macos-driver.js";
 import { WindowsComputerDriver, unavailable } from "../gui/windows-driver.js";
 
-/** Recognize direct window activation in shell fallbacks after a native desktop action. */
-export function isWindowsForegroundCommand(command: unknown, platform = process.platform) {
-  return (
-    platform === "win32" &&
-    typeof command === "string" &&
-    /\b(?:SetForegroundWindow|AppActivate|BringWindowToTop|SwitchToThisWindow|SetActiveWindow|SetWindowPos|ShowWindow(?:Async)?)\s*\(/i.test(
-      command
-    )
-  );
-}
-
 export function createComputerPlatform(
   projectRoot: string,
   platform = process.platform,

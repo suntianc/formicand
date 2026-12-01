@@ -60,7 +60,9 @@ const replyMessage = z
   .strict();
 type Reply = z.infer<typeof replyMessage>["result"];
 const version = z.string().regex(/^\d+(?:\.\d+){0,3}$/);
-const tabMetadata = stateMessage.omit({ type: true }).extend({ pageId });
+const tabMetadata = stateMessage
+  .omit({ type: true })
+  .extend({ pageId, url: z.string().url().max(2048).optional() });
 const browserMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("browser"), paused: z.boolean() }).strict(),
   tabMetadata.extend({ type: z.literal("tab") }).strict(),
@@ -129,6 +131,7 @@ export class BrowserHandoff {
   private server?: Server;
   private starting?: Promise<void>;
   private registrationUpdate: Promise<void> = Promise.resolve();
+  private queue: Promise<void> = Promise.resolve();
   private closed = false;
   private disconnected = false;
   private readonly waiters = new Set<() => void>();
@@ -289,7 +292,7 @@ export class BrowserHandoff {
         } else if (data.type === "removed") {
           page.tabs.delete(data.pageId);
         } else {
-          const { pageId: id, paused, origin, title } = data;
+          const { pageId: id, paused, origin, title, url } = data;
           const u = new URL(origin);
           if (
             !["http:", "https:"].includes(u.protocol) ||
@@ -300,7 +303,7 @@ export class BrowserHandoff {
             socket.destroy();
             return;
           }
-          page.tabs.set(id, { pageId: id, paused, origin, title });
+          page.tabs.set(id, { pageId: id, paused, origin, title, ...(url ? { url } : {}) });
           this.notifyReady();
         }
         return;
@@ -441,7 +444,18 @@ export class BrowserHandoff {
       signal?.addEventListener("abort", wake, { once: true });
     });
   }
-  async execute(command: Command, signal?: AbortSignal) {
+  execute(command: Command, signal?: AbortSignal) {
+    if (command.operation === "list" || command.operation === "wait_for_handoff")
+      return this.executeNow(command, signal);
+    // Concurrent page operations from one session run in order instead of failing.
+    const turn = this.queue.then(() => this.executeNow(command, signal));
+    this.queue = turn.then(
+      () => undefined,
+      () => undefined
+    );
+    return turn;
+  }
+  private async executeNow(command: Command, signal?: AbortSignal) {
     signal?.throwIfAborted();
     await this.start();
     signal?.throwIfAborted();

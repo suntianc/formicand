@@ -225,7 +225,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_open_app",
     label: "打开应用",
     description:
-      "按名称或 bundle ID 在 macOS 后台打开已安装的应用。若已运行则复用。windows 列出当前可见窗口，可直接用 computer_select 选择；启动中可再 discover。仅在用户要求切到前台时传 activate=true。",
+      "按名称或 bundle ID 在 macOS 后台打开已安装的应用。若已运行则复用。windows 列出当前可见窗口，可直接用 computer_select 选择；启动中可再 discover。后台无法操作时可传 activate=true。",
     parameters: Type.Object({
       app: Type.String({ minLength: 1, maxLength: 256 }),
       activate: Type.Optional(Type.Boolean())
@@ -242,7 +242,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_select",
     label: "选择任务窗口",
     promptGuidelines: [
-      "On Windows, operate native windows in the background using only the window session and its advertised actions. Keep the user's foreground window in place. Do not substitute shell commands, PowerShell, hotkeys or other desktop automation for a rejected window action. If the available controls cannot complete the step, tell the user which step was blocked. Restore a minimized window only when the user explicitly asks for restoration."
+      "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground (PowerShell is fine), finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
     ],
     description:
       "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 按已开启的策略共享窗口，其他任务排队。换窗后重新观察。",
@@ -331,7 +331,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。仅按用户要求 activate。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，requiresObservation=true 时重新 observe。",
+      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，requiresObservation=true 时重新 observe。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(

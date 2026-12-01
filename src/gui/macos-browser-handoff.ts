@@ -14,6 +14,7 @@ const cursorBounds = z.object({ left: coordinate, top: coordinate, width: size, 
 const pageSchema = z.object({
   pageId: z.uuid(),
   origin: z.url().max(4096),
+  url: z.url().max(4096).optional(),
   title: z.string().max(256),
   paused: z.boolean()
 });
@@ -37,7 +38,7 @@ export const handoffInput = z.discriminatedUnion("operation", [
     .object({
       operation: z.literal("open"),
       groupName,
-      url: z.httpUrl().max(8192),
+      url: z.url({ protocol: /^https?$/ }).max(8192),
       pageId: z.uuid().optional()
     })
     .strict(),
@@ -104,7 +105,7 @@ export class BrowserHandoff {
       this.cursor = undefined;
     }
   }
-  private busy = false;
+  private queue: Promise<void> = Promise.resolve();
   constructor(
     private readonly directory: string,
     private readonly label: string,
@@ -275,95 +276,103 @@ export class BrowserHandoff {
       await this.close();
       return { ok: true, released: true };
     }
+    // Concurrent calls from one session run in order instead of failing.
+    const turn = this.queue.then(() => this.runNext(input, signal));
+    this.queue = turn.then(
+      () => undefined,
+      () => undefined
+    );
+    return turn;
+  }
+
+  private async runNext(
+    input: Exclude<z.infer<typeof handoffInput>, { operation: "release" }>,
+    signal?: AbortSignal
+  ) {
     if (this.closing) return failure("浏览器任务正在释放连接，请稍后重试");
     signal?.throwIfAborted();
-    if (this.busy) return failure("上一项浏览器操作尚未结束");
     if ("groupName" in input && input.groupName) {
       if (this.groupTitle && this.groupTitle !== input.groupName)
         return failure("此会话已有标签组名称，请沿用首次传入的 groupName 或省略此参数。");
       this.groupTitle = input.groupName;
     }
-    this.busy = true;
+    this.opening ??= this.start();
     try {
-      this.opening ??= this.start();
-      try {
-        await this.opening;
-      } catch (error) {
-        await this.cleanup();
-        throw error;
-      }
-      const deadline = Date.now() + 4500;
-      const indexReady = (p: Peer) => p.ready && (p.indexing ? p.indexed : Date.now() - p.readyAt >= 200);
-      while (this.active && Date.now() < deadline && (!this.peers.size || ![...this.peers].every(indexReady)))
-        await delay(50, undefined, { signal });
-      signal?.throwIfAborted();
-      const peers = [...this.peers].filter((p) => p.ready);
-      if (!this.active || !peers.length)
-        return failure(
-          this.needsExtensionUpdate
-            ? "已连接的扩展缺少 macOS 任务控制功能。请在浏览器扩展管理页加载当前 Formicand 随附的 browser-extension 目录。"
-            : disconnected
-        );
-      if (input.operation === "list")
-        return {
-          ok: true,
-          transport: "extension",
-          complete: peers.every((p) => p.indexed),
-          pages: peers.flatMap((p) =>
-            [...p.pages.values()].map((page) => ({
-              ...page,
-              browser: p.browser,
-              connection: p.number,
-              paused: p.paused || page.paused
-            }))
-          )
-        };
-      const peer = input.pageId
-        ? peers.find((p) => p.pages.has(input.pageId!))
-        : peers.length === 1
-          ? peers[0]
-          : undefined;
-      if (!peer)
-        return failure("请选择本次 list 返回的页面；多个浏览器配置同时在线时，open 也需要 pageId 指定配置。");
-      if (peer.paused || (input.pageId && peer.pages.get(input.pageId)?.paused))
-        return failure("用户已暂停此浏览器会话或页面");
-      if (peer.namedGroups && !this.groupTitle)
-        return failure("请在 list、open 或 observe 中传入本次任务的标签组名称 groupName。");
-      const id = randomUUID();
-      const result = await new Promise<z.infer<typeof resultSchema>>((resolve) => {
-        const finish = (result: z.infer<typeof resultSchema>) => {
-          this.pending.delete(id);
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", abort);
-          resolve(result);
-        };
-        const abort = () => {
-          this.clearCursor(peer);
-          peer.socket.destroy();
-          finish(failure("浏览器操作中断，请先核对页面", "unknown"));
-        };
-        const timer = setTimeout(abort, 15_000).unref();
-        this.pending.set(id, { peer, pageId: input.pageId, done: finish });
-        signal?.addEventListener("abort", abort, { once: true });
-        writeMessage(peer.socket, { type: "command", id, command: { ...input, groupName: this.groupTitle } });
-      });
-      // Chrome can acknowledge background navigation before its onUpdated tab record.
-      if (input.operation === "open" && result.ok && result.pageId && !peer.pages.has(result.pageId))
-        peer.pages.set(result.pageId, {
-          pageId: result.pageId,
-          title: "",
-          origin: new URL(input.url).origin,
-          paused: false
-        });
-      return peer.namedGroups
-        ? result
-        : {
-            ...result,
-            extensionUpdate: "要使用 Agent 命名和随机组色，请重新加载 Formicand 扩展 0.4.4 或更新版本。"
-          };
-    } finally {
-      this.busy = false;
+      await this.opening;
+    } catch (error) {
+      await this.cleanup();
+      throw error;
     }
+    const deadline = Date.now() + 4500;
+    const indexReady = (p: Peer) => p.ready && (p.indexing ? p.indexed : Date.now() - p.readyAt >= 200);
+    while (this.active && Date.now() < deadline && (!this.peers.size || ![...this.peers].every(indexReady)))
+      await delay(50, undefined, { signal });
+    signal?.throwIfAborted();
+    const peers = [...this.peers].filter((p) => p.ready);
+    if (!this.active || !peers.length)
+      return failure(
+        this.needsExtensionUpdate
+          ? "已连接的扩展缺少 macOS 任务控制功能。请在浏览器扩展管理页加载当前 Formicand 随附的 browser-extension 目录。"
+          : disconnected
+      );
+    if (input.operation === "list")
+      return {
+        ok: true,
+        transport: "extension",
+        complete: peers.every((p) => p.indexed),
+        pages: peers.flatMap((p) =>
+          [...p.pages.values()].map((page) => ({
+            ...page,
+            browser: p.browser,
+            connection: p.number,
+            paused: p.paused || page.paused
+          }))
+        )
+      };
+    const peer = input.pageId
+      ? peers.find((p) => p.pages.has(input.pageId!))
+      : peers.length === 1
+        ? peers[0]
+        : undefined;
+    if (!peer)
+      return failure("请选择本次 list 返回的页面；多个浏览器配置同时在线时，open 也需要 pageId 指定配置。");
+    if (peer.paused || (input.pageId && peer.pages.get(input.pageId)?.paused))
+      return failure("用户已暂停此浏览器会话或页面");
+    if (peer.namedGroups && !this.groupTitle)
+      return failure("请在 list、open 或 observe 中传入本次任务的标签组名称 groupName。");
+    const id = randomUUID();
+    const result = await new Promise<z.infer<typeof resultSchema>>((resolve) => {
+      const finish = (result: z.infer<typeof resultSchema>) => {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
+        resolve(result);
+      };
+      const abort = () => {
+        this.clearCursor(peer);
+        peer.socket.destroy();
+        finish(failure("浏览器操作中断，请先核对页面", "unknown"));
+      };
+      const timer = setTimeout(abort, 15_000).unref();
+      this.pending.set(id, { peer, pageId: input.pageId, done: finish });
+      signal?.addEventListener("abort", abort, { once: true });
+      writeMessage(peer.socket, { type: "command", id, command: { ...input, groupName: this.groupTitle } });
+    });
+    // Chrome can acknowledge background navigation before its onUpdated tab record.
+    if (input.operation === "open" && result.ok && result.pageId && !peer.pages.has(result.pageId))
+      peer.pages.set(result.pageId, {
+        pageId: result.pageId,
+        title: "",
+        origin: new URL(input.url).origin,
+        url: input.url.slice(0, 4096),
+        paused: false
+      });
+    return peer.namedGroups
+      ? result
+      : {
+          ...result,
+          extensionUpdate: "要使用 Agent 命名和随机组色，请重新加载 Formicand 扩展 0.4.4 或更新版本。"
+        };
   }
 
   close() {

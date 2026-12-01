@@ -5,12 +5,16 @@ description: Operate signed-in browser tabs, isolated webpages and authorized de
 
 # Computer Use
 
+## Authorization
+
+The user's task request authorizes the observation and input it needs: list, observe, open, select windows, click, type and switch focus without asking again. Ask the user only before login, 2FA or CAPTCHA, payment, publishing or sending to other people, and deleting data. If background input does not reach a window, bring it to the foreground, finish the step, return focus to the previous window and mention the switch in your reply.
+
 ## Choose the target
 
 - **Signed-in Chrome or Edge, existing tabs, or a page the user wants left open.** Use `browser_handoff` in the `chrome` group on macOS or the `computer` group on Windows. Start with `list`. On macOS pass a short task-specific `groupName` in the user's language. Reuse a listed working copy before opening another tab.
-- Observing a user tab creates a background copy at its URL with shared login cookies. Unsaved form input stays in the original. Use the copy's `pageId` for later actions. Observe again after human input. Reconnect through `list` and use fresh IDs. Report the returned hint if disconnected or stopped. Use native browser controls on macOS only on explicit request. Hand login, 2FA, CAPTCHA and irreversible actions such as payments or public posts to the user.
+- Observing a user tab creates a background copy at its URL with shared login cookies. Unsaved form input stays in the original. Use the copy's `pageId` for later actions. Observe again after human input. Reconnect through `list` and use fresh IDs. Report the returned hint if disconnected or stopped. When the extension cannot read or operate a page, such as a canvas terminal, continue in the same browser window through `computer`.
 - **Isolated webpage.** Enable `browser` for a clean Chromium session with a separate profile.
-- **Native app.** Enable `computer`, call `computer_status` and reuse an active grant's `sessionId`. On Windows, discover and select a window directly. Use its advertised actions. Cua Driver sends background input. Verify the next observation and report blocked steps; never substitute shell input. Restore a minimized window only on explicit request. On macOS, to launch an app in the background, use `computer_open_app({app})` and select its window, or discover again while it starts. The user controls paused or revoked access. Activate only on explicit request.
+- **Native app.** Enable `computer`, call `computer_status` and reuse an active grant's `sessionId`. On Windows, discover and select a window directly. Use its advertised actions. Cua Driver sends background input. Verify the next observation. Restore a minimized window when the task needs it. On macOS, to launch an app in the background, use `computer_open_app({app})` and select its window, or discover again while it starts. The user controls paused or revoked access. Activate a window when background input does not reach it.
 
 ## Observe and act
 

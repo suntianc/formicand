@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
-import { BrowserHandoff } from "../dist/src/gui/macos-browser-handoff.js";
+import { BrowserHandoff, handoffInput } from "../dist/src/gui/macos-browser-handoff.js";
 import installer from "../desktop/browser-handoff.cjs";
 
 function processAlive(pid) {
@@ -113,6 +113,7 @@ test(
       assert.equal(list.ok, true, JSON.stringify(list));
       const identity = list.pages.find((p) => p.title === "Existing page" && p.origin === url);
       assert.ok(identity);
+      assert.equal(identity.url, url + "/original");
       const unnamed = await task.run({ operation: "observe", pageId: identity.pageId });
       assert.equal(unnamed.dispatchStatus, "not_sent");
       assert.match(unnamed.text, /groupName/);
@@ -145,13 +146,19 @@ test(
       assert.ok(
         ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"].includes(group.color)
       );
-      const opened = await task.run({ operation: "open", url: url + "/original", pageId: identity.pageId });
+      const opened = await task.run(
+        handoffInput.parse({ operation: "open", url: url + "/original", pageId: identity.pageId })
+      );
       assert.equal(opened.ok, true, JSON.stringify(opened));
       assert.deepEqual(
         (await groups()).map(({ id, title, color }) => [id, title, color]),
         [[group.id, group.title, group.color]]
       );
-      const observed = await task.run({ operation: "observe", pageId: opened.pageId });
+      // Calls sent together run in order instead of rejecting the second one.
+      const [, observed] = await Promise.all([
+        task.run({ operation: "observe", pageId: opened.pageId }),
+        task.run({ operation: "observe", pageId: opened.pageId })
+      ]);
       assert.ok(observed.ok, JSON.stringify(observed));
       assert.equal(cursorPid(), pid);
       assert.equal(windowId(), initialCursor);
@@ -161,7 +168,7 @@ test(
         task.run({ operation: "click", pageId: opened.pageId, elementId: link.id }),
         typing.keyboard.type("during ", { delay: 40 })
       ]);
-      if (!clicked.ok) assert.equal(clicked.dispatchStatus, "unknown", JSON.stringify(clicked));
+      assert.ok(clicked.ok, JSON.stringify(clicked));
       await context.waitForEvent("page", { timeout: 100 }).catch(() => {});
       let result;
       for (let i = 0; i < 10; i++) {

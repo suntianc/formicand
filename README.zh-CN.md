@@ -561,9 +561,9 @@ macOS 14 及以上版本的桌面端可在“设置 → 窗口访问”依次点
 - 首次开启全局控制后，macOS 在系统钥匙串记住此执行主机的授权。重启会恢复开启或暂停状态，关闭访问会撤销授权。更新截图、输入或指针功能会沿用已有授权。从旧版内置授权程序迁移到独立授权程序时，需要在本机确认一次。
 - 锁屏、开启了安全键盘输入、或系统权限被撤销时，操作会被拒绝。
 
-全局控制开启后，`computer_open_app` 按应用名或 bundle ID 后台启动应用，已运行时直接返回。需要操作时，从返回的 `windows` 选窗，应用仍在启动时用 `computer_discover` 刷新。只有用户要求切到前台才传 `activate: true`。
+全局控制开启后，`computer_open_app` 按应用名或 bundle ID 后台启动应用，已运行时直接返回。需要操作时，从返回的 `windows` 选窗，应用仍在启动时用 `computer_discover` 刷新。后台输入不生效时传 `activate: true` 切到前台，Agent 会在回复里说明。
 
-窗口工具是 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_act`、`computer_wait`、`computer_release`。动作包括激活窗口 `activate`、左右键点击 `click`、输入文字 `type`、快捷键 `key`、按下控件 `press`、确认支持提交的控件 `confirm`、给文本框设值 `set_value`。
+窗口工具是 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_act`、`computer_wait`、`computer_release`。动作包括激活窗口 `activate`、左右键点击 `click`、输入文字 `type`、快捷键 `key`、按下控件 `press`、确认支持提交的控件 `confirm`、给文本框设值 `set_value`。`key` 也接受 `Return`、`ctrl`、`ctrl+c` 这类常见写法。用户交代的任务本身就是授权，查看和操作窗口不再单独询问；只在登录、两步验证或验证码、付款、公开发布和删除数据前询问用户。
 
 - macOS 在实际桌面显示带 Agent 标签的指针。操作前台网页时，插件在控件上画出指针；使用 0.4.2 或更新的插件操作后台标签页时，浏览器窗口附近显示后台提示。0.4.3 版插件和新版桌面端会在连续操作之间保留指针，直到接管、暂停或释放。系统鼠标可继续使用。
 - macOS 的 `renderStability` 描述返回截图的可读性。网页只有连续两次截图的 `imageHash` 相同、两帧之间读到 AX 网页正文时才标为 `verified`。原生窗口按连续两帧一致判定。通过时返回 `renderEvidence: "pixels_settled"`。网页的 `pageLoadState` 分别记录 `content_present`（读到正文）、`loading`（有加载指示）、`empty`（正文区域为空）和 `unknown`（无法确认正文）。动作后的采样预算为 7 秒，普通 `computer_observe` 也会短暂采样；续读、预览和条件等待使用单帧。超过预算仍缺少依据就返回最新观察并标为 `unverified`。看到加载页时用 `computer_wait` 等目标正文或控件，不要重复点击。即使页面静止，也要用新页面的内容核对导航结果。`screenshotReceivedAt`、`accessibilityReadAt` 和 `capturedAt` 分别记录截图返回、AX 扫描结束和后端整理好观察的时间。
