@@ -26,10 +26,21 @@ export class MacComputerDriver implements ComputerDriver {
   }
   private readonly capture: MacCaptureHost;
   private cursor?: { target: ComputerWindow; display: MacCursorProcess };
-  startCursor(target: ComputerWindow, lifetime: AbortSignal) {
+  private userStop?: (sessionId: string) => void;
+  /** The helper draws its own island, so the app needs no in-page indicator while a session runs. */
+  readonly desktopIndicator = true;
+  onUserStop(listener: (sessionId: string) => void) {
+    this.userStop = listener;
+  }
+  startCursor(
+    target: ComputerWindow,
+    lifetime: AbortSignal,
+    session: { sessionId: string; mode: "observe" | "control" }
+  ) {
     lifetime.throwIfAborted();
     this.cursor?.display.close();
     const display = new MacCursorProcess(this.executable);
+    display.onUserStop = () => this.userStop?.(session.sessionId);
     this.cursor = { target, display };
     lifetime.addEventListener(
       "abort",
@@ -39,6 +50,7 @@ export class MacComputerDriver implements ComputerDriver {
       },
       { once: true }
     );
+    display.show({ island: { application: target.application, mode: session.mode } });
     display.show({ target });
   }
   constructor(

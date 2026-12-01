@@ -81,7 +81,13 @@ export interface ComputerDriver {
     backendId: string,
     receipt: string
   ): Promise<"active" | "paused" | "absent">;
-  startCursor?(target: ComputerWindow, lifetime: AbortSignal): void;
+  startCursor?(
+    target: ComputerWindow,
+    lifetime: AbortSignal,
+    session: { sessionId: string; mode: "observe" | "control" }
+  ): void;
+  /** The driver shows its own desktop indicator while a session runs. */
+  desktopIndicator?: boolean;
   supportsProjections?: boolean;
   projectWindow?: ProjectWindow;
   stopProjections?(): void;
@@ -269,6 +275,7 @@ export class ComputerUse {
   access(taskId?: string) {
     return {
       automaticWindowAccess: this.automaticWindowAccess,
+      desktopIndicator: this.driver.desktopIndicator === true,
       policy: { ...this.policy },
       paused: this.paused,
       supportsOpenApp: Boolean(this.driver.openApp),
@@ -439,7 +446,7 @@ export class ComputerUse {
           lifetime.throwIfAborted();
           await this.project(session, lifetime);
           check();
-          this.driver.startCursor?.(target, session.abort.signal);
+          this.driver.startCursor?.(target, session.abort.signal, session);
         } catch (error) {
           if (this.session === session && session.state === "active") this.endSession(session, "ended");
           throw error;
@@ -671,7 +678,7 @@ export class ComputerUse {
     ).unref();
     try {
       await this.project(session, session.abort.signal);
-      this.driver.startCursor?.(target, session.abort.signal);
+      this.driver.startCursor?.(target, session.abort.signal, session);
     } catch (error) {
       this.endSession(session, "ended");
       throw error;

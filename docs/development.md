@@ -90,7 +90,7 @@ macOS 输入由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口
 
 浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。
 
-原生窗口观察和等待由 [ComputerUse](../src/gui/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，接管或释放时关闭。[辅助功能匹配](../src/gui/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
+原生窗口观察和等待由 [ComputerUse](../src/gui/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，接管或释放时关闭。同一进程画出[灵动岛](../src/gui/macos-island.swift)：有刘海的屏幕从刘海长出，悬停展开；其他屏幕在菜单栏下居中显示小胶囊。按钮停止本轮，会话期间应用内不再显示提示。[辅助功能匹配](../src/gui/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 
