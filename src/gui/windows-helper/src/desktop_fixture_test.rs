@@ -147,7 +147,8 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     assert!(!visible(bar));
     takeover::bind(Some((&target, "fixture", true)));
     await_state(|| visible(bar) && title(bar).contains("正在操作"));
-    assert!(title(bar).contains(&target.application));
+    // The pill names the program without ".exe" (a test binary has no description).
+    assert!(title(bar).contains(target.application.trim_end_matches(".exe")));
     assert_ne!(
         unsafe { GetWindowLongW(bar, GWL_EXSTYLE) } as u32 & WS_EX_NOACTIVATE.0,
         0
@@ -168,6 +169,27 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         .map_err(|e| e.0)
     };
     let limited = observe(&mut driver, 1).unwrap();
+    if limited["accessibility"]["elements"]
+        .as_array()
+        .unwrap()
+        .is_empty()
+    {
+        // Shows whether Cua Driver sent no element or one this adapter skips.
+        let raw = driver
+            .call(
+                "get_window_state",
+                serde_json::json!({"pid":target.pid,"window_id":target.window_id,"session":"fixture",
+                    "tree_format":"both","max_elements":1,"timeout_ms":4000,"verbose":true,
+                    "include_screenshot":false,"include_accessibility_tree":true}),
+                false,
+            )
+            .map(|reply| {
+                let state = &reply["structuredContent"];
+                serde_json::json!({"elements":state["elements"],"observations":state["observations"],
+                    "truncated":state["truncated"],"elements_complete":state["elements_complete"]})
+            });
+        eprintln!("Cua Driver state with max_elements 1: {raw:?}");
+    }
     assert_eq!(
         limited["accessibility"]["elements"]
             .as_array()
