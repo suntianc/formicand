@@ -2,7 +2,7 @@ const base = require("./electron-builder.base.cjs");
 module.exports = {
   ...base,
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "win32", arch: "x64" } },
-  files: [...base.files, "dist/src/gui/formicand-computer-use.exe"],
+  files: [...base.files, { from: "dist/desktop/packaging", to: "dist/desktop", filter: ["motion.node"] }, "dist/src/gui/formicand-computer-use.exe"],
   extraResources: [
     ...base.extraResources,
     { from: "scripts/browser-handoff", to: "browser-handoff" },

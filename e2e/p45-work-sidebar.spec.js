@@ -53,6 +53,30 @@ test("projects hold their Main sessions and Subagents, a running session is mark
     await expect(subagents.nth(1).locator(".subagent-time")).toHaveText("排队中");
     await expect(secondProject.locator(".subagent-row")).toHaveCount(0);
 
+    const ring = rating.locator(".conversation-activity");
+    const spin = (node) => node.getAnimations({ subtree: true }).find((a) => a.animationName === "ui-spin");
+    await expect
+      .poll(() => ring.evaluate((node) => node.getAnimations({ subtree: true }).length))
+      .toBeGreaterThan(0);
+    const rotation = await ring.evaluateHandle(spin);
+    try {
+      await createTask(page, dashboard, {
+        taskId: "tree-added",
+        goal: "新的会话",
+        projectId: second.projectId
+      });
+      await expect(secondProject.locator('[data-task="tree-added"]')).toBeVisible({ timeout: 15000 });
+      expect(
+        await ring.evaluate(
+          (node, original) =>
+            node.getAnimations({ subtree: true }).includes(original) && original.playState === "running",
+          rotation
+        )
+      ).toBe(true);
+    } finally {
+      await rotation.dispose();
+    }
+
     await first.locator('[data-session-toggle="tree-rating"]').click();
     await expect(first.locator(".subagent-row")).toHaveCount(0);
     await expect(first.locator('[data-session-toggle="tree-rating"]')).toHaveAttribute(

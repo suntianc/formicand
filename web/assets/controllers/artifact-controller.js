@@ -9,6 +9,7 @@ import {
 } from "../artifacts.js";
 import { parseUnifiedDiff } from "../diff-view.js";
 import { renderMarkdown } from "../markdown.js";
+import { isDrivePath, normalizeDrivePath } from "../ui/file-path.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -214,6 +215,9 @@ export function createArtifactController({
   /** A file a reply names that this page already knows: an artifact, or a file of the change. */
   function fileTarget(path) {
     const clean = String(path).replace(/^\.\//, "");
+    // Absolute Windows references must resolve in their own project or Task storage.
+    // A same-named artifact elsewhere is a different file.
+    if (isDrivePath(clean)) return;
     const matches = (candidate) =>
       typeof candidate === "string" &&
       (candidate === clean || candidate.endsWith(`/${clean}`) || clean.endsWith(`/${candidate}`));
@@ -225,9 +229,15 @@ export function createArtifactController({
     if (changed) return { kind: "file", path: changed.path };
   }
 
-  /** Every reference in a session can be looked up; the project folder is asked last. */
-  function canOpenReference() {
-    return Boolean(state.selected);
+  /** Registered artifacts already have their own link; other drive paths must name this project. */
+  function canOpenReference(path) {
+    if (!state.selected) return false;
+    const project = state.detail?.workspaceRoot;
+    if (!isDrivePath(path) || !project) return true;
+    const root = normalizeDrivePath(project).toLowerCase().replace(/\/+$/, "");
+    return normalizeDrivePath(path)
+      .toLowerCase()
+      .startsWith(root + "/");
   }
 
   /**
@@ -236,7 +246,9 @@ export function createArtifactController({
    * one match opens, several are offered to choose from.
    */
   function openFileReference(path, line) {
-    const target = fileTarget(path);
+    // An ellipsis stands for missing directories. Let the project resolver offer every match.
+    const shortened = path.startsWith(".../");
+    const target = shortened ? undefined : fileTarget(path);
     if (target) {
       state.drawerLine = line ? { path: target.path, line } : null;
       if (target.kind === "attachment") openArtifact(target.path);
@@ -246,9 +258,13 @@ export function createArtifactController({
     }
     const taskId = state.selected;
     if (!taskId) return false;
-    api(`/api/tasks/${encodeURIComponent(taskId)}/project-file/resolve?path=${encodeURIComponent(path)}`, {
-      cache: "no-store"
-    })
+    const reference = shortened ? path.slice(4) : path;
+    api(
+      `/api/tasks/${encodeURIComponent(taskId)}/project-file/resolve?path=${encodeURIComponent(reference)}`,
+      {
+        cache: "no-store"
+      }
+    )
       .then(({ matches }) => {
         if (state.selected !== taskId) return;
         if (!matches?.length) return showToast(ui("项目里找不到这个文件"));

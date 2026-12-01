@@ -3,6 +3,7 @@ import { icon } from "./ui/icons.js";
 import { ui } from "./ui/language.js";
 import { highlightCode } from "./ui/highlight.js";
 import { fileIcon, fileKind } from "./ui/file-icons.js";
+import { isDrivePath, normalizeDrivePath } from "./ui/file-path.js";
 import { linkPreview } from "./link-previews.js";
 
 /**
@@ -281,7 +282,7 @@ export function tableBlock(table, rows, columns) {
 const CODE_EXTENSIONS =
   "ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|c|h|cc|cpp|cxx|hpp|cs|rb|php|sh|bash|zsh|fish|ps1|bats|sql|vue|svelte|css|scss|less|html|htm|xml|dart|lua|scala|zig|nim|graphql|proto|ex|exs|erl|hs|clj|pl";
 const OTHER_EXTENSIONS =
-  "json|jsonc|json5|md|mdx|markdown|rst|rtf|yml|yaml|toml|ini|txt|lock|svg|png|jpg|jpeg|gif|webp|bmp|ico|avif|heic|pdf|csv|tsv|xlsx|xls|docx|doc|pptx|zip|tar|gz|tgz|bz2|xz|7z|rar|ipynb|pen";
+  "json|jsonc|json5|md|mdx|markdown|rst|rtf|yml|yaml|toml|ini|txt|lock|svg|png|jpg|jpeg|gif|webp|bmp|ico|avif|heic|pdf|csv|tsv|xlsx|xls|docx|doc|pptx|zip|tar|gz|tgz|bz2|xz|7z|rar|ipynb|pen|diff|patch|mmd";
 const SPECIAL_FILENAMES =
   "makefile|dockerfile(?:\\.[\\p{L}\\p{N}_-]+)?|rakefile|gemfile|procfile|\\.(?:gitignore|gitattributes|gitmodules|dockerignore|npmignore|prettierignore|eslintignore|editorconfig|npmrc|nvmrc|prettierrc|eslintrc|env(?:\\.[\\p{L}\\p{N}_-]+)?)";
 const LINE_SUFFIX = "(?::(\\d+)(?:[-:]\\d+)?|\\s*\\((?:line|行|第)\\s*(\\d+)\\s*行?\\))";
@@ -296,7 +297,20 @@ const LINKED_BASENAME = new RegExp(
 
 /** `web/app.js:12`, `stages.json` or `useChangeStages.ts (line 222)`: a path and an optional line. */
 export function fileReference(text) {
-  const match = FILE_REFERENCE.exec(String(text).trim());
+  const value = String(text).trim();
+  if (isDrivePath(localFilePath(value))) return linkedFileReference(value);
+  const shortened = /^(?:\.{3}|…)[\\/](.+)$/.exec(value);
+  if (shortened) {
+    const segments = shortened[1].split(/[\\/]/);
+    const basename = LINKED_BASENAME.exec(segments.pop());
+    if (
+      !basename ||
+      segments.some((segment) => !/^[\p{L}\p{N}_@.+ -]+$/u.test(segment) || /^\.+$/.test(segment))
+    )
+      return undefined;
+    return { path: ["...", ...segments, basename[1]].join("/"), line: Number(basename[2]) || undefined };
+  }
+  const match = FILE_REFERENCE.exec(value);
   if (!match) return undefined;
   return { path: match[1], line: Number(match[2] || match[3]) || undefined };
 }
@@ -310,9 +324,10 @@ export function localFilePath(url) {
   const text = String(url);
   if (/^file:\/\//i.test(text)) {
     const match = /^file:\/\/(?:localhost)?(\/(?![/\\]).*)$/i.exec(text);
-    return match ? match[1] : undefined;
+    return match ? normalizeDrivePath(match[1].replace(/^\/(?=[a-z]:\/)/i, "")) : undefined;
   }
-  if (/^\/[/\\]/.test(text)) return undefined;
+  if (/^(?:\/[/\\]|\\)/.test(text)) return undefined;
+  if (isDrivePath(text)) return normalizeDrivePath(text);
   // Reject URI schemes such as javascript: or data:, while keeping bare
   // filenames followed by a line number (`app.js:12`).
   if (/^[a-z][\w+.-]*:(?!\d+(?:[-:]\d+)?(?:$|#))/i.test(text)) return undefined;

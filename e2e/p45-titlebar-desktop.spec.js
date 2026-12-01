@@ -546,7 +546,20 @@ test("settings keeps a usable return control in overlay, fullscreen and native c
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#entry-work")).toBeVisible();
-    await page.setViewportSize({ width: 752, height: 740 });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const frame = (panel) =>
+      panel.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          right: innerWidth - box.right,
+          bottom: innerHeight - box.bottom,
+          radius: style.borderRadius,
+          border: style.borderWidth,
+          shadow: style.boxShadow
+        };
+      });
+    const chatFrame = await frame(page.locator(".chat-pane"));
     await page.locator("#user-menu-button").click();
     const root = page.locator("html");
     for (const [titleBar, layout, fullscreen] of [
@@ -564,6 +577,13 @@ test("settings keeps a usable return control in overlay, fullscreen and native c
       const back = page.locator("#settings-entry > #settings-back");
       await expect(back).toBeInViewport();
       const activeOverlay = titleBar === "overlay" && !fullscreen;
+      if (activeOverlay) {
+        expect(await frame(content)).toEqual(chatFrame);
+        await page.locator('[data-settings-section="models"]').click();
+        expect(await frame(content)).toEqual(chatFrame);
+        await page.locator('[data-settings-section="general"]').click();
+      }
+      await page.setViewportSize({ width: 752, height: 740 });
       await expect(page.locator("#settings-entry")).toHaveCSS(
         "-webkit-app-region",
         activeOverlay ? "drag" : "none"

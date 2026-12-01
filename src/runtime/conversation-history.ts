@@ -376,6 +376,54 @@ function messagePlainText(content: unknown): string {
     .join("");
 }
 
+/** Older Pi sessions appended startup steering before the prompt that opened the turn.
+ * Reorder only adjacent user bubbles whose acceptance records establish the opposite order. */
+export async function orderStartupSteering(
+  messages: ConversationMessage[],
+  events: Array<Record<string, unknown>>,
+  acceptedInput: (id: string) => Promise<MainInput | undefined>
+): Promise<ConversationMessage[]> {
+  if (
+    !messages.some(
+      (message, i) => message.role === "user" && !message.delivery && messages[i - 1]?.delivery === "steer"
+    )
+  )
+    return messages;
+  const submitted = new Map<string, { runId: string; at: number }>();
+  for (const event of events) {
+    if (event.type !== "user.interjected" || typeof event.runId !== "string") continue;
+    const payload = event.payload as { messageId?: string; createdAt?: string } | undefined;
+    const at = Date.parse(payload?.createdAt ?? "");
+    if (payload?.messageId && Number.isFinite(at))
+      submitted.set(payload.messageId, { runId: event.runId, at });
+  }
+  const ordered = messages.slice();
+  for (let i = 1; i < ordered.length; i++) {
+    const prompt = ordered[i];
+    if (
+      prompt.role !== "user" ||
+      prompt.delivery ||
+      !prompt.id ||
+      ordered[i - 1].delivery !== "steer" ||
+      !submitted.has(ordered[i - 1].id ?? "")
+    )
+      continue;
+    const input = await acceptedInput(prompt.id);
+    if (!input?.runId) continue;
+    let first = i;
+    while (first > 0) {
+      const previous = ordered[first - 1];
+      const sent = submitted.get(previous.id ?? "");
+      if (previous.delivery !== "steer" || sent?.runId !== input.runId || sent.at < input.submittedAt) break;
+      first--;
+    }
+    if (first === i) continue;
+    ordered.splice(i, 1);
+    ordered.splice(first, 0, { ...prompt, timestamp: input.submittedAt });
+  }
+  return ordered;
+}
+
 /**
  * Keep an accepted Run input visible before Pi writes its first context snapshot.
  *
@@ -396,7 +444,8 @@ export function withPendingMainInput(
     (message) =>
       message.role === "user" &&
       ((input.messageId && message.id === input.messageId) ||
-        (Number.isFinite(message.timestamp) &&
+        (!message.delivery &&
+          Number.isFinite(message.timestamp) &&
           (message.timestamp as number) >= input.submittedAt &&
           messagePlainText(message.content) === text))
   );

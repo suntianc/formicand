@@ -4,9 +4,10 @@ const binary = path.join(__dirname, "../dist/desktop/motion.node");
 const sprite = path.join(__dirname, "../web/assets/brand/working-ant-20fps.png");
 const finite = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const kinds = new Set(["ring", "ant", "head", "loader", "checked", "copied"]);
+const windowsKinds = new Set(["ring", "loader", "head", "ant", "copied", "checked", "checked-circle"]);
 const color = (value) => Number.isInteger(value) && finite(value, 0, 0xffffffff);
 
-function validMotionScene(scene) {
+function validMotionScene(scene, supportedKinds = kinds) {
   if (!Array.isArray(scene) || scene.length > 64) return false;
   const ids = new Set();
   for (const item of scene) {
@@ -14,7 +15,7 @@ function validMotionScene(scene) {
     ids.add(item.id);
     if (item.kind === "ring" && item.height !== undefined && !finite(item.height, 1, 96)) return false;
     if (!(
-      kinds.has(item.kind) &&
+      supportedKinds.has(item.kind) &&
       finite(item.x, -128, 32000) &&
       finite(item.y, -128, 32000) &&
       finite(item.size, 1, 96) &&
@@ -35,7 +36,7 @@ function validMotionScene(scene) {
 }
 
 function loadMotion() {
-  if (process.platform !== "darwin" || !existsSync(binary)) return;
+  if (!["win32", "darwin"].includes(process.platform) || !existsSync(binary)) return;
   try {
     return require(binary);
   } catch (error) {
@@ -45,14 +46,19 @@ function loadMotion() {
 
 function installDesktopMotion(ipc, getWindow, trust) {
   const native = loadMotion();
+  const supportedKinds = process.platform === "win32" ? windowsKinds : kinds;
   // Asynchronous, so a busy main process never stalls the page. A refused
   // scene makes the page draw everything itself again.
-  ipc.handle("formicand:motion", (event, scene) => {
+  ipc.handle("formicand:motion", (event, scene, pixelRatio, retainAtlas) => {
     try {
       trust(event);
       const win = getWindow();
-      if (!native || !validMotionScene(scene) || !win.isVisible() || win.isMinimized()) return false;
-      const zoom = win.webContents.getZoomFactor();
+      if (!native || !validMotionScene(scene, supportedKinds) || !win.isVisible() || win.isMinimized())
+        return false;
+      // Composition takes physical client pixels. Chromium's ratio already includes
+      // page zoom and any device-scale override. AppKit takes logical window points.
+      const zoom = process.platform === "win32" ? pixelRatio : win.webContents.getZoomFactor();
+      if (process.platform === "win32" && !finite(zoom, 0.01, 64)) return false;
       const items = scene.map(
         ({ id, kind, x, y, size, stroke, duration, phase, color, accent, top, height }) => ({
           id,
@@ -69,7 +75,11 @@ function installDesktopMotion(ipc, getWindow, trust) {
           top
         })
       );
-      return native.update(win.getNativeWindowHandle(), JSON.stringify(items), sprite);
+      const handle = win.getNativeWindowHandle();
+      const json = JSON.stringify(items);
+      return process.platform === "win32"
+        ? native.update(handle, json, sprite, retainAtlas === true)
+        : native.update(handle, json, sprite);
     } catch (error) {
       console.warn("Desktop motion rejected:", error.message);
       return false;
@@ -77,8 +87,13 @@ function installDesktopMotion(ipc, getWindow, trust) {
   });
   return {
     supported: Boolean(native),
+    kinds: native ? [...supportedKinds] : [],
     follow(win) {
       if (!native) return;
+      if (native.release) {
+        const handle = win.getNativeWindowHandle();
+        win.once("closed", () => native.release(handle));
+      }
       const clear = () => {
         if (!win.isDestroyed()) native.update(win.getNativeWindowHandle(), "[]", sprite);
       };

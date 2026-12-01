@@ -43,7 +43,7 @@
     "check:source": "node scripts/check-source.mjs",
     "build:full": "npm run build:base",
     "build:base": "npm run build:cli && npm run build:web-assets && node scripts/build-computer-use.mjs && node scripts/build-desktop-icon.mjs",
-    "desktop:prepare": "node scripts/ensure-electron.mjs && npm run build:base && node scripts/build-desktop-motion.mjs",
+    "desktop:prepare": "node scripts/ensure-electron.mjs && npm run build:base && node scripts/build-desktop-motion.mjs --package",
     "release:local": "node scripts/release-local.mjs"
   },
   "devDependencies": {
@@ -62,6 +62,7 @@
     "katex": "0.19.0",
     "linkedom": "^0.18.13",
     "mermaid": "12.2.0",
+    "node-gyp": "12.4.0",
     "png2icons": "2.0.1",
     "prettier": "^3.9.9",
     "resedit": "1.7.2",

@@ -64,7 +64,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                              |
 | 页面                       | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[ui](../web/assets/ui/)                                                                                                                                                                                                                 |
 | 运行指示与动效             | [motion](../web/assets/ui/motion.js)、[CSS 动效](../web/assets/styles/motion.css)、[时长与缓动](../web/assets/ui.css)                                                                                                                                                                                    |
-| 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[系统图层](../desktop/motion.mm)                                                                                                                                                                                         |
+| 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[macOS 图层](../desktop/motion.mm)、[Windows 图层](../desktop/windows-motion/motion.cpp)                                                                                                                                                                                         |
 | 桌面窗口、IPC、退出        | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[标题栏主题](../desktop/system-theme.cjs)、[三端窗口策略](../desktop/window-policy.cjs)                                                                                                                                                  |
 | CLI 命令                   | [formicand.mjs](../scripts/formicand.mjs)、[src/cli/](../src/cli/)                                                                                                                                                                                                                                       |
 | 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/gui/computer-use.ts)、[Windows 标签页交接](../src/gui/browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts) |
@@ -320,6 +320,8 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 | `npm run cli:pack`     | `release/` 下的 CLI 安装包；用 `FORMICAND_PACKAGE_DIR` 换输出目录     |
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
+
+Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构建机需要 Python、Visual Studio C++ 桌面工具链以及包含 C++/WinRT 的 Windows SDK，安装包用户使用随包二进制。宿主通过 `nativeMotionKinds` 公布可原生播放的类型，模块不可用时页面沿用 Web 动效。
 
 发版步骤：
 

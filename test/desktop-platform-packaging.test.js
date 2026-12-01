@@ -21,11 +21,19 @@ test("native desktop builds select their target architecture and artifact format
     assert.deepEqual(config[os].target, [{ target: format, arch: [arch] }]);
     assert.equal(config.files.includes("dist/desktop/motion.node"), os === "mac");
     assert.deepEqual(config.extraMetadata.formicandDesktopTarget, { platform, arch });
+    const windowsMotion = config.files.find((entry) => entry.from === "dist/desktop/packaging");
+    if (os === "win")
+      assert.deepEqual(windowsMotion, {
+        from: "dist/desktop/packaging",
+        to: "dist/desktop",
+        filter: ["motion.node"]
+      });
+    else assert.equal(windowsMotion, undefined);
     const filter = new FileMatcher(
       resolve("."),
       resolve("dist"),
       (pattern) => pattern,
-      config.files
+      config.files.filter((entry) => typeof entry === "string")
     ).createFilter();
     for (const [suffix, target] of [
       ["", "mac"],

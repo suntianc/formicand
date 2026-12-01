@@ -119,6 +119,23 @@ test(
 );
 
 test(
+  "a message added before the first reply is included when naming the conversation",
+  { timeout: 60_000 },
+  async (t) => {
+    const f = await fixture(t);
+    await f.request("/api/tasks/named/run", { prompt: "请帮我排查登录问题" });
+    await f.request("/api/tasks/named/interject", { message: "具体是登录之后又跳回首页", delivery: "steer" });
+    await waitFor(f.details, ({ task }) => Boolean(task.title), "the title after two opening messages");
+    const titles = f.utility.requests.filter(({ body }) => isTitle(body));
+    assert.equal(titles.length, 1);
+    const context = JSON.stringify(titles[0].body.messages);
+    assert.match(context, /请帮我排查登录问题/);
+    assert.match(context, /具体是登录之后又跳回首页/);
+    assert.match(context, /已经看过登录跳转/);
+  }
+);
+
+test(
   "Main's own model writes the title and the summary when the utility model fails",
   { timeout: 60_000 },
   async (t) => {

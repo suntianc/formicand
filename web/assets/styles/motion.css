@@ -128,10 +128,11 @@ formicand-spinner[data-native-motion]::before,
 [data-native-motion="ant"] > .ant-frames,
 [data-native-motion="head"]::before,
 [data-native-motion="loader"] > svg,
-:is([data-native-motion="checked"], [data-native-motion="copied"]) > use {
+:is([data-native-motion="checked"], [data-native-motion="copied"], [data-native-motion="checked-circle"])
+  > use {
   opacity: 0 !important;
 }
-.ui-icon > use[href="#i-check"] {
+.ui-icon > :is(use[href="#i-check"], use[href="#i-circle-check"]) {
   transform-box: view-box;
   transform-origin: center;
 }

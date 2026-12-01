@@ -487,6 +487,7 @@ ipcMain.on("formicand:capabilities", (event) => {
       version: app.getVersion(),
       policy: mainWindowPolicy,
       nativeMotion: desktopMotion.supported,
+      nativeMotionKinds: desktopMotion.kinds,
       notifications: Notification.isSupported(),
       tray: desktopTray?.supported === true,
       development: profile.development
