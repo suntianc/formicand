@@ -25,13 +25,6 @@ function Install-AndCheckHost {
   if ($code -ne 0) {
     if (Test-Path -LiteralPath $hookLog) { Write-Output "Hook failure: $(Get-Content -Raw -LiteralPath $hookLog)" }
     else { Write-Output 'The browser host hook left no failure log' }
-    # NSIS keeps the hook's output to itself; rerun the hook the way the installer does.
-    $hook = Join-Path $Destination 'resources\browser-handoff\install.ps1'
-    if (Test-Path -LiteralPath $hook) {
-      & "$env:SystemRoot\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive `
-        -ExecutionPolicy Bypass -File $hook -InstalledApp 2>&1 | Write-Output
-      Write-Output "install.ps1 exited with $LASTEXITCODE"
-    } else { Write-Output "Installer left no $hook" }
     throw "NSIS exited with $code"
   }
   foreach ($key in $keys) {

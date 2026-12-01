@@ -1,6 +1,9 @@
 !define FORMICAND_HANDOFF_DIR "$INSTDIR\resources\browser-handoff"
 
 !macro customInstall
+  ; An installer started from PowerShell 7 passes on its module path, which
+  ; hides Windows PowerShell's own cmdlets such as Get-FileHash.
+  System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
   nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${FORMICAND_HANDOFF_DIR}\install.ps1" -InstalledApp'
   Pop $0 ; exit code, or "error" if PowerShell could not start
   Pop $1 ; diagnostic output
