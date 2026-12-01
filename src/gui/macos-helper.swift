@@ -862,10 +862,19 @@ func ensureKeyboardTarget(_ request: [String: Any], _ app: NSRunningApplication,
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     var panel: NSPanel?
+    // A press on the island stops the round; the owner reads it from stdout.
+    let island = Island {
+        FileHandle.standardOutput.write(Data("{\"event\":\"user_stop\"}\n".utf8))
+    }
     DispatchQueue.global(qos: .utility).async {
         while let line = readLine() {
             guard line.utf8.count <= 16384, let message = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String:Any] else { continue }
             DispatchQueue.main.async {
+                if let shown = message["island"] as? [String: Any], let application = shown["application"] as? String,
+                   let mode = shown["mode"] as? String {
+                    island.show(application: String(application.prefix(100)), observing: mode == "observe")
+                    return
+                }
                 let point: CGPoint
                 let label: String
                 if message["target"] != nil, let (_, _, frame) = try? checkTarget(message) {
@@ -880,9 +889,15 @@ func ensureKeyboardTarget(_ request: [String: Any], _ app: NSRunningApplication,
                     label = String(text.prefix(100))
                 } else { return }
                 panel = showAgentCursor(at: point, label: label, reusing: panel)
+                if let primary = NSScreen.screens.first { island.follow(NSPoint(x: point.x, y: primary.frame.maxY - point.y)) }
             }
         }
-        DispatchQueue.main.async { panel?.orderOut(nil); exit(0) }
+        DispatchQueue.main.async {
+            panel?.orderOut(nil)
+            // A stop from the island leaves its notice up for a moment after the session ends.
+            guard island.paused else { exit(0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { exit(0) }
+        }
     }
     app.run()
 }

@@ -189,7 +189,8 @@ export function installComputerUse({
     const owner = access.owner;
     const active = owner?.state === "active" && !paused;
     const focused = bar.contains(document.activeElement) ? document.activeElement : null;
-    bar.hidden = !native || (!active && !(paused && enabled));
+    // A driver with its own desktop indicator (the macOS island) shows the running session there.
+    bar.hidden = !native || (active ? access.desktopIndicator === true : !(paused && enabled));
     bar.dataset.state = paused ? "paused" : "active";
     const label = bar.querySelector("[data-computer-label]");
     const pause = bar.querySelector("[data-computer-pause]");
