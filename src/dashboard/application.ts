@@ -56,10 +56,8 @@ import { attachmentGrants } from "../workspace/attachment-capabilities.js";
 import { ComputerUse, ComputerUseError } from "../gui/computer-use.js";
 import type { ComputerDriver } from "../gui/computer-use.js";
 import { createComputerPlatform } from "../platform/computer-use.js";
-import { ComputerApproval, type ComputerApprovalAuthentication } from "./computer-approval.js";
 
 import { createTaskConversationService } from "./task-conversation-service.js";
-import { ComputerConsent } from "./computer-consent.js";
 import { createComputerHostRequest } from "./computer-host-service.js";
 /** Assemble one local Dashboard; importing this module never opens a port or installs signals. */
 export function createDashboardApplication(
@@ -72,10 +70,6 @@ export function createDashboardApplication(
     localAccessToken?: string;
     /** Published by the managed backend after it starts listening. */
     runBackendEndpoint?: string;
-    computerApprovalAuthenticate?: ComputerApprovalAuthentication;
-    computerApprovalClock?: () => number;
-    computerApprovalTtlMs?: number;
-    computerConsentNative?: ComputerDriver["windowConsent"];
     /** Supplied by a host that persists identity; otherwise this process is the identity. */
     backendIdentity?: { backendId: string; startedAt: string };
   } = {}
@@ -113,12 +107,6 @@ export function createDashboardApplication(
     () => process.env.FORMICAND_API_TOKEN,
     () => options.localAccessToken ?? process.env.FORMICAND_API_TOKEN
   );
-  const authenticate =
-    options.computerApprovalAuthenticate ??
-    (computerDriver.automaticWindowAccess ? undefined : computerPlatform.authenticate);
-  const computerApproval = authenticate
-    ? new ComputerApproval(authenticate, options.computerApprovalClock, options.computerApprovalTtlMs)
-    : undefined;
   /**
    * Durable receipts for idempotent change commands, beside the sessions and
    * the backend identity so a restart can answer a retry with the saved result.
@@ -360,10 +348,7 @@ export function createDashboardApplication(
     options.computerClock ?? Date.now,
     async (taskId) => {
       const location = await locateTask(taskId);
-      if (
-        computerDriver.automaticWindowAccess &&
-        (runs.cancellations.has(taskId) || location.task.status === "cancelled")
-      )
+      if (runs.cancellations.has(taskId) || location.task.status === "cancelled")
         throw new ComputerUseError(409, "任务已结束", "task_ended");
     }
   );
@@ -436,7 +421,7 @@ export function createDashboardApplication(
       // A Run keeps the session that owned it after it settles.
       await mainSessions.settle(location.projectId, location.task.taskId, runId, status);
     },
-    onTaskCancelling: (taskId) => computer.stop(taskId, "ended"),
+    onTaskCancelling: (taskId) => computer.finishTask(taskId),
     uploads,
     projectRoot,
     dashboardUrl,
@@ -603,26 +588,12 @@ export function createDashboardApplication(
   async function switchWorkspace(nextRoot: string): Promise<void> {
     if (activeRuns.size > 0) throw new Error("请先等待运行中的任务结束，再切换工作空间");
     const root = await resolveWorkspacePath(nextRoot);
-    if (computer.automaticWindowAccess) computer.releaseSessions();
-    else computer.close();
+    computer.releaseSessions();
     workspaceRoot = root;
     await workspaces.switchRoot(workspaceRoot);
   }
 
-  const applyComputerRequest = createComputerHostRequest(computer, () => computerDriver);
-  const consent = new ComputerConsent(
-    join(dirname(globalIndexPath), "window-consent.json"),
-    backendIdentity.backendId,
-    options.computerConsentNative ??
-      (computerDriver.automaticWindowAccess ? undefined : computerPlatform.consent),
-    computer,
-    () => computerApproval?.rememberedReceipt()
-  );
-  const restoredConsent = consent.restore().catch((error: unknown) => {
-    console.warn("窗口访问授权未恢复", error instanceof Error ? error.message : "读取失败");
-  });
-  const computerHostRequest = (input: unknown, signal?: AbortSignal) =>
-    consent.request(input, (request) => applyComputerRequest(request, signal));
+  const computerHostRequest = createComputerHostRequest(computer, () => computerDriver);
   const modelSettings = createModelSettings(projectRoot, runtimeConfig);
   const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
     workspaces,
@@ -689,7 +660,6 @@ export function createDashboardApplication(
     uploads,
     computer,
     computerHostRequest,
-    computerApproval,
     dashboardUrl,
     uiRoot,
     // A resident Main keeps its Run between turns, so "a Run exists" is not "a
@@ -757,13 +727,12 @@ export function createDashboardApplication(
     routePorts: routes,
     computerHostRequest,
     /** Resolves when the project data service is migrated and reachable. */
-    ready: Promise.all([projectData.ready, restoredConsent]),
+    ready: projectData.ready,
     async stop() {
       await subagents.stop();
       await developments.stopDeliveryRecovery();
-      await computerApproval?.close();
       await catalogEvents.close();
-      computer.close();
+      computer.releaseSessions();
       // A recovery cycle must not start a Main into a service that is going
       // away, and it must finish before capacity stops admitting.
       await runs.stopMainGuardian();

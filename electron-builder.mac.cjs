@@ -3,12 +3,7 @@ const signingConfigured = Boolean(process.env.CSC_NAME?.trim());
 module.exports = {
   ...base,
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "darwin", arch: "arm64" } },
-  files: [
-    ...base.files,
-    "dist/src/gui/formicand-computer-use",
-    "dist/src/gui/formicand-computer-use-consent",
-    "dist/desktop/motion.node"
-  ],
+  files: [...base.files, "dist/src/gui/formicand-computer-use", "dist/desktop/motion.node"],
   extraResources: [
     ...base.extraResources,
     { from: "scripts/browser-handoff/extension", to: "app/browser-extension" }

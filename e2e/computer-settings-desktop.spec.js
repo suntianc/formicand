@@ -16,8 +16,7 @@ import {
 } from "../dist/src/dashboard/backend-instance.js";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
-// Exercise the production routes and desktop IPC with an in-process native-auth dependency.
-// No production environment switch or HTTP endpoint grants approval.
+// Exercise the production routes and desktop IPC against an isolated in-process backend.
 async function isolatedBackend(data, helper) {
   const saved = { ...process.env };
   for (const name of Object.keys(process.env))
@@ -42,14 +41,10 @@ async function isolatedBackend(data, helper) {
   const paths = backendPaths(data);
   const identity = await ensureBackendIdentity(paths);
   const startedAt = new Date().toISOString();
-  let approvals = 0;
   const application = createDashboardApplication({
     projectRoot: resolve("."),
     port,
-    backendIdentity: { backendId: identity.backendId, startedAt },
-    computerConsentNative: async (action) =>
-      action === "forget" ? "absent" : action === "pause" ? "paused" : "active",
-    computerApprovalAuthenticate: async () => (++approvals, true)
+    backendIdentity: { backendId: identity.backendId, startedAt }
   });
   application.server.listen(port, "127.0.0.1");
   await once(application.server, "listening");
@@ -62,7 +57,6 @@ async function isolatedBackend(data, helper) {
     startedAt
   });
   return {
-    approvals: () => approvals,
     async close() {
       await application.stop();
       await removeBackendInstance(paths, { pid: process.pid });
@@ -85,7 +79,7 @@ async function openAccessRow(page) {
   const section = page.locator("#settings-entry .computer-setting");
   await section.waitFor({ state: "attached" });
   if (!(await section.evaluate((element) => element.open))) await section.locator("summary").click();
-  await page.locator("#computer-access-enabled").waitFor({ state: "visible" });
+  await page.locator('[data-computer-permission="screenRecording"]').waitFor({ state: "visible" });
 }
 
 async function isolatedDriver(data, windows, grant = true, confirmationDelay = 0) {
@@ -130,7 +124,7 @@ process.stdin.on("end", async () => {
     }
   }
   const access = JSON.parse(fs.readFileSync(${JSON.stringify(permissions)}, "utf8"));
-  const result = operation === "window-consent" ? {state:input.action==="forget"?"absent":input.action==="pause"?"paused":"active"} : operation === "status" ? {available:true,sharingPickerAvailable:true,...access,controlAvailable:access.accessibility && access.postEventAccess,windows:${JSON.stringify(windows)}}
+  const result = operation === "status" ? {available:true,sharingPickerAvailable:true,...access,controlAvailable:access.accessibility && access.postEventAccess,windows:${JSON.stringify(windows)}}
     : operation === "permissions" ? {requested:true,screenRecording:access.screenRecording}
     : operation === "observe" ? {width:1,height:1,image:${JSON.stringify(image)},frame:{x:0,y:0,width:1,height:1},accessibilityText:"Synthetic isolated fixture"} : {};
   console.log(JSON.stringify(result));
@@ -142,7 +136,7 @@ process.stdin.on("end", async () => {
   return { helper, effects, requests, permissions };
 }
 
-test("native settings allow selecting unshared targets directly, release projections on reload and revoke queued work", async () => {
+test("native settings request each permission, the desktop connection opens access and quitting ends it", async () => {
   test.skip(process.platform !== "darwin", "Native settings acceptance requires macOS");
   test.setTimeout(120_000);
   const data = await mkdtemp(join(tmpdir(), "formicand-computer-settings-"));
@@ -206,47 +200,27 @@ test("native settings allow selecting unshared targets directly, release project
     });
     return { status: response.status, value: await response.json() };
   };
+  const connected = async (page) => (await call(page, "/api/computer/access")).value.connected;
   try {
     let page = await launch();
     await openWindowSettings(page);
-    const toggle = () => page.locator("#computer-access-enabled");
-    await expect(toggle()).toHaveAttribute("aria-pressed", "false");
-    expect((await call(page, "/api/computer/access")).value.policy.enabled).toBe(false);
+    const state = () => page.locator("[data-computer-state]");
+    await expect(state()).toHaveText("请先开启屏幕录制和辅助功能");
+    await expect(page.locator("#computer-access-enabled")).toHaveCount(0);
+    await expect.poll(() => connected(page)).toBe(true);
     expect((await call(page, "/api/computer/status")).value.screenRecording).toBe(false);
     await expect(readFile(requests, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(toggle()).toBeDisabled();
-    // The host gate also rejects a forged enable with missing OS grants.
-    expect(
-      await page.evaluate(async () => {
-        try {
-          await window.formicandDesktop.computerUse({ operation: "policy", enabled: true, mode: "control" });
-          return "unexpected success";
-        } catch (error) {
-          return error.message;
-        }
-      })
-    ).toContain("请先开启");
     const screen = page.locator('[data-computer-permission="screenRecording"]');
     const accessibility = page.locator('[data-computer-permission="accessibility"]');
     await screen.click();
     await expect(screen).toContainText("正在申请");
-    await expect(toggle()).toBeDisabled();
-    expect((await call(page, "/api/computer/access")).value.policy.enabled).toBe(false);
     await expect(screen).toHaveText("屏幕录制已开启", { timeout: 35_000 });
     await expect(screen).toBeDisabled();
     await expect(accessibility).toHaveText("开启辅助功能");
-    await expect(toggle()).toBeDisabled();
     await accessibility.click();
     await expect(accessibility).toHaveText("辅助功能已开启", { timeout: 35_000 });
     await expect(accessibility).toBeDisabled();
-    await expect(toggle()).toBeEnabled();
-    expect((await call(page, "/api/computer/access")).value.policy.enabled).toBe(false);
-    expect(backend.approvals()).toBe(0);
-    await openAccessRow(page);
-    await toggle().click();
-    await expect(page.locator("[data-computer-state]")).toContainText("已开启");
-    expect(backend.approvals()).toBe(1);
-    await expect(page.locator("[data-computer-permissions]")).toContainText("权限已开启");
+    await expect(state()).toHaveText("已开启");
     expect(await native.evaluate(() => globalThis.__permissionSettingsUrls)).toEqual([]);
     expect(
       (await readFile(requests, "utf8"))
@@ -254,14 +228,6 @@ test("native settings allow selecting unshared targets directly, release project
         .split("\n")
         .map((line) => JSON.parse(line).permission)
     ).toEqual(["screenRecording", "accessibility"]);
-    expect((await call(page, "/api/computer/access")).value.policy).toEqual({
-      enabled: true,
-      mode: "control"
-    });
-    expect(JSON.parse(await readFile(join(data, "computer-policy.json"), "utf8")).policy).toEqual({
-      enabled: true,
-      mode: "control"
-    });
     await page.screenshot({
       path: test.info().outputPath("native-window-access-settings.png"),
       fullPage: true,
@@ -285,7 +251,6 @@ test("native settings allow selecting unshared targets directly, release project
       expect(selected.status).toBe(200);
       const grant = selected.value.session;
       expect((await call(page, "/api/computer/status")).value.sharedTargetCount).toBe(1);
-      expect(grant.source).toBe("global");
       const observed = await call(page, `/api/tasks/${taskId}/computer/observe`, {
         sessionId: grant.sessionId
       });
@@ -307,8 +272,7 @@ test("native settings allow selecting unshared targets directly, release project
         await page.reload();
         await page.locator("#user-menu-button").waitFor();
         const access = (await call(page, "/api/computer/access")).value;
-        expect(access.policy.enabled).toBe(true);
-        expect(access.paused).toBe(false);
+        expect(access.connected).toBe(true);
         expect(access.owner).toBeNull();
         expect((await call(page, "/api/computer/status")).value.sharedTargetCount).toBe(0);
         expect(
@@ -328,13 +292,8 @@ test("native settings allow selecting unshared targets directly, release project
     page = await launch();
     // The relaunched window reopens on the same backend; the selected task is restored separately.
     expect(new URL(page.url()).origin).toBe(new URL(firstOrigin).origin);
-    await openWindowSettings(page);
-    expect(backend.approvals()).toBe(1);
-    await expect(toggle()).toHaveAttribute("aria-pressed", "true");
-    expect((await readFile(requests, "utf8")).trim().split("\n")).toHaveLength(2);
-    const restored = (await call(page, "/api/computer/access")).value;
-    expect(restored.policy).toEqual({ enabled: true, mode: "control" });
-    expect(restored.owner).toBeNull();
+    await expect.poll(() => connected(page)).toBe(true);
+    expect((await call(page, "/api/computer/access")).value.owner).toBeNull();
     expect(
       (
         await call(page, "/api/tasks/settings-task-1/computer/act", {
@@ -344,7 +303,6 @@ test("native settings allow selecting unshared targets directly, release project
         })
       ).status
     ).toBe(403);
-    expect((await call(page, "/api/computer/status")).value.windows).toHaveLength(2);
     const selected = await call(page, "/api/tasks/settings-task-0/computer/select", {
       pid: target.pid,
       windowId: target.windowId,
@@ -359,46 +317,27 @@ test("native settings allow selecting unshared targets directly, release project
     await expect
       .poll(async () => (await call(page, "/api/computer/access")).value.waitingTaskIds)
       .toEqual(["settings-task-1"]);
-    await openAccessRow(page);
-    await toggle().click();
-    await expect(page.locator("[data-computer-state]")).toContainText("已关闭");
-    expect((await waiting).status).toBe(403);
-    expect(
-      (
-        await call(page, "/api/tasks/settings-task-0/computer/observe", {
-          sessionId: selected.value.session.sessionId
-        })
-      ).status
-    ).toBe(403);
-    expect((await call(page, "/api/tasks/settings-task-1/computer/discover", {})).status).toBe(403);
+    // Quitting the desktop app closes its connection, which ends access and every queued request.
     await native.close();
     native = undefined;
-    page = await launch();
-    await openWindowSettings(page);
-    await expect(toggle()).toHaveAttribute("aria-pressed", "false");
-    expect((await call(page, "/api/computer/access")).value.policy.enabled).toBe(false);
-    expect((await readFile(effects, "utf8")).trim().split("\n")).toHaveLength(2);
-    expect((await readFile(requests, "utf8")).trim().split("\n")).toHaveLength(2);
-    await openAccessRow(page);
-    await toggle().click();
-    await expect(toggle()).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => backend.approvals()).toBe(2);
+    expect((await waiting).status).toBe(403);
     await expect
-      .poll(async () => JSON.parse(await readFile(join(data, "computer-policy.json"), "utf8")).policy.enabled)
-      .toBe(true);
-    await expect.poll(async () => (await call(page, "/api/computer/access")).value.policy.enabled).toBe(true);
+      .poll(async () => {
+        const response = await fetch(new URL("/api/computer/access", firstOrigin), {
+          headers: { "x-formicand-token": process.env.FORMICAND_API_TOKEN }
+        });
+        return (await response.json()).connected;
+      })
+      .toBe(false);
+    expect((await readFile(effects, "utf8")).trim().split("\n")).toHaveLength(2);
     await writeFile(
       permissions,
       JSON.stringify({ screenRecording: false, accessibility: true, postEventAccess: true })
     );
-    await native.close();
-    native = undefined;
     page = await launch();
     await openWindowSettings(page);
-    await expect(toggle()).toHaveAttribute("aria-pressed", "true");
-    await expect(toggle()).toBeEnabled();
-    expect((await call(page, "/api/computer/access")).value.policy.enabled).toBe(true);
-    expect(JSON.parse(await readFile(join(data, "computer-policy.json"), "utf8")).policy.enabled).toBe(true);
+    await expect(page.locator("[data-computer-state]")).toHaveText("请先开启屏幕录制和辅助功能");
+    await expect(page.locator('[data-computer-permission="screenRecording"]')).toBeEnabled();
     expect((await readFile(requests, "utf8")).trim().split("\n")).toHaveLength(2);
   } finally {
     await native?.close();
@@ -407,7 +346,7 @@ test("native settings allow selecting unshared targets directly, release project
   }
 });
 
-test("denying either system permission keeps access disabled and opens only its settings pane", async () => {
+test("denying either system permission opens only its settings pane and leaves windows unreachable", async () => {
   test.skip(process.platform !== "darwin", "Native settings acceptance requires macOS");
   test.setTimeout(90_000);
   const data = await mkdtemp(join(tmpdir(), "formicand-computer-permission-denied-"));
@@ -435,10 +374,8 @@ test("denying either system permission keeps access disabled and opens only its 
     const page = await native.firstWindow();
     await dismissModelSetup(page);
     await openWindowSettings(page);
-    const toggle = page.locator("#computer-access-enabled");
     const screen = page.locator('[data-computer-permission="screenRecording"]');
     const accessibility = page.locator('[data-computer-permission="accessibility"]');
-    await expect(toggle).toBeDisabled();
     await screen.click();
     await expect
       .poll(async () => native.evaluate(() => globalThis.__permissionSettingsUrls))
@@ -450,8 +387,6 @@ test("denying either system permission keeps access disabled and opens only its 
         "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
         "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
       ]);
-    await expect(toggle).toBeDisabled();
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect(screen).toBeEnabled();
     await expect(accessibility).toBeEnabled();
     await expect(page.locator("[data-computer-request]")).toHaveCount(0);
@@ -469,7 +404,6 @@ test("denying either system permission keeps access disabled and opens only its 
     ).status;
     expect(selectedStatus).toBe(403);
     expect((await readFile(requests, "utf8")).trim().split("\n")).toHaveLength(2);
-    expect(backend.approvals()).toBe(0);
   } finally {
     await native?.close();
     await backend?.close();

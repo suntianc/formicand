@@ -189,7 +189,6 @@ export default [
     ignores: [
       "src/platform/**",
       ".pi/runtime/cli-commands.ts",
-      "src/gui/macos-approval.ts",
       "src/gui/macos-driver.ts",
       "src/runtime/agent-wake.ts",
       "src/runtime/process-identity.ts",

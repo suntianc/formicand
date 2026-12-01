@@ -55,7 +55,7 @@ final class AgentPointerView: NSView {
     }
 }
 
-/// Paints the arrow, its tag and later click rings for a dark or light background.
+/// Paints the arrow and its tag for a dark or light background.
 @MainActor private func applyTone(_ panel: CursorPanel, light: Bool) {
     panel.light = light
     guard let content = panel.contentView as? AgentPointerView else { return }
@@ -165,25 +165,40 @@ private let cursorMargin: CGFloat = 22
             }
         }
     }
-    func ring() {
-        guard label.isEmpty, let layer = content.layer else { return }
+    /// A click dips the arrow about its tip like a pressed mouse, then a ring spreads from the tip.
+    func click() {
+        // A later cue may have replaced this drawing while the cursor was still gliding.
+        guard label.isEmpty, panel.contentView === content, let layer = content.layer else { return }
+        let pivot = CGPoint(x: layer.anchorPoint.x * layer.bounds.width, y: layer.anchorPoint.y * layer.bounds.height)
+        var pressed = CATransform3DMakeTranslation(localTip.x - pivot.x, localTip.y - pivot.y, 0)
+        pressed = CATransform3DScale(pressed, 0.8, 0.8, 1)
+        pressed = CATransform3DTranslate(pressed, pivot.x - localTip.x, pivot.y - localTip.y, 0)
+        let press = CAKeyframeAnimation(keyPath: "transform")
+        press.values = [CATransform3DIdentity, pressed, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
+        press.keyTimes = [0, 0.4, 1]
+        press.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        press.duration = 0.22
+        layer.add(press, forKey: "press")
+        // Formicand blue reads on both light and dark content.
+        let ink = NSColor(calibratedRed: 0.22, green: 0.41, blue: 0.957, alpha: 1)
         let circle = CAShapeLayer()
         circle.frame = NSRect(x: localTip.x - 20, y: localTip.y - 20, width: 40, height: 40)
-        circle.path = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 40, height: 40), transform: nil)
-        let ink = panel.light ? NSColor.white : NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 1)
-        circle.fillColor = ink.withAlphaComponent(panel.light ? 0.15 : 0.1).cgColor
-        circle.strokeColor = ink.withAlphaComponent(panel.light ? 0.5 : 0.35).cgColor
-        circle.lineWidth = 1.5
+        circle.path = CGPath(ellipseIn: CGRect(x: 1, y: 1, width: 38, height: 38), transform: nil)
+        circle.fillColor = ink.withAlphaComponent(0.22).cgColor
+        circle.strokeColor = ink.withAlphaComponent(0.9).cgColor
+        circle.lineWidth = 2
         circle.opacity = 0
         layer.insertSublayer(circle, at: 0)
         let grow = CABasicAnimation(keyPath: "transform.scale")
-        grow.fromValue = 0.4
+        grow.fromValue = 0.3
         grow.toValue = 1
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
-        fade.keyTimes = [0, 0.35, 1]
+        fade.keyTimes = [0, 0.4, 1]
         let group = CAAnimationGroup()
         group.animations = [grow, fade]
+        // The ring starts at the bottom of the dip, as the button would register the click.
+        group.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + 0.09
         group.duration = 0.6
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
         circle.add(group, forKey: "click")
@@ -196,10 +211,10 @@ private let cursorMargin: CGFloat = 22
             context.duration = min(0.45, max(0.18, Double(distance) / 1600))
             context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             panel.animator().setFrame(target, display: true)
-        }, completionHandler: { MainActor.assumeIsolated { ring() } })
+        }, completionHandler: { MainActor.assumeIsolated { click() } })
     } else {
         panel.setFrame(target, display: true)
-        ring()
+        click()
     }
     panel.orderFrontRegardless()
     return panel

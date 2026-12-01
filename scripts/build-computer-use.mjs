@@ -79,7 +79,6 @@ async function buildHelper(name, sources) {
   await writeFile(`${output}.sha256`, hash);
 }
 await mkdir("dist/src/gui", { recursive: true });
-await buildHelper("formicand-computer-use-consent", ["src/gui/macos-consent.swift"]);
 await buildHelper("formicand-computer-use", [
   "src/gui/macos-helper.swift",
   "src/gui/macos-cursor.swift",

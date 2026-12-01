@@ -36,7 +36,6 @@ export function installCuaGuest() {
         "dispatchStatus",
         "requiresObservation",
         "status",
-        "authorizationRequired",
         "nextStep"
       ];
       for (let index = 0; index < keys.length; index++) {

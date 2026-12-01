@@ -266,8 +266,6 @@ test("the actual CLI packer excludes retained Mac helpers and tolerates optional
     for (const file of [
       "dist/src/gui/formicand-computer-use",
       "dist/src/gui/formicand-computer-use.sha256",
-      "dist/src/gui/formicand-computer-use-consent",
-      "dist/src/gui/formicand-computer-use-consent.sha256",
       "dist/src/gui/formicand-computer-use.exe",
       "dist/src/gui/formicand-computer-use.exe.sha256",
       "dist/src/gui/formicand-computer-use-cua/cua-driver.exe",

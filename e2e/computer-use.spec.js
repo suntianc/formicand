@@ -34,7 +34,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
       await page.keyboard.press("Enter");
       await expect(access).toHaveJSProperty("open", true);
       await expect(page.locator("[data-computer-state]")).toContainText("执行主机窗口访问不可用");
-      await expect(settings.locator(".computer-setting button")).toHaveCount(4);
+      await expect(settings.locator(".computer-setting button")).toHaveCount(3);
       for (const button of await settings.locator(".computer-setting button").all()) {
         await expect(button).toBeDisabled();
         await expect(button).toBeHidden();
@@ -67,9 +67,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
   }
 });
 
-test("native window permission actions remain available on demand without granting access on open", async ({
-  page
-}) => {
+test("native window permission state is read on open without requesting anything", async ({ page }) => {
   const dashboard = await startDashboard();
   try {
     await page.addInitScript(() => {
@@ -78,32 +76,22 @@ test("native window permission actions remain available on demand without granti
         onPrepareClose() {},
         computerUse: async (request) => {
           window.computerOperations.push(request.operation);
-          return { enabled: false };
+          return { available: true, screenRecording: true, accessibility: true, postEventAccess: true };
         }
       };
     });
-    await page.route("**/api/computer/status", (route) =>
-      route.fulfill({
-        json: { available: true, screenRecording: true, accessibility: true, postEventAccess: true }
-      })
-    );
-    await page.route("**/api/computer/access", (route) =>
-      route.fulfill({ json: { policy: { enabled: false }, paused: false } })
-    );
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();
     const settings = page.locator("#settings-entry");
     await page.locator('[data-settings-section="tools"]').click();
     const access = settings.locator(".computer-setting");
-    await expect(access.getByRole("button", { name: "开启窗口访问", exact: true })).toBeHidden();
     await access.locator("summary").click();
-    await expect(access.getByRole("button", { name: "开启窗口访问", exact: true })).toBeEnabled();
+    await expect(access.locator("[data-computer-state]")).toHaveText("已开启");
     await expect(access.getByRole("button", { name: "屏幕录制已开启", exact: true })).toBeDisabled();
     await expect(access.getByRole("button", { name: "辅助功能已开启", exact: true })).toBeDisabled();
-    await expect(access.getByText("允许所有对话观察并操作全部应用窗口。", { exact: true })).toBeVisible();
     const operations = await page.evaluate(() => window.computerOperations);
     expect(operations.length).toBeGreaterThan(0);
-    expect(operations.every((operation) => operation === "policy-status")).toBe(true);
+    expect(operations.every((operation) => operation === "status")).toBe(true);
   } finally {
     await dashboard.stop();
   }

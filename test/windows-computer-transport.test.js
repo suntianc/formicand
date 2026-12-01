@@ -54,7 +54,7 @@ test("closing a target during dispatch releases the owner and preserves the nati
       await transport.request({ operation: "act", sessionId, behavior: "close", delivery }, signal);
     }
   });
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   const before = await transport.request({ operation: "status" });
   for (delivery of ["not_sent", "unknown", "sent"]) {
     const task = "task-" + delivery;
@@ -63,7 +63,7 @@ test("closing a target during dispatch releases the owner and preserves the nati
       computer.act(task, selected.sessionId, undefined, { type: "restore", restoreId: selected.restoreId }),
       { dispatchStatus: delivery }
     );
-    assert.equal(computer.access().paused, false);
+    assert.equal(computer.access().connected, true);
     assert.equal(computer.access().owner, null);
   }
   assert.equal((await transport.request({ operation: "status" })).pid, before.pid);

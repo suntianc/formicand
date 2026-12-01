@@ -517,9 +517,8 @@ export class CuaScriptController {
             Object.entries(failure.metadata)
               .filter(
                 ([key, value]) =>
-                  ["name", "stack", "status", "timeoutReason", "authorizationRequired", "nextStep"].includes(
-                    key
-                  ) && ["string", "number", "boolean"].includes(typeof value)
+                  ["name", "stack", "status", "timeoutReason", "nextStep"].includes(key) &&
+                  ["string", "number", "boolean"].includes(typeof value)
               )
               .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 2048) : value])
           )),

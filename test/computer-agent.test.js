@@ -14,9 +14,9 @@ import { createDashboardApplication } from "../dist/src/dashboard/application.js
 import { createImageArchive } from "../dist/src/tools/image-archive.js";
 import { withoutMainState } from "./fixtures/main-state.mjs";
 
-for (const globalPolicy of [false, true, "run-exit"])
+for (const runExit of [false, true])
   test(
-    `${globalPolicy ? (globalPolicy === "run-exit" ? "global policy + new conversation + automatic release when the work ends: " : "global policy + selection + renewal + revocation: ") : ""}real Pi CUA loop delivers native images and consumes successive observations through HTTP (fixture driver)`,
+    `${runExit ? "new conversation + automatic release when the work ends" : "selection + desktop disconnect"}: real Pi CUA loop delivers native images and consumes successive observations through HTTP (fixture driver)`,
     { timeout: 80_000 },
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), "formicand-computer-agent-"));
@@ -31,8 +31,7 @@ for (const globalPolicy of [false, true, "run-exit"])
       let grant,
         dashboard,
         actionIndex = 0,
-        now = Date.now(),
-        firstExpiresAt;
+        now = Date.now();
       const target = {
         pid: 11,
         windowId: 12,
@@ -42,30 +41,19 @@ for (const globalPolicy of [false, true, "run-exit"])
       };
       const image =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-      const steps = globalPolicy
-        ? [
-            "computer_status",
-            "computer_discover",
-            "computer_select",
-            "computer_observe",
-            "computer_wait",
-            "computer_act",
-            "computer_act",
-            "computer_act",
-            "computer_act",
-            "computer_act",
-            ...(globalPolicy === "run-exit" ? [] : ["computer_release", "computer_status"])
-          ]
-        : [
-            "computer_status",
-            "computer_observe",
-            "computer_wait",
-            "computer_act",
-            "computer_act",
-            "computer_act",
-            "computer_act",
-            "computer_act"
-          ];
+      const steps = [
+        "computer_status",
+        "computer_discover",
+        "computer_select",
+        "computer_observe",
+        "computer_wait",
+        "computer_act",
+        "computer_act",
+        "computer_act",
+        "computer_act",
+        "computer_act",
+        ...(runExit ? [] : ["computer_release", "computer_status"])
+      ];
       const actions = [
         { type: "press", elementId: "button" },
         { type: "set_value", elementId: "field", value: "Formicand AX 中文 😀" },
@@ -93,13 +81,10 @@ for (const globalPolicy of [false, true, "run-exit"])
         if (name) {
           const observed = input.messages.findLast((message) => message.role === "tool");
           const result = observed && JSON.parse(withoutMainState(observed.content));
-          if (result?.session?.sessionId) {
-            grant = result.session;
-            firstExpiresAt ??= grant.expiresAt;
-          }
-          if (globalPolicy && name === "computer_observe") now += 300_001;
-          if (globalPolicy === true && name === "computer_status" && index > 0)
-            await dashboard.computerHostRequest({ operation: "policy", enabled: false, mode: "control" });
+          if (result?.session?.sessionId) grant = result.session;
+          if (name === "computer_observe") now += 300_001;
+          if (!runExit && name === "computer_status" && index > 0)
+            dashboard.routePorts.computer.connect(false);
           const params =
             name === "computer_discover"
               ? {}
@@ -144,7 +129,7 @@ for (const globalPolicy of [false, true, "run-exit"])
             ]
           });
           send({}, "tool_calls");
-        } else if (globalPolicy === "run-exit" && index === steps.length) {
+        } else if (runExit && index === steps.length) {
           send({ reasoning_content: "fixture thinking" });
           send({}, "stop");
         } else {
@@ -235,8 +220,7 @@ for (const globalPolicy of [false, true, "run-exit"])
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body)
         });
-      if (globalPolicy === "run-exit")
-        await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "control" });
+      dashboard.routePorts.computer.connect(true);
       assert.equal(
         (await post("/api/tasks", { taskId: "computer-agent", goal: "isolated CUA protocol" })).status,
         201
@@ -257,15 +241,6 @@ for (const globalPolicy of [false, true, "run-exit"])
           assert.ok(JSON.parse(await readFile(record, "utf8")).settledAt, "closing waits for Main to settle");
         }
       });
-      if (globalPolicy)
-        await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "control" });
-      else
-        grant = await dashboard.computerHostRequest({
-          operation: "authorize",
-          taskId: "computer-agent",
-          ...target,
-          mode: "control"
-        });
       assert.equal(
         (await post("/api/tasks/computer-agent/run", { prompt: "Perform the isolated CUA protocol." }))
           .status,
@@ -278,20 +253,21 @@ for (const globalPolicy of [false, true, "run-exit"])
         // the resident Main alive; the release is checked here as well, since
         // it happens at that same boundary rather than at process exit.
         const released =
-          globalPolicy !== "run-exit" ||
-          dashboard.routePorts.computer.current("computer-agent")?.state === "ended";
+          !runExit || dashboard.routePorts.computer.current("computer-agent")?.state === "ended";
         if ((task.status === "completed" || task.status === "failed") && released) break;
         await delay(100);
       }
       assert.equal(task.status, "completed");
-      assert.equal(requests.length, steps.length + (globalPolicy === "run-exit" ? 2 : 1));
+      assert.equal(requests.length, steps.length + (runExit ? 2 : 1));
       const visibleTools = requests[0].tools.map((tool) => tool.function.name);
       for (const name of [
         "computer_status",
         "computer_observe",
         "computer_wait",
         "computer_act",
-        ...(globalPolicy ? ["computer_discover", "computer_select", "computer_release"] : [])
+        "computer_discover",
+        "computer_select",
+        "computer_release"
       ])
         assert.ok(
           visibleTools.includes(name),
@@ -339,19 +315,16 @@ for (const globalPolicy of [false, true, "run-exit"])
         assert.equal(typeof result.observation.observationId, "string");
         assert.equal(result.observation.image, undefined);
       }
-      if (globalPolicy === "run-exit") {
+      if (runExit) {
         assert.equal(dashboard.routePorts.computer.current("computer-agent").state, "ended");
-        assert.equal(dashboard.routePorts.computer.access().policy.enabled, true);
-      } else if (globalPolicy) {
+        assert.equal(dashboard.routePorts.computer.access().connected, true);
+      } else {
         const finalStatus = JSON.parse(
           withoutMainState(requests.at(-1).messages.findLast((message) => message.role === "tool").content)
         );
-        assert.equal(finalStatus.authorizationRequired, true);
-        assert.equal(finalStatus.access.policy.enabled, false);
-        assert.match(finalStatus.nextStep, /设置中开启窗口访问/);
-        assert.doesNotMatch(finalStatus.nextStep, /会话菜单|并授权/);
+        assert.equal(finalStatus.access.connected, false);
+        assert.match(finalStatus.nextStep, /桌面版/);
         assert.equal(finalStatus.session.state, "ended");
-        assert.ok(now > firstExpiresAt);
       }
       assert.equal(
         dashboard.routePorts.computer

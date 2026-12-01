@@ -63,12 +63,13 @@ async function fixture(t, frameMetadata = () => ({}), act) {
   t.after(async () => {
     if (previous === undefined) delete process.env.FORMICAND_DASHBOARD_URL;
     else process.env.FORMICAND_DASHBOARD_URL = previous;
-    computer.stop("task", "ended");
+    computer.finishTask("task");
     server.closeAllConnections();
     await new Promise((done) => server.close(done));
     await rm(taskDirectory, { recursive: true, force: true });
   });
-  const session = await computer.authorize("task", target.pid, target.windowId, "control");
+  computer.connect(true);
+  const session = await computer.select("task", target.pid, target.windowId, "control");
   const tools = new Map();
   registerComputerTools({ registerTool: (tool) => tools.set(tool.name, tool) }, "task", taskDirectory);
   const execute = (name, params, signal) =>

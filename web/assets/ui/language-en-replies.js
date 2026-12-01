@@ -67,7 +67,6 @@ export default {
   分钟: " minutes ",
   " 分无进展": " min without progress",
   " 小时无进展": " h without progress",
-  "允许所有对话观察并操作全部应用窗口。": "Let every conversation observe and operate all app windows.",
   "此格式可下载后用系统应用打开。": "Download this format and open it with a compatible app.",
   "系统密钥库不可用，本次会话凭据仅保存在内存中":
     "System key storage is unavailable. This session credential will stay in memory.",

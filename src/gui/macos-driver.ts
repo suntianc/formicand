@@ -214,17 +214,6 @@ export class MacComputerDriver implements ComputerDriver {
     // A person may spend longer than an ordinary operation confirming macOS UI.
     return this.request({ operation: "permissions", permission }, undefined, 5 * 60_000);
   }
-  async windowConsent(action: "check" | "commit" | "pause" | "forget", backendId: string, receipt: string) {
-    const reply = await this.request<{ state: unknown }>({
-      operation: "window-consent",
-      action,
-      backendId,
-      receipt
-    });
-    if (reply.state !== "active" && reply.state !== "paused" && reply.state !== "absent")
-      throw Error("无效的窗口授权状态");
-    return reply.state;
-  }
   observe(
     target: ComputerWindow,
     signal: AbortSignal,

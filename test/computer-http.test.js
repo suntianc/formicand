@@ -69,7 +69,7 @@ test("a lost HTTP response after action dispatch reports unknown and never retri
   }
 });
 
-test("computer HTTP consumes only desktop grants and isolates tasks, observations and pause", async () => {
+test("computer HTTP follows the desktop connection and isolates tasks, observations and stops", async () => {
   const root = await mkdtemp(join(tmpdir(), "formicand-computer-http-"));
   await writeFile(join(root, "config.json"), "{}");
   await symlink(resolve("web"), join(root, "web"));
@@ -159,12 +159,11 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       (await post("/api/tasks/computer-task/computer/observe", { sessionId: "forged" })).status,
       403
     );
-    const grant = await dashboard.computerHostRequest({
-      operation: "authorize",
-      taskId: "computer-task",
-      ...target,
-      mode: "control"
-    });
+    assert.equal((await post("/api/tasks/computer-task/computer/open-app", { app: "Probe" })).status, 403);
+    dashboard.routePorts.computer.connect(true);
+    const grant = (
+      await (await post("/api/tasks/computer-task/computer/select", { ...target, mode: "control" })).json()
+    ).session;
     const observed = await (
       await post("/api/tasks/computer-task/computer/observe", { sessionId: grant.sessionId })
     ).json();
@@ -231,10 +230,9 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
           "computer_act"
         ]
       );
-      const deniedLaunch = await tools.get("computer_open_app").execute("launch", { app: "Probe" });
-      assert.equal(deniedLaunch.details.status, 403);
       const ready = await tools.get("computer_status").execute("status", {});
-      assert.equal(ready.details.authorizationRequired, false);
+      assert.equal(ready.details.access.connected, true);
+      assert.match(ready.details.nextStep, /当前目标窗口/);
       assert.equal(ready.details.session.sessionId, grant.sessionId);
       const imageResult = await tools
         .get("computer_observe")
@@ -352,15 +350,14 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       if (previousBase === undefined) delete process.env.FORMICAND_DASHBOARD_URL;
       else process.env.FORMICAND_DASHBOARD_URL = previousBase;
     }
-    await dashboard.computerHostRequest({ operation: "pause" });
-    const pausedPreviousBase = process.env.FORMICAND_DASHBOARD_URL;
+    dashboard.routePorts.computer.connect(false);
+    const disconnectedPreviousBase = process.env.FORMICAND_DASHBOARD_URL;
     process.env.FORMICAND_DASHBOARD_URL = base;
     try {
-      const paused = await agentTools.get("computer_status").execute("paused", {});
-      assert.equal(paused.details.authorizationRequired, true);
-      assert.equal(paused.details.availability.screenRecording, true);
-      assert.match(paused.details.nextStep, /设置或人工接管栏/);
-      assert.equal(paused.details.availability.windows, undefined);
+      const disconnected = await agentTools.get("computer_status").execute("disconnected", {});
+      assert.equal(disconnected.details.availability.screenRecording, true);
+      assert.match(disconnected.details.nextStep, /桌面版/);
+      assert.equal(disconnected.details.availability.windows, undefined);
       const denied = await agentTools
         .get("computer_observe")
         .execute("expired", { sessionId: grant.sessionId }, undefined, undefined, {
@@ -368,19 +365,18 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
         });
       assert.equal(denied.isError, true);
       assert.equal(denied.details.status, 403);
-      assert.equal(denied.details.authorizationRequired, true);
       assert.equal(denied.details.dispatchStatus, "not_sent");
       assert.match(denied.details.nextStep, /computer_status/);
     } finally {
-      if (pausedPreviousBase === undefined) delete process.env.FORMICAND_DASHBOARD_URL;
-      else process.env.FORMICAND_DASHBOARD_URL = pausedPreviousBase;
+      if (disconnectedPreviousBase === undefined) delete process.env.FORMICAND_DASHBOARD_URL;
+      else process.env.FORMICAND_DASHBOARD_URL = disconnectedPreviousBase;
     }
     assert.equal(
       (await post("/api/tasks/computer-task/computer/observe", { sessionId: grant.sessionId })).status,
       403
     );
     const status = await (await fetch(`${base}/api/tasks/computer-task/computer`)).json();
-    assert.equal(status.session.state, "paused");
+    assert.equal(status.session.state, "ended");
     assert.deepEqual(effects, ["activate", "activate", "press"]);
     assert.equal(
       (await (await fetch(`${base}/api/tasks/computer-task/computer/preview`)).json()).preview,
@@ -394,23 +390,20 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
       ).status,
       403
     );
-    for (const path of ["/api/computer/policy", "/api/tasks/computer-task/computer/resume"])
+    for (const path of [
+      "/api/computer/policy",
+      "/api/tasks/computer-task/computer/resume",
+      "/api/tasks/computer-task/computer/pause"
+    ])
       assert.equal((await post(path, { enabled: true, mode: "control" })).status, 404);
     assert.equal(
       (await post("/api/tasks/computer-task/computer/select", { ...target, mode: "control" })).status,
       403
     );
-    await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "observe" });
-    assert.equal(
-      (await post("/api/tasks/computer-task/computer/select", { ...target, mode: "control" })).status,
-      403
-    );
-    assert.equal((await post("/api/tasks/computer-task/computer/open-app", { app: "Probe" })).status, 403);
-    await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "control" });
+    dashboard.routePorts.computer.connect(true);
     const opened = await post("/api/tasks/computer-task/computer/open-app", { app: "Probe" });
     assert.equal(opened.status, 200);
     assert.equal((await opened.json()).activate, false);
-    await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "observe" });
     const discovered = await (await post("/api/tasks/computer-task/computer/discover", {})).json();
     assert.deepEqual(discovered.windows, [target]);
     const selected = (
@@ -427,31 +420,20 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
     );
     await post("/api/tasks/computer-task/computer/observe", { sessionId: selected.sessionId });
     assert.equal(finished, false);
-    await dashboard.computerHostRequest({ operation: "pause" });
-    assert.equal((await queued).status, 403);
-    assert.equal(
-      (await post("/api/tasks/other-task/computer/select", { ...target, mode: "observe" })).status,
-      403
-    );
-    await dashboard.computerHostRequest({ operation: "resume" });
-    const restored = (await (await fetch(`${base}/api/tasks/computer-task/computer`)).json()).session;
-    assert.notEqual(restored.sessionId, selected.sessionId);
     assert.equal((await post("/api/tasks/computer-task/action", { action: "cancel" })).status, 200);
+    const other = (await (await queued).json()).session;
+    assert.equal(other.state, "active");
     assert.equal(
       (await post("/api/tasks/computer-task/computer/select", { ...target, mode: "observe" })).status,
-      403
+      409
     );
-    const other = (
-      await (await post("/api/tasks/other-task/computer/select", { ...target, mode: "observe" })).json()
-    ).session;
-    assert.equal(other.state, "active");
-    await dashboard.computerHostRequest({ operation: "policy", enabled: false, mode: "observe" });
+    dashboard.routePorts.computer.connect(false);
     assert.equal(
       (await post("/api/tasks/other-task/computer/observe", { sessionId: other.sessionId })).status,
       403
     );
-    assert.equal((await (await fetch(`${base}/api/computer/access`)).json()).policy.enabled, false);
-    await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "observe" });
+    assert.equal((await (await fetch(`${base}/api/computer/access`)).json()).connected, false);
+    dashboard.routePorts.computer.connect(true);
     let arrived;
     const entered = new Promise((resolve) => {
       arrived = resolve;
@@ -473,8 +455,7 @@ test("computer HTTP consumes only desktop grants and isolates tasks, observation
     dashboard.server.once("request", arrived);
     oldRequest.write(lateBody.slice(0, 1));
     await entered;
-    dashboard.routePorts.computer.stop("other-task", "ended");
-    await dashboard.computerHostRequest({ operation: "resume" });
+    dashboard.routePorts.computer.finishTask("other-task");
     oldRequest.end(lateBody.slice(1));
     assert.equal(await lateResponse, 403);
     assert.equal(dashboard.routePorts.computer.current("other-task").state, "ended");

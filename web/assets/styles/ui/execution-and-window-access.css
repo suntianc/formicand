@@ -387,18 +387,6 @@
   }
 }
 
-/* Window access is requested for a concrete conversation and target. */
-.session-menu #computer-access.is-controlling {
-  color: var(--ui-success);
-  background: light-dark(#e7f1e9, #a0bdab0d);
-}
-.computer-live-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--ui-success);
-}
 .computer-control-bar {
   display: flex;
   gap: 8px 10px;
@@ -494,60 +482,6 @@
 }
 .computer-control-bar[hidden] {
   display: none;
-}
-
-/* Window access status beside the conversation title. */
-.computer-status-pill {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  height: 24px;
-  padding: 0 3px 0 10px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
-  color: var(--ui-text);
-  font-size: var(--ui-type-caption);
-  white-space: nowrap;
-}
-.computer-status-pill[hidden] {
-  display: none;
-}
-.computer-status-pill [data-computer-label] {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-}
-.computer-status-pill[data-state="paused"] .computer-live-dot {
-  background: var(--color-warn, var(--ui-muted));
-}
-.computer-pill-action {
-  flex: 0 0 auto;
-  height: 18px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--ui-text) 10%, transparent);
-  color: var(--ui-text);
-  font: 600 var(--ui-type-caption)/18px var(--ui-font);
-  cursor: pointer;
-  transition: background-color var(--motion-fast);
-}
-.computer-pill-action[hidden] {
-  display: none;
-}
-.computer-pill-action:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ui-text) 16%, transparent);
-}
-.computer-pill-action:focus-visible {
-  outline: 1px solid var(--ui-accent);
-  outline-offset: 2px;
-}
-.computer-pill-action:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 @media (max-width: 900px) {

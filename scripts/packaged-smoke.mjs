@@ -28,7 +28,7 @@ export async function runPackagedSmoke() {
     name.startsWith("formicand-computer-use")
   );
   const expectedHelpers = {
-    darwin: ["formicand-computer-use", "formicand-computer-use-consent"],
+    darwin: ["formicand-computer-use"],
     win32: ["formicand-computer-use.exe", "formicand-computer-use-cua"],
     linux: []
   };

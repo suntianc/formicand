@@ -9,7 +9,6 @@ test("returning to the current window cancels unfinished discovery and stale clo
   let calls = 0;
   let closed;
   const driver = {
-    automaticWindowAccess: true,
     exclusiveDesktop: true,
     onTargetClosed(callback) {
       closed = callback;
@@ -24,7 +23,7 @@ test("returning to the current window cancels unfinished discovery and stale clo
     }
   };
   const computer = new ComputerUse(driver);
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   const original = await computer.select("A", 2, 3, "control");
   const first = computer.select("A", 2, 4, "control");
   await entered.promise;
@@ -38,7 +37,7 @@ test("returning to the current window cancels unfinished discovery and stale clo
   closed(original.sessionId);
   assert.equal(computer.current("B").sessionId, next.sessionId);
 });
-test("native authorization interrupted during discovery releases the request without binding", async () => {
+test("a selection interrupted during discovery releases the request without binding", async () => {
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
   const computer = new ComputerUse({
@@ -49,16 +48,13 @@ test("native authorization interrupted during discovery releases the request wit
     }
   });
   const controller = new AbortController();
-  computer.stop("A");
-  computer.takeOver();
-  const request = computer.authorize("A", 2, 3, "control", controller.signal);
+  computer.connect(true);
+  const request = computer.select("A", 2, 3, "control", controller.signal);
   await entered.promise;
   controller.abort();
   release.resolve();
   await assert.rejects(request);
   assert.equal(computer.access().owner, null);
-  assert.equal(computer.access("A").paused, true);
-  assert.equal(computer.access("A").taskBlocked, true);
 });
 test("reselecting a vanished owner frees the desktop; a missing unrelated window preserves it", async () => {
   let windows = [target];
@@ -66,7 +62,7 @@ test("reselecting a vanished owner frees the desktop; a missing unrelated window
     exclusiveDesktop: true,
     status: async () => ({ available: true, screenRecording: true, accessibility: true, windows })
   });
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   await computer.select("A", 2, 3, "control");
   await assert.rejects(computer.select("A", 2, 4, "control"), { errorCode: "target_closed" });
   assert.equal(computer.access().owner.taskId, "A");
@@ -80,7 +76,6 @@ test("a busy Windows desktop rejects a competing task, and stopping a task frees
   const ready = Promise.withResolvers();
   const driver = {
     exclusiveDesktop: true,
-    automaticWindowAccess: true,
     actionTypes: ["press", "restore"],
     async status() {
       await ready.promise;
@@ -89,30 +84,27 @@ test("a busy Windows desktop rejects a competing task, and stopping a task frees
     async prepare() {}
   };
   const computer = new ComputerUse(driver);
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   const selecting = computer.select("A", 2, 3, "control");
   await assert.rejects(computer.select("B", 2, 3, "control"), { errorCode: "desktop_busy" });
   ready.resolve();
   const a = await selecting;
   assert.deepEqual(a.actionTypes, ["press"]);
-  await assert.rejects(computer.authorize("B", 2, 3, "control"), { errorCode: "desktop_busy" });
   await assert.rejects(computer.act("A", a.sessionId, "old", { type: "type", text: "sample" }), {
     errorCode: "unsupported_action",
     dispatchStatus: "not_sent"
   });
-  computer.stop("A");
-  assert.equal(computer.access("A").taskBlocked, false);
+  computer.finishTask("A");
   const b = await computer.select("B", 2, 3, "observe");
   assert.deepEqual(b.actionTypes, []);
   await assert.rejects(computer.observe("A", a.sessionId), { errorCode: "session_unavailable" });
 });
 
-test("automatic Windows sessions retain fresh observations across five minutes and end with their task", async () => {
+test("window sessions have no time limit and end with their task", async () => {
   let now = 0;
   let sent = 0;
   const computer = new ComputerUse(
     {
-      automaticWindowAccess: true,
       actionTypes: ["click", "key", "type"],
       status: async () => ({
         available: true,
@@ -136,9 +128,8 @@ test("automatic Windows sessions retain fresh observations across five minutes a
     },
     () => now
   );
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   const session = await computer.select("A", 2, 3, "control");
-  assert.equal(session.expiresAt, null);
   now = 299_999;
   const frame = await computer.observe("A", session.sessionId);
   assert.deepEqual(frame.actionTypes, ["key"]);
@@ -163,7 +154,6 @@ test("a window omitted by discovery during restore keeps its native binding", as
   let visible = true;
   let minimized = false;
   const computer = new ComputerUse({
-    automaticWindowAccess: true,
     exclusiveDesktop: true,
     status: async () => ({
       available: true,
@@ -177,7 +167,7 @@ test("a window omitted by discovery during restore keeps its native binding", as
       return { ...target, minimized };
     }
   });
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   const selected = await computer.select("A", 2, 3, "control");
   visible = false;
   await assert.rejects(computer.select("A", 2, 3, "control"), { errorCode: "target_unavailable" });

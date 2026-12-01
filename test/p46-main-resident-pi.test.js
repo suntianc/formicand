@@ -812,7 +812,7 @@ test("a resident computer_status follows its backend to a new port", { timeout: 
   assert.equal(f.requests.length, 4);
   const last = f.requests[3].messages.findLast((message) => message.role === "tool");
   assert.doesNotMatch(JSON.stringify(last?.content), /transport_failed/);
-  assert.match(JSON.stringify(last?.content), /authorizationRequired/);
+  assert.match(JSON.stringify(last?.content), /nextStep/);
 });
 
 test(

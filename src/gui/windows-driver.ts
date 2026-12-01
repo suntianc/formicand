@@ -37,9 +37,7 @@ function windowRecord(input: unknown): input is ComputerWindow {
   );
 }
 export class WindowsComputerDriver implements ComputerDriver {
-  readonly reselectAfterPause = true;
   readonly exclusiveDesktop = true;
-  readonly automaticWindowAccess = true;
   readonly actionTypes = ["click", "press", "set_value", "key", "type", "restore", "activate"] as const;
   private readonly transport: WindowsComputerTransport;
   private sessionId?: string;

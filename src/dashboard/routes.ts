@@ -37,7 +37,6 @@ import { handleUploadRequest } from "./upload-routes.js";
 import { handleBrowserHandoffRequest } from "./browser-handoff-routes.js";
 import { handleComputerRequest } from "./computer-routes.js";
 import type { ComputerUse } from "../gui/computer-use.js";
-import type { ComputerApproval } from "./computer-approval.js";
 
 import type { createWebSearchSettings } from "./web-search-settings.js";
 import type { createModelSettings } from "./model-settings.js";
@@ -109,7 +108,6 @@ export interface DashboardRoutePorts {
   uploads?: InputStore;
   computer: ComputerUse;
   computerHostRequest?: (input: unknown, signal?: AbortSignal) => Promise<unknown>;
-  computerApproval?: ComputerApproval;
   dashboardUrl: string;
   uiRoot: string;
   webSearchSettings: ReturnType<typeof createWebSearchSettings>;
@@ -199,8 +197,6 @@ export function createDashboardHandler(
           throw new HttpError(409, "后端身份已改变，请重新连接", "backend_identity_changed");
         if (request.url === "/api/host/computer/connect") {
           if (principal.kind !== "host") throw new HttpError(403, "仅限桌面宿主", "host_credential_required");
-          if (!ports.computer.automaticWindowAccess || ports.computerApproval)
-            throw new HttpError(404, "此主机不支持自动窗口访问");
           if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt"].includes(key)))
             throw new HttpError(400, "无效的桌面连接");
           if (response.destroyed) return;
@@ -209,94 +205,20 @@ export function createDashboardHandler(
           response.once("close", () => {
             clearInterval(heartbeat);
             desktopConnections.delete(response);
-            if (!desktopConnections.size) {
-              ports.computer.configurePolicy({ enabled: false, mode: "control" });
-              ports.computer.releaseSessions();
-            }
+            if (!desktopConnections.size) ports.computer.connect(false);
           });
-          ports.computer.configurePolicy({ enabled: true, mode: "control" });
+          ports.computer.connect(true);
           response.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
           response.write("connected\n");
           return;
         }
-        if (request.url === "/api/host/computer/approve") {
-          if (!ports.computerApproval) throw new HttpError(404, "请使用与执行后端版本一致的 Windows 桌面版");
-          if (principal.kind !== "host")
-            throw new HttpError(403, "只有执行主机可以请求本机确认", "host_credential_required");
-          if (Object.keys(body).some((key) => !["backendId", "pid", "startedAt", "remember"].includes(key)))
-            throw new HttpError(400, "无效的本机身份验证请求");
-          if (body.remember !== undefined && body.remember !== true)
-            throw new HttpError(400, "无效的授权用途");
-          const controller = new AbortController();
-          let issued: string | undefined;
-          const disconnected = () => {
-            if (!response.writableFinished) {
-              controller.abort();
-              if (issued) ports.computerApproval?.revokeIfCurrent(issued);
-            }
-          };
-          const finished = () => response.off("close", disconnected);
-          response.once("close", disconnected);
-          response.once("finish", finished);
-          try {
-            const approval = await ports.computerApproval.approve(
-              identity,
-              controller.signal,
-              body.remember === true
-            );
-            if (controller.signal.aborted) {
-              ports.computerApproval.revokeIfCurrent(approval.token);
-              return;
-            }
-            issued = approval.token;
-            response.setHeader("cache-control", "no-store");
-            sendJson(response, 200, { ...identity, approval });
-          } catch (error) {
-            response.off("close", disconnected);
-            response.off("finish", finished);
-            throw error;
-          }
-          return;
-        }
-        const input = body.input as { operation?: unknown; enabled?: unknown } | undefined;
-        const hostOnly = input?.operation === "permissions" || input?.operation === "retry-consent";
+        const input = body.input as { operation?: unknown } | undefined;
         const safe =
           input?.operation === "status" ||
           input?.operation === "access" ||
-          hostOnly ||
-          input?.operation === "pause" ||
-          input?.operation === "end" ||
-          input?.operation === "release-sessions" ||
-          (input?.operation === "policy" && input.enabled === false);
-        if (principal.kind !== "host" && (hostOnly || (!safe && input?.operation !== "revoke-approval")))
+          input?.operation === "release-sessions";
+        if (principal.kind !== "host" && !safe)
           throw new HttpError(403, "请在执行主机处理窗口访问权限", "host_credential_required");
-        if (
-          !ports.computerApproval &&
-          !(
-            input?.operation === "access" ||
-            input?.operation === "status" ||
-            input?.operation === "release-sessions"
-          )
-        )
-          throw new HttpError(400, "此主机使用自动窗口访问");
-        if (
-          !safe &&
-          !ports.computerApproval?.valid(request.headers["x-computer-approval"] as string | undefined)
-        )
-          throw new HttpError(403, "请先完成本机身份验证", "host_approval_required");
-        if (input?.operation === "revoke-approval") {
-          if (Object.keys(input).length !== 1) throw new HttpError(400, "无效的本机身份验证请求");
-          ports.computerApproval?.revoke();
-          sendJson(response, 200, { ...identity, result: null });
-          return;
-        }
-        if (
-          input?.operation === "pause" ||
-          input?.operation === "end" ||
-          input?.operation === "release-sessions"
-        )
-          ports.computerApproval?.cancelPending();
-        if (input?.operation === "policy" && input.enabled === false) ports.computerApproval?.revoke();
         const result = await ports.computerHostRequest(body.input, responseSignal(response));
         if (!response.destroyed) sendJson(response, 200, { ...identity, result });
         return;
@@ -377,17 +299,7 @@ export function createDashboardHandler(
         ))
       )
         return;
-      if (
-        await handleComputerRequest(
-          request,
-          response,
-          url,
-          ports.computer,
-          locateTask,
-          ports.computerHostRequest
-        )
-      )
-        return;
+      if (await handleComputerRequest(request, response, url, ports.computer, locateTask)) return;
       if (
         ports.projectData &&
         (await handleProjectDataRequest(request, response, url, {
