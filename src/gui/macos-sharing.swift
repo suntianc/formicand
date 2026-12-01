@@ -42,6 +42,9 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
     private var expandedSize = NSSize.zero
     private var collapsed = false
     private var slot = 0
+    /// Gaps from the top-right corner of the client to that of the expanded panel, once dragged.
+    private var offset: NSPoint?
+    private var placed: NSRect?
     private var follower: Timer?
     private let ended: (Bool) -> Void
     init(ended: @escaping (Bool) -> Void) { self.ended = ended }
@@ -72,6 +75,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let root = NSView(frame: NSRect(origin: .zero, size: expandedSize))
         screen = NSView(frame: root.bounds)
@@ -138,24 +142,44 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         paintToggle()
         place()
     }
-    /// Docks to the client window's bottom-right corner and keeps the panel
-    /// just above that window, so other apps in front of Formicand stay in front.
+    /// Keeps the panel at the same place on the client window: by default on
+    /// the right, a little above the middle. A drag moves that place. The panel
+    /// stays just above the client window, so apps in front of Formicand stay in front.
     @MainActor private func place() {
         guard let panel else { return }
-        let size = collapsed ? NSSize(width: chip.frame.width, height: chip.frame.height) : expandedSize
         let client = clientWindow()
         let area: NSRect
         switch client {
         case .some(.none):
             if panel.isVisible { panel.orderOut(nil) }
             return
-        case .some(.some(let window)): area = window.frame.insetBy(dx: 14, dy: 14)
-        case .none: area = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.insetBy(dx: 12, dy: 12) ?? .zero
+        case .some(.some(let window)): area = window.frame
+        case .none: area = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
         }
-        let right = area.maxX - (expandedSize.width + 10) * CGFloat(slot)
-        let frame = NSRect(x: right - size.width, y: area.minY, width: size.width, height: size.height)
-        if collapsed { chip.setFrameOrigin(.zero) } else { chip.setFrameOrigin(NSPoint(x: 8, y: expandedSize.height - 32)) }
+        // The expanded rectangle; collapsed, the chip keeps its place at its top-left.
+        func expanded(from frame: NSRect) -> NSRect {
+            collapsed
+                ? NSRect(x: frame.minX - 8, y: frame.maxY + 8 - expandedSize.height, width: expandedSize.width, height: expandedSize.height)
+                : frame
+        }
+        if let last = placed, panel.isVisible, panel.frame.origin != last.origin {
+            let moved = expanded(from: panel.frame)
+            offset = NSPoint(x: area.maxX - moved.maxX, y: area.maxY - moved.maxY)
+        }
+        let gap = offset ?? NSPoint(
+            x: 14,
+            y: max(56, (area.height - expandedSize.height) * 0.3) + (expandedSize.height + 10) * CGFloat(slot))
+        var rect = NSRect(x: area.maxX - gap.x - expandedSize.width, y: area.maxY - gap.y - expandedSize.height,
+                          width: expandedSize.width, height: expandedSize.height)
+        let bounds = area.insetBy(dx: 8, dy: 8)
+        rect.origin.x = min(max(rect.minX, bounds.minX), bounds.maxX - rect.width)
+        rect.origin.y = min(max(rect.minY, bounds.minY), bounds.maxY - rect.height)
+        let frame = collapsed
+            ? NSRect(x: rect.minX + 8, y: rect.maxY - 8 - chip.frame.height, width: chip.frame.width, height: chip.frame.height)
+            : rect
+        chip.setFrameOrigin(collapsed ? .zero : NSPoint(x: 8, y: expandedSize.height - 8 - chip.frame.height))
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        placed = frame
         if case .some(.some(let window)) = client {
             panel.level = .normal
             panel.order(.above, relativeTo: window.number)
