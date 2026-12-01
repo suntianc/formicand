@@ -96,7 +96,11 @@ export function registerMainLifecycle(
   pi.on("tool_call", (event) => {
     if (requestedVisibleAnswer) return { block: true, reason: "这次补答只需根据已有观察给用户说明结果。" };
     if (event.toolName.startsWith("computer_") || event.toolName === "cua_script") usedComputer = true;
-    if (usedComputer && event.toolName === "bash" && isWindowsForegroundCommand(event.input.command))
+    if (
+      usedComputer &&
+      (event.toolName === "bash" || event.toolName === "powershell") &&
+      isWindowsForegroundCommand(event.input.command)
+    )
       return {
         block: true,
         reason: "请保持用户的前台窗口。使用目标窗口提供的后台动作，无法继续时向用户说明受阻步骤。"

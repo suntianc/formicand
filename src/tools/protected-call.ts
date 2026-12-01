@@ -1,5 +1,6 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { ProtectedPaths } from "./protected-paths.js";
+import { powershellWrites } from "./powershell-writes.js";
 
 /**
  * The protected-path rule at the tool-call boundary.
@@ -108,6 +109,8 @@ function writeTargets(toolName: string, input: unknown): ShellWrite[] {
     return typeof path === "string" && path ? [{ path }] : [];
   }
   if (toolName === "bash") return typeof value.command === "string" ? shellWrites(value.command) : [];
+  if (toolName === "powershell")
+    return typeof value.command === "string" ? powershellWrites(value.command, shellWrites) : [];
   return [];
 }
 
