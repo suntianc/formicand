@@ -122,6 +122,8 @@ export function installCuaGuest() {
       this.observation = null;
       this.requiresObservation = true;
       const value = await call("computer_act", { sessionId: this.sessionId, observationId, action });
+      // The tool follows a window the action opened; later calls use its session.
+      if (value.followedWindow?.sessionId) this.sessionId = value.followedWindow.sessionId;
       this.observation = value.observation || null;
       if (action.type === "restore") return value;
       if (value.requiresObservation) throw observationRequired(value);

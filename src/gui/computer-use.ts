@@ -808,6 +808,30 @@ export class ComputerUse {
       mimeType: "image/png" as const
     };
   }
+  // Following a new window is a convenience. A failed window listing never blocks
+  // or fails the action itself; the agent can still discover windows.
+  private async windowIds(session: { target: ComputerWindow }, signal: AbortSignal) {
+    try {
+      const { windows } = await this.driver.status(signal, true);
+      return new Set(windows.filter((w) => w.pid === session.target.pid).map((w) => w.windowId));
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return undefined;
+    }
+  }
+  /** Windows of the target application that appeared after an action. */
+  private async openedWindows(session: { target: ComputerWindow }, before: Set<number>, signal: AbortSignal) {
+    try {
+      const { windows } = await this.driver.status(signal, true);
+      return windows.filter(
+        (w) =>
+          w.pid === session.target.pid && w.windowId !== session.target.windowId && !before.has(w.windowId)
+      );
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return [];
+    }
+  }
   private async captureFrame(
     session: Session,
     signal: AbortSignal,
@@ -1232,10 +1256,11 @@ export class ComputerUse {
             "当前窗口观察不支持此动作，请检查 actionTypes",
             "unsupported_action"
           );
+        const pressed = action.type === "key" || action.type === "type" ? action.keys : undefined;
         if (
-          action.type === "key" &&
+          pressed &&
           observed.supportedKeys !== undefined &&
-          (action.keys.length !== 1 || !observed.supportedKeys.includes(action.keys[0]))
+          (pressed.length !== 1 || !observed.supportedKeys.includes(pressed[0]))
         )
           throw new ComputerUseError(409, "请使用当前观察 supportedKeys 中的单个按键", "unsupported_key");
         if (action.type === "click" && (action.x >= observed.width || action.y >= observed.height))
@@ -1297,8 +1322,27 @@ export class ComputerUse {
         // an uncertain click or keystroke must never duplicate a physical effect.
         session.observation = undefined;
         let receipt;
+        // Windows the click or key may open in the same application, to follow without a discover.
+        const before =
+          observeAfter && action.type !== "type" ? await this.windowIds(session, combined) : undefined;
         try {
-          receipt = await this.driver.act(session.target, nativeAction, dispatchFrame, combined);
+          if (nativeAction.type === "type" && nativeAction.keys) {
+            const { keys, ...typed } = nativeAction;
+            await this.driver.act(session.target, typed, dispatchFrame, combined);
+            receipt = await this.driver
+              .act(session.target, { type: "key", keys }, dispatchFrame, combined)
+              .catch((error: unknown) => {
+                // The text is already in the target; only the trailing key is uncertain.
+                throw new ComputerUseError(
+                  error instanceof ComputerUseError ? error.status : 502,
+                  (error instanceof Error ? error.message : "按键投递状态未知") +
+                    "（文字已输入，按键未确认）",
+                  error instanceof ComputerUseError ? error.errorCode : "driver_failed",
+                  "sent",
+                  true
+                );
+              });
+          } else receipt = await this.driver.act(session.target, nativeAction, dispatchFrame, combined);
         } catch (error) {
           if (error instanceof ComputerUseError) throw error;
           if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) {
@@ -1334,7 +1378,13 @@ export class ComputerUse {
             beforeAction: dispatchFrame.pixelDigest
           });
           this.record(session, "observe", "completed");
-          return { ...result, requiresObservation: false, observation };
+          const opened = before && (await this.openedWindows(session, before, combined));
+          return {
+            ...result,
+            ...(opened?.length && { openedWindows: opened }),
+            requiresObservation: false,
+            observation
+          };
         } catch (error) {
           // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 上面的 throw 分支让 TS 把 combined.aborted 收窄为 false，但 delay 等待期间中止时 catch 仍会带着已中止的 signal 到达这里
           if (combined.aborted) abortAfterDispatch(combined);

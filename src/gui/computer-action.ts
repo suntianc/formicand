@@ -123,7 +123,12 @@ export function computerAction(value: unknown): GuiAction {
         Buffer.byteLength(action.text) > 16_384
       )
         break;
-      return { type: "type", text: action.text };
+      if (action.keys === undefined) return { type: "type", text: action.text };
+      {
+        const keys = computerKeys(action.keys);
+        if (!keys) throw new ComputerUseError(400, "按键写法不对；" + KEY_HELP);
+        return { type: "type", text: action.text, keys };
+      }
     case "key": {
       const keys = computerKeys(action.keys);
       if (!keys) throw new ComputerUseError(400, "按键写法不对；" + KEY_HELP);

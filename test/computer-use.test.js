@@ -429,3 +429,41 @@ test("invalid screenshot data is an explicit driver failure and cannot leave an 
     assert.equal(computer.current("task").activity.at(-2).outcome, "failed");
   }
 });
+
+test("typing can press keys in the same action and a click reports a window it opened", async () => {
+  const popup = { ...target, windowId: 201, title: "Popup" };
+  let windows = [target];
+  const actions = [];
+  const { computer } = fixture({
+    status: async () => ({ available: true, screenRecording: true, accessibility: true, windows }),
+    act: async (_target, action) => {
+      actions.push(action);
+      if (action.type === "click") windows = [target, popup, { ...popup, pid: 999, windowId: 300 }];
+    }
+  });
+  const session = await computer.authorize("task", target.pid, target.windowId, "control");
+  let observation = await computer.observe("task", session.sessionId);
+  const typed = await computer.act(
+    "task",
+    session.sessionId,
+    observation.observationId,
+    { type: "type", text: "ls", keys: ["Return"] },
+    undefined,
+    true
+  );
+  assert.deepEqual(actions, [
+    { type: "type", text: "ls" },
+    { type: "key", keys: ["Enter"] }
+  ]);
+  assert.equal(typed.openedWindows, undefined);
+  observation = typed.observation;
+  const clicked = await computer.act(
+    "task",
+    session.sessionId,
+    observation.observationId,
+    { type: "click", x: 1, y: 1, button: "left" },
+    undefined,
+    true
+  );
+  assert.deepEqual(clicked.openedWindows, [popup]);
+});

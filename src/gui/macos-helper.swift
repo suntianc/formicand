@@ -800,24 +800,15 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             }
         } else if type == "type" {
             guard let text = action["text"] as? String, !text.isEmpty, text.utf8.count <= 16_384 else { try fail("文本不合法") }
-            // Keep each Quartz payload small and never split a UTF-16 surrogate pair.
-            // Long payloads can be silently ignored by the target's text input system.
+            // One character per key event. Web terminals such as xterm.js read each
+            // keydown's key and re-read their hidden textarea when one event carries
+            // several characters, which repeats and scrambles the text.
             try ensureKeyboardTarget(request, app, windowID, frame)
             indicate(windowCursorPoint(frame), label: "Agent · 输入")
-            var chunk = "", units = 0
-            for scalar in text.unicodeScalars {
-                let length = scalar.value > 0xFFFF ? 2 : 1
-                if units + length > 20 {
-                    try ensureKeyboardTarget(request, app, windowID, frame)
-                    try postKey(0, [], app.processIdentifier, text: chunk)
-                    try await Task.sleep(nanoseconds: 10_000_000)
-                    chunk = ""; units = 0
-                }
-                chunk.unicodeScalars.append(scalar); units += length
-            }
-            if !chunk.isEmpty {
-                try ensureKeyboardTarget(request, app, windowID, frame)
-                try postKey(0, [], app.processIdentifier, text: chunk)
+            for (index, character) in text.enumerated() {
+                if index % 32 == 0 { try ensureKeyboardTarget(request, app, windowID, frame) }
+                try postKey(0, [], app.processIdentifier, text: String(character))
+                try await Task.sleep(nanoseconds: 2_000_000)
             }
         } else if type == "key" {
             guard let keys = action["keys"] as? [String], keys.count <= 5,
