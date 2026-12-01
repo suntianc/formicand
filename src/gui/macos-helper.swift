@@ -737,7 +737,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             }
             try ensureWindowTarget(request, windowID, frame)
             let point = elementCenter(element).flatMap { frame.contains($0) ? $0 : nil }
-            indicate(point ?? windowCursorPoint(frame))
+            indicate(point ?? windowCursorPoint(frame), label: type == "set_value" ? "Agent" : "")
             if type == "press" || type == "confirm" {
                 inputDispatchStatus = "unknown"
                 guard AXUIElementPerformAction(element, (type == "confirm" ? kAXConfirmAction : kAXPressAction) as CFString) == .success else {
@@ -789,13 +789,13 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
                 guard targetIsKey() else {
                     try fail("前台窗口已切换，请重新观察", "target_changed")
                 }
-                indicate(screenPoint)
+                indicate(screenPoint, label: "")
                 inputDispatchStatus = "sent"
                 down.postToPid(app.processIdentifier); up.postToPid(app.processIdentifier)
             } else {
                 try backgroundClick(appAX, targetElement, screenPoint, right: right) {
                     try ensureWindowTarget(request, windowID, frame)
-                    indicate(screenPoint)
+                    indicate(screenPoint, label: "")
                 }
             }
         } else if type == "type" {
