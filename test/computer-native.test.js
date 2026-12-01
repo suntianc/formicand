@@ -470,3 +470,89 @@ test(
     assert.equal(inputs.length, 2);
   }
 );
+
+test(
+  "native Chrome receives typed text one key at a time, presses Enter in the same action and reports a popup window",
+  { timeout: 40_000 },
+  async (t) => {
+    if (process.platform !== "darwin") return t.skip("requires macOS");
+    try {
+      await access("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+    } catch (error) {
+      if (error.code === "ENOENT") return t.skip("requires installed Chrome");
+      throw error;
+    }
+    const driver = new MacComputerDriver();
+    const status = await driver.status();
+    if (
+      !status.available ||
+      !status.screenRecording ||
+      !status.accessibility ||
+      status.controlAvailable === false
+    )
+      return t.skip("requires an unlocked desktop with native capture and input permissions");
+    const browser = await chromium.launch({ channel: "chrome", headless: false });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const title = `Formicand keyboard fixture ${process.pid}`;
+    // Web terminals read each keydown's key, as this page does.
+    await page.route("http://formicand-keys.test/", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>${title}</title>
+        <button onclick="window.open('about:blank', 'popup', 'width=400,height=300')">Open popup</button>
+        <textarea id="term" style="position:fixed;inset:40px 0 0 0;width:100%"></textarea>
+        <script>
+          window.received = "";
+          term.addEventListener("keydown", (event) => {
+            window.received += event.key === "Enter" ? "\\r" : event.key.length === 1 ? event.key : "";
+            event.preventDefault();
+          });
+        </script>`
+      })
+    );
+    await page.goto("http://formicand-keys.test/");
+    let target;
+    for (let attempt = 0; attempt < 20 && !target; attempt++) {
+      target = (await driver.status()).windows.find((window) => window.title.includes(title));
+      if (!target) await delay(100);
+    }
+    assert.ok(target, "isolated Chrome window missing");
+    const computer = new ComputerUse(driver);
+    t.after(() => computer.stop("fixture", "ended"));
+    const { sessionId } = await computer.authorize("fixture", target.pid, target.windowId, "control");
+    // A freshly opened Chrome window has keyboard focus in its address bar.
+    const clicked = await computer.act(
+      "fixture",
+      sessionId,
+      (await computer.observe("fixture", sessionId)).observationId,
+      { type: "click", x: 300, y: 300, button: "left" },
+      undefined,
+      true
+    );
+    const observed = clicked.observation;
+    const text = "python3 -c 'print(sum(range(100)))'; echo 中文-done-0123456789-abcdefghijklmnop";
+    const typed = await computer.act(
+      "fixture",
+      sessionId,
+      observed.observationId,
+      { type: "type", text, keys: ["Return"] },
+      undefined,
+      true
+    );
+    assert.equal(typed.dispatchStatus, "sent");
+    assert.equal(await page.evaluate(() => window.received), text + "\r");
+    const button = typed.observation.accessibility.elements.find((element) => element.name === "Open popup");
+    assert.ok(button);
+    const pressed = await computer.act(
+      "fixture",
+      sessionId,
+      typed.observation.observationId,
+      { type: "press", elementId: button.elementId },
+      undefined,
+      true
+    );
+    assert.equal(pressed.openedWindows?.length, 1);
+    assert.equal(pressed.openedWindows[0].pid, target.pid);
+  }
+);

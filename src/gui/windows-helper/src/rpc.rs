@@ -70,6 +70,40 @@ fn restore(target: &Target) -> Result<Value, NativeError> {
     }
     Ok(Value::Null)
 }
+/// Brings the selected window to the foreground when background input cannot reach it.
+fn activate(target: &Target) -> Result<Value, NativeError> {
+    let hwnd = guard(target, None)?;
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return Err(reject("window_minimized"));
+    }
+    unsafe {
+        // Windows lets only the foreground thread hand over focus. Sharing its input
+        // state for the call is the documented way for a helper to switch windows.
+        let foreground = GetForegroundWindow();
+        let theirs = GetWindowThreadProcessId(foreground, None);
+        let ours = windows::Win32::System::Threading::GetCurrentThreadId();
+        let attached = theirs != 0
+            && theirs != ours
+            && windows::Win32::System::Threading::AttachThreadInput(ours, theirs, true).as_bool();
+        let _ = BringWindowToTop(hwnd);
+        let switched = SetForegroundWindow(hwnd).as_bool();
+        if attached {
+            let _ = windows::Win32::System::Threading::AttachThreadInput(ours, theirs, false);
+        }
+        if !switched {
+            return Err(("activate_failed", "unknown"));
+        }
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    while unsafe { GetForegroundWindow() } != hwnd {
+        if takeover::stopped() || Instant::now() >= until {
+            return Err(("activate_unconfirmed", "unknown"));
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    // Foreground ownership was read back, so the effect is verified.
+    Ok(json!({"effectVerified": true}))
+}
 #[derive(Default)]
 struct Authority {
     driver: Option<cua::Driver>,
@@ -166,6 +200,11 @@ fn handle(
     match op {
         "act" if request["action"]["type"] == "restore" => {
             let result = restore(bound)?;
+            takeover::action(session, None);
+            Ok(result)
+        }
+        "act" if request["action"]["type"] == "activate" => {
+            let result = activate(bound)?;
             takeover::action(session, None);
             Ok(result)
         }

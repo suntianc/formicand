@@ -545,13 +545,13 @@ Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通
 
 ### 使用已登录的 Chrome 浏览器
 
-在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。扩展菜单可以暂停或结束当前会话。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
+在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。扩展菜单可以暂停或结束当前会话。网页终端这类画布内容扩展读不到也打不了字，`observe` 会返回 `nativeInput`；Agent 用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
 
 ### 操作本机窗口
 
 Windows x64 桌面版连接执行主机后，任务可直接发现并选择窗口。支持 Windows 10 2004（build 19041）及以上版本。一个任务占用桌面期间，其他任务可在它释放后重新选窗。
 
-Windows 通过随包提供的 Cua Driver 在后台操作所选窗口。截图、辅助功能树和操作反馈显示在任务中。桌面上的悬浮框显示 Agent 正在观察或操作的应用，可拖动。动作投递后，虚拟光标在可见的操作位置短暂闪现；位置被遮挡或动作没有坐标时，光标在悬浮框内闪现。坐标点击、文本和快捷键能否生效取决于应用；Agent 会根据下一次观察核对结果。最小化的窗口可以显式还原。结束任务、关闭目标或退出客户端会释放窗口。
+Windows 通过随包提供的 Cua Driver 在后台操作所选窗口。截图、辅助功能树和操作反馈显示在任务中。桌面上的悬浮框显示 Agent 正在观察或操作的应用，可拖动。动作投递后，虚拟光标在可见的操作位置短暂闪现；位置被遮挡或动作没有坐标时，光标在悬浮框内闪现。坐标点击、文本和快捷键能否生效取决于应用；Agent 会根据下一次观察核对结果。最小化的窗口可以显式还原。后台输入不生效时，Agent 可用 `activate` 把窗口切到前台。结束任务、关闭目标或退出客户端会释放窗口。
 
 macOS 14 及以上版本的桌面端可在“设置 → 窗口访问”依次点三个按钮：**开启屏幕录制**、**开启辅助功能**、**开启窗口访问**。前两项都开了才能点第三项，需要在本机确认身份。再点一次可关闭访问。
 
@@ -563,7 +563,7 @@ macOS 14 及以上版本的桌面端可在“设置 → 窗口访问”依次点
 
 全局控制开启后，`computer_open_app` 按应用名或 bundle ID 后台启动应用，已运行时直接返回。需要操作时，从返回的 `windows` 选窗，应用仍在启动时用 `computer_discover` 刷新。后台输入不生效时传 `activate: true` 切到前台，Agent 会在回复里说明。
 
-窗口工具是 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_act`、`computer_wait`、`computer_release`。动作包括激活窗口 `activate`、左右键点击 `click`、输入文字 `type`、快捷键 `key`、按下控件 `press`、确认支持提交的控件 `confirm`、给文本框设值 `set_value`。`key` 也接受 `Return`、`ctrl`、`ctrl+c` 这类常见写法。用户交代的任务本身就是授权，查看和操作窗口不再单独询问；只在登录、两步验证或验证码、付款、公开发布和删除数据前询问用户。
+窗口工具是 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_act`、`computer_wait`、`computer_release`。动作包括激活窗口 `activate`、左右键点击 `click`、输入文字 `type`、快捷键 `key`、按下控件 `press`、确认支持提交的控件 `confirm`、给文本框设值 `set_value`。`key` 也接受 `Return`、`ctrl`、`ctrl+c` 这类常见写法；`type` 可以带 `keys`，输入后接着按键，一次完成一条命令。点击打开同一应用的一个新窗口时，`computer_act` 自动选中并观察新窗口。网页里的终端只在前台接收键盘输入。用户交代的任务本身就是授权，查看和操作窗口不再单独询问；只在登录、两步验证或验证码、付款、公开发布和删除数据前询问用户。
 
 - macOS 在实际桌面显示带 Agent 标签的指针。操作前台网页时，插件在控件上画出指针；使用 0.4.2 或更新的插件操作后台标签页时，浏览器窗口附近显示后台提示。0.4.3 版插件和新版桌面端会在连续操作之间保留指针，直到接管、暂停或释放。系统鼠标可继续使用。
 - macOS 的 `renderStability` 描述返回截图的可读性。网页只有连续两次截图的 `imageHash` 相同、两帧之间读到 AX 网页正文时才标为 `verified`。原生窗口按连续两帧一致判定。通过时返回 `renderEvidence: "pixels_settled"`。网页的 `pageLoadState` 分别记录 `content_present`（读到正文）、`loading`（有加载指示）、`empty`（正文区域为空）和 `unknown`（无法确认正文）。动作后的采样预算为 7 秒，普通 `computer_observe` 也会短暂采样；续读、预览和条件等待使用单帧。超过预算仍缺少依据就返回最新观察并标为 `unverified`。看到加载页时用 `computer_wait` 等目标正文或控件，不要重复点击。即使页面静止，也要用新页面的内容核对导航结果。`screenshotReceivedAt`、`accessibilityReadAt` 和 `capturedAt` 分别记录截图返回、AX 扫描结束和后端整理好观察的时间。

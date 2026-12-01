@@ -31,6 +31,7 @@ export const handoffCommand = z.discriminatedUnion("operation", [
     })
     .strict(),
   z.object({ operation: z.literal("observe"), pageId }).strict(),
+  z.object({ operation: z.literal("show"), pageId }).strict(),
   z.object({ operation: z.literal("click"), pageId, elementId }).strict(),
   z.object({ operation: z.literal("fill"), pageId, elementId, value: z.string().max(4000) }).strict(),
   z.object({ operation: z.literal("select"), pageId, elementId, value: z.string().max(512) }).strict()

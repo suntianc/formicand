@@ -17,6 +17,7 @@ class ComputerRequestError extends Error {
 }
 
 /** Tools consume human desktop policy or a legacy window grant; none can expand or resume policy. */
+type WindowRef = { pid: number; windowId: number };
 export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDirectory?: string) {
   if (!process.env.FORMICAND_DASHBOARD_URL) return;
   const launchUrl = process.env.FORMICAND_DASHBOARD_URL;
@@ -242,7 +243,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_select",
     label: "选择任务窗口",
     promptGuidelines: [
-      "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground (PowerShell is fine), finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
+      "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground with the activate action, finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
     ],
     description:
       "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 按已开启的策略共享窗口，其他任务排队。换窗后重新观察。",
@@ -331,7 +332,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，requiresObservation=true 时重新 observe。",
+      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(
@@ -353,7 +354,17 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
           y: Type.Number(),
           button: Type.Union([Type.Literal("left"), Type.Literal("right")])
         }),
-        Type.Object({ type: Type.Literal("type"), text: Type.String({ maxLength: 16384 }) }),
+        Type.Object({
+          type: Type.Literal("type"),
+          text: Type.String({ maxLength: 16384 }),
+          keys: Type.Optional(
+            Type.Array(Type.String(), {
+              minItems: 1,
+              maxItems: 5,
+              description: '输入完文字后接着按的键，例如 ["Enter"]；同一次动作完成，不需要中间观察。'
+            })
+          )
+        }),
         Type.Object({
           type: Type.Literal("key"),
           keys: Type.Array(Type.String(), { minItems: 1, maxItems: 5 })
@@ -374,6 +385,23 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
         if (params.action.type === "click" && !ctx.model?.input.includes("image"))
           throw new Error("当前模型不支持图像输入，不能使用截图坐标点击");
         const result = await request("/act", { ...params, observeAfter: true }, signal);
+        const opened = Array.isArray(result.openedWindows) ? (result.openedWindows as WindowRef[]) : [];
+        // A click that opens one new window of the same application continues there.
+        if (opened.length === 1)
+          try {
+            const { pid, windowId } = opened[0];
+            const selected = await request("/select", { pid, windowId, mode: "control" }, signal);
+            const session = selected.session as { sessionId: string };
+            const observation = await request("/observe", { sessionId: session.sessionId }, signal);
+            return await observedResult(
+              { ...result, followedWindow: session, observation },
+              ctx.model?.input.includes("image") ?? false,
+              signal
+            );
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            result.followError = errorMessage(error);
+          }
         return await observedResult(result, ctx.model?.input.includes("image") ?? false, signal);
       } catch (error) {
         return failed(error);

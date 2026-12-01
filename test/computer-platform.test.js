@@ -29,6 +29,6 @@ test("a Windows backend without the installed helper cannot grant access", async
   assert.match((await host.driver.status()).reason, /未安装/);
   assert.equal(host.authenticate, undefined);
   assert.equal(host.driver.automaticWindowAccess, true);
-  assert.equal(host.driver.actionTypes.includes("activate"), false);
+  assert.equal(host.driver.actionTypes.includes("activate"), true);
   host.driver.reset();
 });

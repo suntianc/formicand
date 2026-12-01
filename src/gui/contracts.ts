@@ -1,7 +1,7 @@
 /** Screen actions are distinct from document operations. Providers do not receive shell scripts. */
 export type GuiAction =
   | { type: "click"; x: number; y: number; button: "left" | "right" }
-  | { type: "type"; text: string }
+  | { type: "type"; text: string; keys?: string[] }
   | { type: "key"; keys: string[] }
   | { type: "press" | "confirm"; elementId: string }
   | { type: "set_value"; elementId: string; value: string }

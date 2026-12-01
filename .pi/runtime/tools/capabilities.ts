@@ -48,7 +48,7 @@ const GROUPS = {
   },
   chrome: {
     description:
-      "Use the installed Formicand browser extension for the user’s Chrome tabs and signed-in websites in the background. First choice for personal accounts, favourites and existing browser pages.",
+      "Use the installed Formicand browser extension for the user’s Chrome tabs and signed-in websites in the background. First choice for personal accounts, favourites and existing browser pages. Enable computer too when a page needs native input, such as a web terminal.",
     tools: ["browser_handoff"]
   },
   browser: {
@@ -63,7 +63,7 @@ const GROUPS = {
   },
   computer: {
     description:
-      "On macOS select the chrome group first for signed-in webpages. Consume an active human window grant or the enabled desktop global policy. Paused access requires human resume. Host dependent.",
+      "Includes the signed-in browser extension; use it first for webpages and the same browser's native window when the extension cannot read or type. Consume an active human window grant or the enabled desktop global policy. Paused access requires human resume. Host dependent.",
     tools: [
       "computer_status",
       "computer_discover",

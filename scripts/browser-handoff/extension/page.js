@@ -179,10 +179,16 @@
         });
       }
       const raw = document.body?.innerText || "";
+      // Canvas content such as a web terminal has no readable text or fillable control.
+      const canvas = [...document.querySelectorAll(".xterm, canvas")].some((el) => {
+        const box = el.getBoundingClientRect();
+        return visible(el) && box.width * box.height >= (innerWidth * innerHeight) / 4;
+      });
       const snapshot = {
         title: document.title.slice(0, 160),
         text: raw.slice(0, 9000),
         controls,
+        ...(canvas ? { nativeInput: true } : {}),
         truncated: raw.length > 9000 || controls.length === 100
       };
       while (JSON.stringify(snapshot).length > 29000 && controls.length) {
