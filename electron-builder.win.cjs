@@ -24,6 +24,6 @@ module.exports = {
     }
   ],
   win: { icon: "build/formicand.ico", target: [{ target: "nsis", arch: ["x64"] }] },
-  nsis: { oneClick: true, perMachine: false },
+  nsis: { oneClick: true, perMachine: false, include: "scripts/windows-browser-handoff.nsh" },
   artifactName: "Formicand-${version}-win-${arch}.${ext}"
 };

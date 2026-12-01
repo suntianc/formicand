@@ -12,6 +12,7 @@ on:
       - "scripts/*desktop*"
       - "scripts/*packag*"
       - "scripts/windows-*"
+      - "scripts/browser-handoff/**"
       - "scripts/build-computer-use.mjs"
       - "src/gui/**"
       - "src/cli/backend*.ts"
@@ -30,6 +31,7 @@ on:
       - "scripts/*desktop*"
       - "scripts/*packag*"
       - "scripts/windows-*"
+      - "scripts/browser-handoff/**"
       - "scripts/build-computer-use.mjs"
       - "src/gui/**"
       - "src/cli/backend*.ts"
@@ -82,10 +84,7 @@ jobs:
           Write-Output "$($installer.Name) SHA-256 $digest"
           "$($installer.Name) SHA-256 $digest" >> $env:GITHUB_STEP_SUMMARY
           $destination = Join-Path $env:RUNNER_TEMP "Formicand 安装测试"
-          $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$destination" -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "NSIS exited with $($install.ExitCode)" }
-          $env:FORMICAND_DESKTOP_APP = $destination
-          node scripts/desktop-smoke.mjs --basic
+          ./scripts/windows-installed-smoke.ps1 -Installer $installer.FullName -Destination $destination
       - if: runner.os == 'Linux'
         name: Packaged app on X11 with an isolated Secret Service session
         run: |

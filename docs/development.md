@@ -37,6 +37,7 @@ src/storage/            事件文件、文件锁、项目数据库适配
 src/domain/             领域类型
 src/gui/、src/security/ 浏览器、窗口操作和执行权限
 scripts/browser-handoff/extension/  两个平台共用的浏览器扩展；browser-extension/ 保留 macOS 加载入口
+scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项
 src/platform/computer-use.ts 执行后端装配窗口驱动和本机身份审批
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
