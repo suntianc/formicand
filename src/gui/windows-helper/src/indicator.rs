@@ -11,6 +11,11 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
+        Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+        System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        },
         UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
     },
 };
@@ -56,8 +61,81 @@ struct View {
     notice: Option<Instant>,
     /// Whether the background under the current cue is dark.
     dark: Option<(Instant, bool)>,
+    /// The display name of the target window's program, looked up once per window.
+    named: Option<(usize, String)>,
 }
 thread_local! {static VIEW:RefCell<View>=RefCell::new(View::default());}
+
+/// The program's own description ("Notepad", "Google Chrome"), else its file
+/// name without ".exe". Process file names are what targets are matched by,
+/// but people know programs by these names.
+unsafe fn program_name(window: HWND, file: &str) -> String {
+    let stem = file
+        .len()
+        .checked_sub(4)
+        .filter(|&at| file.is_char_boundary(at) && file[at..].eq_ignore_ascii_case(".exe"))
+        .map_or(file, |at| &file[..at])
+        .to_string();
+    let described = (|| {
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut path = [0u16; 1024];
+        let mut length = path.len() as u32;
+        let queried = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(path.as_mut_ptr()),
+            &mut length,
+        );
+        let _ = CloseHandle(process);
+        queried.ok()?;
+        let path = windows::core::HSTRING::from_wide(path.get(..length as usize)?);
+        let size = GetFileVersionInfoSizeW(&path, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&path, None, size, data.as_mut_ptr().cast()).ok()?;
+        let mut value = std::ptr::null_mut();
+        let mut len = 0;
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            w!("\\VarFileInfo\\Translation"),
+            &mut value,
+            &mut len,
+        )
+        .as_bool()
+            || len < 4
+        {
+            return None;
+        }
+        let pair = value.cast::<u16>();
+        let key = format!(
+            "\\StringFileInfo\\{:04x}{:04x}\\FileDescription",
+            *pair,
+            *pair.add(1)
+        );
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            &windows::core::HSTRING::from(key),
+            &mut value,
+            &mut len,
+        )
+        .as_bool()
+            || len == 0
+        {
+            return None;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(
+            value.cast::<u16>(),
+            len as usize,
+        ));
+        let text = text.trim_end_matches('\0').trim().to_string();
+        (!text.is_empty() && !text.eq_ignore_ascii_case(file)).then_some(text)
+    })();
+    described.unwrap_or(stem)
+}
 
 fn scale(hwnd: HWND) -> f32 {
     unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0
@@ -112,11 +190,16 @@ impl View {
         button: Option<&str>,
         dot: u32,
     ) {
-        let key = format!("{line}|{note:?}|{button:?}|{}", self.hovered);
+        // The target's monitor sets the size; the pill's own DPI can lag a scale change.
+        let s = scale(target.unwrap_or(hwnd));
+        let area = work_area(target.unwrap_or(hwnd));
+        let key = format!(
+            "{line}|{note:?}|{button:?}|{}|{s}|{},{}",
+            self.hovered, area.right, area.top
+        );
         if self.drawn == key && IsWindowVisible(hwnd).as_bool() {
             return;
         }
-        let s = scale(hwnd);
         let line_width = measure(line, 12.0, true);
         let note_width = note.map_or(0.0, |text| measure(text, 12.0, false) + 10.0);
         let button_width = button.map_or(0.0, |text| measure(text, 12.0, true) + 22.0);
@@ -167,7 +250,6 @@ impl View {
                 bottom: canvas.device(31.0),
             });
         }
-        let area = work_area(target.unwrap_or(hwnd));
         let x = area.right - canvas.device(14.0) - canvas.device(width);
         let y = area.top + canvas.device(14.0);
         if canvas.present(hwnd, x, y, 255) {
@@ -211,7 +293,18 @@ impl View {
         } else {
             "正在观察"
         };
-        let line = format!("{verb} {}", activity.application);
+        if self
+            .named
+            .as_ref()
+            .is_none_or(|(window, _)| *window != activity.window)
+        {
+            self.named = Some((activity.window, program_name(target, &activity.application)));
+        }
+        let name = self
+            .named
+            .as_ref()
+            .map_or(activity.application.as_str(), |(_, name)| name);
+        let line = format!("{verb} {name}");
         let note = minimized.then_some("已最小化");
         self.pill(
             hwnd,
