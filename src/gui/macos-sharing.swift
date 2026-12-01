@@ -162,7 +162,9 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
                 ? NSRect(x: frame.minX - 8, y: frame.maxY + 8 - expandedSize.height, width: expandedSize.width, height: expandedSize.height)
                 : frame
         }
-        if let last = placed, panel.isVisible, panel.frame.origin != last.origin {
+        // AppKit rounds window origins, so only a shift beyond rounding counts as a drag.
+        if let last = placed, panel.isVisible,
+           abs(panel.frame.minX - last.minX) > 1 || abs(panel.frame.minY - last.minY) > 1 {
             let moved = expanded(from: panel.frame)
             offset = NSPoint(x: area.maxX - moved.maxX, y: area.maxY - moved.maxY)
         }
@@ -174,6 +176,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         let bounds = area.insetBy(dx: 8, dy: 8)
         rect.origin.x = min(max(rect.minX, bounds.minX), bounds.maxX - rect.width)
         rect.origin.y = min(max(rect.minY, bounds.minY), bounds.maxY - rect.height)
+        rect.origin = NSPoint(x: rect.minX.rounded(), y: rect.minY.rounded())
         let frame = collapsed
             ? NSRect(x: rect.minX + 8, y: rect.maxY - 8 - chip.frame.height, width: chip.frame.width, height: chip.frame.height)
             : rect
