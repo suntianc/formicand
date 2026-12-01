@@ -50,6 +50,25 @@ export async function fixtureMainProcesses(root, marker = "", groupsOnly = false
     .map(([pid]) => ({ pid: Number(pid) }));
 }
 
+/**
+ * Processes a delegated Pi launcher started for one session, excluding the launcher.
+ * Pi renames its process (`process.title`), which replaces the argv that ps shows on
+ * macOS and Linux, so there the children are found by the launcher's process group.
+ * Windows reports the original command line.
+ */
+export async function fixtureSessionChildren(sessionDirectory, launcherPid) {
+  if (process.platform === "win32")
+    return (await fixtureMainProcesses(sessionDirectory, "--session-dir")).filter(
+      (child) => child.pid !== launcherPid
+    );
+  const { stdout } = await run("ps", ["-ax", "-o", "pid=,pgid="]);
+  return stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([pid, pgid]) => pgid === launcherPid && pid !== launcherPid)
+    .map(([pid]) => ({ pid }));
+}
+
 export async function killFixtureMain({ pid, startedAt }) {
   if (process.platform === "win32") await stopRecordedWindowsTree(pid, startedAt);
   else process.kill(-pid, "SIGKILL");

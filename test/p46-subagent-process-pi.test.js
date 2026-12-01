@@ -1,5 +1,5 @@
 import { endAgentProcesses } from "./dashboard-fixture.mjs";
-import { fixtureMainProcesses, killFixtureMain } from "./fixtures/main-processes.mjs";
+import { fixtureMainProcesses, fixtureSessionChildren, killFixtureMain } from "./fixtures/main-processes.mjs";
 import {
   processGroupIsAlive as groupAlive,
   readProcessIdentity
@@ -540,9 +540,7 @@ test(
     const record = await waitForRecord(f, "subagent_6");
     const pid = record.pid;
     assert.equal(groupAlive(pid), true, "the delegated process group is running");
-    const sdk = (await fixtureMainProcesses(record.sessionDirectory, "--session-dir")).filter(
-      (process) => process.pid !== pid
-    );
+    const sdk = await fixtureSessionChildren(record.sessionDirectory, pid);
     assert.ok(sdk.length, "the real Pi child is running in the delegated session");
 
     // The stop is a backend action; the test issues it through the same service API.
