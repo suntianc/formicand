@@ -34,10 +34,15 @@ export function createConversationProjection(normalize = (messages) => messages)
       !current.continued;
     if (appended) {
       const suffix = events.slice(count);
-      // Delivery, replay boundaries and assistant starts can change ownership.
+      // A late ledger receipt can also belong to an already displayed request.
       const boundary = suffix.some((record) => {
         const event = record?.type === "runtime_event" ? record.payload : record;
-        return ["message_start", "message_end"].includes(event?.type);
+        return (
+          ["message_start", "message_end"].includes(event?.type) ||
+          (record?.type !== "runtime_event" &&
+            record?.occurredAt &&
+            Date.parse(record.occurredAt) < current.user?.timestamp)
+        );
       });
       if (!boundary) {
         current.events.push(...suffix);

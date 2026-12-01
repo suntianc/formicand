@@ -26,6 +26,7 @@ import {
 } from "../web/assets/conversation.js";
 import { SUPERVISOR_WAKE_TURN as RUNTIME_WAKE_TURN } from "../dist/src/runtime/main-supervisor.js";
 import { buildLiveActivity } from "../web/assets/activity.js";
+import { executionElapsedMs } from "../web/assets/execution-time.js";
 
 test("a supervisor wake-up never appears as something the person said", () => {
   // The bug this pins, seen in a real transcript: after answering a question,
@@ -883,6 +884,57 @@ test("resuming a paused request stays with it, and the next message keeps its ow
   assert.equal(exchanges.length, 2);
   assert.deepEqual(new Set(exchanges[0].events.map((event) => event.runId)), new Set(["paused-run"]));
   assert.deepEqual(new Set(exchanges[1].events.map((event) => event.runId)), new Set(["next-run"]));
+});
+
+test("a recovered first turn keeps its activity and duration when the next request uses the same Run", () => {
+  const first = user("check", 1000);
+  const second = user("check", 12000);
+  const firstAnswer = assistant("first reply", 10500);
+  const secondAnswer = assistant("second reply", 14500);
+  const record = (payload) => ({ type: "runtime_event", runId: "resident", payload });
+  const continuation = {
+    role: "custom",
+    customType: "formicand-main-continuation",
+    timestamp: 3000
+  };
+  // The request is in saved Pi history. This runtime log starts on recovery.
+  const recovered = [
+    { type: "agent_start" },
+    { type: "message_start", message: continuation },
+    { type: "message_end", message: continuation },
+    { type: "tool_execution_start", toolName: "read", toolCallId: "first-tool" },
+    { type: "message_end", message: firstAnswer }
+  ].map(record);
+  const followUp = [
+    { type: "agent_start" },
+    { type: "message_end", message: { role: "system", timestamp: second.timestamp } },
+    ...runEvents(second, secondAnswer)
+  ].map(record);
+  const ledger = [
+    ["main.run_spawned", 2000],
+    ["main.run_completed", 11000],
+    ["main.turn_delivered", 12000],
+    ["main.run_completed", 15000]
+  ].map(([type, time]) => ({ type, runId: "resident", occurredAt: new Date(time).toISOString() }));
+  // Historical snapshots append these ledger receipts after the SDK log.
+  const events = [...recovered, ...followUp, ledger[1], ledger[3]];
+  const exchanges = buildConversationExchanges([first, firstAnswer, second, secondAnswer], events);
+  assert.deepEqual(
+    exchanges.map((e) => e.events),
+    [
+      [...recovered, ledger[1]],
+      [...followUp, ledger[3]]
+    ]
+  );
+  assert.deepEqual(
+    exchanges.map((e) => executionElapsedMs(e.events, ledger)),
+    [9000, 3000]
+  );
+
+  // If the earlier request is outside the history page, its activity must not
+  // move into the first visible request.
+  const [visible] = buildConversationExchanges([second, secondAnswer], events);
+  assert.deepEqual(visible.events, [...followUp, ledger[3]]);
 });
 
 test("withPendingMainInput projects an accepted edit before Pi saves it and deduplicates once persisted", () => {

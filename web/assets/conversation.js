@@ -124,6 +124,17 @@ export function buildConversationExchanges(messages, events) {
     else prelude.push(...pendingRun.events);
     pendingRun = null;
   };
+  const startGroup = (user, runId) => {
+    if (pendingRun && pendingRun.runId !== runId) flushPendingRun();
+    group = { user, runId, events: pendingRun ? [...prelude, ...pendingRun.events] : prelude };
+    prelude = [];
+    pendingRun = null;
+    if (user) {
+      groups.push(group);
+      groupedIds.add(user.id);
+      groupedTimestamps.add(user.timestamp);
+    }
+  };
   for (const record of events || []) {
     const event = record?.type === "runtime_event" ? record.payload : record;
     const incoming = event?.message;
@@ -140,8 +151,16 @@ export function buildConversationExchanges(messages, events) {
     // edited message, so its Run starts with a continuation instead of that
     // message. The Run answers the request after the one in progress, not the
     // one above it.
-    if (event?.type === "message_start" && isContinuation(incoming) && group) {
-      const next = followingExchange(group.user);
+    if (event?.type === "message_start" && isContinuation(incoming)) {
+      const next = group?.user
+        ? followingExchange(group.user)
+        : exchanges.findLast(
+            ({ user }) =>
+              Number.isFinite(user?.timestamp) &&
+              !user.taskId &&
+              !user.pending &&
+              user.timestamp <= incoming.timestamp
+          );
       const grouped =
         next &&
         (next.user.id !== undefined
@@ -154,14 +173,10 @@ export function buildConversationExchanges(messages, events) {
         Number.isFinite(next?.user.timestamp) &&
         Number.isFinite(incoming.timestamp) &&
         next.user.timestamp > incoming.timestamp;
-      if (next && !grouped && !sentLater) {
-        if (pendingRun && pendingRun.runId !== record?.runId) flushPendingRun();
-        group = { user: next.user, runId: record?.runId, events: pendingRun ? pendingRun.events : [] };
-        pendingRun = null;
-        groups.push(group);
-        groupedIds.add(next.user.id);
-        groupedTimestamps.add(next.user.timestamp);
-      }
+      // A replay may start after the original user event. Bind its prelude to
+      // the saved request, or leave it outside the page if that request is absent.
+      if (next && !grouped && !sentLater) startGroup(next.user, record?.runId);
+      else if (!group && Number.isFinite(incoming.timestamp)) startGroup(null, record?.runId);
     }
     if (userMessage?.role === "user" && ["message_start", "message_end"].includes(event.type)) {
       // A supervisor wake-up opens no exchange, so its activity belongs to the
@@ -182,22 +197,27 @@ export function buildConversationExchanges(messages, events) {
           : userMessage.timestamp !== undefined
             ? group.user.timestamp === userMessage.timestamp
             : messageText(group.user) === messageText(userMessage));
-      if (event.type === "message_start" || !sameUser) {
-        const leading = pendingRun ? [...prelude, ...pendingRun.events] : prelude;
-        group = { user: userMessage, runId: record?.runId, events: leading };
-        prelude = [];
-        pendingRun = null;
-        groups.push(group);
-        groupedIds.add(userMessage.id);
-        groupedTimestamps.add(userMessage.timestamp);
-      }
+      if (event.type === "message_start" || !sameUser) startGroup(userMessage, record?.runId);
     }
     if (group) {
-      if (record?.runId && group.runId && record.runId !== group.runId) {
-        // A new Run starts with startup events (agent_start, turn_start, system)
-        // before its first user turn. Hold them until we see whether the new Run
-        // opens a fresh user exchange or continues the current one (retry/wake),
-        // so the previous Run's exchange never inherits the next Run's runId.
+      // Saved Run ledgers can follow the entire SDK log, including later
+      // requests on the same resident process. Keep a late receipt or stop
+      // with the request that was current when it happened.
+      if (record?.type !== "runtime_event" && record?.occurredAt && record.runId === group.runId) {
+        const at = Date.parse(record.occurredAt);
+        if (at < group.user?.timestamp) {
+          const owner = groups.findLast(
+            (entry) => entry.runId === record.runId && entry.user.timestamp <= at
+          );
+          owner?.events.push(record);
+          continue;
+        }
+      }
+      const startup =
+        event?.type === "agent_start" || event?.type === "turn_start" || incoming?.role === "system";
+      if (record?.runId && group.runId && (record.runId !== group.runId || startup)) {
+        // Startup events precede the message that owns them, both on a new
+        // Run and when a resident Run wakes for another request.
         const continuesCurrent =
           (incoming?.role === "assistant" && ["message_start", "message_end"].includes(event?.type)) ||
           event?.type === "message_update" ||

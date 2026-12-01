@@ -102,6 +102,22 @@ test("stream deltas reuse historical groups; delivery, rewritten history and rep
   assert.deepEqual(project([], [], []), []);
 });
 
+test("a late completion receipt does not settle the next live request on the same Run", () => {
+  const project = createConversationProjection();
+  const messages = [user(1000), user(3000)];
+  const events = messages.map((message) => ({ runId: "resident", ...start(message) }));
+  project(messages, [], events);
+  const completion = {
+    type: "main.run_completed",
+    runId: "resident",
+    occurredAt: new Date(2000).toISOString()
+  };
+  events.push(completion);
+  const [first, second] = project(messages, [], events);
+  assert.deepEqual(first.events, [events[0], completion]);
+  assert.deepEqual(second.events, [events[1]]);
+});
+
 test("indexed matching retains first-unmatched order for repeated text and colliding timestamps", () => {
   const messages = [
     { role: "user", content: "same", timestamp: 1 },
