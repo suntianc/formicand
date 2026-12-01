@@ -11,13 +11,22 @@ if ((Test-Path -LiteralPath $Destination) -or (Test-Path -LiteralPath $extension
   throw 'Installed package smoke needs a clean installation directory and browser host profile'
 }
 
+$hookLog = Join-Path $env:TEMP 'Formicand-browser-host-error.log'
+$round = 0
 function Invoke-Installer {
+  $script:round++
+  Write-Host "NSIS install #$script:round"
+  Remove-Item -LiteralPath $hookLog -ErrorAction SilentlyContinue
   (Start-Process -FilePath $Installer -ArgumentList "/S /D=$Destination" -Wait -PassThru).ExitCode
 }
 
 function Install-AndCheckHost {
   $code = Invoke-Installer
-  if ($code -ne 0) { throw "NSIS exited with $code" }
+  if ($code -ne 0) {
+    if (Test-Path -LiteralPath $hookLog) { Write-Output "Hook failure: $(Get-Content -Raw -LiteralPath $hookLog)" }
+    else { Write-Output 'The browser host hook left no failure log' }
+    throw "NSIS exited with $code"
+  }
   foreach ($key in $keys) {
     if ((Get-Item -LiteralPath $key).GetValue('') -ne $manifest) { throw "Missing host registration at $key" }
   }
