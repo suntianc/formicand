@@ -39,6 +39,56 @@ export const COMPUTER_KEYS = [
   "PageDown",
   ..."abcdefghijklmnopqrstuvwxyz0123456789".split("")
 ];
+const KEY_ALIASES: Record<string, string> = {
+  cmd: "Meta",
+  command: "Meta",
+  super: "Meta",
+  win: "Meta",
+  windows: "Meta",
+  ctrl: "Control",
+  ctl: "Control",
+  option: "Alt",
+  opt: "Alt",
+  return: "Enter",
+  esc: "Escape",
+  del: "Delete",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+  up: "ArrowUp",
+  down: "ArrowDown",
+  pgup: "PageUp",
+  pgdn: "PageDown"
+};
+const KEY_BY_NAME = new Map(COMPUTER_KEYS.map((key) => [key.toLowerCase(), key]));
+const MODIFIERS = ["Meta", "Control", "Alt", "Shift"];
+const KEY_HELP =
+  'keys 是按键数组，一个主键加可选修饰键，例如 ["Enter"]、["Control","c"]、["Meta","Shift","z"]。可用：' +
+  COMPUTER_KEYS.slice(0, 17).join("/") +
+  "、单个字母或数字";
+
+/** Accept common spellings (Return, ctrl, "ctrl+c", uppercase letters) and return canonical names. */
+function computerKeys(value: unknown): string[] | undefined {
+  const parts = (Array.isArray(value) ? value : [value]).flatMap((key) =>
+    typeof key === "string" && key.length > 1 ? key.split("+") : [key]
+  );
+  const keys: string[] = [];
+  for (const part of parts) {
+    if (typeof part !== "string") return;
+    const name = part.trim().toLowerCase();
+    const key = KEY_ALIASES[name] ?? KEY_BY_NAME.get(name);
+    if (!key) return;
+    keys.push(key);
+  }
+  if (
+    keys.length < 1 ||
+    keys.length > 5 ||
+    new Set(keys).size !== keys.length ||
+    keys.filter((key) => !MODIFIERS.includes(key)).length !== 1
+  )
+    return;
+  return keys;
+}
+
 export function computerAction(value: unknown): GuiAction {
   if (!value || typeof value !== "object") throw new ComputerUseError(400, "操作必须是对象");
   const action = value as Record<string, unknown>;
@@ -75,16 +125,8 @@ export function computerAction(value: unknown): GuiAction {
         break;
       return { type: "type", text: action.text };
     case "key": {
-      const keys = action.keys;
-      if (
-        !Array.isArray(keys) ||
-        keys.length < 1 ||
-        keys.length > 5 ||
-        keys.some((key) => typeof key !== "string" || !COMPUTER_KEYS.includes(key)) ||
-        new Set(keys).size !== keys.length ||
-        keys.filter((key) => !["Meta", "Control", "Alt", "Shift"].includes(key)).length !== 1
-      )
-        break;
+      const keys = computerKeys(action.keys);
+      if (!keys) throw new ComputerUseError(400, "按键写法不对；" + KEY_HELP);
       return { type: "key", keys };
     }
     case "confirm":

@@ -215,6 +215,24 @@ test("computer input rejects unsupported actions, arbitrary shortcuts and unboun
     type: "key",
     keys: ["Meta", "Shift", "a"]
   });
+  for (const [keys, expected] of [
+    [["Return"], ["Enter"]],
+    [
+      ["ctrl", "c"],
+      ["Control", "c"]
+    ],
+    [
+      ["Control", "C"],
+      ["Control", "c"]
+    ],
+    [["ctrl+shift+Z"], ["Control", "Shift", "z"]],
+    [
+      ["cmd", "esc"],
+      ["Meta", "Escape"]
+    ]
+  ])
+    assert.deepEqual(computerAction({ type: "key", keys }), { type: "key", keys: expected });
+  assert.throws(() => computerAction({ type: "key", keys: ["Ctrl", "space"] }), /\["Control","c"\]/);
 });
 
 test("manual takeover cancels a grant still waiting for Task authorization", async () => {

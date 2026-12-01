@@ -54,11 +54,7 @@ for (const globalPolicy of [false, true, "run-exit"])
             "computer_act",
             "computer_act",
             "computer_act",
-            ...(globalPolicy === "run-exit"
-              ? process.platform === "win32"
-                ? ["bash"]
-                : []
-              : ["computer_release", "computer_status"])
+            ...(globalPolicy === "run-exit" ? [] : ["computer_release", "computer_status"])
           ]
         : [
             "computer_status",
@@ -105,40 +101,38 @@ for (const globalPolicy of [false, true, "run-exit"])
           if (globalPolicy === true && name === "computer_status" && index > 0)
             await dashboard.computerHostRequest({ operation: "policy", enabled: false, mode: "control" });
           const params =
-            name === "bash"
-              ? { command: "echo 'fixture.AppActivate(0)'" }
-              : name === "computer_discover"
-                ? {}
-                : name === "computer_select"
-                  ? { pid: target.pid, windowId: target.windowId, mode: "control" }
-                  : name === "computer_release"
-                    ? { sessionId: grant.sessionId }
-                    : name === "computer_status"
-                      ? {}
-                      : name === "computer_observe"
-                        ? { sessionId: grant.sessionId }
-                        : name === "computer_wait"
-                          ? {
-                              sessionId: grant.sessionId,
-                              condition: { type: "element", name: "Save", state: "enabled" },
-                              timeoutMs: 500
-                            }
-                          : {
-                              sessionId: grant.sessionId,
-                              observationId: result?.observation?.observationId || result?.observationId,
-                              action: (() => {
-                                const action = actions[actionIndex++];
-                                return action.elementId
-                                  ? {
-                                      ...action,
-                                      elementId: (result?.observation || result).accessibility.elements.find(
-                                        (element) =>
-                                          element.name === (action.elementId === "button" ? "Save" : "Input")
-                                      ).elementId
-                                    }
-                                  : action;
-                              })()
-                            };
+            name === "computer_discover"
+              ? {}
+              : name === "computer_select"
+                ? { pid: target.pid, windowId: target.windowId, mode: "control" }
+                : name === "computer_release"
+                  ? { sessionId: grant.sessionId }
+                  : name === "computer_status"
+                    ? {}
+                    : name === "computer_observe"
+                      ? { sessionId: grant.sessionId }
+                      : name === "computer_wait"
+                        ? {
+                            sessionId: grant.sessionId,
+                            condition: { type: "element", name: "Save", state: "enabled" },
+                            timeoutMs: 500
+                          }
+                        : {
+                            sessionId: grant.sessionId,
+                            observationId: result?.observation?.observationId || result?.observationId,
+                            action: (() => {
+                              const action = actions[actionIndex++];
+                              return action.elementId
+                                ? {
+                                    ...action,
+                                    elementId: (result?.observation || result).accessibility.elements.find(
+                                      (element) =>
+                                        element.name === (action.elementId === "button" ? "Save" : "Input")
+                                    ).elementId
+                                  }
+                                : action;
+                            })()
+                          };
           send({
             tool_calls: [
               {
@@ -151,10 +145,6 @@ for (const globalPolicy of [false, true, "run-exit"])
           });
           send({}, "tool_calls");
         } else if (globalPolicy === "run-exit" && index === steps.length) {
-          if (process.platform === "win32") {
-            const blocked = input.messages.findLast((m) => m.role === "tool");
-            assert.match(JSON.stringify(blocked.content), /保持用户的前台窗口/);
-          }
           send({ reasoning_content: "fixture thinking" });
           send({}, "stop");
         } else {

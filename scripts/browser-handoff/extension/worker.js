@@ -54,6 +54,7 @@ const connections = connectConversations({
       postState,
       pause,
       reply,
+      navigated,
       failure,
       updatePopup,
       ended
@@ -80,6 +81,7 @@ function postState(s) {
     type: "tab",
     pageId: s.id,
     origin: s.origin,
+    url: s.url,
     title: s.title,
     paused: Boolean(s.paused)
   });
@@ -87,7 +89,19 @@ function postState(s) {
 function reply(s, id, result) {
   if (s.current !== id) return;
   s.current = null;
+  s.clicking = false;
   s.native.postMessage({ type: "reply", id, result });
+}
+// A click that starts a navigation has done its job; only the old document is gone.
+function navigated(s, text) {
+  if (!s.current) return;
+  reply(
+    s,
+    s.current,
+    s.clicking
+      ? { ok: true, text: "已点击，页面随即跳转。请观察新页面。", dispatchStatus: "sent", pageId: s.id }
+      : failure(text, "unknown")
+  );
 }
 function pause(s) {
   s.paused = true;
@@ -198,7 +212,7 @@ async function bind(s) {
     s.page = null;
     s.ready = false;
     s.bound?.();
-    if (s.current) reply(s, s.current, failure("页面已发生导航，请重新观察", "unknown"));
+    navigated(s, "页面已发生导航，请重新观察");
     postState(s);
   });
 }
@@ -223,6 +237,7 @@ async function dispatch(s, message) {
       return;
     }
     if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
+    s.clicking = message.command.operation === "click";
     s.page.postMessage(message);
   } catch {
     if (s.registry.get(s.tabId) === s) {

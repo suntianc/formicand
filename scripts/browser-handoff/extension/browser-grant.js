@@ -13,6 +13,7 @@ export function createBrowserGrant({
   forget,
   postState,
   reply,
+  navigated,
   failure,
   updatePopup,
   ended
@@ -63,7 +64,6 @@ export function createBrowserGrant({
       return;
     }
     if (s && s.origin !== origin) {
-      if (s.current) reply(s, s.current, failure("页面已导航，请重新观察", "unknown"));
       ids.delete(s.id);
       native.postMessage({ type: "removed", pageId: s.id });
       ++s.epoch;
@@ -74,6 +74,7 @@ export function createBrowserGrant({
       s.id = crypto.randomUUID();
       s.origin = origin;
       ids.set(s.id, s);
+      navigated(s, "页面已导航，请重新观察");
       postState(s);
     }
     if (s?.opening && !opening) {
@@ -98,6 +99,7 @@ export function createBrowserGrant({
         task,
         label,
         origin,
+        url: tab.url.slice(0, 2048),
         title,
         native,
         ready: false,
@@ -114,10 +116,11 @@ export function createBrowserGrant({
         s.page?.disconnect();
         s.page = null;
         s.bound?.();
-        if (s.current) reply(s, s.current, failure("页面开始导航，请重新观察", "unknown"));
+        navigated(s, "页面开始导航，请重新观察");
       }
-      if (s.title !== title) {
+      if (s.title !== title || (tab.url && s.url !== tab.url.slice(0, 2048))) {
         s.title = title;
+        if (tab.url) s.url = tab.url.slice(0, 2048);
         postState(s);
       }
     }
