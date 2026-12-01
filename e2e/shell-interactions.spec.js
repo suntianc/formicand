@@ -327,7 +327,7 @@ test("a compact sidebar keeps navigation reachable at desktop and narrow widths 
       const box = await sidebar.boundingBox();
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.width).toBeLessThanOrEqual(248);
-      expect((await selected.boundingBox()).height).toBe(36);
+      expect((await selected.boundingBox()).height).toBe(30);
       // Search lives in the sidebar while it is shown (#32), not in the title row.
       await expect(sidebar.getByRole("button", { name: "搜索", exact: true })).toBeVisible();
       await expect(
@@ -370,7 +370,7 @@ test("a compact sidebar keeps navigation reachable at desktop and narrow widths 
     await expect(selected).toBeHidden();
     await page.locator(".project-heading .project-row").first().focus();
     await expect(selected).toBeVisible();
-    expect((await selected.boundingBox()).height).toBe(36);
+    expect((await selected.boundingBox()).height).toBe(30);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(700);
 
     // A web phone-sized window keeps the same commands in a fullscreen drawer.
