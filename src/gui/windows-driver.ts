@@ -1,3 +1,4 @@
+import { DEFAULT_AX_ELEMENTS } from "./accessibility.js";
 import { access } from "node:fs/promises";
 import {
   ComputerUseError,
@@ -124,19 +125,20 @@ export class WindowsComputerDriver implements ComputerDriver {
       throw new ComputerUseError(502, "Windows 驱动返回了无效窗口", "invalid_driver_response");
     return result;
   }
-  observe(target: ComputerWindow, signal: AbortSignal) {
-    return this.readFrame(target, signal, false);
+  observe(target: ComputerWindow, signal: AbortSignal, maxElements = DEFAULT_AX_ELEMENTS) {
+    return this.readFrame(target, signal, false, maxElements);
   }
   preview(target: ComputerWindow, signal: AbortSignal) {
-    return this.readFrame(target, signal, true);
+    return this.readFrame(target, signal, true, DEFAULT_AX_ELEMENTS);
   }
   private async readFrame(
     target: ComputerWindow,
     signal: AbortSignal,
-    preview: boolean
+    preview: boolean,
+    maxElements: number
   ): Promise<ComputerFrame> {
     const result = await this.transport.request(
-      { operation: "observe", preview, sessionId: this.sessionId, target },
+      { operation: "observe", preview, maxElements, sessionId: this.sessionId, target },
       signal
     );
     if (!result || typeof result !== "object" || !("frame" in result))

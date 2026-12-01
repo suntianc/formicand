@@ -421,12 +421,14 @@ export class ComputerUse {
         };
         const session = this.session;
         try {
-          await this.bindSelected(session, combined);
-          await this.project(session, combined);
+          const lifetime = AbortSignal.any([combined, session.abort.signal]);
+          await this.driver.prepare?.(target, session.sessionId, mode, lifetime);
+          lifetime.throwIfAborted();
+          await this.project(session, lifetime);
           check();
           this.driver.startCursor?.(target, session.abort.signal);
         } catch (error) {
-          this.endSession(session, "ended");
+          if (this.session === session && session.state === "active") this.endSession(session, "ended");
           throw error;
         }
         return this.current(taskId);
@@ -533,18 +535,6 @@ export class ComputerUse {
       (this.pendingAuthorization && this.pendingAuthorization.taskId !== taskId)
     )
       throw new ComputerUseError(409, "另一任务正在使用桌面，请在它释放窗口后重新选择", "desktop_busy");
-  }
-  private async bindSelected(session: Session, signal?: AbortSignal) {
-    if (this.driver.prepare) {
-      const combined = signal ? AbortSignal.any([signal, session.abort.signal]) : session.abort.signal;
-      try {
-        await this.driver.prepare(session.target, session.sessionId, session.mode, combined);
-        combined.throwIfAborted();
-      } catch (error) {
-        if (this.session === session) this.endSession(session, "ended");
-        throw error;
-      }
-    }
   }
   finishTask(taskId: string) {
     this.taskVersions.set(taskId, (this.taskVersions.get(taskId) ?? 0) + 1);

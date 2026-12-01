@@ -180,6 +180,14 @@ fn handle(
                 .as_mut()
                 .ok_or(reject("session_unavailable"))?;
             if op == "observe" {
+                let max_elements = match request.get("maxElements") {
+                    None => 200,
+                    Some(value) => value
+                        .as_u64()
+                        .filter(|n| (1..=1200).contains(n))
+                        .ok_or(reject("invalid_argument"))?
+                        as usize,
+                };
                 let mut preview_driver;
                 let client = if request["preview"] == true {
                     preview_driver =
@@ -188,7 +196,8 @@ fn handle(
                 } else {
                     driver
                 };
-                let observation = window_actions::observe(client, bound, session, geometry)?;
+                let observation =
+                    window_actions::observe(client, bound, session, geometry, max_elements)?;
                 guard(bound, Some(geometry))?;
                 Ok(observation)
             } else {

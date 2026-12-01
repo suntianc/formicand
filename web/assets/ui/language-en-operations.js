@@ -241,8 +241,6 @@ export default {
   "已写入 ": "Wrote ",
   " 字节": " bytes",
   已停止: "Stopped",
-  "模型未返回最终答复。已执行的步骤已保留，可以发送消息继续。":
-    "The model ended without a final reply. Your progress is saved. Send a message to continue.",
   "范围：": "Scope: ",
   协作任务: "Delegated task",
   任务文件: "Task files",

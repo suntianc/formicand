@@ -28,12 +28,13 @@ pub fn observe(
     target: &Target,
     session: &str,
     bounds: Bounds,
+    max_elements: usize,
 ) -> Result<Value, NativeError> {
     let reply = driver.call(
         "get_window_state",
         json!({
             "pid":target.pid,"window_id":target.window_id,"session":session,
-            "max_image_dimension":1280,"tree_format":"both","max_elements":200,"timeout_ms":4000,
+            "max_image_dimension":1280,"tree_format":"both","max_elements":max_elements,"timeout_ms":4000,
             "verbose":true,"include_screenshot":true,"include_accessibility_tree":true
         }),
         false,
@@ -60,9 +61,11 @@ pub fn observe(
     let mut element_points = serde_json::Map::new();
     let mut parents = std::collections::HashMap::new();
     let observations = state["observations"].as_array().into_iter().flatten();
-    let mut truncated = state["truncated"] == true || state["elements_complete"] == false;
+    let mut truncated = state["truncated"] == true
+        || state["observations_truncated"] == true
+        || state["elements_complete"] == false;
     for el in source.iter().chain(observations) {
-        if elements.len() == 200 {
+        if elements.len() == max_elements {
             truncated = true;
             break;
         }

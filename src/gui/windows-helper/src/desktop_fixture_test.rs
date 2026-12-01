@@ -157,16 +157,26 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         .join("../../../dist/src/gui/formicand-computer-use-cua/cua-driver.exe");
     let mut driver =
         cua::Driver::start(&path).expect("build:computer-use must stage Cua Driver first");
-    let observe = |driver: &mut cua::Driver| {
+    let observe = |driver: &mut cua::Driver, max_elements| {
         window_actions::observe(
             driver,
             &target,
             "fixture",
             bounds(target.check()?).ok_or("geometry_changed")?,
+            max_elements,
         )
         .map_err(|e| e.0)
     };
-    let first = observe(&mut driver).unwrap();
+    let limited = observe(&mut driver, 1).unwrap();
+    assert_eq!(
+        limited["accessibility"]["elements"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(limited["accessibility"]["truncated"], true);
+    let first = observe(&mut driver, 200).unwrap();
     assert_eq!(focus["foreground"], fixture.command("state")["foreground"]);
     let element = |frame: &Value, name: &str| {
         frame["accessibility"]["elements"]
@@ -184,7 +194,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     }
     let edit = element(&first, "Fixture edit 0");
     window_actions::act(&mut driver,&target,"fixture",&json!({"action":{"type":"set_value","elementId":edit["elementId"],"value":"A draft"},"frame":frame(&first)})).unwrap();
-    let next = observe(&mut driver).unwrap();
+    let next = observe(&mut driver, 200).unwrap();
     let button = element(&next, "Fixture Button 0");
     window_actions::act(
         &mut driver,
