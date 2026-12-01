@@ -1,4 +1,4 @@
-import { fixtureMainProcesses } from "./fixtures/main-processes.mjs";
+import { fixtureSessionChildren } from "./fixtures/main-processes.mjs";
 import { endAgentProcesses } from "./dashboard-fixture.mjs";
 import { processGroupIsAlive as groupAlive } from "../dist/src/runtime/process-identity.js";
 import assert from "node:assert/strict";
@@ -627,9 +627,7 @@ test(
     const record = (await recordedProcesses(f)).find((entry) => entry.callId === "call-message-cancel");
     assert.ok(record?.pid, "the delegated process was launched");
     assert.equal(groupAlive(record.pid), true);
-    const sdk = (await fixtureMainProcesses(record.sessionDirectory, "--session-dir")).filter(
-      (process) => process.pid !== record.pid
-    );
+    const sdk = await fixtureSessionChildren(record.sessionDirectory, record.pid);
     assert.ok(sdk.length, "the delegated Pi child is running");
     const requestsBefore = f.provider.requests.length;
 
