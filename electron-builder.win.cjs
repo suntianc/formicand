@@ -4,13 +4,13 @@ module.exports = {
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "win32", arch: "x64" } },
   files: [
     ...base.files,
-    { from: "dist/desktop/packaging", to: "dist/desktop", filter: ["motion.node"] },
     "dist/src/gui/formicand-computer-use.exe",
     "dist/src/gui/formicand-computer-use-cua/cua-driver.exe",
     "dist/src/gui/formicand-computer-use-cua/cua-driver-uia.exe"
   ],
   extraResources: [
     ...base.extraResources,
+    { from: "dist/desktop/packaging", to: "app/dist/desktop", filter: ["motion.node"] },
     { from: "scripts/browser-handoff", to: "browser-handoff" },
     {
       from: ".tmp/windows-computer-use/cua-cache",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { dashboardWindow, quitDesktop } from "../e2e/desktop-runtime-helper.js";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -34,6 +34,7 @@ export async function runPackagedSmoke() {
   };
   assert.deepEqual(helpers.sort(), expectedHelpers[process.platform].sort());
   if (process.platform === "win32") {
+    await access(join(appRoot, "dist/desktop/motion.node"));
     const cuaRoot = join(appRoot, "dist/src/gui/formicand-computer-use-cua");
     assert.deepEqual((await readdir(cuaRoot)).sort(), ["cua-driver-uia.exe", "cua-driver.exe"]);
     assert.match(
