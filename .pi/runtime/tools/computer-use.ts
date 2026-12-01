@@ -73,6 +73,24 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     content: [{ type: "text", text: JSON.stringify(value) }],
     details: value
   });
+  const NEXT_STEPS: Record<string, string> = {
+    background_unavailable:
+      "这个窗口不接收后台键盘输入（浏览器网页常见）。先 activate 切到前台，再发同一个 type/key。",
+    activate_failed:
+      "系统没让窗口切到前台，常见原因是开始菜单或搜索面板占着前台。再 activate 一次；仍失败时请用户点一下目标窗口。",
+    activate_unconfirmed: "切换后前台不是目标窗口。观察确认后再 activate 一次。",
+    foreground_lost: "输入途中前台被切走，可能只发出了一部分。先观察核对，再 activate 并补发缺的部分。",
+    unsupported_action:
+      "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions，或 activate 后用 click/type/key。"
+  };
+  function recovery(error: ComputerRequestError) {
+    if (error.status === 403) return { nextStep: "读取 computer_status 检查执行主机与当前窗口会话。" };
+    const code = error.metadata.errorCode;
+    if (typeof code === "string" && code in NEXT_STEPS) return { nextStep: NEXT_STEPS[code] };
+    if (error.metadata.dispatchStatus === "unknown")
+      return { nextStep: "投递结果不确定。先只读观察核对实际效果，再决定是否重发。" };
+    return {};
+  }
   const failed = (error: unknown): RuntimeToolResult => ({
     ...text({
       error: errorMessage(error),
@@ -83,18 +101,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
               error instanceof Error && error.name === "AbortError" ? "cancelled" : "invalid_argument",
             dispatchStatus: "not_sent"
           }),
-      ...(error instanceof ComputerRequestError && error.status === 403
-        ? {
-            nextStep: "读取 computer_status 检查执行主机与当前窗口会话。"
-          }
-        : error instanceof ComputerRequestError && error.metadata.dispatchStatus === "unknown"
-          ? { nextStep: "投递结果不确定。只读观察核对实际效果；无法确认时向用户说明，勿重发或改走 Shell。" }
-          : error instanceof ComputerRequestError && error.metadata.errorCode === "unsupported_action"
-            ? {
-                nextStep:
-                  "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions；缺少可用动作时向用户说明受阻步骤，保留前台焦点。"
-              }
-            : {})
+      ...(error instanceof ComputerRequestError ? recovery(error) : {})
     }),
     isError: true
   });
@@ -332,7 +339,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。",
+      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作；浏览器网页不收后台键盘，先 activate，窗口在前台时 type/key 走系统键盘。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(

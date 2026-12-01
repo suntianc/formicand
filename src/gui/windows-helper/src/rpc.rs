@@ -86,7 +86,12 @@ fn activate(target: &Target) -> Result<Value, NativeError> {
             && theirs != ours
             && windows::Win32::System::Threading::AttachThreadInput(ours, theirs, true).as_bool();
         let _ = BringWindowToTop(hwnd);
-        let switched = SetForegroundWindow(hwnd).as_bool();
+        let mut switched = SetForegroundWindow(hwnd).as_bool();
+        // A shell surface such as Search can hold the foreground lock; owning the last
+        // input event lets the second attempt through.
+        if !switched && crate::foreground_input::claim_last_input() {
+            switched = SetForegroundWindow(hwnd).as_bool();
+        }
         if attached {
             let _ = windows::Win32::System::Threading::AttachThreadInput(ours, theirs, false);
         }

@@ -265,11 +265,19 @@ export function createBrowserGrant({
       if (!s.ready || ids.get(message.command.pageId) !== s) throw Error("网页尚未就绪，请重新观察");
       await dispatch(s, message);
     } catch (error) {
+      // A task tab that failed to load shows Chrome's error page, which no script can enter.
+      let reason = error;
+      if (s?.working && /error page/i.test(error.message)) {
+        await chrome.tabs.remove(s.tabId).catch(() => undefined);
+        reason = Error(
+          "网址打不开，浏览器显示了错误页（连接被拒绝或地址无效）。已关闭该标签，确认地址可用后重新 open。"
+        );
+      }
       if (active)
         native.postMessage({
           type: "reply",
           id: message.id,
-          result: failure(error.message, error.dispatchStatus)
+          result: failure(reason.message, reason.dispatchStatus)
         });
     }
   }

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PNG } from "pngjs";
 import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { ComputerUseError } from "../dist/src/gui/computer-action.js";
 import { handleComputerRequest } from "../dist/src/dashboard/computer-routes.js";
 import { createImageTools } from "../dist/src/tools/read-image.js";
 import { createImageArchive } from "../dist/src/tools/image-archive.js";
@@ -18,7 +19,7 @@ const { registerComputerTools } = await createJiti(import.meta.url).import(
   resolve(".pi/runtime/tools/computer-use.ts")
 );
 
-async function fixture(t, frameMetadata = () => ({})) {
+async function fixture(t, frameMetadata = () => ({}), act) {
   const taskDirectory = await mkdtemp(join(tmpdir(), "formicand-computer-visual-"));
   const image = new PNG({ width: 8, height: 6 });
   for (let y = 0; y < image.height; y++)
@@ -42,7 +43,7 @@ async function fixture(t, frameMetadata = () => ({})) {
       accessibilityText: "Fixture",
       ...frameMetadata(effects.length)
     }),
-    act: async (_target, action) => effects.push(action)
+    act: async (target, action) => (act ? act(target, action) : effects.push(action))
   });
   const server = createServer((request, response) => {
     handleComputerRequest(
@@ -229,4 +230,21 @@ test("cancellation after action response cannot report already-sent input as not
   assert.equal(acted.details.requiresObservation, true);
   assert.equal(acted.details.errorCode, "feedback_cancelled");
   assert.equal(f.effects.length, 1);
+});
+
+test("a Windows window that refuses background keys tells the model to activate it first", async (t) => {
+  const f = await fixture(t, undefined, async () => {
+    throw new ComputerUseError(409, "background_unavailable", "background_unavailable");
+  });
+  const sessionId = f.session.sessionId;
+  const observation = (await f.execute("computer_observe", { sessionId })).details;
+  const result = await f.execute("computer_act", {
+    sessionId,
+    observationId: observation.observationId,
+    action: { type: "type", text: "echo hi" }
+  });
+  assert.equal(result.isError, true);
+  assert.equal(result.details.errorCode, "background_unavailable");
+  assert.equal(result.details.dispatchStatus, "not_sent");
+  assert.match(result.details.nextStep, /activate/);
 });

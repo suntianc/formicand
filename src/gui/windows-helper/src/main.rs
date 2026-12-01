@@ -1,5 +1,6 @@
 mod cua;
 mod desktop;
+mod foreground_input;
 mod host;
 mod indicator;
 mod rpc;
