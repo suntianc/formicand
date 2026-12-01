@@ -123,7 +123,7 @@ export async function runPackagedSmoke() {
                 headers: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
               });
               const access = await response.json();
-              return access.automaticWindowAccess === true && access.policy?.enabled === true;
+              return access.connected === true;
             })
           )
           .toBe(true);

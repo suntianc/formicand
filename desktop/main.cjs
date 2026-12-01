@@ -445,16 +445,6 @@ const shownNotices = new Set();
 function reportComputerConnection(target) {
   if (target.ok) return;
   console.warn("窗口访问连接失败", target.error);
-  if (!target.upgradeRequired) return;
-  const title = "Formicand 窗口访问";
-  if (Notification.isSupported()) {
-    const notice = new Notification({ title, body: target.error });
-    shownNotices.add(notice);
-    notice.once("close", () => shownNotices.delete(notice));
-    notice.show();
-  } else {
-    void dialog.showMessageBox({ type: "info", title, message: target.error });
-  }
 }
 
 /** A clicked notice brings the window forward on the conversation it is about. */

@@ -176,7 +176,8 @@ export class ComputerUse {
   ) {
     this.sharing = new ComputerSharing((target) => {
       const session = this.session;
-      if (session?.state === "active" && includesWindow(target, session.target)) this.endSession(session);
+      if (session?.state === "active" && includesWindow(target, session.target))
+        this.finishTask(session.taskId);
     });
     driver.onTargetClosed?.((id) => {
       if (this.session?.sessionId === id && this.session.state === "active")

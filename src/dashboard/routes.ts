@@ -170,11 +170,7 @@ export function createDashboardHandler(
   const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
-      if (
-        request.url === "/api/host/computer" ||
-        request.url === "/api/host/computer/approve" ||
-        request.url === "/api/host/computer/connect"
-      ) {
+      if (request.url === "/api/host/computer" || request.url === "/api/host/computer/connect") {
         if (request.method !== "POST") throw new HttpError(405, "method not allowed");
         if (
           request.headers.origin !== undefined ||
