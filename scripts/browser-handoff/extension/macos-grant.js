@@ -265,6 +265,21 @@ export function createBrowserGrant({
     }
     updatePopup();
   }
+  // Bring a page to the front of its window, for native input the extension cannot provide.
+  async function showPage(id, s) {
+    const tab = await chrome.tabs.update(s.tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+    if (active)
+      native.postMessage({
+        type: "reply",
+        id,
+        result: {
+          ok: true,
+          text: JSON.stringify({ windowTitle: tab.title?.slice(0, 256) || s.title }),
+          dispatchStatus: "sent"
+        }
+      });
+  }
   async function command(message) {
     const s = ids.get(message.command.pageId);
     try {
@@ -280,6 +295,10 @@ export function createBrowserGrant({
         return;
       }
       if (!s || s.paused || paused) throw Error("网页授权已结束或暂停");
+      if (message.command.operation === "show") {
+        await showPage(message.id, s);
+        return;
+      }
       if (!s.ready && message.command.operation !== "observe") throw Error("页面已变化，请重新观察");
       if (!s.working) {
         const original = await chrome.tabs.get(s.tabId);

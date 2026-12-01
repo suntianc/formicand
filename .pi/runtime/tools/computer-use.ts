@@ -243,7 +243,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_select",
     label: "选择任务窗口",
     promptGuidelines: [
-      "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground (PowerShell is fine), finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
+      "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground with the activate action, finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
     ],
     description:
       "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 按已开启的策略共享窗口，其他任务排队。换窗后重新观察。",

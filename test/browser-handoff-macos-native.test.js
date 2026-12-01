@@ -54,11 +54,13 @@ test(
       const content =
         req.url === "/typing"
           ? '<input id="typing" autofocus>'
-          : req.headers.cookie?.includes("probe=mine")
-            ? '<a href="/saved">My favourites</a><p>' +
-              (req.url === "/saved" ? "Verified saved item" : "Start") +
-              "</p>"
-            : "Signed out";
+          : req.url === "/terminal"
+            ? '<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas>'
+            : req.headers.cookie?.includes("probe=mine")
+              ? '<a href="/saved">My favourites</a><p>' +
+                (req.url === "/saved" ? "Verified saved item" : "Start") +
+                "</p>"
+              : "Signed out";
       res.end("<title>" + (req.url === "/original" ? "Existing page" : "Test page") + "</title>" + content);
     });
     let context;
@@ -182,6 +184,15 @@ test(
       assert.equal(await typing.locator("input").inputValue(), "before during after");
       assert.deepEqual(await worker.evaluate(() => globalThis.activatedDuringHandoff), []);
       assert.equal(source.url(), url + "/original");
+      // A canvas terminal needs native input: the page is brought forward for computer use.
+      const terminal = await task.run({ operation: "open", url: url + "/terminal" });
+      const canvas = await task.run({ operation: "observe", pageId: terminal.pageId });
+      assert.equal(JSON.parse(canvas.text).nativeInput, true, canvas.text);
+      const shown = await task.run({ operation: "show", pageId: terminal.pageId });
+      assert.ok(shown.ok, JSON.stringify(shown));
+      assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
+      assert.equal(await selected(), url + "/terminal");
+      await typing.bringToFront();
       // After the background typing check, select the working tab as a user would.
       const working = context.pages().find((page) => page.url() === url + "/saved");
       assert.ok(working);
