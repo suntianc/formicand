@@ -46,6 +46,8 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
     private var offset: NSPoint?
     private var placed: NSRect?
     private var follower: Timer?
+    private var clientFrame: NSRect?
+    private var still = 0
     private let ended: (Bool) -> Void
     init(ended: @escaping (Bool) -> Void) { self.ended = ended }
 
@@ -91,12 +93,23 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         panel.contentView = root
         self.panel = panel
         place()
-        // The timer retains the projection until stop() invalidates it.
-        let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(follow), userInfo: nil, repeats: true)
+        poll(every: 0.25)
+    }
+    /// Polls slowly while the client is still and every frame while it moves.
+    /// The timer retains the projection until stop() invalidates it.
+    @MainActor private func poll(every interval: TimeInterval) {
+        follower?.invalidate()
+        let timer = Timer(timeInterval: interval, target: self, selector: #selector(follow), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
         follower = timer
     }
-    @MainActor @objc private func follow() { place() }
+    @MainActor @objc private func follow() {
+        let moved = place()
+        let fast = (follower?.timeInterval ?? 1) < 0.1
+        if moved { still = 0 } else { still += 1 }
+        if moved && !fast { poll(every: 1.0 / 60) }
+        if fast && still > 30 { poll(every: 0.25) }
+    }
     @MainActor private func makeChip(_ title: String) -> NSView {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .semibold)
@@ -130,7 +143,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         return chip
     }
     @MainActor private func paintToggle() {
-        let name = collapsed ? "chevron.up" : "minus"
+        let name = collapsed ? "chevron.down" : "chevron.up"
         let label = collapsed ? "展开小屏" : "收起小屏"
         toggle.image = NSImage(systemSymbolName: name, accessibilityDescription: label)?
             .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
@@ -145,14 +158,16 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
     /// Keeps the panel at the same place on the client window: by default on
     /// the right, a little above the middle. A drag moves that place. The panel
     /// stays just above the client window, so apps in front of Formicand stay in front.
-    @MainActor private func place() {
-        guard let panel else { return }
+    /// Returns whether the client window moved or resized since the last call.
+    @discardableResult @MainActor private func place() -> Bool {
+        guard let panel else { return false }
         let client = clientWindow()
         let area: NSRect
         switch client {
         case .some(.none):
             if panel.isVisible { panel.orderOut(nil) }
-            return
+            clientFrame = nil
+            return false
         case .some(.some(let window)): area = window.frame
         case .none: area = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
         }
@@ -181,7 +196,11 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
             ? NSRect(x: rect.minX + 8, y: rect.maxY - 8 - chip.frame.height, width: chip.frame.width, height: chip.frame.height)
             : rect
         chip.setFrameOrigin(collapsed ? .zero : NSPoint(x: 8, y: expandedSize.height - 8 - chip.frame.height))
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        if panel.frame != frame {
+            panel.setFrame(frame, display: true)
+            // The window shadow keeps its old outline until it is recomputed.
+            panel.invalidateShadow()
+        }
         placed = frame
         if case .some(.some(let window)) = client {
             panel.level = .normal
@@ -190,6 +209,8 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
             panel.level = .floating
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
+        defer { clientFrame = area }
+        return clientFrame.map { $0 != area } ?? false
     }
     @MainActor func stop() {
         follower?.invalidate()
