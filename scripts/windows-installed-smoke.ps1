@@ -11,13 +11,20 @@ if ((Test-Path -LiteralPath $Destination) -or (Test-Path -LiteralPath $extension
   throw 'Installed package smoke needs a clean installation directory and browser host profile'
 }
 
+$hookLog = Join-Path $env:TEMP 'Formicand-browser-host-error.log'
+$round = 0
 function Invoke-Installer {
+  $script:round++
+  Write-Host "NSIS install #$script:round"
+  Remove-Item -LiteralPath $hookLog -ErrorAction SilentlyContinue
   (Start-Process -FilePath $Installer -ArgumentList "/S /D=$Destination" -Wait -PassThru).ExitCode
 }
 
 function Install-AndCheckHost {
   $code = Invoke-Installer
   if ($code -ne 0) {
+    if (Test-Path -LiteralPath $hookLog) { Write-Output "Hook failure: $(Get-Content -Raw -LiteralPath $hookLog)" }
+    else { Write-Output 'The browser host hook left no failure log' }
     # NSIS keeps the hook's output to itself; rerun the hook the way the installer does.
     $hook = Join-Path $Destination 'resources\browser-handoff\install.ps1'
     if (Test-Path -LiteralPath $hook) {
