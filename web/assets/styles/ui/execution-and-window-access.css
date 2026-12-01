@@ -419,18 +419,13 @@
   background: color-mix(in srgb, var(--ui-raised) 55%, transparent);
   box-shadow: none;
 }
-.browser-handoff-bar[data-state="active"],
-.computer-window-bar[data-state="active"] {
+.browser-handoff-bar[data-state="active"] {
   background: color-mix(in srgb, var(--ui-success) 6%, transparent);
 }
 .browser-handoff-bar[data-state="idle"] {
   background: transparent;
 }
-.computer-window-bar[data-state="paused"] {
-  background: color-mix(in srgb, var(--color-warn, #d97706) 7%, transparent);
-}
-.browser-handoff-controls,
-.computer-control-row {
+.browser-handoff-controls {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -447,20 +442,17 @@
 .browser-handoff-bar[data-state="active"] .browser-handoff-dot {
   background: var(--ui-success);
 }
-.browser-handoff-icon,
-.computer-control-icon {
+.browser-handoff-icon {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
   color: var(--ui-muted);
 }
-.browser-handoff-icon .ui-icon,
-.computer-control-icon .ui-icon {
+.browser-handoff-icon .ui-icon {
   width: 14px;
   height: 14px;
 }
-.browser-handoff-title,
-.computer-control-bar [data-computer-label] {
+.browser-handoff-title {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -470,28 +462,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.browser-handoff-bar[data-state="active"] .browser-handoff-title,
-.computer-window-bar[data-state="active"] [data-computer-label] {
+.browser-handoff-bar[data-state="active"] .browser-handoff-title {
   color: var(--ui-secondary);
 }
-.computer-window-bar[data-state="paused"] [data-computer-label] {
-  color: var(--color-warn, var(--ui-secondary));
-}
-.computer-takeover-key {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border);
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ui-faint);
-  font: 500 11px/1.4 var(--ui-mono);
-  white-space: nowrap;
-}
-.computer-takeover-key[hidden] {
-  display: none;
-}
-.browser-handoff-end,
-.computer-control-action {
+.browser-handoff-end {
   flex: 0 0 auto;
   min-height: 24px;
   padding: 2px 8px;
@@ -506,42 +480,74 @@
     color var(--motion-fast),
     background-color var(--motion-fast);
 }
-.computer-control-action[hidden] {
-  display: none;
-}
-.browser-handoff-end:hover:not(:disabled),
-.computer-control-action.is-pause:hover:not(:disabled) {
+.browser-handoff-end:hover:not(:disabled) {
   color: var(--ui-danger);
   background: color-mix(in srgb, var(--ui-danger) 10%, transparent);
 }
-.computer-control-action.is-resume {
-  color: var(--ui-secondary);
-  background: color-mix(in srgb, var(--ui-text) 7%, transparent);
-}
-.computer-control-action.is-resume:hover:not(:disabled) {
-  color: var(--ui-text);
-  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
-}
-.browser-handoff-end:focus-visible,
-.computer-control-action:focus-visible {
+.browser-handoff-end:focus-visible {
   outline: 1px solid var(--ui-accent);
   outline-offset: 2px;
 }
-.browser-handoff-end:disabled,
-.computer-control-action:disabled {
+.browser-handoff-end:disabled {
   opacity: 0.45;
   cursor: default;
 }
 .computer-control-bar[hidden] {
   display: none;
 }
-.computer-control-bar[data-state="paused"] .computer-live-dot {
+
+/* Window access status beside the conversation title. */
+.computer-status-pill {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 3px 0 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  color: var(--ui-text);
+  font-size: var(--ui-type-caption);
+  white-space: nowrap;
+}
+.computer-status-pill[hidden] {
+  display: none;
+}
+.computer-status-pill [data-computer-label] {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.computer-status-pill[data-state="paused"] .computer-live-dot {
   background: var(--color-warn, var(--ui-muted));
 }
-@container conversation-pane (max-width: 480px) {
-  .computer-takeover-key {
-    display: none;
-  }
+.computer-pill-action {
+  flex: 0 0 auto;
+  height: 18px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ui-text) 10%, transparent);
+  color: var(--ui-text);
+  font: 600 var(--ui-type-caption)/18px var(--ui-font);
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+.computer-pill-action[hidden] {
+  display: none;
+}
+.computer-pill-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-text) 16%, transparent);
+}
+.computer-pill-action:focus-visible {
+  outline: 1px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.computer-pill-action:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 @media (max-width: 900px) {

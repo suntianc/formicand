@@ -396,6 +396,7 @@ func resolveAXElement(_ root: AXUIElement, _ snapshot: [String: Any]) throws -> 
     }
     return element
 }
+let keySymbols = ["Meta": "⌘", "Control": "⌃", "Alt": "⌥", "Shift": "⇧"]
 let keyCodes: [String: CGKeyCode] = [
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8,
     "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
@@ -646,8 +647,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
            let left = bounds["left"], let top = bounds["top"], let width = bounds["width"], let height = bounds["height"] {
             NSApp.setActivationPolicy(.accessory)
             let point = windowCursorPoint(CGRect(x:left, y:top, width:width, height:height))
-            let browser = request["browser"] as? String == "Edge" ? "Edge" : "Chrome"
-            let panel = showAgentCursor(at: point, label: "Agent · " + browser + " 后台")
+            let panel = showAgentCursor(at: point)
             defer { panel?.orderOut(nil) }
             try await Task.sleep(nanoseconds:1_500_000_000)
             return ["shown":panel != nil]
@@ -737,7 +737,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             }
             try ensureWindowTarget(request, windowID, frame)
             let point = elementCenter(element).flatMap { frame.contains($0) ? $0 : nil }
-            indicate(point ?? windowCursorPoint(frame), label: point == nil ? "Agent · " + (app.localizedName ?? "窗口") : "Agent")
+            indicate(point ?? windowCursorPoint(frame))
             if type == "press" || type == "confirm" {
                 inputDispatchStatus = "unknown"
                 guard AXUIElementPerformAction(element, (type == "confirm" ? kAXConfirmAction : kAXPressAction) as CFString) == .success else {
@@ -804,7 +804,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             // keydown's key and re-read their hidden textarea when one event carries
             // several characters, which repeats and scrambles the text.
             try ensureKeyboardTarget(request, app, windowID, frame)
-            indicate(windowCursorPoint(frame), label: "Agent · 输入")
+            indicate(windowCursorPoint(frame), label: "输入中")
             for (index, character) in text.enumerated() {
                 if index % 32 == 0 { try ensureKeyboardTarget(request, app, windowID, frame) }
                 try postKey(0, [], app.processIdentifier, text: String(character))
@@ -819,7 +819,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             if keys.contains("Alt") { flags.insert(.maskAlternate) }
             if keys.contains("Shift") { flags.insert(.maskShift) }
             try ensureKeyboardTarget(request, app, windowID, frame)
-            indicate(windowCursorPoint(frame), label: "Agent · 按键")
+            indicate(windowCursorPoint(frame), label: keys.map { keySymbols[$0] ?? $0 }.joined(separator: " "))
             try postKey(code, flags, app.processIdentifier)
         } else { try fail("不支持的动作") }
         // Allow a bounded drain interval before this short-lived helper exits.
@@ -868,13 +868,13 @@ func ensureKeyboardTarget(_ request: [String: Any], _ app: NSRunningApplication,
             DispatchQueue.main.async {
                 let point: CGPoint
                 let label: String
-                if message["target"] != nil, let (target, _, frame) = try? checkTarget(message) {
+                if message["target"] != nil, let (_, _, frame) = try? checkTarget(message) {
                     point = windowCursorPoint(frame)
-                    label = "Agent · " + (target.localizedName ?? "窗口")
+                    label = "Agent"
                 } else if let bounds = message["bounds"] as? [String:CGFloat], let left = bounds["left"], let top = bounds["top"],
                           let width = bounds["width"], let height = bounds["height"] {
                     point = windowCursorPoint(CGRect(x:left, y:top, width:width, height:height))
-                    label = message["browser"] as? String == "Edge" ? "Agent · Edge 后台" : "Agent · Chrome 后台"
+                    label = "Agent"
                 } else if let x = message["x"] as? CGFloat, let y = message["y"] as? CGFloat, let text = message["label"] as? String {
                     point = CGPoint(x:x,y:y)
                     label = String(text.prefix(100))

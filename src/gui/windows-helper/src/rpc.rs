@@ -205,12 +205,12 @@ fn handle(
     match op {
         "act" if request["action"]["type"] == "restore" => {
             let result = restore(bound)?;
-            takeover::action(session, None);
+            takeover::action(session, None, crate::indicator::Cue::Agent);
             Ok(result)
         }
         "act" if request["action"]["type"] == "activate" => {
             let result = activate(bound)?;
-            takeover::action(session, None);
+            takeover::action(session, None, crate::indicator::Cue::Agent);
             Ok(result)
         }
         "observe" | "act" => {

@@ -186,3 +186,24 @@ test("a window omitted by discovery during restore keeps its native binding", as
   assert.equal(found.sessionId, selected.sessionId);
   assert.ok(found.restoreId);
 });
+test("stopping from the desktop indicator ends that task's session once and reports the task", async () => {
+  let userStop;
+  const computer = new ComputerUse({
+    automaticWindowAccess: true,
+    exclusiveDesktop: true,
+    onUserStop(callback) {
+      userStop = callback;
+    },
+    status: async () => ({ available: true, screenRecording: true, accessibility: true, windows: [target] })
+  });
+  const stopped = [];
+  computer.onUserStop((taskId) => stopped.push(taskId));
+  computer.configurePolicy({ enabled: true, mode: "control" });
+  const session = await computer.select("A", 2, 3, "control");
+  userStop("stale-session");
+  assert.equal(computer.access().owner.taskId, "A");
+  userStop(session.sessionId);
+  userStop(session.sessionId);
+  assert.equal(computer.access().owner, null);
+  assert.deepEqual(stopped, ["A"]);
+});

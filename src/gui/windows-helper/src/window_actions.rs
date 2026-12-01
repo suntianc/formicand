@@ -1,3 +1,4 @@
+use crate::indicator::Cue;
 use crate::{
     cua::Driver,
     rpc::{reject, NativeError},
@@ -227,7 +228,7 @@ pub fn act(
                 .collect::<Result<Vec<_>, _>>()?;
             crate::foreground_input::press(hwnd, &keys)?;
         }
-        crate::takeover::action(session, None);
+        crate::takeover::action(session, None, cue(action));
         return Ok(json!({"effectVerified":false}));
     }
     let mut args = json!({"pid":target.pid,"window_id":target.window_id,"session":session,"delivery_mode":"background"});
@@ -296,8 +297,31 @@ pub fn act(
         }
         _ => return Err(("cua_effect_unknown", "unknown")),
     };
-    crate::takeover::action(session, action_point(request));
+    crate::takeover::action(session, action_point(request), cue(action));
     Ok(json!({"effectVerified":verified}))
+}
+
+/// What the cursor overlay says about an action.
+fn cue(action: &Value) -> Cue {
+    match action["type"].as_str() {
+        Some("type") => Cue::Typing,
+        Some("key") => Cue::Keys(
+            action["keys"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|key| match key {
+                    "Meta" => "Win",
+                    "Control" => "Ctrl",
+                    other => other,
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        Some("click" | "press" | "set_value") => Cue::Click,
+        _ => Cue::Agent,
+    }
 }
 
 #[cfg(test)]

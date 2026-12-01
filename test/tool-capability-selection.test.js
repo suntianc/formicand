@@ -230,7 +230,14 @@ test("desktop tool schemas follow active human observation/control grants and ex
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
-      JSON.stringify(request.url === "/api/computer/status" ? { available: driverAvailable } : { session })
+      JSON.stringify(
+        request.url === "/api/computer/status"
+          ? {
+              available: driverAvailable,
+              reason: driverAvailable ? undefined : "执行主机未安装 Windows 窗口驱动"
+            }
+          : { session }
+      )
     );
   });
   await listenOnFixtureHttpPort(server);
@@ -265,6 +272,7 @@ test("desktop tool schemas follow active human observation/control grants and ex
     const { details } = await main.enable(["computer"]);
     assert.equal(details.groups.computer.available, false);
     assert.match(details.groups.computer.reason, /attached_browser/);
+    assert.match(details.groups.computer.reason, /执行主机未安装 Windows 窗口驱动/);
     assert.deepEqual(details.groups.computer.tools, []);
   }
 });

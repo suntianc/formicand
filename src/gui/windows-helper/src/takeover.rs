@@ -1,4 +1,4 @@
-use crate::indicator::{self, Activity, Mark};
+use crate::indicator::{self, Activity, Cue, Mark};
 use serde_json::json;
 use std::{
     sync::{
@@ -14,7 +14,14 @@ use windows::Win32::{
 };
 use windows::{
     core::w,
-    Win32::{Foundation::*, UI::WindowsAndMessaging::*},
+    Win32::{
+        Foundation::*,
+        Graphics::Gdi::ScreenToClient,
+        UI::{
+            Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT},
+            WindowsAndMessaging::*,
+        },
+    },
 };
 
 static PAUSED: AtomicBool = AtomicBool::new(false);
@@ -41,15 +48,8 @@ pub fn bind(target: Option<(&crate::target::Target, &str, bool)>) {
     *BINDING.lock().unwrap() = target.map(|(t, s, control)| Binding {
         activity: Activity {
             window: t.window_id,
-            label: format!(
-                "{} {}",
-                if control {
-                    "正在操作"
-                } else {
-                    "正在观察"
-                },
-                t.application
-            ),
+            application: t.application.clone(),
+            control,
             mark: None,
         },
         session: s.to_owned(),
@@ -57,7 +57,7 @@ pub fn bind(target: Option<(&crate::target::Target, &str, bool)>) {
     });
     schedule();
 }
-pub fn action(session: &str, point: Option<POINT>) {
+pub fn action(session: &str, point: Option<POINT>, cue: Cue) {
     if let Some(binding) = BINDING
         .lock()
         .unwrap()
@@ -67,6 +67,7 @@ pub fn action(session: &str, point: Option<POINT>) {
         binding.activity.mark = Some(Mark {
             point,
             time: Instant::now(),
+            cue,
         });
     }
     schedule();
@@ -109,6 +110,17 @@ unsafe extern "system" fn target_event(
         crate::rpc::emit(json!({"event":"target_closed","sessionId":b.session}));
     }
 }
+/// The human pressed the pill's button: the backend stops that task's round.
+unsafe fn stop_by_human(hwnd: HWND) {
+    let session = BINDING.lock().unwrap().as_ref().map(|b| b.session.clone());
+    if let Some(session) = session {
+        crate::rpc::emit(json!({"event":"user_stop","sessionId":session}));
+        indicator::stopped_by_human(hwnd);
+    }
+}
+fn current() -> Option<Activity> {
+    BINDING.lock().unwrap().as_ref().map(|b| b.activity.clone())
+}
 pub fn stopped() -> bool {
     PAUSED.load(Ordering::SeqCst)
 }
@@ -122,15 +134,50 @@ pub fn pause(reason: &str) {
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         indicator::UPDATE | WM_TIMER if msg == indicator::UPDATE || wp.0 == indicator::TIMER => {
-            let activity = BINDING.lock().unwrap().as_ref().map(|b| b.activity.clone());
-            indicator::refresh(hwnd, activity.as_ref());
+            indicator::refresh(hwnd, current().as_ref());
             LRESULT(0)
         }
-        WM_PAINT => {
-            indicator::paint(hwnd);
+        WM_NCHITTEST => LRESULT(HTCLIENT as isize),
+        WM_SETCURSOR => {
+            let mut point = POINT::default();
+            let _ = GetCursorPos(&mut point);
+            let _ = ScreenToClient(hwnd, &mut point);
+            let cursor = if indicator::on_button(point.x, point.y) {
+                IDC_HAND
+            } else {
+                IDC_ARROW
+            };
+            if let Ok(cursor) = LoadCursorW(None, cursor) {
+                SetCursor(Some(cursor));
+            }
+            LRESULT(1)
+        }
+        WM_MOUSEMOVE => {
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            let _ = TrackMouseEvent(&mut track);
+            let x = (lp.0 & 0xFFFF) as i16 as i32;
+            let y = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
+            indicator::hover(hwnd, indicator::on_button(x, y), current().as_ref());
             LRESULT(0)
         }
-        WM_NCHITTEST => LRESULT(HTCAPTION as isize),
+        // WM_MOUSELEAVE, defined with the common controls.
+        0x02A3 => {
+            indicator::hover(hwnd, false, current().as_ref());
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            let x = (lp.0 & 0xFFFF) as i16 as i32;
+            let y = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
+            if indicator::on_button(x, y) {
+                stop_by_human(hwnd);
+            }
+            LRESULT(0)
+        }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_CLOSE => LRESULT(0),
         WM_DPICHANGED if lp.0 != 0 => {
@@ -190,14 +237,14 @@ fn window() -> usize {
             }
             let dpi = windows::Win32::UI::HiDpi::GetDpiForSystem() as i32;
             let Ok(hwnd) = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
                 class,
                 w!("FormicandWindowActivity"),
-                WS_POPUP | WS_BORDER,
+                WS_POPUP,
                 (GetSystemMetrics(SM_CXSCREEN) - 300 * dpi / 96).max(0),
-                12 * dpi / 96,
+                14 * dpi / 96,
                 284 * dpi / 96,
-                38 * dpi / 96,
+                36 * dpi / 96,
                 None,
                 None,
                 None,
