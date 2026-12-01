@@ -122,11 +122,13 @@ import { mainContextUsagePath } from "../../dist/src/runtime/session-context-usa
 export default async function registerFormicandExtension(pi: ExtensionAPI) {
   const role = process.env.FORMICAND_AGENT_ROLE;
   if (role === "executor" || role === "reviewer") {
+    process.title = "Formicand Sub";
     registerSessionHistoryTools(pi);
     if (role === "reviewer") registerSearchTools(pi, process.cwd());
     await registerSubagentAgent(pi, role);
     return;
   }
+  process.title = "Formicand Main";
   return registerMainExtension(pi);
 }
 

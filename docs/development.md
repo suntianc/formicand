@@ -40,7 +40,7 @@ scripts/browser-handoff/extension/  两个平台共用的浏览器扩展；brows
 src/platform/computer-use.ts 执行后端装配窗口驱动和本机身份审批
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
-.pi/runtime/            Pi 生命周期装配和按领域分的工具
+.pi/runtime/            Pi 生命周期装配、进程命名和按领域分的工具
 .pi/skills/             随产品附带的技能
 web/                    页面：原生 ES modules
 desktop/                Electron 主进程、preload、凭据加密、退出保存
@@ -144,6 +144,8 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 | 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存       | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                 |
 
 ## 进程与生命周期
+
+在 macOS 上运行 `pgrep -ifl formicand` 可以一起查看桌面端、后端和 Pi。新启动的主代理显示为 `Formicand Main`，执行和审查子代理都显示为 `Formicand Sub`。
 
 **后端独立于客户端。** 后端可以单独运行（`formicand backend start|status|stop`）。关掉 App 只关窗口，后端和正在跑的任务继续，下次打开连回同一个后端。
 
