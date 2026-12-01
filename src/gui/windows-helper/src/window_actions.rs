@@ -209,6 +209,27 @@ pub fn act(
 ) -> Result<Value, NativeError> {
     let action = &request["action"];
     let frame = &request["frame"]["frame"];
+    // Background keyboard input does not reach Chromium content; once the window owns
+    // the foreground, send keys through the system input queue instead.
+    let hwnd = target.check().map_err(reject)?;
+    if matches!(action["type"].as_str(), Some("type" | "key"))
+        && crate::foreground_input::owns_foreground(hwnd)
+    {
+        if action["type"] == "type" {
+            let text = action["text"].as_str().ok_or(reject("invalid_argument"))?;
+            crate::foreground_input::type_text(hwnd, text)?;
+        } else {
+            let keys = action["keys"]
+                .as_array()
+                .ok_or(reject("invalid_argument"))?
+                .iter()
+                .map(|key| key.as_str().ok_or(reject("invalid_argument")))
+                .collect::<Result<Vec<_>, _>>()?;
+            crate::foreground_input::press(hwnd, &keys)?;
+        }
+        crate::takeover::action(session, None);
+        return Ok(json!({"effectVerified":false}));
+    }
     let mut args = json!({"pid":target.pid,"window_id":target.window_id,"session":session,"delivery_mode":"background"});
     let tool = match action["type"].as_str() {
         Some("click") => {
