@@ -327,9 +327,7 @@ const computerUse = installComputerUse({
         ? state.detail.task
         : state.tasks.find((item) => item.taskId === state.selected);
     return task?.status === "running";
-  },
-  getTaskLabel: (taskId) =>
-    conversationTitle(state.tasks.find((task) => task.taskId === taskId) || state.detail?.task)
+  }
 });
 const artifacts = createArtifactController({
   state,

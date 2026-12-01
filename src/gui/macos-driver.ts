@@ -26,21 +26,10 @@ export class MacComputerDriver implements ComputerDriver {
   }
   private readonly capture: MacCaptureHost;
   private cursor?: { target: ComputerWindow; display: MacCursorProcess };
-  private userStop?: (sessionId: string) => void;
-  /** The helper draws its own island, so the app needs no in-page indicator while a session runs. */
-  readonly desktopIndicator = true;
-  onUserStop(listener: (sessionId: string) => void) {
-    this.userStop = listener;
-  }
-  startCursor(
-    target: ComputerWindow,
-    lifetime: AbortSignal,
-    session: { sessionId: string; mode: "observe" | "control" }
-  ) {
+  startCursor(target: ComputerWindow, lifetime: AbortSignal) {
     lifetime.throwIfAborted();
     this.cursor?.display.close();
     const display = new MacCursorProcess(this.executable);
-    display.onUserStop = () => this.userStop?.(session.sessionId);
     this.cursor = { target, display };
     lifetime.addEventListener(
       "abort",
@@ -50,7 +39,6 @@ export class MacComputerDriver implements ComputerDriver {
       },
       { once: true }
     );
-    display.show({ island: { application: target.application, mode: session.mode } });
     display.show({ target });
   }
   constructor(
@@ -225,17 +213,6 @@ export class MacComputerDriver implements ComputerDriver {
   requestPermissions(permission: "screenRecording" | "accessibility") {
     // A person may spend longer than an ordinary operation confirming macOS UI.
     return this.request({ operation: "permissions", permission }, undefined, 5 * 60_000);
-  }
-  async windowConsent(action: "check" | "commit" | "pause" | "forget", backendId: string, receipt: string) {
-    const reply = await this.request<{ state: unknown }>({
-      operation: "window-consent",
-      action,
-      backendId,
-      receipt
-    });
-    if (reply.state !== "active" && reply.state !== "paused" && reply.state !== "absent")
-      throw Error("无效的窗口授权状态");
-    return reply.state;
   }
   observe(
     target: ComputerWindow,

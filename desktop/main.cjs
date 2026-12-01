@@ -17,7 +17,6 @@ const {
   shell,
   session,
   safeStorage,
-  globalShortcut,
   Menu,
   clipboard,
   nativeTheme,
@@ -105,7 +104,6 @@ const sessionTransport = createSessionTransport({
   requestToken: (selected) => backendAuthorization?.requestToken(selected)
 });
 const computerTargets = createComputerTargetCoordinator({
-  registerTakeover: (enabled) => registerComputerTakeover(enabled),
   openPermissionSettings:
     process.platform === "darwin"
       ? (permission) =>
@@ -447,16 +445,6 @@ const shownNotices = new Set();
 function reportComputerConnection(target) {
   if (target.ok) return;
   console.warn("窗口访问连接失败", target.error);
-  if (!target.upgradeRequired) return;
-  const title = "Formicand 窗口访问";
-  if (Notification.isSupported()) {
-    const notice = new Notification({ title, body: target.error });
-    shownNotices.add(notice);
-    notice.once("close", () => shownNotices.delete(notice));
-    notice.show();
-  } else {
-    void dialog.showMessageBox({ type: "info", title, message: target.error });
-  }
 }
 
 /** A clicked notice brings the window forward on the conversation it is about. */
@@ -595,25 +583,12 @@ ipcMain.handle("formicand:save-ui-preferences", async (event, entries) => {
   trust(event);
   await uiPreferences.save(entries, new URL(event.senderFrame.url).origin);
 });
-function registerComputerTakeover(enabled) {
-  const shortcut = "Control+Alt+Escape";
-  globalShortcut.unregister(shortcut);
-  if (!enabled) return null;
-  const registered = globalShortcut.register(shortcut, () => {
-    globalShortcut.unregister(shortcut);
-    // eslint-disable-next-line no-restricted-syntax -- a global-shortcut callback has no reply channel and the shortcut is already unregistered, so a failed pause cannot be retried from here
-    void computerTargets.pauseForTakeover().catch(() => {});
-  });
-  if (!registered) return null;
-  return process.platform === "darwin" ? "Ctrl + Option + Esc" : "Ctrl + Alt + Esc";
-}
 ipcMain.handle("formicand:computer-use", async (event, input) => {
   trust(event);
   if (closing || quitting || restarting || !selectedBackend) throw new Error("本地服务正在关闭或重启");
   return computerTargets.request(input);
 });
 app.on("will-quit", () => {
-  globalShortcut.unregisterAll();
   // eslint-disable-next-line no-restricted-syntax -- the app is quitting; a failed updater dispose must not block will-quit
   void updates?.dispose().catch(() => {});
 });

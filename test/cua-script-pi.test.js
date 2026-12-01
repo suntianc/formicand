@@ -157,7 +157,7 @@ test(
           .status,
         201
       );
-      await dashboard.computerHostRequest({ operation: "policy", enabled: true, mode: "control" });
+      dashboard.routePorts.computer.connect(true);
       assert.equal(
         (
           await post("/api/tasks/cua-script-agent/run", {

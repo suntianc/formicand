@@ -47,13 +47,15 @@ test("controlled switch keeps B sessions and ordinary navigation releases B", as
   const calls = [];
   const backend = {
     backendId: "b",
-    computer: async (input) => {
-      calls.push(input.operation);
-      return {};
-    }
+    computer: Object.assign(
+      async (input) => {
+        calls.push(input.operation);
+        return {};
+      },
+      { connectWindows: async () => {}, revoke: async () => {} }
+    )
   };
-  const store = { load: async () => {}, snapshot: () => ({ enabled: false, mode: "observe" }) };
-  const targets = createComputerTargetCoordinator({ createStore: () => store, registerTakeover: () => null });
+  const targets = createComputerTargetCoordinator({});
   await targets.beginSwitch();
   await targets.activate("/b", backend);
   targets.endSwitch();

@@ -67,49 +67,38 @@ test(
     assert.equal(typeof backend.computer, "function");
     const status = await backend.computer({ operation: "status" });
     assert.equal(typeof status.available, "boolean");
-    const automatic = (await access(backend)).automaticWindowAccess === true;
-    if (automatic) {
-      await backend.computer.connectWindows();
-      assert.equal((await access(backend)).policy.enabled, true);
-      await assert.rejects(backend.computer({ operation: "pause" }));
-      await backend.computer.revoke();
-    } else {
-      await backend.computer({ operation: "pause" });
-      assert.equal((await access(backend)).paused, true);
-      await backend.computer({ operation: "policy", enabled: false, mode: "control" });
-      assert.equal((await access(backend)).policy.enabled, false);
-    }
-    assert.equal(
-      (await call(backend, { operation: "policy", enabled: true, mode: "control" }, null)).status,
-      403
-    );
+    await backend.computer.connectWindows();
+    assert.equal((await access(backend)).connected, true);
+    await assert.rejects(backend.computer({ operation: "pause" }));
+    await backend.computer.revoke();
+    assert.equal((await call(backend, { operation: "status" }, null)).status, 403);
     const authorization = await fetch(`${backend.url}/api/session`, {
       method: "POST",
       headers: { "x-formicand-token": backend.token, "content-type": "application/json" },
       body: JSON.stringify({ clientName: "test", protocolVersion: "1.0" })
     });
     const session = (await authorization.json()).session.token;
-    assert.equal((await call(backend, { operation: "resume" }, session)).status, 403);
+    assert.equal((await call(backend, { operation: "share" }, session)).status, 403);
     assert.equal(
-      (await call(backend, { operation: "pause" }, null, { cookie: `formicand-session=${backend.token}` }))
+      (await call(backend, { operation: "status" }, null, { cookie: `formicand-session=${backend.token}` }))
         .status,
       403
     );
     assert.equal(
-      (await call(backend, { operation: "pause" }, null, { authorization: `Bearer ${backend.token}` }))
+      (await call(backend, { operation: "status" }, null, { authorization: `Bearer ${backend.token}` }))
         .status,
       403
     );
     assert.equal(
-      (await call(backend, { operation: "pause" }, backend.token, { origin: backend.url })).status,
+      (await call(backend, { operation: "status" }, backend.token, { origin: backend.url })).status,
       403
     );
     assert.equal(
-      (await call(backend, { operation: "pause" }, backend.token, { "sec-fetch-site": "same-origin" }))
+      (await call(backend, { operation: "status" }, backend.token, { "sec-fetch-site": "same-origin" }))
         .status,
       403
     );
-    assert.equal((await call({ ...backend, backendId: "wrong" }, { operation: "pause" })).status, 409);
+    assert.equal((await call({ ...backend, backendId: "wrong" }, { operation: "status" })).status, 409);
     assert.equal((await call(backend, { operation: "permissions", permission: "all" })).status, 400);
   }
 );
@@ -149,34 +138,18 @@ test(
     const candidate = await authorization.prepare(join(base, "b"));
     assert.equal((await authorization.verifySelected(a)).backendId, a.backendId);
     const staleCandidate = await authorization.prepare(join(base, "b"));
-    const automatic = (await access(hosts[0])).automaticWindowAccess === true;
-    if (automatic) {
-      await aHandle.computer.connectWindows();
-      assert.equal((await access(hosts[0])).policy.enabled, true);
-      await aHandle.computer.revoke();
-    } else {
-      await aHandle.computer({ operation: "pause" });
-      assert.equal((await access(hosts[0])).paused, true);
-    }
-    assert.equal((await access(hosts[1])).paused, false);
+    await aHandle.computer.connectWindows();
+    assert.equal((await access(hosts[0])).connected, true);
+    await aHandle.computer.revoke();
+    assert.equal((await access(hosts[1])).connected, false);
     const b = authorization.commit(candidate);
     assert.throws(() => authorization.commit(staleCandidate), /切换/);
     const bHandle = authorization.computerBackend(b);
-    await assert.rejects(aHandle.computer({ operation: "policy", enabled: false, mode: "control" }), /切换/);
-    if (automatic) {
-      await bHandle.computer.connectWindows();
-      assert.equal((await access(hosts[1])).policy.enabled, true);
-      assert.equal((await access(hosts[0])).policy.enabled, false);
-      await assert.rejects(aHandle.pauseRetired());
-      await bHandle.computer.revoke();
-    } else {
-      await bHandle.computer({ operation: "pause" });
-      assert.equal((await access(hosts[1])).paused, true);
-      assert.equal((await access(hosts[0])).paused, true);
-      await aHandle.pauseRetired();
-      assert.equal((await access(hosts[0])).paused, true);
-      assert.equal((await access(hosts[1])).paused, true);
-    }
+    await assert.rejects(aHandle.computer({ operation: "status" }), /切换/);
+    await bHandle.computer.connectWindows();
+    assert.equal((await access(hosts[1])).connected, true);
+    assert.equal((await access(hosts[0])).connected, false);
+    await bHandle.computer.revoke();
     await assert.rejects(authorization.verifySelected(a), /身份/);
 
     let release, started;
@@ -259,9 +232,9 @@ test(
     assert.ok(record);
     const openResponse = await fetch(`${record.url}/api/backend`);
     assert.equal(openResponse.status, 200);
-    assert.equal((await call(record, { operation: "pause" }, null)).status, 403);
+    assert.equal((await call(record, { operation: "status" }, null)).status, 403);
     assert.equal(
-      (await call(record, { operation: "pause" }, record.token, { origin: record.url })).status,
+      (await call(record, { operation: "status" }, record.token, { origin: record.url })).status,
       403
     );
     const hostResponse = await call(record, { operation: "status" });
@@ -282,7 +255,7 @@ test(
 );
 
 test(
-  "host HTTP bridge keeps a saved policy pending until explicit local approval",
+  "the host bridge opens window access by connecting and requests only the named permission",
   { timeout: 90000 },
   async (t) => {
     const base = await mkdtemp(join(tmpdir(), "formicand-computer-permission-"));
@@ -327,9 +300,6 @@ test(
     const app = createDashboardApplication({
       port,
       computerDriver: driver,
-      computerApprovalAuthenticate: async () => true,
-      computerConsentNative: async (op) =>
-        op === "forget" ? "absent" : op === "pause" ? "paused" : "active",
       backendIdentity: { backendId: "backend_permission_fixture", startedAt: "2026-01-01T00:00:00.000Z" }
     });
     await new Promise((done, fail) => {
@@ -341,7 +311,7 @@ test(
       for (const key of Object.keys(process.env))
         if (/^(FORMICAND_|PI_|FORMICAND_|ELECTRON_)/.test(key)) delete process.env[key];
       Object.assign(process.env, previous);
-      await rm(base, { recursive: true, force: true });
+      await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     });
     const instance = {
       url: `http://127.0.0.1:${port}`,
@@ -350,32 +320,21 @@ test(
       backendId: "backend_permission_fixture",
       startedAt: "2026-01-01T00:00:00.000Z"
     };
-    const {
-      createComputerPolicyStore,
-      createComputerPolicyController
-    } = require("../desktop/computer-policy.cjs");
-    const store = createComputerPolicyStore(base);
-    await store.load();
-    await store.save({ enabled: true, mode: "control" });
+    const { createComputerAccessController } = require("../desktop/computer-access.cjs");
     const { createComputerHost } = require("../desktop/computer-host.cjs");
     const backend = { computer: createComputerHost({ expected: instance, inspect: async () => instance }) };
-    const controller = createComputerPolicyController({
-      store,
-      getBackend: () => backend,
-      registerTakeover: () => null
-    });
+    const controller = createComputerAccessController({ getBackend: () => backend });
+    assert.equal((await access(instance)).connected, false);
     await controller.initialize(backend);
-    assert.equal((await access(instance)).policy.enabled, false);
+    assert.equal((await access(instance)).connected, true);
     const permission = await controller.request({ operation: "permissions", permission: "screenRecording" });
     assert.equal(permission.screenRecording, true);
     assert.deepEqual(calls, ["status", "screenRecording", "status"]);
-    await controller.request({ operation: "policy", enabled: true, mode: "control" });
-    assert.equal((await access(instance)).policy.enabled, true);
-    await controller.request({ operation: "pause" });
-    assert.equal((await access(instance)).paused, true);
-    await controller.request({ operation: "resume" });
-    assert.equal((await access(instance)).paused, false);
-    await controller.request({ operation: "policy", enabled: false, mode: "control" });
-    assert.equal((await access(instance)).policy.enabled, false);
+    await backend.computer.revoke();
+    const deadline = AbortSignal.timeout(3000);
+    while ((await access(instance)).connected) {
+      deadline.throwIfAborted();
+      await new Promise((done) => setTimeout(done, 10));
+    }
   }
 );

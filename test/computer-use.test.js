@@ -30,6 +30,11 @@ function fixture(overrides = {}, clock) {
   };
   return { effects, computer: new ComputerUse(driver, clock) };
 }
+/** A connected desktop host lets the Task select its window. */
+function authorize(computer, taskId, pid, windowId, mode) {
+  computer.connect(true);
+  return computer.select(taskId, pid, windowId, mode);
+}
 test("restore consumes its own minimized-window credential even when the result is unknown", async () => {
   let calls = 0;
   const { computer } = fixture({
@@ -44,7 +49,7 @@ test("restore consumes its own minimized-window credential even when the result 
       throw new Error("native connection lost");
     }
   });
-  const session = await computer.authorize("task", target.pid, target.windowId, "control");
+  const session = await authorize(computer, "task", target.pid, target.windowId, "control");
   assert.ok(session.restoreId);
   const action = { type: "restore", restoreId: session.restoreId };
   await assert.rejects(computer.act("task", session.sessionId, "stale", action), {
@@ -61,21 +66,12 @@ test("restore consumes its own minimized-window credential even when the result 
   assert.equal(computer.current("task").restoreId, undefined);
   assert.equal(calls, 1);
 });
-test("Windows pause ends the original window binding even when the handle still exists", async () => {
-  const { computer } = fixture({ reselectAfterPause: true });
-  computer.configurePolicy({ enabled: true, mode: "control" });
-  const session = await computer.select("task", target.pid, target.windowId, "control");
-  computer.takeOver();
-  const result = await computer.resume();
-  assert.equal(result.owner, null);
-  await assert.rejects(computer.observe("task", session.sessionId), { errorCode: "session_unavailable" });
-});
 test("computer grants are tied to one Task/window; read-only sessions cannot input", async () => {
   const { computer, effects } = fixture();
-  await assert.rejects(computer.observe("task", "invented"), /未授权/);
-  await assert.rejects(computer.authorize("task", 100, 999, "control"), /目标窗口/);
-  const grant = await computer.authorize("task", 100, 200, "observe");
-  await assert.rejects(computer.observe("other-task", grant.sessionId), /未授权/);
+  await assert.rejects(computer.observe("task", "invented"), /已释放/);
+  await assert.rejects(authorize(computer, "task", 100, 999, "control"), /目标窗口/);
+  const grant = await authorize(computer, "task", 100, 200, "observe");
+  await assert.rejects(computer.observe("other-task", grant.sessionId), /已释放/);
   const observation = await computer.observe("task", grant.sessionId);
   await assert.rejects(
     computer.act("task", grant.sessionId, observation.observationId, { type: "activate" }),
@@ -86,7 +82,7 @@ test("computer grants are tied to one Task/window; read-only sessions cannot inp
 test("computer inputs consume fresh observations and validate image coordinates", async () => {
   let now = 1;
   const { computer, effects } = fixture({}, () => now);
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const observe = () => computer.observe("task", grant.sessionId);
   let observed = await observe();
   await assert.rejects(computer.act("task", grant.sessionId, "forged", { type: "activate" }), /观察结果/);
@@ -116,7 +112,7 @@ test("computer inputs consume fresh observations and validate image coordinates"
   assert.deepEqual(effects, ["observe", "type", "observe"]);
   assert.equal(JSON.stringify(computer.current("task")).includes("sensitive text"), false);
 });
-test("pausing computer use aborts active input and rejects all queued effects", async () => {
+test("stopping the task aborts active input and rejects all queued effects", async () => {
   let started, release;
   const began = new Promise((resolve) => {
     started = resolve;
@@ -131,21 +127,21 @@ test("pausing computer use aborts active input and rejects all queued effects", 
       signal.throwIfAborted();
     }
   });
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const observed = await computer.observe("task", grant.sessionId);
   const active = computer.act("task", grant.sessionId, observed.observationId, { type: "activate" });
   const queued = computer.observe("task", grant.sessionId);
   const activeCheck = assert.rejects(active, { name: "AbortError" });
-  const queuedCheck = assert.rejects(queued, /已暂停/);
+  const queuedCheck = assert.rejects(queued, /已释放/);
   await began;
-  computer.takeOver();
+  computer.finishTask("task");
   release();
   await Promise.all([activeCheck, queuedCheck]);
   assert.deepEqual(effects, ["observe"]);
-  assert.equal(computer.current("task").state, "paused");
+  assert.equal(computer.current("task").state, "ended");
   assert.equal(computer.current("task").activity.at(-1).outcome, "failed");
 });
-test("expired or replaced computer grants cannot publish a late observation", async () => {
+test("replaced computer sessions cannot publish a late observation", async () => {
   let now = 1,
     release,
     started;
@@ -165,18 +161,17 @@ test("expired or replaced computer grants cannot publish a late observation", as
     },
     () => now
   );
-  const old = await computer.authorize("task", 100, 200, "observe");
+  const old = await authorize(computer, "task", 100, 200, "observe");
   const observing = computer.observe("task", old.sessionId);
   const rejected = assert.rejects(observing, { name: "AbortError" });
   await began;
-  const fresh = await computer.authorize("task", 100, 200, "control");
+  const fresh = await authorize(computer, "task", 100, 200, "control");
   release();
   await rejected;
   assert.notEqual(fresh.sessionId, old.sessionId);
-  await assert.rejects(computer.observe("task", old.sessionId), /未授权/);
+  await assert.rejects(computer.observe("task", old.sessionId), /已释放/);
   now += 300_001;
-  assert.equal(computer.current("task").state, "ended");
-  await assert.rejects(computer.observe("task", fresh.sessionId), /已过期/);
+  assert.equal(computer.current("task").state, "active");
 });
 test("failed physical delivery is never repeated against the same observation", async () => {
   let attempted = 0;
@@ -186,7 +181,7 @@ test("failed physical delivery is never repeated against the same observation", 
       throw new Error("focus changed");
     }
   });
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const observed = await computer.observe("task", grant.sessionId);
   await assert.rejects(
     computer.act("task", grant.sessionId, observed.observationId, { type: "activate" }),
@@ -235,7 +230,7 @@ test("computer input rejects unsupported actions, arbitrary shortcuts and unboun
   assert.throws(() => computerAction({ type: "key", keys: ["Ctrl", "space"] }), /\["Control","c"\]/);
 });
 
-test("manual takeover cancels a grant still waiting for Task authorization", async () => {
+test("a task stop cancels a selection still waiting for Task authorization", async () => {
   let release;
   const waiting = new Promise((resolve) => {
     release = resolve;
@@ -244,13 +239,13 @@ test("manual takeover cancels a grant still waiting for Task authorization", asy
     status: async () => ({ available: true, screenRecording: true, accessibility: true, windows: [target] })
   };
   const computer = new ComputerUse(driver, Date.now, () => waiting);
-  const pending = computer.authorize("task", 100, 200, "control");
-  const rejected = assert.rejects(pending, /授权请求已取消/);
-  computer.takeOver();
+  const pending = authorize(computer, "task", 100, 200, "control");
+  const rejected = assert.rejects(pending, /取消/);
+  computer.finishTask("task");
   release();
   await rejected;
   assert.equal(computer.current("task"), null);
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   assert.equal(grant.state, "active");
 });
 
@@ -260,9 +255,9 @@ test("Task cancellation cancels a delayed native grant; locked desktops permit o
     release = resolve;
   });
   const { computer } = fixture({ status: () => waiting });
-  const pending = computer.authorize("task", 100, 200, "control");
-  const rejected = assert.rejects(pending, /授权请求已取消/);
-  computer.stop("task", "ended");
+  const pending = authorize(computer, "task", 100, 200, "control");
+  const rejected = assert.rejects(pending, /取消/);
+  computer.finishTask("task");
   release({ available: true, screenRecording: true, accessibility: true, windows: [target] });
   await rejected;
   assert.equal(computer.current("task"), null);
@@ -275,13 +270,13 @@ test("Task cancellation cancels a delayed native grant; locked desktops permit o
       windows: [target]
     })
   }).computer;
-  await assert.rejects(locked.authorize("task", 100, 200, "control"), /解锁/);
-  assert.equal((await locked.authorize("task", 100, 200, "observe")).mode, "observe");
+  await assert.rejects(authorize(locked, "task", 100, 200, "control"), /解锁/);
+  assert.equal((await authorize(locked, "task", 100, 200, "observe")).mode, "observe");
 });
 
 test("post-action feedback is atomic; preview reads do not replace the next observation", async () => {
   const { computer, effects } = fixture();
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const first = await computer.observe("task", grant.sessionId);
   const result = await computer.act(
     "task",
@@ -306,7 +301,7 @@ test("post-action feedback is atomic; preview reads do not replace the next obse
   await computer.act("task", grant.sessionId, result.observation.observationId, { type: "activate" });
   assert.deepEqual(effects, ["observe", "type", "observe", "activate"]);
   assert.equal(computer.current("task").activity.at(-1).outcome, "dispatched");
-  computer.takeOver();
+  computer.finishTask("task");
   assert.equal(computer.preview("task"), null);
 });
 
@@ -322,7 +317,7 @@ test("capture failure after delivery reports an unverified effect and never rese
       inputs++;
     }
   });
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const observed = await computer.observe("task", grant.sessionId);
   const result = await computer.act(
     "task",
@@ -343,7 +338,7 @@ test("capture failure after delivery reports an unverified effect and never rese
   assert.equal(inputs, 1);
 });
 
-test("takeover during post-action capture drops late feedback and cached previews", async () => {
+test("a task stop during post-action capture drops late feedback and cached previews", async () => {
   let captures = 0,
     started,
     release;
@@ -362,7 +357,7 @@ test("takeover during post-action capture drops late feedback and cached preview
       return frame;
     }
   });
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const observed = await computer.observe("task", grant.sessionId);
   const active = computer.act(
     "task",
@@ -374,11 +369,11 @@ test("takeover during post-action capture drops late feedback and cached preview
   );
   const rejected = assert.rejects(active, { name: "AbortError" });
   await began;
-  computer.takeOver();
+  computer.finishTask("task");
   release();
   await rejected;
   assert.equal(computer.preview("task"), null);
-  assert.equal(computer.current("task").state, "paused");
+  assert.equal(computer.current("task").state, "ended");
 });
 
 test("control denial preserves the native secure-input reason while observation remains available", async () => {
@@ -392,14 +387,14 @@ test("control denial preserves the native secure-input reason while observation 
       windows: [target]
     })
   });
-  await assert.rejects(computer.authorize("task", 100, 200, "control"), /安全键盘输入/);
-  const grant = await computer.authorize("task", 100, 200, "observe");
+  await assert.rejects(authorize(computer, "task", 100, 200, "control"), /安全键盘输入/);
+  const grant = await authorize(computer, "task", 100, 200, "observe");
   assert.equal((await computer.observe("task", grant.sessionId)).image, frame.image);
 });
 
 test("a human screenshot refresh preserves the agent's pending action and never grants new input credentials", async () => {
   const { computer, effects } = fixture();
-  const grant = await computer.authorize("task", 100, 200, "control");
+  const grant = await authorize(computer, "task", 100, 200, "control");
   const observed = await computer.observe("task", grant.sessionId);
   const preview = await computer.refreshPreview("task", grant.sessionId);
   assert.equal(preview.image, frame.image);
@@ -407,9 +402,9 @@ test("a human screenshot refresh preserves the agent's pending action and never 
   assert.equal(preview.observationId, undefined);
   assert.equal(preview.frame, undefined);
   await computer.act("task", grant.sessionId, observed.observationId, { type: "activate" });
-  await assert.rejects(computer.refreshPreview("other", grant.sessionId), /未授权/);
-  computer.takeOver();
-  await assert.rejects(computer.refreshPreview("task", grant.sessionId), /未授权/);
+  await assert.rejects(computer.refreshPreview("other", grant.sessionId), /已释放/);
+  computer.finishTask("task");
+  await assert.rejects(computer.refreshPreview("task", grant.sessionId), /已释放/);
   assert.deepEqual(effects, ["observe", "observe", "activate"]);
 });
 
@@ -419,7 +414,7 @@ test("invalid screenshot data is an explicit driver failure and cannot leave an 
     const { computer } = fixture({
       observe: async () => ({ ...frame, image: ++captures === 1 ? frame.image : image })
     });
-    const grant = await computer.authorize("task", 100, 200, "control");
+    const grant = await authorize(computer, "task", 100, 200, "control");
     const observed = await computer.observe("task", grant.sessionId);
     await assert.rejects(computer.observe("task", grant.sessionId), { status: 502 });
     await assert.rejects(
@@ -441,7 +436,7 @@ test("typing can press keys in the same action and a click reports a window it o
       if (action.type === "click") windows = [target, popup, { ...popup, pid: 999, windowId: 300 }];
     }
   });
-  const session = await computer.authorize("task", target.pid, target.windowId, "control");
+  const session = await authorize(computer, "task", target.pid, target.windowId, "control");
   let observation = await computer.observe("task", session.sessionId);
   const typed = await computer.act(
     "task",

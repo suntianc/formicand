@@ -607,7 +607,7 @@ async function runSmoke() {
         await page.locator("#user-menu-button").click();
       }
       await expect(page.locator("#settings-entry")).toBeVisible();
-      await page.locator('[data-settings-section="general"]').click();
+      await page.locator('[data-settings-section="tools"]').click();
       const access = page.locator("#settings-entry .computer-setting");
       if (!(await access.evaluate((element) => element.open))) await access.locator("summary").click();
     };
@@ -616,14 +616,8 @@ async function runSmoke() {
       await expect(page.locator("#settings-entry")).toBeHidden();
     };
     await openWindowSettings();
-    const windowAccess = page.locator("#computer-access-enabled");
-    await windowAccess.click();
-    await expect(windowAccess).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("[data-computer-state]")).toContainText("已开启");
-    expect((await desktopRequest(page, "/api/computer/access")).body.policy).toEqual({
-      enabled: true,
-      mode: "control"
-    });
+    expect((await desktopRequest(page, "/api/computer/access")).body.connected).toBe(true);
     await closeWindowSettings();
     await page.locator("#composer-input").fill("检查电脑操作");
     await page.locator("#send-button").click();
@@ -635,14 +629,13 @@ async function runSmoke() {
         const session = (await desktopRequest(page, `/api/tasks/${taskId}/computer`)).body.session;
         return {
           taskId: session?.taskId,
-          source: session?.source,
           state: session?.state,
           observed: session?.activity.some(
             (event) => event.operation === "observe" && event.outcome === "completed"
           )
         };
       })
-      .toEqual({ taskId, source: "global", state: "ended", observed: true });
+      .toEqual({ taskId, state: "ended", observed: true });
     const selectOwnWindow = async () => {
       // macOS may replace a window ID across native transitions. Rediscover
       // this fixture's PID rather than reusing the first observation's ID.
@@ -668,37 +661,14 @@ async function runSmoke() {
       return response.body;
     };
     await selectOwnWindow();
-    await page.locator("[data-computer-pause]").click();
-    await expect(page.locator("[data-computer-label]")).toContainText("已暂停");
-    await page.locator("[data-computer-bar-resume]").click();
-    await expect(page.locator(".computer-control-bar")).toHaveAttribute("data-state", "active");
-    await openWindowSettings();
-    await windowAccess.click();
-    await expect(windowAccess).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator("[data-computer-state]")).toContainText("已关闭");
-    await expect(page.locator(".computer-control-bar")).toBeHidden();
-    await windowAccess.click();
-    await expect(windowAccess).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("[data-computer-state]")).toContainText("已开启");
-    await closeWindowSettings();
-    await selectOwnWindow();
     await page.reload();
     await expect
       .poll(async () => {
         const access = (await desktopRequest(page, "/api/computer/access")).body;
-        return { enabled: access.policy.enabled, paused: access.paused, owner: access.owner };
+        return { connected: access.connected, owner: access.owner };
       })
-      .toEqual({ enabled: true, paused: false, owner: null });
-    await expect(page.locator(".computer-control-bar")).toBeHidden();
+      .toEqual({ connected: true, owner: null });
     expect((await desktopRequest(page, "/api/model-settings")).body.configured).toBe(true);
-    await openWindowSettings();
-    await expect(windowAccess).toHaveText("关闭窗口访问");
-    await expect(page.locator("[data-computer-state]")).toContainText("已开启");
-    await windowAccess.click();
-    await expect(windowAccess).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator("[data-computer-state]")).toContainText("已关闭");
-    await closeWindowSettings();
-    await expect(page.locator(".computer-control-bar")).toBeHidden();
   } else
     console.log(
       `Desktop smoke: native observation skipped (${computerStatus.reason || "screen permission or own visible window unavailable"})`

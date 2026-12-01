@@ -191,7 +191,7 @@
       "id": "release-computer-use",
       "stage": "app",
       "document": "docs/testing.md",
-      "description": "解锁 Mac 的系统权限、真实输入与保存、接管；宽松策略单列待实现。"
+      "description": "解锁 Mac 的系统权限、真实输入与保存、停止任务；宽松策略单列待实现。"
     },
     {
       "id": "release-live-cases",

@@ -70,7 +70,7 @@ test(
       const ready = await wait((value) => value.ready);
       fixturePid = ready.pid;
       await delay(300);
-      computer.configurePolicy({ enabled: true, mode: "control" });
+      computer.connect(true);
       const grant = await computer.select("native-probe", ready.pid, ready.windowId, "control");
       let observation = await computer.observe("native-probe", grant.sessionId);
       await writeFile(join(root, "control"), "rename");
@@ -292,10 +292,10 @@ test(
         }),
         /另一个窗口|失去焦点/
       );
-      computer.takeOver();
-      await assert.rejects(computer.observe("native-probe", grant.sessionId), /已暂停/);
+      computer.finishTask("native-probe");
+      await assert.rejects(computer.observe("native-probe", grant.sessionId), /已释放/);
     } finally {
-      computer.close();
+      computer.releaseSessions();
       for (const [launcher, pid, directory] of [
         [foregroundChild, foregroundPid, foregroundRoot],
         [child, fixturePid, root]
@@ -412,8 +412,9 @@ test(
     }
     assert.ok(target, "isolated Chrome window missing");
     const computer = new ComputerUse(driver);
-    t.after(() => computer.stop("fixture", "ended"));
-    const { sessionId } = await computer.authorize("fixture", target.pid, target.windowId, "control");
+    t.after(() => computer.finishTask("fixture"));
+    computer.connect(true);
+    const { sessionId } = await computer.select("fixture", target.pid, target.windowId, "control");
     const observed = await computer.observe("fixture", sessionId, undefined, 1);
     assert.equal(observed.accessibility.elements.length, 1);
     assert.equal(observed.pageLoadState, "content_present");
@@ -519,8 +520,9 @@ test(
     }
     assert.ok(target, "isolated Chrome window missing");
     const computer = new ComputerUse(driver);
-    t.after(() => computer.stop("fixture", "ended"));
-    const { sessionId } = await computer.authorize("fixture", target.pid, target.windowId, "control");
+    t.after(() => computer.finishTask("fixture"));
+    computer.connect(true);
+    const { sessionId } = await computer.select("fixture", target.pid, target.windowId, "control");
     // A freshly opened Chrome window has keyboard focus in its address bar.
     const clicked = await computer.act(
       "fixture",

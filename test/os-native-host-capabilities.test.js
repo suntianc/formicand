@@ -23,10 +23,7 @@ import { waitForMarkedDelegations } from "./fixtures/delegation-wait.mjs";
 const hostToken = "native-host-fixture-token";
 const require = createRequire(import.meta.url);
 const { createComputerHost } = require("../desktop/computer-host.cjs");
-const {
-  createComputerPolicyController,
-  createComputerPolicyStore
-} = require("../desktop/computer-policy.cjs");
+const { createComputerAccessController } = require("../desktop/computer-access.cjs");
 const repositoryRoot = resolve(".");
 const backendEntry = join(repositoryRoot, "dist/src/cli/backend.js");
 
@@ -75,28 +72,24 @@ async function dashboardFixture(t, options = {}, envOverrides = {}) {
       }
     }
   });
-  async function request(path, { token = hostToken, body, approval } = {}) {
+  async function request(path, { token = hostToken, body } = {}) {
     const response = await fetch(`${app.dashboardUrl}${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: {
         "x-formicand-token": token,
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(approval ? { "x-computer-approval": approval } : {})
+        ...(body === undefined ? {} : { "content-type": "application/json" })
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     });
     return { status: response.status, body: await response.json() };
   }
-  const host = (input, token, approval) =>
-    request("/api/host/computer", { token, approval, body: { ...identity, input } });
+  const host = (input, token) => request("/api/host/computer", { token, body: { ...identity, input } });
   return { request, host, identity, root, url: app.dashboardUrl };
 }
 
-test("client sessions can inspect and pause but cannot prompt or grant host permissions", async (t) => {
+test("client sessions can inspect and release but cannot prompt for host permissions", async (t) => {
   let prompts = 0;
-  let approvals = 0;
   const fixture = await dashboardFixture(t, {
-    computerApprovalAuthenticate: async () => (++approvals, true),
     computerDriver: {
       status: async () => ({ available: true, screenRecording: false, accessibility: false, windows: [] }),
       requestPermissions: async () => (++prompts, { requested: true }),
@@ -114,25 +107,12 @@ test("client sessions can inspect and pause but cannot prompt or grant host perm
   assert.equal(session.status, 201);
   const token = session.body.session.token;
   assert.equal((await fixture.request("/api/computer/status", { token })).status, 200);
-  assert.equal((await fixture.host({ operation: "pause" }, token)).status, 200);
-  assert.equal(
-    (await fixture.host({ operation: "permissions", permission: "screenRecording" }, token)).status,
-    403
-  );
-  assert.equal(
-    (await fixture.request("/api/host/computer/approve", { token, body: fixture.identity })).status,
-    403
-  );
-  assert.equal((await fixture.host({ operation: "retry-consent" }, token)).status, 403);
+  assert.equal((await fixture.host({ operation: "release-sessions" }, token)).status, 200);
+  for (const input of [{ operation: "permissions", permission: "screenRecording" }, { operation: "share" }])
+    assert.equal((await fixture.host(input, token)).status, 403);
   assert.equal(prompts, 0);
-  assert.equal(approvals, 0);
   assert.equal((await fixture.host({ operation: "permissions", permission: "accessibility" })).status, 200);
   assert.equal(prompts, 1);
-  const approved = await fixture.request("/api/host/computer/approve", { body: fixture.identity });
-  assert.equal(approved.status, 200);
-  const enable = { operation: "policy", enabled: true, mode: "control" };
-  assert.equal((await fixture.host(enable, token, approved.body.approval.token)).status, 403);
-  assert.equal((await fixture.host(enable, hostToken, approved.body.approval.token)).status, 200);
 });
 
 test("a delegated process inherits no backend credential", { timeout: 60_000 }, async (t) => {
@@ -298,16 +278,14 @@ test("web settings show execution-host permissions without requesting the client
       return result.body;
     },
     getSelectedTaskId: () => null,
-    getTaskLabel: () => "",
     showToast: () => {}
   });
-  const permissions = document.querySelector("[data-computer-permissions]");
   const state = document.querySelector("[data-computer-state]");
-  await waitFor(() => permissions.textContent.includes("屏幕录制"));
-  assert.match(permissions.textContent, /执行主机/);
-  assert.match(permissions.textContent, /屏幕录制：未开启/);
-  assert.match(permissions.textContent, /辅助功能：已开启/);
-  assert.equal(document.querySelector(".computer-permission-actions").hidden, true);
+  const section = document.querySelector(".computer-setting");
+  await waitFor(() => !section.hidden);
+  assert.match(state.textContent, /执行主机的桌面版/);
+  for (const button of document.querySelectorAll("[data-computer-permission], [data-computer-share]"))
+    assert.equal(button.hidden, true);
   assert.equal(prompts, 0);
   status = {
     available: true,
@@ -318,14 +296,7 @@ test("web settings show execution-host permissions without requesting the client
     reason: "无图形桌面"
   };
   document.querySelector("#user-menu-button").click();
-  await waitFor(() => permissions.textContent.includes("无图形桌面"));
-  assert.match(state.textContent, /不可用/);
-  assert.match(permissions.textContent, /执行主机/);
-  // A recorded reason follows the sentence stop the Chinese message always used.
-  assert.match(
-    permissions.textContent,
-    /辅助功能：已开启。无图形桌面。请在执行主机的 Formicand 桌面版处理权限。/
-  );
+  await waitFor(() => state.textContent.includes("无图形桌面"));
   assert.equal(prompts, 0);
   heldStatus = Promise.withResolvers();
   pendingStatus = Promise.withResolvers();
@@ -335,14 +306,17 @@ test("web settings show execution-host permissions without requesting the client
   controller.reset();
   status = { available: true, screenRecording: true, accessibility: false, windows: [] };
   await controller.refresh();
-  assert.match(permissions.textContent, /辅助功能：未开启/);
+  assert.match(state.textContent, /执行主机的桌面版/);
   old.resolve();
   await new Promise((done) => setTimeout(done, 20));
-  assert.match(permissions.textContent, /辅助功能：未开启/);
-  assert.doesNotMatch(permissions.textContent, /无图形桌面/);
+  assert.match(state.textContent, /执行主机的桌面版/);
+  assert.doesNotMatch(state.textContent, /无图形桌面/);
+  status = { ...status, requestablePermissions: [] };
+  await controller.refresh();
+  assert.equal(section.hidden, true);
 });
 
-test("host permission recovery and takeover invalidate old observations and target identities", async (t) => {
+test("host permission recovery and a desktop reconnect invalidate old observations and target identities", async (t) => {
   const target = {
     pid: 11,
     windowId: 12,
@@ -355,23 +329,8 @@ test("host permission recovery and takeover invalidate old observations and targ
   let holdObservation = false;
   let screenRecording = false;
   let permissionPrompts = 0;
-  let confirmations = 0;
-  let approvedReceipt;
   const effects = [];
   const fixture = await dashboardFixture(t, {
-    computerApprovalAuthenticate: async ({ receipt }) => {
-      confirmations++;
-      approvedReceipt = receipt;
-      return true;
-    },
-    computerConsentNative: async (op, _backendId, receipt) => {
-      assert.ok(approvedReceipt && receipt === approvedReceipt);
-      if (op === "forget") {
-        approvedReceipt = undefined;
-        return "absent";
-      }
-      return op === "pause" ? "paused" : "active";
-    },
     computerDriver: {
       status: async () => ({
         available: true,
@@ -404,38 +363,32 @@ test("host permission recovery and takeover invalidate old observations and targ
   let inspected = instance;
   const computer = createComputerHost({ expected: instance, inspect: async () => inspected });
   const backend = { computer };
-  const store = createComputerPolicyStore(fixture.root);
-  await store.load();
   let settingsOpened = 0;
-  const controller = createComputerPolicyController({
-    store,
+  const controller = createComputerAccessController({
     getBackend: () => backend,
-    registerTakeover: () => undefined,
     openPermissionSettings: async () => {
       settingsOpened++;
     }
   });
+  const disconnect = async () => {
+    await computer.revoke();
+    const deadline = AbortSignal.timeout(3000);
+    while ((await fixture.request("/api/computer/access")).body.connected) {
+      deadline.throwIfAborted();
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  };
   await controller.initialize(backend);
   const denied = await controller.request({ operation: "permissions", permission: "screenRecording" });
   assert.equal(denied.screenRecording, false);
   assert.equal(permissionPrompts, 1);
   assert.equal(settingsOpened, 1);
-  await assert.rejects(
-    controller.request({ operation: "policy", enabled: true, mode: "control" }),
-    /系统权限/
-  );
-  assert.equal(confirmations, 0);
   screenRecording = true;
   assert.equal(
     (await controller.request({ operation: "permissions", permission: "screenRecording" })).screenRecording,
     true
   );
   assert.equal(permissionPrompts, 1);
-  assert.equal(
-    (await controller.request({ operation: "policy", enabled: true, mode: "control" })).enabled,
-    true
-  );
-  assert.equal(confirmations, 1);
 
   const session = await fixture.request("/api/session", {
     body: { clientName: "task fixture", protocolVersion: "1.0" }
@@ -461,28 +414,32 @@ test("host permission recovery and takeover invalidate old observations and targ
   const late = fixture.request("/api/tasks/native-task/computer/observe", { token, body: { sessionId } });
   await started.promise;
   const queued = fixture.request("/api/tasks/native-task/computer/act", { token, body: action });
-  await controller.request({ operation: "pause" });
+  await disconnect();
   gate.resolve();
   assert.notEqual((await late).status, 200);
   assert.notEqual((await queued).status, 200);
   assert.deepEqual(effects, []);
-  await controller.request({ operation: "resume" });
+  await controller.initialize(backend);
   assert.notEqual(
     (await fixture.request("/api/tasks/native-task/computer/act", { token, body: action })).status,
     200
   );
   holdObservation = false;
-  const current = await fixture.request("/api/tasks/native-task/computer", { token });
-  assert.notEqual(current.body.session.sessionId, sessionId);
+  const reselected = await fixture.request("/api/tasks/native-task/computer/select", {
+    token,
+    body: { pid: target.pid, windowId: target.windowId, mode: "control" }
+  });
+  const current = reselected.body.session;
+  assert.notEqual(current.sessionId, sessionId);
   const fresh = await fixture.request("/api/tasks/native-task/computer/observe", {
     token,
-    body: { sessionId: current.body.session.sessionId }
+    body: { sessionId: current.sessionId }
   });
   assert.equal(fresh.status, 200);
   const acted = await fixture.request("/api/tasks/native-task/computer/act", {
     token,
     body: {
-      sessionId: current.body.session.sessionId,
+      sessionId: current.sessionId,
       observationId: fresh.body.observationId,
       action: { type: "activate" }
     }
@@ -493,12 +450,12 @@ test("host permission recovery and takeover invalidate old observations and targ
   await assert.rejects(computer({ operation: "permissions", permission: "screenRecording" }), /身份已改变/);
   assert.equal(permissionPrompts, 1);
   inspected = instance;
-  await controller.request({ operation: "policy", enabled: false, mode: "control" });
+  await disconnect();
   assert.notEqual(
     (
       await fixture.request("/api/tasks/native-task/computer/observe", {
         token,
-        body: { sessionId: current.body.session.sessionId }
+        body: { sessionId: current.sessionId }
       })
     ).status,
     200
@@ -715,7 +672,7 @@ process.stdout.write("client exited");
       ).status,
       200
     );
-    assert.equal((await call("/api/computer/access")).policy.enabled, false);
+    assert.equal((await call("/api/computer/access")).connected, false);
   }
 );
 

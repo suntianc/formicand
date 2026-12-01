@@ -63,7 +63,7 @@ const GROUPS = {
   },
   computer: {
     description:
-      "Includes the signed-in browser extension; use it first for webpages and the same browser's native window when the extension cannot read or type. Consume an active human window grant or the enabled desktop global policy. Paused access requires human resume. Host dependent.",
+      "Includes the signed-in browser extension; use it first for webpages and the same browser's native window when the extension cannot read or type. Available while the executor host's desktop app is connected. Host dependent.",
     tools: [
       "computer_status",
       "computer_discover",
@@ -77,7 +77,6 @@ const GROUPS = {
   }
 } as const;
 type Group = string;
-type DesktopSession = { state?: string; mode?: string; expiresAt?: number };
 
 /** Availability is shared policy; presence of a UI never grants resource or desktop access. */
 export function registerCapabilityTools(
@@ -113,9 +112,7 @@ export function registerCapabilityTools(
       withFileTypes: true
       // eslint-disable-next-line no-restricted-syntax -- 任务首次运行还没有 inputs 目录，读目录失败等价于没有上传
     }).catch(() => []);
-    let desktop: DesktopSession | null = null;
-    let policy: { enabled?: boolean; mode?: string } | undefined;
-    let policyPaused = false;
+    let connected = false;
     let supportsOpenApp = false;
     let desktopStatusUnavailable = false;
     const base = process.env.FORMICAND_DASHBOARD_URL;
@@ -131,18 +128,10 @@ export function registerCapabilityTools(
         });
         if (response.ok) {
           const result = (await response.json()) as {
-            session?: DesktopSession | null;
-            access?: {
-              policy?: typeof policy;
-              paused?: boolean;
-              taskBlocked?: boolean;
-              supportsOpenApp?: boolean;
-            };
+            access?: { connected?: boolean; supportsOpenApp?: boolean };
           };
-          desktop = result.session ?? null;
-          policy = result.access?.policy;
+          connected = result.access?.connected === true;
           supportsOpenApp = result.access?.supportsOpenApp === true;
-          policyPaused = Boolean(result.access?.paused || result.access?.taskBlocked);
         } else desktopStatusUnavailable = true;
         // eslint-disable-next-line no-restricted-syntax -- 通过工具组 reason 报告状态读取失败，其他工具组仍可发现
       } catch {
@@ -151,11 +140,7 @@ export function registerCapabilityTools(
     }
     let driverUnavailable = supportsWindowsBrowserHandoff && !base;
     let driverError = "";
-    if (
-      supportsWindowsBrowserHandoff &&
-      base &&
-      (requested.has("computer") || policy?.enabled || desktop?.state === "active")
-    ) {
+    if (supportsWindowsBrowserHandoff && base && (requested.has("computer") || connected)) {
       try {
         const response = await fetch(new URL("/api/computer/status", await runBackendUrl(base)), {
           signal: AbortSignal.timeout(2000),
@@ -176,9 +161,6 @@ export function registerCapabilityTools(
         driverUnavailable = true;
       }
     }
-    const activeDesktop =
-      desktop?.state === "active" && (!desktop.expiresAt || desktop.expiresAt > Date.now());
-    const globalDesktop = Boolean(policy?.enabled && !policyPaused);
     const desired: string[] = [];
     available = {};
     for (const [name, group] of Object.entries(groups)) {
@@ -188,9 +170,8 @@ export function registerCapabilityTools(
         (name === "attachments" &&
           uploads.some((entry) => entry.isDirectory() && entry.name.startsWith("upload-"))) ||
         (name === "jobs" && capabilities.longRunning) ||
-        (name === "computer" && (activeDesktop || globalDesktop)) ||
-        (name === "chrome" &&
-          (activeDesktop || globalDesktop || requested.has("computer") || requested.has("browser")));
+        (name === "computer" && connected) ||
+        (name === "chrome" && (connected || requested.has("computer") || requested.has("browser")));
       const permitted = (name !== "jobs" || capabilities.longRunning) && (!imageOnly || input.supportsImages);
       const hosted =
         (name !== "computer" || (Boolean(base) && !driverUnavailable)) &&
@@ -199,14 +180,16 @@ export function registerCapabilityTools(
         name === "computer"
           ? [
               "computer_status",
-              ...(globalDesktop && policy?.mode === "control" && supportsOpenApp
-                ? ["computer_open_app"]
-                : []),
-              ...(globalDesktop ? ["computer_discover", "computer_select", "computer_release"] : []),
-              ...(activeDesktop || globalDesktop ? ["computer_observe", "computer_wait"] : []),
-              ...((activeDesktop && desktop?.mode === "control") ||
-              (globalDesktop && policy?.mode === "control")
-                ? ["computer_act"]
+              ...(connected && supportsOpenApp ? ["computer_open_app"] : []),
+              ...(connected
+                ? [
+                    "computer_discover",
+                    "computer_select",
+                    "computer_release",
+                    "computer_observe",
+                    "computer_wait",
+                    "computer_act"
+                  ]
                 : [])
             ]
           : [...group.tools];

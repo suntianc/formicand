@@ -3,55 +3,47 @@ import AVFoundation
 import ScreenCaptureKit
 import OSLog
 
-/// The Formicand client window a projection docks to: the largest on-screen
-/// normal window of any Formicand build. Nil when Formicand is running but
-/// hidden or minimized; `.none` when no Formicand app runs at all.
-@MainActor private func clientWindow() -> (number: Int, frame: NSRect)?? {
-    let prefix = "io.github.suntianc.formicand"
-    let pids = Set(NSWorkspace.shared.runningApplications
-        .filter { $0.bundleIdentifier?.hasPrefix(prefix) == true }.map(\.processIdentifier))
-    guard !pids.isEmpty else { return .none }
-    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    guard let primary = NSScreen.screens.first else { return .some(nil) }
-    var best: (number: Int, frame: NSRect)?
-    for window in windows {
-        guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
-              window[kCGWindowLayer as String] as? Int == 0,
-              let number = window[kCGWindowNumber as String] as? Int,
-              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-              let rect = CGRect(dictionaryRepresentation: bounds), rect.width > 200, rect.height > 200 else { continue }
-        let frame = NSRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        if best.map({ $0.frame.width * $0.frame.height < frame.width * frame.height }) ?? true { best = (number, frame) }
-    }
-    return .some(best)
-}
-
 private final class ChipButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Reports the pointer entering and leaving, so the expanded screen can show its bar on hover.
+private final class HoverView: NSView {
+    var hover: ((Bool) -> Void)?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { hover?(true) }
+    override func mouseExited(with event: NSEvent) { hover?(false) }
+}
+
+/// Where the human last left a mini screen: its bottom-right corner, in screen points.
+private let cornerKey = "projectionCorner"
+
 // All ScreenCaptureKit operations for this backend share one ReplayKit client lifetime.
+/// A free-standing mini screen. Expanded, it shows the window's live picture and,
+/// on hover, a bar to collapse it; collapsed, a small chip names the app. Either can
+/// be dragged; both keep the bottom-right corner, which is remembered for next time.
 @available(macOS 15.2, *)
 private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
     private let display = AVSampleBufferDisplayLayer()
     private var stream: SCStream?
     private var panel: NSPanel?
+    private let root = HoverView()
     private var screen = NSView()
+    private var bar = NSView()
     private var chip = NSView()
-    private var toggle = ChipButton()
     private var expandedSize = NSSize.zero
     private var collapsed = false
-    private var slot = 0
-    /// Gaps from the top-right corner of the client to that of the expanded panel, once dragged.
-    private var offset: NSPoint?
-    private var placed: NSRect?
-    private var follower: Timer?
-    private var clientFrame: NSRect?
-    private var still = 0
+    /// Set while the code itself moves the panel, so only a drag is remembered.
+    private var placing = false
     private let ended: (Bool) -> Void
     init(ended: @escaping (Bool) -> Void) { self.ended = ended }
 
-    @MainActor func start(filter: SCContentFilter, title: String, slot: Int) async throws {
+    /// `near` is the shared window's frame in Quartz coordinates, when known.
+    @MainActor func start(filter: SCContentFilter, owner: SCRunningApplication, near: CGRect?, slot: Int) async throws {
         let size = filter.contentRect.size
         guard size.width > 0, size.height > 0 else { try fail("共享目标没有有效尺寸") }
         let config = SCStreamConfiguration()
@@ -69,7 +61,6 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         try Task.checkCancellation()
         let ratio = min(300 / size.width, 192 / size.height)
         expandedSize = NSSize(width: max(120, (size.width * ratio).rounded()), height: max(72, (size.height * ratio).rounded()))
-        self.slot = slot
         let panel = AgentPanel(contentRect: NSRect(origin: .zero, size: expandedSize),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -78,10 +69,13 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
+        panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let root = NSView(frame: NSRect(origin: .zero, size: expandedSize))
+        let icon = NSRunningApplication(processIdentifier: owner.processID)?.icon
+        root.frame = NSRect(origin: .zero, size: expandedSize)
+        // Picture, bar and chip are laid out by hand as the panel swaps sizes.
+        root.autoresizesSubviews = false
         screen = NSView(frame: root.bounds)
-        screen.autoresizingMask = [.width, .height]
         screen.layer = display
         screen.wantsLayer = true
         display.videoGravity = .resizeAspect
@@ -89,132 +83,126 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         display.cornerRadius = 12
         display.masksToBounds = true
         root.addSubview(screen)
-        root.addSubview(makeChip(title))
+        bar = makeBar(owner.applicationName, icon: icon)
+        bar.isHidden = true
+        root.addSubview(bar)
+        chip = makeChip(owner.applicationName, icon: icon)
+        chip.isHidden = true
+        root.addSubview(chip)
+        root.hover = { [weak self] inside in
+            guard let self, !self.collapsed else { return }
+            self.bar.isHidden = !inside
+        }
         panel.contentView = root
         self.panel = panel
-        place()
-        poll(every: 0.25)
+        panel.setFrame(NSRect(origin: origin(near: near, slot: slot), size: expandedSize), display: true)
+        panel.orderFrontRegardless()
+        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSWindow.didMoveNotification, object: panel)
     }
-    /// Polls slowly while the client is still and every frame while it moves.
-    /// The timer retains the projection until stop() invalidates it.
-    @MainActor private func poll(every interval: TimeInterval) {
-        follower?.invalidate()
-        let timer = Timer(timeInterval: interval, target: self, selector: #selector(follow), userInfo: nil, repeats: true)
-        RunLoop.main.add(timer, forMode: .common)
-        follower = timer
+    @MainActor @objc private func moved() {
+        guard !placing, let frame = panel?.frame else { return }
+        UserDefaults.standard.set([frame.maxX, frame.minY], forKey: cornerKey)
     }
-    @MainActor @objc private func follow() {
-        let moved = place()
-        let fast = (follower?.timeInterval ?? 1) < 0.1
-        if moved { still = 0 } else { still += 1 }
-        if moved && !fast { poll(every: 1.0 / 60) }
-        if fast && still > 30 { poll(every: 0.25) }
+    /// The remembered corner when it is still on a screen; else the bottom-right of the window's screen.
+    @MainActor private func origin(near: CGRect?, slot: Int) -> NSPoint {
+        let lift = (expandedSize.height + 10) * CGFloat(slot)
+        if let saved = UserDefaults.standard.array(forKey: cornerKey) as? [Double], saved.count == 2 {
+            let corner = NSPoint(x: saved[0], y: saved[1] + lift)
+            let rect = NSRect(x: corner.x - expandedSize.width, y: corner.y, width: expandedSize.width, height: expandedSize.height)
+            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect.insetBy(dx: 20, dy: 20)) }) { return rect.origin }
+        }
+        let primary = NSScreen.screens.first
+        let center = near.map { NSPoint(x: $0.midX, y: (primary?.frame.maxY ?? 0) - $0.midY) }
+        let area = (center.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main ?? primary)?.visibleFrame ?? .zero
+        return NSPoint(x: area.maxX - 16 - expandedSize.width, y: area.minY + 16 + lift)
     }
-    @MainActor private func makeChip(_ title: String) -> NSView {
+    @MainActor private func toggleButton(_ symbol: String, _ label: String) -> NSButton {
+        let button = ChipButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        button.isBordered = false
+        button.wantsLayer = true
+        button.layer?.backgroundColor = NSColor(white: 1, alpha: 0.14).cgColor
+        button.layer?.cornerRadius = 10
+        button.contentTintColor = NSColor(white: 0.96, alpha: 1)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        button.toolTip = label
+        button.target = self
+        button.action = #selector(flip)
+        return button
+    }
+    @MainActor private func nameLabel(_ title: String, width: CGFloat) -> NSTextField {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .semibold)
         label.textColor = NSColor(white: 0.96, alpha: 1)
         label.lineBreakMode = .byTruncatingTail
         label.sizeToFit()
-        let labelWidth = min(label.frame.width, 150)
-        let width = 9 + 6 + 6 + labelWidth + 6 + 20 + 3
-        chip = NSView(frame: NSRect(x: 8, y: expandedSize.height - 8 - 24, width: width, height: 24))
-        chip.autoresizingMask = [.minYMargin]
-        chip.wantsLayer = true
-        chip.layer?.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.5).cgColor
-        chip.layer?.cornerRadius = 12
-        let dot = NSView(frame: NSRect(x: 9, y: 9, width: 6, height: 6))
+        label.frame.size.width = min(label.frame.width, width)
+        return label
+    }
+    @MainActor private func iconView(_ icon: NSImage?, x: CGFloat, height: CGFloat) -> NSImageView {
+        let view = NSImageView(frame: NSRect(x: x, y: (height - 16) / 2, width: 16, height: 16))
+        view.image = icon
+        return view
+    }
+    /// The hover bar across the top of the expanded picture.
+    @MainActor private func makeBar(_ title: String, icon: NSImage?) -> NSView {
+        let height: CGFloat = 30
+        let view = NSView(frame: NSRect(x: 0, y: expandedSize.height - height, width: expandedSize.width, height: height))
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.72).cgColor
+        view.layer?.cornerRadius = 12
+        view.layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        view.addSubview(iconView(icon, x: 9, height: height))
+        let label = nameLabel(title, width: expandedSize.width - 9 - 16 - 6 - 8 - 20 - 6)
+        label.setFrameOrigin(NSPoint(x: 31, y: (height - label.frame.height) / 2))
+        view.addSubview(label)
+        let toggle = toggleButton("chevron.down", "收起小屏")
+        toggle.setFrameOrigin(NSPoint(x: expandedSize.width - 6 - 20, y: (height - 20) / 2))
+        view.addSubview(toggle)
+        return view
+    }
+    /// The collapsed chip: a live dot, the app's icon and name, and a button to expand.
+    @MainActor private func makeChip(_ title: String, icon: NSImage?) -> NSView {
+        let height: CGFloat = 28
+        let label = nameLabel(title, width: 150)
+        let width = 10 + 6 + 7 + 16 + 6 + label.frame.width + 8 + 20 + 4
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.72).cgColor
+        view.layer?.cornerRadius = height / 2
+        view.layer?.borderWidth = 1
+        view.layer?.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
+        let dot = NSView(frame: NSRect(x: 10, y: (height - 6) / 2, width: 6, height: 6))
         dot.wantsLayer = true
         dot.layer?.backgroundColor = NSColor(calibratedRed: 0.298, green: 0.765, blue: 0.541, alpha: 1).cgColor
         dot.layer?.cornerRadius = 3
-        label.frame = NSRect(x: 21, y: (24 - label.frame.height) / 2, width: labelWidth, height: label.frame.height)
-        toggle = ChipButton(frame: NSRect(x: width - 23, y: 2, width: 20, height: 20))
-        toggle.isBordered = false
-        toggle.wantsLayer = true
-        toggle.layer?.backgroundColor = NSColor(white: 1, alpha: 0.14).cgColor
-        toggle.layer?.cornerRadius = 10
-        toggle.contentTintColor = NSColor(white: 0.96, alpha: 1)
-        toggle.target = self
-        toggle.action = #selector(flip)
-        chip.addSubview(dot)
-        chip.addSubview(label)
-        chip.addSubview(toggle)
-        paintToggle()
-        return chip
+        view.addSubview(dot)
+        view.addSubview(iconView(icon, x: 23, height: height))
+        label.setFrameOrigin(NSPoint(x: 45, y: (height - label.frame.height) / 2))
+        view.addSubview(label)
+        let toggle = toggleButton("chevron.up", "展开小屏")
+        toggle.setFrameOrigin(NSPoint(x: width - 4 - 20, y: (height - 20) / 2))
+        view.addSubview(toggle)
+        return view
     }
-    @MainActor private func paintToggle() {
-        let name = collapsed ? "chevron.down" : "chevron.up"
-        let label = collapsed ? "展开小屏" : "收起小屏"
-        toggle.image = NSImage(systemSymbolName: name, accessibilityDescription: label)?
-            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
-        toggle.toolTip = label
-    }
+    /// Swaps picture and chip in place, keeping the bottom-right corner.
     @MainActor @objc private func flip() {
+        guard let panel else { return }
         collapsed.toggle()
+        let size = collapsed ? chip.frame.size : expandedSize
+        let corner = NSPoint(x: panel.frame.maxX, y: panel.frame.minY)
         screen.isHidden = collapsed
-        paintToggle()
-        place()
-    }
-    /// Keeps the panel at the same place on the client window: by default on
-    /// the right, a little above the middle. A drag moves that place. The panel
-    /// stays just above the client window, so apps in front of Formicand stay in front.
-    /// Returns whether the client window moved or resized since the last call.
-    @discardableResult @MainActor private func place() -> Bool {
-        guard let panel else { return false }
-        let client = clientWindow()
-        let area: NSRect
-        switch client {
-        case .some(.none):
-            if panel.isVisible { panel.orderOut(nil) }
-            clientFrame = nil
-            return false
-        case .some(.some(let window)): area = window.frame
-        case .none: area = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
-        }
-        // The expanded rectangle; collapsed, the chip keeps its place at its top-left.
-        func expanded(from frame: NSRect) -> NSRect {
-            collapsed
-                ? NSRect(x: frame.minX - 8, y: frame.maxY + 8 - expandedSize.height, width: expandedSize.width, height: expandedSize.height)
-                : frame
-        }
-        // AppKit rounds window origins, so only a shift beyond rounding counts as a drag.
-        if let last = placed, panel.isVisible,
-           abs(panel.frame.minX - last.minX) > 1 || abs(panel.frame.minY - last.minY) > 1 {
-            let moved = expanded(from: panel.frame)
-            offset = NSPoint(x: area.maxX - moved.maxX, y: area.maxY - moved.maxY)
-        }
-        let gap = offset ?? NSPoint(
-            x: 14,
-            y: max(56, (area.height - expandedSize.height) * 0.3) + (expandedSize.height + 10) * CGFloat(slot))
-        var rect = NSRect(x: area.maxX - gap.x - expandedSize.width, y: area.maxY - gap.y - expandedSize.height,
-                          width: expandedSize.width, height: expandedSize.height)
-        let bounds = area.insetBy(dx: 8, dy: 8)
-        rect.origin.x = min(max(rect.minX, bounds.minX), bounds.maxX - rect.width)
-        rect.origin.y = min(max(rect.minY, bounds.minY), bounds.maxY - rect.height)
-        rect.origin = NSPoint(x: rect.minX.rounded(), y: rect.minY.rounded())
-        let frame = collapsed
-            ? NSRect(x: rect.minX + 8, y: rect.maxY - 8 - chip.frame.height, width: chip.frame.width, height: chip.frame.height)
-            : rect
-        chip.setFrameOrigin(collapsed ? .zero : NSPoint(x: 8, y: expandedSize.height - 8 - chip.frame.height))
-        if panel.frame != frame {
-            panel.setFrame(frame, display: true)
-            // The window shadow keeps its old outline until it is recomputed.
-            panel.invalidateShadow()
-        }
-        placed = frame
-        if case .some(.some(let window)) = client {
-            panel.level = .normal
-            panel.order(.above, relativeTo: window.number)
-        } else {
-            panel.level = .floating
-            if !panel.isVisible { panel.orderFrontRegardless() }
-        }
-        defer { clientFrame = area }
-        return clientFrame.map { $0 != area } ?? false
+        chip.isHidden = !collapsed
+        placing = true
+        panel.setFrame(NSRect(x: corner.x - size.width, y: corner.y, width: size.width, height: size.height), display: true)
+        placing = false
+        // Expanding under the pointer shows the bar at once; no enter event follows.
+        bar.isHidden = collapsed || !root.bounds.contains(root.convert(panel.mouseLocationOutsideOfEventStream, from: nil))
+        // The window shadow keeps its old outline until it is recomputed.
+        panel.invalidateShadow()
     }
     @MainActor func stop() {
-        follower?.invalidate()
-        follower = nil
+        NotificationCenter.default.removeObserver(self)
         panel?.close()
         panel = nil
         if let capture = stream {
@@ -303,7 +291,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
                     let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
                     let (window, owner, _) = try target.captureWindow(in: content)
                     try await open(id, slot: slot, filter: SCContentFilter(desktopIndependentWindow: window),
-                                   owner: owner, windowID: window.windowID)
+                                   owner: owner, windowID: window.windowID, near: window.frame)
                 } else { try fail("未知捕获请求") }
             } catch { report(id, error) }
         }
@@ -315,11 +303,11 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         send(["id": id, "error": failure?.message ?? error.localizedDescription, "errorCode": code == "native_rejected" ? "capture_failed" : code])
     }
     private func open(_ id: Int, slot: Int, filter: SCContentFilter, owner: SCRunningApplication,
-                      windowID: CGWindowID?) async throws {
+                      windowID: CGWindowID?, near: CGRect?) async throws {
         try Task.checkCancellation()
         let projection = Projection { [weak self] user in self?.finish(id, userStopped: user) }
         projections[id] = projection
-        try await projection.start(filter: filter, title: owner.applicationName, slot: slot)
+        try await projection.start(filter: filter, owner: owner, near: near, slot: slot)
         try Task.checkCancellation()
         guard projections[id] === projection else { try fail("共享投影已关闭") }
         var target: [String: Any] = ["pid": owner.processID, "bundleId": owner.bundleIdentifier]
@@ -351,10 +339,10 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
                 do {
                     if filter.style == .window, filter.includedWindows.count == 1,
                        let window = filter.includedWindows.first, let owner = window.owningApplication {
-                        try await open(id, slot: request.slot, filter: filter, owner: owner, windowID: window.windowID)
+                        try await open(id, slot: request.slot, filter: filter, owner: owner, windowID: window.windowID, near: window.frame)
                     } else if filter.style == .application, filter.includedApplications.count == 1,
                               let app = filter.includedApplications.first {
-                        try await open(id, slot: request.slot, filter: filter, owner: app, windowID: nil)
+                        try await open(id, slot: request.slot, filter: filter, owner: app, windowID: nil, near: nil)
                     } else { try fail("无法确定共享目标") }
                 } catch { report(id, error) }
             }

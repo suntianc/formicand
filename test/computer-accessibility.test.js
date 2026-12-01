@@ -44,8 +44,10 @@ function fixture(overrides = {}, clock) {
   };
   return { computer: new ComputerUse(driver, clock), effects };
 }
-const authorize = (computer, mode = "control") =>
-  computer.authorize("task", target.pid, target.windowId, mode);
+const authorize = (computer, mode = "control") => {
+  computer.connect(true);
+  return computer.select("task", target.pid, target.windowId, mode);
+};
 
 test("coordinate clicks, AX presses and keys request settled feedback against the consumed frame", async () => {
   let inputs = 0;
@@ -119,7 +121,7 @@ test("web screenshot verification requires matching consecutive images and reada
       assert.equal(Object.hasOwn(observed, "documentId"), false);
     }
     assert.equal(effects.length, 1);
-    computer.stop("task", "ended");
+    computer.finishTask("task");
   }
 });
 
@@ -417,8 +419,8 @@ test("wait deadline bounds a stuck later capture and preserves its last fresh cr
   });
 });
 
-test("takeover and caller abort stop wait and invalidate old observations", async () => {
-  for (const takeover of [true, false]) {
+test("a task stop and caller abort stop wait and invalidate old observations", async () => {
+  for (const stopped of [true, false]) {
     let captures = 0,
       started;
     const began = new Promise((resolve) => {
@@ -445,7 +447,7 @@ test("takeover and caller abort stop wait and invalidate old observations", asyn
     );
     const rejected = assert.rejects(waiting, { name: "AbortError" });
     await began;
-    if (takeover) computer.takeOver();
+    if (stopped) computer.finishTask("task");
     else abort.abort();
     await rejected;
     await assert.rejects(computer.act("task", grant.sessionId, old.observationId, { type: "activate" }));

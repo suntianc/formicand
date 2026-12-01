@@ -2,14 +2,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, readJsonBody, responseSignal, sendJson } from "./http.js";
 import { ComputerUse, ComputerUseError } from "../gui/computer-use.js";
 
-/** Business clients consume existing grants and can pause or release them. */
+/** Tasks select, use and release windows while a desktop host is connected. */
 export async function handleComputerRequest(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
   computer: ComputerUse,
-  locateTask: (id: string) => Promise<unknown>,
-  hostRequest?: (input: unknown) => Promise<unknown>
+  locateTask: (id: string) => Promise<unknown>
 ): Promise<boolean> {
   if (url.pathname === "/api/computer/access" && request.method === "GET") {
     sendJson(response, 200, computer.access());
@@ -21,7 +20,7 @@ export async function handleComputerRequest(
     return true;
   }
   const match = url.pathname.match(
-    /^\/api\/tasks\/([^/]+)\/computer(?:\/(observe|act|wait|pause|end|preview|discover|open-app|select|release))?$/
+    /^\/api\/tasks\/([^/]+)\/computer(?:\/(observe|act|wait|preview|discover|open-app|select|release))?$/
   );
   if (!match) return false;
   const taskId = decodeURIComponent(match[1]);
@@ -40,15 +39,7 @@ export async function handleComputerRequest(
   const body = await readJsonBody(request, 64 * 1024);
   const signal = responseSignal(response);
   try {
-    if (operation === "pause" || operation === "end") {
-      if (operation === "pause" && computer.automaticWindowAccess)
-        throw new ComputerUseError(400, "此主机使用自动窗口访问");
-      if (operation === "pause") {
-        if (hostRequest) await hostRequest({ operation: "pause" });
-        else computer.takeOver();
-      } else computer.stop(taskId, "ended");
-      sendJson(response, 200, { session: computer.current(taskId) });
-    } else if (operation === "discover") {
+    if (operation === "discover") {
       computer.assertRequestEpoch(taskId, epoch);
       sendJson(response, 200, await computer.discover(taskId, signal));
     } else if (operation === "open-app") {
@@ -120,7 +111,6 @@ export async function handleComputerRequest(
     if (error instanceof ComputerUseError) {
       sendJson(response, error.status, {
         error: error.message,
-        ...(error.status === 403 ? { authorizationRequired: !computer.automaticWindowAccess } : {}),
         errorCode: error.errorCode,
         dispatchStatus: error.dispatchStatus,
         requiresObservation: error.requiresObservation

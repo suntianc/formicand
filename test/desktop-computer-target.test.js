@@ -6,56 +6,45 @@ const { createComputerTargetCoordinator } = require("../desktop/computer-target.
 
 function fixtures() {
   const calls = [];
-  const policies = new Map([
-    ["/a", { enabled: true, mode: "control" }],
-    ["/b", { enabled: false, mode: "observe" }]
-  ]);
-  const createStore = (home) => ({
-    load: async () => policies.get(home),
-    snapshot: () => ({ ...policies.get(home) }),
-    save: async (value) => {
-      policies.set(home, value);
-      return { ...value };
-    }
-  });
-  const shortcuts = [];
   let hold, began;
   const control = (name) => ({
     backendId: name,
     pid: name === "a" ? 101 : 202,
-    async computer(input) {
-      calls.push([name, input.operation, input.enabled]);
-      if (input.operation === "access") return { policy: { enabled: name === "a", mode: "control" } };
-      if (input.operation === "status" && hold) {
-        began();
-        await hold;
+    computer: Object.assign(
+      async (input) => {
+        calls.push([name, input.operation]);
+        if (input.operation === "status" && hold) {
+          began();
+          await hold;
+        }
+        if (input.operation === "status")
+          return { available: true, screenRecording: true, accessibility: true, postEventAccess: true };
+        return {};
+      },
+      {
+        connectWindows: async () => calls.push([name, "connect"]),
+        revoke: async () => calls.push([name, "revoke"])
       }
-      if (input.operation === "status")
-        return { available: true, screenRecording: true, accessibility: true, postEventAccess: true };
-      return {};
-    },
-    async pauseRetired() {
-      calls.push([name, "retired-pause"]);
-    }
+    )
   });
-  const coordinator = createComputerTargetCoordinator({
-    createStore,
-    registerTakeover: (x) => {
-      shortcuts.push(x);
-      return null;
-    }
-  });
+  const coordinator = createComputerTargetCoordinator({});
   return {
     coordinator,
     control,
     calls,
-    policies,
-    shortcuts,
     holdStatus(wait, started) {
       hold = wait;
       began = started;
     }
   };
+}
+/** Replaces a fixture host's requests while keeping its connection methods. */
+function intercept(backend, request) {
+  const original = backend.computer;
+  backend.computer = Object.assign((input) => request(input, original), {
+    connectWindows: original.connectWindows,
+    revoke: original.revoke
+  });
 }
 
 test("target switch rejects while an operation is in flight and does not move it", async () => {
@@ -84,7 +73,7 @@ test("target switch rejects while an operation is in flight and does not move it
   f.coordinator.endSwitch();
   assert.equal(f.coordinator.status().backendId, "b");
   assert.ok(f.calls.some(([target, operation]) => target === "a" && operation === "release-sessions"));
-  assert.ok(f.calls.some(([target, operation]) => target === "b" && operation === "access"));
+  assert.ok(f.calls.some(([target, operation]) => target === "b" && operation === "connect"));
 });
 
 test("automatic window recreation waits for navigation cleanup while explicit switching stays guarded", async () => {
@@ -97,15 +86,14 @@ test("automatic window recreation waits for navigation cleanup while explicit sw
   const releaseStarted = new Promise((resolve) => {
     startedRelease = resolve;
   });
-  const computer = a.computer;
   let releases = 0;
-  a.computer = async (input) => {
+  intercept(a, async (input, computer) => {
     if (input.operation === "release-sessions" && ++releases === 1) {
       startedRelease();
       await releaseGate;
     }
     return computer(input);
-  };
+  });
   await f.coordinator.beginSwitch();
   await f.coordinator.activate("/a", a);
   f.coordinator.endSwitch();
@@ -149,9 +137,8 @@ test("window recreation retries failed cleanup and keeps the target when retry a
   const releaseStarted = new Promise((resolve) => {
     startedRelease = resolve;
   });
-  const computer = a.computer;
   let attempts = 0;
-  a.computer = async (input) => {
+  intercept(a, async (input, computer) => {
     if (input.operation === "release-sessions" && ++attempts <= 2) {
       if (attempts === 1) {
         startedRelease();
@@ -160,7 +147,7 @@ test("window recreation retries failed cleanup and keeps the target when retry a
       throw new Error("release failed");
     }
     return computer(input);
-  };
+  });
   await f.coordinator.beginSwitch();
   await f.coordinator.activate("/a", a);
   f.coordinator.endSwitch();
@@ -190,12 +177,11 @@ test("failed switch preserves A; committed B restoration failure stays on B and 
   await f.coordinator.beginSwitch();
   f.coordinator.endSwitch();
   assert.equal(f.coordinator.status().backendId, "a");
-  assert.equal(f.shortcuts.at(-1), true);
   let fail = true;
-  const computer = b.computer;
-  b.computer = async (input) => {
-    if (fail && input.operation === "access") throw new Error("B unavailable");
-    return computer(input);
+  const connect = b.computer.connectWindows;
+  b.computer.connectWindows = async () => {
+    if (fail) throw new Error("B unavailable");
+    return connect();
   };
   await f.coordinator.beginSwitch();
   const result = await f.coordinator.activate("/b", b);
@@ -205,24 +191,6 @@ test("failed switch preserves A; committed B restoration failure stays on B and 
   fail = false;
   assert.equal((await f.coordinator.request({ operation: "status" })).available, true);
   assert.equal(f.coordinator.status().ready, true);
-});
-
-test("takeover during switch pauses the captured old host and navigation never releases B", async () => {
-  const f = fixtures(),
-    a = f.control("a"),
-    b = f.control("b");
-  await f.coordinator.beginSwitch();
-  await f.coordinator.activate("/a", a);
-  f.coordinator.endSwitch();
-  await f.coordinator.beginSwitch();
-  await f.coordinator.activate("/b", b);
-  const before = f.calls.length;
-  await f.coordinator.releaseForNavigation();
-  await f.coordinator.pauseForTakeover();
-  assert.deepEqual(f.calls.slice(before), [["a", "retired-pause"]]);
-  f.coordinator.endSwitch();
-  await f.coordinator.releaseForNavigation();
-  assert.deepEqual(f.calls.at(-1), ["b", "release-sessions", undefined]);
 });
 
 test("a confirmed stopped target cannot be restored when restart fails", async () => {
@@ -235,29 +203,28 @@ test("a confirmed stopped target cannot be restored when restart fails", async (
   f.coordinator.invalidateStopped("a", 101);
   f.coordinator.endSwitch();
   assert.equal(f.coordinator.status().ready, false);
-  assert.equal(f.shortcuts.at(-1), false);
   await assert.rejects(f.coordinator.request({ operation: "status" }), /不可用/);
 });
 
-test("quitting waits for all shared windows to be released before revoking the host approval", async () => {
+test("quitting waits for all shared windows to be released before closing the desktop connection", async () => {
   const f = fixtures();
   const backend = f.control("a");
-  backend.computer.revoke = () => f.calls.push(["revoked"]);
+  backend.computer.revoke = async () => f.calls.push(["revoked"]);
   await f.coordinator.beginSwitch();
   await f.coordinator.activate("/a", backend);
   f.coordinator.endSwitch();
   await f.coordinator.dispose();
-  assert.deepEqual(f.calls.slice(-2), [["a", "release-sessions", undefined], ["revoked"]]);
+  assert.deepEqual(f.calls.slice(-2), [["a", "release-sessions"], ["revoked"]]);
 });
 
-test("a switch following rollback closes the reconnecting Windows host before activating its replacement", async () => {
+test("a switch following rollback closes the reconnecting host before activating its replacement", async () => {
   const { coordinator } = fixtures();
   const connected = new Set();
   const ready = Promise.withResolvers();
   let block = false;
   const host = (name) => ({
     backendId: name,
-    computer: Object.assign(async () => ({ automaticWindowAccess: true }), {
+    computer: Object.assign(async () => ({}), {
       async connectWindows() {
         if (block && name === "a") await ready.promise;
         connected.add(name);
@@ -281,30 +248,4 @@ test("a switch following rollback closes the reconnecting Windows host before ac
   assert.deepEqual([...connected], ["b"]);
   await coordinator.dispose();
   assert.equal(connected.size, 0);
-});
-
-test("both startup and switching surface an old Windows backend before any approval can start", async () => {
-  const { coordinator, control } = fixtures();
-  const old = {
-    computer: Object.assign(
-      async ({ operation }) => {
-        if (operation === "access") return { policy: { enabled: false } };
-        if (operation === "status") return { applicationApproval: true };
-        throw new Error("unexpected operation");
-      },
-      { connectWindows: async () => assert.fail("old host cannot attach") }
-    )
-  };
-  for (const setup of [false, true]) {
-    if (setup) {
-      await coordinator.beginSwitch();
-      await coordinator.activate("/a", control("a"));
-      coordinator.endSwitch();
-    }
-    await coordinator.beginSwitch();
-    const result = await coordinator.activate("/b", old);
-    coordinator.endSwitch();
-    assert.equal(result.upgradeRequired, true);
-    assert.match(result.error, /重启 Windows/);
-  }
 });

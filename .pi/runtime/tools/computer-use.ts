@@ -16,7 +16,7 @@ class ComputerRequestError extends Error {
   }
 }
 
-/** Tools consume human desktop policy or a legacy window grant; none can expand or resume policy. */
+/** Tools reach windows while the executor host's desktop app is connected and its system permissions are granted. */
 type WindowRef = { pid: number; windowId: number };
 export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDirectory?: string) {
   if (!process.env.FORMICAND_DASHBOARD_URL) return;
@@ -51,9 +51,6 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
       if (!response.ok)
         throw new ComputerRequestError(response.status, String(result.error || "电脑能力请求失败"), {
           errorCode: result.errorCode || "http_error",
-          ...(response.status === 403
-            ? { authorizationRequired: result.authorizationRequired !== false }
-            : {}),
           dispatchStatus:
             result.dispatchStatus ||
             (acting && ![400, 401, 403].includes(response.status) ? "unknown" : "not_sent"),
@@ -151,50 +148,17 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   pi.registerTool({
     name: "computer_status",
     label: "Computer Use 状态",
-    description:
-      "读取当前任务会话、窗口访问策略、暂停状态和控制任务。Windows 桌面版连接后可以直接发现并选择目标窗口。",
+    description: "读取当前任务的窗口会话、执行主机连接和系统权限，并给出下一步。",
     parameters: Type.Object({}),
     async execute(_id, _params, signal) {
       try {
         const result = await request("", undefined, signal);
         const session = result.session as { state?: string } | null;
-        const access = result.access as
-          | {
-              automaticWindowAccess?: boolean;
-              policy?: { enabled?: boolean };
-              paused?: boolean;
-              taskBlocked?: boolean;
-            }
-          | undefined;
-        const policyAvailable = access?.policy?.enabled && !access.paused && !access.taskBlocked;
-        if (access?.automaticWindowAccess) {
-          const status = await request("", undefined, signal, true);
-          return text({
-            ...result,
-            authorizationRequired: false,
-            availability: { available: status.available, reason: status.reason },
-            nextStep: !status.available
-              ? String(status.reason || "执行主机的窗口驱动不可用。")
-              : !policyAvailable
-                ? "请连接与执行后端版本一致的 Windows 桌面版。"
-                : session?.state === "active"
-                  ? "使用当前目标窗口会话。"
-                  : "调用 computer_discover 发现窗口，然后用 computer_select 选择目标。"
-          });
-        }
-        const authorizationRequired = (!session || session.state !== "active") && !policyAvailable;
-        if (policyAvailable && session?.state !== "active")
-          return text({
-            ...result,
-            authorizationRequired: false,
-            nextStep:
-              "调用 computer_discover 发现可见窗口，再 computer_select 获取任务控制权；完成窗口工作后 computer_release 交还控制权。"
-          });
-        if (!authorizationRequired) return text({ ...result, authorizationRequired: false });
+        const access = result.access as { connected?: boolean } | undefined;
         const status = await request("", undefined, signal, true);
+        const permitted = status.screenRecording !== false && status.accessibility !== false;
         return text({
           ...result,
-          authorizationRequired: status.available !== false && authorizationRequired,
           availability: {
             available: status.available,
             screenRecording: status.screenRecording,
@@ -202,14 +166,17 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
             controlAvailable: status.controlAvailable,
             reason: status.reason
           },
-          nextStep:
-            status.available === false && supportsWindowsBrowserHandoff
+          nextStep: !status.available
+            ? supportsWindowsBrowserHandoff
               ? "当前原生桌面驱动不可用。已登录网页请启用 attached_browser，独立浏览使用 browser。"
-              : access?.paused || access?.taskBlocked
-                ? "窗口访问已暂停或任务已取消，请用户在设置或人工接管栏中点击恢复窗口访问。工具调用不能自动恢复。"
-                : status.available && status.screenRecording
-                  ? "请用户在设置中开启窗口访问；随后自行发现并选择所需窗口，继续原任务。"
-                  : String(status.reason || "请在执行主机的桌面版的设置中检查窗口访问与系统权限。")
+              : String(status.reason || "执行主机的窗口驱动不可用。")
+            : !access?.connected
+              ? "请用户在执行主机打开与后端版本一致的 Formicand 桌面版。"
+              : !permitted
+                ? "请用户在执行主机桌面版的设置 › 窗口访问中开启屏幕录制和辅助功能，随后继续原任务。"
+                : session?.state === "active"
+                  ? "使用当前目标窗口会话。"
+                  : "调用 computer_discover 发现窗口，再 computer_select 选择目标；完成窗口工作后 computer_release 交还控制权。"
         });
       } catch (error) {
         return failed(error);
@@ -253,7 +220,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
       "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground with the activate action, finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
     ],
     description:
-      "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 按已开启的策略共享窗口，其他任务排队。换窗后重新观察。",
+      "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 选中时自动共享窗口，其他任务排队。换窗后重新观察。",
     parameters: Type.Object({
       pid: Type.Integer({ minimum: 1 }),
       windowId: Type.Integer({ minimum: 1 }),
@@ -270,8 +237,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   pi.registerTool({
     name: "computer_release",
     label: "交还任务窗口",
-    description:
-      "窗口工作结束后交还当前 Task 的独占控制权，让等待任务继续。不会关闭持久的人类策略，也不会恢复暂停。",
+    description: "窗口工作结束后交还当前 Task 的独占控制权，让等待任务继续。",
     parameters: Type.Object({ sessionId: Type.String() }),
     async execute(_id, params, signal) {
       try {

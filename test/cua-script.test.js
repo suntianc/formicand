@@ -90,7 +90,7 @@ test("Window SDK executes continuous actions with successive real ComputerUse cr
     }),
     act: async (_target, action) => effects.push(action)
   });
-  computer.configurePolicy({ enabled: true, mode: "control" });
+  computer.connect(true);
   const dispatch = async (name, params, signal) => {
     if (name === "computer_select")
       return result({

@@ -14,14 +14,7 @@ use windows::Win32::{
 };
 use windows::{
     core::w,
-    Win32::{
-        Foundation::*,
-        Graphics::Gdi::ScreenToClient,
-        UI::{
-            Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT},
-            WindowsAndMessaging::*,
-        },
-    },
+    Win32::{Foundation::*, UI::WindowsAndMessaging::*},
 };
 
 static PAUSED: AtomicBool = AtomicBool::new(false);
@@ -110,14 +103,6 @@ unsafe extern "system" fn target_event(
         crate::rpc::emit(json!({"event":"target_closed","sessionId":b.session}));
     }
 }
-/// The human pressed the pill's button: the backend stops that task's round.
-unsafe fn stop_by_human(hwnd: HWND) {
-    let session = BINDING.lock().unwrap().as_ref().map(|b| b.session.clone());
-    if let Some(session) = session {
-        crate::rpc::emit(json!({"event":"user_stop","sessionId":session}));
-        indicator::stopped_by_human(hwnd);
-    }
-}
 fn current() -> Option<Activity> {
     BINDING.lock().unwrap().as_ref().map(|b| b.activity.clone())
 }
@@ -137,45 +122,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
             indicator::refresh(hwnd, current().as_ref());
             LRESULT(0)
         }
-        WM_NCHITTEST => LRESULT(HTCLIENT as isize),
-        WM_SETCURSOR => {
-            let mut point = POINT::default();
-            let _ = GetCursorPos(&mut point);
-            let _ = ScreenToClient(hwnd, &mut point);
-            let cursor = if indicator::on_button(point.x, point.y) {
-                IDC_HAND
-            } else {
-                IDC_ARROW
-            };
-            if let Ok(cursor) = LoadCursorW(None, cursor) {
-                SetCursor(Some(cursor));
-            }
-            LRESULT(1)
-        }
-        WM_MOUSEMOVE => {
-            let mut track = TRACKMOUSEEVENT {
-                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE,
-                hwndTrack: hwnd,
-                dwHoverTime: 0,
-            };
-            let _ = TrackMouseEvent(&mut track);
-            let x = (lp.0 & 0xFFFF) as i16 as i32;
-            let y = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
-            indicator::hover(hwnd, indicator::on_button(x, y), current().as_ref());
-            LRESULT(0)
-        }
-        // WM_MOUSELEAVE, defined with the common controls.
-        0x02A3 => {
-            indicator::hover(hwnd, false, current().as_ref());
-            LRESULT(0)
-        }
-        WM_LBUTTONUP => {
-            let x = (lp.0 & 0xFFFF) as i16 as i32;
-            let y = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
-            if indicator::on_button(x, y) {
-                stop_by_human(hwnd);
-            }
+        // The whole box is a handle: Windows moves it without activating it.
+        WM_NCHITTEST => LRESULT(HTCAPTION as isize),
+        WM_ENTERSIZEMOVE => {
+            indicator::placed();
             LRESULT(0)
         }
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),

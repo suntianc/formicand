@@ -102,14 +102,7 @@ function createBackendAuthorization({ appRoot, fetchImpl = fetch, sessionStore }
           inspect: inspectSelection,
           isCurrent: () => selected === selection,
           fetchImpl
-        }),
-        // The emergency shortcut remains bound to the old host during a
-        // transition, even after the selected identity changes. It may only
-        // pause, and still checks the old process, record and credential.
-        pauseRetired: () =>
-          createComputerHost({ expected: selection, inspect: inspectSelection, fetchImpl })({
-            operation: "pause"
-          })
+        })
       };
     },
     requestToken(expected) {

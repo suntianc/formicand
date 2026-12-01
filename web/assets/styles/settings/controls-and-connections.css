@@ -578,13 +578,10 @@
   padding-bottom: 12px;
 }
 .computer-setting-content > p {
-  margin: 0 0 12px;
+  margin: 12px 0 0;
   color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.6;
-}
-.computer-setting-content > p:last-child {
-  margin-bottom: 0;
 }
 .computer-setting strong,
 .computer-setting small {
@@ -599,9 +596,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.computer-permission-actions[hidden] {
-  display: none;
 }
 .computer-setting > p {
   flex-basis: 100%;

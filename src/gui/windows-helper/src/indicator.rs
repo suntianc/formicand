@@ -1,6 +1,6 @@
-//! The desktop overlays while an Agent holds a window: a translucent pill at
-//! the top-right of the target's monitor, and a translucent cursor that shows
-//! where the last action landed.
+//! The desktop overlays while an Agent holds a window: a translucent status
+//! box, at first at the top-right of the target's monitor and then wherever the
+//! human drags it, and a translucent cursor that shows where the last action landed.
 use crate::canvas::{measure, Canvas};
 use std::{
     cell::RefCell,
@@ -25,7 +25,6 @@ pub const TIMER: usize = 2;
 const CUE: Duration = Duration::from_millis(1500);
 const RIPPLE: Duration = Duration::from_millis(600);
 const FADE: Duration = Duration::from_millis(300);
-const NOTICE: Duration = Duration::from_secs(4);
 
 #[derive(Clone)]
 pub enum Cue {
@@ -52,13 +51,10 @@ pub struct Activity {
 struct View {
     marker: Option<HWND>,
     ticking: bool,
-    /// Pill content last drawn, so unchanged states are not redrawn.
+    /// Status content last drawn, so unchanged states are not redrawn.
     drawn: String,
-    /// Button bounds in pill client pixels.
-    button: Option<RECT>,
-    hovered: bool,
-    /// After the human stops the Agent, a short notice replaces the controls.
-    notice: Option<Instant>,
+    /// Once dragged, the box stays where the human put it.
+    placed: bool,
     /// Whether the background under the current cue is dark.
     dark: Option<(Instant, bool)>,
     /// The display name of the target window's program, looked up once per window.
@@ -161,11 +157,10 @@ unsafe fn work_area(hwnd: HWND) -> RECT {
 
 const TEXT: u32 = 0xFFF4F4F5;
 const LIVE: u32 = 0xFF4CC38A;
-const WAIT: u32 = 0xFFE0A23B;
 
 impl View {
     unsafe fn clear_marker(&mut self, hwnd: HWND) {
-        if self.ticking && self.notice.is_none() {
+        if self.ticking {
             let _ = KillTimer(Some(hwnd), TIMER);
             self.ticking = false;
         }
@@ -180,39 +175,21 @@ impl View {
         }
     }
 
-    /// Draws the pill: live state with one button, or the stop notice.
-    unsafe fn pill(
-        &mut self,
-        hwnd: HWND,
-        target: Option<HWND>,
-        line: &str,
-        note: Option<&str>,
-        button: Option<&str>,
-        dot: u32,
-    ) {
-        // The target's monitor sets the size; the pill's own DPI can lag a scale change.
-        let s = scale(target.unwrap_or(hwnd));
-        let area = work_area(target.unwrap_or(hwnd));
+    /// Draws the status box: a live dot, what the Agent is doing and to which program.
+    unsafe fn status(&mut self, hwnd: HWND, target: HWND, line: &str, note: Option<&str>) {
+        // The target's monitor sets the size; the box's own DPI can lag a scale change.
+        let s = scale(target);
+        let area = work_area(target);
         let key = format!(
-            "{line}|{note:?}|{button:?}|{}|{s}|{},{}",
-            self.hovered, area.right, area.top
+            "{line}|{note:?}|{s}|{}|{},{}",
+            self.placed, area.right, area.top
         );
         if self.drawn == key && IsWindowVisible(hwnd).as_bool() {
             return;
         }
         let line_width = measure(line, 12.0, true);
         let note_width = note.map_or(0.0, |text| measure(text, 12.0, false) + 10.0);
-        let button_width = button.map_or(0.0, |text| measure(text, 12.0, true) + 22.0);
-        let width = 13.0
-            + 7.0
-            + 10.0
-            + line_width
-            + note_width
-            + if button.is_some() {
-                10.0 + button_width + 5.0
-            } else {
-                13.0
-            };
+        let width = 13.0 + 7.0 + 10.0 + line_width + note_width + 13.0;
         let height = 36.0;
         let Some(canvas) = Canvas::new(width, height, s) else {
             return;
@@ -225,7 +202,7 @@ impl View {
             Some(0xC718181B),
             Some((0x24FFFFFF, 1.0)),
         );
-        canvas.circle(16.5, height / 2.0, 3.5, Some(dot), None);
+        canvas.circle(16.5, height / 2.0, 3.5, Some(LIVE), None);
         canvas.text(line, 30.0, height / 2.0, 12.0, true, TEXT);
         if let Some(text) = note {
             canvas.text(
@@ -237,21 +214,15 @@ impl View {
                 0xB3F4F4F5,
             );
         }
-        self.button = None;
-        if let Some(text) = button {
-            let x = width - 5.0 - button_width;
-            let fill = if self.hovered { 0x42FFFFFF } else { 0x29FFFFFF };
-            canvas.round_rect(x, 5.0, button_width, 26.0, Some(fill), None);
-            canvas.text(text, x + 11.0, height / 2.0, 12.0, true, TEXT);
-            self.button = Some(RECT {
-                left: canvas.device(x),
-                top: canvas.device(5.0),
-                right: canvas.device(x + button_width),
-                bottom: canvas.device(31.0),
-            });
-        }
-        let x = area.right - canvas.device(14.0) - canvas.device(width);
-        let y = area.top + canvas.device(14.0);
+        let mut frame = RECT::default();
+        let (x, y) = if self.placed && GetWindowRect(hwnd, &mut frame).is_ok() {
+            (frame.left, frame.top)
+        } else {
+            (
+                area.right - canvas.device(14.0) - canvas.device(width),
+                area.top + canvas.device(14.0),
+            )
+        };
         if canvas.present(hwnd, x, y, 255) {
             self.drawn = key;
             // The title carries the state for screen readers and the desktop fixture test.
@@ -263,23 +234,6 @@ impl View {
     }
 
     unsafe fn update(&mut self, hwnd: HWND, activity: Option<&Activity>) {
-        if let Some(since) = self.notice {
-            self.clear_marker(hwnd);
-            if since.elapsed() < NOTICE {
-                self.pill(
-                    hwnd,
-                    None,
-                    "已暂停",
-                    Some("在 Formicand 里继续"),
-                    None,
-                    WAIT,
-                );
-                self.tick(hwnd);
-                return;
-            }
-            self.notice = None;
-            self.drawn.clear();
-        }
         let Some(activity) = activity else {
             self.clear_marker(hwnd);
             self.drawn.clear();
@@ -306,14 +260,7 @@ impl View {
             .map_or(activity.application.as_str(), |(_, name)| name);
         let line = format!("{verb} {name}");
         let note = minimized.then_some("已最小化");
-        self.pill(
-            hwnd,
-            Some(target),
-            &line,
-            note,
-            Some(if activity.control { "暂停" } else { "停止" }),
-            LIVE,
-        );
+        self.status(hwnd, target, &line, note);
         match activity.mark.as_ref().filter(|m| m.time.elapsed() < CUE) {
             Some(mark) if !minimized => self.cue(hwnd, target, mark),
             _ => self.clear_marker(hwnd),
@@ -470,34 +417,9 @@ pub unsafe fn refresh(hwnd: HWND, activity: Option<&Activity>) {
     VIEW.with(|view| view.borrow_mut().update(hwnd, activity));
 }
 
-/// Whether a client-relative point is on the pill's button.
-pub fn on_button(x: i32, y: i32) -> bool {
-    VIEW.with(|view| {
-        view.borrow()
-            .button
-            .is_some_and(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-    })
-}
-
-/// Repaints the button when the pointer enters or leaves it.
-pub unsafe fn hover(hwnd: HWND, hovered: bool, activity: Option<&Activity>) {
-    VIEW.with(|view| {
-        let mut view = view.borrow_mut();
-        if view.hovered != hovered {
-            view.hovered = hovered;
-            view.update(hwnd, activity);
-        }
-    });
-}
-
-/// Replaces the controls with a short notice after the human stops the Agent.
-pub unsafe fn stopped_by_human(hwnd: HWND) {
-    VIEW.with(|view| {
-        let mut view = view.borrow_mut();
-        view.notice = Some(Instant::now());
-        view.hovered = false;
-        view.update(hwnd, None);
-    });
+/// The human started dragging the status box: from now on it keeps its own place.
+pub fn placed() {
+    VIEW.with(|view| view.borrow_mut().placed = true);
 }
 
 unsafe extern "system" fn marker_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

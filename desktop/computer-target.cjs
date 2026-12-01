@@ -1,27 +1,15 @@
-const { createComputerPolicyStore, createComputerPolicyController } = require("./computer-policy.cjs");
+const { createComputerAccessController } = require("./computer-access.cjs");
 
 /** Serialize target changes against in-flight trusted Computer Use actions. */
-function createComputerTargetCoordinator({
-  registerTakeover,
-  openPermissionSettings,
-  createStore = createComputerPolicyStore
-}) {
+function createComputerTargetCoordinator({ openPermissionSettings }) {
   let current;
   let pending = 0;
   let transition;
   let navigationRelease;
-  let shortcutEnabled = false;
-  const register = (enabled) => {
-    shortcutEnabled = enabled;
-    return registerTakeover(enabled);
-  };
   const makeTarget = (home, backend) => {
-    const store = createStore(home);
-    const target = { home, backend, store, ready: false, error: undefined };
-    target.controller = createComputerPolicyController({
-      store,
+    const target = { home, backend, ready: false, error: undefined };
+    target.controller = createComputerAccessController({
       getBackend: () => (current === target ? backend : undefined),
-      registerTakeover: register,
       openPermissionSettings
     });
     return target;
@@ -30,7 +18,6 @@ function createComputerTargetCoordinator({
     if (!target.initializing)
       target.initializing = (async () => {
         try {
-          await target.store.load();
           await target.controller.initialize(target.backend);
           target.ready = true;
           target.error = undefined;
@@ -38,11 +25,7 @@ function createComputerTargetCoordinator({
         } catch (error) {
           target.ready = false;
           target.error = error instanceof Error ? error.message : String(error);
-          return {
-            ok: false,
-            error: target.error,
-            ...(error?.code === "computer_backend_upgrade_required" && { upgradeRequired: true })
-          };
+          return { ok: false, error: target.error };
         } finally {
           target.initializing = undefined;
         }
@@ -60,7 +43,7 @@ function createComputerTargetCoordinator({
         }
       }
       if (transition || pending) throw new Error("窗口访问操作正在进行，请稍后切换后端");
-      const change = { old: current, shortcutEnabled, paused: false };
+      const change = { old: current };
       transition = change;
       try {
         await change.old?.initializing;
@@ -68,7 +51,6 @@ function createComputerTargetCoordinator({
           await change.old.controller.request({ operation: "release-sessions" });
           await change.old.backend.computer.revoke?.();
         }
-        register(false);
       } catch (error) {
         transition = undefined;
         throw error;
@@ -77,27 +59,22 @@ function createComputerTargetCoordinator({
     async activate(home, backend) {
       if (!transition) throw new Error("窗口访问后端切换未开始");
       const target = makeTarget(home, backend);
-      // Selection has committed. Keep B as the observable target even if its
-      // policy cannot be restored, so the UI never falls back to A's controls.
+      // Selection has committed. Keep B as the observable target even if it
+      // cannot connect, so the UI never falls back to A's controls.
       current = target;
       return initialize(target);
     },
     invalidateStopped(backendId, pid) {
       if (!transition) throw new Error("窗口访问后端切换未开始");
-      if (current?.backend.backendId === backendId && current.backend.pid === pid) {
-        current = undefined;
-        register(false);
-      }
+      if (current?.backend.backendId === backendId && current.backend.pid === pid) current = undefined;
     },
     endSwitch() {
       if (!transition) return;
       const change = transition;
       transition = undefined;
       if (current && current === change.old) {
-        if (current.controller.automaticWindowAccess) {
-          current.ready = false;
-          void initialize(current);
-        } else if (change.shortcutEnabled && !change.paused) register(true);
+        current.ready = false;
+        void initialize(current);
       }
     },
     async request(input) {
@@ -125,14 +102,6 @@ function createComputerTargetCoordinator({
       } finally {
         if (navigationRelease === release) navigationRelease = undefined;
       }
-    },
-    async pauseForTakeover() {
-      if (transition) {
-        transition.paused = true;
-        register(false);
-        return transition.old?.backend.pauseRetired();
-      }
-      return this.request({ operation: "pause" });
     },
     async dispose() {
       await current?.initializing;
