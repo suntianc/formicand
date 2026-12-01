@@ -16,7 +16,6 @@ function fixture() {
       setTimeout(()=>send(q.delivery==="sent" ? {id:q.id,result:null} : {id:q.id,errorCode:"target_changed",dispatchStatus:q.delivery}),20);
       return;
     }
-    if(q.behavior==="user_stop"){send({event:"user_stop",sessionId:q.sessionId});send({id:q.id,result:null});return}
     if(q.behavior==="pause"){
       send({id:q.id,errorCode:"desktop_unavailable",eventId:1,dispatchStatus:"unknown"});
       send({event:"desktop_interrupted",reason:"desktop_unavailable"});
@@ -119,12 +118,4 @@ test("an unavailable desktop interrupts once; an uncertain dispatch never runs a
   });
   assert.equal((await transport.request({ operation: "status" })).count, 0);
   assert.equal(received.length, 2);
-});
-test("a stop pressed on the desktop indicator reaches the listener with its session", async (t) => {
-  const transport = fixture();
-  t.after(() => transport.reset());
-  const stopped = Promise.withResolvers();
-  transport.onUserStop = stopped.resolve;
-  await transport.request({ operation: "act", behavior: "user_stop", sessionId: "session-1" });
-  assert.equal(await stopped.promise, "session-1");
 });

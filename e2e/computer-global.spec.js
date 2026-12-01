@@ -40,11 +40,6 @@ async function hostFixture(page) {
       state.blocked = false;
       return state.policy;
     }
-    if (input.operation === "pause") {
-      state.paused = true;
-      if (state.session) state.session.state = "paused";
-      return state.session;
-    }
     if (input.operation === "retry-consent") {
       state.policy = state.savedPolicy;
       state.approvalRequired = false;
@@ -230,7 +225,7 @@ for (const [issue, status] of [
     }
   });
 
-test("the active owner stays visible across conversations; takeover needs explicit human resume", async ({
+test("a running window session shows no in-app pill; takeover needs explicit human resume", async ({
   page,
   request
 }) => {
@@ -241,20 +236,22 @@ test("the active owner stays visible across conversations; takeover needs explic
     await request.post(`${dashboard.base}/api/tasks`, { data: { taskId: "owner-task", goal: "窗口任务" } });
     await page.goto(dashboard.base);
     host.takeControl();
-    await expect(page.locator("[data-computer-label]")).toContainText("Fixture");
-    await page.locator("[data-computer-pause]").click();
-    await expect(page.locator(".computer-status-pill")).toHaveAttribute("data-state", "paused");
+    await expect.poll(() => host.operations.some((r) => r.operation === "policy-status")).toBe(true);
+    await expect(page.locator(".computer-status-pill")).toBeHidden();
+    // The human takes over from the desktop; the app then offers to resume.
+    host.paused = true;
+    host.session.state = "paused";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(page.locator("[data-computer-bar-resume]")).toBeVisible();
     await page.locator("[data-computer-bar-resume]").click();
     await expect.poll(() => host.paused).toBe(false);
-    await expect(page.locator(".computer-status-pill")).toHaveAttribute("data-state", "active");
+    await expect(page.locator(".computer-status-pill")).toBeHidden();
     await page.locator('#project-list [data-task="owner-task"]').click();
     host.session.state = "ended";
     host.blocked = true;
     await openSettings(page);
     await expect(page.locator("[data-computer-state]")).toContainText("当前对话已停止");
     host.takeControl("other-task");
-    await expect(page.locator("[data-computer-label]")).toContainText("Fixture");
     await expect(page.locator("#computer-access-enabled")).toHaveText("恢复窗口访问");
     await page.locator("#computer-access-enabled").click();
     await expect.poll(() => host.blocked).toBe(false);
@@ -423,29 +420,6 @@ test("permission request failure stays retryable without enabling access", async
     await expect(screen).toBeDisabled();
     await expect(page.locator("[data-computer-error]")).toBeHidden();
     expect(host.policy.enabled).toBe(false);
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("disconnect leaves native takeover usable and a cancelled read cannot revive the owner", async ({
-  page
-}) => {
-  const dashboard = await startDashboard();
-  const host = await hostFixture(page);
-  host.policy = { enabled: true, mode: "control" };
-  try {
-    await page.goto(dashboard.base);
-    host.takeControl();
-    await expect(page.locator("[data-computer-label]")).toContainText("Fixture");
-    host.disconnected = true;
-    await openSettings(page);
-    await expect(page.locator("[data-computer-error]")).toContainText("连接中断");
-    await expect(page.locator("[data-computer-pause]")).toBeEnabled();
-    await page.locator("#settings-back").click();
-    await page.locator("[data-computer-pause]").click();
-    await expect.poll(() => host.paused).toBe(true);
-    await expect(page.locator(".computer-status-pill")).toHaveAttribute("data-state", "paused");
   } finally {
     await dashboard.stop();
   }

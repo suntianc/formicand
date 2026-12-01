@@ -3,13 +3,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 
 /** One host-wide setting grants access; task ownership remains a runtime concern. */
-export function installComputerUse({
-  api,
-  getSelectedTaskId,
-  isSelectedTaskRunning,
-  getTaskLabel,
-  showToast
-}) {
+export function installComputerUse({ api, getSelectedTaskId, isSelectedTaskRunning, showToast }) {
   const handedTabs = installBrowserHandoff({ api, getSelectedTaskId, isSelectedTaskRunning, showToast });
   const settings = document.querySelector("#settings-entry");
   const section = document.createElement("details");
@@ -29,7 +23,7 @@ export function installComputerUse({
   bar.className = "computer-status-pill";
   bar.hidden = true;
   bar.setAttribute("role", "status");
-  bar.innerHTML = ui`<span class="computer-live-dot" aria-hidden="true"></span><span data-computer-label></span><button class="computer-pill-action" type="button" data-computer-pause>暂停</button><button class="computer-pill-action" type="button" data-computer-bar-resume hidden>恢复</button>`;
+  bar.innerHTML = ui`<span class="computer-live-dot" aria-hidden="true"></span><span data-computer-label>已暂停</span><button class="computer-pill-action" type="button" data-computer-bar-resume>恢复</button>`;
   document.querySelector("#topbar-task").after(bar);
   const $ = (selector) => section.querySelector(selector);
   const toggle = $("#computer-access-enabled");
@@ -43,7 +37,6 @@ export function installComputerUse({
     approvalRequired = false,
     consentRestoreIssue,
     permissions,
-    takeoverShortcut,
     generation = 0,
     accessRequest = 0,
     permissionRequest = 0,
@@ -186,42 +179,14 @@ export function installComputerUse({
               .join(ui("。 "));
     $("[data-computer-permissions]").textContent = permissionMessage;
     $("[data-computer-permissions]").hidden = !permissionMessage;
-    const owner = access.owner;
-    const active = owner?.state === "active" && !paused;
     const focused = bar.contains(document.activeElement) ? document.activeElement : null;
-    // A driver with its own desktop indicator (the macOS island) shows the running session there.
-    bar.hidden = !native || (active ? access.desktopIndicator === true : !(paused && enabled));
-    bar.dataset.state = paused ? "paused" : "active";
-    const label = bar.querySelector("[data-computer-label]");
-    const pause = bar.querySelector("[data-computer-pause]");
-    const targetText = owner ? `${owner.target.application} · ${owner.target.title || ui("窗口")}` : "";
-    const otherTask = owner && owner.taskId !== getSelectedTaskId() ? getTaskLabel(owner.taskId) : "";
-    label.textContent = paused
-      ? ui("已暂停")
-      : owner
-        ? `${owner.mode === "observe" ? ui("正在观察") : ui("正在操作")} ${owner.target.application}`
-        : "";
-    bar.title = paused
-      ? ui("窗口访问已暂停")
-      : owner
-        ? [
-            otherTask || getTaskLabel(owner.taskId),
-            targetText,
-            takeoverShortcut && ui`暂停 ${takeoverShortcut}`
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : "";
-    pause.textContent = owner?.mode === "observe" ? ui("停止") : ui("暂停");
-    pause.hidden = paused;
-    bar.querySelector("[data-computer-bar-resume]").hidden = !paused;
+    // Window sessions show on the desktop itself; the app only offers to resume a paused access.
+    bar.hidden = !native || !(paused && enabled);
+    bar.dataset.state = "paused";
     bar.querySelector("[data-computer-bar-resume]").disabled = !permissionsReady();
-    if (focused && (focused.hidden || bar.hidden)) {
-      const next = bar.hidden
-        ? document.querySelector("#user-menu-button")
-        : bar.querySelector(paused ? "[data-computer-bar-resume]" : "[data-computer-pause]");
+    if (focused && bar.hidden) {
       if (!settings.hidden) toggle.focus();
-      else next.focus();
+      else document.querySelector("#user-menu-button").focus();
     }
   }
   function needsPolling() {
@@ -322,7 +287,6 @@ export function installComputerUse({
       warning = result.warning;
       approvalRequired = false;
       consentRestoreIssue = undefined;
-      takeoverShortcut = result.takeoverShortcut;
       access = { policy: { enabled: result.enabled, mode: "control" }, paused: false };
       taskBlocked = false;
       await Promise.all([refreshAccess(), refreshPermissions()]);
@@ -366,7 +330,6 @@ export function installComputerUse({
       pendingPolicy = undefined;
       access = { ...access, paused: operation === "pause" };
       if (operation === "resume") taskBlocked = false;
-      takeoverShortcut = result?.takeoverShortcut || takeoverShortcut;
       paint();
       await refreshAccess();
     } catch (reason) {
@@ -414,7 +377,6 @@ export function installComputerUse({
   });
   for (const button of section.querySelectorAll("[data-computer-permission]"))
     button.addEventListener("click", () => void requestPermission(button.dataset.computerPermission));
-  bar.querySelector("[data-computer-pause]").addEventListener("click", () => void control("pause"));
   bar.querySelector("[data-computer-bar-resume]").addEventListener("click", () => void control("resume"));
   document.querySelector("#user-menu-button").addEventListener("click", () => void refresh());
   const refreshOnReturn = () => {
@@ -440,7 +402,6 @@ export function installComputerUse({
       approvalRequired = false;
       consentRestoreIssue = undefined;
       warning = undefined;
-      takeoverShortcut = undefined;
       taskBlocked = false;
       viewedTaskId = undefined;
       pendingPermissions.clear();

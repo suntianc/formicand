@@ -83,6 +83,5 @@ await buildHelper("formicand-computer-use-consent", ["src/gui/macos-consent.swif
 await buildHelper("formicand-computer-use", [
   "src/gui/macos-helper.swift",
   "src/gui/macos-cursor.swift",
-  "src/gui/macos-island.swift",
   "src/gui/macos-sharing.swift"
 ]);

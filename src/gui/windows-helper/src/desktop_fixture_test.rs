@@ -147,7 +147,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     assert!(!visible(bar));
     takeover::bind(Some((&target, "fixture", true)));
     await_state(|| visible(bar) && title(bar).contains("正在操作"));
-    // The pill names the program without ".exe" (a test binary has no description).
+    // The status box names the program without ".exe" (a test binary has no description).
     assert!(title(bar).contains(target.application.trim_end_matches(".exe")));
     assert_ne!(
         unsafe { GetWindowLongW(bar, GWL_EXSTYLE) } as u32 & WS_EX_NOACTIVATE.0,

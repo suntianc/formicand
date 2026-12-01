@@ -77,7 +77,7 @@ test(
       dist = join(root, "dist", "src", "gui");
     await mkdir(sources, { recursive: true });
     await copyFile("src/gui/macos-consent.swift", join(sources, "macos-consent.swift"));
-    for (const name of ["macos-sharing.swift", "macos-cursor.swift", "macos-island.swift"])
+    for (const name of ["macos-sharing.swift", "macos-cursor.swift"])
       await writeFile(join(sources, name), "");
     const build = async (version) => {
       await writeFile(
