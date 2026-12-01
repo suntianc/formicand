@@ -103,6 +103,7 @@ import { registerSearchTools } from "./tools/file-search.ts";
 import { registerImageTools } from "./tools/images.ts";
 import { registerSubagentAgent } from "./subagent-agent.ts";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
+import { shellTools } from "./shell-tools.ts";
 import { registerFormicandProvider } from "./provider.ts";
 import { createMcpRegistration } from "./mcp.ts";
 import { registerSessionContext } from "./session-context.ts";
@@ -889,10 +890,10 @@ async function registerMainExtension(pi: ExtensionAPI) {
     if (!baseUrl || !apiKey)
       ctx.ui.notify("Formicand 模型未配置：请运行 formicand init，或设置模型环境变量。", "warning");
     else {
-      const activeTools = pi.getActiveTools();
+      const activeTools = shellTools(pi.getActiveTools());
       const requiredTools = [...CORE_TOOLS, "find", "grep"];
       const missingTools = requiredTools.filter((name) => !activeTools.includes(name));
-      if (missingTools.length > 0) pi.setActiveTools([...activeTools, ...missingTools]);
+      pi.setActiveTools([...activeTools, ...missingTools]);
       const taskStore = new LocalWorkspaceStore(workspaceRoot);
       await taskStore.createTask(taskId, { projectDirectory });
       await taskStore.createRun(taskId, mainRunId);

@@ -114,6 +114,8 @@ Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scr
 
 运行时和 CLI 的子进程组规则见[进程组](../src/platform/process-group.ts)。在 Windows 上，[后台作业](../src/tools/jobs.ts)通过[独立进程](../src/platform/windows-job-worker.ts)隐藏命令窗口。启动作业的 Agent 退出后，命令继续写入原日志，后续 Agent 可核验进程身份并终止[从启动时归入同一 Windows Job Object 的所有进程](../src/platform/windows-job-object.ts)。旧作业记录沿用[按进程树停止](../src/platform/windows-job-tree.ts)的方式。文件系统的原子写入和快照分别由[原子写入](../src/storage/atomic-file.ts)与[快照](../src/storage/snapshot-file.ts)负责。验证、CLI 打包和源码更新通过[同一 npm 启动入口](../scripts/npm-command.mjs)选择可执行文件与参数。桌面打包入口见[打包和发布](#打包和发布)。
 
+Agent 的命令工具按[平台命令工具](../src/platform/shell-tools.ts)决定：Windows 上凡是授予 `bash` 的地方同时提供 PowerShell，本机找不到 bash 时只提供 PowerShell。PowerShell 命令的写入目标由[PowerShell 写入解析](../src/tools/powershell-writes.ts)交给与 bash 相同的受保护路径规则。
+
 ## 架构
 
 ```text

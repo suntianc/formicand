@@ -44,6 +44,7 @@ import { registerSessionContext } from "./session-context.ts";
 import { SESSION_HISTORY_TOOLS } from "./tools/session-history.ts";
 import { registerSubagentInbox } from "./subagent-inbox.ts";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
+import { shellTools } from "./shell-tools.ts";
 import { processKillRefusal } from "../../dist/src/tools/process-kill.js";
 import { parseTicketCriteria, type ExecutorReport } from "../../dist/src/runtime/executor-report.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
@@ -272,7 +273,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     pi.setActiveTools(
       agent
         ? [
-            ...agentToolNames(agent),
+            ...shellTools(agentToolNames(agent)),
             ...reportTool,
             ...SESSION_HISTORY_TOOLS,
             "clear_context",
@@ -280,7 +281,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
             ...pi.getActiveTools().filter((tool) => MCP_TOOL.test(tool))
           ]
         : [
-            ...subagentToolNames(role, grants),
+            ...shellTools(subagentToolNames(role, grants)),
             ...reportTool,
             ...SESSION_HISTORY_TOOLS,
             "clear_context",
