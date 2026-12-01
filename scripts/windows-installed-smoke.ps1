@@ -17,7 +17,16 @@ function Invoke-Installer {
 
 function Install-AndCheckHost {
   $code = Invoke-Installer
-  if ($code -ne 0) { throw "NSIS exited with $code" }
+  if ($code -ne 0) {
+    # NSIS keeps the hook's output to itself; rerun the hook the way the installer does.
+    $hook = Join-Path $Destination 'resources\browser-handoff\install.ps1'
+    if (Test-Path -LiteralPath $hook) {
+      & "$env:SystemRoot\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive `
+        -ExecutionPolicy Bypass -File $hook -InstalledApp 2>&1 | Write-Output
+      Write-Output "install.ps1 exited with $LASTEXITCODE"
+    } else { Write-Output "Installer left no $hook" }
+    throw "NSIS exited with $code"
+  }
   foreach ($key in $keys) {
     if ((Get-Item -LiteralPath $key).GetValue('') -ne $manifest) { throw "Missing host registration at $key" }
   }
