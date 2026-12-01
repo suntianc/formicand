@@ -372,12 +372,22 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   }
   function render() {
     const taskId = detail?.task?.taskId;
-    // Late answers still reach Main after it has proceeded on the recommendation.
+    // Once Main proceeds without an answer the card closes, unless the person
+    // already started answering it; that late answer still reaches Main.
+    const started = (request) => {
+      const key = keyFor(taskId, request.requestId);
+      const draft = draftFor(key);
+      return (
+        busy.has(key) ||
+        Boolean(String(draft.text || "").trim()) ||
+        Boolean(draft.parts?.some((part) => part.choices.length || part.text.trim()))
+      );
+    };
     const pending =
       detail?.task?.status === "cancelled"
         ? []
         : (detail?.humanRequests || []).filter(
-            (request) => request.status === "pending" || request.status === "unanswered"
+            (request) => request.status === "pending" || (request.status === "unanswered" && started(request))
           );
     const resumeNeeded = Boolean(detail?.humanResumePending);
     const visible = pending.length > 0 || resumeNeeded;

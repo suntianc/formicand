@@ -251,6 +251,19 @@ test("human drafts keep focus through timeout and failed submission without repl
   }
 });
 
+test("an untouched question closes once Main proceeds on the recommendation", async ({ page }) => {
+  const dashboard = await startDashboard();
+  try {
+    await questionFixture(page, dashboard.base);
+    await expect(page.locator("#human-questions")).toBeVisible();
+    await page.evaluate(() => window.humanFixture.unanswered());
+    await expect(page.locator("#human-questions")).toBeHidden();
+    await expect(page.locator(".composer")).toBeVisible();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("a late rejected submission cannot take focus from another task", async ({ page }) => {
   const dashboard = await startDashboard();
   try {
