@@ -146,7 +146,7 @@
         "e2e/computer-global.spec.js",
         "e2e/computer-settings-desktop.spec.js"
       ],
-      "note": "设置单开关全局允许观察和操作，按任务自动选窗；Electron 隔离驱动验证保存与重启，真实原生输入仍需要系统授权。"
+      "note": "桌面版连上后端即可观察和操作，按任务自动选窗；Electron 隔离驱动验证系统权限申请和断开，真实原生输入仍需要系统授权。"
     },
     {
       "cases": [
