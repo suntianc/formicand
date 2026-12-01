@@ -163,7 +163,14 @@ export function registerCapabilityTools(
             ? { "x-formicand-token": process.env.FORMICAND_API_TOKEN }
             : {}
         });
-        driverUnavailable = !response.ok || (await response.json()).available === false;
+        if (response.ok) {
+          const status = (await response.json()) as { available?: boolean; reason?: unknown };
+          driverUnavailable = status.available === false;
+          if (driverUnavailable && typeof status.reason === "string") driverError = status.reason;
+        } else {
+          driverUnavailable = true;
+          driverError = `窗口状态请求失败（HTTP ${response.status}）`;
+        }
       } catch (error) {
         driverError = errorMessage(error);
         driverUnavailable = true;
@@ -224,14 +231,21 @@ export function registerCapabilityTools(
               nativeDesktopAvailable: desktopEnabled,
               reason: desktopEnabled
                 ? "浏览器可用 browser_handoff。"
-                : "浏览器可用 browser_handoff；当前原生窗口驱动不可用。"
+                : `浏览器可用 browser_handoff；原生窗口操作不可用：${
+                    !permitted
+                      ? "当前模型不接收图片输入"
+                      : !base
+                        ? "没有可用的执行主机"
+                        : driverError || "窗口驱动不可用"
+                  }。`
             }
           : name === "computer" && driverUnavailable
             ? {
                 available: false,
                 reason:
-                  "原生桌面驱动不可用。在 Windows 上操作已登录网页请启用 attached_browser；独立浏览使用 browser。" +
-                  driverError
+                  "原生桌面驱动不可用" +
+                  (driverError ? `（${driverError}）` : "") +
+                  "。在 Windows 上操作已登录网页请启用 attached_browser；独立浏览使用 browser。"
               }
             : !permitted
               ? {
