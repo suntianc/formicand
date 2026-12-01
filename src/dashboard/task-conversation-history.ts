@@ -1,9 +1,14 @@
 import { join } from "node:path";
 import type { TaskRecord } from "../domain/types.js";
-import { readMessageVersions, versionRuntimeEvents } from "../runtime/main-message-edit.js";
+import {
+  readAcceptedMainMessage,
+  readMessageVersions,
+  versionRuntimeEvents
+} from "../runtime/main-message-edit.js";
 import { conversationWindows } from "../runtime/session-handoff.js";
 import {
   messagesWithRuntimeHistory,
+  orderStartupSteering,
   readTaskRuntimeEvents,
   readTaskTimingEvents,
   settledRuntimeEvents,
@@ -107,9 +112,16 @@ export async function readConversationWindow(
       ? // eslint-disable-next-line no-restricted-syntax -- 主输入记录可能尚未创建或已损坏，缺失时只按会话历史展示
         await readMainInput(mainInputPath(taskWorkspace, taskId, runId)).catch(() => undefined)
       : undefined;
-  const messages = withPendingMainInput(
-    messagesWithRuntimeHistory(conversationMessages(sessionEntries), runtimeEvents),
-    pendingInput
+  const messages = await orderStartupSteering(
+    withPendingMainInput(
+      messagesWithRuntimeHistory(conversationMessages(sessionEntries), runtimeEvents),
+      pendingInput
+    ),
+    runtimeEvents,
+    (id) =>
+      pendingInput?.messageId === id
+        ? Promise.resolve(pendingInput)
+        : readAcceptedMainMessage(taskWorkspace, taskId, id)
   );
   const page = window
     ? recentConversation(messages, runtimeEvents, window.limit, window.oldestTime)

@@ -63,6 +63,9 @@ export function installMotion() {
       connectedCallback() {
         viewport.observe(this);
       }
+      connectedMoveCallback() {
+        // A keyed row moved within the document keeps its observer and CSS animation.
+      }
       disconnectedCallback() {
         viewport.unobserve(this);
         this.removeAttribute("data-in-viewport");
@@ -154,19 +157,23 @@ export function playMotion(node, name, { frames, fill, order = 0, distance = 1 }
   if (typeof node.animate !== "function" || document.hidden || reducedMotion()) return STILL;
   const effect = effects[name];
   const style = getComputedStyle(document.documentElement);
+  const circleCheck =
+    name === "checked" && globalThis.window?.formicandDesktop?.motion?.kinds?.includes("checked-circle");
   const glyph =
     nativeSymbol &&
     !frames &&
     (name === "copied" || name === "checked") &&
     node.matches("svg.ui-icon") &&
-    node.querySelector(':scope > use[href="#i-check"]');
+    (node.querySelector(':scope > use[href="#i-check"]') ||
+      (circleCheck && node.querySelector(':scope > use[href="#i-circle-check"]')));
   const animation = (glyph || node).animate(frames ?? effect.frames, {
     duration: motionDuration("--motion-" + effect.duration, 0, style) * distance,
     delay: order && motionDuration("--motion-stagger", 0, style) * order,
     easing: style.getPropertyValue("--ease-" + (effect.easing ?? "standard")).trim(),
     fill: fill ?? effect.fill ?? "none"
   });
-  if (glyph) nativeSymbol(animation, name);
+  if (glyph)
+    nativeSymbol(animation, glyph.getAttribute("href") === "#i-circle-check" ? "checked-circle" : name);
   activeTransitions.add(animation);
   const release = () => activeTransitions.delete(animation);
   animation.finished.then(release, release);

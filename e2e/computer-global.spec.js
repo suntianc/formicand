@@ -26,6 +26,7 @@ async function hostFixture(page) {
     if (input.operation === "policy-status")
       return {
         ...(state.savedPolicy ?? state.policy),
+        automaticWindowAccess: state.automatic === true,
         ...(state.approvalRequired
           ? { approvalRequired: true, consentRestoreIssue: state.consentRestoreIssue }
           : {})
@@ -73,6 +74,7 @@ async function hostFixture(page) {
       ? route.abort()
       : route.fulfill({
           json: {
+            automaticWindowAccess: state.automatic === true,
             policy: state.policy,
             paused: state.paused,
             owner: state.session && state.session.state !== "ended" ? state.session : null,
@@ -111,6 +113,9 @@ test("web settings show only the selected execution host's permission state", as
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/host/computer")) hostRequests.push(request.url());
   });
+  await page.route("**/api/computer/access", (route) =>
+    route.fulfill({ json: { policy: { enabled: false }, paused: false } })
+  );
   await page.route("**/api/computer/status", (route) => route.fulfill({ json: status }));
   try {
     await page.goto(dashboard.base);
@@ -131,6 +136,29 @@ test("web settings show only the selected execution host's permission state", as
     await expect(page.locator("[data-computer-state]")).toHaveText("执行主机窗口访问不可用");
     await expect(permissions).toContainText("执行主机无图形桌面");
     expect(hostRequests).toEqual([]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("Windows shows neither window access settings nor takeover controls during active use", async ({
+  page
+}) => {
+  const dashboard = await startDashboard();
+  const host = await hostFixture(page);
+  host.automatic = true;
+  host.policy = { enabled: true, mode: "control" };
+  host.takeControl();
+  try {
+    await page.goto(dashboard.base);
+    await page.locator("#user-menu-button").click();
+    await page.locator('[data-settings-section="tools"]').click();
+    await expect.poll(() => host.operations.some((r) => r.operation === "policy-status")).toBe(true);
+    await expect(page.locator(".computer-setting")).toBeHidden();
+    await page.locator("#settings-back").click();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator(".computer-control-bar")).toBeHidden();
+    expect(host.operations.every((r) => r.operation === "policy-status")).toBe(true);
   } finally {
     await dashboard.stop();
   }

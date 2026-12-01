@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Data } from "resedit";
-import { FileMatcher } from "app-builder-lib/out/fileMatcher.js";
+import { getFileMatchers } from "app-builder-lib/out/fileMatcher.js";
+import { doMergeConfigs } from "app-builder-lib/out/util/config/config.js";
 import { resolve } from "node:path";
 import { desktopPackagingArgs } from "../scripts/package-desktop.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
@@ -21,12 +22,17 @@ test("native desktop builds select their target architecture and artifact format
     assert.deepEqual(config[os].target, [{ target: format, arch: [arch] }]);
     assert.equal(config.files.includes("dist/desktop/motion.node"), os === "mac");
     assert.deepEqual(config.extraMetadata.formicandDesktopTarget, { platform, arch });
-    const filter = new FileMatcher(
-      resolve("."),
-      resolve("dist"),
-      (pattern) => pattern,
-      config.files
-    ).createFilter();
+    const normalized = doMergeConfigs([structuredClone(config)]);
+    const matchOptions = {
+      defaultSrc: resolve("."),
+      globalOutDir: resolve(config.directories.output),
+      macroExpander: (pattern) => pattern,
+      customBuildOptions: config[os]
+    };
+    const resources = resolve(config.directories.output, "resources");
+    const appRoot = resolve(resources, "app");
+    const appFiles = getFileMatchers(normalized, "files", appRoot, matchOptions);
+    const filter = appFiles.find((matcher) => matcher.from === resolve(".")).createFilter();
     for (const [suffix, target] of [
       ["", "mac"],
       ["-consent", "mac"],
@@ -41,6 +47,24 @@ test("native desktop builds select their target architecture and artifact format
         os === target
       );
     }
+    for (const name of ["cua-driver.exe", "cua-driver-uia.exe", "unused.exe"]) {
+      assert.equal(
+        filter(resolve("dist/src/gui/formicand-computer-use-cua", name), { isDirectory: () => false }),
+        os === "win" && name !== "unused.exe"
+      );
+    }
+    const extras = getFileMatchers(normalized, "extraResources", resources, matchOptions);
+    const motion = extras.find((matcher) => matcher.from === resolve("dist/desktop/packaging"));
+    if (os === "win") {
+      assert.equal(motion.to, resolve(appRoot, "dist/desktop"));
+      const includes = motion.createFilter();
+      for (const file of ["motion.node", "motion.sha256"]) {
+        assert.equal(
+          includes(resolve(motion.from, file), { isDirectory: () => false }),
+          file === "motion.node"
+        );
+      }
+    } else assert.equal(motion, undefined);
     const args = desktopPackagingArgs("pack", platform, arch);
     assert.ok(args.includes(`electron-builder.${os}.cjs`));
     assert.ok(args.includes("--dir"));

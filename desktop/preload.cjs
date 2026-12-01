@@ -212,9 +212,25 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   capabilities,
   motion: capabilities?.nativeMotion
     ? {
-        update: (scene) => ipcRenderer.invoke("formicand:motion", scene),
+        kinds: capabilities.nativeMotionKinds,
+        waitForAtlas: process.platform === "win32",
+        update: (scene, pixelRatio, retainAtlas) =>
+          ipcRenderer.invoke("formicand:motion", scene, pixelRatio, retainAtlas),
         onRefresh: (handler) => {
           ipcRenderer.on("formicand:motion-refresh", () => handler());
+          if (process.platform === "win32") {
+            // Moving between monitors can change the pixel ratio without resizing a DOM box.
+            const trackRatio = () => {
+              matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", onRatio, {
+                once: true
+              });
+            };
+            const onRatio = () => {
+              trackRatio();
+              handler();
+            };
+            trackRatio();
+          }
         }
       }
     : undefined,

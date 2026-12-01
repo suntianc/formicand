@@ -29,8 +29,8 @@ html[data-titlebar-layout="leading-nav"]:not([data-desktop-fullscreen="true"]) {
     grid-template-columns: min(248px, 32vw) minmax(0, 1fr);
     grid-template-rows: env(titlebar-area-height, 44px) minmax(0, 1fr);
     grid-template-areas: "back back" "nav content";
-    gap: 0;
-    padding: 0;
+    gap: 0 10px;
+    padding: 0 10px 10px 0;
   }
   & .settings-back {
     align-self: center;
@@ -41,10 +41,5 @@ html[data-titlebar-layout="leading-nav"]:not([data-desktop-fullscreen="true"]) {
   }
   & .settings-nav {
     padding: 12px;
-  }
-  & .settings-content {
-    border-radius: 0;
-    border-width: 1px 0 0 1px;
-    box-shadow: none;
   }
 }

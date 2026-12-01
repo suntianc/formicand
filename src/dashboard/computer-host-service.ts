@@ -2,7 +2,7 @@ import type { ComputerDriver, ComputerUse } from "../gui/computer-use.js";
 import { HttpError } from "./http.js";
 
 export function createComputerHostRequest(computer: ComputerUse, driver: () => ComputerDriver) {
-  return async function computerHostRequest(value: unknown) {
+  return async function computerHostRequest(value: unknown, signal?: AbortSignal) {
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new HttpError(400, "无效 Computer Use 请求");
     const input = value as Record<string, unknown>;
@@ -34,7 +34,7 @@ export function createComputerHostRequest(computer: ComputerUse, driver: () => C
       return null;
     }
     if (input.operation === "access" && exact("operation")) return computer.access();
-    if (input.operation === "status" && exact("operation")) return computer.status();
+    if (input.operation === "status" && exact("operation")) return computer.status(signal);
     if (input.operation === "permissions") {
       if (
         !exact("operation", "permission") ||
@@ -64,6 +64,6 @@ export function createComputerHostRequest(computer: ComputerUse, driver: () => C
       (input.mode !== "observe" && input.mode !== "control")
     )
       throw new HttpError(400, "无效 Computer Use 授权");
-    return computer.authorize(input.taskId, input.pid, input.windowId, input.mode);
+    return computer.authorize(input.taskId, input.pid, input.windowId, input.mode, signal);
   };
 }

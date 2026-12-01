@@ -67,10 +67,18 @@ test(
     assert.equal(typeof backend.computer, "function");
     const status = await backend.computer({ operation: "status" });
     assert.equal(typeof status.available, "boolean");
-    await backend.computer({ operation: "pause" });
-    assert.equal((await access(backend)).paused, true);
-    await backend.computer({ operation: "policy", enabled: false, mode: "control" });
-    assert.equal((await access(backend)).policy.enabled, false);
+    const automatic = (await access(backend)).automaticWindowAccess === true;
+    if (automatic) {
+      await backend.computer.connectWindows();
+      assert.equal((await access(backend)).policy.enabled, true);
+      await assert.rejects(backend.computer({ operation: "pause" }));
+      await backend.computer.revoke();
+    } else {
+      await backend.computer({ operation: "pause" });
+      assert.equal((await access(backend)).paused, true);
+      await backend.computer({ operation: "policy", enabled: false, mode: "control" });
+      assert.equal((await access(backend)).policy.enabled, false);
+    }
     assert.equal(
       (await call(backend, { operation: "policy", enabled: true, mode: "control" }, null)).status,
       403
@@ -141,19 +149,34 @@ test(
     const candidate = await authorization.prepare(join(base, "b"));
     assert.equal((await authorization.verifySelected(a)).backendId, a.backendId);
     const staleCandidate = await authorization.prepare(join(base, "b"));
-    await aHandle.computer({ operation: "pause" });
-    assert.equal((await access(hosts[0])).paused, true);
+    const automatic = (await access(hosts[0])).automaticWindowAccess === true;
+    if (automatic) {
+      await aHandle.computer.connectWindows();
+      assert.equal((await access(hosts[0])).policy.enabled, true);
+      await aHandle.computer.revoke();
+    } else {
+      await aHandle.computer({ operation: "pause" });
+      assert.equal((await access(hosts[0])).paused, true);
+    }
     assert.equal((await access(hosts[1])).paused, false);
     const b = authorization.commit(candidate);
     assert.throws(() => authorization.commit(staleCandidate), /切换/);
     const bHandle = authorization.computerBackend(b);
     await assert.rejects(aHandle.computer({ operation: "policy", enabled: false, mode: "control" }), /切换/);
-    await bHandle.computer({ operation: "pause" });
-    assert.equal((await access(hosts[1])).paused, true);
-    assert.equal((await access(hosts[0])).paused, true);
-    await aHandle.pauseRetired();
-    assert.equal((await access(hosts[0])).paused, true);
-    assert.equal((await access(hosts[1])).paused, true);
+    if (automatic) {
+      await bHandle.computer.connectWindows();
+      assert.equal((await access(hosts[1])).policy.enabled, true);
+      assert.equal((await access(hosts[0])).policy.enabled, false);
+      await assert.rejects(aHandle.pauseRetired());
+      await bHandle.computer.revoke();
+    } else {
+      await bHandle.computer({ operation: "pause" });
+      assert.equal((await access(hosts[1])).paused, true);
+      assert.equal((await access(hosts[0])).paused, true);
+      await aHandle.pauseRetired();
+      assert.equal((await access(hosts[0])).paused, true);
+      assert.equal((await access(hosts[1])).paused, true);
+    }
     await assert.rejects(authorization.verifySelected(a), /身份/);
 
     let release, started;

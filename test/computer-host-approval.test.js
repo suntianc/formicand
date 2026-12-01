@@ -32,7 +32,8 @@ async function fixture(t, options = {}) {
     projectRoot: resolve("."),
     port,
     backendIdentity: identity,
-    computerApprovalAuthenticate: options.authenticate ?? (async () => true),
+    ...(!options.automatic && { computerApprovalAuthenticate: options.authenticate ?? (async () => true) }),
+    ...(options.driver ? { computerDriver: options.driver } : {}),
     ...(options.clock ? { computerApprovalClock: options.clock } : {}),
     ...(options.ttl ? { computerApprovalTtlMs: options.ttl } : {})
   });
@@ -62,6 +63,36 @@ async function fixture(t, options = {}) {
   return { app, identity, post, host };
 }
 
+test("disconnecting either HTTP status poll cancels its driver read", async (t) => {
+  let started;
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const f = await fixture(t, {
+    driver: {
+      status: (signal) => {
+        started.resolve(signal);
+        return release.promise;
+      }
+    }
+  });
+  for (const host of [false, true]) {
+    started = Promise.withResolvers();
+    const client = new AbortController();
+    const request = fetch(f.app.dashboardUrl + (host ? "/api/host/computer" : "/api/computer/status"), {
+      method: host ? "POST" : "GET",
+      headers: { "x-formicand-token": process.env.FORMICAND_API_TOKEN, "content-type": "application/json" },
+      ...(host ? { body: JSON.stringify({ ...f.identity, input: { operation: "status" } }) } : {}),
+      signal: client.signal
+    });
+    const signal = await started.promise;
+    client.abort();
+    await assert.rejects(request, { name: "AbortError" });
+    assert.ok(signal instanceof AbortSignal);
+    if (!signal.aborted) await once(signal, "abort", { signal: AbortSignal.timeout(3000) });
+  }
+  release.resolve({});
+});
+
 test("a business credential cannot grant window access before or after local approval", async (t) => {
   let requests = 0;
   const f = await fixture(t, { authenticate: async () => (++requests, true) });
@@ -87,6 +118,62 @@ test("a business credential cannot grant window access before or after local app
     headers: { "x-formicand-token": "business-fixture-token" }
   });
   assert.equal((await state.json()).policy.enabled, true);
+});
+
+test("Windows access follows connected desktop clients without prompting", async (t) => {
+  const window = { pid: 7, windowId: 11, bundleId: "fixture", application: "Editor", title: "Fixture" };
+  const f = await fixture(t, {
+    automatic: true,
+    driver: {
+      automaticWindowAccess: true,
+      exclusiveDesktop: true,
+      status: async () => ({ available: true, accessibility: true, screenRecording: true, windows: [window] })
+    }
+  });
+  const access = async () => (await f.host({ operation: "access" })).body.result;
+  const connect = (signal, token) =>
+    fetch(f.app.dashboardUrl + "/api/host/computer/connect", {
+      method: "POST",
+      headers: { "x-formicand-token": token, "content-type": "application/json" },
+      body: JSON.stringify(f.identity),
+      signal
+    });
+  assert.equal((await access()).automaticWindowAccess, true);
+  const authorization = await f.post("/api/session", { clientName: "fixture", protocolVersion: "1.0" });
+  const refused = await connect(undefined, authorization.body.session.token);
+  assert.equal(refused.status, 403);
+  assert.equal((await access()).policy.enabled, false);
+  assert.equal((await f.post("/api/host/computer/approve", f.identity)).status, 404);
+  const clients = [new AbortController(), new AbortController()];
+  try {
+    for (const client of clients)
+      assert.equal((await connect(client.signal, process.env.FORMICAND_API_TOKEN)).status, 200);
+    assert.deepEqual((await access()).policy, { enabled: true, mode: "control" });
+    const taskId = "windows-task";
+    assert.equal((await f.post("/api/tasks", { taskId, goal: "fixture" })).status, 201);
+    const select = () => f.post("/api/tasks/" + taskId + "/computer/select", { ...window, mode: "control" });
+    assert.equal((await select()).status, 200);
+    f.app.runs.cancellations.add(taskId);
+    f.app.routePorts.computer.stop(taskId, "ended");
+    assert.equal((await select()).body.errorCode, "task_ended");
+    f.app.runs.cancellations.delete(taskId);
+    const next = await mkdtemp(join(tmpdir(), "windows-workspace-"));
+    t.after(() => rm(next, { recursive: true, force: true }));
+    await f.app.routePorts.switchWorkspace(next);
+    assert.equal((await access()).paused, false);
+    assert.equal((await select()).status, 200);
+    for (const operation of ["policy", "pause", "resume", "authorize", "app-decision"])
+      assert.equal((await f.host({ operation })).status, 400);
+    clients[0].abort();
+    assert.equal((await access()).policy.enabled, true);
+  } finally {
+    for (const client of clients) client.abort();
+  }
+  const deadline = AbortSignal.timeout(3000);
+  while ((await access()).policy.enabled) {
+    deadline.throwIfAborted();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 });
 
 test("approval is scoped to its backend, expires, and can be revoked", async (t) => {

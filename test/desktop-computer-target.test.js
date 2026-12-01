@@ -249,3 +249,62 @@ test("quitting waits for all shared windows to be released before revoking the h
   await f.coordinator.dispose();
   assert.deepEqual(f.calls.slice(-2), [["a", "release-sessions", undefined], ["revoked"]]);
 });
+
+test("a switch following rollback closes the reconnecting Windows host before activating its replacement", async () => {
+  const { coordinator } = fixtures();
+  const connected = new Set();
+  const ready = Promise.withResolvers();
+  let block = false;
+  const host = (name) => ({
+    backendId: name,
+    computer: Object.assign(async () => ({ automaticWindowAccess: true }), {
+      async connectWindows() {
+        if (block && name === "a") await ready.promise;
+        connected.add(name);
+      },
+      async revoke() {
+        connected.delete(name);
+      }
+    })
+  });
+  await coordinator.beginSwitch();
+  await coordinator.activate("/a", host("a"));
+  coordinator.endSwitch();
+  await coordinator.beginSwitch();
+  block = true;
+  coordinator.endSwitch();
+  const switching = coordinator.beginSwitch();
+  ready.resolve();
+  await switching;
+  await coordinator.activate("/b", host("b"));
+  coordinator.endSwitch();
+  assert.deepEqual([...connected], ["b"]);
+  await coordinator.dispose();
+  assert.equal(connected.size, 0);
+});
+
+test("both startup and switching surface an old Windows backend before any approval can start", async () => {
+  const { coordinator, control } = fixtures();
+  const old = {
+    computer: Object.assign(
+      async ({ operation }) => {
+        if (operation === "access") return { policy: { enabled: false } };
+        if (operation === "status") return { applicationApproval: true };
+        throw new Error("unexpected operation");
+      },
+      { connectWindows: async () => assert.fail("old host cannot attach") }
+    )
+  };
+  for (const setup of [false, true]) {
+    if (setup) {
+      await coordinator.beginSwitch();
+      await coordinator.activate("/a", control("a"));
+      coordinator.endSwitch();
+    }
+    await coordinator.beginSwitch();
+    const result = await coordinator.activate("/b", old);
+    coordinator.endSwitch();
+    assert.equal(result.upgradeRequired, true);
+    assert.match(result.error, /重启 Windows/);
+  }
+});

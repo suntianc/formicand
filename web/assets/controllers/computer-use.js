@@ -36,6 +36,7 @@ export function installComputerUse({
   const native = window.formicandDesktop?.computerUse;
   section.querySelector(".computer-permission-actions").hidden = !native;
   let access = { policy: { enabled: false }, paused: false },
+    hostKnown = false,
     taskBlocked = false,
     pendingPolicy,
     warning,
@@ -75,6 +76,11 @@ export function installComputerUse({
     return permissionGranted("screenRecording") && permissionGranted("accessibility");
   }
   function paint() {
+    section.hidden = !hostKnown || access.automaticWindowAccess === true;
+    if (section.hidden) {
+      bar.hidden = true;
+      return;
+    }
     const enabled = access.policy.enabled;
     const paused = access.paused;
     const missing = missingPermissions();
@@ -210,7 +216,10 @@ export function installComputerUse({
     }
   }
   function needsPolling() {
-    return !settings.hidden || (native && (access.policy.enabled || access.owner));
+    return (
+      !access.automaticWindowAccess &&
+      (!settings.hidden || (native && (access.policy.enabled || access.owner)))
+    );
   }
   function beginPolling() {
     if (timer || !needsPolling()) return;
@@ -248,6 +257,7 @@ export function installComputerUse({
     const current = await api("/api/computer/access");
     const task = selected ? await api(`/api/tasks/${encodeURIComponent(selected)}/computer`) : null;
     if (version !== generation || request !== accessRequest || selected !== getSelectedTaskId()) return;
+    hostKnown = true;
     access = current;
     taskBlocked = Boolean(task?.access?.taskBlocked);
     paint();
@@ -271,6 +281,12 @@ export function installComputerUse({
       if (native) {
         const policy = await native({ operation: "policy-status" });
         if (version !== generation) return;
+        hostKnown = true;
+        if (policy.automaticWindowAccess) {
+          access = { ...access, automaticWindowAccess: true };
+          paint();
+          return;
+        }
         warning = policy.warning;
         approvalRequired = policy.approvalRequired === true;
         consentRestoreIssue = policy.consentRestoreIssue;
@@ -408,6 +424,7 @@ export function installComputerUse({
     reset() {
       handedTabs?.reset();
       generation++;
+      hostKnown = false;
       access = { policy: { enabled: false }, paused: false };
       permissions = undefined;
       pendingPolicy = undefined;

@@ -132,6 +132,75 @@ const artifactDetail = () => ({
   ]
 });
 
+test("abbreviated Windows paths in a Markdown table resolve as file references and the fenced list stays literal", () => {
+  const names =
+    "notes.md readme.txt config.json data.csv settings.yaml index.html app.py deploy.sh query.sql chart.svg sample.png app.log pyproject.toml change.diff app.ini notes.xml flow.mmd sample.js".split(
+      " "
+    );
+  const abbreviated = names.map((name) => `...\\sample-files\\${name}`);
+  const literal = names.map((name) => `C:\\sample-files\\${name}`).join("\n");
+  const source = [
+    "| Type | Path |",
+    "| --- | --- |",
+    ...abbreviated.map((path, i) => `| ${i} | \`${path}\` |`),
+    "",
+    "```",
+    literal,
+    "```"
+  ].join("\n");
+  const doc = documentFor(source, { linkify: true, resolveFile: () => true });
+  assert.deepEqual(
+    [...doc.querySelectorAll("td button.file-chip")].map((node) => node.dataset.fileRef),
+    names.map((name) => `.../sample-files/${name}`)
+  );
+  assert.deepEqual(
+    [...doc.querySelectorAll("td .file-chip-name")].map((node) => node.textContent),
+    abbreviated
+  );
+  assert.equal(doc.querySelector("pre code").textContent, literal);
+  assert.equal(doc.querySelector("pre .file-chip"), null);
+  for (const invalid of ["...\\..\\notes.md", "...\\C:\\notes.md", "...\\\\host\\notes.md", "console.log"]) {
+    assert.equal(documentFor("`" + invalid + "`", { linkify: true }).querySelector(".file-chip"), null);
+  }
+});
+
+test("Windows paths in replies keep their drive and open the registered file", () => {
+  const detail = {
+    storageRoot: "C:\\data\\workspace",
+    task: { taskId: "session" },
+    artifacts: [{ taskId: "session", relativePath: "sample-files/notes.md" }]
+  };
+  const options = {
+    linkify: true,
+    resolveFile: () => true,
+    resolveLocalLink: (path) => resolveArtifactLink(detail, path)
+  };
+  const path = "C:\\data\\workspace\\session\\artifacts\\sample-files\\notes.md";
+  const url = "file:///C:/data/workspace/session/artifacts/sample-files/notes.md";
+  for (const source of [path, url, "[报告](" + path + ")", "[报告](" + url + ")", "`" + url + "`"]) {
+    const link = documentFor(source, options).querySelector("a.file-chip");
+    assert.equal(link?.dataset.messageArtifact, "sample-files/notes.md", source);
+    assert.equal(
+      new URL(link.getAttribute("href"), "http://fixture.invalid").pathname,
+      "/api/tasks/session/artifact"
+    );
+  }
+  const lineLink = documentFor("[报告](" + path + ":8)", options).querySelector("a.file-chip");
+  assert.equal(lineLink?.dataset.messageArtifact, "sample-files/notes.md");
+  assert.equal(lineLink.querySelector(".file-chip-line").textContent, ":8");
+  assert.equal(documentFor("file://remote/C:/data/docs/notes.md", options).querySelector(".file-chip"), null);
+  const project = documentFor("正文（E:\\项目\\sample-files\\flow.mmd:9），", options);
+  assert.equal(project.querySelector("button.file-chip")?.dataset.fileRef, "E:/项目/sample-files/flow.mmd");
+  assert.equal(project.querySelector(".file-chip-line")?.textContent, ":9");
+  for (const invalid of [
+    "D:\\data\\workspace\\session\\artifacts\\sample-files\\notes.md",
+    "C:\\data\\workspace\\session\\artifacts\\..\\artifacts\\sample-files\\notes.md",
+    "file://remote/C:/data/workspace/session/artifacts/sample-files/notes.md"
+  ]) {
+    assert.equal(documentFor("[文件](" + invalid + ")", options).querySelector("a"), null);
+  }
+});
+
 test("registered local paths resolve to the existing Task artifact endpoint without changing filenames", () => {
   const detail = artifactDetail();
   const path = `${detail.workspaceRoot}/${detail.task.taskId}/artifacts/${detail.artifacts[0].relativePath}`;

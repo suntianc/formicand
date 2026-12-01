@@ -6,6 +6,7 @@ function desktopCapabilities({
   version,
   policy,
   nativeMotion,
+  nativeMotionKinds,
   notifications,
   tray,
   development
@@ -21,6 +22,7 @@ function desktopCapabilities({
     titlebarLayout,
     material,
     nativeMotion,
+    nativeMotionKinds,
     notifications,
     tray,
     browserTabHandoff: platform === "win32",

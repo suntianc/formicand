@@ -64,7 +64,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                              |
 | 页面                       | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[ui](../web/assets/ui/)                                                                                                                                                                                                                 |
 | 运行指示与动效             | [motion](../web/assets/ui/motion.js)、[CSS 动效](../web/assets/styles/motion.css)、[时长与缓动](../web/assets/ui.css)                                                                                                                                                                                    |
-| 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[系统图层](../desktop/motion.mm)                                                                                                                                                                                         |
+| 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[macOS 图层](../desktop/motion.mm)、[Windows 图层](../desktop/windows-motion/motion.cpp)                                                                                                                                 |
 | 桌面窗口、IPC、退出        | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[标题栏主题](../desktop/system-theme.cjs)、[三端窗口策略](../desktop/window-policy.cjs)                                                                                                                                                  |
 | CLI 命令                   | [formicand.mjs](../scripts/formicand.mjs)、[src/cli/](../src/cli/)                                                                                                                                                                                                                                       |
 | 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/gui/computer-use.ts)、[Windows 标签页交接](../src/gui/browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts) |
@@ -81,7 +81,9 @@ Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/br
 
 ### 跨平台行为
 
-三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用全局控制策略与任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，当前仅检测系统图形捕获能力。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用全局控制策略与任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+
+Windows 安装包的 [窗口驱动](../src/gui/windows-driver.ts) 通过私有管道绑定目标。原生适配器保留窗口身份、关闭通知和显式还原；[Cua Driver 客户端](../src/gui/windows-helper/src/cua.rs) 通过 stdio MCP 获取目标截图与辅助功能树，并以后台模式投递输入。会话释放时回收驱动及其子进程。同一适配器显示可拖动的会话状态悬浮框，并在 Cua 动作回执后绘制虚拟光标。构建脚本校验固定版 Windows x64 产物与许可证的 SHA-256。
 
 macOS 输入由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口与控件，键盘投递校验应用内焦点。[共享选择器](../src/gui/macos-sharing.swift) 在同一进程中处理窗口投影和截图。[窗口授权程序](../src/gui/macos-consent.swift)独立构建并负责本机身份确认和钥匙串校验，更新输入或截图驱动时沿用同一授权程序。全局策略决定窗口访问，[投影管理](../src/gui/computer-sharing.ts) 按需启动捕获并处理暂停和停止。
 
@@ -90,6 +92,8 @@ macOS 输入由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口
 原生窗口观察和等待由 [ComputerUse](../src/gui/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，接管或释放时关闭。[辅助功能匹配](../src/gui/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
+
+Windows Helper 的 `--probe` 只读检查本进程所在会话及输入桌面，再检测图形捕获。它不切换桌面、不请求身份验证，也不签发访问权限；返回 `desktop_unavailable` 表示不能确认当前是已解锁的交互桌面。
 
 | 主窗口  | 标题栏模式            | 菜单栏           | 窗口材质                                             |
 | ------- | --------------------- | ---------------- | ---------------------------------------------------- |
@@ -191,7 +195,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 ├── client-sessions.json           App 连接后端的加密凭据
 ├── composer-drafts.json           输入框草稿
 ├── ui-preferences.json            界面上记住的选择
-├── computer-policy.json           窗口访问的开关
+├── computer-policy.json           macOS 窗口访问的开关
 └── logs/
 ```
 
@@ -256,7 +260,7 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 
 - 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。常驻 Main 的窗口工具在发现和执行时读取所属后端发布的当前端口，沿用业务凭据。后端重启换端口后，同一个 Main 可继续读取窗口授权。
 - 密钥不进页面状态、源码、日志和安装包。
-- 窗口访问需要用户在 App 里开启并在本机确认身份，Agent 不能自己开启或恢复，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
+- macOS 窗口访问需要用户在 App 里开启并在本机确认身份，Agent 不能自己开启或恢复，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
 - 这个授权只管窗口操作，不是整个产品的系统沙箱：Agent 执行的命令不受操作系统隔离。
 - 当前公开 Beta 面向 macOS 14+ Apple Silicon。Windows 11 x64 为下一交付目标，Windows 10 x64 为兼容验证目标，Linux x64 为实验性适配目标。
 
@@ -320,6 +324,8 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 | `npm run cli:pack`     | `release/` 下的 CLI 安装包；用 `FORMICAND_PACKAGE_DIR` 换输出目录     |
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
+
+Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构建机需要 Python、Visual Studio C++ 桌面工具链以及包含 C++/WinRT 的 Windows SDK，安装包用户使用随包二进制。宿主通过 `nativeMotionKinds` 公布可原生播放的类型，模块不可用时页面沿用 Web 动效。
 
 发版步骤：
 

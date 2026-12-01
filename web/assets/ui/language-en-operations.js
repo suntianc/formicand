@@ -624,7 +624,9 @@ export default {
   "窗口访问需要 Windows 10 2004 或更高版本的 x64 系统":
     "Window access requires x64 Windows 10 version 2004 or later",
   "执行主机不支持 Windows 图形捕获": "The executor host does not support Windows Graphics Capture",
-  "此版本的 Windows 驱动仅支持能力检测": "This Windows driver can only check capture support",
+  无法确认执行主机处于已解锁的交互桌面:
+    "Could not verify an unlocked interactive desktop on the executor host",
+  "窗口访问需要执行主机的 Windows 桌面安装包": "Window access requires the installed Windows desktop backend",
   "Windows 窗口驱动检测失败": "The Windows window driver probe failed",
   "执行主机未安装 Windows 窗口驱动": "The Windows window driver is not installed on the executor host",
   执行主机窗口访问已暂停: "Window access is paused on the executor host",

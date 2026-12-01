@@ -11,6 +11,7 @@ module.exports = {
     "desktop/**/*.cjs",
     "dist/src/**/*",
     "!dist/src/gui/formicand-computer-use*",
+    "!dist/src/gui/formicand-computer-use-cua/**/*",
     "!dist/src/tools/science/**/*",
     "!dist/src/tools/science-tools.*",
     "!dist/src/runtime/science-*",

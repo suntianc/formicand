@@ -43,6 +43,24 @@ function permissionFixture(options = {}) {
   return { controller, backend, calls, shortcuts, status, opened };
 }
 
+test("automatic Windows access ignores saved preferences and never registers a takeover shortcut", async () => {
+  const { backend, controller, shortcuts, calls, opened } = permissionFixture();
+  const operations = [];
+  backend.computer = Object.assign(
+    async (input) => {
+      operations.push(input.operation);
+      return { automaticWindowAccess: true };
+    },
+    { connectWindows: async () => operations.push("connect") }
+  );
+  await controller.initialize(backend);
+  assert.deepEqual(await controller.request({ operation: "policy-status" }), { automaticWindowAccess: true });
+  for (const operation of ["permissions", "pause", "resume", "policy", "authorize"])
+    await assert.rejects(controller.request({ operation }));
+  assert.deepEqual(operations, ["access", "connect"]);
+  assert.deepEqual([shortcuts, calls, opened], [[], [], []]);
+});
+
 for (const permission of ["screenRecording", "accessibility"]) {
   test(`the ${permission} button requests only its permission and never enables access`, async () => {
     const { controller, calls, status, opened } = permissionFixture();

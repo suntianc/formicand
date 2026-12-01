@@ -1,6 +1,7 @@
 import { escapeHtml as esc } from "./ui/html.js";
 import { protectMath } from "./math.js";
 import { ui } from "./ui/language.js";
+import { isDrivePath } from "./ui/file-path.js";
 import {
   callout,
   decodeFilePath,
@@ -40,6 +41,8 @@ function joinSplitLinks(lines) {
 /** An absolute path or `file://` URL written straight into prose, with an optional line locator. */
 const BARE_PATH =
   /(^|[\s(（"'“‘：:，,])(file:\/\/(?:localhost)?)?(\/(?:(?:[\p{L}\p{N}_.@+~-]|%[0-9A-Fa-f]{2})+\/)+\.?(?:[\p{L}\p{N}_@+~-]|%[0-9A-Fa-f]{2})(?:[\p{L}\p{N}_.@+~-]|%[0-9A-Fa-f]{2})*\.[A-Za-z0-9]{1,10})(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?:[-:]\d+)?)?(?=$|[\s)）"'”’，。；;:：!?！？,])/giu;
+const BARE_DRIVE_PATH =
+  /(^|[\s(（"'“‘：:，,])(file:\/\/(?:localhost)?\/)?([a-z]:[\\/](?:[\p{L}\p{N}_.@+~%-]+[\\/])*[\p{L}\p{N}_.@+~%-]+\.[a-z0-9]{1,10})(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?:[-:]\d+)?)?(?=$|[\s)）"'”’，。；;:：!?！？,])/giu;
 
 /**
  * Options: `resolveLocalLink(path)` maps an absolute link to a registered
@@ -223,10 +226,10 @@ function resolveArtifactTarget(path, options) {
   if (!options.resolveLocalLink) return undefined;
   const exact = options.resolveLocalLink(path);
   if (exact) return { local: exact, line: undefined };
-  const fragment = /#L(\d+)(?:-L?\d+)?$/.exec(path);
+  const fragment = /(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?:[-:]\d+)?)$/.exec(path);
   if (!fragment) return undefined;
   const stripped = options.resolveLocalLink(path.slice(0, fragment.index));
-  return stripped ? { local: stripped, line: Number(fragment[1]) || undefined } : undefined;
+  return stripped ? { local: stripped, line: Number(fragment[1] || fragment[2]) || undefined } : undefined;
 }
 
 function inlineMarkdown(value, options) {
@@ -240,10 +243,24 @@ function inlineMarkdown(value, options) {
     /(`+)(.+?)\1(?!`)|!?\[([^\]]+)\]\([ \t]*(?:<([^<>\r\n]+)>|([^\s)]+))[ \t]*\)/g,
     (match, ticks, code, label, wrappedUrl, plainUrl) => {
       if (code !== undefined) {
+        const localPath = options.linkify === false ? undefined : localFilePath(code);
+        const artifact = isDrivePath(localPath) && resolveArtifactTarget(localPath, options);
+        if (artifact)
+          return protect(
+            fileChip(
+              { path: artifact.local.artifactPath, line: artifact.line },
+              { link: artifact.local, title: code }
+            )
+          );
         const reference = options.linkify === false ? undefined : fileReference(code);
         return protect(
           reference
-            ? fileChip(reference, { openable: Boolean(options.resolveFile?.(reference.path)) })
+            ? fileChip(reference, {
+                openable: Boolean(options.resolveFile?.(reference.path)),
+                ...(reference.path.startsWith(".../")
+                  ? { label: code.replace(/:\d+(?:[-:]\d+)?$/, ""), title: code }
+                  : {})
+              })
             : `<code>${esc(code)}</code>`
         );
       }
@@ -260,7 +277,9 @@ function inlineMarkdown(value, options) {
         );
       const localPath = localFilePath(url);
       const localMatch =
-        localPath && /^\/(?![/\\])/.test(localPath) ? resolveArtifactTarget(localPath, options) : undefined;
+        localPath && (localPath.startsWith("/") || isDrivePath(localPath))
+          ? resolveArtifactTarget(localPath, options)
+          : undefined;
       if (localMatch)
         return protect(
           fileChip(
@@ -312,8 +331,9 @@ function inlineMarkdown(value, options) {
       return protect(linkChip(url)) + match.slice(url.length);
     });
     // A long path in prose reads as its file name; hovering shows the whole path.
-    text = text.replace(BARE_PATH, (match, lead, fileScheme, rawPath, hashLine, colonLine) => {
-      const path = fileScheme ? decodeFilePath(rawPath) : rawPath;
+    const bareFile = (match, lead, fileScheme, rawPath, hashLine, colonLine) => {
+      const localPath = localFilePath(rawPath);
+      const path = localPath && (fileScheme ? decodeFilePath(localPath) : localPath);
       if (!path) return match;
       const line = Number(hashLine || colonLine) || undefined;
       const local =
@@ -333,7 +353,13 @@ function inlineMarkdown(value, options) {
             : fileChip({ path, line }, { openable: Boolean(options.resolveFile?.(path)) })
         )
       );
-    });
+    };
+    // A drive mentioned inside a remote file URL cannot become a local suffix.
+    // eslint-disable-next-line no-control-regex -- Stop at an already-protected Markdown fragment.
+    text = text.replace(/\bfile:\/\/(?!\/|localhost\/)[^\s<>"'`*\u0000，。；：！？、（）【】]+/gi, (url) =>
+      protect(esc(url))
+    );
+    text = text.replace(BARE_DRIVE_PATH, bareFile).replace(BARE_PATH, bareFile);
   }
   text = esc(text)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")

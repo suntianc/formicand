@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { dashboardWindow, quitDesktop } from "../e2e/desktop-runtime-helper.js";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -29,16 +29,30 @@ export async function runPackagedSmoke() {
   );
   const expectedHelpers = {
     darwin: ["formicand-computer-use", "formicand-computer-use-consent"],
-    win32: ["formicand-computer-use.exe"],
+    win32: ["formicand-computer-use.exe", "formicand-computer-use-cua"],
     linux: []
   };
-  assert.deepEqual(helpers.sort(), expectedHelpers[process.platform]);
+  assert.deepEqual(helpers.sort(), expectedHelpers[process.platform].sort());
   if (process.platform === "win32") {
-    const { stdout } = await promisify(execFile)(join(appRoot, "dist/src/gui", helpers[0]), ["--probe"], {
-      timeout: 5000,
-      windowsHide: true
-    });
-    assert.match(stdout.trim(), /^(?:true|false|unavailable)$/);
+    await access(join(appRoot, "dist/desktop/motion.node"));
+    const cuaRoot = join(appRoot, "dist/src/gui/formicand-computer-use-cua");
+    assert.deepEqual((await readdir(cuaRoot)).sort(), ["cua-driver-uia.exe", "cua-driver.exe"]);
+    assert.match(
+      (await promisify(execFile)(join(cuaRoot, "cua-driver.exe"), ["--version"], { windowsHide: true }))
+        .stdout,
+      /0\.69\.0/
+    );
+    for (const notice of ["LICENSE.md", "THIRD_PARTY_NOTICES.md"])
+      assert.match(await readFile(join(appRoot, "../licenses/cua-driver", notice), "utf8"), /MIT License/);
+    const { stdout } = await promisify(execFile)(
+      join(appRoot, "dist/src/gui/formicand-computer-use.exe"),
+      ["--probe"],
+      {
+        timeout: 5000,
+        windowsHide: true
+      }
+    );
+    assert.match(stdout.trim(), /^(?:true|false|unavailable|desktop_unavailable)$/);
   }
   const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const root = await mkdtemp(join(tmpdir(), "formicand-dir-smoke-"));
@@ -101,7 +115,38 @@ export async function runPackagedSmoke() {
         .toBe(200);
       assert.ok(backend.backendId && Number.isInteger(backend.pid));
       assert.equal(backend.displayedVersion, version);
+      if (process.platform === "win32") {
+        await expect
+          .poll(() =>
+            page.evaluate(async () => {
+              const response = await fetch("/api/computer/access", {
+                headers: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
+              });
+              const access = await response.json();
+              return access.automaticWindowAccess === true && access.policy?.enabled === true;
+            })
+          )
+          .toBe(true);
+        await expect(page.locator(".computer-setting")).toBeHidden();
+        await expect(page.locator(".computer-window-bar")).toBeHidden();
+        await expect(page.locator(".browser-handoff-bar")).toBeHidden();
+      }
       if (process.platform === "win32" && attempt === 1) {
+        const computer = await page.evaluate(async () => {
+          const response = await fetch("/api/computer/status", {
+            headers: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce }
+          });
+          if (!response.ok) throw new Error("Packaged computer status failed");
+          return response.json();
+        });
+        assert.deepEqual(computer.windows, []);
+        assert.ok(
+          computer.available ||
+            ["无法确认执行主机处于已解锁的交互桌面", "执行主机不支持 Windows 图形捕获"].includes(
+              computer.reason
+            ),
+          computer.reason
+        );
         assert.equal(await page.evaluate(() => window.formicandDesktop.capabilities.tray), true);
         assert.ok(
           await native.evaluate(async ({ app }) => !(await app.getFileIcon(process.execPath)).isEmpty())
