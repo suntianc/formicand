@@ -28,6 +28,9 @@ const MACOS_BUNDLES = new Map<string, Category>(
     "com.mitchellh.ghostty": "terminal",
     "org.tabby": "terminal",
     "com.superlogical.rex": "terminal",
+    "com.raphaelamorim.rio": "terminal",
+    "dev.commandline.waveterm": "terminal",
+    "com.termius-dmg.mac": "terminal",
     "com.1password.1password": "passwords",
     "com.agilebits.onepassword7": "passwords",
     "com.bitwarden.desktop": "passwords",
@@ -35,6 +38,9 @@ const MACOS_BUNDLES = new Map<string, Category>(
     "com.lastpass.lastpass": "passwords",
     "in.sinew.enpass-desktop": "passwords",
     "com.apple.passwords": "passwords",
+    "me.proton.pass.electron": "passwords",
+    "com.markmcguill.strongbox.mac": "passwords",
+    "com.hicknhacksoftware.macpass": "passwords",
     "com.apple.keychainaccess": "keychain",
     "com.apple.securityagent": "authorization",
     "com.apple.localauthentication.uiagent": "authorization"
@@ -58,12 +64,17 @@ const WINDOWS_EXECUTABLES = new Map<string, Category>(
     tabby: "terminal",
     hyper: "terminal",
     warp: "terminal",
+    conemu: "terminal",
+    conemu64: "terminal",
+    putty: "terminal",
+    mobaxterm: "terminal",
     "1password": "passwords",
     bitwarden: "passwords",
     keepassxc: "passwords",
     keepass: "passwords",
     lastpass: "passwords",
     enpass: "passwords",
+    "proton pass": "passwords",
     consent: "authorization",
     credentialuibroker: "authorization",
     logonui: "authorization",
@@ -87,6 +98,7 @@ const APPLICATION_NAMES = new Map<string, Category>(
     wezterm: "terminal",
     passwords: "passwords",
     密码: "passwords",
+    "1password 7": "passwords",
     "keychain access": "keychain",
     钥匙串访问: "keychain",
     "formicand dev": "formicand"
@@ -94,18 +106,31 @@ const APPLICATION_NAMES = new Map<string, Category>(
 );
 
 const FORMICAND_BUNDLE = "io.github.suntianc.formicand";
+/** A console window belongs to the program running in it (wsl, ssh, python), so its class decides. */
+const WINDOWS_CONSOLE_CLASSES = new Set([
+  "consolewindowclass",
+  "cascadia_hosting_window_class",
+  "pseudoconsolewindow",
+  "mintty",
+  "virtualconsoleclass"
+]);
 
 const executable = (application: string) =>
   application
     .trim()
     .toLowerCase()
-    .replace(/\.exe$/, "");
+    .replace(/\.(exe|app)$/, "");
 
 function category(window: { bundleId: string; application: string }): Category | undefined {
   const bundle = window.bundleId.toLowerCase();
   if (bundle === FORMICAND_BUNDLE || bundle.startsWith(FORMICAND_BUNDLE + ".")) return "formicand";
   // Windows identities look like win:<pid>:<started>:<thread>:<class>; the application is the executable.
-  if (bundle.startsWith("win:")) return WINDOWS_EXECUTABLES.get(executable(window.application));
+  if (bundle.startsWith("win:")) {
+    const windowClass = bundle.split(":").slice(4).join(":");
+    return WINDOWS_CONSOLE_CLASSES.has(windowClass)
+      ? "terminal"
+      : WINDOWS_EXECUTABLES.get(executable(window.application));
+  }
   return MACOS_BUNDLES.get(bundle);
 }
 
@@ -117,10 +142,10 @@ export function blockedWindowReason(window: { bundleId: string; application: str
 
 /** Checks an application name or bundle ID before launching it. */
 export function blockedApplicationReason(app: string) {
-  const name = app.trim().toLowerCase();
+  const name = executable(app);
   const found =
     category({ bundleId: name, application: name }) ??
-    WINDOWS_EXECUTABLES.get(executable(name)) ??
+    WINDOWS_EXECUTABLES.get(name) ??
     APPLICATION_NAMES.get(name);
   return found && LABELS[found];
 }

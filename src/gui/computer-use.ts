@@ -79,7 +79,25 @@ export class ComputerUse {
     driver.onInterruption?.(() => this.releaseSessions());
   }
   /** Without a desktop host a driver whose status starts a helper is left alone, so no idle helper starts. */
+  /** Every status leaving this class omits off-limits windows; only target checks see them. */
   async status(signal?: AbortSignal, includeWindows = false): Promise<ComputerStatus> {
+    const status = await this.desktopStatus(signal, includeWindows);
+    // Off-limits windows are left out, with a short note so the Agent can tell the user why.
+    const blocked = new Map<string, string>();
+    const windows = status.windows.filter((window) => {
+      const reason = blockedWindowReason(window);
+      if (reason) blocked.set(window.application, reason);
+      return !reason;
+    });
+    return blocked.size
+      ? {
+          ...status,
+          windows,
+          blockedApplications: [...blocked].map(([application, reason]) => ({ application, reason }))
+        }
+      : status;
+  }
+  private async desktopStatus(signal?: AbortSignal, includeWindows = false): Promise<ComputerStatus> {
     if (!this.connected && this.driver.statusStartsHelper)
       return {
         available: false,
@@ -182,20 +200,7 @@ export class ComputerUse {
     signal?.throwIfAborted();
     this.assertConnected();
     if (version !== this.intentVersion) throw new ComputerUseError(403, "窗口发现已取消");
-    // Off-limits windows are left out, with a short note so the Agent can tell the user why.
-    const blocked = new Map<string, string>();
-    const windows = status.windows.filter((window) => {
-      const reason = blockedWindowReason(window);
-      if (reason) blocked.set(window.application, reason);
-      return !reason;
-    });
-    return blocked.size
-      ? {
-          ...status,
-          windows,
-          blockedApplications: [...blocked].map(([application, reason]) => ({ application, reason }))
-        }
-      : status;
+    return status;
   }
   private async validateTarget(
     pid: number,
@@ -204,7 +209,7 @@ export class ComputerUse {
     signal?: AbortSignal,
     owner?: Session
   ) {
-    const status = await this.status(signal, true);
+    const status = await this.desktopStatus(signal, true);
     signal?.throwIfAborted();
     if (!status.available || !status.screenRecording || (mode === "control" && !status.accessibility))
       throw new ComputerUseError(403, status.reason || "请先在系统设置中开启屏幕录制及辅助功能权限");

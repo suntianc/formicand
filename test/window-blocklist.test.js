@@ -35,7 +35,11 @@ test("local terminals, secret stores, authorization dialogs and Formicand are of
     { bundleId: "com.apple.SecurityAgent", application: "SecurityAgent" },
     { bundleId: "win:1:2:3:CASCADIA_HOSTING_WINDOW_CLASS", application: "WindowsTerminal.exe" },
     { bundleId: "win:1:2:3:ConsoleWindowClass", application: "pwsh.exe" },
-    { bundleId: "win:1:2:3:Credential Dialog Xaml Host", application: "CredentialUIBroker.exe" }
+    { bundleId: "win:1:2:3:Credential Dialog Xaml Host", application: "CredentialUIBroker.exe" },
+    // A console window reports the program running in it, so its class decides.
+    { bundleId: "win:1:2:3:ConsoleWindowClass", application: "wsl.exe" },
+    { bundleId: "win:1:2:3:ConsoleWindowClass", application: "ssh.exe" },
+    { bundleId: "win:1:2:3:mintty", application: "bash.exe" }
   ])
     assert.ok(blockedWindowReason(window), JSON.stringify(window));
   for (const window of [
@@ -50,12 +54,14 @@ test("local terminals, secret stores, authorization dialogs and Formicand are of
   assert.equal(blockedWindowReason(terminal), "本机终端");
   for (const name of [
     "Terminal",
+    "Terminal.app",
     "终端",
     "com.apple.Terminal",
     "iTerm",
     "powershell.exe",
     "Keychain Access",
-    "1Password"
+    "1Password",
+    "1Password 7.app"
   ])
     assert.ok(blockedApplicationReason(name), name);
   for (const name of ["TextEdit", "Google Chrome", "toString", "__proto__"])
@@ -119,4 +125,11 @@ test("discovery hides blocked windows and selecting or opening them never reache
   assert.deepEqual(effects, [["open", "Some Shell"]]);
   await computer.select("task", editor.pid, editor.windowId, "observe");
   assert.deepEqual(effects.at(-1), ["prepare", "Editor"]);
+  // The host status that other callers read hides the same windows and their titles.
+  const status = await computer.status(undefined, true);
+  assert.deepEqual(
+    status.windows.map((window) => window.application),
+    ["Editor"]
+  );
+  assert.equal(JSON.stringify(status).includes("zsh"), false);
 });
