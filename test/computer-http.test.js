@@ -266,10 +266,12 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
       assert.equal(acted.details.dispatched, true);
       assert.equal(Object.hasOwn(acted.details, "effectVerified"), false);
       assert.equal(acted.details.requiresObservation, false);
-      assert.equal(acted.content[1].type, "image");
+      // The same pixels as the last observation are archived but not sent to the model again.
+      assert.equal(acted.content.length, 1);
       assert.equal(acted.details.observation.image, undefined);
       const metadata = JSON.parse(acted.content[0].text);
       assert.equal(metadata.observation.image, undefined);
+      assert.deepEqual(metadata.observation.visualFeedback, { imageIncluded: false, unchanged: true });
       const preview = (await (await fetch(`${base}/api/tasks/computer-task/computer/preview`)).json())
         .preview;
       assert.equal(preview.sessionId, grant.sessionId);

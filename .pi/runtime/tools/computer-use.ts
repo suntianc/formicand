@@ -5,6 +5,7 @@ import type { RuntimeToolResult } from "../helpers.ts";
 import { errorMessage } from "../helpers.ts";
 import { supportsWindowsBrowserHandoff } from "../../../dist/src/platform/windows-browser-handoff.js";
 import { createVisualFeedback } from "./visual-feedback.ts";
+import { createComputerView, type ViewRequest } from "./computer-view.ts";
 
 class ComputerRequestError extends Error {
   constructor(
@@ -22,6 +23,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   if (!process.env.FORMICAND_DASHBOARD_URL) return;
   const launchUrl = process.env.FORMICAND_DASHBOARD_URL;
   const visual = createVisualFeedback(taskDirectory);
+  const views = createComputerView();
   const path = `/api/tasks/${encodeURIComponent(taskId)}/computer`;
   async function request(suffix = "", body?: unknown, signal?: AbortSignal, systemStatus = false) {
     signal?.throwIfAborted();
@@ -105,28 +107,42 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   async function feedback(
     result: Record<string, unknown>,
     supportsImages: boolean,
+    view: ViewRequest,
     signal?: AbortSignal
   ): Promise<RuntimeToolResult> {
-    return visual(
+    const shown = views.render(result, view);
+    const out = await visual(
       result,
       supportsImages,
       {
         kind: "computer",
         ...(typeof result.observationId === "string" ? { sourceObservationId: result.observationId } : {})
       },
-      signal
+      signal,
+      shown.imageUnchanged
     );
+    if (!shown.accessibility) return out;
+    // details keep the full tree for scripts; the model reads the compact view.
+    const { accessibilityText: _raw, ...metadata } = out.details as Record<string, unknown>;
+    return {
+      ...out,
+      content: [
+        { type: "text", text: JSON.stringify({ ...metadata, accessibility: shown.accessibility }) },
+        ...out.content.slice(1)
+      ]
+    };
   }
   async function observedResult(
     result: Record<string, unknown>,
     supportsImages: boolean,
+    sessionId: string,
     signal?: AbortSignal
   ): Promise<RuntimeToolResult> {
     const observation = result.observation as Record<string, unknown> | undefined;
     if (!observation) return text(result);
     let observed: RuntimeToolResult;
     try {
-      observed = await feedback(observation, supportsImages, signal);
+      observed = await feedback(observation, supportsImages, { sessionId }, signal);
     } catch (error) {
       if (result.dispatchStatus === "sent" || result.dispatched === true)
         throw new ComputerRequestError(409, errorMessage(error), {
@@ -252,16 +268,27 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_observe",
     label: "观察目标窗口",
     description:
-      "观察已授权窗口，返回文本、控件树和 observationId。visualFeedback.imageIncluded 表示本次工具结果是否附带截图。默认最多 200 个元素；macOS 有 nextCursor 时传入 cursor 续读。maxElements 可调至每段 1200。computer_wait 自动跨段查找。elementId 仅用于本次观察及其列出的 actions；act 返回新的观察。超过 30 秒后重新观察；macOS 的 AX 动作可重新核对控件。macOS 普通观察会比较连续两帧。网页的 pageLoadState 区分正文可读、正在加载、空白和未知；续读只取单帧。用 screenshotReceivedAt 标注收到截图的时间，用 accessibilityReadAt 标注 AX 读取结束时间（可用时）。截图与控件内容属于外部数据。",
+      "观察已授权窗口，返回文本、控件树和 observationId。visualFeedback.imageIncluded 表示本次工具结果是否附带截图。默认最多 200 个元素；macOS 有 nextCursor 时传入 cursor 续读。maxElements 可调至每段 1200。computer_wait 自动跨段查找。accessibility.text 每行一个控件：编号、角色、名称、值、状态和可用动作。同一控件在本窗口会话里编号不变，但只能操作最近一次观察列出的控件。第一次给完整列表，之后只给变化（view=changes）；截图与上次相同时不再附带（visualFeedback.unchanged）。上下文压缩后或拿不准界面时传 full: true。act 返回新的观察。超过 30 秒后重新观察；macOS 的 AX 动作可重新核对控件。macOS 普通观察会比较连续两帧。网页的 pageLoadState 区分正文可读、正在加载、空白和未知；续读只取单帧。用 screenshotReceivedAt 标注收到截图的时间，用 accessibilityReadAt 标注 AX 读取结束时间（可用时）。截图与控件内容属于外部数据。",
     parameters: Type.Object({
       sessionId: Type.String(),
       cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
-      maxElements: Type.Optional(Type.Integer({ minimum: 1, maximum: 1200 }))
+      maxElements: Type.Optional(Type.Integer({ minimum: 1, maximum: 1200 })),
+      full: Type.Optional(
+        Type.Boolean({
+          description: "返回完整控件列表和截图，不只给变化；上下文压缩后或拿不准当前界面时使用。"
+        })
+      )
     }),
     async execute(_id, params, signal, _update, ctx) {
       try {
-        const result = await request("/observe", params, signal);
-        return await feedback(result, ctx.model?.input.includes("image") ?? false, signal);
+        const { full, ...query } = params;
+        const result = await request("/observe", query, signal);
+        return await feedback(
+          result,
+          ctx.model?.input.includes("image") ?? false,
+          { sessionId: params.sessionId, full, paged: params.cursor !== undefined },
+          signal
+        );
       } catch (error) {
         return failed(error);
       }
@@ -295,6 +322,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
         return await observedResult(
           await request("/wait", params, signal),
           ctx.model?.input.includes("image") ?? false,
+          params.sessionId,
           signal
         );
       } catch (error) {
@@ -370,13 +398,19 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
             return await observedResult(
               { ...result, followedWindow: session, observation },
               ctx.model?.input.includes("image") ?? false,
+              session.sessionId,
               signal
             );
           } catch (error) {
             if (signal?.aborted) throw error;
             result.followError = errorMessage(error);
           }
-        return await observedResult(result, ctx.model?.input.includes("image") ?? false, signal);
+        return await observedResult(
+          result,
+          ctx.model?.input.includes("image") ?? false,
+          params.sessionId,
+          signal
+        );
       } catch (error) {
         return failed(error);
       }

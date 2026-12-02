@@ -61,6 +61,7 @@ for (const runExit of [false, true])
         { type: "type", text: "Formicand 中文 😀" },
         { type: "key", keys: ["Meta", "a"] }
       ];
+      const known = new Map();
       const model = createServer(async (request, response) => {
         if (request.url.endsWith("/models")) {
           response.end(JSON.stringify({ data: [{ id: "computer-fixture" }] }));
@@ -82,6 +83,9 @@ for (const runExit of [false, true])
           const observed = input.messages.findLast((message) => message.role === "tool");
           const result = observed && JSON.parse(withoutMainState(observed.content));
           if (result?.session?.sessionId) grant = result.session;
+          // Element IDs stay the same across observations, and later ones list only changes.
+          const view = (result?.observation || result)?.accessibility?.text;
+          for (const [, id, label] of (view ?? "").matchAll(/(e\d+) \S+ "([^"]*)"/g)) known.set(label, id);
           if (name === "computer_observe") now += 300_001;
           if (!runExit && name === "computer_status" && index > 0)
             dashboard.routePorts.computer.connect(false);
@@ -110,10 +114,7 @@ for (const runExit of [false, true])
                               return action.elementId
                                 ? {
                                     ...action,
-                                    elementId: (result?.observation || result).accessibility.elements.find(
-                                      (element) =>
-                                        element.name === (action.elementId === "button" ? "Save" : "Input")
-                                    ).elementId
+                                    elementId: known.get(action.elementId === "button" ? "Save" : "Input")
                                   }
                                 : action;
                             })()
@@ -278,6 +279,7 @@ for (const runExit of [false, true])
         actions
       );
       assert.ok(effects.every((effect) => effect.selected.windowId === target.windowId));
+      let shownImages = 0;
       for (const index of steps.flatMap((step, index) =>
         ["computer_observe", "computer_wait", "computer_act"].includes(step) ? [index + 1] : []
       )) {
@@ -295,7 +297,9 @@ for (const runExit of [false, true])
         );
         const observation = payload.observation ?? payload;
         assert.match(observation.imageRef, /^img_/);
-        assert.deepEqual(observation.visualFeedback, { imageIncluded: true });
+        // The fixture's pixels never change, so after the first image the model is told they repeat.
+        if (observation.visualFeedback.imageIncluded) shownImages++;
+        else assert.deepEqual(observation.visualFeedback, { imageIncluded: false, unchanged: true });
         const stored = await createImageArchive({
           taskDirectory: join(root, "workspace", "computer-agent")
         }).read(observation.imageRef);
@@ -304,6 +308,7 @@ for (const runExit of [false, true])
         assert.equal(stored.record.source.historical, true);
         assert.equal(stored.record.source.sourceObservationId, observation.observationId);
       }
+      assert.ok(shownImages >= 1);
       for (const index of steps.flatMap((step, index) => (step === "computer_act" ? [index + 1] : []))) {
         const result = JSON.parse(
           withoutMainState(requests[index].messages.findLast((message) => message.role === "tool").content)

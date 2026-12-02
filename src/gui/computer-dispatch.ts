@@ -129,14 +129,13 @@ export async function dispatchComputerAction(
   let nativeAction = action;
   let dispatchFrame: ComputerFrame = observed;
   if ("elementId" in action) {
-    const prefix = `${observationId}:`;
-    const element =
-      action.elementId.startsWith(prefix) &&
-      observed.accessibility?.elements.find((value) => `${prefix}${value.elementId}` === action.elementId);
+    const element = observed.accessibility?.elements.find(
+      (value) => (value.ref ?? value.elementId) === action.elementId
+    );
     if (!element)
       throw new ComputerUseError(
         409,
-        "控件 ID 不属于最近观察，请重新观察",
+        "最近一次观察里没有这个控件，请重新观察",
         "stale_element",
         "not_sent",
         true

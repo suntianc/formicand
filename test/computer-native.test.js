@@ -190,6 +190,12 @@ test(
         (element) => element.name === "Probe input" && element.actions.includes("set_value")
       );
       assert.ok(inputElement, "native editable AX input must be discoverable");
+      // The same native control keeps its short ID across observations of the window session.
+      observation = await computer.observe("native-probe", grant.sessionId);
+      assert.equal(
+        observation.accessibility.elements.find((element) => element.name === "Probe input")?.elementId,
+        inputElement.elementId
+      );
       const axText = "AX 中文 😀 value";
       await computer.act("native-probe", grant.sessionId, observation.observationId, {
         type: "set_value",
