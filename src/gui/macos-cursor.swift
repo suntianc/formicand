@@ -1,5 +1,4 @@
 import AppKit
-import ScreenCaptureKit
 
 // Non-activating panels may still become the keyboard recipient while another app stays frontmost.
 class AgentPanel: NSPanel {
@@ -14,16 +13,12 @@ class AgentPanel: NSPanel {
 /// The cursor's panel remembers where its tip is on screen, so the next cue can glide from there.
 final class CursorPanel: AgentPanel {
     var screenTip: NSPoint?
-    /// Drawn light because the content under the tip is dark.
-    var light = false
-    var sample = 0
 }
 
 final class AgentPointerView: NSView {
     var tip = NSPoint.zero
     var dx: CGFloat = 1
     var dy: CGFloat = -1
-    var light = false
     override var isFlipped: Bool { false }
     // The rounded arrow from the design file, in a 24×26 box whose hotspot is (3, 3), y down,
     // drawn at 82% of its height so it reads closer to a system pointer.
@@ -47,52 +42,12 @@ final class AgentPointerView: NSView {
         shadow.shadowOffset = NSSize(width: 0, height: -2)
         shadow.shadowBlurRadius = 6
         shadow.set()
-        (light ? NSColor(white: 1, alpha: 0.45) : NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.55)).setFill()
+        NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.55).setFill()
         arrow.fill()
         NSGraphicsContext.restoreGraphicsState()
-        NSColor(white: 1, alpha: light ? 0.95 : 0.9).setStroke()
+        NSColor(white: 1, alpha: 0.9).setStroke()
         arrow.stroke()
     }
-}
-
-/// Paints the arrow and its tag for a dark or light background.
-@MainActor private func applyTone(_ panel: CursorPanel, light: Bool) {
-    panel.light = light
-    guard let content = panel.contentView as? AgentPointerView else { return }
-    content.light = light
-    content.needsDisplay = true
-    for tag in content.subviews {
-        tag.layer?.backgroundColor = light
-            ? NSColor(white: 1, alpha: 0.2).cgColor
-            : NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.3).cgColor
-        tag.layer?.borderColor = NSColor(white: 1, alpha: light ? 0.3 : 0.22).cgColor
-    }
-}
-
-/// Reads the average brightness of a small square under a Cocoa point, leaving
-/// out the cursor's own panel. Nil when the screen cannot be read.
-@available(macOS 14.0, *)
-private func brightness(at point: NSPoint, excluding window: Int) async -> CGFloat? {
-    guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else { return nil }
-    let screens = await MainActor.run { NSScreen.screens.map { ($0.frame, $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) } }
-    guard let (frame, number) = screens.first(where: { $0.0.contains(point) }),
-          let display = content.displays.first(where: { $0.displayID == number }) else { return nil }
-    let own = content.windows.filter { Int($0.windowID) == window }
-    let filter = SCContentFilter(display: display, excludingWindows: own)
-    let config = SCStreamConfiguration()
-    // Display-local, top-left origin, in points.
-    let local = CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y)
-    config.sourceRect = CGRect(x: local.x - 6, y: local.y - 6, width: 24, height: 24)
-    config.width = 8
-    config.height = 8
-    config.showsCursor = false
-    guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) else { return nil }
-    var pixel = [UInt8](repeating: 0, count: 4)
-    guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-    context.interpolationQuality = .medium
-    context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    return (0.2126 * CGFloat(pixel[0]) + 0.7152 * CGFloat(pixel[1]) + 0.0722 * CGFloat(pixel[2])) / 255
 }
 
 /// Room around the tip for the click ring (40pt across) and the arrow's shadow.
@@ -132,7 +87,6 @@ private let cursorMargin: CGFloat = 22
     content.tip = localTip
     content.dx = left ? -1 : 1
     content.dy = up ? 1 : -1
-    content.light = panel.light
     if !label.isEmpty {
         let tagX = localTip.x + (left ? -15 - tagWidth : 15)
         let tagY = up ? localTip.y + 17 : localTip.y - 17 - 20
@@ -145,6 +99,10 @@ private let cursorMargin: CGFloat = 22
         tag.layer?.cornerRadius = 10
         tag.layer?.masksToBounds = true
         tag.layer?.borderWidth = 1
+        // One dark tone with a white outline: sampling the screen for a tone would open a second
+        // ScreenCaptureKit client, and macOS then stalls the window capture of the same app.
+        tag.layer?.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.106, alpha: 0.3).cgColor
+        tag.layer?.borderColor = NSColor(white: 1, alpha: 0.22).cgColor
         badge.setFrameOrigin(NSPoint(x: 9, y: (20 - badge.frame.height) / 2))
         tag.addSubview(badge)
         content.addSubview(tag)
@@ -154,17 +112,6 @@ private let cursorMargin: CGFloat = 22
     panel.contentView = content
     panel.title = label
     panel.screenTip = anchor
-    applyTone(panel, light: panel.light)
-    if #available(macOS 14.0, *) {
-        panel.sample += 1
-        let sample = panel.sample, window = panel.windowNumber
-        Task {
-            guard let level = await brightness(at: anchor, excluding: window) else { return }
-            await MainActor.run {
-                if panel.sample == sample, panel.light != (level < 0.4) { applyTone(panel, light: level < 0.4) }
-            }
-        }
-    }
     /// A click dips the arrow about its tip like a pressed mouse, then a ring spreads from the tip.
     func click() {
         // A later cue may have replaced this drawing while the cursor was still gliding.

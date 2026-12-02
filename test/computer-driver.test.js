@@ -155,7 +155,7 @@ lines.on("line", line => {
   }
 });
 
-test("a capture macOS holds back tells the Agent to have the user check the permission notification", async () => {
+test("a capture macOS holds back tells the Agent to stop retrying", async () => {
   const { MacCaptureHost } = await import("../dist/src/gui/macos-share-process.js");
   const root = await mkdtemp(join(tmpdir(), "formicand-capture-stalled-"));
   const executable = join(root, "helper.cjs");
@@ -177,7 +177,7 @@ test("a capture macOS holds back tells the Agent to have the user check the perm
         assert.equal(error.status, 408);
         assert.equal(error.errorCode, "driver_timeout");
         assert.equal(error.dispatchStatus, "not_sent");
-        assert.match(error.message, /通知中心/);
+        assert.match(error.message, /不要反复重试/);
         return true;
       }
     );
