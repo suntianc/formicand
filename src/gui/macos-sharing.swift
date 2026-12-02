@@ -156,7 +156,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         let label = nameLabel(title, width: expandedSize.width - 9 - 16 - 6 - 8 - 20 - 6)
         label.setFrameOrigin(NSPoint(x: 31, y: (height - label.frame.height) / 2))
         view.addSubview(label)
-        let toggle = toggleButton("chevron.down", "收起小屏")
+        let toggle = toggleButton("chevron.up", "收起小屏")
         toggle.setFrameOrigin(NSPoint(x: expandedSize.width - 6 - 20, y: (height - 20) / 2))
         view.addSubview(toggle)
         return view
@@ -180,7 +180,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         view.addSubview(iconView(icon, x: 23, height: height))
         label.setFrameOrigin(NSPoint(x: 45, y: (height - label.frame.height) / 2))
         view.addSubview(label)
-        let toggle = toggleButton("chevron.up", "展开小屏")
+        let toggle = toggleButton("chevron.down", "展开小屏")
         toggle.setFrameOrigin(NSPoint(x: width - 4 - 20, y: (height - 20) / 2))
         view.addSubview(toggle)
         return view
