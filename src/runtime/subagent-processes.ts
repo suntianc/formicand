@@ -626,9 +626,9 @@ async function readReviewSiteMarker(path: string): Promise<ReviewSite | undefine
 
 function delegatedPrompt(task: string, pitfalls?: string): string {
   return [
-    `Main 分配的任务：${task}`,
+    `Task from Main: ${task}`,
     ...(pitfalls ? [pitfalls] : []),
-    "完成后请返回完整结论；如果创建了 deliverables/ 文件，请列出路径。证据直接写在总结中；不要返回‘正在处理’之类的过程叙述，也不要声称没有执行过的操作。"
+    "When done, return the complete conclusion and list the paths of any files you created under deliverables/. Put the evidence in the summary itself; do not narrate progress such as 'working on it', and do not claim actions you did not run."
   ].join("\n");
 }
 
