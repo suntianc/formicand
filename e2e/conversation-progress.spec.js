@@ -132,13 +132,21 @@ test("follow-up opens an assistant message before inference and animates each th
     });
     const ant = liveProcess.locator(":scope > summary .ant-mark");
     await expect(ant).toHaveAttribute("data-native-motion", "ant");
+    // Hiding the chat pane cancels the paused CSS animation while native motion owns
+    // the ant; returning must not revive the cancelled animation alongside the new one.
+    await page.locator("#entry-observe").click();
+    await expect(ant).toBeHidden();
+    await page.locator("#entry-work").click();
+    await expect(ant).toHaveAttribute("data-native-motion", "ant");
     await liveProcess.locator(":scope > summary").click();
     await expect(ant).not.toHaveAttribute("data-native-motion", "ant");
     const playback = await ant.evaluate(async (host) => {
       const strip = host.querySelector(".ant-frames");
+      const width = host.getBoundingClientRect().width;
       const animation = strip.getAnimations()[0];
       const start = animation.currentTime;
       let transfers = 0;
+      let misaligned = false;
       const observer = new MutationObserver((records) => {
         transfers += records.length;
       });
@@ -146,10 +154,17 @@ test("follow-up opens an assistant message before inference and animates each th
       try {
         for (let i = 0; i < 4; i++) {
           host.closest("details").dispatchEvent(new Event("scroll"));
-          await new Promise((resolve) => setTimeout(resolve, 150));
+          for (let sample = 0; sample < 6; sample++) {
+            const tx = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
+            const off = ((-tx % width) + width) % width;
+            if (off > 0.25 && width - off > 0.25) misaligned = true;
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
         }
         return {
           transfers,
+          animations: strip.getAnimations().length,
+          misaligned,
           same: strip.getAnimations()[0] === animation,
           elapsed: animation.currentTime - start,
           state: animation.playState
@@ -158,7 +173,13 @@ test("follow-up opens an assistant message before inference and animates each th
         observer.disconnect();
       }
     });
-    expect(playback).toMatchObject({ transfers: 0, same: true, state: "running" });
+    expect(playback).toMatchObject({
+      transfers: 0,
+      animations: 1,
+      misaligned: false,
+      same: true,
+      state: "running"
+    });
     expect(playback.elapsed).toBeGreaterThan(300);
     await expect(pending.locator(".reasoning-copy")).toHaveCSS("font-size", thinkingSize);
     await expect(pending.locator(".reasoning-step")).toContainText("先查看可用工具。", { timeout: 30_000 });

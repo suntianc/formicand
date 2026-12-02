@@ -178,7 +178,14 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   }
   function collect(animation, symbol) {
     const kind = symbol || drawings[animation.animationName];
-    if (!kind || (!symbol && animation.effect.getTiming().iterations !== Infinity)) return;
+    if (
+      !kind ||
+      (!symbol &&
+        (animation.effect.getTiming().iterations !== Infinity ||
+          animation.playState === "idle" ||
+          animation.playState === "finished"))
+    )
+      return;
     const element = animation.effect.target;
     if (!element) return;
     const host =
@@ -387,15 +394,23 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     const scene = [];
     const next = new Set();
     const ancestors = new Map();
+    for (const [host, item] of candidates) {
+      // A re-rendered row can turn the host into another icon, and display:none or
+      // reduced motion cancels CSS animations before their async finished rejection
+      // runs. Drop them before handing back so writing currentTime/play cannot revive
+      // a disassociated animation beside the next CSS-owned one.
+      if (
+        !item.symbol &&
+        (!host.contains(item.target) ||
+          item.animation.playState === "idle" ||
+          item.animation.playState === "finished")
+      )
+        release(host);
+    }
     if (!document.hidden && !reducedMotion() && !scrolling.has(document) && !refused) {
       for (const [host, item] of candidates) {
         if (scene.length === 64) break;
         if (scrolling.size && [...scrolling.keys()].some((scope) => scope.contains(host))) continue;
-        // A re-rendered row can turn the host into another icon; its drawing goes with the old content.
-        if (!item.symbol && !host.contains(item.target)) {
-          release(host);
-          continue;
-        }
         const drawing = describe(host, item, ancestors);
         if (drawing) {
           if (drawing.kind !== "ant" || !bridge.waitForAtlas || atlasReady) next.add(host);

@@ -279,6 +279,9 @@ html[data-theme] :is(.thinking-spinner, .workflow-progress-spinner).ant-mark {
   animation: ant-frames var(--motion-ant) steps(24, end) infinite;
 }
 @keyframes ant-frames {
+  from {
+    transform: translateX(0);
+  }
   to {
     transform: translateX(-100%);
   }
