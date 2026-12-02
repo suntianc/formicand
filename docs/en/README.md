@@ -61,6 +61,8 @@ The window tools are `computer_status`, `computer_discover`, `computer_select`, 
 - Whole-screen work, the Dock, the menu bar, drag and wheel are not supported yet.
 - Input already sent cannot be taken back; cancelling only stops what has not been sent.
 
+Local terminals, password managers, the keychain, system authorization dialogs and Formicand's own windows are never observed or operated, even on request. Discovery leaves them out and names them in `blockedApplications`; selecting or opening one returns `window_blocked`. The agent runs commands with its own command tools; a web terminal in the browser is not affected.
+
 This grant covers window operations only. It is not a system sandbox for the product: Agent commands still run under their own permissions.
 
 ### CUA scripts

@@ -90,6 +90,7 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
     computerDriver: {
       openApp: async (app, activate) => ({
         application: app,
+        bundleId: target.bundleId,
         activate,
         pid: target.pid,
         windows: [target],

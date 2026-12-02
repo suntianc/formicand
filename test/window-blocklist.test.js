@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { blockedApplicationReason, blockedWindowReason } from "../dist/src/security/window-blocklist.js";
+import { ComputerUse } from "../dist/src/gui/computer-use.js";
+
+const terminal = {
+  pid: 11,
+  windowId: 1,
+  bundleId: "com.apple.Terminal",
+  application: "Terminal",
+  title: "zsh"
+};
+const editor = {
+  pid: 12,
+  windowId: 2,
+  bundleId: "com.example.editor",
+  application: "Editor",
+  title: "Notes"
+};
+const formicand = {
+  pid: 13,
+  windowId: 3,
+  bundleId: "io.github.suntianc.formicand.dev.runtime.abc",
+  application: "Formicand Dev",
+  title: "Formicand"
+};
+
+test("local terminals, secret stores, authorization dialogs and Formicand are off limits on both platforms", () => {
+  for (const window of [
+    terminal,
+    formicand,
+    { bundleId: "io.github.suntianc.formicand", application: "Formicand" },
+    { bundleId: "com.1password.1password", application: "1Password" },
+    { bundleId: "com.apple.keychainaccess", application: "Keychain Access" },
+    { bundleId: "com.apple.SecurityAgent", application: "SecurityAgent" },
+    { bundleId: "win:1:2:3:CASCADIA_HOSTING_WINDOW_CLASS", application: "WindowsTerminal.exe" },
+    { bundleId: "win:1:2:3:ConsoleWindowClass", application: "pwsh.exe" },
+    { bundleId: "win:1:2:3:Credential Dialog Xaml Host", application: "CredentialUIBroker.exe" }
+  ])
+    assert.ok(blockedWindowReason(window), JSON.stringify(window));
+  for (const window of [
+    editor,
+    // A browser stays usable: web terminals follow the browser rules.
+    { bundleId: "com.google.Chrome", application: "Google Chrome" },
+    { bundleId: "win:1:2:3:Chrome_WidgetWin_1", application: "chrome.exe" },
+    { bundleId: "io.github.suntianc.formicandish", application: "Other" },
+    { bundleId: "win:1:2:3:x", application: "constructor" }
+  ])
+    assert.equal(blockedWindowReason(window), undefined, JSON.stringify(window));
+  assert.equal(blockedWindowReason(terminal), "本机终端");
+  for (const name of [
+    "Terminal",
+    "终端",
+    "com.apple.Terminal",
+    "iTerm",
+    "powershell.exe",
+    "Keychain Access",
+    "1Password"
+  ])
+    assert.ok(blockedApplicationReason(name), name);
+  for (const name of ["TextEdit", "Google Chrome", "toString", "__proto__"])
+    assert.equal(blockedApplicationReason(name), undefined, name);
+});
+
+test("discovery hides blocked windows and selecting or opening them never reaches the driver", async () => {
+  const effects = [];
+  const computer = new ComputerUse({
+    status: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      windows: [terminal, editor, formicand]
+    }),
+    observe: async () => {
+      throw new Error("unexpected observation");
+    },
+    act: async () => {
+      throw new Error("unexpected input");
+    },
+    prepare: async (target) => effects.push(["prepare", target.application]),
+    openApp: async (app) => {
+      effects.push(["open", app]);
+      return {
+        pid: 14,
+        application: "iTerm2",
+        bundleId: "com.googlecode.iterm2",
+        alreadyRunning: false,
+        windows: [],
+        dispatchStatus: "sent"
+      };
+    }
+  });
+  computer.connect(true);
+  const found = await computer.discover("task");
+  assert.deepEqual(
+    found.windows.map((window) => window.application),
+    ["Editor"]
+  );
+  assert.deepEqual(found.blockedApplications, [
+    { application: "Terminal", reason: "本机终端" },
+    { application: "Formicand Dev", reason: "Formicand 自身" }
+  ]);
+  for (const mode of ["observe", "control"])
+    await assert.rejects(computer.select("task", terminal.pid, terminal.windowId, mode), {
+      errorCode: "window_blocked",
+      dispatchStatus: "not_sent",
+      message: /本机终端.*命令工具/
+    });
+  await assert.rejects(computer.select("task", formicand.pid, formicand.windowId, "observe"), {
+    errorCode: "window_blocked"
+  });
+  assert.throws(() => computer.openApp("task", "Terminal"), { errorCode: "window_blocked" });
+  // A name the list does not know is checked again by the identity of what launched.
+  await assert.rejects(computer.openApp("task", "Some Shell"), {
+    errorCode: "window_blocked",
+    dispatchStatus: "sent",
+    requiresObservation: false
+  });
+  assert.deepEqual(effects, [["open", "Some Shell"]]);
+  await computer.select("task", editor.pid, editor.windowId, "observe");
+  assert.deepEqual(effects.at(-1), ["prepare", "Editor"]);
+});

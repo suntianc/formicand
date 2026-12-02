@@ -4,6 +4,7 @@ import { waitForObservation } from "./computer-wait.js";
 import { dispatchComputerAction, abortAfterDispatch } from "./computer-dispatch.js";
 import { ComputerSharing, includesWindow } from "./computer-sharing.js";
 import { randomUUID } from "node:crypto";
+import { blockedApplicationReason, blockedWindowReason } from "../security/window-blocklist.js";
 import { computerAction, ComputerUseError } from "./computer-action.js";
 import {
   accessibilityObservation,
@@ -37,6 +38,17 @@ interface SelectionRequest {
 
 const disconnectedReason = "请连接执行主机的 Formicand 桌面版";
 
+function blockedError(application: string, reason: string, dispatchStatus: "sent" | "not_sent" = "not_sent") {
+  return new ComputerUseError(
+    403,
+    `${application} 是${reason}，Agent 不能观察或操作它。` +
+      (reason === "本机终端" ? "运行命令请用 Agent 自己的命令工具；" : "") +
+      "需要在这里操作时请交给用户。",
+    "window_blocked",
+    dispatchStatus,
+    false
+  );
+}
 /** One desktop owner. A connected desktop host enables access; Tasks select windows within it. */
 export class ComputerUse {
   private session?: Session;
@@ -170,7 +182,20 @@ export class ComputerUse {
     signal?.throwIfAborted();
     this.assertConnected();
     if (version !== this.intentVersion) throw new ComputerUseError(403, "窗口发现已取消");
-    return status;
+    // Off-limits windows are left out, with a short note so the Agent can tell the user why.
+    const blocked = new Map<string, string>();
+    const windows = status.windows.filter((window) => {
+      const reason = blockedWindowReason(window);
+      if (reason) blocked.set(window.application, reason);
+      return !reason;
+    });
+    return blocked.size
+      ? {
+          ...status,
+          windows,
+          blockedApplications: [...blocked].map(([application, reason]) => ({ application, reason }))
+        }
+      : status;
   }
   private async validateTarget(
     pid: number,
@@ -204,6 +229,8 @@ export class ComputerUse {
       }
       throw error;
     }
+    const blocked = blockedWindowReason(target);
+    if (blocked) throw blockedError(target.application, blocked);
     return target;
   }
   /** FIFO acquisition holds the desktop across the complete observe/action workflow. */
@@ -278,9 +305,14 @@ export class ComputerUse {
       typeof activate !== "boolean"
     )
       throw new ComputerUseError(400, "需要已安装应用的名称或 bundle ID，以及布尔值 activate");
+    const named = blockedApplicationReason(app);
+    if (named) throw blockedError(app.trim(), named);
     return this.withDesktopOwner(taskId, "control", signal, async (combined) => {
       if (!this.driver.openApp) throw new ComputerUseError(503, "此主机不支持打开应用", "driver_unavailable");
-      return this.driver.openApp(app.trim(), activate, combined);
+      const opened = await this.driver.openApp(app.trim(), activate, combined);
+      const blocked = blockedWindowReason(opened);
+      if (blocked) throw blockedError(opened.application, blocked, opened.dispatchStatus);
+      return opened;
     });
   }
   private withDesktopOwner<T>(

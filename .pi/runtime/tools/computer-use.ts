@@ -203,7 +203,8 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
   pi.registerTool({
     name: "computer_discover",
     label: "发现可见窗口",
-    description: "列出当前执行主机可用的普通应用窗口及系统能力。",
+    description:
+      "列出当前执行主机可用的普通应用窗口及系统能力。本机终端、密码管理器、钥匙串、系统授权弹窗和 Formicand 自身不会列出，也不能选择或打开；blockedApplications 说明哪些应用因此不可用。",
     parameters: Type.Object({}),
     async execute(_id, _params, signal) {
       try {

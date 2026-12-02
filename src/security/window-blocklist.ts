@@ -1,0 +1,126 @@
+/**
+ * Desktop applications the Agent never observes or operates, whatever the request or a page says.
+ * Local terminals run commands outside the Agent's own command permissions; password managers,
+ * the keychain and system authorization dialogs hold or release secrets; Formicand's own windows
+ * would let the Agent approve itself. A web terminal is a page and follows the browser rules.
+ */
+type Category = "terminal" | "passwords" | "keychain" | "authorization" | "formicand";
+
+const LABELS: Record<Category, string> = {
+  terminal: "本机终端",
+  passwords: "密码管理器",
+  keychain: "钥匙串",
+  authorization: "系统授权弹窗",
+  formicand: "Formicand 自身"
+};
+
+const MACOS_BUNDLES = new Map<string, Category>(
+  Object.entries({
+    "com.apple.terminal": "terminal",
+    "com.googlecode.iterm2": "terminal",
+    "dev.warp.warp-stable": "terminal",
+    "dev.warp.warp-preview": "terminal",
+    "net.kovidgoyal.kitty": "terminal",
+    "org.alacritty": "terminal",
+    "io.alacritty": "terminal",
+    "com.github.wez.wezterm": "terminal",
+    "co.zeit.hyper": "terminal",
+    "com.mitchellh.ghostty": "terminal",
+    "org.tabby": "terminal",
+    "com.superlogical.rex": "terminal",
+    "com.1password.1password": "passwords",
+    "com.agilebits.onepassword7": "passwords",
+    "com.bitwarden.desktop": "passwords",
+    "org.keepassxc.keepassxc": "passwords",
+    "com.lastpass.lastpass": "passwords",
+    "in.sinew.enpass-desktop": "passwords",
+    "com.apple.passwords": "passwords",
+    "com.apple.keychainaccess": "keychain",
+    "com.apple.securityagent": "authorization",
+    "com.apple.localauthentication.uiagent": "authorization"
+  })
+);
+
+/** Windows reports the executable name, without its directory. */
+const WINDOWS_EXECUTABLES = new Map<string, Category>(
+  Object.entries({
+    windowsterminal: "terminal",
+    wt: "terminal",
+    openconsole: "terminal",
+    conhost: "terminal",
+    cmd: "terminal",
+    powershell: "terminal",
+    powershell_ise: "terminal",
+    pwsh: "terminal",
+    mintty: "terminal",
+    alacritty: "terminal",
+    "wezterm-gui": "terminal",
+    tabby: "terminal",
+    hyper: "terminal",
+    warp: "terminal",
+    "1password": "passwords",
+    bitwarden: "passwords",
+    keepassxc: "passwords",
+    keepass: "passwords",
+    lastpass: "passwords",
+    enpass: "passwords",
+    consent: "authorization",
+    credentialuibroker: "authorization",
+    logonui: "authorization",
+    formicand: "formicand",
+    "formicand dev": "formicand"
+  })
+);
+
+/** Names an Agent may pass to open an application; the window check above still applies after launch. */
+const APPLICATION_NAMES = new Map<string, Category>(
+  Object.entries({
+    terminal: "terminal",
+    终端: "terminal",
+    iterm: "terminal",
+    iterm2: "terminal",
+    "windows terminal": "terminal",
+    "command prompt": "terminal",
+    rex: "terminal",
+    ghostty: "terminal",
+    kitty: "terminal",
+    wezterm: "terminal",
+    passwords: "passwords",
+    密码: "passwords",
+    "keychain access": "keychain",
+    钥匙串访问: "keychain",
+    "formicand dev": "formicand"
+  })
+);
+
+const FORMICAND_BUNDLE = "io.github.suntianc.formicand";
+
+const executable = (application: string) =>
+  application
+    .trim()
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+
+function category(window: { bundleId: string; application: string }): Category | undefined {
+  const bundle = window.bundleId.toLowerCase();
+  if (bundle === FORMICAND_BUNDLE || bundle.startsWith(FORMICAND_BUNDLE + ".")) return "formicand";
+  // Windows identities look like win:<pid>:<started>:<thread>:<class>; the application is the executable.
+  if (bundle.startsWith("win:")) return WINDOWS_EXECUTABLES.get(executable(window.application));
+  return MACOS_BUNDLES.get(bundle);
+}
+
+/** Returns why the window is off limits, or undefined when the Agent may use it. */
+export function blockedWindowReason(window: { bundleId: string; application: string }) {
+  const found = category(window);
+  return found && LABELS[found];
+}
+
+/** Checks an application name or bundle ID before launching it. */
+export function blockedApplicationReason(app: string) {
+  const name = app.trim().toLowerCase();
+  const found =
+    category({ bundleId: name, application: name }) ??
+    WINDOWS_EXECUTABLES.get(executable(name)) ??
+    APPLICATION_NAMES.get(name);
+  return found && LABELS[found];
+}

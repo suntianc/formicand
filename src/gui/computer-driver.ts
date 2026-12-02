@@ -12,6 +12,8 @@ export interface ComputerWindow {
 export interface ComputerStatus {
   sharingPickerAvailable?: boolean;
   sharedTargetCount?: number;
+  /** Running applications discovery leaves out because the Agent may never use them. */
+  blockedApplications?: { application: string; reason: string }[];
   requestablePermissions?: ("screenRecording" | "accessibility")[];
   available: boolean;
   screenRecording: boolean;
