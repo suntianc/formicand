@@ -242,7 +242,14 @@ test(
       );
       assert.equal((await task.run({ operation: "open", url })).ok, false);
       assert.equal((await control("resume")).ok, true);
-      assert.equal((await task.run({ operation: "open", url })).ok, true);
+      // The resume reaches the host over native messaging after the popup's reply.
+      let reopened;
+      for (let i = 0; i < 40; i++) {
+        reopened = await task.run({ operation: "open", url });
+        if (reopened.ok || !reopened.text.includes("暂停")) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(reopened.ok, true, JSON.stringify(reopened));
       const resumed = await task.run({ operation: "observe", pageId: identity.pageId });
       assert.ok(resumed.ok && resumed.text.includes("My favourites"), JSON.stringify(resumed));
       // ...and its new tab joins the Task's group under the name asked for now.
