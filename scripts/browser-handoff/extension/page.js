@@ -156,14 +156,11 @@
         (blockedTypes.has(el.type) || /one-time-code|password|cc-/i.test(el.autocomplete))
       );
     }
-    function authenticationPage() {
+    function verificationPage() {
       // Inspect only the focused document chain; cross-origin frame contents are outside this tool.
       let doc = document;
       while (doc) {
-        if (
-          [...doc.querySelectorAll('input[type=password],input[autocomplete~="one-time-code"]')].some(visible)
-        )
-          return true;
+        if ([...doc.querySelectorAll('input[autocomplete~="one-time-code"]')].some(visible)) return true;
         const focused = doc.activeElement;
         doc = focused?.localName === "iframe" ? focused.contentDocument : null;
       }
@@ -237,9 +234,9 @@
       return { ok, text, dispatchStatus };
     }
     function execute(cmd) {
-      if (authenticationPage()) {
+      if (verificationPage()) {
         invalidateObservation();
-        return result(false, "请用户完成身份验证");
+        return result(false, "请用户输入验证码");
       }
       if (cmd.operation === "observe") return result(true, observe());
       const entry = elements.get(cmd.elementId);

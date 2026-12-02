@@ -240,7 +240,10 @@ async function bind(s) {
       s.ready = true;
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
-      if (macOS) port.postMessage({ type: "policy", paused: s.paused });
+      if (macOS) {
+        port.postMessage({ type: "policy", paused: s.paused });
+        if (s.nativeInput) port.postMessage({ type: "native", on: true });
+      }
       postState(s);
       return;
     }

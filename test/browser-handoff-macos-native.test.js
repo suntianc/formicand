@@ -192,6 +192,13 @@ test(
       assert.ok(shown.ok, JSON.stringify(shown));
       assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
       assert.equal(await selected(), url + "/terminal");
+      // Native input after show comes from the Agent and must not pause the page as a takeover.
+      const terminalPage = context.pages().find((page) => page.url() === url + "/terminal");
+      assert.ok(terminalPage);
+      await terminalPage.mouse.click(20, 20);
+      await terminalPage.keyboard.type("ls");
+      const afterNative = await task.run({ operation: "observe", pageId: terminal.pageId });
+      assert.ok(afterNative.ok, JSON.stringify(afterNative));
       await typing.bringToFront();
       // After the background typing check, select the working tab as a user would.
       const working = context.pages().find((page) => page.url() === url + "/saved");
@@ -235,7 +242,14 @@ test(
       );
       assert.equal((await task.run({ operation: "open", url })).ok, false);
       assert.equal((await control("resume")).ok, true);
-      assert.equal((await task.run({ operation: "open", url })).ok, true);
+      // The resume reaches the host over native messaging after the popup's reply.
+      let reopened;
+      for (let i = 0; i < 40; i++) {
+        reopened = await task.run({ operation: "open", url });
+        if (reopened.ok || !reopened.text.includes("暂停")) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(reopened.ok, true, JSON.stringify(reopened));
       const resumed = await task.run({ operation: "observe", pageId: identity.pageId });
       assert.ok(resumed.ok && resumed.text.includes("My favourites"), JSON.stringify(resumed));
       // ...and its new tab joins the Task's group under the name asked for now.

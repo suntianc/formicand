@@ -285,6 +285,8 @@ export function createBrowserGrant({
   // Bring a page to the front of its window, for native input the extension cannot provide.
   async function showPage(id, s) {
     const tab = await chrome.tabs.update(s.tabId, { active: true });
+    s.nativeInput = true;
+    s.page?.postMessage({ type: "native", on: true });
     await chrome.windows.update(tab.windowId, { focused: true });
     if (active)
       native.postMessage({
@@ -347,6 +349,10 @@ export function createBrowserGrant({
       if (!active) return;
       if (s.paused || paused || !s.ready || ids.get(message.command.pageId) !== s)
         throw Error("网页尚未就绪，请重新观察");
+      if (s.nativeInput && message.command.operation !== "observe") {
+        s.nativeInput = false;
+        s.page?.postMessage({ type: "native", on: false });
+      }
       moveCursorTo(s);
       await dispatch(s, message);
     } catch (error) {

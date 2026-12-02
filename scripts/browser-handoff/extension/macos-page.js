@@ -10,6 +10,8 @@
     channel?.disconnect();
     channel = port;
     let paused = true;
+    // After show, the Agent drives this tab with native input, which is trusted too.
+    let native = false;
     let elements = new Map();
     let marker, anchor, frame, resizeObserver, layoutObserver;
     function resetCursor() {
@@ -120,13 +122,13 @@
       resetCursor();
     }
     function human(event) {
-      if (!event.isTrusted || paused) return;
+      if (!event.isTrusted || paused || native) return;
       suspend();
       port.postMessage({ type: "takeover" });
     }
     function frameFocus() {
       setTimeout(() => {
-        if (!paused && document.activeElement instanceof HTMLIFrameElement) {
+        if (!paused && !native && document.activeElement instanceof HTMLIFrameElement) {
           suspend();
           port.postMessage({ type: "takeover" });
         }
@@ -157,10 +159,8 @@
         (blockedTypes.has(el.type) || /one-time-code|password|cc-/i.test(el.autocomplete))
       );
     }
-    function authenticationPage() {
-      return [...document.querySelectorAll('input[type=password],input[autocomplete~="one-time-code"]')].some(
-        visible
-      );
+    function verificationPage() {
+      return [...document.querySelectorAll('input[autocomplete~="one-time-code"]')].some(visible);
     }
     function name(el) {
       return (
@@ -230,15 +230,15 @@
     }
     function execute(cmd) {
       if (paused) return result(false, "已暂停");
-      if (document.activeElement instanceof HTMLIFrameElement) {
+      if (!native && document.activeElement instanceof HTMLIFrameElement) {
         suspend();
         port.postMessage({ type: "takeover" });
         return result(false, "用户正在子页面中操作");
       }
-      if (authenticationPage()) {
+      if (verificationPage()) {
         suspend();
         port.postMessage({ type: "takeover" });
-        return result(false, "请用户完成身份验证");
+        return result(false, "请用户输入验证码");
       }
       if (cmd.operation === "observe") {
         if (!marker && !document.hidden) showCursor(undefined, false);
@@ -322,6 +322,10 @@
       if (message.type === "policy") {
         suspend();
         paused = message.paused;
+        return;
+      }
+      if (message.type === "native") {
+        native = message.on;
         return;
       }
       if (message.type !== "command") return;
