@@ -247,10 +247,6 @@ async function bind(s) {
       postState(s);
       return;
     }
-    if (macOS && message.type === "takeover") {
-      pause(s);
-      return;
-    }
     if (message.type !== "reply" || s.current !== message.id) return;
     if (typeof message.detail === "string") {
       void openDetail(s, message.id, message.detail).catch((error) =>

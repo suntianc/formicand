@@ -116,22 +116,23 @@
       layoutObserver = new PerformanceObserver(schedule);
       layoutObserver.observe({ type: "layout-shift" });
     }
-    function suspend() {
-      paused = true;
+    function invalidateObservation() {
       elements.clear();
       resetCursor();
     }
+    function suspend() {
+      paused = true;
+      invalidateObservation();
+    }
+    // The user may work in the same page; their input only outdates the Agent's control ids.
     function human(event) {
-      if (!event.isTrusted || paused || native) return;
-      suspend();
-      port.postMessage({ type: "takeover" });
+      if (event.isTrusted && !native) invalidateObservation();
     }
     function frameFocus() {
+      // Input in an embedded document does not bubble into this one.
       setTimeout(() => {
-        if (!paused && !native && document.activeElement instanceof HTMLIFrameElement) {
-          suspend();
-          port.postMessage({ type: "takeover" });
-        }
+        if (channel === port && !native && document.activeElement instanceof HTMLIFrameElement)
+          invalidateObservation();
       }, 0);
     }
     addEventListener("blur", frameFocus);
@@ -303,14 +304,8 @@
     }
     function execute(cmd) {
       if (paused) return result(false, "已暂停");
-      if (!native && document.activeElement instanceof HTMLIFrameElement) {
-        suspend();
-        port.postMessage({ type: "takeover" });
-        return result(false, "用户正在子页面中操作");
-      }
       if (verificationPage()) {
-        suspend();
-        port.postMessage({ type: "takeover" });
+        invalidateObservation();
         return result(false, "请用户输入验证码");
       }
       if (cmd.operation === "observe") {
