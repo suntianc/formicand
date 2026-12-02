@@ -33,11 +33,29 @@
         bottom = Math.min(innerHeight, box.bottom);
       // Retain the last position while the page replaces or scrolls away from the control.
       if (anchor?.isConnected && (right <= left || bottom <= top)) return;
-      marker.style.setProperty(
-        "transform",
-        "translate(" + Math.round((left + right) / 2) + "px," + Math.round((top + bottom) / 2) + "px)",
-        "important"
-      );
+      place(Math.round((left + right) / 2), Math.round((top + bottom) / 2));
+    }
+    // Where the last pointer stood, so the next one glides from there like the native one.
+    let lastTip,
+      fresh = false,
+      glideMs = 0;
+    function place(x, y) {
+      const from = fresh && lastTip && Math.hypot(lastTip[0] - x, lastTip[1] - y) > 1 ? lastTip : null;
+      fresh = false;
+      lastTip = [x, y];
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      glideMs = from && !still ? Math.min(450, Math.max(180, Math.hypot(from[0] - x, from[1] - y) / 1.6)) : 0;
+      marker.style.setProperty("--glide", glideMs + "ms");
+      if (glideMs) {
+        marker.style.setProperty("transform", "translate(" + from[0] + "px," + from[1] + "px)", "important");
+        void marker.offsetWidth;
+        marker.style.setProperty(
+          "transition",
+          "transform " + glideMs + "ms cubic-bezier(.42,0,.58,1)",
+          "important"
+        );
+      } else marker.style.setProperty("transition", "none", "important");
+      marker.style.setProperty("transform", "translate(" + x + "px," + y + "px)", "important");
     }
     function schedule() {
       cancelAnimationFrame(frame);
@@ -53,22 +71,40 @@
         "all:initial!important;display:block!important;position:fixed!important;left:0!important;top:0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483647!important;";
       const shadow = marker.attachShadow({ mode: "closed" });
       const css = document.createElement("style");
+      // Same pointer as the native macOS one: a rounded translucent arrow, an "Agent" tag,
+      // and on a click a dip about the tip followed by a blue ring, after any glide.
       css.textContent =
-        "*{pointer-events:none!important}b{position:absolute;top:16px;left:12px;background:#005e53;color:white;border:1px solid white;border-radius:4px;padding:1px 4px;font:600 11px/15px system-ui}svg{position:absolute;left:-1px;top:-1px;width:20px;height:26px}i{position:absolute;left:-8px;top:-8px;width:14px;height:14px;border:2px solid #008e7f;border-radius:100%;animation:pulse .32s ease-out both}@keyframes pulse{from{transform:scale(.55);opacity:1}to{transform:scale(1.35);opacity:.25}}@media(prefers-reduced-motion:reduce){i{animation:none}}";
+        "*{pointer-events:none!important}" +
+        "svg{position:absolute;left:-3px;top:-3px;width:24px;height:26px;overflow:visible;transform-origin:3px 3px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}" +
+        "path{fill:rgba(24,24,27,.55);stroke:rgba(255,255,255,.9);stroke-width:1.5;stroke-linejoin:round}" +
+        "b{position:absolute;left:15px;top:17px;box-sizing:border-box;height:20px;padding:0 9px;border-radius:10px;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,27,.62);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);color:rgba(255,255,255,.95);font:600 11px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap}" +
+        "i{position:absolute;left:-20px;top:-20px;box-sizing:border-box;width:40px;height:40px;border-radius:50%;border:2px solid rgba(56,105,244,.9);background:rgba(56,105,244,.22);opacity:0;animation:ring .6s ease-out calc(var(--glide,0ms) + 90ms) both}" +
+        ".press{animation:press .22s var(--glide,0ms) both}" +
+        "@keyframes press{40%{transform:scale(.8)}}" +
+        "@keyframes ring{0%{transform:scale(.3);opacity:1}40%{opacity:1}to{transform:scale(1);opacity:0}}" +
+        "@media(prefers-reduced-motion:reduce){.press{animation:none}i{animation:none;opacity:0}}";
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 20 26");
+      svg.setAttribute("viewBox", "0 0 24 26");
       const path = document.createElementNS(svg.namespaceURI, "path");
-      path.setAttribute("d", "M1 1l4 22 5-7 8 1z");
-      path.setAttribute("fill", "#006b5e");
-      path.setAttribute("stroke", "white");
-      path.setAttribute("stroke-width", "1.6");
+      // The design file's arrow, hotspot (3, 3), drawn at 82% height like the native one.
+      path.setAttribute(
+        "d",
+        "M4.3 4.6C3.9 2.9 5.2 2.2 6.4 3.1L18.9 12.6C20.5 13.8 19.9 15.4 18.1 15.6L14.2 16.1C13.4 16.2 12.9 16.6 12.5 17.3L10.4 21C9.4 22.8 7.9 22.4 7.6 20.6Z"
+      );
+      path.setAttribute("transform", "translate(3 3) scale(1 .82) translate(-3 -3)");
       svg.append(path);
-      const label = document.createElement("b");
-      label.textContent = "Agent";
-      shadow.append(css, svg, label);
-      if (click) shadow.append(document.createElement("i"));
+      shadow.append(css, svg);
+      if (click) {
+        svg.classList.add("press");
+        shadow.append(document.createElement("i"));
+      } else {
+        const label = document.createElement("b");
+        label.textContent = "Agent";
+        shadow.append(label);
+      }
       document.documentElement.append(marker);
       anchor = el;
+      fresh = true;
       position();
       if (!marker) return;
       addEventListener("scroll", schedule, { capture: true, passive: true });

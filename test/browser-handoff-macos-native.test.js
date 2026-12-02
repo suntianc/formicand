@@ -222,9 +222,19 @@ test(
       const paused = await task.run({ operation: "list", groupName: "继续整理" });
       assert.ok(paused.ok);
       assert.ok(paused.pages.length && paused.pages.every((page) => page.paused));
+      // A new request of the same Task keeps the page it copied before instead of copying it again.
+      assert.ok(
+        paused.pages.some((page) => page.url === url + "/saved"),
+        JSON.stringify(paused.pages)
+      );
       assert.equal((await task.run({ operation: "open", url })).ok, false);
       assert.equal((await control("resume")).ok, true);
       assert.equal((await task.run({ operation: "open", url })).ok, true);
+      // ...and its new tab joins the Task's group under the name asked for now.
+      assert.deepEqual(
+        (await groups()).map(({ id, title }) => [id, title]),
+        [[group.id, "继续整理"]]
+      );
       assert.equal((await control("end")).ok, true);
       await task.close();
       assert.equal((await task.run({ operation: "list" })).ok, false);
