@@ -69,14 +69,14 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         live = true;
         reason = "";
         reconcile(message.tasks);
-      } else if (message.error) reason = "请更新本机浏览器连接程序。";
+      } else if (message.error) reason = chrome.i18n.getMessage("host_update_required");
     });
     port.onDisconnect.addListener(() => {
       const error = chrome.runtime.lastError?.message;
       if (watcher !== port) return;
       watcher = undefined;
       live = false;
-      reason = error || reason || "本机连接程序已断开";
+      reason = error || reason || chrome.i18n.getMessage("host_disconnected");
       if (automatic) retry();
       updatePopup();
     });
@@ -124,7 +124,7 @@ export function connectConversations({ host, version, start, updatePopup, platfo
     async control(id, op) {
       await ready;
       const scope = scopes.get(id);
-      if (!tasks.has(id)) throw Error("会话已结束");
+      if (!tasks.has(id)) throw Error(chrome.i18n.getMessage("session_ended"));
       if (op === "reconnect") {
         delete stopped[id];
         await saveStopped();
@@ -146,7 +146,7 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         stopped[stopKey(tasks.get(id))] = true;
         await saveStopped();
         scope?.end();
-      } else throw Error("此会话暂不可操作");
+      } else throw Error(chrome.i18n.getMessage("session_unavailable"));
     }
   };
 }

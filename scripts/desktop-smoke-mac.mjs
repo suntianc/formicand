@@ -28,7 +28,9 @@ const packagedMetadata = JSON.parse(
 );
 const originalVersion = packagedMetadata.version;
 await access(executablePath);
-await access(join(appPath, "Contents/Resources/app/browser-extension/manifest.json"));
+for (const file of ["manifest.json", "_locales/en/messages.json", "_locales/zh_CN/messages.json"]) {
+  await access(join(appPath, "Contents/Resources/app/browser-extension", file));
+}
 const plist = await readFile(join(appPath, "Contents/Info.plist"), "utf8");
 const iconFile = plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
 expect(iconFile).toBeTruthy();

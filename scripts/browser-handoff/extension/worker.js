@@ -285,7 +285,7 @@ async function popup(message) {
     (macOS ? ["pause", "resume", "end"] : ["reconnect", "end"]).includes(message.operation)
   )
     await connections.control(message.task, message.operation);
-  else throw Error("无效操作");
+  else throw Error(chrome.i18n.getMessage("popup_invalid_action"));
   return {};
 }
 chrome.runtime.onMessage.addListener((message, sender, respond) => {

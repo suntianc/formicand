@@ -545,6 +545,8 @@ Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通
 
 ### 使用已登录的 Chrome 浏览器
 
+扩展界面随 Chrome 或 Edge 的界面语言显示简体中文或英文，其他语言使用英文。
+
 在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。扩展菜单可以暂停或结束当前会话。网页终端这类画布内容扩展读不到也打不了字，`observe` 会返回 `nativeInput`；Agent 用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
 
 ### 操作本机窗口

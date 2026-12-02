@@ -15,7 +15,9 @@ if (!(Test-Path -LiteralPath $binary -PathType Leaf)) {
     [IO.File]::Move($staged, $binary)
   } finally { if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) } }
 }
-Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'extension') -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $extension -Force }
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'extension') | ForEach-Object {
+  Copy-Item -LiteralPath $_.FullName -Destination $extension -Recurse -Force
+}
 $key = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $extension 'manifest.json') | ConvertFrom-Json).key
 $sha = [Security.Cryptography.SHA256]::Create()
 try { $digest = $sha.ComputeHash([Convert]::FromBase64String($key)) } finally { $sha.Dispose() }

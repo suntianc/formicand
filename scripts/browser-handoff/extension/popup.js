@@ -1,8 +1,13 @@
 const $ = (id) => document.getElementById(id);
+const message = (key) => chrome.i18n.getMessage(key);
+document.documentElement.lang = message("popup_language");
+$("automatic-label").textContent = message("popup_automatic");
+$("connections").setAttribute("aria-label", message("popup_sessions"));
+
 let refreshId = 0;
 async function send(operation, extra = {}) {
   const result = await chrome.runtime.sendMessage({ operation, ...extra });
-  if (!result?.ok) throw Error(result?.error || "无法连接扩展");
+  if (!result?.ok) throw Error(result?.error || message("popup_unavailable"));
   return result;
 }
 function run(fn) {
@@ -26,13 +31,17 @@ function row(connection, supportsPause) {
   title.textContent = connection.label;
   section.append(title);
   if (connection.stopped)
-    section.append(button("重新连接", connection.id, supportsPause ? "resume" : "reconnect"));
+    section.append(button(message("popup_reconnect"), connection.id, supportsPause ? "resume" : "reconnect"));
   else if (connection.connected) {
     if (supportsPause)
       section.append(
-        button(connection.paused ? "继续" : "暂停", connection.id, connection.paused ? "resume" : "pause")
+        button(
+          message(connection.paused ? "popup_resume" : "popup_pause"),
+          connection.id,
+          connection.paused ? "resume" : "pause"
+        )
       );
-    section.append(button("结束控制", connection.id, "end"));
+    section.append(button(message("popup_end"), connection.id, "end"));
   }
   return section;
 }
@@ -47,8 +56,8 @@ async function refresh() {
   );
   $("notice").textContent = "";
   if (state.automatic) {
-    if (!state.live) $("notice").textContent = state.reason || "正在连接本机";
-    else if (!state.connections.length) $("notice").textContent = "等待会话使用浏览器";
+    if (!state.live) $("notice").textContent = state.reason || message("popup_connecting");
+    else if (!state.connections.length) $("notice").textContent = message("popup_waiting");
   }
 }
 chrome.runtime.onMessage.addListener((message, sender) => {

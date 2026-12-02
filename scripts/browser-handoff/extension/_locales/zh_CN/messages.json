@@ -1,0 +1,65 @@
+{
+  "extension_description": {
+    "message": "授权本机 Formicand 会话使用浏览器中的网页标签。"
+  },
+  "extension_action_title": {
+    "message": "Formicand 浏览器会话"
+  },
+  "popup_language": {
+    "message": "zh-CN"
+  },
+  "popup_automatic": {
+    "message": "自动连接本机会话"
+  },
+  "popup_sessions": {
+    "message": "浏览器会话"
+  },
+  "popup_reconnect": {
+    "message": "重新连接"
+  },
+  "popup_resume": {
+    "message": "继续"
+  },
+  "popup_pause": {
+    "message": "暂停"
+  },
+  "popup_end": {
+    "message": "结束控制"
+  },
+  "popup_connecting": {
+    "message": "正在连接本机"
+  },
+  "popup_waiting": {
+    "message": "等待会话使用浏览器"
+  },
+  "popup_unavailable": {
+    "message": "无法连接扩展"
+  },
+  "popup_invalid_action": {
+    "message": "无效操作"
+  },
+  "host_update_required": {
+    "message": "请更新本机浏览器连接程序。"
+  },
+  "host_disconnected": {
+    "message": "本机连接程序已断开"
+  },
+  "session_ended": {
+    "message": "会话已结束"
+  },
+  "session_unavailable": {
+    "message": "此会话暂不可操作"
+  },
+  "session_unresponsive": {
+    "message": "会话未响应，请更新并重新打开 Formicand 会话"
+  },
+  "session_disconnected": {
+    "message": "会话已断开，请确认桌面端已更新"
+  },
+  "session_update_required": {
+    "message": "此会话使用旧版工具，请更新桌面端后重试"
+  },
+  "session_access_ended": {
+    "message": "授权已结束"
+  }
+}

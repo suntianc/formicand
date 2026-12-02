@@ -32,10 +32,11 @@ function Install-AndCheckHost {
   }
   $hostManifest = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json
   if (!(Test-Path -LiteralPath $hostManifest.path -PathType Leaf)) { throw 'Registered host executable missing' }
-  $bundledExtension = Join-Path $Destination 'resources\browser-handoff\extension\manifest.json'
-  $installedExtension = Join-Path $extension 'manifest.json'
-  if ((Get-FileHash -LiteralPath $installedExtension).Hash -ne (Get-FileHash -LiteralPath $bundledExtension).Hash) {
-    throw 'Installed extension manifest differs from the bundled extension'
+  $bundledExtension = Join-Path $Destination 'resources\browser-handoff\extension'
+  foreach ($file in 'manifest.json','_locales\en\messages.json','_locales\zh_CN\messages.json') {
+    $installedHash = (Get-FileHash -LiteralPath (Join-Path $extension $file)).Hash
+    $bundledHash = (Get-FileHash -LiteralPath (Join-Path $bundledExtension $file)).Hash
+    if ($installedHash -ne $bundledHash) { throw "Installed extension file differs from the bundle: $file" }
   }
   if ($hostManifest.allowed_origins -notcontains 'chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/') {
     throw 'Packaged extension cannot connect to the registered host'
@@ -46,6 +47,7 @@ function Install-AndCheckHost {
 # retrying after release must restore the extension and the missing registration.
 Install-AndCheckHost
 Remove-Item -LiteralPath $keys[0]
+Set-Content -LiteralPath (Join-Path $extension '_locales\en\messages.json') -Value '{}'
 $installedManifest = Join-Path $extension 'manifest.json'
 Set-Content -LiteralPath $installedManifest -Value '{}'
 $lock = [IO.File]::Open($installedManifest, 'Open', 'ReadWrite', 'None')

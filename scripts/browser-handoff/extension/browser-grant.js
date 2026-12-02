@@ -298,12 +298,12 @@ export function createBrowserGrant({
   async function start() {
     const handshake = Promise.withResolvers();
     const timer = setTimeout(
-      () => handshake.reject(Error("会话未响应，请更新并重新打开 Formicand 会话")),
+      () => handshake.reject(Error(chrome.i18n.getMessage("session_unresponsive"))),
       5000
     );
     native.onDisconnect.addListener(() => {
       const reason = chrome.runtime.lastError?.message;
-      handshake.reject(Error(reason || "会话已断开，请确认桌面端已更新"));
+      handshake.reject(Error(reason || chrome.i18n.getMessage("session_disconnected")));
       end(connected ? "disconnected" : "failed");
     });
     native.onMessage.addListener((message) => {
@@ -314,7 +314,7 @@ export function createBrowserGrant({
       }
       if (message.type === "connected") {
         if (message.protocol !== 2) {
-          handshake.reject(Error("此会话使用旧版工具，请更新桌面端后重试"));
+          handshake.reject(Error(chrome.i18n.getMessage("session_update_required")));
           return;
         }
         native.postMessage({
@@ -334,7 +334,7 @@ export function createBrowserGrant({
     try {
       native.postMessage({ type: "connect", id: task, version });
       await handshake.promise;
-      if (!active) throw Error("授权已结束");
+      if (!active) throw Error(chrome.i18n.getMessage("session_access_ended"));
       await copiesReady;
       connected = true;
       discovering = true;
@@ -342,7 +342,7 @@ export function createBrowserGrant({
       for (const tab of tabs) if (!changed.has(tab.id)) index(tab);
       discovering = false;
       changed.clear();
-      if (!active) throw Error("授权已结束");
+      if (!active) throw Error(chrome.i18n.getMessage("session_access_ended"));
       heartbeat = setInterval(() => native.postMessage({ type: "heartbeat" }), 30000);
       updatePopup();
     } catch (error) {

@@ -1,0 +1,65 @@
+{
+  "extension_description": {
+    "message": "Let Formicand sessions on this computer use browser tabs."
+  },
+  "extension_action_title": {
+    "message": "Formicand browser sessions"
+  },
+  "popup_language": {
+    "message": "en"
+  },
+  "popup_automatic": {
+    "message": "Automatically connect to local sessions"
+  },
+  "popup_sessions": {
+    "message": "Browser sessions"
+  },
+  "popup_reconnect": {
+    "message": "Reconnect"
+  },
+  "popup_resume": {
+    "message": "Resume"
+  },
+  "popup_pause": {
+    "message": "Pause"
+  },
+  "popup_end": {
+    "message": "End control"
+  },
+  "popup_connecting": {
+    "message": "Connecting to the local app…"
+  },
+  "popup_waiting": {
+    "message": "Waiting for a session to use the browser"
+  },
+  "popup_unavailable": {
+    "message": "Couldn't connect to the extension."
+  },
+  "popup_invalid_action": {
+    "message": "Invalid action."
+  },
+  "host_update_required": {
+    "message": "Update Formicand's browser connector."
+  },
+  "host_disconnected": {
+    "message": "The local browser connector disconnected."
+  },
+  "session_ended": {
+    "message": "The session has ended."
+  },
+  "session_unavailable": {
+    "message": "This session is unavailable."
+  },
+  "session_unresponsive": {
+    "message": "The session didn't respond. Update Formicand and reopen the session."
+  },
+  "session_disconnected": {
+    "message": "The session disconnected. Check that the Formicand desktop app is up to date."
+  },
+  "session_update_required": {
+    "message": "This session uses an older browser tool. Update the Formicand desktop app and try again."
+  },
+  "session_access_ended": {
+    "message": "Browser access has ended."
+  }
+}

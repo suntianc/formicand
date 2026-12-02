@@ -124,7 +124,7 @@ for (const vendor of ["Edge", "Chrome"])
         headless: true,
         deviceScaleFactor: 1.5,
         ignoreDefaultArgs: ["--disable-extensions"],
-        args: ["--enable-unsafe-extension-debugging"]
+        args: ["--enable-unsafe-extension-debugging", "--lang=en-US"]
       });
       const pipe = await ctx.browser().newBrowserCDPSession();
       assert.equal((await pipe.send("Extensions.loadUnpacked", { path: ext })).id, id);
@@ -403,11 +403,16 @@ for (const vendor of ["Edge", "Chrome"])
       assert.equal(await platform.locator("output").textContent(), "");
       const popup = await ctx.newPage();
       await popup.goto("chrome-extension://" + id + "/popup.html");
+      assert.equal(await popup.locator("html").getAttribute("lang"), "en");
+      assert.equal(
+        await popup.evaluate(() => chrome.runtime.getManifest().action.default_title),
+        "Formicand browser sessions"
+      );
       assert.equal(await popup.locator("form,select").count(), 0);
       assert.ok(await popup.locator("h1 img").evaluate((img) => img.complete && img.naturalWidth > 0));
       const secondRow = popup.locator("#connections section").filter({ hasText: "Second conversation" });
-      await secondRow.getByRole("button", { name: "结束控制" }).waitFor();
-      assert.deepEqual(await secondRow.getByRole("button").allTextContents(), ["结束控制"]);
+      await secondRow.getByRole("button", { name: "End control" }).waitFor();
+      assert.deepEqual(await secondRow.getByRole("button").allTextContents(), ["End control"]);
       await secondCopy.bringToFront();
       await secondCopy.evaluate(() => {
         const frame = document.createElement("iframe");
@@ -450,7 +455,7 @@ for (const vendor of ["Edge", "Chrome"])
       await secondCopy.locator("input[type=password]").evaluate((el) => el.remove());
       const afterLogin = await second.execute({ operation: "observe", pageId: separate.pageId });
       assert.equal(afterLogin.ok, true, afterLogin.text);
-      await popup.getByLabel("自动连接本机会话").uncheck();
+      await popup.getByLabel("Automatically connect to local sessions").uncheck();
       await until(
         () => second.execute({ operation: "list" }),
         (r) => !r.extensionConnected,
