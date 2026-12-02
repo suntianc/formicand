@@ -4,6 +4,7 @@
 use crate::canvas::{measure, Canvas};
 use std::{
     cell::RefCell,
+    sync::LazyLock,
     time::{Duration, Instant},
 };
 use windows::{
@@ -25,6 +26,16 @@ pub const TIMER: usize = 2;
 const CUE: Duration = Duration::from_millis(1500);
 const RIPPLE: Duration = Duration::from_millis(600);
 const FADE: Duration = Duration::from_millis(300);
+
+pub static CAPTURE_OVERLAYS: LazyLock<bool> = LazyLock::new(|| {
+    std::env::var_os("FORMICAND_OVERLAY_CAPTURE").as_deref() == Some(std::ffi::OsStr::new("1"))
+});
+
+pub unsafe fn apply_capture_policy(hwnd: HWND) {
+    if !*CAPTURE_OVERLAYS {
+        let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+    }
+}
 
 #[derive(Clone)]
 pub enum Cue {
@@ -453,6 +464,6 @@ unsafe fn create_marker(owner: HWND) -> Option<HWND> {
         None,
     )
     .ok()?;
-    let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+    apply_capture_policy(hwnd);
     Some(hwnd)
 }

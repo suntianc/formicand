@@ -26,17 +26,20 @@ impl Drop for Fixture {
 }
 impl Fixture {
     #[track_caller]
-    fn reply(&mut self) -> Value {
-        let line = self
-            .output
-            .recv_timeout(Duration::from_secs(10))
-            .expect("fixture reply timed out");
+    fn reply(&mut self, operation: &str) -> Value {
+        let line = match self.output.recv_timeout(Duration::from_secs(10)) {
+            Ok(line) => line,
+            Err(error) => panic!(
+                "fixture reply for {operation:?} failed: {error} (pid {})",
+                self.child.id()
+            ),
+        };
         serde_json::from_str(&line).expect("valid fixture response")
     }
     #[track_caller]
     fn command(&mut self, operation: &str) -> Value {
         writeln!(self.child.stdin.as_mut().unwrap(), "{operation}").unwrap();
-        self.reply()
+        self.reply(operation)
     }
 }
 #[track_caller]
@@ -73,6 +76,13 @@ fn rect(hwnd: HWND) -> RECT {
 }
 fn visible(hwnd: HWND) -> bool {
     unsafe { IsWindowVisible(hwnd).as_bool() }
+}
+fn assert_overlay_capture(hwnd: HWND) {
+    let mut affinity = 0;
+    unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }.unwrap();
+    let capture =
+        std::env::var_os("FORMICAND_OVERLAY_CAPTURE").as_deref() == Some(std::ffi::OsStr::new("1"));
+    assert_eq!(affinity, if capture { 0 } else { WDA_EXCLUDEFROMCAPTURE.0 });
 }
 fn wait_for_typing(fixture: &mut Fixture, count: usize) -> Value {
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -120,7 +130,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         }
     });
     let mut fixture = Fixture { child, output };
-    let targets = fixture.reply();
+    let targets = fixture.reply("startup");
     let target: Target = serde_json::from_value(targets["targets"][0].clone()).unwrap();
     let b = targets["targets"][1]["windowId"].as_u64().unwrap();
     let mut focus = fixture.command("cover-without-focus");
@@ -150,6 +160,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     assert!(!visible(bar));
     takeover::bind(Some((&target, "fixture", true)));
     await_state(|| visible(bar) && title(bar).contains("正在操作"));
+    assert_overlay_capture(bar);
     let name = targets["programDescription"]
         .as_str()
         .map(str::trim)
@@ -181,7 +192,11 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     assert!(limited_elements.len() <= 1);
     assert_eq!(limited["accessibility"]["truncated"], true);
     let first = observe(&mut driver, 200).unwrap();
-    assert_eq!(focus["foreground"], fixture.command("state")["foreground"]);
+    // Foreground ownership is desktop-wide; check it at the end of the observation.
+    assert_eq!(
+        unsafe { GetForegroundWindow() }.0 as usize as u64,
+        foreground
+    );
     let element = |frame: &Value, name: &str| {
         frame["accessibility"]["elements"]
             .as_array()
@@ -233,6 +248,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         })
     };
     await_state(at_button);
+    assert_overlay_capture(marker().unwrap());
     thread::sleep(Duration::from_millis(100));
     assert!(
         at_button(),

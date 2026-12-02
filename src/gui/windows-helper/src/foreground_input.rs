@@ -3,10 +3,10 @@
 //! Cua Driver only posts background input, which Chromium web content ignores. Once the
 //! task has activated the window, the system input queue reaches whatever has focus in it.
 use crate::rpc::{reject, NativeError};
-use std::{thread, time::Duration};
+use std::{mem::size_of, thread, time::Duration};
 use windows::Win32::{
-    Foundation::HWND,
-    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::GetForegroundWindow},
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::{Controls::EM_REPLACESEL, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 pub fn owns_foreground(hwnd: HWND) -> bool {
@@ -112,8 +112,52 @@ pub fn press(hwnd: HWND, keys: &[&str]) -> Result<(), NativeError> {
     }
 }
 
-/// Types text one character at a time so terminal emulators see ordered key events.
+/// RichEdit in modern Notepad can repeat the last Unicode packet when several queue up.
+/// Insert at its selection as one undoable edit. Other controls keep their keyboard semantics.
+fn focused_rich_edit(hwnd: HWND) -> Option<HWND> {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        GetGUIThreadInfo(0, &mut info).ok()?;
+        let edit = info.hwndFocus;
+        (info.hwndActive == hwnd
+            && !edit.is_invalid()
+            && GetAncestor(edit, GA_ROOT) == hwnd
+            && crate::target::class(edit) == "RichEditD2DPT"
+            && GetWindowLongPtrW(edit, GWL_STYLE) & (ES_READONLY | ES_PASSWORD) as isize == 0)
+            .then_some(edit)
+    }
+}
+
 pub fn type_text(hwnd: HWND, text: &str) -> Result<(), NativeError> {
+    if let Some(edit) = focused_rich_edit(hwnd) {
+        let text = text.replace('\r', "").replace('\n', "\r");
+        if text.is_empty() {
+            return Ok(());
+        }
+        let wide = windows::core::HSTRING::from(text);
+        if focused_rich_edit(hwnd) != Some(edit) {
+            return Err(reject("foreground_lost"));
+        }
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                edit,
+                EM_REPLACESEL,
+                WPARAM(1),
+                LPARAM(wide.as_ptr() as isize),
+                SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+                2000,
+                None,
+            )
+        };
+        return if sent.0 != 0 {
+            Ok(())
+        } else {
+            Err(("input_failed", "unknown"))
+        };
+    }
     let mut sent = false;
     let mut units = [0u16; 2];
     for ch in text.chars() {
