@@ -176,6 +176,13 @@ test("steering reaches the next model call while queued input waits until the cu
     const firstFold = page.locator(".execution-history").first();
     await expect(firstFold).toBeVisible();
     await expect(firstFold).not.toHaveAttribute("open", "");
+    // The interjection's time, copy and edit row sits outside the flow, inside the message's bottom margin.
+    await instruction.hover();
+    const actionsBottom = await instruction.evaluate(
+      (node) => node.querySelector(".user-message-actions").getBoundingClientRect().bottom
+    );
+    const nextTop = await instruction.evaluate((node) => node.nextElementSibling.getBoundingClientRect().top);
+    expect(actionsBottom).toBeLessThanOrEqual(nextTop);
     await expect(page.locator(".execution-continuation")).toHaveCount(0);
     await firstFold.locator(":scope > summary").click();
     await expect(firstFold.locator(".process-segment")).toHaveCount(1);
