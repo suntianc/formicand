@@ -5,36 +5,53 @@ const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
 const owners = new Map();
 const groupColors = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"];
-// Keep the identity of actual copies across extension reloads. A group name alone can also belong to a user tab.
+// What each Formicand conversation left in this browser: its tab group and working pages, with
+// their page IDs and the user tab each copy was made from. A later connection of the same
+// conversation, such as after the Agent released control, resumes from it: the old page IDs
+// still work and the source tabs stay out of the list, so nothing is copied a second time.
+const records = new Map();
+// Working tab -> its group, across conversations. A group name alone can also belong to a user tab.
 const copies = new Map();
-const copyKey = (id) => "workingTab:" + id;
-const copiesReady = chrome.storage.local.get(null).then(async (saved) => {
+const recordKey = (key) => "conversation:" + key;
+function saveRecord(key) {
+  const record = records.get(key);
+  if (record && Object.keys(record.pages).length)
+    return chrome.storage.local.set({ [recordKey(key)]: record });
+  records.delete(key);
+  return chrome.storage.local.remove(recordKey(key));
+}
+const recordsReady = chrome.storage.local.get(null).then(async (saved) => {
   const tabs = new Map((await chrome.tabs.query({})).map((tab) => [tab.id, tab]));
-  const expired = [];
-  for (const [key, group] of Object.entries(saved)) {
-    if (!key.startsWith("workingTab:")) continue;
-    const id = Number(key.slice("workingTab:".length));
-    if (tabs.get(id)?.groupId === group) copies.set(id, group);
-    else expired.push(key);
+  for (const [name, record] of Object.entries(saved)) {
+    if (!name.startsWith("conversation:")) continue;
+    for (const [id, page] of Object.entries(record.pages))
+      if (tabs.get(Number(id))?.groupId === page.group) copies.set(Number(id), page.group);
+      else delete record.pages[id];
+    records.set(name.slice("conversation:".length), record);
+    await saveRecord(name.slice("conversation:".length));
   }
-  if (expired.length) await chrome.storage.local.remove(expired);
 });
 function forgetCopy(id) {
-  if (copies.delete(id)) void chrome.storage.local.remove(copyKey(id));
+  copies.delete(id);
+  for (const [key, record] of records)
+    if (record.pages[id]) {
+      delete record.pages[id];
+      void saveRecord(key);
+    }
 }
-// Each browser request of a Task opens a new connection, so the Task's group is
-// remembered by its stable key: later copies join it instead of starting another.
-const taskGroupKey = (taskKey) => "taskGroup:" + taskKey;
-async function taskGroupOf(taskKey) {
-  if (!taskKey) return -1;
-  const key = taskGroupKey(taskKey);
-  const groupId = (await chrome.storage.local.get(key))[key];
-  if (!Number.isInteger(groupId)) return -1;
-  if (await chrome.tabGroups.get(groupId).catch(() => null)) return groupId;
-  await chrome.storage.local.remove(key);
-  return -1;
+function rememberPage(s) {
+  const record = records.get(s.recordKey) ?? { group: s.groupId, pages: {} };
+  record.group = s.groupId;
+  record.pages[s.tabId] = { pageId: s.id, group: s.groupId, source: s.sourceTabId };
+  records.set(s.recordKey, record);
+  copies.set(s.tabId, s.groupId);
+  return saveRecord(s.recordKey);
 }
-// A copy this Task made earlier and no live connection owns is the Task's own page again.
+async function recordOf(key) {
+  await recordsReady;
+  return records.get(key);
+}
+// A copy this conversation made earlier and no live connection owns is its own page again.
 function adoptCopy(s, tab) {
   if (owners.has(tab.id) || tab.groupId < 0 || copies.get(tab.id) !== tab.groupId) return false;
   owners.set(tab.id, s);
@@ -61,13 +78,14 @@ const connections = connectConversations({
       host,
       version,
       task,
-      taskKey,
+      recordKey: taskKey ?? "connection:" + task,
       label,
       initiallyPaused,
       groupCopy,
-      taskGroupOf,
+      recordOf,
+      rememberPage,
+      forgetCopy,
       adoptCopy,
-      copiesReady,
       isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId),
       site,
       bind,
@@ -147,15 +165,11 @@ async function groupCopy(s, groupName) {
   await serializeLayout(async () => {
     if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
     const peer = [...owners.values()].find(
-      (p) =>
-        p !== s &&
-        (s.taskKey ? p.taskKey === s.taskKey : p.task === s.task) &&
-        p.windowId === s.windowId &&
-        p.groupId >= 0
+      (p) => p !== s && p.recordKey === s.recordKey && p.windowId === s.windowId && p.groupId >= 0
     );
     let existing = peer?.groupId ?? -1;
     if (existing < 0) {
-      const saved = await taskGroupOf(s.taskKey);
+      const saved = (await recordOf(s.recordKey))?.group ?? -1;
       const group = saved >= 0 ? await chrome.tabGroups.get(saved).catch(() => null) : null;
       if (group?.windowId === s.windowId) existing = saved;
     }
@@ -167,11 +181,7 @@ async function groupCopy(s, groupName) {
       ...(existing >= 0 ? { groupId: existing } : {})
     });
     s.groupId = groupId;
-    copies.set(s.tabId, groupId);
-    await chrome.storage.local.set({
-      [copyKey(s.tabId)]: groupId,
-      ...(s.taskKey ? { [taskGroupKey(s.taskKey)]: groupId } : {})
-    });
+    await rememberPage(s);
     if (existing < 0)
       await chrome.tabGroups.update(groupId, {
         title: groupName || "Formicand · " + s.label.slice(0, 35),

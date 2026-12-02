@@ -227,9 +227,17 @@ test(
         paused.pages.some((page) => page.url === url + "/saved"),
         JSON.stringify(paused.pages)
       );
+      // ...under the same page ID, and leaves out the user's tab it was copied from.
+      assert.deepEqual(
+        paused.pages.filter((page) => page.url === url + "/original").map((page) => page.pageId),
+        [identity.pageId],
+        JSON.stringify(paused.pages)
+      );
       assert.equal((await task.run({ operation: "open", url })).ok, false);
       assert.equal((await control("resume")).ok, true);
       assert.equal((await task.run({ operation: "open", url })).ok, true);
+      const resumed = await task.run({ operation: "observe", pageId: identity.pageId });
+      assert.ok(resumed.ok && resumed.text.includes("My favourites"), JSON.stringify(resumed));
       // ...and its new tab joins the Task's group under the name asked for now.
       assert.deepEqual(
         (await groups()).map(({ id, title }) => [id, title]),
