@@ -539,7 +539,7 @@ npx --yes --package=playwright-core@1.63.0 playwright-core install chromium
 
 #### Windows 已登录标签页
 
-Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通网页标签。Windows 安装包会在安装和升级时为当前用户注册浏览器通信宿主。首次使用时，在 Chrome 或 Edge 的扩展管理页打开开发者模式，选择“加载已解压的扩展”，打开 `%LOCALAPPDATA%\Formicand\BrowserHandoff\extension`。从源码运行时，先在 PowerShell 执行 `scripts\browser-handoff\install.ps1`。企业策略禁用扩展时，请联系浏览器管理员。
+Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通网页标签。Windows 安装包会在安装和升级时为当前用户注册浏览器通信宿主。手动安装扩展时，在 Chrome 或 Edge 的扩展管理页打开开发者模式，选择“加载已解压的扩展”，打开 `%LOCALAPPDATA%\Formicand\BrowserHandoff\extension`。从源码运行时，先在 PowerShell 执行 `scripts\browser-handoff\install.ps1`。企业策略禁用扩展时，请联系浏览器管理员。
 
 扩展启用后，直接在会话中说要查看哪个网页。首次查看时，扩展在同一浏览器配置中按原网址打开后台副本，放入以会话命名的标签组。副本可沿用网站的登录 Cookie，原标签仍在原处，未提交的表单留在原页。后续操作复用这个副本，详情页也在同一组内后台打开。不同会话可以分别使用同一网页的副本。在副本里点击或输入后，Agent 可以重新观察并继续操作。会话和扩展中都可以结束控制。会话下次需要网页时会复用已有连接，或在断开后自动重连。关闭扩展的自动连接开关可持续停用。Windows 上的隔离浏览器仍可用于需要全新登录状态的任务。
 
@@ -547,7 +547,9 @@ Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通
 
 扩展界面随 Chrome 或 Edge 的界面语言显示简体中文或英文，其他语言使用英文。
 
-在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。同一会话结束控制后再用网页，仍接着用原来的副本和页面 ID，不再复制原标签。长文本或多行文本用扩展的 `paste` 以粘贴事件送进网页，不读也不改系统剪贴板；不指定控件时送到页面里的网页终端或当前编辑器，`enter: true` 会接着按回车。网页终端这类画布内容扩展读不到，`observe` 会返回 `nativeInput`；Agent 先试 `paste`，页面不接收时再用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。扩展不会自行暂停或结束 Agent：用户在同一网页里点击或输入，只会让 Agent 下次动作前重新观察；遇到验证码时 Agent 在对话里请用户输入；要停下 Agent 就在 Formicand 里停止任务。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
+在 macOS 或 Windows 上切换到 Chrome 应用商店版时，先更新桌面端，再在同一浏览器个人资料中停用手动加载的 Formicand，避免重复连接。
+
+在 macOS 上手动安装时，在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。同一会话结束控制后再用网页，仍接着用原来的副本和页面 ID，不再复制原标签。长文本或多行文本用扩展的 `paste` 以粘贴事件送进网页，不读也不改系统剪贴板；不指定控件时送到页面里的网页终端或当前编辑器，`enter: true` 会接着按回车。网页终端这类画布内容扩展读不到，`observe` 会返回 `nativeInput`；Agent 先试 `paste`，页面不接收时再用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。扩展不会自行暂停或结束 Agent：用户在同一网页里点击或输入，只会让 Agent 下次动作前重新观察；遇到验证码时 Agent 在对话里请用户输入；要停下 Agent 就在 Formicand 里停止任务。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
 
 ### 操作本机窗口
 

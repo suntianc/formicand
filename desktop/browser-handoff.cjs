@@ -4,7 +4,10 @@ const { randomUUID } = require("node:crypto");
 const { backendExecutable } = require("./backend-executable.cjs");
 
 const hostName = "com.formicand.browser_handoff";
-const origin = "chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/";
+const extensionOrigins = [
+  "chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/",
+  "chrome-extension://ehfbjpbijognohneppdfbplkcmceimif/"
+];
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 async function publish(file, text, mode) {
@@ -53,7 +56,7 @@ async function installBrowserHandoff({
         description: "Formicand browser tab handoff",
         path: launcher,
         type: "stdio",
-        allowed_origins: [origin]
+        allowed_origins: extensionOrigins
       },
       null,
       2
