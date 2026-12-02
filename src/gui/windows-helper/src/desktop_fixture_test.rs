@@ -25,6 +25,7 @@ impl Drop for Fixture {
     }
 }
 impl Fixture {
+    #[track_caller]
     fn reply(&mut self) -> Value {
         let line = self
             .output
@@ -32,11 +33,13 @@ impl Fixture {
             .expect("fixture reply timed out");
         serde_json::from_str(&line).expect("valid fixture response")
     }
+    #[track_caller]
     fn command(&mut self, operation: &str) -> Value {
         writeln!(self.child.stdin.as_mut().unwrap(), "{operation}").unwrap();
         self.reply()
     }
 }
+#[track_caller]
 fn await_state(check: impl Fn() -> bool) {
     let until = Instant::now() + Duration::from_secs(4);
     while !check() {
@@ -147,8 +150,12 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
     assert!(!visible(bar));
     takeover::bind(Some((&target, "fixture", true)));
     await_state(|| visible(bar) && title(bar).contains("正在操作"));
-    // The status box names the program without ".exe" (a test binary has no description).
-    assert!(title(bar).contains(target.application.trim_end_matches(".exe")));
+    let name = targets["programDescription"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&target.application))
+        .unwrap_or_else(|| target.application.trim_end_matches(".exe"));
+    assert_eq!(title(bar), format!("正在操作 {name}"));
     assert_ne!(
         unsafe { GetWindowLongW(bar, GWL_EXSTYLE) } as u32 & WS_EX_NOACTIVATE.0,
         0
@@ -169,34 +176,9 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         .map_err(|e| e.0)
     };
     let limited = observe(&mut driver, 1).unwrap();
-    if limited["accessibility"]["elements"]
-        .as_array()
-        .unwrap()
-        .is_empty()
-    {
-        // Shows whether Cua Driver sent no element or one this adapter skips.
-        let raw = driver
-            .call(
-                "get_window_state",
-                serde_json::json!({"pid":target.pid,"window_id":target.window_id,"session":"fixture",
-                    "tree_format":"both","max_elements":1,"timeout_ms":4000,"verbose":true,
-                    "include_screenshot":false,"include_accessibility_tree":true}),
-                false,
-            )
-            .map(|reply| {
-                let state = &reply["structuredContent"];
-                serde_json::json!({"elements":state["elements"],"observations":state["observations"],
-                    "truncated":state["truncated"],"elements_complete":state["elements_complete"]})
-            });
-        eprintln!("Cua Driver state with max_elements 1: {raw:?}");
-    }
-    assert_eq!(
-        limited["accessibility"]["elements"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    // The native walk counts visited nodes, including the non-actionable window root.
+    let limited_elements = limited["accessibility"]["elements"].as_array().unwrap();
+    assert!(limited_elements.len() <= 1);
     assert_eq!(limited["accessibility"]["truncated"], true);
     let first = observe(&mut driver, 200).unwrap();
     assert_eq!(focus["foreground"], fixture.command("state")["foreground"]);
@@ -225,21 +207,29 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         &json!({"action":{"type":"press","elementId":button["elementId"]},"frame":frame(&next)}),
     )
     .unwrap();
-    await_state(|| {
-        marker().is_some_and(|pointer| {
-            let (b, r) = (rect(bar), rect(pointer));
-            r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom
-        })
-    });
-    // Reveal only our disposable target, without activating it, during the same pulse.
+    assert_eq!(fixture.command("state")["counts"], json!([1, 0]));
+    assert!(visible(bar) && marker().is_none());
+    // A covered target has no visible cursor. Exercise the next action on the revealed window.
     let hwnd = HWND(target.window_id as *mut _);
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) }.unwrap();
+    let next = observe(&mut driver, 200).unwrap();
+    let button = element(&next, "Fixture Button 0");
+    window_actions::act(
+        &mut driver,
+        &target,
+        "fixture",
+        &json!({"action":{"type":"press","elementId":button["elementId"]},"frame":frame(&next)}),
+    )
+    .unwrap();
     let center = &next["frame"]["elementPoints"][button["elementId"].as_str().unwrap()];
+    // The click hotspot is 32 logical pixels from the top-left of the cursor window.
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+    let hotspot = (32.0 * f64::from(dpi) / 96.0).round() as i32;
     let at_button = || {
         marker().is_some_and(|pointer| {
             let r = rect(pointer);
-            center[0] == (r.left + r.right) / 2 && center[1] == (r.top + r.bottom) / 2
+            center[0] == r.left + hotspot && center[1] == r.top + hotspot
         })
     };
     await_state(at_button);
@@ -257,7 +247,7 @@ fn covered_window_can_be_observed_and_controlled_without_redirecting_input() {
         fixture.command("state")
     };
     assert_eq!(state["saved"][0], "A draft");
-    assert_eq!(state["counts"], json!([1, 0]));
+    assert_eq!(state["counts"], json!([2, 0]));
     assert_eq!(state["foreground"], foreground);
     assert_eq!(state["focusLosses"], 0);
     assert_eq!(fixture.command("minimize")["minimized"], true);

@@ -37,7 +37,7 @@ export function createTaskRunControl({
   readWindowDevelopment,
   appendRunEvent,
   subagents,
-  onTaskCancelling,
+  releaseTaskWindows,
   finalizeSessionRun,
   cancellations,
   mainCapacity,
@@ -61,7 +61,7 @@ export function createTaskRunControl({
   readWindowDevelopment: RunServicePorts["readWindowDevelopment"];
   appendRunEvent: RunServicePorts["appendRunEvent"];
   subagents: RunServicePorts["subagents"];
-  onTaskCancelling: NonNullable<RunServicePorts["onTaskCancelling"]>;
+  releaseTaskWindows: NonNullable<RunServicePorts["releaseTaskWindows"]>;
   finalizeSessionRun: ReturnType<typeof createResidentMainSettlement>["finalizeSessionRun"];
   cancellations: Set<string>;
   mainCapacity: RunServicePorts["mainCapacity"];
@@ -303,6 +303,7 @@ export function createTaskRunControl({
         timeoutMs: 0
       });
       if (!turnActive && !coordination.pending.length) return { refused: "no_active_turn" as const };
+      releaseTaskWindows(taskId);
       // A pause still waiting for its boundary would otherwise be recorded
       // when the aborted turn settles.
       if (location.task.pause) await location.store.updateTask(taskId, { pause: undefined });
@@ -348,7 +349,7 @@ export function createTaskRunControl({
   function cancelTask(taskId: string) {
     return serialize(taskId, async () => {
       const location = await locateTask(taskId);
-      onTaskCancelling(taskId);
+      releaseTaskWindows(taskId);
       const settleCancellation = async (task: TaskRecord) => {
         const cancelledRunId = location.task.activeRunId;
         if (cancelledRunId && task.activeRunId === cancelledRunId)

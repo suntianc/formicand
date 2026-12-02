@@ -226,7 +226,8 @@ impl View {
         if canvas.present(hwnd, x, y, 255) {
             self.drawn = key;
             // The title carries the state for screen readers and the desktop fixture test.
-            let _ = SetWindowTextW(hwnd, &windows::core::HSTRING::from(line));
+            let title = note.map_or_else(|| line.to_owned(), |note| format!("{line} · {note}"));
+            let _ = SetWindowTextW(hwnd, &windows::core::HSTRING::from(title));
             if !IsWindowVisible(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
