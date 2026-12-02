@@ -55,7 +55,13 @@ test(
         req.url === "/typing"
           ? '<input id="typing" autofocus>'
           : req.url === "/terminal"
-            ? '<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas>'
+            ? // Like xterm.js: a canvas, plus a hidden textarea that reads paste events and Enter.
+              '<div class="xterm"><canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas>' +
+              '<textarea class="xterm-helper-textarea" style="position:absolute;opacity:0;left:-9999em"></textarea></div>' +
+              '<textarea aria-label="Notes" style="position:fixed;top:0;left:0"></textarea><script>' +
+              'const t = document.querySelector(".xterm-helper-textarea"); window.received = "";' +
+              't.addEventListener("paste", (e) => { e.stopPropagation(); received += e.clipboardData.getData("text/plain"); });' +
+              't.addEventListener("keydown", (e) => { if (e.key === "Enter") received += "\\r"; });</script>'
             : req.headers.cookie?.includes("probe=mine")
               ? '<a href="/saved">My favourites</a><p>' +
                 (req.url === "/saved" ? "Verified saved item" : "Start") +
@@ -188,13 +194,31 @@ test(
       const terminal = await task.run({ operation: "open", url: url + "/terminal" });
       const canvas = await task.run({ operation: "observe", pageId: terminal.pageId });
       assert.equal(JSON.parse(canvas.text).nativeInput, true, canvas.text);
+      const terminalPage = context.pages().find((page) => page.url() === url + "/terminal");
+      assert.ok(terminalPage);
+      // Long text goes in as a paste event: to the terminal by default, to a field by its ID.
+      const pasted = await task.run({
+        operation: "paste",
+        pageId: terminal.pageId,
+        text: "echo one\necho two",
+        enter: true
+      });
+      assert.ok(pasted.ok, JSON.stringify(pasted));
+      assert.equal(await terminalPage.evaluate(() => globalThis.received), "echo one\necho two\r");
+      const notes = JSON.parse(canvas.text).controls.find((control) => control.name === "Notes");
+      const filled = await task.run({
+        operation: "paste",
+        pageId: terminal.pageId,
+        text: "a\nb",
+        elementId: notes.id
+      });
+      assert.ok(filled.ok, JSON.stringify(filled));
+      assert.equal(await terminalPage.locator("textarea[aria-label=Notes]").inputValue(), "a\nb");
       const shown = await task.run({ operation: "show", pageId: terminal.pageId });
       assert.ok(shown.ok, JSON.stringify(shown));
       assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
       assert.equal(await selected(), url + "/terminal");
       // Native input after show comes from the Agent and must not pause the page as a takeover.
-      const terminalPage = context.pages().find((page) => page.url() === url + "/terminal");
-      assert.ok(terminalPage);
       await terminalPage.mouse.click(20, 20);
       await terminalPage.keyboard.type("ls");
       const afterNative = await task.run({ operation: "observe", pageId: terminal.pageId });

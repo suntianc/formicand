@@ -81,7 +81,7 @@ const HOST_TOOLS = new Set([
 ]);
 const MUTATIONS = new Set(["computer_act", "computer_open_app", "browser_act", "browser_open"]);
 // Extension reads (list, observe, show) send no page input.
-const HANDOFF_MUTATIONS = new Set(["open", "click", "fill", "select"]);
+const HANDOFF_MUTATIONS = new Set(["open", "click", "fill", "select", "paste"]);
 const mutates = (call: Pick<CallSummary, "toolName" | "operation">) =>
   MUTATIONS.has(call.toolName) ||
   (call.toolName === "browser_handoff" && HANDOFF_MUTATIONS.has(call.operation ?? ""));

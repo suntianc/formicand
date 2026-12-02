@@ -44,6 +44,15 @@ export const handoffInput = z.discriminatedUnion("operation", [
     .strict(),
   z.object({ operation: z.literal("observe"), groupName, pageId: z.uuid() }).strict(),
   z.object({ operation: z.literal("show"), pageId: z.uuid() }).strict(),
+  z
+    .object({
+      operation: z.literal("paste"),
+      pageId: z.uuid(),
+      text: z.string().min(1).max(65536),
+      elementId: token.optional(),
+      enter: z.boolean().optional()
+    })
+    .strict(),
   ...(["click", "fill", "select"] as const).map((operation) =>
     z
       .object({
