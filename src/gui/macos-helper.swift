@@ -22,17 +22,6 @@ final class AXScan {
 func fail(_ message: String, _ code: String = "native_rejected") throws -> Never {
     throw Failure(message: message, code: code, dispatchStatus: inputDispatchStatus)
 }
-/// Seconds since the person last used the keyboard or pointer. Input this helper posts to a
-/// process never enters the session event stream, so the Agent's own input does not count.
-func humanIdleSeconds() -> Double {
-    CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-}
-/// The Agent waits while the person works in the target app, or anywhere before taking the foreground.
-func refuseWhileHumanActive(_ app: NSRunningApplication, activating: Bool, _ message: String) throws {
-    guard humanIdleSeconds() < 1.5,
-          activating || NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
-    try fail(message, "user_active")
-}
 /// Electron apps build their accessibility tree only after an assistive client asks for it.
 func requestManualAccessibility(_ pid: pid_t) async {
     let app = AXUIElementCreateApplication(pid)
@@ -723,7 +712,6 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
         }
         let blocked = controlBlockReason()
         if !blocked.isEmpty { try fail(blocked) }
-        try refuseWhileHumanActive(app, activating: type == "activate", "用户正在操作电脑，这一步没有发出；等几秒后重新观察再试")
         let targetElement = windowElement(app.processIdentifier, frame)
         NSApp.setActivationPolicy(.accessory)
         var cursor: NSPanel?
@@ -832,12 +820,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             try ensureKeyboardTarget(request, app, windowID, frame)
             indicate(windowCursorPoint(frame), label: "输入中")
             for (index, character) in text.enumerated() {
-                if index % 32 == 0 {
-                    try ensureKeyboardTarget(request, app, windowID, frame)
-                    if index > 0 {
-                        try refuseWhileHumanActive(app, activating: false, "用户开始操作这个窗口，输入在第 \(index) 个字后停下；重新观察后再决定")
-                    }
-                }
+                if index % 32 == 0 { try ensureKeyboardTarget(request, app, windowID, frame) }
                 try postKey(0, [], app.processIdentifier, text: String(character))
                 try await Task.sleep(nanoseconds: 2_000_000)
             }
