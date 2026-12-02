@@ -192,6 +192,13 @@ test(
       assert.ok(shown.ok, JSON.stringify(shown));
       assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
       assert.equal(await selected(), url + "/terminal");
+      // Native input after show comes from the Agent and must not pause the page as a takeover.
+      const terminalPage = context.pages().find((page) => page.url() === url + "/terminal");
+      assert.ok(terminalPage);
+      await terminalPage.mouse.click(20, 20);
+      await terminalPage.keyboard.type("ls");
+      const afterNative = await task.run({ operation: "observe", pageId: terminal.pageId });
+      assert.ok(afterNative.ok, JSON.stringify(afterNative));
       await typing.bringToFront();
       // After the background typing check, select the working tab as a user would.
       const working = context.pages().find((page) => page.url() === url + "/saved");

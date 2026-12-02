@@ -442,19 +442,22 @@ for (const vendor of ["Edge", "Chrome"])
       });
       const iframeLogin = await second.execute({ operation: "observe", pageId: separate.pageId });
       assert.equal(iframeLogin.ok, false);
-      assert.match(iframeLogin.text, /身份验证/);
+      assert.match(iframeLogin.text, /验证码/);
       await frame.locator("input").evaluate((el) => el.remove());
       await secondCopy.evaluate(() => {
         const password = document.createElement("input");
         password.type = "password";
         document.body.append(password);
       });
+      // A sign-in page stays usable with saved credentials; the password field itself is never exposed.
       const login = await second.execute({ operation: "observe", pageId: separate.pageId });
-      assert.equal(login.ok, false);
-      assert.match(login.text, /身份验证/);
+      assert.equal(login.ok, true, login.text);
+      assert.ok(
+        !JSON.parse(login.text).controls.some(
+          (control) => control.role === "input" && /password/i.test(control.name)
+        )
+      );
       await secondCopy.locator("input[type=password]").evaluate((el) => el.remove());
-      const afterLogin = await second.execute({ operation: "observe", pageId: separate.pageId });
-      assert.equal(afterLogin.ok, true, afterLogin.text);
       await popup.getByLabel("Automatically connect to local sessions").uncheck();
       await until(
         () => second.execute({ operation: "list" }),
