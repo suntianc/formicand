@@ -3,6 +3,7 @@
 简体中文 | [English](en/README.md)
 
 - [产品说明与上手](../README.zh-CN.md)
+- [浏览器扩展隐私政策](browser-extension-privacy.md)
 - [开发与架构](development.md)
 - [测试](testing.md)
 
