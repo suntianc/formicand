@@ -148,7 +148,7 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 | 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts) |
 | 进程宿主   | 子进程组、防重复启动、限时关闭                 | [ProcessHost](../src/runtime/process-host.ts)                                                                                                     |
 | Pi 接入    | Pi hook、工具注册、上下文装配                  | [扩展入口](../.pi/extensions/formicand.ts)、[runtime](../.pi/runtime/extension.ts)、[tools](../.pi/runtime/tools/)                                |
-| 窗口与权限 | 窗口授权、观察和动作、串行队列、执行权限       | [ComputerUse](../src/gui/computer-use.ts)、[权限](../src/security/execution-permissions.ts)                                                       |
+| 窗口与权限 | 窗口授权、观察和动作、串行队列、执行权限       | [ComputerUse](../src/gui/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/security/window-blocklist.ts)      |
 | 数据       | 任务数据、附件、产出物、事件、文件锁、项目数据 | [工作区](../src/workspace/)、[存储](../src/storage/)、[领域类型](../src/domain/)                                                                  |
 | 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存       | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                 |
 

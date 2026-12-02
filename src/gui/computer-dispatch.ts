@@ -3,6 +3,7 @@ import { computerAction, ComputerUseError } from "./computer-action.js";
 import { DEFAULT_AX_ELEMENTS } from "./accessibility.js";
 import type { ComputerDriver, ComputerFrame, ComputerWindow } from "./computer-driver.js";
 import type { ComputerObservations, ComputerSession } from "./computer-observation.js";
+import { blockedWindowReason } from "../security/window-blocklist.js";
 export function abortAfterDispatch(signal: AbortSignal): never {
   const reason = signal.reason as Error;
   if (reason instanceof ComputerUseError)
@@ -34,7 +35,12 @@ async function openedWindows(
   try {
     const { windows } = await driver.status(signal, true);
     return windows.filter(
-      (w) => w.pid === session.target.pid && w.windowId !== session.target.windowId && !before.has(w.windowId)
+      (w) =>
+        w.pid === session.target.pid &&
+        w.windowId !== session.target.windowId &&
+        !before.has(w.windowId) &&
+        // A console the app opens is off limits even though it shares the app's process.
+        !blockedWindowReason(w)
     );
   } catch (error) {
     if (signal.aborted) throw error;

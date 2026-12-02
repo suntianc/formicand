@@ -402,7 +402,7 @@ test("opening applications needs the desktop connection, defaults to background,
   const { computer } = fixture({
     openApp: async (app, activate) => {
       calls.push([app, activate]);
-      return { windows: [target] };
+      return { application: target.application, bundleId: target.bundleId, windows: [target] };
     }
   });
   const launch = () => computer.openApp("work", "  Fixture  ");
