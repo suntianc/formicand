@@ -220,8 +220,10 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
 const desktopMotion = installDesktopMotion(ipcMain, () => mainWindow, trust);
 
 // Quitting ends a wait on the startup failure page, which otherwise holds the quit sequence.
-const startupQuit = new AbortController();
+let startupQuit = new AbortController();
 function launchWindowBackend(window) {
+  // Each launch gets its own signal: a quit that fails after aborting must not end later failure pages.
+  startupQuit = new AbortController();
   return launchWithFeedback({
     signal: startupQuit.signal,
     window,

@@ -150,7 +150,11 @@ function showStartupView({ window, WebContentsView, labels, openLog }) {
     removed = true;
     window.removeListener("resize", resize);
     window.removeListener("closed", remove);
-    if (!window.isDestroyed()) window.contentView.removeChildView(view);
+    if (!window.isDestroyed()) {
+      window.contentView.removeChildView(view);
+      // The failure page may have held focus; hand it back to the dashboard.
+      window.webContents.focus();
+    }
     if (!contents.isDestroyed()) contents.close();
     answer?.(undefined);
   };
@@ -237,8 +241,12 @@ function createStartupTrace(file) {
 function failureChoice(view, detail, signal) {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve(undefined);
-    signal?.addEventListener("abort", () => resolve(undefined), { once: true });
-    void view.fail(detail).then(resolve);
+    const abort = () => resolve(undefined);
+    signal?.addEventListener("abort", abort, { once: true });
+    void view.fail(detail).then((choice) => {
+      signal?.removeEventListener("abort", abort);
+      resolve(choice);
+    });
   });
 }
 

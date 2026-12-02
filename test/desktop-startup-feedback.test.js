@@ -206,7 +206,8 @@ function fakeHost({ insertCSS = async () => {} } = {}) {
     on() {},
     once: (event, handler) => (windowHandlers[event] = handler),
     removeListener() {},
-    isDestroyed: () => false
+    isDestroyed: () => false,
+    webContents: { focus: () => host.focused++ }
   };
   host.click = (url) => handlers["will-navigate"]({ url, preventDefault() {} });
   host.openWindow = (url) => handlers.open({ url });
@@ -243,6 +244,7 @@ test("closing the startup view removes it once even when the page never applies 
   view.close();
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(host.removed, 1);
+  assert.equal(host.focused, 1);
   view.close();
   host.closeWindow();
   assert.equal(host.removed, 1);
