@@ -36,6 +36,13 @@ final class AgentPointerView: NSView {
         arrow.close()
         arrow.lineWidth = 1.5
         arrow.lineJoinStyle = .round
+        // A soft Formicand-blue glow around the finished arrow, as the extension's second drop-shadow.
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        // Blur is in device pixels; 14 at 0.7 matches the page's 6px CSS glow on a 2x display.
+        context.setShadow(offset: .zero, blur: 14,
+                          color: NSColor(calibratedRed: 0.22, green: 0.41, blue: 0.957, alpha: 0.7).cgColor)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor(white: 0, alpha: 0.25)
@@ -47,6 +54,8 @@ final class AgentPointerView: NSView {
         NSGraphicsContext.restoreGraphicsState()
         NSColor(white: 1, alpha: 0.9).setStroke()
         arrow.stroke()
+        context.endTransparencyLayer()
+        context.restoreGState()
     }
 }
 
