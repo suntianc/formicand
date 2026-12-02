@@ -58,7 +58,7 @@ const GROUPS = {
   },
   cua: {
     description:
-      "Run bounded JavaScript with persistent state and a CUA SDK. Also enable browser or computer as needed; scripts can only call currently active tools and cannot grant desktop access.",
+      "Run bounded JavaScript with persistent state and a CUA SDK. Loads with chrome, browser or computer; scripts can only call currently active tools and cannot grant desktop access.",
     tools: ["cua_script", "cua_reset"]
   },
   computer: {
@@ -163,6 +163,8 @@ export function registerCapabilityTools(
     }
     const desired: string[] = [];
     available = {};
+    const chromeWanted =
+      requested.has("chrome") || connected || requested.has("computer") || requested.has("browser");
     for (const [name, group] of Object.entries(groups)) {
       const imageOnly = name === "computer" || name === "browser" || name === "cua";
       const wanted =
@@ -171,7 +173,9 @@ export function registerCapabilityTools(
           uploads.some((entry) => entry.isDirectory() && entry.name.startsWith("upload-"))) ||
         (name === "jobs" && capabilities.longRunning) ||
         (name === "computer" && connected) ||
-        (name === "chrome" && (connected || requested.has("computer") || requested.has("browser")));
+        (name === "chrome" && chromeWanted) ||
+        // Scripts batch the steps of whichever browser or window tools are loaded.
+        (name === "cua" && chromeWanted);
       const permitted = (name !== "jobs" || capabilities.longRunning) && (!imageOnly || input.supportsImages);
       const hosted =
         (name !== "computer" || (Boolean(base) && !driverUnavailable)) &&

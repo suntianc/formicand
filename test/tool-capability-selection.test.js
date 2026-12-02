@@ -169,6 +169,10 @@ test("browser and scripting are separately loadable without enabling desktop con
   const restarted = f.start();
   await restarted.controller.refresh();
   assert.deepEqual(restarted.pi.getActiveTools().sort(), main.pi.getActiveTools().sort());
+  const other = await fixture(t),
+    browserOnly = other.start();
+  await browserOnly.enable(["browser"]);
+  assert.ok(browserOnly.pi.getActiveTools().includes("cua_script"), "scripts load with browser tools");
 });
 
 test("enabling jobs never grants them; the recorded permission activates and revokes their tools", async (t) => {

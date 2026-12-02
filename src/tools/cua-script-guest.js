@@ -66,7 +66,9 @@ export function installCuaGuest() {
   async function call(name, params) {
     const reply = parse(await rpc(name, boundedStringify(params || {})));
     if (!reply.ok) {
-      const error = new Error(reply.error.error || reply.error.message || "CUA tool failed");
+      const error = new Error(
+        reply.error.error || reply.error.message || reply.error.text || "CUA tool failed"
+      );
       Object.assign(error, reply.error);
       throw error;
     }
@@ -288,6 +290,88 @@ export function installCuaGuest() {
       return this.locator({ kind: "testId", text });
     }
   }
+  // A page in the user's Chrome through the Formicand extension. Controls are found by name in
+  // the latest observation; any input makes that observation stale.
+  class ChromePage {
+    constructor(pageId) {
+      this.pageId = pageId;
+      this.snapshot = null;
+      this.requiresObservation = false;
+    }
+    async observe() {
+      this.snapshot = null;
+      const value = await call("browser_handoff", { operation: "observe", pageId: this.pageId });
+      if (value.pageId) this.pageId = value.pageId;
+      let snapshot;
+      try {
+        snapshot = parse(value.text);
+      } catch {
+        snapshot = { text: value.text };
+      }
+      this.snapshot = { ...snapshot, pageId: this.pageId };
+      this.requiresObservation = false;
+      return this.snapshot;
+    }
+    async control(target) {
+      if (this.requiresObservation) throw observationRequired();
+      if (typeof target === "string") return target;
+      if (!this.snapshot) await this.observe();
+      const { name, role, exact = false, nth } = target;
+      const matches = (this.snapshot.controls || []).filter(
+        (control) =>
+          (role === undefined || control.role === role) &&
+          (name === undefined || (exact ? control.name === name : String(control.name || "").includes(name)))
+      );
+      const index = nth === undefined ? 0 : nth;
+      if (!matches[index] || (nth === undefined && matches.length > 1))
+        throw Object.assign(
+          new GuestError(
+            (matches.length ? "Several controls match " : "No control matches ") +
+              stringify(target) +
+              (matches.length
+                ? ": " +
+                  matches
+                    .slice(0, 8)
+                    .map((control) => control.role + " " + stringify(control.name))
+                    .join(", ") +
+                  "; add role, exact or nth"
+                : " in the latest observation")
+          ),
+          { errorCode: matches.length ? "ambiguous_target" : "element_not_found", dispatchStatus: "not_sent" }
+        );
+      return matches[index].id;
+    }
+    async act(operation, target, value) {
+      const elementId = await this.control(target);
+      this.snapshot = null;
+      this.requiresObservation = true;
+      try {
+        const result = await call("browser_handoff", {
+          operation,
+          pageId: this.pageId,
+          elementId,
+          ...(value === undefined ? {} : { value })
+        });
+        this.requiresObservation = false;
+        return result;
+      } catch (error) {
+        if (error.dispatchStatus === "not_sent") this.requiresObservation = false;
+        throw error;
+      }
+    }
+    click(target) {
+      return this.act("click", target);
+    }
+    fill(target, value) {
+      return this.act("fill", target, value);
+    }
+    select(target, value) {
+      return this.act("select", target, value);
+    }
+    show() {
+      return call("browser_handoff", { operation: "show", pageId: this.pageId });
+    }
+  }
   Object.defineProperty(globalThis, "state", { value: {}, writable: false, configurable: false });
   Object.defineProperty(globalThis, "cua", {
     value: Object.freeze({
@@ -310,6 +394,15 @@ export function installCuaGuest() {
           return new Tab(value.pageId, value);
         },
         use: (pageId) => new Tab(pageId)
+      }),
+      chrome: Object.freeze({
+        list: (options = {}) => call("browser_handoff", { ...options, operation: "list" }),
+        async open(url, options = {}) {
+          const value = await call("browser_handoff", { ...options, operation: "open", url });
+          if (!value.pageId) throw new Error("browser_handoff open did not return a pageId");
+          return new ChromePage(value.pageId);
+        },
+        use: (pageId) => new ChromePage(pageId)
       }),
       emitImage: (imageRef) => call("__emit_image", { imageRef })
     }),

@@ -504,3 +504,76 @@ test("script openApp sends one application request and preserves the launch rece
   assert.equal(run.details.calls.length, 1);
   assert.equal(run.details.calls[0].dispatchStatus, "not_sent");
 });
+
+test("Chrome pages find controls by name, observe again after input and count only input as dispatch", async (t) => {
+  const vm = controller(t),
+    calls = [];
+  const snapshot = {
+    title: "Form",
+    text: "Profile",
+    controls: [
+      { id: "a/0", role: "input", name: "Name" },
+      { id: "a/1", role: "button", name: "Save" },
+      { id: "a/2", role: "button", name: "Save draft" }
+    ]
+  };
+  const dispatch = async (name, params) => {
+    assert.equal(name, "browser_handoff");
+    calls.push(params);
+    if (params.operation === "open")
+      return result({ ok: true, text: "opened", pageId: "p1", dispatchStatus: "sent" });
+    if (params.operation === "observe")
+      return result({ ok: true, text: JSON.stringify(snapshot), dispatchStatus: "not_sent" });
+    if (params.elementId === "a/2")
+      return { ...result({ ok: false, text: "response lost", dispatchStatus: "unknown" }), isError: true };
+    return result({ ok: true, text: "done", dispatchStatus: "sent" });
+  };
+  const run = await vm.execute(
+    {
+      code: "state.page = await cua.chrome.open('https://fixture.invalid'); await state.page.fill({name:'Name'}, 'Ada'); await state.page.click({name:'Save', exact:true}); return (await state.page.observe()).controls.length;"
+    },
+    dispatch
+  );
+  assert.equal(run.isError, undefined);
+  assert.equal(run.details.value, 3);
+  assert.deepEqual(
+    calls.map((call) => [call.operation, call.elementId, call.value]),
+    [
+      ["open", undefined, undefined],
+      ["observe", undefined, undefined],
+      ["fill", "a/0", "Ada"],
+      ["observe", undefined, undefined],
+      ["click", "a/1", undefined],
+      ["observe", undefined, undefined]
+    ]
+  );
+  assert.deepEqual(
+    run.details.calls.map((call) => [call.operation, call.dispatchStatus]),
+    [
+      ["open", "sent"],
+      ["observe", "not_sent"],
+      ["fill", "sent"],
+      ["observe", "not_sent"],
+      ["click", "sent"],
+      ["observe", "not_sent"]
+    ]
+  );
+
+  calls.length = 0;
+  const ambiguous = await vm.execute({ code: "await state.page.click({name:'Save'});" }, dispatch);
+  assert.equal(ambiguous.isError, true);
+  assert.match(ambiguous.details.error, /Several controls match.*"Save draft"/);
+  // The previous cell's last observation is still current, so no call was made.
+  assert.equal(calls.length, 0);
+
+  calls.length = 0;
+  const lost = await vm.execute(
+    {
+      code: "const page = cua.chrome.use('p1'); const first = await page.click('a/2').catch((e) => [e.message, e.dispatchStatus]); const second = await page.click('a/1').catch((e) => e.errorCode); return [first, second];"
+    },
+    dispatch
+  );
+  assert.deepEqual(lost.details.value, [["response lost", "unknown"], "observation_required"]);
+  assert.equal(calls.length, 1);
+  assert.equal(lost.details.dispatchStatus ?? lost.details.calls[0].dispatchStatus, "unknown");
+});
