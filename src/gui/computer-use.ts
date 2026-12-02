@@ -78,7 +78,6 @@ export class ComputerUse {
     });
     driver.onInterruption?.(() => this.releaseSessions());
   }
-  /** Without a desktop host a driver whose status starts a helper is left alone, so no idle helper starts. */
   /** Every status leaving this class omits off-limits windows; only target checks see them. */
   async status(signal?: AbortSignal, includeWindows = false): Promise<ComputerStatus> {
     const status = await this.desktopStatus(signal, includeWindows);
@@ -97,6 +96,7 @@ export class ComputerUse {
         }
       : status;
   }
+  /** Without a desktop host a driver whose status starts a helper is left alone, so no idle helper starts. */
   private async desktopStatus(signal?: AbortSignal, includeWindows = false): Promise<ComputerStatus> {
     if (!this.connected && this.driver.statusStartsHelper)
       return {
