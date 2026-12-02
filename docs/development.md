@@ -102,7 +102,7 @@ Windows Helper 的 `--probe` 只读检查本进程所在会话及输入桌面，
 | Windows | `overlay`，按钮在右侧 | 隐藏，保留快捷键 | Windows 11 22H2 起支持 Acrylic，较早版本使用主题实色 |
 | Linux   | `native`，系统标题栏  | Electron 默认    | 主题实色                                             |
 
-Windows 的窗口策略启用 `closeToTray`。主窗口和[系统托盘](../desktop/tray.cjs)使用[品牌图标](../web/assets/brand/formicand-icon.png)。托盘创建成功后，关窗隐藏主窗口，托盘的「退出」走原有的草稿保存与退出流程。托盘不可用时，关闭最后一个窗口按原流程退出客户端。
+Windows 的窗口策略启用 `closeToTray`。主窗口和[系统托盘](../desktop/tray.cjs)使用[品牌图标](../web/assets/brand/formicand-icon.png)。托盘创建成功后，关窗隐藏主窗口，托盘的「退出」走原有的草稿保存与退出流程。托盘不可用时，关闭最后一个窗口按原流程退出客户端。macOS 菜单栏使用透明底的[模板图](../web/assets/brand/trayTemplate.png)及其 `@2x` 版本，由系统按菜单栏明暗着色；两张 PNG 由[蚂蚁图形](../web/assets/brand/tray-template.svg)按 18×18 和 36×36 导出，改图形时一并重新导出。
 
 Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scripts/windows-development-runtime.mjs)将同一品牌图标嵌入缓存的 `Formicand.exe`。开发版与安装版使用各自的 AppUserModelID，任务栏可分别归组。
 

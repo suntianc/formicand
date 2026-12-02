@@ -426,7 +426,10 @@ test("tray exposes a localized show and quit menu and releases its native listen
       this.destroyed = true;
     }
   }
-  const image = { resize: () => image, setTemplateImage: () => {} };
+  const image = {
+    resize: () => assert.fail("the macOS template keeps its own @1x/@2x sizes"),
+    setTemplateImage: (value) => (image.template = value)
+  };
   const tray = createDesktopTray({
     Tray,
     Menu: { buildFromTemplate: (items) => items },
@@ -438,6 +441,7 @@ test("tray exposes a localized show and quit menu and releases its native listen
     quit: () => calls.push("quit")
   });
   assert.equal(tray.supported, true);
+  assert.equal(instance.image.template, true);
   assert.equal(instance.menu[0].label, "Show Formicand");
   instance.click();
   instance.menu[2].click();
@@ -446,6 +450,33 @@ test("tray exposes a localized show and quit menu and releases its native listen
   assert.equal(instance.menu[0].label, "显示 Formicand");
   tray.dispose();
   assert.equal(instance.destroyed, true);
+});
+
+test("tray resizes the app icon outside macOS and does not mark it as a template", () => {
+  const { createDesktopTray } = require("../desktop/tray.cjs");
+  const sizes = [];
+  const image = {
+    resize: (size) => (sizes.push(size), image),
+    setTemplateImage: () => assert.fail("only macOS uses a template image")
+  };
+  const tray = createDesktopTray({
+    Tray: class {
+      setToolTip() {}
+      setContextMenu() {}
+      on() {}
+      destroy() {}
+    },
+    Menu: { buildFromTemplate: (items) => items },
+    nativeImage: { createFromPath: () => image },
+    icon: "/fixture/icon.png",
+    platform: "win32",
+    language: "en",
+    show() {},
+    quit() {}
+  });
+  assert.equal(tray.supported, true);
+  assert.deepEqual(sizes, [{ width: 18, height: 18 }]);
+  tray.dispose();
 });
 
 test(

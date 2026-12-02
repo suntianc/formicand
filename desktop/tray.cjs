@@ -5,7 +5,9 @@ function createDesktopTray({ Tray, Menu, nativeImage, icon, platform, language, 
   if (!icon || !Tray || !nativeImage) return { supported: false, setLanguage() {}, dispose() {} };
   let tray;
   try {
-    const image = nativeImage.createFromPath(icon).resize({ width: 18, height: 18 });
+    // macOS draws the menu bar glyph from a template's alpha and loads its @2x file itself.
+    const loaded = nativeImage.createFromPath(icon);
+    const image = platform === "darwin" ? loaded : loaded.resize({ width: 18, height: 18 });
     if (image.isEmpty?.()) throw new Error("empty icon");
     if (platform === "darwin") image.setTemplateImage(true);
     tray = new Tray(image);
