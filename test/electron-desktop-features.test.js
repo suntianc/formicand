@@ -426,7 +426,10 @@ test("tray exposes a localized show and quit menu and releases its native listen
       this.destroyed = true;
     }
   }
-  const image = { resize: () => image, setTemplateImage: () => {} };
+  const image = {
+    resize: () => assert.fail("the macOS template keeps its own @1x/@2x sizes"),
+    setTemplateImage: (value) => (image.template = value)
+  };
   const tray = createDesktopTray({
     Tray,
     Menu: { buildFromTemplate: (items) => items },
@@ -438,6 +441,7 @@ test("tray exposes a localized show and quit menu and releases its native listen
     quit: () => calls.push("quit")
   });
   assert.equal(tray.supported, true);
+  assert.equal(instance.image.template, true);
   assert.equal(instance.menu[0].label, "Show Formicand");
   instance.click();
   instance.menu[2].click();

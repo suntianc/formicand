@@ -700,7 +700,10 @@ if (owner)
         Tray,
         Menu,
         nativeImage,
-        icon: applicationIcon(),
+        icon:
+          process.platform === "darwin"
+            ? path.join(profile.appRoot, "web/assets/brand/trayTemplate.png")
+            : applicationIcon(),
         platform: process.platform,
         language: language.get(),
         show: () => {
