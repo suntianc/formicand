@@ -7,6 +7,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDashboardApplication } from "../dist/src/dashboard/application.js";
+import { createTaskRunControl } from "../dist/src/dashboard/task-run-control.js";
 
 const target = {
   pid: 11,
@@ -92,7 +93,7 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
       await t.test(`${boundary} rejects the old ${operation} request`, async (t) => {
         let pending;
         let probes = 0;
-        const { dashboard, task, request } = await fixture(
+        const { root, dashboard, task, request } = await fixture(
           t,
           {
             status: async () => {
@@ -126,8 +127,18 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
         const arrived = once(dashboard.server, "request");
         pending.write(body.slice(0, 1));
         await arrived;
-        if (boundary === "stop") dashboard.routePorts.computer.finishTask("late");
-        else {
+        if (boundary === "stop") {
+          const control = createTaskRunControl({
+            serialize: (_id, action) => action(),
+            locateTask: async () => ({ task: { activeRunId: "active" }, workspaceRoot: root }),
+            adoptResidentMain: async () => undefined,
+            taskTurnActive: async () => true,
+            coordinator: { waitForSubagents: async () => ({ pending: [] }) },
+            appendRunEvent: async () => {},
+            releaseTaskWindows: (id) => dashboard.routePorts.computer.finishTask(id)
+          });
+          assert.equal((await control.stopTask("late")).stopped, true);
+        } else {
           dashboard.routePorts.computer.connect(false);
           dashboard.routePorts.computer.connect(true);
         }

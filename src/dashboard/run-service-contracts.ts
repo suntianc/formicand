@@ -135,7 +135,7 @@ export interface RunServicePorts {
   onTurnSettled?: (location: TaskLocation) => void;
   onRunExit?: (taskId: string) => void;
   onRunFinalized?: (location: TaskLocation, runId: string, status: FinalizedRunStatus) => Promise<void>;
-  onTaskCancelling?: (taskId: string) => void;
+  releaseTaskWindows?: (taskId: string) => void;
   withTaskProjectLock?<T>(taskId: string, action: () => Promise<T>): Promise<T>;
   /**
    * Who owns a start: which persistent Main session already holds this Task.

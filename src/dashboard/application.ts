@@ -421,7 +421,7 @@ export function createDashboardApplication(
       // A Run keeps the session that owned it after it settles.
       await mainSessions.settle(location.projectId, location.task.taskId, runId, status);
     },
-    onTaskCancelling: (taskId) => computer.finishTask(taskId),
+    releaseTaskWindows: (taskId) => computer.finishTask(taskId),
     uploads,
     projectRoot,
     dashboardUrl,

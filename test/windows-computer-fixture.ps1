@@ -55,7 +55,7 @@ foreach ($index in 0,1) {
 }
 try {
     $inputReader = New-Object IO.StreamReader ([Console]::OpenStandardInput())
-    Reply @{targets=@((Target $forms[0]),(Target $forms[1]))}
+    Reply @{targets=@((Target $forms[0]),(Target $forms[1])); programDescription=$process.MainModule.FileVersionInfo.FileDescription}
     $pending = $inputReader.ReadLineAsync()
     while ($true) {
         [Windows.Forms.Application]::DoEvents()

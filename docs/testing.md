@@ -83,7 +83,7 @@ FORMICAND_DESKTOP_APP=.tmp/release/mac-arm64/Formicand.app node scripts/desktop-
 
 **原生窗口和输入。** 运行 `npm run test:release -- --native --stage app` 选取当前平台的 Electron 用例。macOS 的 Computer Use 验收还需要解锁和相应系统权限。
 
-Windows x64 在构建后运行 `node scripts/windows-computer-smoke.mjs` 验证独立 Helper 拒绝列窗、绑定、观察和输入。`node scripts/desktop-smoke.mjs --basic` 验证真实目录包中后端可以读取能力，但公共状态不返回窗口列表。目录包测试同时验证宿主连接后自动启用窗口访问，并检查设置和接管栏的可见性。
+Windows x64 在构建后运行 `node scripts/windows-computer-smoke.mjs` 验证独立 Helper 拒绝列窗、绑定、观察和输入。运行 `node scripts/desktop-smoke.mjs --basic` 验证目录包的桌面宿主已连接后端（`access.connected === true`），公共状态返回空窗口列表，客户端隐藏电脑操作设置、窗口状态栏和浏览器控制栏。
 
 **附件解析。** 需要 Python 3.11 和 [document-requirements.txt](../scripts/document-requirements.txt) 里的库，用 `FORMICAND_PYTHON` 指向它。缺库要修环境，不能把跳过当通过。
 
