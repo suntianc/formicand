@@ -13,9 +13,9 @@ interface Reply {
   userStopped?: boolean;
 }
 
-// macOS can hold a capture until the user answers a system permission notification, without showing it in front.
+// ReplayKit can stall a capture without an error; say so instead of a bare abort.
 const captureStalled =
-  "macOS 在限定时间内没有交出窗口画面，通常是系统在等用户处理一条权限通知。请告诉用户打开屏幕右上角的通知中心，处理其中的系统权限通知后告诉你；在用户处理前不要重复选择或观察窗口。";
+  "macOS 截屏服务在限定时间内没有交出窗口画面。可以稍后重试一次；仍然失败时告诉用户窗口截图暂不可用，不要反复重试。";
 
 /** ReplayKit associates captures with the client app. Keep observations and projections on one connection. */
 class CaptureConnection {

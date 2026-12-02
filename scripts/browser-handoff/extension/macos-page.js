@@ -72,11 +72,11 @@
         "all:initial!important;display:block!important;position:fixed!important;left:0!important;top:0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483647!important;";
       const shadow = marker.attachShadow({ mode: "closed" });
       const css = document.createElement("style");
-      // Same pointer as the native macOS one: a rounded translucent arrow, an "Agent" tag,
-      // and on a click a dip about the tip followed by a blue ring, after any glide.
+      // Same pointer as the native macOS one: a rounded translucent arrow with a soft blue glow,
+      // an "Agent" tag, and on a click a dip about the tip followed by a blue ring, after any glide.
       css.textContent =
         "*{pointer-events:none!important}" +
-        "svg{position:absolute;left:-3px;top:-3px;width:24px;height:26px;overflow:visible;transform-origin:3px 3px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}" +
+        "svg{position:absolute;left:-3px;top:-3px;width:24px;height:26px;overflow:visible;transform-origin:3px 3px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25)) drop-shadow(0 0 6px rgba(56,105,244,.6))}" +
         "path{fill:rgba(24,24,27,.55);stroke:rgba(255,255,255,.9);stroke-width:1.5;stroke-linejoin:round}" +
         "b{position:absolute;left:15px;top:17px;box-sizing:border-box;height:20px;padding:0 9px;border-radius:10px;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,27,.62);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);color:rgba(255,255,255,.95);font:600 11px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap}" +
         "i{position:absolute;left:-20px;top:-20px;box-sizing:border-box;width:40px;height:40px;border-radius:50%;border:2px solid rgba(56,105,244,.9);background:rgba(56,105,244,.22);opacity:0;animation:ring .6s ease-out calc(var(--glide,0ms) + 90ms) both}" +
