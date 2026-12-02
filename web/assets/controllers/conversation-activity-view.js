@@ -339,8 +339,13 @@ export function createConversationActivityView({
           ).length;
           // Main sitting in a wait for its Subagents is not working: the run
           // strip says it waits, and the row reads as the steps it finished.
+          // A call that has returned but left work running, such as a
+          // background job, is not Main working either: its own row says so.
           const runningToolItem = segmentCallItems.findLast(
-            (item) => presentations.get(item.call)?.status === "running" && !waitingTools.has(item.call.name)
+            (item) =>
+              !item.call.completed &&
+              presentations.get(item.call)?.status === "running" &&
+              !waitingTools.has(item.call.name)
           );
           const lastItem = segmentItems.at(-1);
           const activeReasoning =

@@ -679,6 +679,32 @@ test("compaction does not hide running commands or merge calls across reasoning"
   assert.equal(document.querySelectorAll(".reasoning-step").length, 1);
 });
 
+test("a background job left running does not keep its finished group animated beside the live one", () => {
+  const { document, state, render } = fixture("background-job", "");
+  state.detail.jobs = [{ jobId: "job-1", logPath: "/one/log", state: "running" }];
+  state.detail.runtimeEvents.push(
+    update("toolcall_end", 1, {
+      toolCall: { id: "job", name: "start_job", arguments: { command: "npm run watch" } }
+    }),
+    {
+      type: "tool_execution_end",
+      toolCallId: "job",
+      result: { content: [], details: { jobId: "job-1", logPath: "/one/log" } }
+    },
+    update("text_start", 2),
+    update("text_delta", 2, { delta: "后台已启动，接着跑验证。" }),
+    update("toolcall_end", 3, {
+      toolCall: { id: "running", name: "bash", arguments: { command: "node verify.mjs" } }
+    }),
+    { type: "tool_execution_start", toolCallId: "running", toolName: "bash" }
+  );
+  render();
+  const live = document.querySelectorAll(".process-segment.is-live");
+  assert.equal(live.length, 1);
+  assert.match(live[0].querySelector("summary").textContent, /运行命令中/);
+  assert.equal(document.querySelectorAll(".thinking-spinner").length, 1);
+});
+
 test("a collapsed multi-sentence thought uses its first sentence as the single-layer summary and renders flat prose on open", () => {
   const thought = "先读取项目说明，确认约束。然后检查入口与工具。";
   const { document, state, render } = fixture("preview", thought);
