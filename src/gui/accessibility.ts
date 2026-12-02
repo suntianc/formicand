@@ -1,6 +1,6 @@
 export const DEFAULT_AX_ELEMENTS = 200;
 export const MAX_AX_ELEMENTS = 1200;
-/** IDs in public observations are scoped to that observation, never reusable handles. */
+/** A public element ID names one control for the whole window session; act accepts it only while the latest observation lists it. */
 export interface ComputerAccessibilityElement {
   elementId: string;
   parentId?: string;
@@ -14,6 +14,8 @@ export interface DriverAccessibilityElement extends ComputerAccessibilityElement
   path: number[];
   identity: string;
   fingerprint: string;
+  /** Session-stable public ID, assigned after capture. */
+  ref?: string;
 }
 export interface AXPageAnchor {
   path: number[];
@@ -119,20 +121,36 @@ export function driverAccessibility(value: unknown, maxElements = DEFAULT_AX_ELE
   };
 }
 
-export function accessibilityObservation(tree: DriverAccessibility | undefined, observationId?: string) {
+export function accessibilityObservation(tree: DriverAccessibility | undefined) {
   if (!tree) return undefined;
-  const id = (key: string) => (observationId ? `${observationId}:${key}` : key);
+  const refs = new Map(tree.elements.map((element) => [element.elementId, element.ref ?? element.elementId]));
   return {
     available: tree.available,
     truncated: tree.truncated,
     elements: tree.elements.map(
-      ({ path: _path, identity: _identity, fingerprint: _fingerprint, ...element }) => ({
+      ({ path: _path, identity: _identity, fingerprint: _fingerprint, ref: _ref, ...element }) => ({
         ...element,
-        elementId: id(element.elementId),
-        ...(element.parentId ? { parentId: id(element.parentId) } : {})
+        elementId: refs.get(element.elementId)!,
+        ...(element.parentId ? { parentId: refs.get(element.parentId) ?? element.parentId } : {})
       })
     )
   };
+}
+
+/** Give each native control the same short ID for as long as the window session sees it. */
+export function assignElementRefs(tree: DriverAccessibility, refs: Map<string, string>) {
+  const seen = new Set<string>();
+  for (const element of tree.elements) {
+    // Two controls can share a native hash; the later one is told apart by its position.
+    const key = seen.has(element.identity) ? `${element.identity}/${element.elementId}` : element.identity;
+    seen.add(key);
+    let ref = refs.get(key);
+    if (!ref) {
+      ref = `e${refs.size + 1}`;
+      refs.set(key, ref);
+    }
+    element.ref = ref;
+  }
 }
 
 export function computerWaitCondition(input: unknown): ComputerWaitCondition {
@@ -176,7 +194,8 @@ export function elementText(element: ComputerAccessibilityElement) {
 function matchesElement(element: ComputerAccessibilityElement, condition: ComputerWaitCondition) {
   if (condition.type === "accessibility_text") return elementText(element).includes(condition.text);
   return (
-    (condition.role === undefined || element.role === condition.role) &&
+    // Observations show roles without the AX prefix, so either spelling matches.
+    (condition.role === undefined || element.role.replace(/^AX/, "") === condition.role.replace(/^AX/, "")) &&
     (condition.name === undefined || element.name === condition.name) &&
     (condition.value === undefined || element.value === condition.value) &&
     (condition.state !== "enabled" || element.enabled)

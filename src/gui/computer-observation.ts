@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ComputerUseError, COMPUTER_KEYS } from "./computer-action.js";
 import {
   accessibilityObservation,
+  assignElementRefs,
   driverAccessibility,
   DEFAULT_AX_ELEMENTS,
   type AXPageAnchor
@@ -28,6 +29,8 @@ export interface ComputerSession {
     start?: AXPageAnchor;
   };
   preview?: CapturedFrame;
+  /** Native identity -> public element ID, kept for the life of the window session. */
+  refs?: Map<string, string>;
   activity: Array<{ at: string; operation: string; outcome: string }>;
 }
 
@@ -77,6 +80,7 @@ export class ComputerObservations {
       } catch {
         throw new ComputerUseError(502, "屏幕驱动返回了无效辅助功能树");
       }
+      assignElementRefs(frame.accessibility, (session.refs ??= new Map()));
     }
     const tree = frame.accessibility;
     if (
@@ -158,7 +162,7 @@ export class ComputerObservations {
                   })
           }
         : {}),
-      accessibility: accessibilityObservation(accessibility, observation.observationId),
+      accessibility: accessibilityObservation(accessibility),
       target: session.target,
       mimeType: "image/png" as const
     };

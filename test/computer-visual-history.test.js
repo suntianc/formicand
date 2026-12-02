@@ -103,7 +103,10 @@ test("post-action feedback distinguishes an unchanged screenshot from a newer ac
     assert.equal(observation.renderStability, "unverified");
     assert.equal(observation.screenshotReceivedAt, `2026-01-01T12:45:2${f.effects.length}.100Z`);
     assert.equal(observation.accessibilityReadAt, `2026-01-01T12:45:2${f.effects.length}.180Z`);
-    assert.deepEqual(JSON.parse(result.content[0].text).observation, observation);
+    const shown = JSON.parse(result.content[0].text).observation;
+    assert.equal(shown.accessibilityText, "列表页");
+    assert.deepEqual(shown.visualFeedback, { imageIncluded: false, unchanged: true });
+    assert.equal(result.content.length, 1);
   }
   assert.equal(f.effects.length, 2);
 });
@@ -198,7 +201,11 @@ test("archive failure after dispatched input preserves sent status and current p
   assert.equal(acted.details.dispatchStatus, "sent");
   assert.equal(acted.details.requiresObservation, false);
   assert.equal(acted.details.observation.imageArchive.saved, false);
-  assert.equal(acted.content[1].data, f.data.toString("base64"));
+  // The pixels match the previous observation, so the model is told they are unchanged.
+  assert.deepEqual(JSON.parse(acted.content[0].text).observation.visualFeedback, {
+    imageIncluded: false,
+    unchanged: true
+  });
   assert.equal(f.effects.length, 1);
 });
 

@@ -8,10 +8,12 @@ export function createVisualFeedback(taskDirectory?: string) {
     result: Record<string, unknown>,
     supportsImages: boolean,
     source: ImageSource,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    imageUnchanged = false
   ): Promise<RuntimeToolResult> {
     const { image, ...metadata } = result;
-    const imageIncluded = supportsImages && typeof image === "string";
+    // A screenshot identical to the previous one adds nothing; it is still archived.
+    const imageIncluded = supportsImages && typeof image === "string" && !imageUnchanged;
     let history: Record<string, unknown> = {};
     if (archive && typeof image === "string") {
       signal?.throwIfAborted();
@@ -37,7 +39,10 @@ export function createVisualFeedback(taskDirectory?: string) {
     const details = {
       ...metadata,
       ...history,
-      visualFeedback: { imageIncluded },
+      visualFeedback: {
+        imageIncluded,
+        ...(imageIncluded || !supportsImages || !imageUnchanged ? {} : { unchanged: true })
+      },
       ...(!supportsImages
         ? { reason: "当前模型不支持图像输入；请使用结构化控件或页面文本，不能猜测点击坐标" }
         : {})

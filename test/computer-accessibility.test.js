@@ -125,34 +125,46 @@ test("web screenshot verification requires matching consecutive images and reada
   }
 });
 
-test("AX actions use observation-scoped IDs, preserve internal native identity, and never expose native references", async () => {
-  const { computer, effects } = fixture();
+test("AX element IDs stay stable for one control, act only on the latest observation, and never expose native references", async () => {
+  let elements = [node()];
+  const { computer, effects } = fixture({ observe: async () => frame(elements) });
   const grant = await authorize(computer);
   const first = await computer.observe("task", grant.sessionId);
   const element = first.accessibility.elements[0];
-  assert.equal(element.elementId, `${first.observationId}:root`);
+  assert.equal(element.elementId, "e1");
   assert.equal(element.path, undefined);
   assert.equal(element.identity, undefined);
   assert.equal(element.fingerprint, undefined);
+  // The same native control keeps its ID; a new one gets the next ID.
+  elements = [
+    node(),
+    node({ elementId: "0", parentId: "root", path: [0], identity: "native-2", name: "Cancel" })
+  ];
   const second = await computer.observe("task", grant.sessionId);
-  await assert.rejects(
-    computer.act("task", grant.sessionId, second.observationId, {
-      type: "press",
-      elementId: element.elementId
-    }),
-    { errorCode: "stale_element", dispatchStatus: "not_sent" }
+  assert.deepEqual(
+    second.accessibility.elements.map(({ elementId, parentId }) => [elementId, parentId]),
+    [
+      ["e1", undefined],
+      ["e2", "e1"]
+    ]
   );
-  await computer.act("task", grant.sessionId, second.observationId, {
-    type: "press",
-    elementId: second.accessibility.elements[0].elementId
-  });
+  await assert.rejects(
+    computer.act("task", grant.sessionId, first.observationId, { type: "press", elementId: "e1" }),
+    { errorCode: "stale_observation", dispatchStatus: "not_sent" }
+  );
+  await computer.act("task", grant.sessionId, second.observationId, { type: "press", elementId: "e1" });
   assert.deepEqual(effects, [{ type: "press", elementId: "root" }]);
   await assert.rejects(
-    computer.act("task", grant.sessionId, second.observationId, {
-      type: "press",
-      elementId: second.accessibility.elements[0].elementId
-    }),
+    computer.act("task", grant.sessionId, second.observationId, { type: "press", elementId: "e1" }),
     { errorCode: "stale_observation" }
+  );
+  // A control the latest observation no longer lists cannot be pressed by its old ID.
+  elements = [node({ identity: "native-3", name: "Done" })];
+  const third = await computer.observe("task", grant.sessionId);
+  assert.equal(third.accessibility.elements[0].elementId, "e3");
+  await assert.rejects(
+    computer.act("task", grant.sessionId, third.observationId, { type: "press", elementId: "e2" }),
+    { errorCode: "stale_element", dispatchStatus: "not_sent" }
   );
 });
 
