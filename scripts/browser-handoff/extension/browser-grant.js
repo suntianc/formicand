@@ -3,12 +3,13 @@ export function createBrowserGrant({
   host,
   version,
   task,
-  taskKey,
+  recordKey,
   label,
   groupCopy,
-  taskGroupOf,
+  recordOf,
+  rememberPage,
+  forgetCopy,
   adoptCopy,
-  copiesReady,
   isCopy,
   site,
   bind,
@@ -25,7 +26,8 @@ export function createBrowserGrant({
   const sessions = new Map();
   const ids = new Map();
   const copiedSources = new Set();
-  let ownGroup = -1;
+  // This conversation's working pages from earlier connections, by tab.
+  let restored = new Map();
   const removedFromGroup = new Set();
   let active = true,
     connected = false,
@@ -52,9 +54,9 @@ export function createBrowserGrant({
     if (discovering) changed.add(tab.id);
     const origin = site(tab.url);
     let s = sessions.get(tab.id);
-    // A page this Task already copied into its group stays its working page.
-    const adopted =
-      !s && !opening && tab.groupId >= 0 && tab.groupId === ownGroup && !copiedSources.has(tab.id);
+    // A page this conversation already copied into its group stays its working page.
+    const saved = s || opening ? undefined : restored.get(tab.id);
+    const adopted = saved?.group === tab.groupId && !copiedSources.has(tab.id);
     if (!adopted && !opening && !s?.working && (copiedSources.has(tab.id) || isCopy(tab))) {
       remove(tab.id);
       return;
@@ -81,6 +83,7 @@ export function createBrowserGrant({
       s.id = crypto.randomUUID();
       s.origin = origin;
       ids.set(s.id, s);
+      if (s.working && s.groupId !== undefined) void rememberPage(s);
       navigated(s, "页面已导航，请重新观察");
       postState(s);
     }
@@ -97,14 +100,15 @@ export function createBrowserGrant({
         registry: sessions,
         leaveGroup: () => {
           removedFromGroup.add(s.tabId);
+          forgetCopy(s.tabId);
           remove(s.tabId);
         },
         addDetail,
-        id: crypto.randomUUID(),
+        id: adopted ? saved.pageId : crypto.randomUUID(),
         tabId: tab.id,
         windowId: tab.windowId,
         task,
-        taskKey,
+        recordKey,
         label,
         origin,
         url: tab.url.slice(0, 2048),
@@ -117,6 +121,7 @@ export function createBrowserGrant({
         remove(tab.id);
         return;
       }
+      if (adopted) s.sourceTabId = saved.source;
       sessions.set(tab.id, s);
       ids.set(s.id, s);
       postState(s);
@@ -347,8 +352,9 @@ export function createBrowserGrant({
       native.postMessage({ type: "connect", id: task, version });
       await handshake.promise;
       if (!active) throw Error(chrome.i18n.getMessage("session_access_ended"));
-      await copiesReady;
-      ownGroup = await taskGroupOf(taskKey);
+      const record = await recordOf(recordKey);
+      restored = new Map(Object.entries(record?.pages ?? {}).map(([id, page]) => [Number(id), page]));
+      for (const page of restored.values()) if (page.source !== undefined) copiedSources.add(page.source);
       connected = true;
       discovering = true;
       const tabs = await chrome.tabs.query({});
