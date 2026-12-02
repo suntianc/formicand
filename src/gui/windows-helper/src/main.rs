@@ -14,6 +14,7 @@ use std::{env, process::ExitCode};
 fn main() -> ExitCode {
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["--rpc"] {
+        std::sync::LazyLock::force(&indicator::CAPTURE_OVERLAYS);
         return if rpc::run() {
             ExitCode::SUCCESS
         } else {

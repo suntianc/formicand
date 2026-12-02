@@ -89,6 +89,10 @@ Windows x64 在构建后运行 `node scripts/windows-computer-smoke.mjs` 验证�
 
 Windows 后台操作实机回归在解锁桌面先运行 `npm run build:computer-use`，再运行 `cargo test --manifest-path src/gui/windows-helper/Cargo.toml covered_window_can_be_observed -- --ignored --nocapture`。两个临时窗口验证遮挡下的截图、控件写入、按钮投递、前台焦点、显式还原和目标关闭通知。设置 `FORMICAND_REQUIRE_FIXTURE_FOCUS=1` 时可按终端提示在 B 窗口逐字输入 `formicand`，同时验证 A 的操作结果。
 
+Windows 远程验收状态框和虚拟光标时，在启动目录包前为当前进程设置 `FORMICAND_OVERLAY_CAPTURE=1`。驱动启动时读取一次。若桌面版会复用已运行的后端，先退出客户端并用 `node dist/src/cli/backend.js stop` 正常停止该测试后端，再从同一终端打开目录包。验收后移除变量，同样重启测试后端和客户端，浮层即恢复排除截屏。
+
+复测 Windows 记事本输入时，在专用临时文档里分别检查前台、后台和中文输入法开关的四种组合。先用窗口工具点击编辑区，再一次输入含中文、表情和换行的文本。后台操作前后核对前台窗口未改变，每轮保存后逐字比较文件内容。
+
 ## 发版验收
 
 `npm run test:release` 按四个环节运行现有的自动测试，保存日志和报告。它不会调用收费模型，也不会申请系统权限。

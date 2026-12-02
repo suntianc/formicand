@@ -202,7 +202,7 @@ fn window() -> usize {
             ) else {
                 return;
             };
-            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            indicator::apply_capture_policy(hwnd);
             let watch_target = |first, last| {
                 SetWinEventHook(
                     first,

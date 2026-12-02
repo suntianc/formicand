@@ -110,14 +110,19 @@ test("window access follows connected desktop hosts without prompting", async (t
     assert.equal((await f.host(input, business)).status, 403);
   assert.equal((await f.host({ operation: "status" }, business)).status, 200);
   const clients = [new AbortController(), new AbortController()];
+  const streams = [];
   try {
-    for (const client of clients)
-      assert.equal((await connect(client.signal, process.env.FORMICAND_API_TOKEN)).status, 200);
+    for (const client of clients) {
+      const response = await connect(client.signal, process.env.FORMICAND_API_TOKEN);
+      assert.equal(response.status, 200);
+      streams.push(assert.rejects(response.text(), { name: "AbortError" }));
+    }
     assert.equal((await access()).connected, true);
     const taskId = "window-task";
     assert.equal((await f.post("/api/tasks", { taskId, goal: "fixture" })).status, 201);
     const select = () => f.post("/api/tasks/" + taskId + "/computer/select", { ...window, mode: "control" });
-    assert.equal((await select()).status, 200);
+    const selected = await select();
+    assert.equal(selected.status, 200, selected.body.error);
     f.app.runs.cancellations.add(taskId);
     f.app.routePorts.computer.finishTask(taskId);
     assert.equal((await select()).body.errorCode, "task_ended");
@@ -134,6 +139,7 @@ test("window access follows connected desktop hosts without prompting", async (t
     assert.equal((await access()).connected, true);
   } finally {
     for (const client of clients) client.abort();
+    await Promise.all(streams);
   }
   const deadline = AbortSignal.timeout(3000);
   while ((await access()).connected) {
