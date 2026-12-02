@@ -13,6 +13,10 @@ interface Reply {
   userStopped?: boolean;
 }
 
+// macOS can hold a capture until the user answers a system permission notification, without showing it in front.
+const captureStalled =
+  "macOS 在限定时间内没有交出窗口画面，通常是系统在等用户处理一条权限通知。请告诉用户打开屏幕右上角的通知中心，处理其中的系统权限通知后告诉你；在用户处理前不要重复选择或观察窗口。";
+
 /** ReplayKit associates captures with the client app. Keep observations and projections on one connection. */
 class CaptureConnection {
   private readonly child;
@@ -26,7 +30,8 @@ class CaptureConnection {
   constructor(
     executable: string,
     private readonly disconnected: () => void,
-    private readonly retire: () => void
+    private readonly retire: () => void,
+    private readonly timeoutMs: number
   ) {
     this.child = spawn(executable, ["--capture-host"], { stdio: ["pipe", "pipe", "ignore"] });
     this.closed = new Promise<void>((resolve) => {
@@ -104,15 +109,17 @@ class CaptureConnection {
       this.projections.set(id, finishProjection);
       signal.addEventListener("abort", close, { once: true });
     }
-    const bounded = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(message.operation === "pick" ? 120_000 : 15_000)
-    ]);
+    const deadline = AbortSignal.timeout(message.operation === "pick" ? 120_000 : this.timeoutMs);
+    const bounded = AbortSignal.any([signal, deadline]);
     try {
       const result = await new Promise<unknown>((resolve, reject) => {
         const abort = () => {
           close();
-          reject(bounded.reason);
+          reject(
+            message.operation !== "pick" && deadline.aborted && !signal.aborted
+              ? new ComputerUseError(408, captureStalled, "driver_timeout")
+              : bounded.reason
+          );
         };
         this.pending.set(id, (reply) => {
           bounded.removeEventListener("abort", abort);
@@ -146,7 +153,10 @@ class CaptureConnection {
 export class MacCaptureHost {
   private connection?: CaptureConnection;
   private retiring: Promise<void> = Promise.resolve();
-  constructor(private readonly executable: string) {}
+  constructor(
+    private readonly executable: string,
+    private readonly timeoutMs = 15_000
+  ) {}
   private async connect(signal: AbortSignal) {
     await this.retiring;
     signal.throwIfAborted();
@@ -158,7 +168,8 @@ export class MacCaptureHost {
         },
         () => {
           if (this.connection === connection) this.stop();
-        }
+        },
+        this.timeoutMs
       );
       this.connection = connection;
     }
