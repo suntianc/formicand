@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, cp, readdir } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, cp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
@@ -19,6 +19,47 @@ function processAlive(pid) {
     return false;
   }
 }
+
+test(
+  "the Mac desktop host admits the development and Chrome Web Store extensions",
+  { skip: process.platform !== "darwin" },
+  async (t) => {
+    const home = await mkdtemp(join(tmpdir(), "formicand-browser-host-origins-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    await installer.installBrowserHandoff({ home, appRoot: resolve("."), executable: process.execPath });
+    const manifest = JSON.parse(
+      await readFile(
+        join(
+          home,
+          "Library/Application Support/Google/Chrome/NativeMessagingHosts/com.formicand.browser_handoff.json"
+        ),
+        "utf8"
+      )
+    );
+    const origins = [
+      "chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/",
+      "chrome-extension://ehfbjpbijognohneppdfbplkcmceimif/"
+    ];
+    const watch = Buffer.from(JSON.stringify({ type: "watch" }));
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(watch.length);
+    const input = Buffer.concat([header, watch]);
+    for (const origin of origins) {
+      const result = spawnSync(manifest.path, [origin], { input, timeout: 5000 });
+      assert.equal(result.status, 0, `${origin}: ${result.error ?? result.stderr.toString()}`);
+      assert.equal(result.stdout.readUInt32LE(), result.stdout.length - 4);
+      assert.deepEqual(JSON.parse(result.stdout.subarray(4)), { type: "receivers", tasks: [] });
+    }
+    assert.deepEqual(manifest.allowed_origins, origins);
+
+    const other = spawnSync(manifest.path, ["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"], {
+      input,
+      timeout: 5000
+    });
+    assert.equal(other.status, 1);
+    assert.equal(other.stdout.length, 0);
+  }
+);
 
 test(
   "releasing a receiver during its first list completes both calls and permits reuse",

@@ -38,8 +38,10 @@ function Install-AndCheckHost {
     $bundledHash = (Get-FileHash -LiteralPath (Join-Path $bundledExtension $file)).Hash
     if ($installedHash -ne $bundledHash) { throw "Installed extension file differs from the bundle: $file" }
   }
-  if ($hostManifest.allowed_origins -notcontains 'chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/') {
-    throw 'Packaged extension cannot connect to the registered host'
+  foreach ($origin in 'chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/', 'chrome-extension://ehfbjpbijognohneppdfbplkcmceimif/') {
+    if ($hostManifest.allowed_origins -cnotcontains $origin) {
+      throw "Extension origin is missing from the registered host: $origin"
+    }
   }
 }
 

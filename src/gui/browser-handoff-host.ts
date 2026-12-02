@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { processIsAlive } from "../runtime/process-identity.js";
-import { extensionOrigin, readMessages, receiverSchema, writeMessage } from "./browser-handoff-wire.js";
+import { extensionOrigins, readMessages, receiverSchema, writeMessage } from "./browser-handoff-wire.js";
 
 async function receiver(directory: string, id: string) {
   if (!z.uuid().safeParse(id).success) throw Error("无效的浏览器会话");
@@ -70,7 +70,7 @@ export async function runNativeHost(directory: string) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv[3] !== extensionOrigin || !process.argv[2]) process.exitCode = 1;
+  if (!extensionOrigins.includes(process.argv[3]) || !process.argv[2]) process.exitCode = 1;
   else
     runNativeHost(process.argv[2]).catch((error: Error) => {
       process.stderr.write("Browser host: " + error.name + "\n");

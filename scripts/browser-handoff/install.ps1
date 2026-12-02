@@ -26,7 +26,13 @@ $id = -join ($hex.ToCharArray() | ForEach-Object { [char](97+[Convert]::ToInt32(
 # A packaged installation owns its manifest. A source checkout can still
 # register its own host even while a packaged version is installed.
 $manifest = if ($InstalledApp) { Join-Path $PSScriptRoot 'native-host.json' } else { Join-Path $destination 'native-host.json' }
-$settings = @{name='com.formicand.browser_handoff';description='Formicand browser tab handoff';path=$binary;type='stdio';allowed_origins=@("chrome-extension://$id/")}
+$settings = @{
+  name = 'com.formicand.browser_handoff'
+  description = 'Formicand browser tab handoff'
+  path = $binary
+  type = 'stdio'
+  allowed_origins = @("chrome-extension://$id/", 'chrome-extension://ehfbjpbijognohneppdfbplkcmceimif/')
+}
 [IO.File]::WriteAllText($manifest,($settings | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
 # NSIS and an interactive shell can launch different PowerShell architectures.
 # Use the x64 installer's registry view in either case.

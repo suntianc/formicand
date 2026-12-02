@@ -1,7 +1,10 @@
 import type { Readable, Writable } from "node:stream";
 import { z } from "zod";
 
-export const extensionOrigin = "chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/";
+export const extensionOrigins = [
+  "chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/",
+  "chrome-extension://ehfbjpbijognohneppdfbplkcmceimif/"
+];
 export const messageObject = z.record(z.string(), z.unknown());
 const maxBytes = 256 * 1024;
 
