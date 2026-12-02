@@ -7,8 +7,7 @@ import {
   type ArchivedToolResult
 } from "./session-tool-results.js";
 
-const HISTORY_ROLES = ["user", "assistant", "toolResult", "custom"] as const;
-export type HistoryRole = (typeof HISTORY_ROLES)[number];
+export type HistoryRole = "user" | "assistant" | "toolResult" | "custom";
 export const HISTORY_PAGE_CHARS = 16_000;
 
 export function historyRole(entry: SessionEntry): HistoryRole | undefined {

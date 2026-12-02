@@ -1,5 +1,5 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { atomicWrite } from "../storage/atomic-file.js";
 import { join } from "node:path";
 import { withFileLock } from "../storage/file-lock.js";
 
@@ -38,8 +38,6 @@ export async function ensurePiRetryDefaults(agentDir: string, keepRecentTokens?:
       retry: { maxRetries: DEFAULT_MODEL_ERROR_RETRIES, ...retrySettings },
       ...(seedCompaction && { compaction: { ...compaction, keepRecentTokens } })
     };
-    const temporary = `${path}.tmp-${randomUUID()}`;
-    await writeFile(temporary, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
-    await rename(temporary, path);
+    await atomicWrite(path, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
   });
 }

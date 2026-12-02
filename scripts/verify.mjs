@@ -7,6 +7,7 @@ export const verificationBuildScripts = ["build:cli", "build:web-assets"];
 export const verificationCheckScripts = [
   "lint",
   "check:extensions",
+  "check:js",
   "format:check",
   "check:docs",
   "check:source",

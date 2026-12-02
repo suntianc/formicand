@@ -16,7 +16,14 @@ const TYPE_LABEL = { user: "用户", feedback: "纠正与认可", project: "项�
 const TYPE_ICON = { user: "team", feedback: "messages-square", project: "folder", reference: "link" };
 const BLANK = { name: "", type: "feedback", description: "", body: "" };
 
-export function createMemorySettings({ panel, api, projects = () => [], onSection, showToast = () => {} }) {
+export function createMemorySettings({
+  panel,
+  api,
+  identity = () => "",
+  projects = () => [],
+  onSection,
+  showToast = () => {}
+}) {
   const view = {
     scope: "user",
     projectId: "",
@@ -28,6 +35,9 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
     data: { memories: [] }
   };
   let requestSeq = 0;
+  let editorSeq = 0;
+  let backend = identity();
+  const owns = (seq, owner) => seq === editorSeq && owner === identity();
 
   const target = () =>
     view.scope === "project" ? { scope: "project", projectId: view.projectId } : { scope: "user" };
@@ -64,40 +74,61 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
 
   /* ---------------------------------------------------------------- data */
 
-  async function load() {
+  async function load({ preserveEditor = false } = {}) {
+    const owner = identity();
+    if (owner !== backend) {
+      backend = owner;
+      editorSeq++;
+      view.editing = undefined;
+      view.selected = "";
+      view.data = { memories: [] };
+      preserveEditor = false;
+    }
+    const paint = preserveEditor
+      ? () => {
+          renderProjectBar();
+          renderList();
+        }
+      : render;
     const seq = ++requestSeq;
     if (view.scope === "project" && !view.projectId) view.projectId = projects()[0]?.projectId ?? "";
     if (view.scope === "project" && !view.projectId) {
       view.data = { memories: [] };
       view.error = "";
-      render();
+      paint();
       return;
     }
     view.loading = true;
-    render();
+    paint();
     try {
       const data = await api(`/api/memory?${targetQuery()}`);
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq || owner !== identity()) return;
       view.data = data;
       view.error = "";
     } catch (error) {
-      if (seq !== requestSeq) return;
+      if (seq !== requestSeq || owner !== identity()) return;
       view.data = { memories: [] };
       view.error = error?.message || ui("记忆读取失败");
     } finally {
-      if (seq === requestSeq) {
+      if (seq === requestSeq && owner === identity()) {
         view.loading = false;
-        render();
+        paint();
       }
     }
   }
 
   async function open(name) {
+    const seq = ++editorSeq;
+    const owner = identity();
     view.selected = name;
+    view.editing = undefined;
+    render();
     try {
       const { memory } = await api(`/api/memory/read?${targetQuery()}&name=${encodeURIComponent(name)}`);
+      if (!owns(seq, owner)) return;
       view.editing = { savedName: name, draft: memory };
     } catch (error) {
+      if (!owns(seq, owner)) return;
       view.editing = undefined;
       showToast(error?.message || ui("记忆读取失败"));
     }
@@ -222,13 +253,21 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
     confirmModal.close();
     const name = view.editing?.savedName;
     if (!name) return;
+    const seq = ++editorSeq;
+    const owner = identity();
+    const query = targetQuery();
     try {
       await post("/api/memory/delete", { target: target(), name });
+      if (!owns(seq, owner)) {
+        if (owner === identity() && query === targetQuery()) await load({ preserveEditor: true });
+        return;
+      }
       showToast(ui("已删除"));
       view.editing = undefined;
       view.selected = "";
       await load();
     } catch (error) {
+      if (!owns(seq, owner)) return;
       showToast(error?.message || ui("操作未完成"));
     }
   });
@@ -246,6 +285,9 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
   }
 
   async function save() {
+    const seq = ++editorSeq;
+    const owner = identity();
+    const query = targetQuery();
     const { savedName } = view.editing;
     const memory = draftFromForm();
     view.editing = { savedName, draft: memory };
@@ -255,11 +297,23 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
         memory,
         ...(savedName && savedName !== memory.name ? { previousName: savedName } : {})
       });
+      if (!owns(seq, owner)) {
+        if (owner === identity() && query === targetQuery()) await load({ preserveEditor: true });
+        return;
+      }
+      if (JSON.stringify(draftFromForm()) !== JSON.stringify(memory)) {
+        view.selected = result.memory.name;
+        view.editing.savedName = result.memory.name;
+        await load({ preserveEditor: true });
+        return;
+      }
       showToast(ui("已保存"));
       view.selected = result.memory.name;
       view.editing = { savedName: result.memory.name, draft: result.memory };
-      await load();
+      renderDetail();
+      await load({ preserveEditor: true });
     } catch (error) {
+      if (!owns(seq, owner)) return;
       showToast(error?.message || ui("保存未完成"));
       render();
     }
@@ -268,6 +322,7 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
   panel.querySelector("[data-memory-scope]").addEventListener("click", (event) => {
     const button = event.target.closest("[data-memory-scope-value]");
     if (!button || button.dataset.memoryScopeValue === view.scope) return;
+    editorSeq++;
     view.scope = button.dataset.memoryScopeValue;
     view.selected = "";
     view.editing = undefined;
@@ -275,6 +330,7 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
     void load();
   });
   $("[data-memory-project-select]").addEventListener("change", (event) => {
+    editorSeq++;
     view.projectId = event.target.value;
     view.selected = "";
     view.editing = undefined;
@@ -297,9 +353,13 @@ export function createMemorySettings({ panel, api, projects = () => [], onSectio
   });
   $("[data-memory-add]").addEventListener("click", () => {
     view.selected = "";
+    editorSeq++;
     view.editing = { savedName: "", draft: { ...BLANK } };
     render();
     panel.querySelector('[data-memory-field="name"]').focus();
+  });
+  $("[data-memory-detail]").addEventListener("input", () => {
+    if (view.editing) view.editing.draft = draftFromForm();
   });
   $("[data-memory-detail]").addEventListener("submit", (event) => {
     event.preventDefault();

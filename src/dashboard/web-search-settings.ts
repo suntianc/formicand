@@ -1,7 +1,6 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { existsSync } from "node:fs";
-import { mkdir, rename, writeFile, chmod } from "node:fs/promises";
-import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
+import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandConfigPath, readFormicandConfig, type FormicandConfig } from "../runtime/config.js";
 import { publicWebSearchStatus, saveWebSearchConfig } from "../runtime/web-search-config.js";
 import { withFileLock } from "../storage/file-lock.js";
@@ -33,8 +32,9 @@ export function createWebSearchSettings(
     async save(input: Record<string, unknown>) {
       // Only a turn that is producing an answer holds the provider; a resident
       // Main between turns reads the next search configuration when it starts.
-      if (await active()) throw new Error("请先停止运行中的任务，再修改联网搜索设置");
-      if (status().managedByEnvironment) throw new Error("联网搜索由启动环境管理，请在启动配置中修改");
+      if (await active()) throw new RequestInputError("请先停止运行中的任务，再修改联网搜索设置");
+      if (status().managedByEnvironment)
+        throw new RequestInputError("联网搜索由启动环境管理，请在启动配置中修改");
       await withFileLock(path, async () => {
         store.reload();
         if (store.error) throw new Error(store.error);
@@ -51,11 +51,7 @@ export function createWebSearchSettings(
             : merged;
         if (hasHostCredentials(credentials) || (input.clearExaApiKey === true && existsSync(store.path)))
           await store.write(credentials);
-        await mkdir(dirname(path), { recursive: true });
-        const temp = `${path}.tmp-${randomUUID()}`;
-        await writeFile(temp, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
-        await rename(temp, path);
-        await chmod(path, 0o600);
+        await atomicWrite(path, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
         Object.assign(config, persisted);
         applyHostCredentials(config, credentials);
       });

@@ -109,11 +109,11 @@ test("a settled reply copies, forks from that point and shows when it was writte
 
     // Fork opens a new conversation holding the history up to that reply.
     await bar.getByRole("button", { name: "Fork" }).click();
-    await expect(page.locator("#topbar-task")).toHaveText("回复操作 · Fork");
+    await expect(page.locator("#topbar-task")).toHaveText("回复操作 · 分叉");
     await expect(finals(page)).toHaveCount(1);
     await expect(finals(page).first()).toContainText("第一个回答");
     await expect(page.locator(".chat-message.user")).toHaveCount(1);
-    await expect(page.locator(".conversation-item", { hasText: "回复操作 · Fork" })).toHaveCount(1);
+    await expect(page.locator(".conversation-item", { hasText: "回复操作 · 分叉" })).toHaveCount(1);
     await expect(page.locator(`.conversation-item[data-task="${taskId}"]`)).toHaveCount(1);
 
     await send(page, "接着第一个回答", 2);

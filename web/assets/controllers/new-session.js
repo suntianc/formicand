@@ -1,6 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { createMenu } from "../ui/menu.js";
 import { playMotion } from "../ui/motion.js";
 
 /**
@@ -12,7 +13,9 @@ import { playMotion } from "../ui/motion.js";
  */
 export function createNewSessionView({ state, $, onSelectProject = () => {}, onAddProject = () => {} }) {
   let rendered = "";
-  let menuOpen = false;
+  const trigger = $("#composer-project");
+  const panel = $("#composer-project-menu");
+  const menu = createMenu(trigger, panel, { toggleOnClick: false, closeOnSelect: false });
   let placed = false;
   const newSessionPlaceholder = ui("描述需求，例如：给 summarize.sh 增加 --avg 参数…");
   const defaultPlaceholder = $("#composer-input").placeholder;
@@ -41,18 +44,12 @@ export function createNewSessionView({ state, $, onSelectProject = () => {}, onA
       )}<div class="composer-project-divider" role="separator"></div><button class="composer-project-option is-add" type="button" data-add-project>${icon("plus")}<span>添加项目…</span></button>`;
   }
   function closeMenu({ focus = false } = {}) {
-    if (!menuOpen) return;
-    menuOpen = false;
-    $("#composer-project-menu").hidden = true;
-    $("#composer-project").setAttribute("aria-expanded", "false");
-    if (focus) $("#composer-project").focus();
+    menu.close(focus);
   }
   function openMenu() {
     if (state.selected) return;
     renderMenu();
-    menuOpen = true;
-    $("#composer-project-menu").hidden = false;
-    $("#composer-project").setAttribute("aria-expanded", "true");
+    menu.open();
     $("#composer-project-menu").querySelector('[role="option"][aria-selected="true"]')?.focus();
   }
   /**
@@ -98,12 +95,7 @@ export function createNewSessionView({ state, $, onSelectProject = () => {}, onA
     chip.title = project ? ui`会话项目：${project.projectName}` : ui("选择项目");
   }
   $("#composer-project").addEventListener("click", () => {
-    if (menuOpen) return closeMenu();
-    openMenu();
-  });
-  $("#composer-project").addEventListener("keydown", (event) => {
-    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
-    event.preventDefault();
+    if (!panel.hidden) return closeMenu();
     openMenu();
   });
   $("#composer-project-menu").addEventListener("click", (event) => {
@@ -118,21 +110,10 @@ export function createNewSessionView({ state, $, onSelectProject = () => {}, onA
       onAddProject();
     }
   });
-  $("#composer-project-menu").addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      closeMenu({ focus: true });
-    }
-  });
-  document.addEventListener("click", (event) => {
-    if (!menuOpen) return;
-    if (event.target.closest("#composer-project, #composer-project-menu")) return;
-    closeMenu();
-  });
   return {
     render,
     sync,
     closeMenu,
-    isMenuOpen: () => menuOpen
+    isMenuOpen: () => !panel.hidden
   };
 }

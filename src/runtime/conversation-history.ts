@@ -1,3 +1,4 @@
+import { readRunLedger } from "./run-ledger-read.js";
 import { runtimeLogWindow, type LogWindow } from "./runtime-log-window.js";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -118,7 +119,8 @@ export async function readTaskRuntimeEvents(
   taskId: string,
   selectedRuns?: readonly string[],
   inputsOnly = false,
-  window?: LogWindow
+  window?: LogWindow,
+  ledgerRead = readRunLedger
 ): Promise<Array<Record<string, unknown>>> {
   const directory = join(workspaceRoot, taskId, "runs");
   const runIds = selectedRuns ?? (await conversationRunIds(directory));
@@ -129,7 +131,7 @@ export async function readTaskRuntimeEvents(
         // eslint-disable-next-line no-restricted-syntax -- 早期 Run 从未写过 run.json，缺失时按空元数据继续，createdAt 留空并由 runId 兜底排序
         readFile(join(path, "run.json"), "utf8").catch(() => "{}"),
         // eslint-disable-next-line no-restricted-syntax -- 同上，run_events.jsonl 可能尚未创建，缺失只表示该 Run 没有账本事件
-        readFile(join(path, "run_events.jsonl"), "utf8").catch(() => "")
+        ledgerRead(join(path, "run_events.jsonl")).catch(() => [])
       ]);
       let createdAt = "";
       try {
@@ -138,23 +140,12 @@ export async function readTaskRuntimeEvents(
       } catch {
         /* older runs may lack metadata */
       }
-      const ledgerEvents = ledger.split(/\r?\n/).flatMap((line) => {
-        try {
-          const value = JSON.parse(line);
-          return [
-            "user.interjected",
-            "user.message_promoted",
-            "user.message_cancelled",
-            "inbox.consumed"
-          ].includes(value.type) ||
-            /^main\.run_(completed|failed|waiting|cancelled|stopped)$/.test(value.type)
-            ? [value]
-            : [];
-          // eslint-disable-next-line no-restricted-syntax -- 账本是追加写的，末行可能不完整；单行解析失败不能让整个会话历史丢失
-        } catch {
-          return [];
-        }
-      });
+      const ledgerEvents = ledger.filter(
+        (event) =>
+          ["user.interjected", "user.message_promoted", "user.message_cancelled", "inbox.consumed"].includes(
+            event.type
+          ) || /^main\.run_(completed|failed|waiting|cancelled|stopped)$/.test(event.type)
+      );
       // Edit discovery uses runtime records only to establish membership of a Run.
       // Any saved ledger entry already establishes that same membership.
       const output =
@@ -211,7 +202,8 @@ const TIMING_BOUNDARY_TYPES = new Set([
 export async function readTaskTimingEvents(
   workspaceRoot: string,
   taskId: string,
-  selectedRuns?: readonly string[]
+  selectedRuns?: readonly string[],
+  ledgerRead = readRunLedger
 ): Promise<Array<Record<string, unknown>>> {
   const directory = join(workspaceRoot, taskId, "runs");
   const ids = selectedRuns ?? (await conversationRunIds(directory));
@@ -222,7 +214,7 @@ export async function readTaskTimingEvents(
         // eslint-disable-next-line no-restricted-syntax -- 早期 Run 可能缺少 run.json，回退到 runId 排序
         readFile(join(runPath, "run.json"), "utf8").catch(() => "{}"),
         // eslint-disable-next-line no-restricted-syntax -- 新建 Run 可能尚未落盘 run_events.jsonl
-        readFile(join(runPath, "run_events.jsonl"), "utf8").catch(() => "")
+        ledgerRead(join(runPath, "run_events.jsonl")).catch(() => [])
       ]);
       let createdAt = "";
       try {
@@ -231,26 +223,15 @@ export async function readTaskTimingEvents(
       } catch {
         /* older runs may lack metadata */
       }
-      const events = ledger.split(/\r?\n/).flatMap((line) => {
-        if (!line.trim()) return [];
-        try {
-          const value = JSON.parse(line) as Record<string, unknown>;
-          if (typeof value.type !== "string" || !TIMING_BOUNDARY_TYPES.has(value.type)) return [];
-          const payload = value.payload as { queuedWhilePaused?: unknown } | undefined;
-          return [
-            {
-              ...(typeof value.eventId === "string" ? { eventId: value.eventId } : {}),
-              runId: typeof value.runId === "string" ? value.runId : runId,
-              type: value.type,
-              occurredAt: value.occurredAt,
-              ...(payload?.queuedWhilePaused ? { payload: { queuedWhilePaused: true } } : {})
-            }
-          ];
-          // eslint-disable-next-line no-restricted-syntax -- 追加写日志末行可能不完整，跳过损坏行继续读取其余边界
-        } catch {
-          return [];
-        }
-      });
+      const events = ledger
+        .filter((event) => TIMING_BOUNDARY_TYPES.has(event.type))
+        .map((value) => ({
+          ...(typeof value.eventId === "string" ? { eventId: value.eventId } : {}),
+          runId: typeof value.runId === "string" ? value.runId : runId,
+          type: value.type,
+          occurredAt: value.occurredAt,
+          ...(value.payload?.queuedWhilePaused ? { payload: { queuedWhilePaused: true } } : {})
+        }));
       return { runId: runId, createdAt, events };
     })
   );

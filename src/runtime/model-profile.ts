@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { createHash } from "node:crypto";
 import type { Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
@@ -46,9 +47,9 @@ export function modelSamplingOptions(
   const temperature = sampling?.temperature;
   const topP = sampling?.topP;
   if (temperature !== undefined && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2))
-    throw new Error("sampling.temperature must be between 0 and 2");
+    throw new RequestInputError("sampling.temperature must be between 0 and 2");
   if (topP !== undefined && (!Number.isFinite(topP) || topP <= 0 || topP > 1))
-    throw new Error("sampling.topP must be greater than 0 and at most 1");
+    throw new RequestInputError("sampling.topP must be greater than 0 and at most 1");
   return {
     ...(temperature === undefined ? {} : { temperature }),
     ...(topP === undefined ? {} : { samplingParams: { top_p: topP } })
@@ -93,7 +94,7 @@ export function connectionProfile(
 export function parseReasoningLevels(value: unknown): PiThinkingLevel[] {
   const levels = Array.isArray(value) ? orderedLevels(value) : undefined;
   if (!levels || levels.length !== new Set(value as unknown[]).size)
-    throw new Error("支持的推理档位须至少选择一项，且只能是已知档位");
+    throw new RequestInputError("支持的推理档位须至少选择一项，且只能是已知档位");
   return levels;
 }
 
@@ -103,16 +104,16 @@ export function parseConnectionProfile(
   fallback: ConnectionProfile
 ): ConnectionProfile {
   const supportsReasoningEffort = value.supportsReasoningEffort ?? fallback.supportsReasoningEffort;
-  if (typeof supportsReasoningEffort !== "boolean") throw new Error("推理参数支持须为布尔值");
+  if (typeof supportsReasoningEffort !== "boolean") throw new RequestInputError("推理参数支持须为布尔值");
   const supportsPromptCacheKey =
     value.supportsPromptCacheKey === undefined
       ? fallback.supportsPromptCacheKey
       : value.supportsPromptCacheKey;
-  if (typeof supportsPromptCacheKey !== "boolean") throw new Error("缓存键支持须为布尔值");
+  if (typeof supportsPromptCacheKey !== "boolean") throw new RequestInputError("缓存键支持须为布尔值");
   const tokens = (name: "mainMaxTokens" | "subagentMaxTokens") => {
     const count = value[name] ?? fallback[name];
     if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 65536)
-      throw new Error("输出上限须为 1–65536 的整数，并且不超过模型服务支持的上限");
+      throw new RequestInputError("输出上限须为 1–65536 的整数，并且不超过模型服务支持的上限");
     return count;
   };
   const levelsValue = value.reasoningLevels === undefined ? fallback.reasoningLevels : value.reasoningLevels;
@@ -123,7 +124,7 @@ export function parseConnectionProfile(
     limitsValue === undefined || limitsValue === null ? undefined : parseAutoLimits(limitsValue);
   const reasoningEffort = normalizeReasoningEffort(value.reasoningEffort ?? fallback.reasoningEffort);
   if (reasoningLevels && !reasoningLevels.includes(reasoningEffort))
-    throw new Error("连接默认的推理强度须是支持的档位之一");
+    throw new RequestInputError("连接默认的推理强度须是支持的档位之一");
   return {
     api: normalizeModelApi(value.api === undefined ? fallback.api : value.api),
     thinkingFormat: normalizeThinkingFormat(

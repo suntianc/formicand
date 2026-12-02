@@ -64,6 +64,9 @@ test("every Dashboard surface rejects cross-origin access and no longer exposes 
 test("routes validate request shape and size", async (t) => {
   const server = await startDashboard();
   t.after(server.stop);
+  const missing = await fetch(server.base + "/assets/nonexistent-test-asset.js");
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: "静态资源不存在" });
   const post = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body });
   assert.equal((await fetch(`${server.base}/api/tasks`, post("null"))).status, 400);
   const malformed = await fetch(`${server.base}/api/tasks`, post("[]"));

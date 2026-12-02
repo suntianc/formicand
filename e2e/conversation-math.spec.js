@@ -46,6 +46,15 @@ n-2^a-2^b
       choices: [{ index: 0, delta, finish_reason }]
     })}\n\n`;
   const provider = createServer(async (request, response) => {
+    if (request.method === "GET" && request.url === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: [{ id: "math-fixture", object: "model" }] }));
+      return;
+    }
+    if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+      response.writeHead(404).end();
+      return;
+    }
     for await (const _ of request) {
       /* Drain only the local fixture's request. */
     }
@@ -71,7 +80,10 @@ n-2^a-2^b
     new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort()
   );
   try {
-    dashboard = await startDashboard({ modelEndpoint: `http://127.0.0.1:${provider.address().port}/v1` });
+    dashboard = await startDashboard({
+      modelEndpoint: `http://127.0.0.1:${provider.address().port}/v1`,
+      model: "math-fixture"
+    });
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("请输出数学公式并保留代码示例。");
     await page.locator("#send-button").click();

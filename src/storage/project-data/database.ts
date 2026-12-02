@@ -78,13 +78,13 @@ export function storageFailure(
   const message = redactSecret(raw, secret);
   const code = (error as { code?: unknown } | null | undefined)?.code;
   if (code === "23505" || /UNIQUE constraint failed/i.test(message))
-    return new ProjectDataConflictError(`项目数据已存在（${label}）`, undefined, "duplicate");
+    return new ProjectDataConflictError(`项目数据已存在`, undefined, "duplicate");
   if (code === "23503" || /FOREIGN KEY constraint failed/i.test(message))
-    return new ProjectDataConflictError(`关联的项目或需求不存在（${label}）`, undefined, "missing_reference");
+    return new ProjectDataConflictError(`关联的项目或需求不存在`, undefined, "missing_reference");
   if (code === "23514" || /CHECK constraint failed/i.test(message))
-    return new ProjectDataConflictError(`项目数据不满足约束（${label}）`, undefined, "constraint");
+    return new ProjectDataConflictError(`项目数据不满足约束`, undefined, "constraint");
   if (code === "40001" || code === "40P01" || /database is locked|SQLITE_BUSY/i.test(message))
-    return new ProjectDataConflictError(`项目数据正被占用，请重试（${label}）`, undefined, "busy");
+    return new ProjectDataConflictError(`项目数据正被占用，请重试`, undefined, "busy");
   if (code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "28P01" || code === "3D000")
     return new ProjectDataUnavailableError(
       `无法连接${engine === "postgres" ? " PostgreSQL" : " SQLite 项目数据库"} ${label}：${message}`

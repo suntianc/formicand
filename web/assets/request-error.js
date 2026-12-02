@@ -1,3 +1,5 @@
+import { ui } from "./ui/language.js";
+
 function policyCode(error) {
   const raw = typeof error === "string" ? error : error?.message || "";
   const start = raw.indexOf("{");
@@ -38,41 +40,45 @@ export function modelErrorDiagnostic(error, httpStatus) {
         503: "模型服务暂不可用",
         504: "模型网关超时"
       }[status] || (status ? "模型服务请求失败" : undefined);
-  return [category, status && `HTTP ${status}`, code].filter(Boolean).join(" · ");
+  return [category && ui(category), status && `HTTP ${status}`, code].filter(Boolean).join(" · ");
 }
 
 /** Read only recognized structured codes; never display arbitrary provider bodies. */
 export function modelPolicyRejection(error) {
   const code = policyCode(error);
   if (code === "cyber_policy")
-    return "模型服务因网络安全内容策略拒绝了本次请求（cyber_policy）。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。";
+    return ui(
+      "模型服务因网络安全内容策略拒绝了本次请求（cyber_policy）。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。"
+    );
   if (code === "content_policy_violation" || code === "content_filter")
-    return "模型服务因内容安全策略拒绝了本次请求。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。";
+    return ui(
+      "模型服务因内容安全策略拒绝了本次请求。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。"
+    );
 }
 
 export function requestErrorMessage(error) {
-  const raw = typeof error === "string" ? error : error?.message || "请求未能完成";
+  const raw = typeof error === "string" ? error : error?.message || ui("请求未能完成");
   const policy = modelPolicyRejection(raw);
   if (policy) return policy;
   if (/\b401\b|authentication_error|认证失败|invalid.*key/i.test(raw))
-    return "模型连接认证失败，请检查 API Key 后重试。";
-  if (/\b429\b|rate.limit/i.test(raw)) return "模型服务暂时限流，请稍后重试。";
+    return ui("模型连接认证失败，请检查 API Key 后重试。");
+  if (/\b429\b|rate.limit/i.test(raw)) return ui("模型服务暂时限流，请稍后重试。");
   if (/Failed to fetch|NetworkError|fetch failed|ECONNREFUSED/i.test(raw))
-    return "连接已中断，草稿已保留；恢复连接后可以重试。";
-  if (/API 未配置/.test(raw)) return "请先配置模型连接，再发送消息。";
+    return ui("连接已中断，草稿已保留；恢复连接后可以重试。");
+  if (/API 未配置/.test(raw)) return ui("请先配置模型连接，再发送消息。");
   if (/\b(408|504|524)\b|timed?\s*out|ETIMEDOUT/i.test(raw))
-    return "模型服务响应超时，已有内容已保留，可以重试。";
-  if (/\b50[023]\b/.test(raw)) return "模型服务暂时不可用，请稍后重试。";
+    return ui("模型服务响应超时，已有内容已保留，可以重试。");
+  if (/\b50[023]\b/.test(raw)) return ui("模型服务暂时不可用，请稍后重试。");
   if (/must be a string without null bytes|Received |Main process exited/.test(raw))
-    return "本次运行未能完成，内容已保留，可以重试。";
-  return raw.length > 300 ? "请求未能完成，原因尚未确定。" : raw;
+    return ui("本次运行未能完成，内容已保留，可以重试。");
+  return raw.length > 300 ? ui("请求未能完成，原因尚未确定。") : raw;
 }
 
 /** Known local replay rejections remain actionable without exposing request data. */
 export function retryScopeErrorMessage(error) {
   const raw = typeof error === "string" ? error : error?.message || "";
   if (raw.includes("原请求的工作目录已改变"))
-    return "工作目录已改变，请恢复原目录后重试。原请求、历史和草稿已保留。";
+    return ui("工作目录已改变，请恢复原目录后重试。原请求、历史和草稿已保留。");
   if (raw.includes("原请求缺少执行归属记录"))
-    return "原请求缺少执行归属记录，无法安全重试。历史和草稿已保留，请主动发送新消息。";
+    return ui("原请求缺少执行归属记录，无法安全重试。历史和草稿已保留，请主动发送新消息。");
 }

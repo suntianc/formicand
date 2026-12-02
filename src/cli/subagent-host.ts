@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { processAgentLocations, resolveAgent } from "../runtime/agent-definitions.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { listenOnLocalHttpPort } from "../platform/local-http-port.js";
-import { join } from "node:path";
 import { readHostFormicandConfig, type FormicandConfig } from "../runtime/config.js";
 import { resolveModelRole } from "../runtime/role-models.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";

@@ -109,7 +109,7 @@ export function providerDetailMarkup(provider, draft, locked) {
                 .join("")}
             </select></label>
           <div class="provider-field is-inline"><span>${ui("会话缓存键（prompt_cache_key）")}<small>${ui("仅在服务商确认支持时开启")}</small></span>
-            <button type="button" class="ui-switch" role="switch" data-field-switch="supportsPromptCacheKey" aria-checked="${value("supportsPromptCacheKey") === true}"${locked || api === "anthropic-messages" ? " disabled" : ""}></button></div>
+            <button type="button" class="ui-switch" role="switch" aria-label="${esc(ui("会话缓存键（prompt_cache_key）"))}" data-field-switch="supportsPromptCacheKey" aria-checked="${value("supportsPromptCacheKey") === true}"${locked || api === "anthropic-messages" ? " disabled" : ""}></button></div>
         </div>
       </details>
       <div class="provider-save" ${Object.keys(draft).length ? "" : "hidden"}>

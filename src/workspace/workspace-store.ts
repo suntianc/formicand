@@ -112,6 +112,8 @@ async function validateTemporaryRoot(
     throw new Error("temporary workspace cannot override project assignment");
 }
 
+export class TaskNotFound extends Error {}
+
 export class LocalWorkspaceStore implements WorkspaceStore {
   constructor(private readonly root: string) {}
 
@@ -242,7 +244,8 @@ export class LocalWorkspaceStore implements WorkspaceStore {
         version: value.version ?? 1
       };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`unknown task: ${taskId}`);
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        throw new TaskNotFound(`unknown task: ${taskId}`);
       throw error;
     }
   }

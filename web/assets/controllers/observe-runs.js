@@ -499,25 +499,24 @@ export function createObserveRuns({
       rows.push(row);
     return rows;
   };
-  // Folding eases the rows' height instead of jumping: closing shrinks them
-  // before the render drops them, opening grows the rows the render added.
-  const fold = (row, open) => {
-    const height = `${row.getBoundingClientRect().height}px`;
-    const shut = { height: "0px", marginTop: "0px", opacity: 0 };
-    const full = { height, marginTop: getComputedStyle(row).marginTop, opacity: 1 };
-    row.style.overflow = "hidden";
-    const animation = playMotion(row, "fold", {
-      frames: open ? [shut, full] : [full, shut],
-      fill: "forwards"
-    });
-    // A Web Animation is cancelled only by this code, so `finished` resolves.
-    if (open)
-      animation.finished.then(() => {
-        row.style.overflow = "";
-        animation.cancel();
-      });
-    return animation.finished;
-  };
+  function fold(rows, open) {
+    return Promise.all(
+      rows.map(
+        (row) =>
+          playMotion(row, "fold", {
+            frames: open
+              ? [
+                  { opacity: 0, transform: "translateY(-4px)" },
+                  { opacity: 1, transform: "none" }
+                ]
+              : [
+                  { opacity: 1, transform: "none" },
+                  { opacity: 0, transform: "translateY(-4px)" }
+                ]
+          }).finished
+      )
+    );
+  }
   const onRootClick = async (event) => {
     const button = event.target.closest("[data-runs-subs]");
     if (!button) return;
@@ -526,10 +525,10 @@ export function createObserveRuns({
     subsChoice.set(taskId, open);
     if (!motion && !open) {
       button.setAttribute("aria-expanded", "false");
-      await Promise.all(sublanesOf(taskId).map((row) => fold(row, false)));
+      await fold(sublanesOf(taskId), false);
     }
     render();
-    if (!motion && open) for (const row of sublanesOf(taskId)) fold(row, true);
+    if (!motion && open) await fold(sublanesOf(taskId), true);
   };
   root.addEventListener("click", onRootClick);
 

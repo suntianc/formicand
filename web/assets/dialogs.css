@@ -142,13 +142,16 @@ html[data-theme] :is(.modal-backdrop, .search-overlay) {
   color: var(--ui-on-accent);
   background: color-mix(in srgb, var(--ui-accent), var(--ui-panel) 12%);
 }
+html[data-theme="dark"] {
+  --color-on-danger: #1c1111;
+}
 /* A destructive confirmation (移除项目) is the dialog's main action, in the danger colour. */
 .app-dialog .dialog-actions .is-danger {
-  color: #fff;
+  color: var(--color-on-danger, white);
   background: var(--ui-danger);
 }
 .app-dialog .dialog-actions .is-danger:hover:not(:disabled) {
-  color: #fff;
+  color: var(--color-on-danger, white);
   background: color-mix(in srgb, var(--ui-danger), #000 12%);
 }
 .app-dialog .dialog-actions button:disabled {

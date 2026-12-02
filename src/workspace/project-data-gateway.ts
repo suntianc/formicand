@@ -7,8 +7,8 @@ import {
 } from "../domain/project-ledger.js";
 import { type DevelopmentReview, type ReviewPlan } from "../domain/development-review.js";
 import { type DevelopmentMerge, type MergeCreate } from "../domain/development-merge.js";
-import { type TicketSet, type TicketWrite } from "../domain/development-ticket.js";
-import { type DevelopmentDelivery } from "../domain/development-delivery.js";
+import { type TicketSet, type TicketSummary, type TicketWrite } from "../domain/development-ticket.js";
+import { type DevelopmentDelivery, type DeliveryPhase } from "../domain/development-delivery.js";
 import { type DevelopmentRecord, type MergeConfig } from "../domain/project-development.js";
 import {
   type BoardAction,
@@ -19,7 +19,7 @@ import {
   type BoardPublishInput
 } from "../domain/project-board.js";
 import { type ProjectDataEngine } from "../storage/project-data/config.js";
-import { lookupRequirements, type CatalogEntry, type LookupResult } from "../domain/ledger-lookup.js";
+import type { CatalogEntry, LookupResult } from "../domain/ledger-lookup.js";
 import { ProjectMainSessionRepository, type MainSessionRecord } from "./project-main-session.js";
 import type { MainSessionRun } from "../domain/main-session.js";
 
@@ -225,6 +225,15 @@ export interface ProjectDataGateway {
     workspace: unknown
   ): Promise<DevelopmentRecord>;
   // A requirement's tickets: one set per development, written as a whole.
+  readonly phaseReads:
+    | {
+        local(
+          projectId: unknown,
+          ids: string[]
+        ): Promise<{ plans: ReviewPlan[]; ticketSets: Pick<TicketSet, "developmentId" | "tickets">[] }>;
+      }
+    | { remote(projectId: string, backendId: string): Promise<Record<string, DeliveryPhase>> };
+  ticketSummaries(projectId: unknown, ids: string[]): Promise<TicketSummary[]>;
   tickets(projectId: unknown, developmentId: unknown): Promise<TicketSet>;
   writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite): Promise<TicketSet>;
   // Review plans and fixed-candidate reviews are shared delivery facts too.

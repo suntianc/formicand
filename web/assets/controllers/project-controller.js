@@ -454,6 +454,7 @@ export function createProjectController({
     if (!root.dataset.railPinned) {
       root.dataset.railPinned = "1";
       const pin = (event) => {
+        if (!iconRail.matches) return;
         const group = event.target.closest?.(".project-group");
         const heading = group?.querySelector(".project-heading");
         if (heading)
@@ -630,8 +631,10 @@ export function createProjectController({
         await submit(panel);
         modal.close();
       } catch (failure) {
-        error.textContent = failure.message;
-        error.hidden = false;
+        if (panel.isConnected) {
+          error.textContent = failure.message;
+          error.hidden = false;
+        } else showToast(failure.message);
       } finally {
         button.disabled = false;
         button.removeAttribute("aria-busy");
@@ -672,6 +675,9 @@ export function createProjectController({
         await command(`/api/projects/${encodeURIComponent(project.projectId)}`, { method: "DELETE" });
         const removedTasks = new Set((project.tasks || []).map((task) => task.taskId));
         state.projects = projects().filter((entry) => entry.projectId !== project.projectId);
+        state.tasks = state.tasks.filter(
+          (task) => task.projectId !== project.projectId && !removedTasks.has(task.taskId)
+        );
         localProjects.delete(project.projectId);
         projectLimits.delete(project.projectId);
         state.collapsedProjects.delete(project.projectId);
@@ -751,20 +757,33 @@ export function createProjectController({
       state.tasks = data.tasks || [];
       for (const task of state.tasks) localTasks.delete(task.taskId);
       state.tasks = [...state.tasks, ...localTasks.values()];
+      const memberships = new Map();
+      for (const project of incoming)
+        for (const task of project.tasks ?? []) {
+          const ids = memberships.get(task.taskId) ?? new Set();
+          ids.add(project.projectId);
+          memberships.set(task.taskId, ids);
+        }
+      const groups = new Map();
+      for (const task of state.tasks) {
+        const ids = new Set(memberships.get(task.taskId));
+        if (task.projectId) ids.add(task.projectId);
+        for (const id of ids) {
+          const tasks = groups.get(id) ?? [];
+          tasks.push(task);
+          groups.set(id, tasks);
+        }
+      }
       state.projects = incoming.map((project) => ({
         ...project,
         ...localProjects.get(project.projectId),
-        tasks: state.tasks.filter(
-          (task) =>
-            task.projectId === project.projectId ||
-            project.tasks?.some((entry) => entry.taskId === task.taskId)
-        )
+        tasks: groups.get(project.projectId) ?? []
       }));
       for (const project of localProjects.values())
         if (!state.projects.some((entry) => entry.projectId === project.projectId))
           state.projects.push({
             ...project,
-            tasks: state.tasks.filter((task) => task.projectId === project.projectId)
+            tasks: groups.get(project.projectId) ?? []
           });
       state.projectsLoaded = true;
       $("#new-conversation").disabled = false;

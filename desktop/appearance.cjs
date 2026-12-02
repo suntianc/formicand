@@ -5,8 +5,9 @@ const valid = (value) => ["system", "light", "dark"].includes(value);
 function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDashboardUrl }) {
   const file = path.join(userData, "appearance.json");
   let warning;
-  let preference = "system",
-    writes = Promise.resolve();
+  let preference = "system";
+  /** @type {Promise<unknown>} The queue keeps each pending preference save. */
+  let writes = Promise.resolve();
   const snapshot = () => ({
     preference,
     effective: nativeTheme.shouldUseDarkColors ? "dark" : "light",
@@ -18,6 +19,7 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
   };
   const trust = (event) => assertTrustedSender(event, getWindow(), getDashboardUrl());
   return {
+    snapshot,
     async load() {
       try {
         const saved = JSON.parse(await fs.readFile(file, "utf8"));

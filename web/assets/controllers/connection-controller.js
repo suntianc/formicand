@@ -72,6 +72,8 @@ export function createConnectionController({
     const runId = task?.activeRunId;
     if (eventStream && eventStreamTaskId === taskId && eventStreamRunId === runId) return;
     if (streamTaskId === taskId && streamRunId === runId) return;
+    clearTimeout(detailRefreshTimer);
+    detailRefreshTimer = undefined;
     if (renderFrame !== undefined) cancelAnimationFrame(renderFrame);
     renderFrame = undefined;
     resetPendingStream();

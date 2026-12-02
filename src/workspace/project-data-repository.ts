@@ -58,6 +58,8 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   queryDevelopments = this.developments.queryDevelopments.bind(this.developments);
   findDevelopmentByRequirement = this.developments.findDevelopmentByRequirement.bind(this.developments);
   recordDevelopmentWorkspace = this.developments.recordDevelopmentWorkspace.bind(this.developments);
+  ticketSets = this.developments.ticketSets.bind(this.developments);
+  reviewPlans = this.reviews.reviewPlans.bind(this.reviews);
   tickets = this.developments.tickets.bind(this.developments);
   writeTickets = this.developments.writeTickets.bind(this.developments);
 

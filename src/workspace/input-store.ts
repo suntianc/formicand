@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, lstat, open, rename, rm, realpath } from "node:fs/promises";
@@ -31,7 +32,7 @@ export interface InputFile {
   relativePath: string;
 }
 function safeId(value: string) {
-  if (!/^upload-[a-f0-9-]{36}$/.test(value)) throw new Error("附件标识不合法");
+  if (!/^upload-[a-f0-9-]{36}$/.test(value)) throw new RequestInputError("附件标识不合法");
   return value;
 }
 async function directory(path: string) {
@@ -86,18 +87,18 @@ function validateSignature(extension: string, head: Buffer) {
               : /^(docx|pptx|xlsx)$/.test(extension)
                 ? head[0] === 80 && head[1] === 75 && head[2] === 3 && head[3] === 4
                 : true;
-  if (!valid) throw new Error("文件内容与扩展名不一致，未添加");
+  if (!valid) throw new RequestInputError("文件内容与扩展名不一致，未添加");
 }
 export class InputStore {
   constructor(private readonly root: string) {}
   async receive(name: string, stream: Readable): Promise<InputFile> {
     if (!name || name.length > 240 || name !== basename(name) || /[\\/\0\r\n]/.test(name))
-      throw new Error("文件名不合法");
+      throw new RequestInputError("文件名不合法");
     const extension = extname(name).slice(1).toLowerCase();
     const format =
       formats[extension] ??
       (textExtensions.test(extension) ? ["text", "text/plain; charset=utf-8"] : undefined);
-    if (!format) throw new Error("暂不支持此格式，请添加图片、PDF、DOCX、PPTX、XLSX或文本文件");
+    if (!format) throw new RequestInputError("暂不支持此格式，请添加图片、PDF、DOCX、PPTX、XLSX或文本文件");
     await directory(this.root);
     const uploadId = `upload-${randomUUID()}`;
     const folder = await directory(join(this.root, uploadId));
@@ -111,11 +112,11 @@ export class InputStore {
       for await (const value of stream) {
         const chunk = Buffer.from(value);
         size += chunk.length;
-        if (size > MAX_UPLOAD_BYTES) throw new Error("文件超过25 MB，未添加");
+        if (size > MAX_UPLOAD_BYTES) throw new RequestInputError("文件超过25 MB，未添加");
         if (head.length < 1024) head = Buffer.concat([head, chunk.subarray(0, 1024 - head.length)]);
         if (decoder) {
           const text = decoder.decode(chunk, { stream: true });
-          if (/[\x00-\x08\x0e-\x1f]/.test(text)) throw new Error("文本文件包含二进制字符");
+          if (/[\x00-\x08\x0e-\x1f]/.test(text)) throw new RequestInputError("文本文件包含二进制字符");
         }
         hash.update(chunk);
         await handle.writeFile(chunk);
@@ -144,7 +145,7 @@ export class InputStore {
       // eslint-disable-next-line no-restricted-syntax -- 写入失败后的关闭只是清理半成品，主错误仍需向上抛出
       await handle.close().catch(() => {});
       await rm(folder, { recursive: true, force: true });
-      if (error instanceof TypeError) throw new Error("文件不是有效 UTF-8 文本，未添加");
+      if (error instanceof TypeError) throw new RequestInputError("文件不是有效 UTF-8 文本，未添加");
       throw error;
     }
   }
@@ -154,7 +155,7 @@ export class InputStore {
     try {
       const bytes = await handle.readFile();
       if (bytes.length !== file.size || createHash("sha256").update(bytes).digest("hex") !== file.sha256)
-        throw new Error("原始附件已发生变化，请重新添加");
+        throw new RequestInputError("原始附件已发生变化，请重新添加");
       return { file, bytes, absolutePath: join(this.root, file.uploadId, file.relativePath) };
     } finally {
       await handle.close();
@@ -163,9 +164,9 @@ export class InputStore {
   async attach(workspaceRoot: string, taskId: string, ids: unknown): Promise<InputFile[]> {
     if (ids === undefined || (Array.isArray(ids) && !ids.length)) return [];
     if (!Array.isArray(ids) || ids.length > MAX_MESSAGE_FILES || ids.some((id) => typeof id !== "string"))
-      throw new Error("每条消息最多添加10个附件");
+      throw new RequestInputError("每条消息最多添加10个附件");
     if (taskId === "." || taskId === ".." || !/^[a-zA-Z0-9._-]+$/.test(taskId))
-      throw new Error("任务标识不合法");
+      throw new RequestInputError("任务标识不合法");
     const taskRoot = join(await realpath(workspaceRoot), taskId);
     const info = await lstat(taskRoot);
     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("任务目录不安全");
@@ -177,7 +178,7 @@ export class InputStore {
       for (const id of [...new Set(ids as string[])]) {
         const source = await this.read(id);
         total += source.bytes.length;
-        if (total > 100 * 1024 * 1024) throw new Error("附件合计超过100 MB");
+        if (total > 100 * 1024 * 1024) throw new RequestInputError("附件合计超过100 MB");
         sources.push(source);
       }
       for (const { file, bytes } of sources) {
@@ -218,7 +219,7 @@ export async function readTaskInput(taskRoot: string, uploadId: string) {
   try {
     const bytes = await handle.readFile();
     if (createHash("sha256").update(bytes).digest("hex") !== file.sha256)
-      throw new Error("原始附件已发生变化，请重新添加");
+      throw new RequestInputError("原始附件已发生变化，请重新添加");
     return { file, bytes, absolutePath };
   } finally {
     await handle.close();

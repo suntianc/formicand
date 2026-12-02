@@ -1,6 +1,8 @@
+import { createWorkBackend, bindWorkRefresh } from "./assets/controllers/work-backend.js";
+import { requestErrorMessage } from "./assets/request-error.js";
 import { bindConversationScrollback, historyScrollAnchor } from "./assets/controllers/conversation-pages.js";
 import { ui, localizeShell } from "./assets/ui/language.js";
-import { labelShellShortcuts } from "./assets/ui/keyboard-shortcuts.js";
+import { labelShellShortcuts, bindRadioGroupKeys } from "./assets/ui/keyboard-shortcuts.js";
 import { installLanguageSettings } from "./assets/controllers/language-settings.js";
 import { createMessageEditController } from "./assets/controllers/message-edit.js";
 import { createComposerSession } from "./assets/controllers/composer-session.js";
@@ -10,7 +12,6 @@ import { createSidebarLayout } from "./assets/sidebar-layout.js";
 import { createResponsiveShell } from "./assets/controllers/responsive-shell.js";
 import { createConversationHistory } from "./assets/controllers/conversation-history.js";
 import { installSelectMenus } from "./assets/ui/select-menu.js";
-import { createVisiblePoll } from "./assets/ui/visible-poll.js";
 import { installDesktopSettings } from "./assets/controllers/desktop-settings.js";
 import { installDesktopUpdates } from "./assets/controllers/desktop-updates.js";
 import { createArtifactController } from "./assets/controllers/artifact-controller.js";
@@ -19,7 +20,6 @@ import { createConversationView } from "./assets/controllers/conversation-view.j
 import { createConversationLayout } from "./assets/controllers/conversation-layout.js";
 import { createConnectionController } from "./assets/controllers/connection-controller.js";
 import { revealScrollbarsWhileScrolling } from "./assets/ui/scrollbars.js";
-import { createManagementClient } from "./assets/controllers/management-client.js";
 import { createTaskNotifications } from "./assets/controllers/task-notifications.js";
 import { createBackendConnection } from "./assets/controllers/backend-connection.js";
 import { createProjectController } from "./assets/controllers/project-controller.js";
@@ -55,9 +55,9 @@ import { conversationTitle, textContent } from "./assets/controllers/work-title.
 revealScrollbarsWhileScrolling();
 
 localizeShell(document.body);
+bindRadioGroupKeys(document);
 labelShellShortcuts(document.body);
 
-/** Asks whether to trust a project's own Agents and skills; set once the composer exists. */
 const state = {
   online: true,
   get modelConfigured() {
@@ -75,14 +75,6 @@ const state = {
   collapsedSessions: new Set(),
   selected: null,
   detail: null,
-  drawerTab: null,
-  drawerFile: null,
-  drawerLine: null,
-  drawerTrigger: null,
-  artifactDrawerOpen: false,
-  openFiles: [],
-  artifactCache: new Map(),
-  viewerTaskId: null,
   localMessages: [],
   submittingTaskId: null,
   composingNew: false,
@@ -160,52 +152,19 @@ const taskNotifications = createTaskNotifications({ notify: window.formicandDesk
  * page never learns a backend's file paths and never calls Electron IPC; the
  * desktop renderer and a plain browser consume exactly this module.
  */
-const management = createManagementClient({
-  ...(window.formicandDesktop?.backend
-    ? {
-        hostManagedSession: true,
-        transportHeaders: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce },
-        authorizeSession: async (input) => {
-          const result = await window.formicandDesktop.backend.authorize(input);
-          if (result.error) {
-            const error = new Error(result.error.message);
-            error.code = result.error.code;
-            error.status = result.error.status;
-            throw error;
-          }
-          if (result.temporaryCredential) showToast(ui("系统密钥库不可用，本次会话凭据仅保存在内存中"));
-          return result;
-        }
-      }
-    : {}),
-  storage: browserSessionStorage,
-  targetStorage: draftStorage,
-  events: {
-    onSnapshot: (snapshot) => catalog.adoptCatalogSnapshot(snapshot),
-    onEvent: (record) => catalog.applyCatalogEvent(record),
-    onReset: (reset) => {
-      // A cursor reset only asks for a new snapshot of the same backend; the
-      // screen is rebuilt from that snapshot. Only a backend change discards it.
-      if (reset?.reason === "backend_switched" || reset?.reason === "backend_mismatch")
-        catalog.resetBackendView();
-    },
-    onStatus: () => {
-      backendConnection?.apply(management.state());
-      updateSendButton();
-    }
-  },
-  onStateChange: (state) => {
-    backendConnection?.apply(state);
-    updateSendButton();
-    observation.data.localChanged();
-  }
+const {
+  management,
+  api,
+  isStreaming: catalogIsStreaming
+} = createWorkBackend({
+  browserSessionStorage,
+  draftStorage,
+  showToast,
+  getCatalog: () => catalog,
+  connectionChanged: (value) => backendConnection?.apply(value),
+  updateSendButton,
+  localChanged: () => observation.data.localChanged()
 });
-/** Every business request belongs to the bound backend's session. */
-async function api(path, options) {
-  return management.request(path, options);
-}
-/** A change command: same operation id and content may be retried after a lost response. */
-api.command = (path, options) => management.command(path, options);
 
 const artifactViewer = createArtifactViewer({
   read: (path) => management.blob(path),
@@ -225,7 +184,8 @@ window.addEventListener(
 );
 window.addEventListener("pagehide", () => management.stop());
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted && initialized) void bootBackend();
+  if (event.persisted && initialized)
+    void bootBackend().catch((error) => showToast(requestErrorMessage(error)));
 });
 
 const composerSession = createComposerSession({
@@ -289,7 +249,7 @@ const messageEdit = createMessageEditController({
   api,
   onError: showToast,
   onChange: () => {
-    renderAll();
+    workView.renderAll();
     updateSendButton();
   },
   onSubmit: () => delivery.submitMessageEdit(),
@@ -330,13 +290,14 @@ const computerUse = installComputerUse({
   }
 });
 const artifacts = createArtifactController({
+  hasMedia: backendFiles.hasMedia,
   state,
   $,
   api,
   showToast,
   renderRightPanel: () => workView.renderRightPanel(),
   mediaUrl: (path) => backendFiles.mediaUrl(path),
-  openArtifactViewer: (path) => artifactViewer.open(path),
+  openArtifactViewer: (path, previewKind) => artifactViewer.open(path, previewKind),
   previewImage: (image) => composerAttachments.previewImage(image),
   getDelivery: () => requirementPanel?.records()
 });
@@ -352,12 +313,13 @@ const requirementPanel = createRequirementPanel({
   state,
   $,
   api,
-  onCollapse: () => void toggleOutputPane(),
+  onCollapse: () => void workView.toggleOutputPane(),
   openArtifact,
   openPreview,
   onRendered: () => workView.paintTopbarContext()
 });
 const conversationView = createConversationView({
+  retryDetail: (taskId) => loadDetail(taskId),
   state,
   $,
   textContent,
@@ -394,9 +356,7 @@ const runControl = createRunControl({
   continueRun: (taskId) => delivery.continuePausedRun(taskId),
   isContinuing: (taskId) => delivery.isContinuing(taskId)
 });
-function renderConversation(messages, task, options) {
-  conversationView.renderConversation(messages, task, options);
-}
+const { renderConversation } = conversationView;
 const connection = createConnectionController({
   state,
   renderConversation,
@@ -407,7 +367,7 @@ const connection = createConnectionController({
   },
   openStream: (path, options) => management.openStream(path, options)
 });
-const connectEventStream = (taskId) => connection.connect(taskId);
+const connectEventStream = connection.connect;
 
 const projectController = createProjectController({
   openAddProject: () => addProjectController.open(),
@@ -422,7 +382,7 @@ const projectController = createProjectController({
   },
   isTaskVisible: () => true,
   isUnread: (taskId) => conversationReadState.isUnread(taskId),
-  selectConversation,
+  selectConversation: (id) => workSessions.selectConversation(id),
   conversationTitle,
   openTaskMenu: (node, taskId, options) => sessionMenu.open(node, taskId, options),
   quickTaskAction: (action, taskId) => {
@@ -514,15 +474,17 @@ const workSessions = createWorkSessions({
   closeSessionMenu: () => sessionMenu.close(),
   markRead: (taskId) => conversationReadState.setUnread(taskId, false),
   resetRunControl: () => runControl.reset(),
+  resetArtifactTask: artifacts.resetTask,
   resetRequirements: () => requirementPanel.reset(),
   connectEventStream,
   closeStream: () => connection.close(),
-  renderConversationList,
-  renderEmpty,
+  renderConversationList: () => workView.renderConversationList(),
+  renderEmpty: () => workView.renderEmpty(),
   loadDetail,
   updateSendButton,
   showToast
 });
+const { beginNewConversation, selectConversation } = workSessions;
 const openTaskSearch = createTaskSearch({
   $,
   tasks: () => state.tasks,
@@ -537,13 +499,13 @@ bindWorkShortcuts({
   $,
   beginNewConversation,
   openTaskSearch,
-  toggleOutputPane,
-  artifactDrawerOpen: () => state.artifactDrawerOpen,
+  toggleOutputPane: () => workView.toggleOutputPane(),
+  artifactDrawerOpen: artifacts.isOpen,
   closeArtifactDrawer
 });
 const sessionAction = createConversationOperations({
   readState: conversationReadState,
-  onReadChange: () => renderConversationList(),
+  onReadChange: () => workView.renderConversationList(),
   titleFor: conversationTitle,
   api,
   refresh,
@@ -564,16 +526,23 @@ const sessionMenu = createConversationMenu({
   onAction: (action, taskId, task) => void sessionAction(action, taskId, task)
 });
 
-window.addEventListener("resize", () => sessionMenu.reposition());
-($("[data-sidebar-scroll]") || $("#project-list")).addEventListener(
-  "scroll",
-  () => sessionMenu.reposition(),
-  true
-);
+let menuPositionFrame;
+function repositionMenu() {
+  if (!sessionMenu.isOpen || menuPositionFrame !== undefined) return;
+  menuPositionFrame = requestAnimationFrame(() => {
+    menuPositionFrame = undefined;
+    sessionMenu.reposition();
+  });
+}
+window.addEventListener("resize", repositionMenu);
+($("[data-sidebar-scroll]") || $("#project-list")).addEventListener("scroll", repositionMenu, {
+  capture: true,
+  passive: true
+});
 window.addEventListener("storage", (event) => {
   if (event.key !== "formicand.conversations.unread.v1" && event.key !== null) return;
   conversationReadState.reload();
-  renderConversationList();
+  workView.renderConversationList();
 });
 window.addEventListener("popstate", () => {
   const taskId = conversationTaskId(location.href);
@@ -604,24 +573,6 @@ const firstUse = createFirstUseView({
 $("#titlebar-search").addEventListener("click", openTaskSearch);
 $("#sidebar-search").addEventListener("click", openTaskSearch);
 
-function beginNewConversation(projectId) {
-  return workSessions.beginNewConversation(projectId);
-}
-function selectConversation(taskId) {
-  workSessions.selectConversation(taskId);
-}
-function renderConversationList() {
-  workView.renderConversationList();
-}
-function renderAll(options) {
-  workView.renderAll(options);
-}
-function renderEmpty() {
-  workView.renderEmpty();
-}
-function toggleOutputPane() {
-  return workView.toggleOutputPane();
-}
 function refresh(options) {
   return catalog.refresh(options);
 }
@@ -647,6 +598,7 @@ const workView = createWorkView({
   renderConversation,
   renderArtifactDrawer,
   updateSendButton,
+  reconcileAttachments: artifacts.reconcileAttachments,
   renderRunControl: () => runControl.render(),
   markRendered: (detail) => {
     catalog.markRendered(detail);
@@ -654,7 +606,9 @@ const workView = createWorkView({
   },
   composerModel
 });
+const { renderConversationList, renderAll, renderEmpty } = workView;
 const catalog = createSessionCatalog({
+  beginNewConversation,
   captureScrollAnchor: () => historyScrollAnchor($("#conversation")),
   state,
   api,
@@ -665,10 +619,11 @@ const catalog = createSessionCatalog({
   taskNotifications,
   initialConversationTaskId,
   connectedBackend: () => management.state().backendId,
+  adoptArtifactTask: artifacts.adoptTask,
   resetBackendFiles: () => {
     computerUse.reset();
     artifactViewer.reset();
-    artifacts.resetMedia();
+    artifacts.resetTask();
     backendFiles.clear();
   },
   resetRequirements: (taskId) => requirementPanel.reset(taskId),
@@ -737,35 +692,14 @@ async function bootBackend() {
   catalog.adoptBackendIdentity(connected.backendId);
   void computerUse.refresh();
   await composerModel.refresh();
-  await refresh();
+  if (!state.projectsLoaded) await refresh();
   await draftRecovery.refresh();
   updateSendButton();
   if (window.formicandDesktop && state.modelConfigured === false) void modelSettings.open();
 }
 initialized = true;
-void bootBackend();
-// Reserve initial navigation before starting reads that can restore a tab.
-// Automatic reads pause while hidden; explicit actions still refresh directly.
-// A catalog read stays as the bounded fallback; live changes arrive as events.
-createVisiblePoll({
-  run: () => {
-    requirementPanel.refreshVisibleDevelopment();
-    return refresh({ poll: true });
-  },
-  intervalMs: 3500
-});
-// List metadata supplies immediate Task version changes. This independent
-// fallback catches external history/job changes even without a Task version bump.
-createVisiblePoll({
-  run: () => {
-    if (state.selected) {
-      connectEventStream(state.selected);
-      return loadDetail(state.selected, { poll: true });
-    }
-  },
-  intervalMs: () =>
-    connection.isStreaming(state.selected) ? 30000 : state.detail?.runtime?.active ? 3500 : 15000
-});
+void bootBackend().catch((error) => showToast(requestErrorMessage(error)));
+bindWorkRefresh({ state, connection, requirementPanel, refresh, loadDetail, catalogIsStreaming });
 
 async function prepareInterfaceClose() {
   if (composerAttachments.busy) {

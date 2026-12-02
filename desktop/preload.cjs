@@ -1,5 +1,12 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
+let initial;
+try {
+  initial = ipcRenderer.sendSync("formicand:initial-state");
+  // eslint-disable-next-line no-restricted-syntax -- the trusted host may be unavailable; the page reports draft restore failure and uses system presentation defaults
+} catch {
+  initial = null;
+}
 const composerPrefix = "formicand.composer.v1:";
 const isDraftKey = (key) => key?.startsWith(composerPrefix) || key?.startsWith("formicand.human.v1:");
 let draftWarning;
@@ -34,7 +41,7 @@ function draftSnapshot() {
 }
 if (location.protocol === "http:" || location.protocol === "https:") {
   try {
-    const snapshot = ipcRenderer.sendSync("formicand:composer-drafts");
+    const snapshot = initial.drafts;
     draftWarning = snapshot.warning;
     const existing = {};
     for (let index = 0; index < localStorage.length; index++) {
@@ -145,7 +152,7 @@ function persistPreferences() {
 }
 if (location.protocol === "http:" || location.protocol === "https:") {
   try {
-    const snapshot = ipcRenderer.sendSync("formicand:ui-preferences");
+    const snapshot = initial.preferences;
     // The current origin's own storage is newer than the copy it wrote.
     if (snapshot?.persisted && snapshot.origin !== location.origin) {
       for (const key of Object.keys(preferenceSnapshot())) localStorage.removeItem(key);
@@ -155,7 +162,9 @@ if (location.protocol === "http:" || location.protocol === "https:") {
     lastPreferences = JSON.stringify(preferenceSnapshot());
     // The page writes its own storage, which an isolated preload cannot observe,
     // so the copy is compared on a short interval; an unchanged copy is not sent.
-    setInterval(persistPreferences, 2_000);
+    setInterval(() => {
+      if (!document.hidden) persistPreferences();
+    }, 2_000);
     window.addEventListener("pagehide", persistPreferences);
     document.addEventListener("visibilitychange", persistPreferences);
     // eslint-disable-next-line no-restricted-syntax -- an unavailable store or blocked storage starts the page from its own storage, as in a browser
@@ -165,7 +174,7 @@ if (location.protocol === "http:" || location.protocol === "https:") {
 }
 
 let fullscreen = false;
-let capabilities;
+const capabilities = initial?.capabilities;
 function reflectWindowState() {
   if (!document.documentElement) return;
   document.documentElement.dataset.desktopPlatform = capabilities?.platform ?? process.platform;
@@ -181,33 +190,9 @@ ipcRenderer.on("formicand:window-state", (_event, value) => {
   reflectWindowState();
 });
 
-let initialAppearance;
-try {
-  initialAppearance = ipcRenderer.sendSync("formicand:appearance");
-  // eslint-disable-next-line no-restricted-syntax -- the synchronous reply is null when the sender is untrusted or the host is not ready, and the theme then follows the system
-} catch {
-  /* System fallback. */
-}
-let initialLanguage;
-try {
-  initialLanguage = ipcRenderer.sendSync("formicand:language");
-  // eslint-disable-next-line no-restricted-syntax -- the synchronous reply is null when the sender is untrusted or the host is not ready, and the language keeps its zh-CN default
-} catch {
-  /* Chinese fallback. */
-}
-try {
-  capabilities = ipcRenderer.sendSync("formicand:capabilities");
-  // eslint-disable-next-line no-restricted-syntax -- the synchronous reply is null when the sender is untrusted or the host is not ready, and capabilities stay null
-} catch {
-  capabilities = null;
-}
-let transportNonce;
-try {
-  transportNonce = ipcRenderer.sendSync("formicand:transport-nonce");
-  // eslint-disable-next-line no-restricted-syntax -- the synchronous reply is null when the sender is untrusted or the host is not ready, and the transport nonce stays null
-} catch {
-  transportNonce = null;
-}
+const initialAppearance = initial?.appearance;
+const initialLanguage = initial?.language;
+const transportNonce = initial?.transportNonce;
 contextBridge.exposeInMainWorld("formicandDesktop", {
   capabilities,
   motion: capabilities?.nativeMotion
@@ -217,20 +202,26 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
         update: (scene, pixelRatio, retainAtlas) =>
           ipcRenderer.invoke("formicand:motion", scene, pixelRatio, retainAtlas),
         onRefresh: (handler) => {
-          ipcRenderer.on("formicand:motion-refresh", () => handler());
+          if (typeof handler !== "function") return () => {};
+          const refresh = () => handler();
+          ipcRenderer.on("formicand:motion-refresh", refresh);
+          let ratioQuery;
+          const onRatio = () => {
+            trackRatio();
+            handler();
+          };
+          const trackRatio = () => {
+            ratioQuery = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+            ratioQuery.addEventListener("change", onRatio, { once: true });
+          };
           if (process.platform === "win32") {
             // Moving between monitors can change the pixel ratio without resizing a DOM box.
-            const trackRatio = () => {
-              matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", onRatio, {
-                once: true
-              });
-            };
-            const onRatio = () => {
-              trackRatio();
-              handler();
-            };
             trackRatio();
           }
+          return () => {
+            ipcRenderer.removeListener("formicand:motion-refresh", refresh);
+            ratioQuery?.removeEventListener("change", onRatio);
+          };
         }
       }
     : undefined,
@@ -244,20 +235,23 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     initial: initialAppearance,
     set: (value) => ipcRenderer.invoke("formicand:set-appearance", value),
     onChange: (handler) => {
-      if (typeof handler !== "function") return;
-      ipcRenderer.on("formicand:appearance-changed", (_event, value) => handler(value));
+      if (typeof handler !== "function") return () => {};
+      const listener = (_event, value) => handler(value);
+      ipcRenderer.on("formicand:appearance-changed", listener);
+      return () => ipcRenderer.removeListener("formicand:appearance-changed", listener);
     }
   },
-  platform: process.platform,
   draftWarning,
   saveComposerDrafts: scheduleComposerDrafts,
   onDraftError: (handler) => {
-    if (typeof handler !== "function") return;
+    if (typeof handler !== "function") return () => {};
     draftErrorListeners.add(handler);
     if (draftWarning) handler(draftWarning);
+    return () => draftErrorListeners.delete(handler);
   },
   onPrepareClose: (handler) => {
-    ipcRenderer.on("formicand:prepare-close", async (_event, requestId) => {
+    if (typeof handler !== "function") return () => {};
+    const listener = async (_event, requestId) => {
       let saved = false;
       try {
         for (;;) {
@@ -276,7 +270,9 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
         /* the host will keep the app open */
       }
       await ipcRenderer.invoke("formicand:documents-ready", requestId, saved === true);
-    });
+    };
+    ipcRenderer.on("formicand:prepare-close", listener);
+    return () => ipcRenderer.removeListener("formicand:prepare-close", listener);
   },
   backend: {
     choose: () => ipcRenderer.invoke("formicand:choose-backend"),

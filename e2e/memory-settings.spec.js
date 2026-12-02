@@ -90,3 +90,46 @@ test("memories are added, edited, renamed and deleted, and a project's memory sw
     await dashboard.stop();
   }
 });
+
+test("a delayed memory read preserves the newly selected memory and its draft", async ({ page }) => {
+  const dashboard = await startDashboard();
+  const release = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  try {
+    for (const name of ["memo-a", "memo-b"])
+      expect(
+        (
+          await page.request.post(dashboard.base + "/api/memory/save", {
+            data: {
+              target: { scope: "user" },
+              memory: { name, type: "user", description: name, body: name }
+            }
+          })
+        ).ok()
+      ).toBe(true);
+    await page.route("**/api/memory/read?**name=memo-a", async (route) => {
+      reading.resolve();
+      await release.promise;
+      await route.continue();
+    });
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page, "memory");
+    await settings.locator('[data-memory-select="memo-a"]').click();
+    await reading.promise;
+    await settings.locator('[data-memory-select="memo-b"]').click();
+    const body = settings.locator('[data-memory-field="body"]');
+    await expect(body).toHaveValue("memo-b");
+    await body.fill("draft for b");
+    const received = page.waitForEvent("requestfinished", (req) => req.url().endsWith("name=memo-a"));
+    release.resolve();
+    await received;
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
+    await expect(body).toHaveValue("draft for b");
+    await expect(settings.locator('[data-memory-field="name"]')).toHaveValue("memo-b");
+  } finally {
+    release.resolve();
+    await dashboard.stop();
+  }
+});

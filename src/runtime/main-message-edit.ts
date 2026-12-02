@@ -104,6 +104,8 @@ async function readDurableMainMessage(
     await readFile(join(root, taskId, "sessions", "main", "user-inputs", file), "utf8")
   );
   if (
+    !value ||
+    typeof value !== "object" ||
     value.version !== 1 ||
     value.taskId !== taskId ||
     typeof value.messageId !== "string" ||
@@ -155,9 +157,11 @@ const versionsPath = (root: string, taskId: string) =>
   join(root, taskId, "sessions", "main", "versions.json");
 export async function readMessageVersions(root: string, taskId: string): Promise<Versions | undefined> {
   try {
-    const value = JSON.parse(await readFile(versionsPath(root, taskId), "utf8")) as Versions;
+    const value = JSON.parse(await readFile(versionsPath(root, taskId), "utf8")) as Versions | null;
     const sessionDirectory = join(resolve(root), taskId, "sessions", "main", "pi");
     if (
+      !value ||
+      typeof value.sessionFile !== "string" ||
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- versions.json 从磁盘读出，旧版本文件的 version 不是 1 时必须拒绝恢复
       value.version !== 1 ||
       value.taskId !== taskId ||
@@ -231,7 +235,7 @@ export async function readArchivedMessageVersion(root: string, taskId: string, v
   const value = JSON.parse(
     await readFile(join(root, taskId, "sessions/main/message-versions", archive.historyFile), "utf8")
   );
-  if (!Array.isArray(value.messages) || !Array.isArray(value.runtimeEvents))
+  if (!value || !Array.isArray(value.messages) || !Array.isArray(value.runtimeEvents))
     throw new MainMessageEditConflict("历史版本无法读取，记录已保留。");
   return { messages: value.messages, runtimeEvents: value.runtimeEvents };
 }
@@ -485,10 +489,12 @@ async function editableTarget(
     const manifest = JSON.parse(
       latest.text.slice(boundary + marker.length, -"\n</formicand_uploaded_files>".length)
     );
-    if (manifest.version !== 1 || !Array.isArray(manifest.files) || manifest.files.length > 10)
+    if (!manifest || manifest.version !== 1 || !Array.isArray(manifest.files) || manifest.files.length > 10)
       throw new Error("原消息附件引用无效。");
-    for (const file of manifest.files)
+    for (const file of manifest.files) {
+      if (!file || typeof file.uploadId !== "string") throw new Error("原消息附件引用无效。");
       attachments.push((await readTaskInput(join(root, taskId), file.uploadId)).file);
+    }
     body = latest.body ?? latest.text.slice(0, boundary);
     inlineSource = latest.text.slice(0, boundary);
   }

@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import { readQueuedUserTurn } from "../runtime/queued-user-turn.js";
 import type { MainCapacityDecision } from "../domain/main-capacity.js";
@@ -111,7 +112,7 @@ export function createMainRunAdmission({
     // retry, another model, or the next Run of a Session) falls through, and
     // that one replaces it.
     let resident = await residentFor(taskId);
-    if (resident && !resident.observed && !(await residentProcessAlive(resident.record))) {
+    if (resident && !resident.observed && !(await residentProcessAlive(await resident.record))) {
       // The entry may predate a crash: its process is gone but the exit has
       // not been projected yet. Drop it and look again, so a Main the recovery
       // supervisor started for the same session is adopted instead of a
@@ -126,7 +127,7 @@ export function createMainRunAdmission({
     // Task is the same duplicate the launch check always refused: the Run
     // it names has already started.
     if (retryRequestId || (requestedRunId !== undefined && requestedRunId !== resident.runId))
-      throw new Error("Task already has an active Main run");
+      throw new RequestInputError("Task already has an active Main run");
     const settled = !["running", "waiting", "paused"].includes(task.status);
     // A Session holds one Run at a time. Its next requirement opens a new Run,
     // and this process wrote the records of the Run it started with. A plain
@@ -160,7 +161,7 @@ export function createMainRunAdmission({
         // eslint-disable-next-line no-restricted-syntax -- 读不到协作队列时按“没有待办工作”处理：拒绝请求比让它插进一个无法确认的回合更安全
         .catch(() => undefined);
       if (!coordination?.pending.length && !coordination?.callbackPending.length)
-        throw new Error("Task already has an active Main run");
+        throw new RequestInputError("Task already has an active Main run");
     }
     const continuationTurn = resume === true && !prompt.trim();
     if (!submission?.edit) {
@@ -205,9 +206,10 @@ export function createMainRunAdmission({
       if (delivered) {
         const requestId = place ?? admission.requestId;
         resident.requestId = requestId;
-        if (requestId && mainCapacity)
+        const record = await resident.record;
+        if (requestId && mainCapacity && record)
           await mainCapacity
-            .bindProcess(requestId, resident.record.pid)
+            .bindProcess(requestId, record.pid)
             .catch((error) =>
               console.error(
                 `[formicand] external capacity process record failed: ${
@@ -219,7 +221,7 @@ export function createMainRunAdmission({
       }
     }
     // An edit, another model or a process that is already gone replaces it.
-    admission.replacedResident = await residentProcessAlive(resident.record);
+    admission.replacedResident = await residentProcessAlive(await resident.record);
     await stopResidentMain(taskId, { replacing: true });
     return { replaceResident: false };
   }

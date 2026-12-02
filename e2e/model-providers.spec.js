@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
@@ -72,7 +72,7 @@ for (const native of [false, true]) {
         args: ["--use-mock-keychain", resolve(".")],
         env
       });
-      page = await app.firstWindow();
+      page = await dashboardWindow(app);
     };
     const status = async () => (await windowRequest(page)("/api/model-settings")).body;
     try {
@@ -548,3 +548,59 @@ for (const viewport of [
     }
   });
 }
+
+test("a delayed provider model list cannot replace a second provider's choices", async ({ page }) => {
+  const dashboard = await startDashboard();
+  const release = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  const snapshot = {
+    providers: ["a", "b"].map((id) => ({
+      id,
+      name: id,
+      preset: "custom",
+      configured: true,
+      enabled: true,
+      api: "openai-completions",
+      baseUrl: "http://127.0.0.1:1",
+      models: []
+    }))
+  };
+  try {
+    await page.route("**/api/model-settings", (route) => route.fulfill({ json: snapshot }));
+    await page.route("**/api/model-settings/models/list", async (route) => {
+      const { id } = route.request().postDataJSON();
+      if (id === "a") {
+        reading.resolve();
+        await release.promise;
+      }
+      await route.fulfill({ json: { models: [{ id: "model-" + id, name: "model-" + id }] } });
+    });
+    await page.route("**/api/model-settings/models", (route) => route.fulfill({ json: snapshot }));
+    await page.goto(dashboard.base);
+    await openModelSettings(page);
+    await page.locator('[data-provider-id="a"]').click();
+    await page.locator("[data-models-fetch]").click();
+    await reading.promise;
+    await page.locator("[data-fetch-cancel]").click();
+    await page.locator('[data-provider-id="b"]').click();
+    await page.locator("[data-models-fetch]").click();
+    const choice = page.locator('input[value="model-b"]');
+    await expect(choice).toBeVisible();
+    const finished = page.waitForEvent(
+      "requestfinished",
+      (req) => req.url().endsWith("/models/list") && req.postDataJSON().id === "a"
+    );
+    release.resolve();
+    await finished;
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
+    await choice.check();
+    const submitted = page.waitForRequest((req) => req.url().endsWith("/model-settings/models"));
+    await page.locator("[data-fetch-submit]").click();
+    expect((await submitted).postDataJSON()).toMatchObject({ providerId: "b", models: [{ id: "model-b" }] });
+  } finally {
+    release.resolve();
+    await dashboard.stop();
+  }
+});

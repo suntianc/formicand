@@ -283,6 +283,16 @@
   color: #3fb4c4;
 }
 
+html[data-theme="light"] :is(.ansi-blue, .ansi-bright-blue) {
+  color: #345bb4;
+}
+html[data-theme="light"] :is(.ansi-magenta, .ansi-bright-magenta) {
+  color: #84449f;
+}
+html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
+  color: #116b78;
+}
+
 /* Diffs */
 .diff-collapse {
   display: inline-flex;

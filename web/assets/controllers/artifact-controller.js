@@ -1,14 +1,24 @@
+import { createDrawerInteractions } from "./artifact-drawer-interactions.js";
+import {
+  createArtifactPreviewContent,
+  fileBaseName,
+  fileLanguage,
+  isImagePath,
+  previewable,
+  downloadText,
+  linesPerPage
+} from "./artifact-preview-content.js";
+import { copyText } from "../ui/code-blocks.js";
 import { agentName } from "../agent-names.js";
 import {
   artifactRequestUrls,
   artifactVersion,
+  invalidateArtifactCache,
   formatArtifactSize,
   normalizeArtifactPreview,
-  projectFileUrls,
-  renderArtifactMedia
+  projectFileUrls
 } from "../artifacts.js";
 import { parseUnifiedDiff } from "../diff-view.js";
-import { renderMarkdown } from "../markdown.js";
 import { isDrivePath, normalizeDrivePath } from "../ui/file-path.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
@@ -27,34 +37,19 @@ export function createArtifactController({
   showToast,
   renderRightPanel,
   mediaUrl,
+  hasMedia,
   openArtifactViewer,
   previewImage,
   getDelivery = () => undefined
 }) {
-  /** Types the preview endpoint renders in place; everything else downloads. */
-  const TEXTUAL_TYPES = [
-    "application/json",
-    "application/x-ndjson",
-    "application/xml",
-    "application/javascript"
-  ];
-  const OFFICE_TYPES = [
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-  ];
-  function previewable(artifact) {
-    const mime = String(artifact?.mimeType || "");
-    return (
-      mime === "application/pdf" ||
-      mime.startsWith("image/") ||
-      mime.startsWith("text/") ||
-      TEXTUAL_TYPES.includes(mime) ||
-      OFFICE_TYPES.includes(mime)
-    );
-  }
-
+  let drawerOpen = false;
+  let drawerTab, drawerFile, drawerLine, drawerTrigger;
+  let openFiles = [];
+  let viewerTaskId = null;
+  const artifactCache = new Map();
   /** Previews of project files, by session and path. */
+  let pageOwner;
+  let linePage = 0;
   const projectCache = new Map();
   /** Rendered PDF pages, and the page each PDF shows. */
   const pdfPages = new Map();
@@ -69,6 +64,74 @@ export function createArtifactController({
   });
   const projectKey = (path) => `${state.selected}\0${path}`;
 
+  const bindDrawer = createDrawerInteractions({
+    changeLinePage(value, drawer) {
+      const previous = linePage;
+      linePage = value;
+      renderArtifactDrawer();
+      drawer.querySelector(".drawer-content").scrollTop = 0;
+      const next = drawer.querySelector(
+        `[data-line-page="${linePage + Math.sign(linePage - previous)}"]:not(:disabled)`
+      );
+      (next ?? drawer.querySelector("[data-line-page]:not(:disabled)"))?.focus();
+    },
+    showTab(id) {
+      drawerTab = id;
+      renderArtifactDrawer();
+    },
+    closeTab,
+    selectChange(path, drawer) {
+      drawerFile = path;
+      renderArtifactDrawer();
+      drawer.querySelector(`[data-change-select="${CSS.escape(path)}"]`)?.focus();
+    },
+    previewChangeImage,
+    selectedFile,
+    viewChange(tab, view) {
+      changeViews.set(projectKey(tab.path), view);
+      renderArtifactDrawer();
+    },
+    retryChange(change) {
+      changeFiles.delete(change.key);
+      renderArtifactDrawer();
+    },
+    chooseFile(path) {
+      openProjectFile(path, choosing?.line);
+    },
+    showPdfPage(file, page) {
+      pdfPage.set(file.key, page);
+      renderArtifactDrawer();
+    },
+    downloadDiff(tab, change) {
+      if (tab.kind === "change") {
+        if (change?.status === "ready") downloadText(change.patch, `${fileBaseName(tab.path)}.diff`);
+        return;
+      }
+      changeRequest()
+        .then((result) => downloadText(result.diff.patch, "changes.diff"))
+        .catch((error) => showToast(error.message));
+    },
+    close: () => closeArtifactDrawer(true),
+    openViewer: (urls, cached) =>
+      void openArtifactViewer(urls.rawUrl, cached?.previewKind).catch((error) => showToast(error.message)),
+    retryFile(file) {
+      file.cache.delete(file.key);
+      renderArtifactDrawer();
+    },
+    async copyFile(file) {
+      const preview = file.cache.get(file.key);
+      if (!["text", "office"].includes(preview?.previewKind)) return;
+      const copied = await copyText(preview.content);
+      showToast(
+        copied
+          ? preview.truncated
+            ? ui("已复制当前预览内容")
+            : ui("文件内容已复制")
+          : ui("当前环境不支持复制")
+      );
+    }
+  });
+
   function downloadArtifact(artifact) {
     const urls = artifactRequestUrls(state.selected, artifact.relativePath, artifactVersion(artifact));
     const link = document.createElement("a");
@@ -78,38 +141,6 @@ export function createArtifactController({
     link.click();
     link.remove();
   }
-  function fileBaseName(path) {
-    const parts = String(path || "")
-      .split(/[\\/]/)
-      .filter(Boolean);
-    return parts.at(-1) || String(path || ui("未命名文件"));
-  }
-
-  function fileLanguage(path) {
-    const extension = fileBaseName(path).split(".").at(-1)?.toLowerCase() || "text";
-    return (
-      {
-        md: "Markdown",
-        markdown: "Markdown",
-        json: "JSON",
-        js: "JavaScript",
-        mjs: "JavaScript",
-        cjs: "JavaScript",
-        ts: "TypeScript",
-        css: "CSS",
-        html: "HTML",
-        htm: "HTML",
-        py: "Python",
-        sh: "Shell",
-        yaml: "YAML",
-        yml: "YAML",
-        diff: "Diff",
-        patch: "Diff",
-        txt: "Plain text",
-        log: "Log"
-      }[extension] || extension.toUpperCase()
-    );
-  }
 
   function artifactSource(artifact) {
     if (artifact.producerAgentId === "main") return "Formicand";
@@ -117,12 +148,6 @@ export function createArtifactController({
     const agent = agents.find((entry) => entry.agentId === artifact.producerAgentId);
     if (!agent) return "";
     return agentName(agent);
-  }
-
-  /** Images open in the full-screen viewer, never as a drawer tab. */
-  const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"]);
-  function isImagePath(path) {
-    return IMAGE_EXTENSIONS.has(fileBaseName(path).split(".").at(-1)?.toLowerCase() ?? "");
   }
 
   function openArtifact(path) {
@@ -162,19 +187,18 @@ export function createArtifactController({
    */
   function showTab(id) {
     rememberDrawerTrigger();
-    if (!state.openFiles.includes(id)) state.openFiles.push(id);
-    state.drawerTab = id;
-    state.artifactDrawerOpen = true;
+    if (!openFiles.includes(id)) openFiles.push(id);
+    drawerTab = id;
+    drawerOpen = true;
     renderRightPanel();
   }
 
   function closeTab(id) {
-    const index = state.openFiles.indexOf(id);
-    state.openFiles = state.openFiles.filter((entry) => entry !== id);
+    const index = openFiles.indexOf(id);
+    openFiles = openFiles.filter((entry) => entry !== id);
     if (id === "choose") choosing = null;
-    if (state.drawerTab === id)
-      state.drawerTab = state.openFiles[Math.min(index, state.openFiles.length - 1)] ?? null;
-    if (state.openFiles.length) renderRightPanel();
+    if (drawerTab === id) drawerTab = openFiles[Math.min(index, openFiles.length - 1)] ?? null;
+    if (openFiles.length) renderRightPanel();
     else closeArtifactDrawer(true);
   }
 
@@ -188,7 +212,7 @@ export function createArtifactController({
   /** One file of the change in its own tab, on its content or its diff. */
   function openChangeFile(path, { view, line } = {}) {
     if (isImagePath(path)) return previewChangeImage(path);
-    state.drawerLine = line ? { path, line } : null;
+    drawerLine = line ? { path, line } : null;
     if (view) changeViews.set(projectKey(path), view);
     showTab(`change:${path}`);
   }
@@ -197,7 +221,9 @@ export function createArtifactController({
   function previewChangeImage(path) {
     const entry = loadChangeFile(path);
     if (!entry) return;
+    const taskId = state.selected;
     const show = () => {
+      if (state.selected !== taskId || changeFiles.get(entry.key) !== entry) return;
       if (entry.status === "error") return showToast(entry.error);
       const content = entry.content;
       if (content?.kind === "image" && content.data)
@@ -250,7 +276,7 @@ export function createArtifactController({
     const shortened = path.startsWith(".../");
     const target = shortened ? undefined : fileTarget(path);
     if (target) {
-      state.drawerLine = line ? { path: target.path, line } : null;
+      drawerLine = line ? { path: target.path, line } : null;
       if (target.kind === "attachment") openArtifact(target.path);
       else openChangeFile(target.path, { view: "content", line });
       revealLine();
@@ -272,7 +298,9 @@ export function createArtifactController({
         choosing = { taskId, reference: String(path), line, matches };
         showTab("choose");
       })
-      .catch((error) => showToast(error.message));
+      .catch((error) => {
+        if (state.selected === taskId) showToast(error.message);
+      });
     return true;
   }
 
@@ -282,7 +310,7 @@ export function createArtifactController({
     if (!taskId || !path) return;
     if (choosing) {
       choosing = null;
-      state.openFiles = state.openFiles.filter((entry) => entry !== "choose");
+      openFiles = openFiles.filter((entry) => entry !== "choose");
     }
     if (isImagePath(path)) {
       const urls = projectFileUrls(taskId, path);
@@ -290,7 +318,7 @@ export function createArtifactController({
       return;
     }
     projectCache.delete(projectKey(path));
-    state.drawerLine = line ? { path, line } : null;
+    drawerLine = line ? { path, line } : null;
     showTab(`project:${path}`);
     ensureProjectLoaded(path);
   }
@@ -317,11 +345,11 @@ export function createArtifactController({
   }
 
   function revealLine() {
-    const wanted = state.drawerLine;
+    const wanted = drawerLine;
     if (!wanted) return;
-    const node = $("#artifact-drawer")?.querySelectorAll(".drawer-file-line, .code-line")[wanted.line - 1];
+    const node = $("#artifact-drawer")?.querySelector(`[data-preview-line="${Number(wanted.line)}"]`);
     if (!node) return;
-    state.drawerLine = null;
+    drawerLine = null;
     for (const previous of node.parentElement.querySelectorAll(".is-target"))
       previous.classList.remove("is-target");
     node.classList.add("is-target");
@@ -331,17 +359,17 @@ export function createArtifactController({
   /** Closing the preview returns the reader to the control that opened it. */
   function rememberDrawerTrigger() {
     // Switching tabs inside an open drawer keeps the original trigger.
-    if (state.artifactDrawerOpen) return;
+    if (drawerOpen) return;
     const active = document.activeElement;
-    state.drawerTrigger = active && active !== document.body ? active : null;
+    drawerTrigger = active && active !== document.body ? active : null;
   }
 
   function closeArtifactDrawer(restoreFocus = false) {
-    state.artifactDrawerOpen = false;
+    drawerOpen = false;
     renderArtifactDrawer();
     if (!restoreFocus) return;
-    const trigger = state.drawerTrigger;
-    state.drawerTrigger = null;
+    const trigger = drawerTrigger;
+    drawerTrigger = null;
     if (trigger?.isConnected) trigger.focus();
   }
 
@@ -350,57 +378,50 @@ export function createArtifactController({
    * local origin the page's own URL cannot reach. The bytes become one object
    * URL per versioned request; a version change asks for a new URL.
    */
-  const mediaUrls = new Map();
-  function cachedMediaUrl(path) {
-    const existing = mediaUrls.get(path);
-    if (existing) return existing;
-    const pending = mediaUrl(path)
-      .then((href) => {
-        if (href && mediaUrls.get(path) === pending) mediaUrls.set(path, Promise.resolve(href));
-        return href;
-      })
-      // eslint-disable-next-line no-restricted-syntax -- a failed media read drops the cached entry, so the drawer falls back to the plain artifact link
-      .catch(() => {
-        if (mediaUrls.get(path) === pending) mediaUrls.delete(path);
-        return undefined;
-      });
-    mediaUrls.set(path, pending);
-    return pending;
-  }
-
   /** Image and PDF bytes become an object URL once the preview says what the file is. */
   function loadMedia(cache, key, urls) {
     const entry = cache.get(key);
     if (!mediaUrl || !entry || entry.status !== "ready") return;
-    if (entry.mediaHref || !["pdf", "image"].includes(entry.previewKind)) return;
-    void cachedMediaUrl(urls.rawUrl).then((href) => {
-      const current = cache.get(key);
-      if (!href || current !== entry) return;
-      cache.set(key, { ...current, mediaHref: href });
-      renderArtifactDrawer();
-    });
+    if (!["pdf", "image"].includes(entry.previewKind) || entry.mediaPending || entry.mediaError) return;
+    if (entry.mediaHref && (!hasMedia || hasMedia(urls.rawUrl))) return;
+    entry.mediaHref = undefined;
+    entry.mediaPending = true;
+    void mediaUrl(urls.rawUrl).then(
+      (href) => {
+        if (cache.get(key) !== entry) return;
+        entry.mediaPending = false;
+        entry.mediaHref = href;
+        renderArtifactDrawer();
+      },
+      (error) => {
+        if (cache.get(key) !== entry) return;
+        entry.mediaPending = false;
+        entry.mediaError = error.message || ui("无法读取产出物内容");
+        renderArtifactDrawer();
+      }
+    );
   }
 
   function ensureArtifactLoaded(path) {
     const artifact = state.detail?.artifacts?.find((entry) => entry.relativePath === path);
     if (!artifact) return;
     const signature = artifactVersion(artifact);
-    const cached = state.artifactCache.get(path);
+    const cached = artifactCache.get(path);
     if (cached?.signature === signature) return;
     const taskId = state.selected;
     const pending = { status: "loading", signature };
-    state.artifactCache.set(path, pending);
+    artifactCache.set(path, pending);
     api(artifactRequestUrls(taskId, path, signature).previewUrl, { cache: "no-store" })
       .then((result) => {
-        if (state.selected !== taskId || state.artifactCache.get(path) !== pending) return;
-        state.artifactCache.set(path, { ...normalizeArtifactPreview(result), status: "ready", signature });
-        loadMedia(state.artifactCache, path, artifactRequestUrls(taskId, path, signature));
-        if (state.drawerTab === `attachment:${path}`) renderArtifactDrawer();
+        if (state.selected !== taskId || artifactCache.get(path) !== pending) return;
+        artifactCache.set(path, { ...normalizeArtifactPreview(result), status: "ready", signature });
+        loadMedia(artifactCache, path, artifactRequestUrls(taskId, path, signature));
+        if (drawerTab === `attachment:${path}`) renderArtifactDrawer();
       })
       .catch((error) => {
-        if (state.selected !== taskId || state.artifactCache.get(path) !== pending) return;
-        state.artifactCache.set(path, { status: "error", signature, error: error.message });
-        if (state.drawerTab === `attachment:${path}`) renderArtifactDrawer();
+        if (state.selected !== taskId || artifactCache.get(path) !== pending) return;
+        artifactCache.set(path, { status: "error", signature, error: error.message });
+        if (drawerTab === `attachment:${path}`) renderArtifactDrawer();
       });
   }
 
@@ -411,14 +432,14 @@ export function createArtifactController({
   /** The file the whole-change tab shows. */
   function selectedFile() {
     const files = changedFiles();
-    return files.find((file) => file.path === state.drawerFile)?.path ?? files[0]?.path;
+    return files.find((file) => file.path === drawerFile)?.path ?? files[0]?.path;
   }
 
   /** The tabs the reader opened that still have something to show, in opening order. */
   function drawerTabs() {
     const artifacts = state.detail?.artifacts || [];
     const changed = new Set(changedFiles().map((file) => file.path));
-    return state.openFiles
+    return openFiles
       .map(parseTab)
       .filter((tab) => {
         if (tab.kind === "diff") return changed.size > 0;
@@ -442,7 +463,7 @@ export function createArtifactController({
   }
 
   function currentTab(tabs) {
-    return tabs.find((entry) => entry.id === state.drawerTab) ?? tabs.at(-1);
+    return tabs.find((entry) => entry.id === drawerTab) ?? tabs.at(-1);
   }
 
   /**
@@ -453,6 +474,8 @@ export function createArtifactController({
   const changeFiles = new Map();
   /** Whether each opened file of the change shows its content or its diff. */
   const changeViews = new Map();
+  const { changeView, renderWholeChange, renderChangeTab, renderArtifactDocument } =
+    createArtifactPreviewContent({ getLinePage: () => linePage, projectKey, selectedFile, changeViews });
   function changeRequest(path) {
     const developmentId = getDelivery()?.view?.development?.developmentId;
     return api(`/api/tasks/${encodeURIComponent(state.selected)}/deliveries`, {
@@ -497,9 +520,9 @@ export function createArtifactController({
   function fileEntry(tab) {
     if (tab.kind === "attachment") {
       const artifact = (state.detail?.artifacts || []).find((entry) => entry.relativePath === tab.path) || {};
-      const cached = state.artifactCache.get(tab.path);
+      const cached = artifactCache.get(tab.path);
       return {
-        cache: state.artifactCache,
+        cache: artifactCache,
         key: tab.path,
         cached,
         size: cached?.size ?? artifact.size,
@@ -591,142 +614,14 @@ export function createArtifactController({
       .join("")}</div>`;
   }
 
-  function renderDiffLines(file) {
-    return file.lines
-      .map(
-        (hunk) =>
-          `${file.lines.length > 1 ? `<div class="drawer-hunk">${esc(hunk.header)}</div>` : ""}${hunk.lines
-            .map(
-              (line) =>
-                `<div class="drawer-line" data-kind="${line.kind}"><span class="drawer-line-number">${line.number}</span><span class="drawer-line-sign">${
-                  line.kind === "add" ? "+" : line.kind === "delete" ? "−" : ""
-                }</span><code>${esc(line.text) || " "}</code></div>`
-            )
-            .join("")}`
-      )
-      .join("");
-  }
-
-  function downloadText(text, name) {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.dataset.managedDownload = "local";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  }
-
-  const drawerState = (title, detail = "") =>
-    `<div class="drawer-state"><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ""}</div>`;
-
-  /** A changed file still being read, or the reason it could not be. */
-  function changeFileState(entry, name) {
-    if (!entry || entry.status === "loading")
-      return `<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
-        name
-      )}`}</strong></div>`;
-    if (entry.status === "error")
-      return `<div class="drawer-state is-error"><strong>${ui("无法显示改动")}</strong><p>${esc(
-        entry.error
-      )}</p><button class="drawer-action" data-retry-change>${ui("重新加载")}</button></div>`;
-    return undefined;
-  }
-
-  function renderFileDiff(entry) {
-    if (entry.file?.lines.length) return `<div class="drawer-lines">${renderDiffLines(entry.file)}</div>`;
-    return ["binary", "image", "large"].includes(entry.content?.kind)
-      ? drawerState(ui("二进制文件，没有文字改动"))
-      : drawerState(ui("没有文字改动"), ui("可能只改了文件名或权限。"));
-  }
-
-  function renderFileContent(entry) {
-    const content = entry.content;
-    if (content?.kind === "deleted") return drawerState(ui("这个文件在这次改动里已删除"));
-    if (content?.kind === "binary") return drawerState(ui("二进制文件，不能预览"));
-    if (content?.kind === "large") return drawerState(ui("文件太大，不能预览"), ui("可以切到“改动”查看。"));
-    if (content?.kind !== "text") return drawerState(ui("读不到这个文件"));
-    // A final newline ends the last line; it does not start another.
-    return `<div class="drawer-lines">${content.content
-      .replace(/\n$/, "")
-      .split("\n")
-      .map(
-        (line, index) =>
-          `<div class="drawer-file-line"><span class="drawer-line-number">${index + 1}</span><code>${
-            esc(line) || " "
-          }</code></div>`
-      )
-      .join("")}</div>`;
-  }
-
-  /** One file of the change; a file the change deleted has only its diff. */
-  function changeView(tab, entry) {
-    if (entry?.content?.kind === "deleted") return "diff";
-    return changeViews.get(projectKey(tab.path)) ?? "content";
-  }
-
-  function renderChangeTab(tab, entry) {
-    const waiting = changeFileState(entry, fileBaseName(tab.path));
-    if (waiting) return waiting;
-    const view = changeView(tab, entry);
-    const toggle =
-      entry.content?.kind === "deleted"
-        ? ""
-        : `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${[
-            ["content", ui("内容")],
-            ["diff", ui("改动")]
-          ]
-            .map(
-              ([id, label]) =>
-                `<button type="button" data-change-view="${id}" aria-pressed="${view === id}">${label}</button>`
-            )
-            .join("")}</div>`;
-    return `${toggle}${view === "diff" ? renderFileDiff(entry) : renderFileContent(entry)}`;
-  }
-
-  /** The whole change: its files on the left, the chosen file's diff beside them. */
-  function renderWholeChange(files, entry) {
-    const selected = selectedFile();
-    const counts = (file) =>
-      `<span class="rp-add">+${Number(file.additions)}</span><span class="rp-del">−${Number(file.deletions)}</span>`;
-    const list = files
-      .map((file) => {
-        const name = fileBaseName(file.path);
-        const folder = file.path.slice(0, -name.length).replace(/\/$/, "");
-        return `<button type="button" class="drawer-change-file${
-          file.path === selected ? " active" : ""
-        }" data-change-select="${esc(file.path)}" aria-current="${file.path === selected}" title="${esc(
-          file.path
-        )}"><span class="drawer-change-name">${esc(name)}${
-          folder ? `<small>${esc(folder)}</small>` : ""
-        }</span>${counts(file)}</button>`;
-      })
-      .join("");
-    const picker = `<select class="drawer-change-picker" data-change-pick aria-label="${ui("改动文件")}">${files
-      .map(
-        (file) =>
-          `<option value="${esc(file.path)}"${file.path === selected ? " selected" : ""}>${esc(file.path)}</option>`
-      )
-      .join("")}</select>`;
-    const main = isImagePath(selected)
-      ? `<div class="drawer-state"><strong>${esc(fileBaseName(selected))}</strong><button type="button" class="drawer-action" data-change-image="${esc(
-          selected
-        )}">${ui("查看图片")}</button></div>`
-      : (changeFileState(entry, fileBaseName(selected)) ?? renderFileDiff(entry));
-    return `<div class="drawer-change"><nav class="drawer-change-files" aria-label="${ui(
-      "改动文件"
-    )}">${list}</nav><div class="drawer-change-main">${picker}${main}</div></div>`;
-  }
-
   function renderArtifactDrawer() {
     const drawer = $("#artifact-drawer");
     if (!drawer) return;
     const attachments = state.detail?.artifacts || [];
     const tabs = drawerTabs();
     const tab = currentTab(tabs);
-    if (!state.artifactDrawerOpen || !tab) {
+    if (!drawerOpen || !tab) {
+      bindDrawer(drawer, null);
       drawer.hidden = true;
       drawer.innerHTML = "";
       delete drawer.dataset.signature;
@@ -738,6 +633,7 @@ export function createArtifactController({
     const artifact = attachments.find((entry) => entry.relativePath === tab.path) || {};
     const file = isFile ? fileEntry(tab) : undefined;
     const cached = file?.cached;
+    if (file) loadMedia(file.cache, file.key, file.urls);
     const changePath = tab.kind === "diff" ? selectedFile() : tab.path;
     const change =
       isChange && !(tab.kind === "diff" && isImagePath(changePath)) ? loadChangeFile(changePath) : undefined;
@@ -747,7 +643,15 @@ export function createArtifactController({
     const pdfState = pdf
       ? pdfPages.get(`${file.key}\0${cached.version ?? ""}\0${pdfPage.get(file.key) ?? 1}`)
       : undefined;
+    const owner = JSON.stringify([state.selected, tab.id, changePath, view, cached?.version, change?.key]);
+    if (pageOwner !== owner) {
+      pageOwner = owner;
+      linePage = 0;
+    }
+    if (drawerLine?.path === tab.path && (view === "content" || isFile))
+      linePage = Math.max(0, Math.floor((drawerLine.line - 1) / linesPerPage));
     const signature = JSON.stringify([
+      linePage,
       state.selected,
       tabs.map((entry) => [entry.id, entry.label]),
       tab.id,
@@ -758,13 +662,17 @@ export function createArtifactController({
       cached?.status,
       cached?.version,
       cached?.mediaHref,
+      cached?.mediaError,
       cached?.error,
       pdf ? [pdfPage.get(file.key) ?? 1, pdfState?.status] : null,
       tab.kind === "choose" ? choosing?.matches : null,
       openWith.signature(state.selected, target)
     ]);
     // Polling task status must not reload a PDF or reset the reader every 3.5 s.
-    if (drawer.dataset.signature === signature) return;
+    if (drawer.dataset.signature === signature) {
+      if (view === "content" || isFile) revealLine();
+      return;
+    }
     const scrollTop =
       drawer.dataset.tab === tab.id ? drawer.querySelector(".drawer-content")?.scrollTop || 0 : 0;
     drawer.dataset.signature = signature;
@@ -825,9 +733,9 @@ export function createArtifactController({
       content = `<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
         title
       )}`}</strong></div>`;
-    else if (cached.status === "error")
+    else if (cached.status === "error" || cached.mediaError)
       content = `<div class="drawer-state is-error"><strong>${ui("文件读取失败")}</strong><p>${esc(
-        cached.error || ui("未知错误")
+        cached.mediaError || cached.error || ui("未知错误")
       )}</p><button class="drawer-action" data-retry-artifact>${ui("重新加载")}</button></div>`;
     else if (pdf) content = renderPdf(file, title);
     else
@@ -877,126 +785,44 @@ export function createArtifactController({
     }">${previewNote}${content}</div></div>`;
     drawer.querySelector(".drawer-content").scrollTop = scrollTop;
     if (view === "content" || isFile) revealLine();
+    bindDrawer(drawer, { tab, file, cached, change, urls, files });
     openWith.bind(drawer, state.selected, target);
-    for (const node of drawer.querySelectorAll("[data-drawer-tab]"))
-      node.addEventListener("click", () => {
-        state.drawerTab = node.dataset.drawerTab;
-        renderArtifactDrawer();
-      });
-    for (const node of drawer.querySelectorAll("[data-close-tab]"))
-      node.addEventListener("click", () => closeTab(node.dataset.closeTab));
-    const pick = (path) => {
-      if (isImagePath(path)) return previewChangeImage(path);
-      state.drawerFile = path;
-      renderArtifactDrawer();
-      drawer.querySelector(`[data-change-select="${CSS.escape(path)}"]`)?.focus();
-    };
-    for (const node of drawer.querySelectorAll("[data-change-select]"))
-      node.addEventListener("click", () => pick(node.dataset.changeSelect));
-    drawer.querySelector(".drawer-change-files")?.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-      event.preventDefault();
-      const index = files.findIndex((entry) => entry.path === selectedFile());
-      const next = files[index + (event.key === "ArrowDown" ? 1 : -1)];
-      if (!next) return;
-      state.drawerFile = next.path;
-      renderArtifactDrawer();
-      drawer.querySelector(`[data-change-select="${CSS.escape(next.path)}"]`)?.focus();
-    });
-    drawer
-      .querySelector("[data-change-pick]")
-      ?.addEventListener("change", (event) => pick(event.target.value));
-    drawer
-      .querySelector("[data-change-image]")
-      ?.addEventListener("click", (event) => previewChangeImage(event.currentTarget.dataset.changeImage));
-    for (const node of drawer.querySelectorAll("[data-change-view]"))
-      node.addEventListener("click", () => {
-        changeViews.set(projectKey(tab.path), node.dataset.changeView);
-        renderArtifactDrawer();
-      });
-    drawer.querySelector("[data-retry-change]")?.addEventListener("click", () => {
-      changeFiles.delete(change.key);
-      renderArtifactDrawer();
-    });
-    for (const node of drawer.querySelectorAll("[data-choose-file]"))
-      node.addEventListener("click", () => openProjectFile(node.dataset.chooseFile, choosing?.line));
-    for (const node of drawer.querySelectorAll("[data-pdf-page]"))
-      node.addEventListener("click", () => {
-        pdfPage.set(file.key, Number(node.dataset.pdfPage));
-        renderArtifactDrawer();
-      });
-    drawer.querySelector("[data-download-diff]")?.addEventListener("click", () => {
-      if (tab.kind === "change") {
-        if (change?.status === "ready") downloadText(change.patch, `${fileBaseName(tab.path)}.diff`);
-        return;
-      }
-      changeRequest()
-        .then((result) => downloadText(result.diff.patch, "changes.diff"))
-        .catch((error) => showToast(error.message));
-    });
-    drawer.querySelector("[data-close-drawer]")?.addEventListener("click", () => closeArtifactDrawer(true));
-    drawer.querySelector("[data-open-artifact-viewer]")?.addEventListener("click", (event) => {
-      event.preventDefault();
-      void openArtifactViewer(urls.rawUrl).catch((error) => showToast(error.message));
-    });
-    drawer.querySelector("[data-retry-artifact]")?.addEventListener("click", () => {
-      file.cache.delete(file.key);
-      renderArtifactDrawer();
-    });
-    drawer.querySelector("[data-copy-drawer]")?.addEventListener("click", async () => {
-      const preview = file.cache.get(file.key);
-      if (!["text", "office"].includes(preview?.previewKind)) return;
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-        await navigator.clipboard.writeText(preview.content);
-        showToast(preview.truncated ? ui("已复制当前预览内容") : ui("文件内容已复制"));
-        // eslint-disable-next-line no-restricted-syntax -- the browser refuses clipboard writes outside a secure context or without permission; the toast reports that copy is unavailable
-      } catch {
-        showToast(ui("当前环境不支持复制"));
-      }
-    });
     if (tab.kind === "attachment" && !cached) ensureArtifactLoaded(tab.path);
     if (tab.kind === "project" && !cached) ensureProjectLoaded(tab.path);
   }
 
-  function renderArtifactDocument(preview, path, urls) {
-    const media = renderArtifactMedia(preview, {
-      name: fileBaseName(path),
-      typeLabel: fileLanguage(path),
-      ...urls
-    });
-    if (media !== null) return media;
-    const text = preview.content;
-    if (preview.previewKind === "office")
-      return `<div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
-    const language = fileLanguage(path);
-    if (language === "Markdown")
-      return `<article class="artifact-markdown markdown-body">${renderMarkdown(text)}</article>`;
-    let normalized = text;
-    if (language === "JSON") {
-      try {
-        normalized = JSON.stringify(JSON.parse(text), null, 2);
-        // eslint-disable-next-line no-restricted-syntax -- artifact content is user data and may not be valid JSON; the raw text is rendered instead
-      } catch {
-        /* keep malformed JSON readable */
-      }
-    }
-    return `<div class="artifact-code-wrap">${renderCodeEditor(normalized, path)}</div>`;
+  function resetTask(taskId = null) {
+    viewerTaskId = taskId;
+    drawerOpen = false;
+    drawerTab = drawerFile = drawerLine = drawerTrigger = null;
+    openFiles = [];
+    artifactCache.clear();
+    choosing = null;
+    pageOwner = undefined;
+    pdfPage.clear();
+    changeFiles.clear();
+    changeViews.clear();
+    projectCache.clear();
+    pdfPages.clear();
+    openWith.clear();
   }
-
-  function renderCodeEditor(content, path) {
-    const text = String(content ?? "");
-    const lines = text.split("\n");
-    const lineMarkup = lines
-      .map(
-        (line, index) =>
-          `<div class="code-line"><span class="line-number">${index + 1}</span><code>${esc(line) || " "}</code></div>`
-      )
-      .join("");
-    return `<div class="code-editor" data-language="${esc(fileLanguage(path))}">${lineMarkup}</div>`;
+  function reconcileAttachments(artifacts) {
+    const artifactPaths = new Set(artifacts.map((artifact) => artifact.relativePath));
+    invalidateArtifactCache(artifactCache, artifacts);
+    // A tab of an attachment the session no longer has closes with it.
+    openFiles = openFiles.filter(
+      (id) => !id.startsWith("attachment:") || artifactPaths.has(id.slice("attachment:".length))
+    );
   }
-
   return {
+    resetTask,
+    adoptTask(taskId) {
+      if (viewerTaskId === taskId) return false;
+      resetTask(taskId);
+      return true;
+    },
+    isOpen: () => drawerOpen,
+    reconcileAttachments,
     fileTarget,
     canOpenReference,
     openFileReference,
@@ -1008,14 +834,6 @@ export function createArtifactController({
     closeArtifactDrawer,
     ensureArtifactLoaded,
     renderArtifactDrawer,
-    openPreview,
-    resetMedia() {
-      mediaUrls.clear();
-      changeFiles.clear();
-      changeViews.clear();
-      projectCache.clear();
-      pdfPages.clear();
-      openWith.clear();
-    }
+    openPreview
   };
 }

@@ -11,11 +11,21 @@ const key = (node) =>
 const matches = (left, right) =>
   left && left.nodeType === right.nodeType && left.nodeName === right.nodeName && key(left) === key(right);
 
+// Build the lookup lazily; an append-only update normally needs no index.
+function findKeyed(nodes) {
+  const byKey = new Map();
+  for (const node of nodes) {
+    const id = key(node);
+    if (id) byKey.set(node.nodeName + ":" + id, node);
+  }
+  return (node) => byKey.get(node.nodeName + ":" + key(node));
+}
 function patchChildren(parent, source, start = parent.firstChild) {
   let current = start;
+  let lookup;
   for (const next of [...source.childNodes]) {
     if (!matches(current, next)) {
-      const found = key(next) && [...parent.childNodes].find((node) => matches(node, next));
+      const found = key(next) && (lookup ??= findKeyed(parent.childNodes))(next);
       if (found && parent.moveBefore) parent.moveBefore(found, current);
       else if (found) parent.insertBefore(found, current);
       // The source is a throwaway fragment: its nodes move in, uncopied.
@@ -100,13 +110,14 @@ export function reconcileRange(parent, markup, startIndex, oldCount) {
   const used = new Set();
   const nodes = [];
   let cursor = 0;
+  let lookup;
   for (const next of nextNodes) {
     while (cursor < existing.length && used.has(existing[cursor])) cursor += 1;
     let current = existing[cursor];
     if (!matches(current, next)) {
       const nextKey = key(next);
-      const found = nextKey ? existing.find((node) => !used.has(node) && matches(node, next)) : undefined;
-      if (found) {
+      const found = nextKey && (lookup ??= findKeyed(existing))(next);
+      if (found && !used.has(found)) {
         parent.insertBefore(found, current ?? anchor);
         current = found;
       } else {

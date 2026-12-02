@@ -123,6 +123,20 @@ export class DevelopmentReviewRepository {
     private readonly developments: Pick<DevelopmentRepository, "requireDevelopment">
   ) {}
 
+  async reviewPlans(projectId: unknown, ids: string[]): Promise<ReviewPlan[]> {
+    const project = ledgerProjectId(projectId);
+    const result: ReviewPlan[] = [];
+    for (let index = 0; index < ids.length; index += 250) {
+      const batch = ids.slice(index, index + 250);
+      const rows = await this.transaction.query<ReviewPlanRow>(
+        `SELECT * FROM project_data_development_review_plans WHERE project_id = ? AND development_id IN (${batch.map(() => "?").join(",")})`,
+        [project, ...batch]
+      );
+      result.push(...rows.map(planOf));
+    }
+    return result;
+  }
+
   async reviewPlan(projectIdValue: unknown, developmentIdValue: unknown): Promise<ReviewPlan | undefined> {
     const projectId = ledgerProjectId(projectIdValue);
     const developmentId = developmentIdentifier(developmentIdValue, "开发记录 ID");

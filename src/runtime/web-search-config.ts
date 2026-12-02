@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import type { WebToolOptions } from "../tools/web-tools.js";
 
 /** Search is Exa or off; the optional key belongs to the execution host. */
@@ -58,14 +59,15 @@ export function saveWebSearchConfig(
   config: WebSearchConfig,
   input: Record<string, unknown>
 ): WebSearchConfig {
-  if (!["exa", "off"].includes(String(input.provider))) throw new Error("搜索服务必须为 Exa 或关闭");
+  if (!["exa", "off"].includes(String(input.provider)))
+    throw new RequestInputError("搜索服务必须为 Exa 或关闭");
   if (
     input.exaApiKey !== undefined &&
     (typeof input.exaApiKey !== "string" || input.exaApiKey.length > 4096 || /[\r\n\0]/.test(input.exaApiKey))
   )
-    throw new Error("Exa API Key 必须为单行字符串");
+    throw new RequestInputError("Exa API Key 必须为单行字符串");
   if (input.clearExaApiKey !== undefined && typeof input.clearExaApiKey !== "boolean")
-    throw new Error("clearExaApiKey 必须为布尔值");
+    throw new RequestInputError("clearExaApiKey 必须为布尔值");
   return {
     ...config,
     webSearch: {

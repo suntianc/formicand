@@ -16,7 +16,7 @@ const options = {
   format: "esm",
   target: "esnext",
   charset: "utf8",
-  minifyWhitespace: true,
+  minify: true,
   chunkNames: "[name]",
   logLevel: "info",
   plugins: [

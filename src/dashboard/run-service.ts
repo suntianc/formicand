@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { applyEndpointLimits } from "../runtime/model-limits.js";
 import type { ChildProcess } from "node:child_process";
 
@@ -202,14 +203,14 @@ export function createDashboardRunService({
     // An answer can be queued while an edit replaces its Run. Validate before
     // any process decision so it cannot resume the replacement branch.
     if (submission?.source === "human" && task.activeRunId !== requestedRunId)
-      throw new Error("该问题所属运行已变更，请刷新任务。");
+      throw new RequestInputError("该问题所属运行已变更，请刷新任务。");
     const options = { prompt, requestedRunId, resume, requestedModel, retryRequestId, submission };
     const resident = await reuseResidentMain(location, options, admission);
     if ("status" in resident) return resident;
     const { replaceResident } = resident;
     const existing = activeRuns.get(taskId);
     if (existing && !existing.killed && !replaceResident)
-      throw new Error("Task already has an active Main run");
+      throw new RequestInputError("Task already has an active Main run");
     const prepared = await prepareMainRun(location, options);
     const { runId, roleRequest } = prepared;
     // External capacity is decided here, with the Run id fixed and every other
@@ -243,7 +244,7 @@ export function createDashboardRunService({
     const resolved = resolveMainModel(roleRequest);
     const selection = applyEndpointLimits(resolved, await endpointLimits(resolved));
     if (!selection.baseUrl || !selection.apiKey)
-      throw new Error("模型 API 未配置：请填写 config.json 或 .formicand/config.json");
+      throw new RequestInputError("模型 API 未配置：请填写 config.json 或 .formicand/config.json");
     // This demand owns its place and its model: the settled resident that
     // served the previous Run can be replaced now without stranding the demand
     // in the queue behind an idle process, and without ending a process for a

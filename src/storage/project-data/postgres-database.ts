@@ -54,7 +54,7 @@ export class PostgresDatabase implements SqlDatabase {
   private readonly pool: pg.Pool;
   private readonly secret: string | undefined;
 
-  constructor(private readonly target: PostgresTarget) {
+  constructor(target: PostgresTarget) {
     this.label = postgresTargetLabel(target);
     // `pg` also accepts a key=value DSN; only a URL carries a parseable password.
     this.secret = parseConnectionUrl(target.connectionString)?.password || target.password;

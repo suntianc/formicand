@@ -10,7 +10,6 @@ import {
   mergeCheckCommands,
   mergeCheckResults,
   mergeClaim,
-  mergeCommit,
   mergeCreate,
   mergeReceipt,
   mergeReasons,

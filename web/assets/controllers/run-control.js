@@ -37,7 +37,7 @@ export function createRunControl({
   const detail = root?.querySelector("[data-run-detail]");
   const time = root?.querySelector("[data-run-time]");
   let ticker;
-  let busy = false;
+  const pausingTasks = new Set();
 
   const selectedTask = () =>
     state.detail?.task?.taskId === state.selected
@@ -68,8 +68,8 @@ export function createRunControl({
 
   async function pause() {
     const task = selectedTask();
-    if (busy || !task || task.taskId !== state.selected || task.pause) return;
-    busy = true;
+    if (!task || pausingTasks.has(task.taskId) || task.taskId !== state.selected || task.pause) return;
+    pausingTasks.add(task.taskId);
     pauseButton.disabled = true;
     pauseButton.setAttribute("aria-busy", "true");
     try {
@@ -82,8 +82,7 @@ export function createRunControl({
     } catch (error) {
       showToast(requestErrorMessage(error));
     } finally {
-      busy = false;
-      pauseButton.removeAttribute("aria-busy");
+      pausingTasks.delete(task.taskId);
       render();
     }
   }
@@ -148,6 +147,8 @@ export function createRunControl({
     stopButton.querySelector("[data-run-stop-key]").hidden = waiting;
     pauseButton.hidden = current.kind === "asking" || (resting && !state.detail.runtime.mainRunning);
     const pausing = current.kind === "pausing";
+    const busy = pausingTasks.has(state.selected);
+    pauseButton.setAttribute("aria-busy", String(busy));
     pauseButton.disabled = busy || pausing;
     pauseButton.title = pausing ? ui("当前步骤结束后暂停") : ui("暂停，当前步骤结束后生效");
     pauseButton.setAttribute("aria-label", pausing ? ui("暂停中") : ui("暂停"));

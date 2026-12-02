@@ -24,8 +24,7 @@ import {
   type ProjectDataConfig
 } from "../storage/project-data/config.js";
 import type { SqlDatabase } from "../storage/project-data/database.js";
-import { lookupRequirements } from "../domain/ledger-lookup.js";
-import { ProjectMainSessionRepository, type MainSessionRecord } from "./project-main-session.js";
+import { ProjectMainSessionRepository } from "./project-main-session.js";
 import { RemoteProjectDataService } from "./project-data-remote.js";
 
 import { ProjectDataRepository } from "./project-data-repository.js";
@@ -34,15 +33,11 @@ import type {
   RequirementQuery,
   RequirementCreate,
   RequirementMerge,
-  LedgerTidy,
-  LedgerTidyFinished,
   RequirementUpdate,
   DevelopmentCreate,
   DevelopmentUpdate,
   MergeConfigInput,
   ProjectDataDescription,
-  ProjectDataBackup,
-  ProjectDataRestore,
   ProjectDataGateway
 } from "./project-data-gateway.js";
 
@@ -202,6 +197,29 @@ export class ProjectDataService implements ProjectDataGateway {
   recordDevelopmentWorkspace(projectId: unknown, developmentId: unknown, workspace: unknown) {
     return this.transaction((repository) =>
       repository.recordDevelopmentWorkspace(projectId, developmentId, workspace)
+    );
+  }
+  readonly phaseReads = { local: this.phaseRecords.bind(this) };
+  phaseRecords(projectId: unknown, ids: string[]) {
+    return this.transaction(
+      async (repository) => ({
+        plans: await repository.reviewPlans(projectId, ids),
+        ticketSets: await repository.ticketSets(projectId, ids)
+      }),
+      "read"
+    );
+  }
+  async ticketSummaries(projectId: unknown, ids: string[]) {
+    const sets = await this.transaction((repository) => repository.ticketSets(projectId, ids), "read");
+    return sets.flatMap(({ developmentId, tickets }) =>
+      tickets.map(({ ticketId, title, state, dependsOn, reviewIds }) => ({
+        developmentId,
+        ticketId,
+        title,
+        state,
+        dependsOn,
+        reviewIds
+      }))
     );
   }
   tickets(projectId: unknown, developmentId: unknown) {

@@ -101,9 +101,15 @@ export function installModelProviders({
   const value = (provider, field) => draftOf(provider)[field] ?? provider[field];
   const dirty = (provider) => Object.keys(draftOf(provider)).length > 0;
 
+  const checking = new Set();
+  const checkKey = () => JSON.stringify([identity(), selectedId]);
   const renderDetail = () => {
     const provider = selected();
     detail.innerHTML = providerDetailMarkup(provider, provider && draftOf(provider), managed() || busy);
+    if (checking.has(checkKey())) {
+      const button = detail.querySelector("[data-provider-check]");
+      if (button) button.disabled = true;
+    }
   };
 
   /* -------------------------------------------------------------- rendering */
@@ -182,11 +188,23 @@ export function installModelProviders({
     </section>`;
     document.body.append(backdrop);
     const modal = createModal(backdrop, backdrop.querySelector("[data-dialog-close]"));
+    let owner;
     const dialog = {
       backdrop,
       body: backdrop.querySelector("[data-dialog-body]"),
       foot: backdrop.querySelector("[data-dialog-foot]"),
-      open: modal.open,
+      open() {
+        const provider = selectedId;
+        const backend = identity();
+        owner = () => !backdrop.hidden && provider === selectedId && backend === identity();
+        modal.open();
+        const current = owner;
+        return () => owner === current && current();
+      },
+      current() {
+        const current = owner;
+        return () => owner === current && current?.();
+      },
       close: modal.close,
       title: (text) => (backdrop.querySelector(".provider-dialog-head h2").textContent = text)
     };
@@ -349,7 +367,7 @@ export function installModelProviders({
     filter = { text: "", kind: "all" };
     fetchDialog.title(ui`${provider.name} 的可用模型`);
     fetchDialog.body.innerHTML = `<p class="provider-dialog-lead" data-fetch-lead></p>
-      <div class="fetch-toolbar"><label class="provider-search">${icon("search")}<input type="search" data-fetch-filter placeholder="${esc(ui("筛选"))}"></label>
+      <div class="fetch-toolbar"><label class="provider-search">${icon("search")}<input type="search" aria-label="${esc(ui("筛选"))}" data-fetch-filter placeholder="${esc(ui("筛选"))}"></label>
       <div class="settings-segmented" role="radiogroup">${[
         ["all", ui("全部")],
         ["reasoning", ui("推理")],
@@ -364,14 +382,17 @@ export function installModelProviders({
     fetchDialog.foot.innerHTML = `<small data-fetch-count></small><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-fetch-cancel>${ui("取消")}</button>
       <button type="button" class="app-button is-primary" data-fetch-submit disabled>${ui("加入模型")}</button>`;
-    fetchDialog.open();
+    const current = fetchDialog.open();
     renderFetch();
     try {
-      listing = (await post("/api/model-settings/models/list", { id: provider.id })).models || [];
+      const result = await post("/api/model-settings/models/list", { id: provider.id });
+      if (!current()) return;
+      listing = result.models || [];
       fetchDialog.body.querySelector("[data-fetch-lead]").textContent = listing.length
         ? ui`从服务商获取到 ${listing.length} 个模型。勾选要加入的模型，已加入的会保留。`
         : ui("服务商没有返回模型。");
     } catch (error) {
+      if (!current()) return;
       fetchDialog.body.querySelector("[data-fetch-lead]").textContent = errorMessage(error);
     }
     listingLoading = false;
@@ -398,6 +419,8 @@ export function installModelProviders({
       renderFetch();
     }
     if (event.target.closest("[data-fetch-cancel]")) fetchDialog.close();
+    const owner = fetchDialog.current();
+    if (!owner?.()) return;
     if (!event.target.closest("[data-fetch-submit]") || !picked.size) return;
     const provider = selected();
     const models = listing
@@ -420,7 +443,7 @@ export function installModelProviders({
       () => post("/api/model-settings/models", { providerId: provider.id, models }),
       ui`已加入 ${models.length} 个模型`
     );
-    if (ok) fetchDialog.close();
+    if (ok && owner()) fetchDialog.close();
   });
 
   /* Add one model by id. */
@@ -437,6 +460,8 @@ export function installModelProviders({
   };
   manualDialog.backdrop.addEventListener("click", async (event) => {
     if (event.target.closest("[data-manual-cancel]")) manualDialog.close();
+    const owner = manualDialog.current();
+    if (!owner?.()) return;
     if (!event.target.closest("[data-manual-submit]") || busy) return;
     const id = manualDialog.body.querySelector("[data-manual-id]").value.trim();
     const name = manualDialog.body.querySelector("[data-manual-name]").value.trim();
@@ -451,7 +476,7 @@ export function installModelProviders({
       // The panel re-renders from the answer, so it must no longer read as busy.
       busy = false;
       apply(next);
-      manualDialog.close();
+      if (owner()) manualDialog.close();
       onSaved?.();
     } catch (failure) {
       busy = false;
@@ -506,15 +531,16 @@ export function installModelProviders({
         (level) =>
           `<option value="${level}"${level === model.reasoningEffort ? " selected" : ""}>${esc(LEVEL_LABELS[level] || level)}</option>`
       ).join("")}</select></label>
-      <div class="provider-field is-inline"><span>${ui("服务支持推理强度参数")}<small>reasoning_effort / thinking</small></span><button type="button" class="ui-switch" role="switch" data-model-switch="supportsReasoningEffort" aria-checked="${model.supportsReasoningEffort === true}"></button></div>
-      <div class="provider-field is-inline"><span>${ui("图片输入")}<small class="model-auto" data-auto-tag="images" hidden>${ui("自动")}</small></span><button type="button" class="ui-switch" role="switch" data-model-switch="supportsImages" data-auto="images" aria-checked="${model.supportsImages === true}"></button></div>`;
+      <div class="provider-field is-inline"><span>${ui("服务支持推理强度参数")}<small>reasoning_effort / thinking</small></span><button type="button" class="ui-switch" role="switch" aria-label="${esc(ui("服务支持推理强度参数"))}" data-model-switch="supportsReasoningEffort" aria-checked="${model.supportsReasoningEffort === true}"></button></div>
+      <div class="provider-field is-inline"><span>${ui("图片输入")}<small class="model-auto" data-auto-tag="images" hidden>${ui("自动")}</small></span><button type="button" class="ui-switch" role="switch" aria-label="${esc(ui("图片输入"))}" data-model-switch="supportsImages" data-auto="images" aria-checked="${model.supportsImages === true}"></button></div>`;
     modelDialog.foot.innerHTML = `<button type="button" class="settings-link" data-model-reset>${ui("恢复自动值")}</button><span class="provider-dialog-error" data-model-error role="alert"></span><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-model-cancel>${ui("取消")}</button>
       <button type="button" class="app-button is-primary" data-model-save>${ui("保存")}</button>`;
-    modelDialog.open();
+    const current = modelDialog.open();
     showAuto();
     try {
       const result = await post("/api/model-settings/levels", { id: provider.id, model: model.id });
+      if (!current()) return;
       modelLimits = result.limits || {};
       modelSource = result.source;
       if (result.source !== "manual")
@@ -572,6 +598,8 @@ export function installModelProviders({
       showAuto();
     }
     if (event.target.closest("[data-model-cancel]")) modelDialog.close();
+    const owner = modelDialog.current();
+    if (!owner?.()) return;
     if (!event.target.closest("[data-model-save]") || busy) return;
     const body = modelDialog.body;
     const number = (name) => Number(body.querySelector(`[data-model-field="${name}"]`).value);
@@ -599,7 +627,7 @@ export function installModelProviders({
       const next = await post("/api/model-settings/models", { providerId: selectedId, models: [entry] });
       busy = false;
       apply(next);
-      modelDialog.close();
+      if (owner()) modelDialog.close();
       onSaved?.();
     } catch (failure) {
       busy = false;
@@ -669,13 +697,27 @@ export function installModelProviders({
         result.textContent = ui("先添加一个模型，再检查连接。");
         return;
       }
+      const check = target.closest("[data-provider-check]");
+      const key = checkKey();
+      if (checking.has(key) || check.disabled) return;
+      checking.add(key);
+      check.disabled = true;
       result.textContent = ui`正在用 ${model} 检查连接与工具调用…（会消耗少量额度）`;
       void post("/api/model-settings/test", { id: provider.id, model, ...draftOf(provider) }).then(
         (answer) => {
-          result.textContent = ui`连接通过 · 工具调用可用 · ${(answer.durationMs / 1000).toFixed(1)} 秒`;
+          checking.delete(key);
+          if (checkKey() !== key) return;
+          const button = detail.querySelector("[data-provider-check]");
+          if (button) button.disabled = managed() || busy;
+          detail.querySelector("[data-check-result]").textContent =
+            ui`连接通过 · 工具调用可用 · ${(answer.durationMs / 1000).toFixed(1)} 秒`;
         },
         (error) => {
-          result.textContent = errorMessage(error);
+          checking.delete(key);
+          if (checkKey() !== key) return;
+          const button = detail.querySelector("[data-provider-check]");
+          if (button) button.disabled = managed() || busy;
+          detail.querySelector("[data-check-result]").textContent = errorMessage(error);
         }
       );
       return;
@@ -685,7 +727,14 @@ export function installModelProviders({
     const settings = target.closest("[data-model-settings]");
     if (settings) return void openModel(settings.dataset.modelSettings);
     const removeModel = target.closest("[data-model-remove]");
-    if (removeModel)
+    if (removeModel) {
+      if (removeModel.dataset.confirm !== "1") {
+        removeModel.dataset.confirm = "1";
+        removeModel.title = ui("再次点击确认删除");
+        removeModel.setAttribute("aria-label", removeModel.title);
+        showToast(ui`再次点击移除模型「${removeModel.dataset.modelRemove}」`);
+        return;
+      }
       return void run(
         () =>
           post("/api/model-settings/models", {
@@ -694,6 +743,7 @@ export function installModelProviders({
           }),
         ui("模型已移除")
       );
+    }
   });
   panel.addEventListener("input", (event) => {
     if (event.target.matches("[data-provider-search]")) {

@@ -1,15 +1,12 @@
+import { createDevelopmentRecordAccess } from "./development-record-access.js";
+import { createDevelopmentAuthorityService } from "./development-authority-service.js";
 import { conflict } from "./development-errors.js";
 import type { WindowDevelopment } from "../runtime/session-handoff.js";
 import { type ReviewConclusion } from "../runtime/subagent-review.js";
-import { reviewCandidate } from "../domain/development-review.js";
-import { mergeAcceptance, mergeCheckCommands } from "../domain/development-merge.js";
-import { deliveryReceipt } from "../domain/development-delivery.js";
-import { reviewBrief, type TicketWrite } from "../domain/development-ticket.js";
-import { developmentIdentifier } from "../domain/project-development.js";
+import { reviewBrief } from "../domain/development-ticket.js";
 import type {
   DevelopmentCreate,
   DevelopmentUpdate,
-  MergeConfigInput,
   ProjectDataRuntime
 } from "../workspace/project-data-service.js";
 import { createDevelopmentMergeService } from "./project-development-merge-service.js";
@@ -221,47 +218,49 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       deliveryQualification
     });
 
+  async function dispatchSite(taskId: string, developmentId: string) {
+    const found = await taskProject(taskId);
+    const record = await (await gateway()).getDevelopment(found.projectId, developmentId, ports.backendId);
+    if (!record.workspace || record.workspace.state !== "ready")
+      throw conflict("开发记录没有就绪的本机现场；先 ensure_workspace", "review_workspace_not_ready");
+    const reviews = await (await gateway()).queryReviews(found.projectId, developmentId);
+    const open = reviews.filter((review) => review.state === "in_review");
+    return { projectId: found.projectId, directory: record.workspace.directory, open };
+  }
+
+  function forTask<Args extends unknown[], Result>(
+    operation: (projectId: string, ...args: Args) => Promise<Result>
+  ) {
+    return async (taskId: string, ...args: Args) => operation((await taskProject(taskId)).projectId, ...args);
+  }
+  const records = { gateway, backendId: ports.backendId, replayBeforeRead: mergeService.replayBeforeRead };
+  const projectRecords = createDevelopmentRecordAccess(records, async (id, options) => {
+    await project(id, options);
+    return id;
+  });
+  const taskRecords = createDevelopmentRecordAccess(records, async (id) => (await taskProject(id)).projectId);
   return {
+    ...projectRecords,
+    listForTask: taskRecords.list,
+    getForTask: taskRecords.get,
+    findForTask: taskRecords.find,
+    deliveriesForTask: taskRecords.deliveries,
+    getDeliveryForTask: taskRecords.getDelivery,
+    retryDeliveryForTask: taskRecords.retryDelivery,
+    ticketsForTask: taskRecords.tickets,
+    writeTicketsForTask: taskRecords.writeTickets,
+    reviewPlanForTask: taskRecords.reviewPlan,
+    queryReviewsForTask: taskRecords.queryReviews,
+    getReviewForTask: taskRecords.getReview,
+    queryMergesForTask: taskRecords.queryMerges,
+    getMergeForTask: taskRecords.getMerge,
+    ...createDevelopmentAuthorityService({ gateway, project, requiredMergeConfig }),
     async mergeConfig(projectId: string) {
       await project(projectId);
       return (await gateway()).mergeConfig(projectId);
     },
 
     setMergeConfig: saveMergeConfig,
-
-    async list(projectId: string, backendId = ports.backendId, options: DevelopmentReadOptions = {}) {
-      await project(projectId, options);
-      await mergeService.replayBeforeRead(projectId, options);
-      return (await gateway()).queryDevelopments(projectId, backendId);
-    },
-
-    async listForTask(taskId: string, backendId = ports.backendId, options: DevelopmentReadOptions = {}) {
-      const found = await taskProject(taskId);
-      await mergeService.replayBeforeRead(found.projectId, options);
-      return (await gateway()).queryDevelopments(found.projectId, backendId);
-    },
-
-    async get(
-      projectId: string,
-      developmentId: string,
-      backendId = ports.backendId,
-      options: DevelopmentReadOptions = {}
-    ) {
-      await project(projectId, options);
-      await mergeService.replayBeforeRead(projectId, options);
-      return (await gateway()).getDevelopment(projectId, developmentId, backendId);
-    },
-
-    async getForTask(
-      taskId: string,
-      developmentId: string,
-      backendId = ports.backendId,
-      options: DevelopmentReadOptions = {}
-    ) {
-      const found = await taskProject(taskId);
-      await mergeService.replayBeforeRead(found.projectId, options);
-      return (await gateway()).getDevelopment(found.projectId, developmentId, backendId);
-    },
 
     /**
      * What a delegated work item needs from one requirement.
@@ -272,17 +271,11 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
      * under the review.
      */
     async dispatchSiteForTask(taskId: string, developmentId: string) {
-      const found = await taskProject(taskId);
-      const record = await (await gateway()).getDevelopment(found.projectId, developmentId, ports.backendId);
-      if (!record.workspace || record.workspace.state !== "ready")
-        throw conflict("开发记录没有就绪的本机现场；先 ensure_workspace", "review_workspace_not_ready");
-      const reviews = await (await gateway()).queryReviews(found.projectId, developmentId);
-      const frozen = reviews.filter((review) => review.state === "in_review").at(-1);
+      const { directory, open } = await dispatchSite(taskId, developmentId);
+      const frozen = open.at(-1);
       return {
-        directory: record.workspace.directory,
-        ...(frozen
-          ? { candidate: { repository: record.workspace.directory, commit: frozen.candidate.commit } }
-          : {})
+        directory,
+        ...(frozen ? { candidate: { repository: directory, commit: frozen.candidate.commit } } : {})
       };
     },
 
@@ -291,11 +284,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
      * once, so a dispatch then names the review instead of getting the latest.
      */
     async frozenCandidateForTask(taskId: string, developmentId: string, reviewId?: string) {
-      const site = await this.dispatchSiteForTask(taskId, developmentId);
-      const found = await taskProject(taskId);
-      const open = (await (await gateway()).queryReviews(found.projectId, developmentId)).filter(
-        (review) => review.state === "in_review"
-      );
+      const { directory, open, projectId } = await dispatchSite(taskId, developmentId);
       if (open.length > 1 && !reviewId)
         throw conflict(
           `有 ${open.length} 份候选在审查中（${open.map((review) => review.reviewId).join("、")}）；派 Reviewer 时用 reviewId 指明审查哪一份`,
@@ -304,13 +293,10 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       const named = reviewId ? open.find((review) => review.reviewId === reviewId) : open.at(0);
       if (reviewId && !named)
         throw conflict(`审查 ${reviewId} 不是这个需求里正在进行的审查`, "review_not_frozen");
-      if (!named) return site.candidate;
-      const { record, tickets, ticket, scope, rereview, mapping } = await reviewScopeOf(
-        found.projectId,
-        named
-      );
+      if (!named) return;
+      const { record, tickets, ticket, scope, rereview, mapping } = await reviewScopeOf(projectId, named);
       return {
-        repository: site.directory,
+        repository: directory,
         commit: named.candidate.commit,
         brief: reviewBrief({
           goal: record.goal,
@@ -322,68 +308,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
         }),
         scope
       };
-    },
-
-    async find(
-      projectId: string,
-      requirementId: unknown,
-      backendId = ports.backendId,
-      options: DevelopmentReadOptions = {}
-    ) {
-      await project(projectId, options);
-      await mergeService.replayBeforeRead(projectId, options);
-      return (await gateway()).findDevelopmentByRequirement(projectId, requirementId, backendId);
-    },
-
-    async findForTask(
-      taskId: string,
-      requirementId: unknown,
-      backendId = ports.backendId,
-      options: DevelopmentReadOptions = {}
-    ) {
-      const found = await taskProject(taskId);
-      await mergeService.replayBeforeRead(found.projectId, options);
-      return (await gateway()).findDevelopmentByRequirement(found.projectId, requirementId, backendId);
-    },
-
-    /** Delivery rows for a project or one development; a pending row is readable with its error. */
-    async deliveries(projectId: string, developmentId?: unknown, options: DevelopmentReadOptions = {}) {
-      await project(projectId, options);
-      await mergeService.replayBeforeRead(projectId, options);
-      return (await gateway()).queryDeliveries(
-        projectId,
-        developmentId === undefined ? undefined : developmentIdentifier(developmentId, "开发记录 ID")
-      );
-    },
-
-    async deliveriesForTask(taskId: string, developmentId?: unknown, options: DevelopmentReadOptions = {}) {
-      const found = await taskProject(taskId);
-      await mergeService.replayBeforeRead(found.projectId, options);
-      return (await gateway()).queryDeliveries(
-        found.projectId,
-        developmentId === undefined ? undefined : developmentIdentifier(developmentId, "开发记录 ID")
-      );
-    },
-
-    async getDelivery(projectId: string, deliveryId: string) {
-      await project(projectId);
-      return (await gateway()).getDelivery(projectId, deliveryId);
-    },
-
-    async getDeliveryForTask(taskId: string, deliveryId: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).getDelivery(found.projectId, deliveryId);
-    },
-
-    /** Retry a pending delivery from its persisted receipt; safe to click repeatedly. */
-    async retryDelivery(projectId: string, deliveryId: string) {
-      await project(projectId);
-      return (await gateway()).retryDelivery(projectId, deliveryId);
-    },
-
-    async retryDeliveryForTask(taskId: string, deliveryId: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).retryDelivery(found.projectId, deliveryId);
     },
 
     /** Retry by development, for a local fact that never reached the shared row. */
@@ -411,75 +335,22 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return mergeService.stopDeliveryRecovery();
     },
 
-    async deliveryView(
+    deliveryView,
+    deliveryViewForTask: forTask(deliveryView),
+
+    async deliveryPhases(
       projectId: string,
-      input: Record<string, unknown>,
-      options: DevelopmentReadOptions = {}
+      options: DevelopmentReadOptions = {},
+      backendId = ports.backendId
     ) {
-      return deliveryView(projectId, input, options);
+      return deliveryPhases(projectId, options, backendId);
     },
 
-    async deliveryPhases(projectId: string, options: DevelopmentReadOptions = {}) {
-      return deliveryPhases(projectId, options);
-    },
+    deliveryPatch,
+    deliveryPatchForTask: forTask(deliveryPatch),
 
-    async deliveryViewForTask(
-      taskId: string,
-      input: Record<string, unknown>,
-      options: DevelopmentReadOptions = {}
-    ) {
-      const found = await taskProject(taskId);
-      return deliveryView(found.projectId, input, options);
-    },
-
-    async deliveryPatch(
-      projectId: string,
-      input: Record<string, unknown>,
-      options: DevelopmentReadOptions = {}
-    ) {
-      return deliveryPatch(projectId, input, options);
-    },
-
-    async deliveryPatchForTask(
-      taskId: string,
-      input: Record<string, unknown>,
-      options: DevelopmentReadOptions = {}
-    ) {
-      const found = await taskProject(taskId);
-      return deliveryPatch(found.projectId, input, options);
-    },
-
-    async deliveryFileLocation(
-      projectId: string,
-      input: Record<string, unknown>,
-      options: DevelopmentReadOptions = {}
-    ) {
-      return deliveryFileLocation(projectId, input, options);
-    },
-
-    async deliveryFileLocationForTask(
-      taskId: string,
-      input: Record<string, unknown>,
-      options: DevelopmentReadOptions = {}
-    ) {
-      const found = await taskProject(taskId);
-      return deliveryFileLocation(found.projectId, input, options);
-    },
-
-    /** Record the receipt a remote execution backend produced for a real merge. */
-    async recordDelivery(projectId: string, receipt: unknown, backendId: string) {
-      await project(projectId);
-      const value = deliveryReceipt(receipt);
-      const merge = await (await gateway()).getMerge(projectId, value.mergeId);
-      if (merge.executionBackendId !== backendId)
-        throw conflict(`合入操作归属后端 ${merge.executionBackendId}`, "delivery_owner_mismatch");
-      return (await gateway()).syncDelivery(projectId, value);
-    },
-
-    async recordWorkspace(projectId: string, developmentId: string, workspace: unknown) {
-      await project(projectId);
-      return (await gateway()).recordDevelopmentWorkspace(projectId, developmentId, workspace);
-    },
+    deliveryFileLocation,
+    deliveryFileLocationForTask: forTask(deliveryFileLocation),
 
     async create(projectId: string, input: DevelopmentCreate) {
       return create(projectId, input);
@@ -506,68 +377,27 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return (await gateway()).updateDevelopment(found.projectId, developmentId, input, backendId);
     },
 
-    /** Record a shared merge entry that the caller already validated on its own host. */
-    async recordMergeConfig(projectId: string, input: MergeConfigInput, backendId: string) {
-      // The data authority only checks the shared project; the execution owner
-      // checked the repository path and branch where they actually exist.
-      return (await gateway()).setMergeConfig(projectId, input, backendId);
-    },
-
-    /** Record a shared development fact without preparing any checkout here. */
-    async record(projectId: string, input: DevelopmentCreate) {
-      return (await gateway()).createDevelopment(projectId, input);
-    },
-
     /**
      * Continue an existing workspace: return it when it is still the recorded
      * checkout, otherwise prepare it again at the recorded baseline. A failure
      * is written to the record instead of replacing what was there.
      */
-    async ensureWorkspace(projectId: string, developmentId: string) {
-      return ensureWorkspace(projectId, developmentId);
-    },
-
-    async ensureWorkspaceForTask(taskId: string, developmentId: string) {
-      const found = await taskProject(taskId);
-      return ensureWorkspace(found.projectId, developmentId);
-    },
+    ensureWorkspace,
+    ensureWorkspaceForTask: forTask(ensureWorkspace),
 
     // ---- tickets ---------------------------------------------------------------
-    async tickets(projectId: string, developmentId: string) {
-      await project(projectId);
-      return (await gateway()).tickets(projectId, developmentId);
-    },
 
     /** Every development's tickets in one project, flat, for the overview's phase columns. */
     async ticketSummaries(projectId: string, developmentIds: string[]) {
-      const service = await gateway();
-      const sets = await Promise.all(developmentIds.map((id) => service.tickets(projectId, id)));
-      return sets.flatMap((set) =>
-        set.tickets.map((ticket) => ({
-          developmentId: set.developmentId,
-          ticketId: ticket.ticketId,
-          title: ticket.title,
-          state: ticket.state,
-          dependsOn: ticket.dependsOn,
-          // Which reviews are this ticket's, so a reader can tell the requirement's final review apart.
-          reviewIds: ticket.reviewIds
-        }))
-      );
-    },
-
-    async ticketsForTask(taskId: string, developmentId: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).tickets(found.projectId, developmentId);
-    },
-
-    async writeTickets(projectId: string, developmentId: string, write: TicketWrite) {
-      await project(projectId);
-      return (await gateway()).writeTickets(projectId, developmentId, write);
-    },
-
-    async writeTicketsForTask(taskId: string, developmentId: string, write: TicketWrite) {
-      const found = await taskProject(taskId);
-      return (await gateway()).writeTickets(found.projectId, developmentId, write);
+      if (!developmentIds.length) return [];
+      const rows = await (await gateway()).ticketSummaries(projectId, developmentIds);
+      const byId = new Map<string, typeof rows>();
+      for (const row of rows) {
+        const group = byId.get(row.developmentId) ?? [];
+        group.push(row);
+        byId.set(row.developmentId, group);
+      }
+      return developmentIds.flatMap((id) => byId.get(id) ?? []);
     },
 
     async integrateTicket(projectId: string, input: Record<string, unknown>) {
@@ -647,24 +477,9 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     },
 
     // ---- review actions --------------------------------------------------------
-    async reviewPlan(projectId: string, developmentId: string) {
-      await project(projectId);
-      return (await gateway()).reviewPlan(projectId, developmentId);
-    },
 
-    async reviewPlanForTask(taskId: string, developmentId: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).reviewPlan(found.projectId, developmentId);
-    },
-
-    async setReviewPlan(projectId: string, input: Record<string, unknown>) {
-      return setReviewPlan(projectId, input);
-    },
-
-    async setReviewPlanForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      return setReviewPlan(found.projectId, input);
-    },
+    setReviewPlan,
+    setReviewPlanForTask: forTask(setReviewPlan),
 
     async startReview(projectId: string, taskId: string | undefined, input: Record<string, unknown>) {
       return startReview(projectId, taskId, input);
@@ -684,23 +499,11 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return attachReviewer(found.projectId, taskId, input);
     },
 
-    async recordFinding(projectId: string, input: Record<string, unknown>) {
-      return recordFinding(projectId, input);
-    },
+    recordFinding,
+    recordFindingForTask: forTask(recordFinding),
 
-    async recordFindingForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      return recordFinding(found.projectId, input);
-    },
-
-    async ruleFinding(projectId: string, input: Record<string, unknown>) {
-      return ruleFinding(projectId, input);
-    },
-
-    async ruleFindingForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      return ruleFinding(found.projectId, input);
-    },
+    ruleFinding,
+    ruleFindingForTask: forTask(ruleFinding),
 
     async recordRework(projectId: string, taskId: string | undefined, input: Record<string, unknown>) {
       return recordRework(projectId, taskId, input);
@@ -711,52 +514,14 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return recordRework(found.projectId, taskId, input);
     },
 
-    async changeApproach(projectId: string, input: Record<string, unknown>) {
-      return changeApproach(projectId, input);
-    },
+    changeApproach,
+    changeApproachForTask: forTask(changeApproach),
 
-    async changeApproachForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      return changeApproach(found.projectId, input);
-    },
+    completeReview,
+    completeReviewForTask: forTask(completeReview),
 
-    async completeReview(projectId: string, input: Record<string, unknown>) {
-      return completeReview(projectId, input);
-    },
-
-    async completeReviewForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      return completeReview(found.projectId, input);
-    },
-
-    async delivery(projectId: string, developmentId: string) {
-      return deliveryQualification(projectId, developmentId);
-    },
-
-    async deliveryForTask(taskId: string, developmentId: string) {
-      const found = await taskProject(taskId);
-      return deliveryQualification(found.projectId, developmentId);
-    },
-
-    async queryReviews(projectId: string, developmentId?: string) {
-      await project(projectId);
-      return (await gateway()).queryReviews(projectId, developmentId);
-    },
-
-    async queryReviewsForTask(taskId: string, developmentId?: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).queryReviews(found.projectId, developmentId);
-    },
-
-    async getReview(projectId: string, reviewId: string) {
-      await project(projectId);
-      return (await gateway()).getReview(projectId, reviewId);
-    },
-
-    async getReviewForTask(taskId: string, reviewId: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).getReview(found.projectId, reviewId);
-    },
+    delivery: deliveryQualification,
+    deliveryForTask: forTask(deliveryQualification),
 
     // ---- project merge actions -------------------------------------------------
     async requestMerge(projectId: string, input: Record<string, unknown>) {
@@ -798,86 +563,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     async applyMergesForTask(taskId: string) {
       const found = await taskProject(taskId);
       return mergeService.applyMerges(found.projectId);
-    },
-
-    async queryMerges(projectId: string, developmentId?: string, options: DevelopmentReadOptions = {}) {
-      await project(projectId, options);
-      await mergeService.replayBeforeRead(projectId, options);
-      return (await gateway()).queryMerges(projectId, developmentId);
-    },
-
-    async queryMergesForTask(taskId: string, developmentId?: string, options: DevelopmentReadOptions = {}) {
-      const found = await taskProject(taskId);
-      await mergeService.replayBeforeRead(found.projectId, options);
-      return (await gateway()).queryMerges(found.projectId, developmentId);
-    },
-
-    async getMerge(projectId: string, mergeId: string) {
-      await project(projectId);
-      return (await gateway()).getMerge(projectId, mergeId);
-    },
-
-    async getMergeForTask(taskId: string, mergeId: string) {
-      const found = await taskProject(taskId);
-      return (await gateway()).getMerge(found.projectId, mergeId);
-    },
-
-    /**
-     * Record the operation a remote backend qualified on its own host. The
-     * authority stores the shared row from the configured entry; it never runs
-     * Git or trusts a request body's repository or target.
-     */
-    async recordMerge(projectId: string, developmentId: unknown, input: unknown, backendId: string) {
-      await project(projectId);
-      const config = await requiredMergeConfig(projectId);
-      const value =
-        input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-      const checks = mergeCheckCommands(value.checks);
-      if (!checks.length) throw conflict("合入须记录在组合版本上运行的检查命令", "merge_checks_missing");
-      return (await gateway()).createMerge(projectId, developmentId, {
-        candidate: reviewCandidate(value.candidate),
-        acceptance: mergeAcceptance(value.acceptance),
-        checks,
-        requestedBy: backendId,
-        executionBackendId: config.executionBackendId,
-        targetBranch: config.targetBranch
-      });
-    },
-
-    async recordMergeClaim(projectId: string, mergeId: unknown, input: unknown, backendId: string) {
-      const id = developmentIdentifier(mergeId, "合入操作 ID");
-      const merge = await (await gateway()).getMerge(projectId, id);
-      if (merge.executionBackendId !== backendId)
-        throw conflict(`合入操作归属后端 ${merge.executionBackendId}`, "merge_owner_mismatch");
-      return (await gateway()).claimMerge(projectId, id, input);
-    },
-
-    async recordMergeUpdate(projectId: string, mergeId: unknown, input: unknown, backendId: string) {
-      const id = developmentIdentifier(mergeId, "合入操作 ID");
-      const merge = await (await gateway()).getMerge(projectId, id);
-      if (merge.executionBackendId !== backendId)
-        throw conflict(`合入操作归属后端 ${merge.executionBackendId}`, "merge_owner_mismatch");
-      return (await gateway()).updateMerge(projectId, id, input);
-    },
-
-    /**
-     * Record a fact the caller already validated on the host that owns the
-     * checkout. The data authority stores reviews but never runs Git or reads
-     * another host's work items.
-     */
-    async recordReviewPlan(projectId: string, developmentId: unknown, input: unknown) {
-      await project(projectId);
-      return (await gateway()).setReviewPlan(projectId, developmentId, input);
-    },
-
-    async recordReview(projectId: string, developmentId: unknown, input: unknown) {
-      await project(projectId);
-      return (await gateway()).createReview(projectId, developmentId, input);
-    },
-
-    async recordReviewUpdate(projectId: string, reviewId: unknown, input: unknown) {
-      await project(projectId);
-      return (await gateway()).updateReview(projectId, reviewId, input);
     }
   };
 }

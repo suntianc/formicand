@@ -1,6 +1,5 @@
 import { ui } from "../ui/language.js";
 import { animateLayout } from "../ui/motion.js";
-import { invalidateArtifactCache } from "../artifacts.js";
 import { conversationTitle, truncate } from "./work-title.js";
 
 export function createWorkView({
@@ -16,6 +15,7 @@ export function createWorkView({
   firstUse,
   requirementPanel,
   renderConversation,
+  reconcileAttachments,
   renderArtifactDrawer,
   updateSendButton,
   renderRunControl,
@@ -56,13 +56,7 @@ export function createWorkView({
   }
 
   function renderRightPanel() {
-    const artifacts = state.detail?.artifacts || [];
-    const artifactPaths = new Set(artifacts.map((artifact) => artifact.relativePath));
-    invalidateArtifactCache(state.artifactCache, artifacts);
-    // A tab of an attachment the session no longer has closes with it.
-    state.openFiles = state.openFiles.filter(
-      (id) => !id.startsWith("attachment:") || artifactPaths.has(id.slice("attachment:".length))
-    );
+    reconcileAttachments(state.detail?.artifacts || []);
     requirementPanel.render();
     renderArtifactDrawer();
   }
@@ -157,6 +151,7 @@ export function bindWorkShortcuts({
   $("#output-pane-toggle").addEventListener("click", toggleOutputPane);
   $("[data-panel-collapse]")?.addEventListener("click", () => void toggleOutputPane());
   document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || !$("#settings-entry").hidden) return;
     const modifier = event.metaKey || event.ctrlKey;
     const modalOpen =
       document.querySelector('[role="dialog"]') &&

@@ -1,3 +1,4 @@
+import { requestLedgers } from "../runtime/run-ledger-read.js";
 import {
   latestEditableTarget,
   readMessageVersions,
@@ -110,6 +111,7 @@ export function createTaskConversationService({
       mainContextUsagePath(taskWorkspace, taskId),
       null
     );
+    const ledgerRead = requestLedgers();
     const currentRunEvents = runId
       ? await readJsonLines(join(taskWorkspace, taskId, "runs", runId, "run_events.jsonl"), 30)
       : [];
@@ -120,7 +122,8 @@ export function createTaskConversationService({
       messageVersions,
       activeAtStart,
       currentRunEvents,
-      window
+      window,
+      ledgerRead
     );
     const artifacts = await listTaskArtifacts({ workspaceRoot: taskWorkspace, taskId, runId });
     const progress = runId
@@ -128,7 +131,8 @@ export function createTaskConversationService({
           taskId,
           runId,
           workspaceRoot: taskWorkspace,
-          artifacts
+          artifacts,
+          ledgerRead
           // eslint-disable-next-line no-restricted-syntax -- 进度只是详情里的可选项，读取失败按无进度返回
         }).catch(() => null)
       : null;
@@ -163,7 +167,7 @@ export function createTaskConversationService({
       !retryRequest &&
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- damagedRetry 在上面的 catch 回调里赋值，TS 在读取处看不到这次写入
       (damagedRetry || lastFailure?.failure?.kind === "model_request");
-    const statistics = await readRunStatistics({ workspaceRoot: taskWorkspace, task, active });
+    const statistics = await readRunStatistics({ workspaceRoot: taskWorkspace, task, active, ledgerRead });
     const humanRequests = await new HumanRequestStore(taskWorkspace).list(taskId);
     // eslint-disable-next-line no-restricted-syntax -- 停泊记录缺失或损坏按未停泊展示，任务详情仍要返回其余字段
     const parked = await readSleep(taskWorkspace, taskId).catch(() => undefined);

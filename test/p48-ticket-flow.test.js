@@ -191,10 +191,13 @@ test(
     );
     // A file outside the ticket's scope is not refused; the Reviewer is told to judge it.
     let review = await service.startReview(projectId, "task-flow", { developmentId, ticketId: "01" });
+    const reviewRead = t.mock.method(gateway, "queryReviews");
     assert.match(
       (await service.frozenCandidateForTask("task-flow", developmentId, review.reviewId)).brief,
       /A change outside these paths is not refused/
     );
+    assert.equal(reviewRead.mock.callCount(), 1, "the brief and checkout use the same review snapshot");
+    reviewRead.mock.restore();
     assert.equal(review.candidate.workspace, site, "the ticket's own checkout is frozen");
     assert.equal(review.author.callId, "call-e1");
     assert.equal((await service.tickets(projectId, developmentId)).tickets[0].state, "in_review");

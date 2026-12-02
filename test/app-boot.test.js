@@ -338,11 +338,12 @@ test("the page loads with no import or reference errors", async (t) => {
   assert.deepEqual(page.failures, [], "startup must not throw");
 });
 
-test("startup reads the task list and the model list", async (t) => {
+test("startup uses the task snapshot and reads the model list once", async (t) => {
   const page = await boot({ tasks: [{ taskId: "task-1", status: "created", goal: "甲" }] });
   t.after(page.restore);
   assert.equal(page.loadError, undefined);
-  for (const expected of ["GET /api/tasks", "GET /api/models"]) {
+  assert.ok(!page.server.calls.includes("GET /api/tasks"), "snapshot already supplied the catalog");
+  for (const expected of ["GET /api/events/snapshot", "GET /api/models", "GET /api/tasks/task-1"]) {
     assert.ok(
       page.server.calls.includes(expected),
       `startup must call ${expected}, saw ${JSON.stringify(page.server.calls)}`

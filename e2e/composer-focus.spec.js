@@ -129,3 +129,37 @@ for (const returnToOriginal of [false, true])
       run.release();
     }
   });
+
+test("switching conversations during reference lookup leaves both drafts unsent", async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const posted = [];
+  await page.route("**/api/tasks/*/run", (route) => {
+    posted.push(route.request().url());
+    return route.fulfill({ json: { status: "queued" } });
+  });
+  await page.route("**/api/composer/slash*", async (route) => {
+    await gate;
+    await route.fulfill({ json: { commands: [], skills: [] } });
+  });
+  const input = page.locator("#composer-input");
+  try {
+    const requested = page.waitForRequest("**/api/composer/slash*");
+    await input.fill("第一份草稿 /item");
+    await page.locator("#send-button").click();
+    await requested;
+    await page.locator(`[data-task="${otherTaskId}"]`).click();
+    await input.fill("第二份草稿");
+    const answered = page.waitForResponse("**/api/composer/slash*");
+    release();
+    await (await answered).finished();
+    await expect(input).toHaveValue("第二份草稿");
+    await page.locator(`[data-task="${taskId}"]`).click();
+    await expect(input).toHaveValue("第一份草稿 /item");
+    expect(posted).toEqual([]);
+  } finally {
+    release();
+  }
+});

@@ -560,7 +560,6 @@ html[data-theme] .sidebar-settings[aria-expanded="true"] {
   background: var(--settings-glass-fill-hover);
 }
 html[data-theme] .sidebar-settings:hover {
-  transform: translateY(-1px);
 }
 html[data-theme] .sidebar-settings .ui-icon {
   width: 18px;

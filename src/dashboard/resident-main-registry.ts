@@ -64,13 +64,15 @@ export function createResidentMainRegistry({
       }));
     if (!resident) return;
     resident.replacing = options.replacing === true;
-    await resident.host
-      .stop(resident.record)
-      .catch((error) =>
-        console.error(
-          `[formicand] stopping the resident Main failed: ${error instanceof Error ? error.message : String(error)}`
-        )
-      );
+    const record = await resident.record;
+    if (record)
+      await resident.host
+        .stop(record)
+        .catch((error) =>
+          console.error(
+            `[formicand] stopping the resident Main failed: ${error instanceof Error ? error.message : String(error)}`
+          )
+        );
     await taskFinalizations.get(taskId);
   }
 
@@ -167,7 +169,7 @@ export function createResidentMainRegistry({
     if (task.activeRunId !== runId || !sameLaunch(current, record) || current?.settledAt) return undefined;
     const registered = residentMains.get(taskId);
     if (registered)
-      return !registered.observed && sameLaunch(registered.record, record) ? registered : undefined;
+      return !registered.observed && sameLaunch(await registered.record, record) ? registered : undefined;
     residentMains.set(taskId, resident);
     activeRunIds.set(taskId, record.runId);
     interjectionTargets.set(taskId, { runId: record.runId });

@@ -1,6 +1,11 @@
-import { ProjectDataConflictError, ProjectDataInvalidError, ledgerRevision } from "./project-ledger.js";
+import {
+  ProjectDataConflictError,
+  ProjectDataInvalidError,
+  ledgerRevision,
+  ledgerIdentifier
+} from "./project-ledger.js";
 import type { MappingRow } from "./development-review.js";
-import type { DevelopmentRoute } from "./project-development.js";
+import { developmentCommit, type DevelopmentRoute } from "./project-development.js";
 import {
   PITFALLS_DIRECTORY,
   hasRetroSignals,
@@ -117,6 +122,11 @@ export interface DevelopmentTicket extends TicketContent {
   createdAt: string;
   updatedAt: string;
 }
+
+export type TicketSummary = Pick<
+  DevelopmentTicket,
+  "ticketId" | "title" | "state" | "dependsOn" | "reviewIds"
+> & { developmentId: string };
 
 export interface TicketSet {
   projectId: string;
@@ -646,7 +656,65 @@ export function ticketWrite(value: unknown, { progress = false } = {}): TicketWr
   const input = record(value, "票操作");
   if (typeof input.op === "string" && TICKET_PROGRESS_OPS.includes(input.op)) {
     if (!progress) throw new ProjectDataInvalidError("票的执行进度由程序记录，不能直接写入");
-    return input as unknown as TicketProgress;
+    const ticketId = ticketIdentifier(input.ticketId);
+    if (input.op === "start") {
+      const work = record(input.work, "执行现场");
+      if (
+        typeof work.workspace !== "string" ||
+        !work.workspace ||
+        (work.callId !== undefined && typeof work.callId !== "string") ||
+        (work.agentId !== undefined && typeof work.agentId !== "string")
+      )
+        throw new ProjectDataInvalidError("票的执行现场格式不合法");
+      return {
+        op: "start",
+        ticketId,
+        work: {
+          workspace: work.workspace,
+          ...(work.callId !== undefined ? { callId: work.callId } : {}),
+          ...(work.agentId !== undefined ? { agentId: work.agentId } : {})
+        }
+      };
+    }
+    if (input.op === "review")
+      return { op: "review", ticketId, reviewId: ledgerIdentifier(input.reviewId, "审查 ID") };
+    if (input.op === "verdict") {
+      if (typeof input.passed !== "boolean")
+        throw new ProjectDataInvalidError("审查结论 passed 必须是布尔值");
+      return { op: "verdict", ticketId, passed: input.passed };
+    }
+    const integration = record(input.integration, "并入记录");
+    if (!Array.isArray(integration.checks)) throw new ProjectDataInvalidError("并入检查必须是列表");
+    const checks = integration.checks.map((value) => {
+      const check = record(value, "并入检查");
+      if (
+        typeof check.name !== "string" ||
+        typeof check.command !== "string" ||
+        typeof check.exitCode !== "number" ||
+        !Number.isInteger(check.exitCode) ||
+        typeof check.output !== "string" ||
+        typeof check.at !== "string"
+      )
+        throw new ProjectDataInvalidError("并入检查记录格式不合法");
+      return {
+        name: check.name,
+        command: check.command,
+        exitCode: check.exitCode,
+        output: check.output,
+        at: check.at
+      };
+    });
+    return {
+      op: "integrate",
+      ticketId,
+      integration: {
+        commit: developmentCommit(integration.commit),
+        tree: developmentCommit(integration.tree),
+        itemCommit: developmentCommit(integration.itemCommit),
+        at: text(integration.at, "并入时间", 100),
+        checks
+      }
+    };
   }
   const dryRun = input.dryRun === true;
   if (input.op === "propose") return { op: "propose", tickets: input.tickets, dryRun };

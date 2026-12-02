@@ -24,7 +24,10 @@ async function readTailBytes(
   isClosed = () => false
 ): Promise<Buffer> {
   let position = size;
-  let tail = Buffer.alloc(0);
+  const chunks: Buffer[] = [];
+  let complete = 0;
+  let terminated = false;
+  let hasText = false;
   while (position > 0) {
     const length = Math.min(position, 65_536);
     position -= length;
@@ -37,12 +40,19 @@ async function readTailBytes(
       if (!bytesRead) break;
       filled += bytesRead;
     }
-    tail = Buffer.concat([chunk.subarray(0, filled), tail]);
-    const complete = tail.toString("utf8").split(/\r?\n/).slice(0, -1).filter(Boolean);
-    if (position > 0 && complete.length <= limit) continue;
-    return position > 0 ? tail.subarray(tail.indexOf(10) + 1) : tail;
+    chunks.push(chunk.subarray(0, filled));
+    for (let index = filled - 1; index >= 0; index--) {
+      const byte = chunk[index];
+      if (byte === 10) {
+        if (terminated && hasText) complete++;
+        terminated = true;
+        hasText = false;
+      } else if (byte !== 13) hasText = true;
+    }
+    if (complete >= limit && position > 0) break;
   }
-  return tail;
+  const tail = Buffer.concat(chunks.reverse());
+  return position > 0 ? tail.subarray(tail.indexOf(10) + 1) : tail;
 }
 
 export async function readJsonLines(path: string, limit: number): Promise<Array<Record<string, unknown>>> {
@@ -222,7 +232,11 @@ export function streamRunEvents(
   let closed = false;
   let emitting = false;
   let ledgerReadAt = -Infinity;
+  let interval = 40;
+  let timer: NodeJS.Timeout;
   const emit = async (): Promise<void> => {
+    const previousPosition = runtimeSent;
+    const previousLedger = ledgerReadCursor.offset;
     if (closed || emitting) return;
     emitting = true;
     try {
@@ -278,11 +292,14 @@ export function streamRunEvents(
       // The run file may not exist until the first event is committed.
     } finally {
       emitting = false;
+      interval =
+        runtimeSent !== previousPosition || previousLedger !== ledgerReadCursor.offset
+          ? 40
+          : Math.min(interval * 2, 400);
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the stream can close during either awaited read
+      if (!closed) timer = setTimeout(() => void emit(), interval);
     }
   };
-  const timer = setInterval(() => {
-    void emit();
-  }, 40);
   const keepAlive = setInterval(() => {
     if (!closed) response.write(": keep-alive\n\n");
   }, 15_000);
@@ -290,7 +307,7 @@ export function streamRunEvents(
   const close = () => {
     if (closed) return;
     closed = true;
-    clearInterval(timer);
+    clearTimeout(timer);
     clearInterval(keepAlive);
     clearTimeout(timeout);
   };

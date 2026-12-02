@@ -1,0 +1,39 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerCoordinationTools } from "./tools/coordination.ts";
+import { registerAgentTools } from "./tools/agents.ts";
+import { registerJobsTools } from "./tools/jobs.ts";
+import { registerProjectLedgerTool } from "./tools/project-ledger.ts";
+import { registerProjectDevelopmentTool } from "./tools/project-development.ts";
+import { registerMemoryTool } from "./tools/memory.ts";
+import { registerWorkspaceTools } from "./tools/workspace.ts";
+import { registerComputerTools } from "./tools/computer-use.ts";
+import { registerBrowserHandoff } from "./tools/browser-handoff.ts";
+import { registerBrowserTools } from "./tools/browser-use.ts";
+import { createCuaDispatcher } from "./tools/cua-dispatch.ts";
+import { registerCuaScriptTools } from "./tools/cua-script.ts";
+import { registerWebSearchTools } from "./tools/web-search.ts";
+import { registerSearchTools } from "./tools/file-search.ts";
+import { registerImageTools } from "./tools/images.ts";
+import type { FormicandToolContext } from "./extension.ts";
+export function registerMainDomainTools(pi: ExtensionAPI, toolContext: FormicandToolContext) {
+  const { taskId, taskWorkspace, projectDirectory, web } = toolContext;
+  registerCoordinationTools(pi, toolContext);
+  registerAgentTools(pi, toolContext);
+  registerJobsTools(pi, toolContext);
+  registerProjectLedgerTool(pi, toolContext);
+  registerProjectDevelopmentTool(pi, toolContext);
+  const memoryTool = registerMemoryTool(pi, toolContext);
+  registerWorkspaceTools(pi, toolContext);
+  const cuaBridge = createCuaDispatcher(pi);
+  registerImageTools(cuaBridge.capturePi, toolContext);
+  registerSearchTools(pi, projectDirectory);
+  registerWebSearchTools(pi, web);
+  registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace);
+  const handoffGroups = registerBrowserHandoff(pi, toolContext);
+  const browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
+  pi.on("agent_end", async () => {
+    await browserTools.releaseHandoff();
+  });
+  const cuaScripts = registerCuaScriptTools(cuaBridge.capturePi, cuaBridge.dispatch);
+  return { memoryTool, handoffGroups, browserTools, cuaScripts };
+}

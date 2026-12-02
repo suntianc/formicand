@@ -453,7 +453,7 @@ export function createConversationDelivery({
     return composerMenu.references(text);
   }
 
-  let resolvingReferences = false;
+  const resolvingReferences = new Set();
   async function compactConversation() {
     const taskId = state.selected;
     if (!taskId) return showToast(ui("发送第一条消息后可换窗口。"));
@@ -490,7 +490,10 @@ export function createConversationDelivery({
   async function reloadConversation() {
     const taskId = state.selected;
     if (!taskId) return showToast(ui("发送第一条消息后可重新加载。"));
-    if (!state.online) return;
+    if (currentSubmission() || !state.online || isTaskStopping()) return;
+    const draft = submissionDraft();
+    const submission = beginSubmission();
+    updateSendButton();
     try {
       await api(`/api/tasks/${encodeURIComponent(taskId)}/action`, {
         method: "POST",
@@ -498,13 +501,21 @@ export function createConversationDelivery({
         body: JSON.stringify({ action: "reload" })
       });
       const input = $("#composer-input");
-      if (state.selected === taskId && input.value.trim() === "/reload") {
+      if (
+        state.selected === taskId &&
+        composerSession.currentToken === draft.token &&
+        input.value === draft.input &&
+        input.value.trim() === "/reload"
+      ) {
         input.value = "";
         composerSession.save();
       }
       showToast(ui("已重新加载，下一轮起生效。"));
     } catch (error) {
       showToast(requestErrorMessage(error));
+    } finally {
+      finishSubmission(submission);
+      updateSendButton();
     }
   }
 
@@ -532,15 +543,31 @@ export function createConversationDelivery({
     composerMenu.close();
     // Reading the menus' lists is a pause in which a second Enter must not send again;
     // a message without `/` or `@` words sends without it.
-    if (resolvingReferences) return;
+    const draft = submissionDraft();
+    const selectedTask = state.selected;
+    if (resolvingReferences.has(draft.token)) return;
     let references = [];
     if (hasReferenceWords(text)) {
-      resolvingReferences = true;
+      resolvingReferences.add(draft.token);
       try {
         references = await draftReferences(text);
       } finally {
-        resolvingReferences = false;
+        resolvingReferences.delete(draft.token);
       }
+      if (
+        state.selected !== selectedTask ||
+        composerSession.currentToken !== draft.token ||
+        input.value !== draft.input ||
+        JSON.stringify(state.attachments) !== draft.attachments ||
+        currentSubmission() ||
+        attachments.busy ||
+        !state.online ||
+        isTaskStopping() ||
+        composerSession.editing ||
+        !$("#human-questions").hidden ||
+        firstUse.blocksSending()
+      )
+        return;
     }
     // Running input joins Main's next step; a queued message waits for the round to end.
     if (state.detail?.task?.taskId === state.selected && state.detail?.runtime?.active && state.selected) {
@@ -556,11 +583,9 @@ export function createConversationDelivery({
         return;
       }
     }
-    const draft = submissionDraft();
     const submission = beginSubmission();
     submission.draft = draft;
     updateSendButton();
-    const selectedTask = state.selected;
     const detail = state.detail?.task?.taskId === selectedTask ? state.detail : null;
     const runOptions = {
       submission,

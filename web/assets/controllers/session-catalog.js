@@ -15,6 +15,7 @@ export const workspaceDisplayName = (value) => {
 };
 
 export function createSessionCatalog({
+  adoptArtifactTask,
   state,
   api,
   composerSession,
@@ -25,6 +26,7 @@ export function createSessionCatalog({
   initialConversationTaskId,
   connectedBackend,
   resetBackendFiles,
+  beginNewConversation,
   resetRequirements,
   onOnline,
   onBackendChanged,
@@ -246,10 +248,6 @@ export function createSessionCatalog({
     state.projects = [];
     state.projectsLoaded = false;
     state.localMessages = [];
-    state.artifactDrawerOpen = false;
-    state.openFiles = [];
-    state.artifactCache.clear();
-    state.viewerTaskId = null;
     composerModel.resetBackend();
     state.workspacePath = null;
     state.workspaceRoot = null;
@@ -287,9 +285,7 @@ export function createSessionCatalog({
       if (record.type === "task.deleted") {
         if (index >= 0) state.tasks.splice(index, 1);
         if (state.selected === record.objectId) {
-          state.selected = null;
-          state.detail = null;
-          connection.close();
+          beginNewConversation(state.selectedProjectId);
         }
       } else {
         const task = record.payload;
@@ -308,10 +304,9 @@ export function createSessionCatalog({
       return;
     }
     for (const project of state.projects) {
+      const members = new Set(project.tasks?.map((entry) => entry.taskId));
       project.tasks = state.tasks.filter(
-        (task) =>
-          task.projectId === project.projectId ||
-          (project.tasks || []).some((entry) => entry.taskId === task.taskId)
+        (task) => task.projectId === project.projectId || members.has(task.taskId)
       );
     }
     announcePendingQuestions();
@@ -379,15 +374,7 @@ export function createSessionCatalog({
       const unchanged = response.historyPage?.mode === "unchanged";
       const restore = expanding && captureScrollAnchor();
       const detail = pages.adopt(taskId, response);
-      if (state.viewerTaskId !== taskId) {
-        state.viewerTaskId = taskId;
-        state.openFiles = [];
-        state.artifactCache.clear();
-        state.drawerTab = null;
-        state.drawerFile = null;
-        state.artifactDrawerOpen = false;
-        resetRequirements(taskId);
-      }
+      if (adoptArtifactTask(taskId)) resetRequirements(taskId);
       if (paged && !unchanged && state.detail?.task?.taskId !== taskId)
         detail.runtimeEvents = detail.runtimeEvents.slice();
       if (state.detail?.task?.taskId === taskId) {
@@ -435,8 +422,13 @@ export function createSessionCatalog({
         renderAll(expanding ? { historyPrepend: true } : undefined);
       if (restore) restore();
     } catch (error) {
-      if (isCurrent() && state.selected === taskId && requestSequence === detailRequestSequence)
-        showToast(ui`Task 加载失败：${error.message}`);
+      if (isCurrent() && state.selected === taskId && requestSequence === detailRequestSequence) {
+        const message = ui`会话加载失败：${error.message}`;
+        if (state.detail?.loading) {
+          state.detail.loadError = message;
+          renderAll();
+        } else showToast(message);
+      }
     }
   }
 

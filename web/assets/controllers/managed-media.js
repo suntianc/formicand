@@ -38,5 +38,5 @@ export function createManagedMedia({ read, createObjectURL, revokeObjectURL, lim
         .catch(() => undefined);
     cache.clear();
   }
-  return { get, clear };
+  return { get, clear, has: (path) => cache.has(path) };
 }

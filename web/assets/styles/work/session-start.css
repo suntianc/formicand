@@ -87,9 +87,11 @@ html[data-theme] .conversation-pane.is-new-session .composer-hint {
   font-weight: 600;
 }
 .first-use-step[data-state="current"] .first-use-num {
-  /* A fixed dark ink: the warning fill is light in both themes. */
-  color: #17130a;
+  color: var(--color-on-warn, white);
   background: var(--color-warn);
+}
+html[data-theme="dark"] {
+  --color-on-warn: #17130a;
 }
 .first-use-num.is-done {
   color: var(--ui-success);

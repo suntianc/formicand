@@ -7,7 +7,8 @@ import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "../test/http-request-body-fixture.mjs";
 import { createTask } from "./p45-work-helpers.js";
 
-const reply = "查询在 `src/hazard/HazardQuery.kt:3`，上传在 `Shared.kt`，另见 `missing.kt`。";
+const reply =
+  "查询在 `src/hazard/HazardQuery.kt:3`，上传在 `Shared.kt`，另见 `missing.kt` 和 `notes.txt:501`。";
 
 function complete(response, text) {
   response.writeHead(200, { "content-type": "text/event-stream" });
@@ -18,7 +19,7 @@ function complete(response, text) {
   response.end("data: [DONE]\n\n");
 }
 
-test("a file a reply names opens from the project folder, at its line, or offers the matches", async ({
+test("a file a reply names opens from the project folder, opens its original in a viewer, or offers the matches", async ({
   page
 }) => {
   test.setTimeout(120_000);
@@ -48,6 +49,10 @@ test("a file a reply names opens from the project folder, at its line, or offers
       await mkdir(join(project, folder), { recursive: true });
       await writeFile(join(project, folder, "Shared.kt"), `// ${folder} upload\n`);
     }
+    await writeFile(
+      join(project, "notes.txt"),
+      Array.from({ length: 510 }, (_, i) => `project line ${i + 1}`).join("\n")
+    );
     const taskId = "file-preview";
     await createTask(page, local, { taskId, goal: "说明实现位置", projectId: local.projectId });
     await page.goto(local.base);
@@ -56,13 +61,30 @@ test("a file a reply names opens from the project folder, at its line, or offers
     await page.locator("#send-button").click();
     const answer = page.locator('.chat-message.main[data-answer-kind="final"] .markdown-body');
     await expect(answer).toBeVisible({ timeout: 30_000 });
-    await expect(answer.locator("button.file-chip")).toHaveCount(3);
+    await expect(answer.locator("button.file-chip")).toHaveCount(4);
 
     const drawer = page.locator("#artifact-drawer");
     await answer.locator("button.file-chip", { hasText: "HazardQuery.kt" }).click();
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".drawer-tab.active")).toHaveText("HazardQuery.kt");
     await expect(drawer.locator(".code-line.is-target")).toContainText("fun query(change: Change)");
+    const codePopup = page.waitForEvent("popup");
+    await drawer.locator("[data-open-artifact-viewer]").click();
+    const codeViewer = await codePopup;
+    await expect(codeViewer.locator("body")).toContainText("fun query(change: Change)");
+    await codeViewer.close();
+    await drawer.locator("[data-close-drawer]").click();
+    await answer.locator("button.file-chip", { hasText: "notes.txt" }).click();
+    await expect(drawer.locator(".code-line.is-target")).toContainText("project line 501");
+    await expect(drawer.locator(".code-line")).toHaveCount(10);
+    await drawer.locator("[data-line-page]:not(:disabled)").click();
+    await expect(drawer.locator(".code-line")).toHaveCount(250);
+    const popup = page.waitForEvent("popup");
+    await drawer.locator("[data-open-artifact-viewer]").click();
+    const viewer = await popup;
+    await expect(viewer.locator("body")).toContainText("project line 510");
+    await viewer.close();
+    await drawer.locator("[data-close-drawer]").click();
     // The browser has no host to hand a file to an application.
     await expect(drawer.locator("[data-open-main]")).toHaveCount(0);
 
@@ -73,6 +95,7 @@ test("a file a reply names opens from the project folder, at its line, or offers
     await expect(drawer.locator(".drawer-tab.active")).toHaveText("Shared.kt");
     await expect(drawer.locator(".drawer-content")).toContainText("// web upload");
 
+    await drawer.locator("[data-close-drawer]").click();
     await answer.locator("button.file-chip", { hasText: "missing.kt" }).click();
     await expect(page.locator("#toast")).toContainText("项目里找不到这个文件");
   } finally {

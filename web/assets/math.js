@@ -1,5 +1,34 @@
-import katex from "./math/generated/katex.js";
 import { escapeHtml as esc } from "./ui/html.js";
+
+// Headless renderers return finished HTML synchronously. In a browser, a formula
+// loads the separate renderer chunk when it first enters a document.
+const loadKatex = () => import("./math/generated/katex.js").then((module) => module.default);
+let katex = globalThis.customElements ? undefined : await loadKatex();
+let loading;
+if (globalThis.customElements && !customElements.get("formicand-math")) {
+  customElements.define(
+    "formicand-math",
+    class extends HTMLElement {
+      async connectedCallback() {
+        try {
+          katex = await (loading ??= loadKatex());
+        } catch (error) {
+          loading = undefined;
+          console.warn("Could not load the formula renderer", error);
+          return;
+        }
+        if (!this.isConnected) return;
+        const original = this.textContent;
+        const length = original.startsWith("$") && !original.startsWith("$$") ? 1 : 2;
+        this.outerHTML = renderMath(
+          original.slice(length, -length),
+          original,
+          original.startsWith("$$") || original.startsWith("\\[")
+        );
+      }
+    }
+  );
+}
 
 function escaped(source, index) {
   let slashes = 0;
@@ -29,10 +58,14 @@ function closingDelimiter(source, start, open, close) {
   return -1;
 }
 
+const renderedMath = new Map();
+
 function renderMath(latex, original, displayMode) {
   try {
     if (latex.length > 16_000) throw new Error("Formula exceeds the rendering limit");
-    return katex.renderToString(latex, {
+    if (!katex) return `<formicand-math>${esc(original)}</formicand-math>`;
+    if (renderedMath.has(original)) return renderedMath.get(original);
+    const html = katex.renderToString(latex, {
       displayMode,
       output: "htmlAndMathml",
       throwOnError: true,
@@ -41,6 +74,11 @@ function renderMath(latex, original, displayMode) {
       maxExpand: 1000,
       maxSize: 20
     });
+    if (html.length <= 16384) {
+      if (renderedMath.size >= 128) renderedMath.delete(renderedMath.keys().next().value);
+      renderedMath.set(original, html);
+    }
+    return html;
     // eslint-disable-next-line no-restricted-syntax -- 非法公式或超出 maxSize/maxExpand 时 KaTeX 抛出，回退为转义原文
   } catch {
     return `<span class="math-fallback">${esc(original)}</span>`;
@@ -57,7 +95,7 @@ export function protectMath(source) {
     /(^[\t ]*(`{3,}|~{3,})[^\n]*(?:\n|$))|(`+)|(!?\[[^\]\n]+\]\([ \t]*(?:<[^<>\r\n]+>|[^\s)]+)[ \t]*\))|(https?:\/\/[^\s<>"'`*，。；：！？、（）【】]+)|(\\[([]|\${1,2})/gm;
   let cursor = 0;
   for (let match; (match = tokens.exec(source));) {
-    const [token, fence, marker, code, link, bareUrl, open] = match;
+    const [, fence, marker, code, link, bareUrl, open] = match;
     if (fence) {
       const closing = new RegExp(`^[\\t ]*${marker[0]}{${marker.length},}[\\t ]*$`, "gm");
       closing.lastIndex = tokens.lastIndex;

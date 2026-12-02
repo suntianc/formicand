@@ -45,6 +45,15 @@ test("node cards carry the quotas of remote external nodes only and save both", 
     await expect(resident.locator("[data-capacity-value]")).toHaveText("4");
     await expect(continuation.locator("[data-capacity-value]")).toHaveText("1");
 
+    // Hold the acknowledgement after the backend commits. Editing the next draft
+    // while the first save is pending must preserve both the new value and focus.
+    const acknowledgement = Promise.withResolvers();
+    await page.route("**/api/main-capacity", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const response = await route.fetch();
+      await acknowledgement.promise;
+      await route.fulfill({ response });
+    });
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect
       .poll(async () => {
@@ -55,7 +64,10 @@ test("node cards carry the quotas of remote external nodes only and save both", 
 
     // 还原 returns the edited numbers to the saved ones without another write.
     await resident.getByRole("button", { name: "增加常驻 Main" }).click();
+    acknowledgement.resolve();
+    await expect(page.getByRole("button", { name: "保存", exact: true })).toBeEnabled();
     await expect(resident.locator("[data-capacity-value]")).toHaveText("5");
+    await expect(resident.getByRole("button", { name: "增加常驻 Main" })).toBeFocused();
     await page.getByRole("button", { name: "还原", exact: true }).click();
     await expect(page.locator('[data-capacity-kind="regular"] [data-capacity-value]')).toHaveText("4");
     await expect(page.locator('[data-capacity-kind="continuation"] [data-capacity-value]')).toHaveText("1");

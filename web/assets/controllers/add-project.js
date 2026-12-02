@@ -154,17 +154,18 @@ export function createAddProjectController({
   }
 
   async function pickFolder(input, { forClone = false } = {}) {
+    const openedAt = epoch;
     const button = forClone ? $("#add-project-destination-choose") : $("#add-project-directory-choose");
     button.disabled = true;
     try {
       const selected = await chooseDirectory();
-      if (!selected || panel.hidden) return;
+      if (!selected || panel.hidden || openedAt !== epoch) return;
       const name = forClone ? repositoryName(remoteInput().value) : "";
       input.value = name ? joinPath(selected, name) : selected;
     } catch (failure) {
-      showState("error", failure.message);
+      if (openedAt === epoch) showState("error", failure.message);
     } finally {
-      if (!panel.hidden) button.disabled = false;
+      if (!panel.hidden && openedAt === epoch) button.disabled = false;
     }
   }
 

@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { MAIN_PROMPT_REUSE } from "../runtime/main-prompt-snapshot.js";
 import { RuntimeOutputRecorder } from "../runtime/runtime-output.js";
 import {
@@ -148,7 +149,8 @@ export function createMainRunProcess({
       task.activeRunId
         ? task.activeRunId
         : `main-${Date.now()}`);
-    if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(runId)) throw new Error("unsafe run id");
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(runId))
+      throw new RequestInputError("unsafe run id");
     // What this request asks the role resolver for. The shape carries only the
     // user's explicit choices (profile, model, thinking level, retry snapshot);
     // a queued demand keeps this shape, never a resolved default.
@@ -167,11 +169,12 @@ export function createMainRunProcess({
     // This resolution is a readiness check and is not stored anywhere.
     const configuredSelection = resolveMainModel(roleRequest);
     if (!configuredSelection.baseUrl || !configuredSelection.apiKey)
-      throw new Error("模型 API 未配置：请填写 config.json 或 .formicand/config.json");
-    if (prompt.includes("\0")) throw new Error("消息包含不支持的二进制字符，请移除附件后重试");
-    if (Buffer.byteLength(prompt, "utf8") > 512 * 1024) throw new Error("消息及附件合计不能超过 512 KB");
-    if (!prompt.trim() && !continuation) throw new Error("prompt must not be empty");
-    if (continuation && !task.activeRunId) throw new Error("没有可继续的请求，请先发送消息。");
+      throw new RequestInputError("模型 API 未配置：请填写 config.json 或 .formicand/config.json");
+    if (prompt.includes("\0")) throw new RequestInputError("消息包含不支持的二进制字符，请移除附件后重试");
+    if (Buffer.byteLength(prompt, "utf8") > 512 * 1024)
+      throw new RequestInputError("消息及附件合计不能超过 512 KB");
+    if (!prompt.trim() && !continuation) throw new RequestInputError("prompt must not be empty");
+    if (continuation && !task.activeRunId) throw new RequestInputError("没有可继续的请求，请先发送消息。");
     // Shutdown may begin while task/configuration validation is awaiting I/O.
     if (isStopping()) throw new Error("Runtime is shutting down");
     if (
@@ -180,7 +183,7 @@ export function createMainRunProcess({
       task.activeRunId !== runId &&
       !submission?.edit
     )
-      throw new Error("Task already has a running Main session");
+      throw new RequestInputError("Task already has a running Main session");
     if (submission?.edit && task.activeRunId !== submission.edit.runId)
       throw new MainMessageEditConflict("原运行已变化，编辑内容仍保留，请刷新后重试。");
     const messageId = readQueuedUserTurn(prompt)?.messageId ?? randomUUID();
@@ -191,7 +194,7 @@ export function createMainRunProcess({
     // Preparing an edit retires only questions from the replaced message's tail.
     // Ordinary continuation and unrelated pending decisions retain the same gate.
     if ((await new HumanRequestStore(taskWorkspace).list(taskId, "pending")).length)
-      throw new Error("请先回答任务中待确认的问题，再继续运行。");
+      throw new RequestInputError("请先回答任务中待确认的问题，再继续运行。");
     const savedVersions = await readMessageVersions(taskWorkspace, taskId);
     const versions = savedVersions
       ? await alignMessageVersionSession(
@@ -428,12 +431,28 @@ export function createMainRunProcess({
     // Registered before the launch returns: a process that exits during the
     // launch's own awaits must still be settled, and its late events must not
     // re-register it.
+    let publishLaunch!: (record?: AgentProcessRecord) => void;
+    const launched = new Promise<AgentProcessRecord | undefined>((resolve) => {
+      publishLaunch = resolve;
+    });
+    const host = new AgentProcessHost({
+      workspaceRoot: taskWorkspace,
+      harnessRoot: projectRoot,
+      env: launchEnv,
+      onSpawn: (spawned, child) => {
+        publishLaunch(spawned);
+        if (entry.settled) return;
+        entry.record = spawned;
+        activeRuns.set(taskId, child);
+      },
+      onExit: (record) => handleResidentExit(taskId, record.runId, record)
+    });
     const entry: ResidentMain = {
       taskId,
       runId,
       location,
-      host: undefined as unknown as AgentProcessHost,
-      record: undefined as unknown as AgentProcessRecord,
+      host,
+      record: launched,
       output: runOutput,
       runtimeOutput,
       // The turn this launch enqueued has been accepted; it clears when Pi
@@ -445,18 +464,6 @@ export function createMainRunProcess({
       ...(admission.requestId ? { requestId: admission.requestId } : {}),
       ...(roleRequest.profileId ? { pinnedConnection: selection.connectionId ?? roleRequest.profileId } : {})
     };
-    const host = new AgentProcessHost({
-      workspaceRoot: taskWorkspace,
-      harnessRoot: projectRoot,
-      env: launchEnv,
-      onSpawn: (spawned, child) => {
-        if (entry.settled) return;
-        entry.record = spawned;
-        activeRuns.set(taskId, child);
-      },
-      onExit: (record) => handleResidentExit(taskId, record.runId, record)
-    });
-    entry.host = host;
     residentMains.set(taskId, entry);
     let record: AgentProcessRecord;
     try {
@@ -488,6 +495,7 @@ export function createMainRunProcess({
         onStderr: (chunk) => persistOutput(stderrPath, chunk)
       });
     } catch (error) {
+      publishLaunch();
       // A process that never started owns no Run state to settle later, so the
       // failure is recorded here, once, with the cause the OS reported.
       const message = error instanceof Error ? error.message : String(error);

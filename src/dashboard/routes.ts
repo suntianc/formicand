@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
 import { readFile } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse } from "node:http";
@@ -372,7 +373,11 @@ export function createDashboardHandler(
         request.method === "GET" &&
         (url.pathname === "/styles.css" || url.pathname === "/app.js" || url.pathname.startsWith("/assets/"))
       ) {
-        const asset = await readFile(join(uiRoot, url.pathname.slice(1)));
+        const asset = await readFile(join(uiRoot, url.pathname.slice(1))).catch((error: unknown) => {
+          if (error instanceof Error && "code" in error && error.code === "ENOENT")
+            throw new HttpError(404, "静态资源不存在");
+          throw error;
+        });
         const extension = url.pathname.slice(url.pathname.lastIndexOf(".")).toLowerCase();
         const contentType =
           (
@@ -440,33 +445,45 @@ export function createDashboardHandler(
       await handleTaskLifecycleRequest(request, response, url, ports);
     } catch (error) {
       if (response.destroyed) return;
+      const known =
+        error instanceof RequestInputError ||
+        error instanceof MainMessageEditConflict ||
+        error instanceof HttpError ||
+        error instanceof ProjectCatalogError ||
+        error instanceof ProjectCloneError ||
+        error instanceof ProjectDataError ||
+        error instanceof MainRequestConflictError ||
+        error instanceof MainRequestSnapshotError;
+      if ((!known || error.status >= 500) && !(error instanceof URIError)) {
+        const kind = error instanceof Error ? error.name : typeof error;
+        const code =
+          error instanceof Error && "code" in error && typeof error.code === "string"
+            ? error.code
+            : undefined;
+        console.error("[formicand] Dashboard request failed", { method: request.method, kind, code });
+      }
       if (response.headersSent) response.destroy();
       else
-        sendJson(
-          response,
-          error instanceof MainMessageEditConflict ||
-            error instanceof HttpError ||
-            error instanceof ProjectCatalogError ||
-            error instanceof ProjectCloneError ||
-            error instanceof ProjectDataError ||
-            error instanceof MainRequestConflictError ||
-            error instanceof MainRequestSnapshotError
-            ? error.status
-            : 400,
-          {
-            error: error instanceof Error ? error.message : String(error),
-            ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
-            ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
-            ...(error instanceof ProjectDataConflictError && error.currentRevision !== undefined
-              ? { currentRevision: error.currentRevision }
-              : {}),
-            ...(error instanceof MainMessageEditConflict ||
-            error instanceof MainRequestConflictError ||
-            error instanceof MainRequestSnapshotError
-              ? { code: error.code }
-              : {})
-          }
-        );
+        sendJson(response, known ? error.status : error instanceof URIError ? 400 : 500, {
+          error:
+            known && error.status < 500
+              ? error.message
+              : error instanceof URIError
+                ? "请求地址编码无效"
+                : error instanceof ProjectDataError && error.code === "storage_unavailable"
+                  ? "项目数据存储不可用，请检查共享服务或本地数据库"
+                  : "服务内部错误",
+          ...(error instanceof HttpError && error.code ? { code: error.code } : {}),
+          ...(error instanceof ProjectDataError && error.code ? { code: error.code } : {}),
+          ...(error instanceof ProjectDataConflictError && error.currentRevision !== undefined
+            ? { currentRevision: error.currentRevision }
+            : {}),
+          ...(error instanceof MainMessageEditConflict ||
+          error instanceof MainRequestConflictError ||
+          error instanceof MainRequestSnapshotError
+            ? { code: error.code }
+            : {})
+        });
     }
   };
 }

@@ -172,10 +172,19 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
 
   function scheduleLoginPoll() {
     clearTimeout(loginTimer);
-    if (!view.data.servers.some((server) => server.login?.state === "waiting")) return;
+    if (
+      document.hidden ||
+      panel.closest("[hidden]") ||
+      !view.data.servers.some((server) => server.login?.state === "waiting")
+    )
+      return;
     loginTimer = setTimeout(async () => {
+      if (document.hidden || panel.closest("[hidden]")) return;
+      const seq = ++requestSeq;
       try {
-        accept(await api("/api/mcp"));
+        const data = await api("/api/mcp");
+        if (seq !== requestSeq) return;
+        accept(data);
         render();
         // eslint-disable-next-line no-restricted-syntax -- 轮询登录状态时一次读取失败只需稍后再试，登录本身不受影响
       } catch {
@@ -736,6 +745,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     });
   });
 
+  document.addEventListener("visibilitychange", scheduleLoginPoll);
   onSection("mcp", () => void load());
 
   return { refresh: load };

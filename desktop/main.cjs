@@ -86,6 +86,7 @@ let backend,
   clientSessions,
   paths,
   startupPromise,
+  appearance,
   language,
   composerDrafts,
   uiPreferences,
@@ -114,8 +115,7 @@ const computerTargets = createComputerTargetCoordinator({
 });
 let quitting = false,
   closing = false,
-  restarting = false,
-  restartPromise;
+  restarting = false;
 let updateStoppedBackend = false;
 let updateComputerTransition = false;
 const artifactViewers = new Set();
@@ -298,7 +298,11 @@ function createWindow() {
         if (!isDashboardUrl(target, selectedBackend?.url || backend?.url)) event.preventDefault();
       });
       if (background) showInBackground(viewer);
-      void viewer.loadURL(url);
+      void viewer.loadURL(url).catch((error) => {
+        if (viewer.isDestroyed()) return;
+        viewer.close();
+        console.warn("File viewer navigation ended", error.code);
+      });
     } else openExternalLink(url);
     return { action: "deny" };
   });
@@ -471,31 +475,29 @@ const desktopNotifications = createDesktopNotifications({
     notice.show();
   }
 });
-ipcMain.on("formicand:transport-nonce", (event) => {
+ipcMain.on("formicand:initial-state", (event) => {
   try {
     trust(event);
-    event.returnValue = sessionTransport.nonce();
-    // eslint-disable-next-line no-restricted-syntax -- trust() throws deliberately for untrusted senders; the transport nonce stays null for them
-  } catch {
-    event.returnValue = null;
-  }
-});
-ipcMain.on("formicand:capabilities", (event) => {
-  try {
-    trust(event);
-    event.returnValue = desktopCapabilities({
-      platform: process.platform,
-      arch: process.arch,
-      osVersion: require("node:os").release(),
-      version: app.getVersion(),
-      policy: mainWindowPolicy,
-      nativeMotion: desktopMotion.supported,
-      nativeMotionKinds: desktopMotion.kinds,
-      notifications: Notification.isSupported(),
-      tray: desktopTray?.supported === true,
-      development: profile.development
-    });
-    // eslint-disable-next-line no-restricted-syntax -- trust() throws deliberately for untrusted senders; capabilities stay null for them
+    event.returnValue = {
+      drafts: composerDrafts.snapshot(),
+      preferences: uiPreferences.snapshot(),
+      appearance: appearance.snapshot(),
+      language: language.get(),
+      transportNonce: sessionTransport.nonce(),
+      capabilities: desktopCapabilities({
+        platform: process.platform,
+        arch: process.arch,
+        osVersion: require("node:os").release(),
+        version: app.getVersion(),
+        policy: mainWindowPolicy,
+        nativeMotion: desktopMotion.supported,
+        nativeMotionKinds: desktopMotion.kinds,
+        notifications: Notification.isSupported(),
+        tray: desktopTray?.supported === true,
+        development: profile.development
+      })
+    };
+    // eslint-disable-next-line no-restricted-syntax -- an untrusted or early renderer receives no session or profile data
   } catch {
     event.returnValue = null;
   }
@@ -555,29 +557,9 @@ ipcMain.handle("formicand:authorize-backend", async (event, input) => {
     return { error: { message: error.message, code: error.code, status: error.status } };
   }
 });
-// Cached data makes this synchronous restore run before the page's ES modules.
-ipcMain.on("formicand:composer-drafts", (event) => {
-  try {
-    trust(event);
-    event.returnValue = composerDrafts.snapshot();
-    // eslint-disable-next-line no-restricted-syntax -- trust() throws for untrusted senders and composerDrafts is unset until startup finishes; the reply is the empty snapshot with a warning
-  } catch {
-    event.returnValue = { entries: {}, warning: "草稿暂时无法恢复，请保留当前窗口并重试" };
-  }
-});
 ipcMain.handle("formicand:save-composer-drafts", async (event, entries) => {
   trust(event);
   await composerDrafts.save(entries, new URL(event.senderFrame.url).origin);
-});
-// Synchronous for the same reason as drafts: the page reads its choices on load.
-ipcMain.on("formicand:ui-preferences", (event) => {
-  try {
-    trust(event);
-    event.returnValue = uiPreferences.snapshot();
-    // eslint-disable-next-line no-restricted-syntax -- trust() throws for untrusted senders and the store is unset until startup finishes; the page then starts from its own storage
-  } catch {
-    event.returnValue = { entries: {}, persisted: false };
-  }
 });
 ipcMain.handle("formicand:save-ui-preferences", async (event, entries) => {
   trust(event);
@@ -659,7 +641,7 @@ if (owner)
     .then(async () => {
       if (background) enterBackground(app);
       const userData = process.env.FORMICAND_DESKTOP_DATA || app.getPath("userData");
-      const appearance = createAppearanceHost({
+      appearance = createAppearanceHost({
         userData,
         nativeTheme,
         ipcMain,
@@ -775,7 +757,6 @@ app.on("before-quit", (event) => {
       }
     }
     await startupPromise;
-    await restartPromise;
     await updates?.dispose();
     // The backend keeps serving, and with it every task it already accepted.
     // eslint-disable-next-line no-restricted-syntax -- revoking the host approval cannot block quitting, and the approval dies with this process

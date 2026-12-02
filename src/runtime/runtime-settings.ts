@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { proxyEnvironment, type HttpProxyConfig } from "./http-transport.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 
@@ -69,7 +70,7 @@ export type FormicandThinkingFormat = "auto" | "openai" | "zai";
 export function normalizeThinkingFormat(value: unknown): FormicandThinkingFormat {
   if (value === undefined) return "auto";
   if (value === "auto" || value === "openai" || value === "zai") return value;
-  throw new Error("thinkingFormat must be auto, openai, or zai");
+  throw new RequestInputError("thinkingFormat must be auto, openai, or zai");
 }
 
 export function configuredThinkingFormat(env: NodeJS.ProcessEnv = process.env): FormicandThinkingFormat {
@@ -81,7 +82,7 @@ export function normalizeModelApi(value: unknown): FormicandModelApi {
   if (value === undefined) return "openai-completions";
   if (value === "openai-completions" || value === "openai-responses" || value === "anthropic-messages")
     return value;
-  throw new Error("接口格式须为 Chat Completions、Responses 或 Anthropic Messages");
+  throw new RequestInputError("接口格式须为 Chat Completions、Responses 或 Anthropic Messages");
 }
 
 export function configuredModelApi(env: NodeJS.ProcessEnv = process.env): FormicandModelApi {
@@ -160,7 +161,7 @@ export function normalizeReasoningEffort(value: unknown, source = "reasoningEffo
   if (typeof value === "string" && REASONING_LEVELS.includes(value.trim() as PiThinkingLevel)) {
     return value.trim() as PiThinkingLevel;
   }
-  throw new Error(`${source} must be one of: ${REASONING_LEVELS.join(", ")}`);
+  throw new RequestInputError(`${source} must be one of: ${REASONING_LEVELS.join(", ")}`);
 }
 
 export function configuredReasoningEffort(env: NodeJS.ProcessEnv = process.env): PiThinkingLevel {
@@ -175,7 +176,7 @@ export function configuredSupportsReasoningEffort(env: NodeJS.ProcessEnv = proce
   const value = env.FORMICAND_SUPPORTS_REASONING_EFFORT?.trim();
   if (value === undefined || value === "1" || value === "true") return true;
   if (value === "0" || value === "false") return false;
-  throw new Error(
+  throw new RequestInputError(
     "FORMICAND_SUPPORTS_REASONING_EFFORT / supportsReasoningEffort must be true, false, 1 or 0"
   );
 }
@@ -185,7 +186,7 @@ export function configuredSupportsImages(env: NodeJS.ProcessEnv = process.env): 
   const value = env.FORMICAND_SUPPORTS_IMAGES?.trim();
   if (value === undefined || value === "0" || value === "false") return false;
   if (value === "1" || value === "true") return true;
-  throw new Error("FORMICAND_SUPPORTS_IMAGES / supportsImages must be true, false, 1 or 0");
+  throw new RequestInputError("FORMICAND_SUPPORTS_IMAGES / supportsImages must be true, false, 1 or 0");
 }
 
 /** Unknown fields stay opt-in on third-party OpenAI-compatible services. */
@@ -193,7 +194,9 @@ export function configuredSupportsPromptCacheKey(env: NodeJS.ProcessEnv = proces
   const value = env.FORMICAND_SUPPORTS_PROMPT_CACHE_KEY?.trim();
   if (value === undefined || value === "0" || value === "false") return false;
   if (value === "1" || value === "true") return true;
-  throw new Error("FORMICAND_SUPPORTS_PROMPT_CACHE_KEY / supportsPromptCacheKey must be true, false, 1 or 0");
+  throw new RequestInputError(
+    "FORMICAND_SUPPORTS_PROMPT_CACHE_KEY / supportsPromptCacheKey must be true, false, 1 or 0"
+  );
 }
 
 function nonNegativeEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -273,7 +276,7 @@ export function configuredSubagentMaxTokens(env: NodeJS.ProcessEnv = process.env
 export function normalizeContextWindow(value: unknown): number {
   if (value === undefined) return DEFAULT_CONTEXT_WINDOW;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
-    throw new Error("上下文窗口（contextWindow）须为 1–9007199254740991 的整数（token）");
+    throw new RequestInputError("上下文窗口（contextWindow）须为 1–9007199254740991 的整数（token）");
   return value;
 }
 

@@ -8,6 +8,7 @@ import {
 import { ui } from "../ui/language.js";
 import { createModal } from "../ui/modal.js";
 import { formatStamp } from "../ui/time-format.js";
+import { reconcileMarkup } from "../ui/reconcile.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import {
@@ -349,7 +350,7 @@ export function createObserveRequirements({
 
   function rowMarkup(row, current) {
     const dash = (value) => (value ? esc(value) : "—");
-    return `<div class="or-row${row.key === current ? " is-current" : ""}" role="row" data-observe-requirement="${esc(
+    return `<div class="or-row${row.key === current ? " is-current" : ""}" role="row" data-view-key="${esc(row.key)}" data-observe-requirement="${esc(
       row.key
     )}" tabindex="0"${row.key === current ? ' aria-current="true"' : ""}>
       <span class="or-cell or-cell-title" role="cell"><span class="or-title">${esc(row.title)}</span>${
@@ -389,12 +390,14 @@ export function createObserveRequirements({
     const counts = requirementTabCounts(all.map((row) => row.facts));
     if (selected && !all.some((row) => row.key === selected)) selected = null;
     if (!pane.hidden) setTitle();
-    if (tabsNode) tabsNode.innerHTML = tabMarkup(counts, tab);
+    if (tabsNode) reconcileMarkup(tabsNode, tabMarkup(counts, tab));
     if (publishButton) publishButton.disabled = !scopeProjects().length;
     const visible = tab === "all" ? all : all.filter((row) => row.tab === tab);
     const drawn = visible.slice(0, shown);
     const restore = focusedKey();
-    body.innerHTML = `<div class="or-table" role="table" aria-label="${esc(ui("需求"))}">
+    reconcileMarkup(
+      body,
+      `<div class="or-table" role="table" aria-label="${esc(ui("需求"))}">
       <div class="or-row or-head" role="row">
         <span class="or-cell or-cell-title" role="columnheader">${esc(ui("需求"))}</span>
         <span class="or-cell or-col-stage" role="columnheader">${esc(ui("阶段"))}</span>
@@ -411,7 +414,8 @@ export function createObserveRequirements({
           : `<div class="or-empty" role="row"><span class="or-cell" role="cell">${esc(
               ui(query.trim() ? "没有匹配的需求" : "没有需求")
             )}</span></div>`
-      }</div>`;
+      }</div>`
+    );
     watchMore();
     renderDetail(all.find((row) => row.key === selected) ?? null);
     if (restore) body.querySelector(`[data-observe-requirement="${CSS.escape(restore)}"]`)?.focus();
@@ -606,11 +610,17 @@ export function createObserveRequirements({
   };
   tabsNode?.addEventListener("keydown", onTabsKeydown);
 
-  search?.addEventListener("input", () => {
+  let searchFrame;
+  const onSearch = () => {
     query = search.value;
     shown = PAGE_ROWS;
-    render();
-  });
+    if (searchFrame !== undefined) return;
+    searchFrame = requestAnimationFrame(() => {
+      searchFrame = undefined;
+      render();
+    });
+  };
+  search?.addEventListener("input", onSearch);
 
   const onDetailClick = (event) => {
     if (event.target.closest("[data-observe-detail-close]")) {
@@ -665,6 +675,8 @@ export function createObserveRequirements({
     render,
     refresh,
     dispose() {
+      search?.removeEventListener("input", onSearch);
+      if (searchFrame !== undefined) cancelAnimationFrame(searchFrame);
       clearTimeout(refreshTimer);
       more?.disconnect();
       poll.dispose();

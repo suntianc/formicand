@@ -103,6 +103,11 @@ const piImportBoundary = {
 
 const discardedErrors = [
   {
+    selector:
+      "CallExpression[callee.property.name='catch'] > ArrowFunctionExpression.arguments[params.length>0]:matches([body.type='Literal'], [body.type='Identifier'][body.name='undefined'], [body.type='ObjectExpression'][body.properties.length=0], [body.type='ArrayExpression'][body.elements.length=0])",
+    message: "This rejection handler discards the error and returns a constant."
+  },
+  {
     selector: "CatchClause[param=null]:not(:has(ThrowStatement))",
     message: "catch discards the error without rethrowing. Handle or rethrow it."
   },
@@ -140,8 +145,25 @@ export default [
     ]
   },
   {
+    files: ["web/**/*.js"],
+    languageOptions: { globals: globals.browser }
+  },
+  {
+    files: ["desktop/**/*.cjs", "scripts/**/*.mjs"],
+    languageOptions: { globals: globals.node }
+  },
+  {
+    files: [
+      "desktop/preload.cjs",
+      "scripts/desktop-measure.mjs",
+      "scripts/desktop-smoke-mac.mjs",
+      "scripts/packaged-smoke.mjs",
+      "e2e/**/*.js"
+    ],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } }
+  },
+  {
     files: ["web/**/*.js", "desktop/**/*.cjs", "scripts/**/*.mjs", "e2e/**/*.js"],
-    languageOptions: { globals: { ...globals.browser, ...globals.node } },
     rules: {
       ...js.configs.recommended.rules,
       "no-unused-vars": "off",
@@ -175,6 +197,9 @@ export default [
       parserOptions: { project: "./tsconfig.extensions.json", tsconfigRootDir: import.meta.dirname }
     },
     rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/no-unnecessary-condition": "error",
       "@typescript-eslint/no-unnecessary-type-assertion": "error",
       "no-useless-catch": "error"
@@ -272,14 +297,11 @@ export default [
     rules: { "formicand/pi-import-boundary": "error" }
   },
   {
-    files: [
-      "src/dashboard/**/*.ts",
-      "src/gui/**/*.ts",
-      "src/security/**/*.ts",
-      ".pi/runtime/**/*.ts",
-      "desktop/**/*.cjs",
-      "web/assets/controllers/**/*.js"
-    ],
+    files: ["src/**/*.ts", ".pi/**/*.ts"],
+    rules: { "@typescript-eslint/no-unused-vars": ["error", { args: "none", varsIgnorePattern: "^_" }] }
+  },
+  {
+    files: ["web/**/*.js", "desktop/**/*.cjs"],
     rules: { "no-unused-vars": ["error", { args: "none", varsIgnorePattern: "^_" }] }
   }
 ];

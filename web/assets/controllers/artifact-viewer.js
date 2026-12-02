@@ -1,11 +1,13 @@
-/** Only the task-local raw artifact endpoint may create a viewer. */
+import { ui } from "../ui/language.js";
+
+/** Only task-scoped raw artifact and project-file endpoints may create a viewer. */
 export function isArtifactRawPath(value) {
   if (typeof value !== "string" || !value.startsWith("/api/")) return false;
   try {
     const url = new URL(value, "http://artifact.local");
     return (
       url.origin === "http://artifact.local" &&
-      /^\/api\/tasks\/[^/]+\/artifact$/.test(url.pathname) &&
+      /^\/api\/tasks\/[^/]+\/(?:artifact|project-file)$/.test(url.pathname) &&
       !url.hash &&
       url.searchParams.getAll("path").length === 1 &&
       Boolean(url.searchParams.get("path")) &&
@@ -48,15 +50,15 @@ export function createArtifactViewer({
   const unsubscribe = host?.onClosed(release);
   const key = (state) => JSON.stringify([state?.status, state?.backendId, state?.baseUrl, state?.sessionId]);
 
-  async function open(path) {
-    if (disposed || !isArtifactRawPath(path)) throw new Error("无效的产出物地址");
+  async function open(path, previewKind) {
+    if (disposed || !isArtifactRawPath(path)) throw new Error(ui("无效的产出物地址"));
     const initial = identity();
-    if (initial?.status !== "connected" || !initial.backendId) throw new Error("后端尚未连接");
+    if (initial?.status !== "connected" || !initial.backendId) throw new Error(ui("后端尚未连接"));
     const at = generation;
     // A browser reserves its popup synchronously while the click is trusted.
     // Electron instead creates a sandboxed viewer through trusted host IPC.
     const popup = host ? undefined : openWindow();
-    if (!host && !popup) throw new Error("无法打开产出物窗口，请允许弹出窗口");
+    if (!host && !popup) throw new Error(ui("无法打开产出物窗口，请允许弹出窗口"));
     if (popup) {
       popup.opener = null;
       pending.add(popup);
@@ -66,11 +68,12 @@ export function createArtifactViewer({
     try {
       const { blob } = await read(path);
       if (disposed || at !== generation || key(identity()) !== key(initial))
-        throw new Error("已切换后端，产出物打开操作已取消");
-      if (popup?.closed) throw new Error("产出物窗口已关闭");
-      if (!(blob instanceof Blob)) throw new Error("无法读取产出物内容");
+        throw new Error(ui("已切换后端，产出物打开操作已取消"));
+      if (popup?.closed) throw new Error(ui("产出物窗口已关闭"));
+      if (!(blob instanceof Blob)) throw new Error(ui("无法读取产出物内容"));
       const mime = blob.type.toLowerCase().split(";")[0];
       const safe =
+        (mime === "application/octet-stream" && previewKind === "text") ||
         mime.startsWith("text/") ||
         ["application/xml", "application/xhtml+xml", "application/javascript", "application/json"].includes(
           mime
@@ -79,10 +82,10 @@ export function createArtifactViewer({
           : blob;
       let pdf;
       if (host && mime === "application/pdf") {
-        if (blob.size > 64 * 1024 * 1024) throw new Error("PDF 产出物超过 64 MiB，请下载文件后打开");
+        if (blob.size > 64 * 1024 * 1024) throw new Error(ui("PDF 产出物超过 64 MiB，请下载文件后打开"));
         pdf = { mime, bytes: await blob.arrayBuffer() };
         if (disposed || at !== generation || key(identity()) !== key(initial))
-          throw new Error("已切换后端，产出物打开操作已取消");
+          throw new Error(ui("已切换后端，产出物打开操作已取消"));
       }
       url = createObjectURL(safe);
       allocated.push(url);

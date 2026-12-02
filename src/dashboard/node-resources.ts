@@ -74,27 +74,34 @@ export function createNodeResources(): { read(): Promise<NodeResources> } {
   let previous = cpuTimes();
   let previousAt = Date.now();
   let name: Promise<string> | undefined;
+  let pending: Promise<NodeResources> | undefined;
+  async function sample() {
+    // CPU is the busy share since the last read, measured over at least a quarter second.
+    const wait = 250 - (Date.now() - previousAt);
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const now = cpuTimes();
+    const busy = now.total - previous.total - (now.idle - previous.idle);
+    const cpu = percent(busy, now.total - previous.total);
+    previous = now;
+    previousAt = Date.now();
+    const disk = await statfs(homedir());
+    const diskTotal = disk.blocks * disk.bsize;
+    name ??= system();
+    return {
+      system: await name,
+      cpu,
+      memory: percent(await memoryUsed(), totalmem()),
+      disk: percent(diskTotal - disk.bavail * disk.bsize, diskTotal),
+      memoryBytes: totalmem(),
+      diskBytes: diskTotal
+    };
+  }
   return {
-    async read() {
-      // CPU is the busy share since the last read, measured over at least a quarter second.
-      const wait = 250 - (Date.now() - previousAt);
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-      const now = cpuTimes();
-      const busy = now.total - previous.total - (now.idle - previous.idle);
-      const cpu = percent(busy, now.total - previous.total);
-      previous = now;
-      previousAt = Date.now();
-      const disk = await statfs(homedir());
-      const diskTotal = disk.blocks * disk.bsize;
-      name ??= system();
-      return {
-        system: await name,
-        cpu,
-        memory: percent(await memoryUsed(), totalmem()),
-        disk: percent(diskTotal - disk.bavail * disk.bsize, diskTotal),
-        memoryBytes: totalmem(),
-        diskBytes: diskTotal
-      };
+    read() {
+      pending ??= sample().finally(() => {
+        pending = undefined;
+      });
+      return pending;
     }
   };
 }

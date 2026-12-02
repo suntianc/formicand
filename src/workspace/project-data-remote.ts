@@ -38,9 +38,9 @@ import type {
 import { DevelopmentExistsError } from "../domain/project-development.js";
 import type { DevelopmentRecord, MergeConfig } from "../domain/project-development.js";
 import type { DevelopmentReview, ReviewPlan } from "../domain/development-review.js";
-import type { TicketSet, TicketWrite } from "../domain/development-ticket.js";
+import type { TicketSet, TicketSummary, TicketWrite } from "../domain/development-ticket.js";
 import type { DevelopmentMerge, MergeCreate } from "../domain/development-merge.js";
-import type { DevelopmentDelivery } from "../domain/development-delivery.js";
+import type { DevelopmentDelivery, DeliveryPhase } from "../domain/development-delivery.js";
 import type { MainSessionRun } from "../domain/main-session.js";
 import type { RequirementDetail, RequirementSummary, SharedProject } from "../domain/project-ledger.js";
 import type { LookupResult } from "../domain/ledger-lookup.js";
@@ -154,11 +154,15 @@ export class RemoteProjectDataService implements ProjectDataGateway {
       backend?: boolean;
       /** A data read: the authority answers from its records without replaying its own deliveries. */
       read?: boolean;
+      reader?: string;
     } = {}
   ): Promise<Record<string, unknown>> {
     const headers: Record<string, string> = { "x-formicand-token": this.token };
     if (options.backend !== false) headers["x-formicand-backend-id"] = this.backendId;
-    if (options.read) headers["x-formicand-read-only"] = "1";
+    if (options.read) {
+      headers["x-formicand-read-only"] = "1";
+      if (options.reader) headers["x-formicand-backend-id"] = options.reader;
+    }
     if (options.actor) headers["x-formicand-actor"] = this.actorHeader(options.actor);
     if (options.body) headers["content-type"] = "application/json";
     try {
@@ -476,6 +480,43 @@ export class RemoteProjectDataService implements ProjectDataGateway {
       body: { action: "record_workspace", developmentId, workspace }
     });
     return result.development as DevelopmentRecord;
+  }
+
+  readonly phaseReads = { remote: this.authorityPhases.bind(this) };
+  private async authorityPhases(projectId: string, backendId: string) {
+    const result = await this.request(projectPath(projectId, "/deliveries"), {
+      body: { action: "phases" },
+      read: true,
+      reader: backendId
+    });
+    if (!result.phases || typeof result.phases !== "object" || Array.isArray(result.phases))
+      throw new ProjectDataUnavailableError("共享服务返回了无效的交付阶段");
+    const phases = result.phases as Record<string, DeliveryPhase>;
+    if (result.workspaceBackendId === backendId || !Object.keys(phases).length) return phases;
+    // Older authorities project their own workspace into phases. Preserve the
+    // authoritative phase and patch only the requesting reader's checkout.
+    const listing = await this.request(projectPath(projectId, "/developments"), {
+      read: true,
+      reader: backendId
+    });
+    if (!Array.isArray(listing.developments))
+      throw new ProjectDataUnavailableError("共享服务返回了无效的开发记录列表");
+    const workspaces = new Map(
+      (listing.developments as DevelopmentRecord[]).map((row) => [row.developmentId, row.workspace])
+    );
+    for (const phase of Object.values(phases)) {
+      const workspace = workspaces.get(phase.development.developmentId);
+      if (workspace?.backendId === backendId) phase.development.workspace = workspace;
+      else delete phase.development.workspace;
+    }
+    return phases;
+  }
+
+  async ticketSummaries(projectId: unknown, ids: string[]) {
+    const result = await this.request(projectPath(projectId, "/developments"), { read: true });
+    if (!Array.isArray(result.tickets)) throw new ProjectDataUnavailableError("共享服务返回了无效的票摘要");
+    const selected = new Set(ids);
+    return (result.tickets as TicketSummary[]).filter((ticket) => selected.has(ticket.developmentId));
   }
 
   async tickets(projectId: unknown, developmentId: unknown): Promise<TicketSet> {

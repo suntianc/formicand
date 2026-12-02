@@ -1,6 +1,6 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { atomicWrite } from "../storage/atomic-file.js";
 import { parseSkillFrontmatter } from "./skill-frontmatter.js";
 
 /**
@@ -67,12 +67,6 @@ function fileFor(home: string, target: MemoryTarget, name: string): string {
   if (!NAME.test(name))
     throw new MemoryError("记忆名只能用小写字母、数字和连字符，最多 64 个字符", "memory_name_invalid");
   return join(memoryDirectory(home, target), `${name}.md`);
-}
-
-async function atomicWrite(file: string, text: string): Promise<void> {
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  await writeFile(temporary, text, { mode: 0o600 });
-  await rename(temporary, file);
 }
 
 // Double-quoted YAML scalars are JSON strings, which the frontmatter reader accepts.
@@ -194,7 +188,7 @@ export async function writeMemory(
   }
   const record: MemoryRecord = { ...memory, updatedAt: (options.now ?? new Date()).toISOString() };
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  await atomicWrite(file, serialize(record));
+  await atomicWrite(file, serialize(record), { mode: 0o600 });
   if (previousFile) await rm(previousFile, { force: true });
   return record;
 }
@@ -224,7 +218,7 @@ export async function setProjectMemoryEnabled(
 ): Promise<void> {
   const directory = memoryDirectory(home, { scope: "project", projectId });
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  await atomicWrite(join(directory, SETTINGS), `${JSON.stringify({ enabled }, null, 2)}\n`);
+  await atomicWrite(join(directory, SETTINGS), `${JSON.stringify({ enabled }, null, 2)}\n`, { mode: 0o600 });
 }
 
 /**

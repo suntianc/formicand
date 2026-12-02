@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { ProjectDataConflictError } from "../domain/project-ledger.js";
-import type { DevelopmentTicket, TicketSet, TicketWrite } from "../domain/development-ticket.js";
+import {
+  storedTickets,
+  ticketIdentifier,
+  type TicketSet,
+  type TicketWrite
+} from "../domain/development-ticket.js";
 import type { HumanRequest, TicketsProposal } from "../runtime/human.js";
 import type { ProjectDevelopmentService } from "./project-development-service.js";
 
@@ -34,11 +39,13 @@ function legacyWrite(
       throw changed();
     return { op: "confirm", expectedRevision: current.revision, decisionId };
   }
-  const preview = card.tickets[0] as unknown as DevelopmentTicket;
+  const preview = storedTickets(card.tickets).at(0);
+  const previous = preview?.changes.at(-1)?.previous;
+  if (!preview || !previous || typeof previous !== "object" || Array.isArray(previous)) throw changed();
   const ticket = current.tickets.find((item) => item.ticketId === preview.ticketId);
   if (!hasDecision(current, decisionId) && !isDeepStrictEqual(ticket, card.previous)) throw changed();
   const changes = { ...preview, criteria: preview.criteria.map(({ text, check }) => ({ text, ...check })) };
-  const fields = Object.keys(preview.changes.at(-1)!.previous) as (keyof typeof changes)[];
+  const fields = Object.keys(previous) as (keyof typeof changes)[];
   return {
     op: "revise",
     ticketId: preview.ticketId,
@@ -80,7 +87,7 @@ export async function applyTicketAnswer(
             op: "revise",
             expectedRevision,
             decisionId,
-            ticketId: card.tickets[0].ticketId,
+            ticketId: ticketIdentifier(card.tickets[0]?.ticketId),
             changes: card.changes,
             reason: card.reason,
             decision: answer

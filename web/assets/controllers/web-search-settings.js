@@ -30,7 +30,7 @@ export function installWebSearchSettings({ showToast, host, api, identity = () =
   panel.className = "modal-backdrop settings-backdrop";
   panel.hidden = true;
   panel.innerHTML = ui`<section class="modal-card model-settings-card settings-card" role="dialog" aria-modal="true" aria-labelledby="web-search-title">
-    <header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div><h2 id="web-search-title">联网搜索</h2></div><button class="settings-nav-button" type="button" data-search-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header>
+    <header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back autofocus aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div><h2 id="web-search-title">联网搜索</h2></div><button class="settings-nav-button" type="button" data-search-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header>
     <form class="settings-form"><div class="settings-scroll settings-form-content">
       <p class="settings-status" data-search-state role="status"></p>
       <p class="settings-note">Exa 可匿名使用，受免费限额和地区网络限制。</p>

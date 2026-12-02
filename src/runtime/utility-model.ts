@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections } from "./model-providers.js";
 import { resolveModelRole, type ResolvedModelRole } from "./role-models.js";
@@ -41,12 +42,13 @@ export function resolveUtilityModel(config: FormicandConfig): ResolvedModelRole 
 
 /** Replace the setting; an empty id follows the session's own model again. */
 export function saveUtilityModel(config: FormicandConfig, value: unknown): FormicandConfig {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("辅助模型设置无法读取");
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new RequestInputError("辅助模型设置无法读取");
   const profileId = (value as Record<string, unknown>).profileId;
   const { utilityModel: _previous, ...rest } = config;
   if (profileId === undefined || profileId === null || profileId === "") return rest;
   const settings = utilitySettings({ profileId });
   if (!modelConnections(config).profiles.some((profile) => profile.id === settings.profileId))
-    throw new Error("模型不存在，请刷新设置后重试");
+    throw new RequestInputError("模型不存在，请刷新设置后重试");
   return { ...rest, utilityModel: settings };
 }

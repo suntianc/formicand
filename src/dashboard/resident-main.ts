@@ -21,7 +21,8 @@ export interface ResidentMain {
   runId: string;
   location: TaskLocation;
   host: AgentProcessHost;
-  record: AgentProcessRecord;
+  /** A stop during launch waits for the OS identity. Failed launches have no process. */
+  record: AgentProcessRecord | Promise<AgentProcessRecord | undefined>;
   output: MainRunOutput;
   /** Writes the process's runtime log; only a process this backend spawned. */
   runtimeOutput?: RuntimeOutputRecorder;
@@ -83,7 +84,8 @@ export async function mainTurnState(
  * a readable start time (a host where `ps` failed at launch) falls back to
  * the pid, which is the most that record can support.
  */
-export async function residentProcessAlive(record: AgentProcessRecord): Promise<boolean> {
+export async function residentProcessAlive(record: AgentProcessRecord | undefined): Promise<boolean> {
+  if (!record) return false;
   if (!record.startedAt) return processIsAlive(record.pid);
   return requireProcessIdentityCheck(record);
 }

@@ -72,6 +72,12 @@ e2e/                    浏览器和 Electron 用户流程测试
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                 |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                     |
 
+Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 [会话装配](../.pi/runtime/main-extension.ts) 连接 [提示词来源](../.pi/runtime/main-prompt-sources.ts)、[分支持久化](../.pi/runtime/main-session-persistence.ts)、[逐轮模型选择](../.pi/runtime/main-turn-model.ts) 与 [工具注册](../.pi/runtime/main-domain-tools.ts)。
+
+工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。[文件抽屉](../web/assets/controllers/artifact-controller.js) 持有当前任务的预览状态，[内容渲染](../web/assets/controllers/artifact-preview-content.js) 和 [抽屉交互](../web/assets/controllers/artifact-drawer-interactions.js) 分别处理文件格式和用户操作。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 管理卡片和资源轮询，[配额](../web/assets/controllers/settings-capacity.js) 负责编辑与保存。
+
+[项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询与票据写入逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/gui/computer-use.ts) 管理授权与操作队列，[观察](../src/gui/computer-observation.ts)、[等待](../src/gui/computer-wait.ts) 和 [动作投递](../src/gui/computer-dispatch.ts) 在该队列内执行。
+
 Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识，客户端可结束控制。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
 
 改的时候：
@@ -92,7 +98,7 @@ macOS 输入由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口
 
 原生窗口观察和等待由 [ComputerUse](../src/gui/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，点击时箭头下压并扩散一圈波纹，会话释放时关闭。[辅助功能匹配](../src/gui/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
 
-桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口通过 `formicand:capabilities` 同步取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
+桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口从 `formicand:initial-state` 启动快照的 `capabilities` 字段取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 
 Windows Helper 的 `--probe` 只读检查本进程所在会话及输入桌面，再检测图形捕获。它不切换桌面、不请求身份验证，也不签发访问权限；返回 `desktop_unavailable` 表示不能确认当前是已解锁的交互桌面。
 
@@ -227,6 +233,8 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 
 项目、需求台账、看板、Main 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。配置方式见 [配置](../README.zh-CN.md#项目数据)。
 
+交付阶段视图按所选开发记录批量读取审查计划和票。远端从项目数据服务的一次响应获取同一开发记录的阶段和票据。连接旧版服务时，客户端另查开发列表，按开发 ID 和所属后端补齐工作区。
+
 ## 后端接口
 
 所有接口都在 `127.0.0.1` 上，检查 Host 和 Origin，需要客户端会话凭据。路由定义在 [routes.ts](../src/dashboard/routes.ts) 和各个 `*-routes.ts` 里：
@@ -303,7 +311,7 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 
 ## Lint 规则
 
-[ESLint 配置](../eslint.config.mjs) 在常规规则之外，还检查吞掉错误的写法（不绑定错误也不抛出的 catch、空 catch、对应的 `.catch()` 回调）、多余的条件判断和多余的类型断言。
+[ESLint 配置](../eslint.config.mjs) 在常规规则之外，还检查吞掉错误的写法（不绑定错误也不抛出的 catch、空 catch、对应的 `.catch()` 回调）、多余的条件判断和多余的类型断言。TypeScript 还检查悬空 Promise、把异步回调用在同步位置、等待非 Promise 值，以及未使用的绑定。Web 和桌面脚本按各自的运行环境检查全局变量。`npm run check:js` 还对桌面外观、媒体缓存和 DOM 更新执行 JavaScript 类型检查，覆盖清单在 [TypeScript 配置](../tsconfig.checked-js.json)。
 
 [存量基线](../eslint-suppressions.json) 已经清空，保持为空对象。确实需要例外的地方，逐处写 `// eslint-disable-next-line <规则> -- <依据>`，并接受审查。不要用扩充基线或换个写法吞错来绕过。改了相关代码后运行 `npm run lint -- --prune-suppressions`。
 

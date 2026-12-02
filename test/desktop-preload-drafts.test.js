@@ -32,7 +32,13 @@ function nativeDraftBridge({ save, prepareClose = async () => true, pathForFile 
       }
     },
     ipcRenderer: {
-      sendSync: () => ({ entries: {}, persisted: false }),
+      sendSync: (channel) => {
+        assert.equal(channel, "formicand:initial-state");
+        return {
+          drafts: { entries: {}, persisted: false },
+          preferences: { entries: {}, persisted: false }
+        };
+      },
       on: (name, handler) => nativeEvents.set(name, handler),
       async invoke(name, ...args) {
         if (name === "formicand:save-composer-drafts") {

@@ -17,7 +17,6 @@ import {
 import {
   ProjectDataConflictError,
   ProjectDataError,
-  ProjectDataInvalidError,
   ProjectDataNotFoundError,
   ledgerContent,
   ledgerIdentifier,

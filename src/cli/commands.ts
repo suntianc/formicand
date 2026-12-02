@@ -8,17 +8,8 @@ type Command = { usage: string; options: Record<string, Option>; actions?: Recor
 const text: Option = { kind: "text" };
 const identifier: Option = { kind: "id" };
 const boolean: Option = { kind: "boolean" };
-const positive: Option = { kind: "integer", min: 1 };
 const milliseconds: Option = { kind: "integer", min: 1, max: 2147483647 };
 const workspace = { workspace: text, "workspace-root": text };
-const model = {
-  "reasoning-effort": { kind: "text", choices: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
-  thinking: { kind: "text", choices: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] },
-  "max-turns": positive,
-  "max-tokens": { kind: "integer", min: 1, max: 65536 },
-  timeout: { kind: "integer", min: 0, max: 2147483647 }
-} satisfies Record<string, Option>;
-
 const commands: Record<string, Command> = {
   task: {
     usage: "formicand task list|create|status|cancel|resume|complete [options]",

@@ -342,11 +342,6 @@ function bounded(value: unknown, label: string, max: number): string {
   return text;
 }
 
-function optionalBounded(value: unknown, label: string, max: number): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  return bounded(value, label, max);
-}
-
 export function mergeState(value: unknown): MergeState {
   if (typeof value !== "string" || !MERGE_STATES.includes(value as MergeState))
     throw new ProjectDataInvalidError(`合入状态须为 ${MERGE_STATES.join(" / ")}`);

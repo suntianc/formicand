@@ -299,9 +299,7 @@ function stretched(from, to) {
 }
 
 const frame = ({ x, y, width, height }, origin) => ({
-  transform: `translate(${x - origin.x}px, ${y - origin.y}px)`,
-  width: `${width}px`,
-  height: `${height}px`
+  transform: `translate(${x - origin.x}px, ${y - origin.y}px) scale(${width / origin.width}, ${height / origin.height})`
 });
 
 const inside = (rect, bounds) =>
@@ -353,6 +351,8 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
     ghost.className = "selection-glide";
     ghost.setAttribute("aria-hidden", "true");
     for (const property of COPIED) ghost.style[property] = look[property];
+    ghost.style.width = `${to.width}px`;
+    ghost.style.height = `${to.height}px`;
     layer.prepend(ghost);
     const origin = ghost.getBoundingClientRect();
     host.dataset.gliding = [host.dataset.gliding, group.name].filter(Boolean).join(" ");

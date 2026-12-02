@@ -105,6 +105,7 @@ export function createObservationSettings({
   });
   createMemorySettings({
     panel: $('[data-settings-panel="memory"]'),
+    identity: () => management.state().backendId,
     api,
     projects: visibleProjects,
     onSection: settingsPages.onSection,

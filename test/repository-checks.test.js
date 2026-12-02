@@ -206,6 +206,7 @@ test("quick verify prepares real web assets from a clean checkout", async () => 
         "build:cli",
         "lint",
         "check:extensions",
+        "check:js",
         "format:check",
         "check:docs",
         "check:source",

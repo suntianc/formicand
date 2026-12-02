@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import { saveAcceptedMainMessage } from "../runtime/main-message-edit.js";
 import { readQueuedUserTurn } from "../runtime/queued-user-turn.js";
@@ -57,7 +58,8 @@ export function createResidentMainTurnDelivery({
     if (residentMain(resident.taskId) !== resident) return undefined;
     if (resident.runId !== (task.activeRunId ?? resident.runId)) return undefined;
     if (task.status === "cancelled" || task.status === "failed") return undefined;
-    if (!resident.observed && !(await residentProcessAlive(resident.record))) {
+    const record = await resident.record;
+    if (!record || (!resident.observed && !(await residentProcessAlive(record)))) {
       // The record names the launcher this process was started as; when that
       // identity is gone the adoption path settles the exit instead of a
       // message being queued behind a dead reader. The heartbeat is only the
@@ -71,13 +73,14 @@ export function createResidentMainTurnDelivery({
       ? (resolveMainModel({ profileId: submission.profileId }).connectionId ?? submission.profileId)
       : undefined;
     if (wanted !== resident.pinnedConnection) return undefined;
-    if (prompt.includes("\0")) throw new Error("消息包含不支持的二进制字符，请移除附件后重试");
-    if (Buffer.byteLength(prompt, "utf8") > 512 * 1024) throw new Error("消息及附件合计不能超过 512 KB");
-    if (!prompt.trim() && !continuation) throw new Error("prompt must not be empty");
+    if (prompt.includes("\0")) throw new RequestInputError("消息包含不支持的二进制字符，请移除附件后重试");
+    if (Buffer.byteLength(prompt, "utf8") > 512 * 1024)
+      throw new RequestInputError("消息及附件合计不能超过 512 KB");
+    if (!prompt.trim() && !continuation) throw new RequestInputError("prompt must not be empty");
     const taskWorkspace = location.workspaceRoot;
     // The same gates the launch path applies before a Main may take work.
     if ((await new HumanRequestStore(taskWorkspace).list(resident.taskId, "pending")).length)
-      throw new Error("请先回答任务中待确认的问题，再继续运行。");
+      throw new RequestInputError("请先回答任务中待确认的问题，再继续运行。");
     const model = task.model || "";
     // A message that arrives while the Task is paused stays queued: the pause
     // is the user's hold on new turns, so only an explicit resume clears it and

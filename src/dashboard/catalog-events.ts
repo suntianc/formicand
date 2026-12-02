@@ -53,7 +53,7 @@ const asRecord = (value: object): Record<string, unknown> => value as Record<str
 
 export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvents {
   const ledger = options.ledger;
-  const reconcileMs = options.reconcileMs ?? 1_000;
+  const reconcileMs = options.reconcileMs ?? 5_000;
   const pollMs = options.pollMs ?? 100;
   /**
    * One catalog read at a time, shared by every live subscription.
@@ -61,6 +61,7 @@ export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvent
    * Reconciling is a full catalog read; two clients watching must not double the
    * disk work or race each other into publishing the same difference twice.
    */
+  let lastReconcile = performance.now();
   let syncing: Promise<void> | undefined;
   function sync(): Promise<void> {
     syncing ??= options
@@ -141,7 +142,7 @@ export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvent
       /** Set by the one end path below; no frame is written once it is true. */
       let settled = false;
       let emitting = false;
-      let lastReconcile = performance.now();
+
       /**
        * The single end path for a subscription.
        *

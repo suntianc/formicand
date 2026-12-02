@@ -10,7 +10,6 @@ import { createManagementClient } from "../web/assets/controllers/management-cli
 import { createComposerSession } from "../web/assets/controllers/composer-session.js";
 import { createArtifactController } from "../web/assets/controllers/artifact-controller.js";
 import { createArtifactViewer } from "../web/assets/controllers/artifact-viewer.js";
-import { artifactVersion } from "../web/assets/artifacts.js";
 import { parseHTML } from "linkedom";
 
 /**
@@ -246,17 +245,8 @@ test("opening a PDF reads the bound backend's file through its authorized sessio
   t.after(() => {
     globalThis.document = previousDocument;
   });
-  const artifact = { relativePath: "report.pdf", size: 12 };
-  const state = {
-    selected: "shared-task",
-    detail: { artifacts: [artifact] },
-    artifactDrawerOpen: true,
-    drawerTab: `attachment:${artifact.relativePath}`,
-    openFiles: [`attachment:${artifact.relativePath}`],
-    artifactCache: new Map([
-      [artifact.relativePath, { status: "ready", signature: artifactVersion(artifact), previewKind: "pdf" }]
-    ])
-  };
+  const artifact = { relativePath: "report.pdf", mimeType: "application/pdf", size: 12 };
+  const state = { selected: "shared-task", detail: { artifacts: [artifact] } };
   const opened = [];
   let opening;
   const viewer = createArtifactViewer({
@@ -300,8 +290,8 @@ test("opening a PDF reads the bound backend's file through its authorized sessio
     await writeFile(join(directory, "report.pdf"), body);
     const rawPath = "/api/tasks/shared-task/artifact?path=report.pdf&raw=1";
     assert.equal((await fetch(instance.url + rawPath)).status, 401, "uncredentialed navigation is refused");
-    delete document.querySelector("#artifact-drawer").dataset.signature;
-    controller.renderArtifactDrawer();
+    controller.resetTask();
+    controller.openArtifact(artifact.relativePath);
     assert.equal(document.querySelector("#artifact-drawer iframe"), null);
     // The fixture is no real PDF, so no page renders and the viewer is offered.
     await waitFor(

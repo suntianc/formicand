@@ -2212,7 +2212,19 @@ test("streaming text_delta fast path keeps frame-by-frame equivalence when split
     full.document.querySelector("#conversation").innerHTML
   );
 
-  const chunks = ["继续补充。", "\n\n<th", "ink>内部思考内容", "</think>\n\n后续正文。"];
+  const chunks = [
+    "继续补充。",
+    "\n\n<th",
+    "ink>内部思考内容",
+    "</think>\n\n后续正文。",
+    "继续。",
+    "\n\n-",
+    " 项目一",
+    "\n\n1",
+    ". 项目二",
+    "\n\n| 名称 | 数量 |",
+    "\n| --- | --- |\n"
+  ];
   const fastHits = [];
   for (const delta of chunks) {
     const recFast = {

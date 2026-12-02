@@ -99,7 +99,7 @@ export class SubagentSettlement {
     // can be written before the callback without the old race. A settlement
     // interrupted between the steps is completed by the next attempt below.
     if (current && isTerminalWorkStatus(current.status) && current.callbackPending === true) {
-      const callback = await publishOutcome();
+      await publishOutcome();
       await scheduler.clearCallbackPending(record.callId);
       await this.host.markSettled(record, {
         status: result.status,

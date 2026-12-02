@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import type { ConnectionProfile } from "./model-profile.js";
 import { DEFAULT_CONTEXT_WINDOW } from "./runtime-settings.js";
 
@@ -49,7 +50,7 @@ export function parseAutoLimits(value: unknown): LimitField[] {
     !value.every((field) => (LIMIT_FIELDS as readonly unknown[]).includes(field)) ||
     new Set(value).size !== value.length
   )
-    throw new Error("autoLimits 只能列出 contextWindow、maxTokens、images");
+    throw new RequestInputError("autoLimits 只能列出 contextWindow、maxTokens、images");
   return LIMIT_FIELDS.filter((field) => value.includes(field));
 }
 

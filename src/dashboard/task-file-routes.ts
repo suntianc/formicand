@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveTaskArtifact } from "../workspace/artifact-store.js";
+import { UnsafePath } from "../workspace/contained-path.js";
 import type { ProjectFileIndex } from "../workspace/project-file-index.js";
 import {
   ProjectFileMissing,
@@ -27,10 +28,20 @@ function requestedPath(url: URL): string {
   return path;
 }
 
+async function artifactFile(location: TaskLocation, taskId: string, relativePath: string) {
+  try {
+    return await resolveTaskArtifact({ workspaceRoot: location.workspaceRoot, taskId, relativePath });
+  } catch (error) {
+    if (error instanceof UnsafePath || (error instanceof Error && "code" in error && error.code === "ENOENT"))
+      throw new HttpError(400, "产出物路径无效或文件不存在");
+    throw error;
+  }
+}
 async function projectFile(location: TaskLocation, path: string) {
   try {
     return await resolveProjectFile(location.projectDirectory, path);
   } catch (error) {
+    if (error instanceof UnsafePath) throw new HttpError(400, "项目文件路径无效");
     if (error instanceof ProjectFileMissing) throw new HttpError(404, error.message, "file_missing");
     throw error;
   }
@@ -55,11 +66,7 @@ export async function handleTaskFileRequest(
   const route = match[2];
   if (route === "artifact") {
     const relativePath = url.searchParams.get("path") ?? "";
-    const { absolutePath, stat, artifact } = await resolveTaskArtifact({
-      workspaceRoot: location.workspaceRoot,
-      taskId,
-      relativePath
-    });
+    const { absolutePath, stat, artifact } = await artifactFile(location, taskId, relativePath);
     await serveFile(request, response, url, {
       absolutePath,
       stat,
@@ -104,11 +111,7 @@ export async function handleTaskFileRequest(
   const source = url.searchParams.get("source");
   const path = requestedPath(url);
   if (source === "artifact") {
-    const { absolutePath } = await resolveTaskArtifact({
-      workspaceRoot: location.workspaceRoot,
-      taskId,
-      relativePath: path
-    });
+    const { absolutePath } = await artifactFile(location, taskId, path);
     sendJson(response, 200, { absolutePath });
     return true;
   }

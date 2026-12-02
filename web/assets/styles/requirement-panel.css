@@ -555,7 +555,21 @@ html[data-theme] .agent-pane {
   min-height: 32px;
   padding: 6px 8px;
 }
-.rp-attachment > .ui-icon,
+.rp-attachment-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-attachment-open > .ui-icon,
 .rp-folder > .ui-icon {
   flex: 0 0 15px;
   width: 15px;

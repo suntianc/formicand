@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import {
@@ -132,7 +133,7 @@ export function createMainMessageService({
         const typed =
           (body.trim() ? body : "") + inline + inputPrompt(join(location.workspaceRoot, taskId), files);
         const prompt = typed.trim() ? references + typed : typed;
-        if (!prompt.trim()) throw new Error("请输入消息或保留至少一个附件。");
+        if (!prompt.trim()) throw new RequestInputError("请输入消息或保留至少一个附件。");
         let rollback: (() => Promise<void>) | undefined;
         try {
           return await launchMainRun(taskId, prompt, `main-edit-${randomUUID()}`, false, model, undefined, {
@@ -193,9 +194,9 @@ export function createMainMessageService({
         location.task.status === "cancelled"
       )
         return { error: "该消息所属回合已结束或变更，请确认当前会话后重新发送。" };
-      if (!message) throw new Error("message must not be empty");
+      if (!message) throw new RequestInputError("message must not be empty");
       if (message.includes("\0") || Buffer.byteLength(message, "utf8") > 512 * 1024)
-        throw new Error("补充消息包含二进制字符或超过 512 KB");
+        throw new RequestInputError("补充消息包含二进制字符或超过 512 KB");
       const inbox = new InboxStore(
         join(location.workspaceRoot, taskId, "runs", target.runId, "agents", "main", "inbox-store.json")
       );

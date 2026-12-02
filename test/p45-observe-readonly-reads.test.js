@@ -73,6 +73,8 @@ async function fixture(t, others = []) {
     queryReviews: async () => [],
     tickets: async (projectId, developmentId) => ({ projectId, developmentId, revision: 0, tickets: [] }),
     reviewPlan: async () => undefined,
+    phaseReads: { local: async () => ({ plans: [], ticketSets: [] }) },
+    ticketSummaries: async () => [],
     boardEntries: async () => [],
     syncDelivery: async (_projectId, receipt) => {
       syncs.push(receipt);

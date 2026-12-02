@@ -32,7 +32,7 @@ test("desktop file selection carries the complete math renderer, CSS, fonts and 
     const content = await readFile(path, "utf8");
     const references = file.endsWith(".css")
       ? [...content.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((match) => match[1])
-      : [...content.matchAll(/\bfrom\s+["'](\.[^"']+)["']/g)].map((match) => match[1]);
+      : [...content.matchAll(/(?:\bfrom\s+|\bimport\(\s*)["'](\.[^"']+)["']/g)].map((match) => match[1]);
     for (const reference of references) queue.push(relative(source, resolve(dirname(path), reference)));
   }
   assert.ok([...included].some((file) => file.endsWith(".woff2")));

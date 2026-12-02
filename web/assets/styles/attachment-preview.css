@@ -122,7 +122,6 @@ html[data-theme] .attachment-preview[data-kind="image"] [data-preview-content] {
 }
 .attachment-preview[data-kind="image"] [data-preview-content] img {
   transform-origin: center;
-  will-change: transform;
   user-select: none;
 }
 .attachment-preview[data-kind="image"] [data-preview-content] img.is-easing {

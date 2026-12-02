@@ -382,7 +382,8 @@ test(
       await f.call("/run", { prompt: "OLD", body: "OLD" });
       const old = await f.settle("completed");
       const rejected = await f.edit(old, "rejected");
-      assert.match(rejected.payload.error, /fixture inbox failure/);
+      assert.equal(rejected.status, 500);
+      assert.deepEqual(rejected.payload, { error: "服务内部错误" });
       const restored = await f.detail();
       assert.equal(restored.editableMessage.messageId, old.editableMessage.messageId);
 

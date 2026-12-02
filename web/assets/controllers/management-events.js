@@ -31,8 +31,32 @@ const STREAM_PATH = "/api/events/stream";
 
 const objectKey = (record) => `${record.scope}:${record.objectId}`;
 
-function delay(ms) {
-  return new Promise((done) => setTimeout(done, ms));
+function delay(ms, signal) {
+  return new Promise((done) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      done();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+
+function waitUntilVisible(signal) {
+  if (!globalThis.document?.hidden || signal.aborted) return;
+  return new Promise((done) => {
+    const changed = () => {
+      if (document.hidden && !signal.aborted) return;
+      document.removeEventListener("visibilitychange", changed);
+      signal.removeEventListener("abort", changed);
+      done();
+    };
+    document.addEventListener("visibilitychange", changed);
+    signal.addEventListener("abort", changed, { once: true });
+    changed();
+  });
 }
 
 /** Read one SSE body, handing each complete `data:` frame to the caller. */
@@ -197,6 +221,8 @@ export function createManagementEventClient({
   }
 
   async function follow() {
+    let backoff = retryDelayMs;
+    let retriedCursor = false;
     while (!disposed) {
       const active = connection;
       if (!active) return;
@@ -223,35 +249,48 @@ export function createManagementEventClient({
             /* still a refusal: resnapshot rather than skip events */
           }
           if (!(await reset(active, code))) return;
-          continue;
+          if (!retriedCursor && !globalThis.document?.hidden) {
+            retriedCursor = true;
+            continue;
+          }
+          onStatus("retrying");
+        } else {
+          if (!response.ok || !response.body) throw new Error(`事件流请求失败（HTTP ${response.status}）`);
+          const connectedAt = Date.now();
+          onStatus("connected");
+          let stop = "eof";
+          await readEventStream(response.body, (record) => {
+            if (disposed || active !== connection) {
+              stop = "stale";
+              return true;
+            }
+            backoff = retryDelayMs;
+            retriedCursor = false;
+            const outcome = applyRecord(record);
+            if (outcome === "gap" || outcome === "reset") {
+              // Reconnect from the applied cursor: the server replays the
+              // records that were skipped, in order, and refuses the cursor if
+              // they are no longer retained.
+              stop = outcome;
+              return true;
+            }
+            return false;
+          });
+          if (Date.now() - connectedAt >= 5000) backoff = retryDelayMs;
+          if (stop === "stale" || disposed || active !== connection) return;
+          if (stop === "reset" && !(await reset(active, "stream_reset"))) return;
+          onStatus("retrying");
         }
-        if (!response.ok || !response.body) throw new Error(`事件流请求失败（HTTP ${response.status}）`);
-        onStatus("connected");
-        let stop = "eof";
-        await readEventStream(response.body, (record) => {
-          if (disposed || active !== connection) {
-            stop = "stale";
-            return true;
-          }
-          const outcome = applyRecord(record);
-          if (outcome === "gap" || outcome === "reset") {
-            // Reconnect from the applied cursor: the server replays the
-            // records that were skipped, in order, and refuses the cursor if
-            // they are no longer retained.
-            stop = outcome;
-            return true;
-          }
-          return false;
-        });
-        if (stop === "stale" || disposed || active !== connection) return;
-        if (stop === "reset" && !(await reset(active, "stream_reset"))) return;
       } catch (error) {
         if (disposed || active !== connection) return;
         if (error?.name === "AbortError") return;
         onStatus("retrying", error);
       }
       if (disposed || active !== connection) return;
-      await delay(retryDelayMs);
+      await delay(backoff, active.signal);
+      await waitUntilVisible(active.signal);
+      if (active !== connection) return;
+      backoff = Math.min(backoff * 2, 10000);
     }
   }
 

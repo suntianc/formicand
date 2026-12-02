@@ -49,6 +49,7 @@ test("a read-only phase read finds the local project without binding it", async 
       ensured.push(input.projectId);
       return input;
     },
+    phaseReads: { local: () => assert.fail("a project without developments has no tickets to read") },
     queryDevelopments: async () => [],
     queryReviews: async () => [],
     queryMerges: async () => [],

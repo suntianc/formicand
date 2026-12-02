@@ -260,7 +260,19 @@ export class DurableScheduler {
 
   private async readItems(): Promise<WorkItem[]> {
     try {
-      return JSON.parse(await readFile(this.queuePath, "utf8")) as WorkItem[];
+      const items: unknown = JSON.parse(await readFile(this.queuePath, "utf8"));
+      if (
+        !Array.isArray(items) ||
+        !items.every(
+          (item) =>
+            item &&
+            typeof item.stepId === "string" &&
+            typeof item.taskId === "string" &&
+            ["queued", "leased", "completed", "failed", "cancelled"].includes(item.status)
+        )
+      )
+        throw new Error("任务队列记录损坏，请保留文件后恢复备份。");
+      return items as WorkItem[];
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw error;
@@ -548,7 +560,18 @@ export class InboxStore {
 
   private async read(): Promise<InboxMessage[]> {
     try {
-      const messages = JSON.parse(await readFile(this.filePath, "utf8")) as InboxMessage[];
+      const records: unknown = JSON.parse(await readFile(this.filePath, "utf8"));
+      if (
+        !Array.isArray(records) ||
+        !records.every(
+          (message) =>
+            message &&
+            typeof message.messageId === "string" &&
+            ["ready", "leased", "consumed"].includes(message.state)
+        )
+      )
+        throw new Error("收件箱记录损坏，请保留文件后恢复备份。");
+      const messages = records as InboxMessage[];
       // A lease names the process that may still deliver its message. Without
       // that identity a reader cannot tell a live lease from an abandoned one.
       if (

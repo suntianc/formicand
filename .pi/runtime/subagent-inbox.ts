@@ -67,7 +67,7 @@ export function registerSubagentInbox(pi: ExtensionAPI, options: SubagentInboxOp
         message.payload && typeof message.payload === "object"
           ? (message.payload as Record<string, unknown>)
           : {};
-      await pi.sendMessage(
+      pi.sendMessage(
         {
           customType: "formicand-agent-message",
           content: text,

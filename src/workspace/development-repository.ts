@@ -93,6 +93,16 @@ interface TicketSetRow {
   created_at: string;
   updated_at: string;
 }
+function ticketSetOf(row: TicketSetRow): TicketSet {
+  return {
+    projectId: row.project_id,
+    developmentId: row.development_id,
+    revision: Number(row.revision),
+    tickets: storedTickets(storedJson(row.tickets, "票记录")),
+    updatedAt: row.updated_at
+  };
+}
+
 function criteriaOf(raw: string): string[] {
   let value: unknown;
   try {
@@ -481,6 +491,20 @@ export class DevelopmentRepository {
     return this.getDevelopment(projectId, developmentId, workspace.backendId);
   }
 
+  async ticketSets(projectId: unknown, ids: string[]): Promise<TicketSet[]> {
+    const project = ledgerProjectId(projectId);
+    const result: TicketSet[] = [];
+    for (let index = 0; index < ids.length; index += 250) {
+      const batch = ids.slice(index, index + 250);
+      const rows = await this.transaction.query<TicketSetRow>(
+        `SELECT * FROM project_data_development_tickets WHERE project_id = ? AND development_id IN (${batch.map(() => "?").join(",")})`,
+        [project, ...batch]
+      );
+      result.push(...rows.map(ticketSetOf));
+    }
+    return result;
+  }
+
   async tickets(projectIdValue: unknown, developmentIdValue: unknown): Promise<TicketSet> {
     const projectId = ledgerProjectId(projectIdValue);
     const developmentId = developmentIdentifier(developmentIdValue, "开发记录 ID");
@@ -491,13 +515,7 @@ export class DevelopmentRepository {
     );
     const row = rows.at(0);
     if (!row) return { projectId, developmentId, revision: 0, tickets: [] };
-    return {
-      projectId,
-      developmentId,
-      revision: Number(row.revision),
-      tickets: storedTickets(storedJson(row.tickets, "票记录")),
-      updatedAt: row.updated_at
-    };
+    return ticketSetOf(row);
   }
 
   /** Apply one ticket write against the development's current route; a dry run stores nothing. */

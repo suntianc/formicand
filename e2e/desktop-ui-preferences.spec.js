@@ -22,7 +22,7 @@ async function installDesktopBridge(page, drafts, preferences) {
     const electron = {
       contextBridge: { exposeInMainWorld: (name, value) => { window[name] = value; } },
       ipcRenderer: {
-        sendSync: (channel) => (channel === "formicand:ui-preferences" ? preferences : drafts),
+        sendSync: (channel) => { if (channel !== "formicand:initial-state") throw new Error("Unexpected initialization channel"); return { drafts, preferences }; },
         on: () => {},
         invoke: async (channel, ...args) => {
           if (channel === "formicand:save-ui-preferences") return window.__savePreferences(args[0], location.origin);

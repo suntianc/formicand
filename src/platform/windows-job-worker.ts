@@ -4,7 +4,7 @@ import { bindWindowsJob } from "./windows-job-object.js";
 // A detached Node process survives the launching Agent. It starts the actual
 // command with piped stdio so Windows gives neither the shell nor its children
 // a console. The worker's own stdout and stderr are the durable job log.
-process.once("message", async (input: { command: string; shell: boolean; windowsJobId: string }) => {
+async function run(input: { command: string; shell: boolean; windowsJobId: string }) {
   function report(error?: NodeJS.ErrnoException) {
     if (error) process.exitCode = 1;
     if (process.connected)
@@ -29,4 +29,7 @@ process.once("message", async (input: { command: string; shell: boolean; windows
   } catch (error) {
     report(error instanceof Error ? error : new Error(String(error)));
   }
+}
+process.once("message", (input: Parameters<typeof run>[0]) => {
+  void run(input);
 });

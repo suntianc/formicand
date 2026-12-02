@@ -55,6 +55,7 @@ export function createDevelopmentDeliveryViewService({
   project: ReturnType<typeof createDevelopmentWorkspaceService>["project"];
   deliveryQualification: ReturnType<typeof createDevelopmentReadinessService>["deliveryQualification"];
 }) {
+  const diffStats = new Map<string, Promise<string>>();
   // ---- delivery read model -----------------------------------------------------
 
   /**
@@ -92,7 +93,17 @@ export function createDevelopmentDeliveryViewService({
       const head =
         merge?.mergeCommit ?? candidateCommit ?? (await git(workspace.directory, ["rev-parse", "HEAD"]));
       const base = merge?.combinedBase ?? record.baseline.commit;
-      const raw = await git(workspace.directory, ["diff", "--numstat", `${base}..${head}`, "--"]);
+      // Git attributes and rename settings can change between reads. Concurrent
+      // callers share the process and subsequent reads see the current settings.
+      const key = JSON.stringify([workspace.directory, base, head]);
+      let pending = diffStats.get(key);
+      if (!pending) {
+        pending = git(workspace.directory, ["diff", "--numstat", `${base}..${head}`, "--"]).finally(() =>
+          diffStats.delete(key)
+        );
+        diffStats.set(key, pending);
+      }
+      const raw = await pending;
       const files = raw
         .split("\n")
         .filter(Boolean)
@@ -244,17 +255,19 @@ export function createDevelopmentDeliveryViewService({
     options: DevelopmentReadOptions = {}
   ): Promise<DeliveryView> {
     await project(projectId, options);
-    const { record, plan, reviews, merges, delivery, board } = await resolvedDelivery(
+    const { service, record, plan, reviews, merges, delivery, board } = await resolvedDelivery(
       projectId,
       input,
       options
     );
-    // eslint-disable-next-line no-restricted-syntax -- 资格计算读失败时视图省略该字段，合入与交付记录本身仍可读
-    const qualification = await deliveryQualification(projectId, record.developmentId).catch(() => undefined);
-    const diff = await deliveryDiff(record, delivery, merges, plan, reviews);
-    const roles = await deliveryRoles(record, reviews);
-    const { tickets } = await (await gateway()).tickets(projectId, record.developmentId);
-    const pending = await mergeService.pendingDelivery(projectId, record.developmentId);
+    const [qualification, diff, roles, { tickets }, pending] = await Promise.all([
+      // eslint-disable-next-line no-restricted-syntax -- 资格计算失败时视图省略该字段，合入与交付记录仍可读
+      deliveryQualification(projectId, record.developmentId).catch(() => undefined),
+      deliveryDiff(record, delivery, merges, plan, reviews),
+      deliveryRoles(record, reviews),
+      service.tickets(projectId, record.developmentId),
+      mergeService.pendingDelivery(projectId, record.developmentId)
+    ]);
     const latestMerged = [...merges].reverse().find((merge) => merge.state === "merged");
     const retro = [...merges].reverse().find((merge) => merge.acceptance.retro)?.acceptance.retro;
     const waitingSync = pending
@@ -292,13 +305,15 @@ export function createDevelopmentDeliveryViewService({
    */
   async function deliveryPhases(
     projectId: string,
-    options: DevelopmentReadOptions = {}
+    options: DevelopmentReadOptions = {},
+    backendId = ports.backendId
   ): Promise<Record<string, DeliveryPhase>> {
     await project(projectId, options);
     await mergeService.replayBeforeRead(projectId, options);
     const service = await gateway();
+    if ("remote" in service.phaseReads) return service.phaseReads.remote(projectId, backendId);
     const [developments, reviews, merges, deliveries] = await Promise.all([
-      service.queryDevelopments(projectId, ports.backendId),
+      service.queryDevelopments(projectId, backendId),
       service.queryReviews(projectId),
       service.queryMerges(projectId),
       service.queryDeliveries(projectId)
@@ -314,26 +329,27 @@ export function createDevelopmentDeliveryViewService({
           `${record.createdAt}|${record.developmentId}` > `${held.createdAt}|${held.developmentId}`);
       if (newer) current.set(record.requirementId, record);
     }
-    // Plans and tickets are kept per development; their reads run side by side.
-    const entries = await Promise.all(
-      [...current].map(async ([requirementId, development]) => {
-        const id = development.developmentId;
-        const [plan, { tickets }] = await Promise.all([
-          service.reviewPlan(projectId, id),
-          service.tickets(projectId, id)
-        ]);
-        const delivery = deliveries.filter((entry) => entry.developmentId === id).at(-1);
-        const phase: DeliveryPhase = {
-          development,
-          ...(plan ? { plan } : {}),
-          reviews: reviews.filter((entry) => entry.developmentId === id),
-          merges: merges.filter((entry) => entry.developmentId === id),
-          ...(delivery ? { delivery } : {}),
-          tickets
-        };
-        return [requirementId, phase] as const;
-      })
+    if (!current.size) return {};
+    const records = await service.phaseReads.local(
+      projectId,
+      [...current.values()].map((record) => record.developmentId)
     );
+    const plans = new Map(records.plans.map((plan) => [plan.developmentId, plan]));
+    const ticketsByDevelopment = new Map(records.ticketSets.map((set) => [set.developmentId, set.tickets]));
+    const entries = [...current].map(([requirementId, development]) => {
+      const id = development.developmentId;
+      const plan = plans.get(id);
+      const delivery = deliveries.filter((entry) => entry.developmentId === id).at(-1);
+      const phase: DeliveryPhase = {
+        development,
+        ...(plan ? { plan } : {}),
+        reviews: reviews.filter((entry) => entry.developmentId === id),
+        merges: merges.filter((entry) => entry.developmentId === id),
+        ...(delivery ? { delivery } : {}),
+        tickets: ticketsByDevelopment.get(id) ?? []
+      };
+      return [requirementId, phase] as const;
+    });
     return Object.fromEntries(entries);
   }
 
@@ -397,9 +413,17 @@ export function createDevelopmentDeliveryViewService({
       ...(path === undefined ? [] : [path])
     ]);
     const truncated = raw.length > DELIVERY_PATCH_LIMIT;
+    const selected = path === undefined ? diff.files : diff.files.filter((entry) => entry.path === path);
     const contents: DeliveryFileContent[] = [];
-    for (const file of path === undefined ? diff.files : diff.files.filter((entry) => entry.path === path))
-      contents.push(await fileContent(workspace.directory, diff.head, file.path, path !== undefined));
+    // Bound simultaneous git processes while preserving the file order.
+    for (let index = 0; index < selected.length; index += 4)
+      contents.push(
+        ...(await Promise.all(
+          selected
+            .slice(index, index + 4)
+            .map((file) => fileContent(workspace.directory, diff.head, file.path, path !== undefined))
+        ))
+      );
     return {
       ...diff,
       ...(path === undefined ? {} : { path }),

@@ -319,13 +319,21 @@ export function registerMainLifecycle(
     stopMainIdleTimer();
     if (inboxClosed || !resident || turnActive || publishedIdleTurn !== turnId || mainIdleTimeoutMs <= 0)
       return;
-    const timer = setTimeout(async () => {
-      const idle = await canExitWhenIdle();
+    const timer = setTimeout(() => {
+      void checkIdle();
+    }, mainIdleTimeoutMs);
+    const checkIdle = async () => {
+      let idle = false;
+      try {
+        idle = await canExitWhenIdle();
+      } catch (error) {
+        console.error(`[Formicand] Main idle check failed: ${errorMessage(error)}`);
+      }
       // A new turn, Inbox wake or session close invalidates this check during its reads.
       if (idleTimer !== timer) return;
       if (idle) sessionContext?.shutdown();
       else touchMainActivity();
-    }, mainIdleTimeoutMs);
+    };
     idleTimer = timer.unref();
   };
   const canExitWhenIdle = async () => {
@@ -622,7 +630,7 @@ export function registerMainLifecycle(
           const signature = JSON.stringify([runningJobs, pending.pending, pending.callbackPending]);
           if (signature !== waitingFor) {
             waitingFor = signature;
-            updateRuntime({
+            void updateRuntime({
               runtimePhase: "waiting",
               runtimePendingDelegations: pending.pending.length + pending.callbackPending.length
             });

@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { createModelStreams, modelThinkingLevel } from "./model-provider.js";
 import { createHttpTransport } from "./http-transport.js";
 import { randomInt } from "node:crypto";
@@ -93,15 +94,16 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   try {
     url = new URL(input.baseUrl.trim());
   } catch {
-    throw new Error("请填写有效的 API 地址");
+    throw new RequestInputError("请填写有效的 API 地址");
   }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
-    throw new Error("API 地址需为不含凭据、查询参数或片段的 HTTP(S) 地址");
-  if (!/^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,159}$/.test(input.model)) throw new Error("请填写有效的模型 ID");
+    throw new RequestInputError("API 地址需为不含凭据、查询参数或片段的 HTTP(S) 地址");
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,159}$/.test(input.model))
+    throw new RequestInputError("请填写有效的模型 ID");
   if (!input.apiKey || input.apiKey.length > 4096 || /[\r\n\0]/.test(input.apiKey))
-    throw new Error("请填写有效的 API Key");
+    throw new RequestInputError("请填写有效的 API Key");
   if (input.supportsImages !== undefined && typeof input.supportsImages !== "boolean")
-    throw new Error("图像能力设置必须为布尔值");
+    throw new RequestInputError("图像能力设置必须为布尔值");
   const profile = parseConnectionProfile({ ...input }, connectionProfile(input));
   const format =
     profile.api === "openai-responses"
@@ -119,7 +121,7 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   ];
   if (fixture) {
     const match = /^data:(image\/[^;]+);base64,(.+)$/.exec(fixture.imageUrl);
-    if (!match) throw new Error("连接测试图片格式无效");
+    if (!match) throw new RequestInputError("连接测试图片格式无效");
     content.push({ type: "image", mimeType: match[1], data: match[2] });
   }
   const transport = createHttpTransport();
@@ -196,27 +198,28 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
     );
     result = await stream.result();
   } catch {
-    throw new Error(`连接失败或超时，请检查 API 地址、网络及服务的流式 ${format} 支持`);
+    throw new RequestInputError(`连接失败或超时，请检查 API 地址、网络及服务的流式 ${format} 支持`);
   } finally {
     await transport.close();
   }
-  if (status === 401 || status === 403) throw new Error("认证失败，请检查 API Key 和模型访问权限");
-  if (status === 429) throw new Error("服务请求受限，请检查额度或稍后重试");
+  if (status === 401 || status === 403)
+    throw new RequestInputError("认证失败，请检查 API Key 和模型访问权限");
+  if (status === 429) throw new RequestInputError("服务请求受限，请检查额度或稍后重试");
   if (status !== undefined && status >= 500)
-    throw new Error(`模型服务暂时不可用（HTTP ${status}），请稍后重试或联系服务商`);
+    throw new RequestInputError(`模型服务暂时不可用（HTTP ${status}），请稍后重试或联系服务商`);
   if (status === 404)
-    throw new Error(
+    throw new RequestInputError(
       (providerCode ?? modelErrorCode(result.errorMessage)) === "model_not_found"
         ? "服务返回 HTTP 404：当前 API 账号或分组无法使用此模型，请确认服务商的模型权限及可用状态，或选择可用的模型后重试"
         : "服务返回 HTTP 404：请求的接口或模型未找到，请检查 API 地址、模型 ID 及服务商的模型可用状态"
     );
   if (status !== undefined && status >= 400)
-    throw new Error(
+    throw new RequestInputError(
       `服务返回 HTTP ${status}，请检查消息格式、模型 ID、输出上限、推理参数、工具调用${input.supportsImages ? "和图像输入" : ""}支持`
     );
   // Provider errors and JSON parser diagnostics may contain secrets. Never forward them.
   if (result.stopReason === "error" || result.stopReason === "aborted")
-    throw new Error(
+    throw new RequestInputError(
       status === undefined
         ? "连接失败或超时，请检查 API 地址和网络"
         : `服务未返回有效的流式 ${format} JSON 或工具调用，请检查消息格式、参数和流式支持`
@@ -225,7 +228,7 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   const call = calls.find((block) => block.name === "formicand_connection_check");
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 工具调用由服务商响应体解析而来，SDK 类型声明 id 必填但实际可能缺失
   if (result.stopReason !== "toolUse" || calls.length !== 1 || !call?.id?.trim())
-    throw new Error("模型未返回有效的工具调用，当前连接无法用于 Agent 任务");
+    throw new RequestInputError("模型未返回有效的工具调用，当前连接无法用于 Agent 任务");
   const args = call.arguments;
   if (
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 工具参数同样来自服务商响应，arguments 可能是 null 而不是对象
@@ -236,11 +239,11 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
     typeof args.code !== "string" ||
     Object.keys(args).some((key) => !["status", "color", "code"].includes(key))
   )
-    throw new Error("模型未完成有效的工具调用，当前连接无法用于 Agent 任务");
+    throw new RequestInputError("模型未完成有效的工具调用，当前连接无法用于 Agent 任务");
   if (!input.supportsImages && (args.color !== "none" || args.code !== "none"))
-    throw new Error("模型返回的工具参数与测试请求不符，请重试连接测试");
+    throw new RequestInputError("模型返回的工具参数与测试请求不符，请重试连接测试");
   if (fixture && (args.color !== "blue" || args.code !== fixture.code))
-    throw new Error("工具调用通过，但模型未正确识别测试图片；请检查图像支持或取消图像输入选项");
+    throw new RequestInputError("工具调用通过，但模型未正确识别测试图片；请检查图像支持或取消图像输入选项");
   return {
     ok: true,
     model: input.model,

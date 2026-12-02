@@ -1,3 +1,4 @@
+import { readRunLedger } from "./run-ledger-read.js";
 import { lstat, open, readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { listTaskArtifacts, type Artifact } from "../workspace/artifact-store.js";
@@ -68,6 +69,7 @@ export async function readSubagentProgress(input: {
   runId: string;
   agentId?: string;
   artifacts?: Artifact[];
+  ledgerRead?: typeof readRunLedger;
 }): Promise<SubagentStatusSnapshot> {
   const runRoot = join(input.workspaceRoot, input.taskId, "runs", input.runId);
   const queue = await readJson<
@@ -91,7 +93,12 @@ export async function readSubagentProgress(input: {
   // One predicate for every terminal queue state, matching normalizeStatus.
   const terminalCall = (status: string | undefined) =>
     status === "completed" || status === "failed" || status === "cancelled" || status === "timed_out";
-  const events = await readJsonLines(join(runRoot, "run_events.jsonl"));
+  const events = await (input.ledgerRead ?? readRunLedger)(join(runRoot, "run_events.jsonl")).catch(
+    (error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+      throw error;
+    }
+  );
   const inbox = await readJson<Array<{ callId?: string; state: string }>>(
     join(runRoot, "agents", "main", "inbox-store.json"),
     []
@@ -316,28 +323,6 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
     return JSON.parse(await readFile(path, "utf8")) as T;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
-    throw error;
-  }
-}
-
-async function readJsonLines(
-  path: string
-): Promise<Array<{ type?: string; callId?: string; payload?: unknown }>> {
-  try {
-    const content = await readFile(path, "utf8");
-    return content
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .flatMap((line) => {
-        try {
-          return [JSON.parse(line) as { type?: string; callId?: string; payload?: unknown }];
-          // eslint-disable-next-line no-restricted-syntax -- run_events.jsonl 的行可能被截断或来自其它版本，跳过该行，其余事件仍要计入进度
-        } catch {
-          return [];
-        }
-      });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
 }

@@ -97,9 +97,10 @@ export function createBackendConnection({ management, settingsHost, showToast, o
   function render() {
     current = management.state();
     row.querySelector("[data-backend-status]").textContent = describe(current);
-    stateLine.textContent = current.error?.message
-      ? `${describe(current)} · ${current.error.message}`
-      : describe(current);
+    stateLine.textContent =
+      current.error?.message && current.error.message !== describe(current)
+        ? `${describe(current)} · ${current.error.message}`
+        : describe(current);
     if (!busy) input.value = current.baseUrl || location.origin;
     renderBanner();
   }
@@ -153,13 +154,18 @@ export function createBackendConnection({ management, settingsHost, showToast, o
 
   panel.querySelector("[data-backend-choose]").addEventListener("click", async () => {
     if (!desktopBackend || busy) return;
+    const choose = form.querySelector("[data-backend-choose]");
+    choose.disabled = true;
+    choose.setAttribute("aria-busy", "true");
     busy = true;
     errorLine.textContent = "";
     try {
       await desktopBackend.choose();
     } catch (error) {
-      errorLine.textContent = error.message;
+      errorLine.textContent = error?.message || ui("无法连接");
     } finally {
+      choose.disabled = false;
+      choose.removeAttribute("aria-busy");
       busy = false;
     }
   });

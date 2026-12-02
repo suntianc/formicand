@@ -462,7 +462,7 @@
   gap: 10px;
   max-width: min(560px, calc(100vw - 32px));
   padding: 8px 16px;
-  z-index: 100;
+  z-index: 2050;
   background: var(--ui-panel);
   border: 1px solid var(--ui-border);
   border-radius: 8px;

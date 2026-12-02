@@ -25,7 +25,11 @@ export function createResponsiveShell({
   const narrow = window.matchMedia?.("(max-width: 639px)") ?? { matches: false };
   // The drawer covers the work and observation panels, so they leave the tab
   // order and the accessibility tree while it is open.
-  const covered = [...document.querySelectorAll("#work-entry, #observe-entry")];
+  const covered = [
+    ...document.querySelectorAll(
+      "#work-entry, #observe-entry, #settings-entry, #observe-detail, #agent-pane, #app-titlebar"
+    )
+  ];
   let opener;
 
   const isOpen = () => body.classList.contains("sidebar-drawer-open");

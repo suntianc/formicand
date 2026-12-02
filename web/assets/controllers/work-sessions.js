@@ -13,6 +13,7 @@ export function createWorkSessions({
   newOperationId,
   currentSubmission,
   closeSessionMenu,
+  resetArtifactTask,
   markRead,
   resetRunControl,
   resetRequirements,
@@ -32,12 +33,7 @@ export function createWorkSessions({
     document.body.classList.remove("sidebar-mobile-open");
     state.selected = taskId;
     state.composingNew = false;
-    state.drawerTab = null;
-    state.drawerFile = null;
-    state.artifactDrawerOpen = false;
-    state.openFiles = [];
-    state.artifactCache.clear();
-    state.viewerTaskId = null;
+    resetArtifactTask();
     state.localMessages = [];
     resetRequirements();
     resetRunControl();
@@ -72,12 +68,7 @@ export function createWorkSessions({
     resetRunControl();
     composerModel.beginNew();
     state.localMessages = [];
-    state.drawerTab = null;
-    state.drawerFile = null;
-    state.artifactDrawerOpen = false;
-    state.openFiles = [];
-    state.artifactCache.clear();
-    state.viewerTaskId = null;
+    resetArtifactTask();
     resetRequirements();
     state.workspacePath = state.workspaceRoot;
     state.workspaceLabel = state.workspaceRoot ? workspaceDisplayName(state.workspaceRoot) : null;
@@ -186,10 +177,7 @@ export function createWorkSessions({
     state.composingNew = false;
     state.detail = { task, messages: [] };
     state.localMessages = [];
-    state.artifactDrawerOpen = false;
-    state.openFiles = [];
-    state.artifactCache.clear();
-    state.viewerTaskId = task.taskId;
+    resetArtifactTask(task.taskId);
     state.workspacePath = task.storageRoot || state.workspaceRoot;
     renderConversationList();
     return task.taskId;
@@ -210,7 +198,7 @@ export function createWorkSessions({
         body: {
           taskId: `task-${crypto.randomUUID()}`,
           messageId,
-          title: `${truncate(conversationTitle(source), 92)} · Fork`
+          title: `${truncate(conversationTitle(source), 92)} · ${ui("分叉")}`
         }
       });
     } catch (error) {

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { cp, readFile, readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { startDashboard } from "../../test/dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "../../test/http-request-body-fixture.mjs";
 
@@ -132,7 +132,11 @@ export async function cloneRounds(workspaceRoot, taskId, rounds) {
   for (let copy = 1; copy < rounds; copy += 1) {
     const offset = -copy * 120_000;
     const target = join(runs, `${source.name}-r${String(copy).padStart(4, "0")}`);
-    await cp(join(runs, source.name), target, { recursive: true });
+    // Synthetic history has no live process. Only the original Run owns cleanup.
+    await cp(join(runs, source.name), target, {
+      recursive: true,
+      filter: (path) => basename(path) !== "process.json"
+    });
     for (const name of files) {
       if (!original[name]) continue;
       // Each copy is its own round: ids that identify a message or request

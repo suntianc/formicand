@@ -285,7 +285,7 @@ html[data-theme] #toast.toast {
   right: 30px;
   bottom: auto;
   left: auto;
-  z-index: 60;
+  z-index: 2100;
   display: flex;
   width: 340px;
   max-width: calc(100vw - 36px);

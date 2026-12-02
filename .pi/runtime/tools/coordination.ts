@@ -150,7 +150,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       await writeSleep(context.workspaceRoot, context.taskId, sleep);
       // The lifecycle stays with the completion gate two hooks later: one
       // mechanism decides whether the Task is running, waiting or finished.
-      context.updateRuntime({
+      void context.updateRuntime({
         runtimePhase: "waiting",
         runtimeLastEvent: { type: "main_parked", summary: sleep.reason.slice(0, 240) }
       });
@@ -309,7 +309,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         ...(accepted.continuedFrom ? { continuedFrom: accepted.continuedFrom } : {}),
         ...(Array.isArray(accepted.dependsOn) ? { dependsOn: accepted.dependsOn } : {})
       };
-      context.updateRuntime({
+      void context.updateRuntime({
         runtimeRouting: { strategy: "async", reason: goal.slice(0, 240) },
         runtimeLastEvent: { type: "subagent_accepted", summary: `${callId}: ${goal.slice(0, 180)}` }
       });
@@ -367,7 +367,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           throw new Error(`question ${questionId} belongs to call ${question.callId}, not ${callId}`);
         if (question.status === "pending") {
           const answered = await context.questionStore.answer(context.taskId, questionId, message);
-          context.updateRuntime({
+          void context.updateRuntime({
             runtimeLastEvent: {
               type: "subagent_question_answered",
               summary: `${questionId}: ${message.slice(0, 180)}`
@@ -645,7 +645,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           verifiedAt: new Date().toISOString()
         }
       });
-      context.updateRuntime({
+      void context.updateRuntime({
         runtimePhase: "completed",
         runtimePendingDelegations: 0,
         runtimeLastEvent: { type: "task_completed", summary }
@@ -701,7 +701,7 @@ export async function askHumanAndWait(
       runId: context.mainRunId,
       reason: `waiting_for_human:${request.requestId}`
     });
-    context.updateRuntime({
+    void context.updateRuntime({
       runtimePhase: "waiting",
       runtimeLastEvent: { type: "human_question_created", summary: request.question.slice(0, 240) }
     });
@@ -722,7 +722,7 @@ export async function askHumanAndWait(
         .transitionTask(context.taskId, "running", { runId: context.mainRunId, reason: "human_answered" })
         // eslint-disable-next-line no-restricted-syntax -- 同步持久状态是回答后的尽力更新；runtime 事件已发出，写盘失败时下一次生命周期钩子按实际状态重算，不能因此丢掉答案结果
         .catch(() => {});
-      context.updateRuntime({
+      void context.updateRuntime({
         runtimePhase: "active",
         runtimeLastEvent: {
           type: "human_answer_received",
@@ -738,7 +738,7 @@ export async function askHumanAndWait(
       .transitionTask(context.taskId, "running", { runId: context.mainRunId, reason: "human_answer_timeout" })
       // eslint-disable-next-line no-restricted-syntax -- 超时后回到 running 的持久迁移同样是尽力更新；runtime 事件已更新，写盘失败由后续生命周期钩子重算，不能阻断超时结果返回
       .catch(() => {});
-    context.updateRuntime({
+    void context.updateRuntime({
       runtimePhase: "active",
       runtimeLastEvent: { type: "human_answer_timeout", summary: request.question.slice(0, 240) }
     });

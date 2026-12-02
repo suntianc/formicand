@@ -84,6 +84,7 @@ test("a pending file cannot open after backend switch or a failed viewer request
 
 test("only local raw task-artifact routes can be sent to the viewer", () => {
   assert.equal(isArtifactRawPath(path), true);
+  assert.equal(isArtifactRawPath(path.replace("/artifact?", "/project-file?")), true);
   for (const invalid of [
     "blob:http://127.0.0.1:1234/id",
     "https://example.com/api/tasks/t1/artifact?path=x&raw=1",

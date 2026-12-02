@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import type { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
 import { HumanRequestStore } from "../runtime/human.js";
 import { SubagentQuestionStore } from "../runtime/subagent-questions.js";
@@ -62,10 +63,10 @@ export function createTaskLifecycle({
         workspaceRoot,
         timeoutMs: 0
       });
-      if (work.pending.length) throw new Error(refusal);
+      if (work.pending.length) throw new RequestInputError(refusal);
     }
     if (!(await ensureMainProcess(taskId))) return false;
-    if (task.status === "paused" || (await taskTurnActive(taskId))) throw new Error(refusal);
+    if (task.status === "paused" || (await taskTurnActive(taskId))) throw new RequestInputError(refusal);
     return true;
   }
 
@@ -91,7 +92,7 @@ export function createTaskLifecycle({
       const location = await locateTask(taskId);
       const refusal = "请先停止任务，再删除会话";
       if ((await hasIdleMainToClose(location, refusal)) && !(await closeIdleMain(taskId)))
-        throw new Error(refusal);
+        throw new RequestInputError(refusal);
       await location.store.deleteTask(taskId);
     });
   }

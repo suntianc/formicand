@@ -1,3 +1,4 @@
+import { readRunLedger } from "./run-ledger-read.js";
 import { createHash } from "node:crypto";
 import { open, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -338,6 +339,7 @@ export async function readRunStatistics(input: {
   task: TaskRecord;
   active: boolean;
   nowMs?: number;
+  ledgerRead?: typeof readRunLedger;
 }) {
   const runId = input.task.activeRunId;
   const taskRoot = join(input.workspaceRoot, input.task.taskId);
@@ -350,20 +352,12 @@ export async function readRunStatistics(input: {
   const runs = await Promise.all(
     [...runIds].map(async (id) => {
       const runRoot = join(taskRoot, "runs", id);
-      const [metadata, queue, eventLog] = await Promise.all([
+      const [metadata, queue, events] = await Promise.all([
         readJson<{ createdAt?: string; updatedAt?: string }>(join(runRoot, "run.json"), {}),
         readJson<Array<{ stepId: string; agentId: string }>>(join(runRoot, "queue.json"), []),
         // eslint-disable-next-line no-restricted-syntax -- 该 Run 可能还没有 run_events.jsonl，读不到按空日志处理，其余 Run 照常统计
-        readFile(join(runRoot, "run_events.jsonl"), "utf8").catch(() => "")
+        (input.ledgerRead ?? readRunLedger)(join(runRoot, "run_events.jsonl")).catch(() => [])
       ]);
-      const events: TimedEvent[] = eventLog.split(/\r?\n/).flatMap((line) => {
-        try {
-          return [JSON.parse(line)];
-          // eslint-disable-next-line no-restricted-syntax -- run_events.jsonl 的行可能被截断或来自其它版本，跳过该行，其它事件仍参与时间线计算
-        } catch {
-          return [];
-        }
-      });
       const members = new Map(
         queue.filter((item) => item.agentId !== "main").map((item) => [item.agentId, item])
       );

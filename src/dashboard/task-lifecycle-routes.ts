@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { readJsonBody, sendJson } from "./http.js";
@@ -40,7 +41,7 @@ export async function handleTaskLifecycleRequest(
   if (request.method === "GET" && toolCallMatch) {
     const taskId = decodeURIComponent(toolCallMatch[1]);
     const safeId = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
-    if (!safeId.test(taskId)) throw new Error("unsafe task id");
+    if (!safeId.test(taskId)) throw new RequestInputError("unsafe task id");
     const callId = (url.searchParams.get("callId") ?? "").trim();
     if (!callId || callId.length > 256 || /[\0\r\n]/.test(callId)) {
       sendJson(response, 400, { error: "无效的工具调用标识" });
@@ -59,7 +60,7 @@ export async function handleTaskLifecycleRequest(
     const taskId = decodeURIComponent(trajectoryMatch[1]);
     const agentId = decodeURIComponent(trajectoryMatch[2]);
     const safeId = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
-    if (!safeId.test(taskId) || !safeId.test(agentId)) throw new Error("unsafe task or agent id");
+    if (!safeId.test(taskId) || !safeId.test(agentId)) throw new RequestInputError("unsafe task or agent id");
     const location = await locateTask(taskId);
     const task = location.task;
     const taskWorkspace = location.workspaceRoot;
@@ -68,7 +69,7 @@ export async function handleTaskLifecycleRequest(
       sendJson(response, 200, { entries: [], total: 0 });
       return;
     }
-    if (!safeId.test(runId)) throw new Error("unsafe run id");
+    if (!safeId.test(runId)) throw new RequestInputError("unsafe run id");
     if (agentId !== "main") {
       const queue = await readJsonFile<Array<{ agentId: string }>>(
         join(taskWorkspace, taskId, "runs", runId, "queue.json"),
@@ -148,12 +149,12 @@ export async function handleTaskLifecycleRequest(
         body.title.trim().length > 100 ||
         /[\0\r\n]/.test(body.title)
       )
-        throw new Error("会话名称需为 1–100 个字符");
+        throw new RequestInputError("会话名称需为 1–100 个字符");
       patch.title = body.title.trim();
     }
     for (const field of ["pinned", "archived"] as const) {
       if (body[field] !== undefined) {
-        if (typeof body[field] !== "boolean") throw new Error(`${field} 必须为布尔值`);
+        if (typeof body[field] !== "boolean") throw new RequestInputError(`${field} 必须为布尔值`);
         patch[field] = body[field];
       }
     }
@@ -185,7 +186,7 @@ export async function handleTaskLifecycleRequest(
       action !== "resume" &&
       action !== "complete"
     )
-      throw new Error("unsupported task action");
+      throw new RequestInputError("unsupported task action");
     const location = await locateTask(taskId);
     if (action === "pause") {
       const paused = await pauseTask(taskId);

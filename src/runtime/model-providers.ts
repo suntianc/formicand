@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import type { FormicandConfig } from "./config.js";
 import {
@@ -87,7 +88,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown, label: string, max: number): string {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max)
-    throw new Error(`${label}须为 1–${max} 个字符`);
+    throw new RequestInputError(`${label}须为 1–${max} 个字符`);
   return value.trim();
 }
 
@@ -96,16 +97,16 @@ function parseBaseUrl(value: unknown): string {
   try {
     url = new URL(typeof value === "string" ? value.trim() : "");
   } catch {
-    throw new Error("请填写有效的 HTTP(S) API 地址");
+    throw new RequestInputError("请填写有效的 HTTP(S) API 地址");
   }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
-    throw new Error("API 地址需使用 HTTP 或 HTTPS，不能包含凭据");
+    throw new RequestInputError("API 地址需使用 HTTP 或 HTTPS，不能包含凭据");
   return url.href.replace(/\/+$/, "");
 }
 
 function parseModelId(value: unknown): string {
   const id = typeof value === "string" ? value.trim() : "";
-  if (!MODEL_ID.test(id)) throw new Error(`模型 ID 不合法：${String(value)}`);
+  if (!MODEL_ID.test(id)) throw new RequestInputError(`模型 ID 不合法：${String(value)}`);
   return id;
 }
 
@@ -227,9 +228,9 @@ export function selectedConnection(config: FormicandConfig, input: Record<string
   const registry = modelConnections(config);
   const id = input.profileId === undefined ? registry.activeId : input.profileId;
   if (id === "" || id === undefined) return undefined;
-  if (typeof id !== "string") throw new Error("模型 ID 不合法");
+  if (typeof id !== "string") throw new RequestInputError("模型 ID 不合法");
   const profile = registry.profiles.find((p) => p.id === id);
-  if (!profile) throw new Error("模型不存在，请重新打开设置");
+  if (!profile) throw new RequestInputError("模型不存在，请重新打开设置");
   return profile;
 }
 
@@ -272,7 +273,7 @@ function usedBy(config: FormicandConfig, match: (profileId: string) => boolean):
 
 function assertUnused(config: FormicandConfig, match: (profileId: string) => boolean, what: string) {
   const uses = usedBy(config, match);
-  if (uses.length) throw new Error(`${what}正被使用：${uses.join("、")}。请先改选其他模型`);
+  if (uses.length) throw new RequestInputError(`${what}正被使用：${uses.join("、")}。请先改选其他模型`);
 }
 
 function withProviders(config: FormicandConfig, providers: ModelProvider[]): FormicandConfig {
@@ -281,7 +282,7 @@ function withProviders(config: FormicandConfig, providers: ModelProvider[]): For
 
 function findProvider(registry: ModelProviders, id: unknown): ModelProvider {
   const provider = registry.providers.find((entry) => entry.id === id);
-  if (!provider) throw new Error("模型供应商不存在，请刷新设置后重试");
+  if (!provider) throw new RequestInputError("模型供应商不存在，请刷新设置后重试");
   return provider;
 }
 
@@ -293,14 +294,15 @@ export function saveProvider(config: FormicandConfig, input: Record<string, unkn
   const registry = modelProviders(config);
   const previous = input.id === undefined ? undefined : findProvider(registry, input.id);
   if (input.preset !== undefined && (typeof input.preset !== "string" || !ID.test(input.preset)))
-    throw new Error("预置供应商不合法");
+    throw new RequestInputError("预置供应商不合法");
   if (input.enabled !== undefined && typeof input.enabled !== "boolean")
-    throw new Error("启用状态须为布尔值");
+    throw new RequestInputError("启用状态须为布尔值");
   if (input.supportsPromptCacheKey !== undefined && typeof input.supportsPromptCacheKey !== "boolean")
-    throw new Error("缓存键支持须为布尔值");
+    throw new RequestInputError("缓存键支持须为布尔值");
   const apiKey =
     typeof input.apiKey === "string" && input.apiKey.trim() ? input.apiKey.trim() : previous?.apiKey;
-  if (!apiKey || apiKey.length > 4096 || /[\r\n\0]/.test(apiKey)) throw new Error("请填写有效的 API Key");
+  if (!apiKey || apiKey.length > 4096 || /[\r\n\0]/.test(apiKey))
+    throw new RequestInputError("请填写有效的 API Key");
   const api = normalizeModelApi(input.api ?? previous?.api ?? "openai-completions");
   const enabled = input.enabled ?? previous?.enabled ?? true;
   if (previous && previous.enabled && !enabled)
@@ -348,7 +350,7 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
   const provider = findProvider(registry, input.providerId);
   const upsert = input.models === undefined ? [] : input.models;
   const remove = input.remove === undefined ? [] : input.remove;
-  if (!Array.isArray(upsert) || !Array.isArray(remove)) throw new Error("模型列表格式不合法");
+  if (!Array.isArray(upsert) || !Array.isArray(remove)) throw new RequestInputError("模型列表格式不合法");
   const removed = new Set(remove.map(parseModelId));
   assertUnused(
     config,
@@ -357,12 +359,12 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
   );
   const models = provider.models.filter((model) => !removed.has(model.id));
   for (const entry of upsert) {
-    if (!isRecord(entry)) throw new Error("模型列表格式不合法");
+    if (!isRecord(entry)) throw new RequestInputError("模型列表格式不合法");
     const id = parseModelId(entry.id);
     if (entry.name !== undefined && entry.name !== null && typeof entry.name !== "string")
-      throw new Error("模型名称须为文本");
+      throw new RequestInputError("模型名称须为文本");
     if (entry.supportsImages !== undefined && typeof entry.supportsImages !== "boolean")
-      throw new Error("图像能力设置必须为布尔值");
+      throw new RequestInputError("图像能力设置必须为布尔值");
     const index = models.findIndex((model) => model.id === id);
     const previous = index >= 0 ? models[index] : undefined;
     const name =
@@ -376,7 +378,7 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
     if (index >= 0) models[index] = next;
     else models.push(next);
   }
-  if (models.length > 500) throw new Error("单个供应商最多保存 500 个模型");
+  if (models.length > 500) throw new RequestInputError("单个供应商最多保存 500 个模型");
   const next = { ...provider, models };
   return withProviders(
     config,

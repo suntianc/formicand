@@ -3,7 +3,6 @@ import { formicandHome } from "../../scripts/data-home.cjs";
 import { backendPaths, inspectBackend } from "../dashboard/backend-instance.js";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
-import { id } from "../domain/types.js";
 import { SubagentWorker } from "./subagent-worker.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import { businessCommandEnvironment } from "../runtime/command-environment.js";
@@ -200,9 +199,6 @@ async function main() {
   }
 
   if (!apiKey || !baseUrl) fail("请先设置 FORMICAND_API_BASE 和 FORMICAND_API_KEY");
-
-  const taskId = parsed.options.task ?? `cli-task-${Date.now()}`;
-  const runId = parsed.options.run ?? id("run");
 
   if (command === "worker") {
     const workerTask = parsed.options.task;

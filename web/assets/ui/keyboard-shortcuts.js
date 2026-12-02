@@ -18,3 +18,28 @@ export function labelShellShortcuts(root) {
     if (hint) hint.textContent = primaryShortcut(key);
   }
 }
+
+export function bindRadioGroupKeys(root) {
+  root.addEventListener("keydown", (event) => {
+    if (
+      event.defaultPrevented ||
+      !["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+    )
+      return;
+    const group = event.target.closest?.('[role="radiogroup"]');
+    if (!group || !event.target.matches('button[role="radio"]')) return;
+    const radios = [...group.querySelectorAll('button[role="radio"]:enabled')];
+    const index = radios.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? radios.length - 1
+          : (index + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1) + radios.length) %
+            radios.length;
+    radios[next].focus();
+    radios[next].click();
+  });
+}

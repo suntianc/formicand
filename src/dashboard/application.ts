@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { createWebSearchSettings } from "./web-search-settings.js";
 import { createSkillService } from "./skill-service.js";
 import { createMcpService } from "./mcp-service.js";
@@ -11,9 +12,9 @@ import { createNodeResources } from "./node-resources.js";
 import { agentLocations, resolveAgent } from "../runtime/agent-definitions.js";
 import { homedir } from "node:os";
 import { pickDirectory } from "../platform/directory-picker.js";
-import { randomUUID } from "node:crypto";
+import { atomicWrite } from "../storage/atomic-file.js";
 import { existsSync } from "node:fs";
-import { mkdir, rename, stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { id, now } from "../domain/types.js";
@@ -175,10 +176,7 @@ export function createDashboardApplication(
       await withFileLock(path, async () => {
         const previous = existsSync(path) ? readFormicandConfig(projectRoot, { FORMICAND_CONFIG: path }) : {};
         const persisted = { ...previous, mainCapacity: next };
-        await mkdir(dirname(path), { recursive: true });
-        const temporary = `${path}.tmp-${randomUUID()}`;
-        await writeFile(temporary, `${JSON.stringify(persisted, null, 2)}\n`, { mode: 0o600 });
-        await rename(temporary, path);
+        await atomicWrite(path, `${JSON.stringify(persisted, null, 2)}\n`, { mode: 0o600 });
       });
       runtimeConfig.mainCapacity = next;
     },
@@ -510,13 +508,13 @@ export function createDashboardApplication(
 
   function normalizeModel(value: unknown): string | undefined {
     if (value === undefined || value === null || value === "") return undefined;
-    if (typeof value !== "string") throw new Error("model 必须是字符串");
+    if (typeof value !== "string") throw new RequestInputError("model 必须是字符串");
     const model = value.trim();
     // Model ids are passed to a child process as one argv item. Keep the
     // accepted alphabet deliberately narrow so a UI request can never turn
     // into shell syntax or an oversized environment value.
     if (!model || model.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(model))
-      throw new Error("model id 不合法");
+      throw new RequestInputError("model id 不合法");
     return model;
   }
 
@@ -563,19 +561,19 @@ export function createDashboardApplication(
 
   async function resolveWorkspacePath(value: unknown): Promise<string> {
     if (typeof value !== "string" || !value.trim() || !isAbsolute(value))
-      throw new Error("workspaceRoot 必须是本机绝对路径");
+      throw new RequestInputError("workspaceRoot 必须是本机绝对路径");
     const path = resolve(value);
     try {
-      if (!(await stat(path)).isDirectory()) throw new Error("workspaceRoot 不是目录");
+      if (!(await stat(path)).isDirectory()) throw new RequestInputError("workspaceRoot 不是目录");
     } catch (error) {
       if (error instanceof Error && error.message === "workspaceRoot 不是目录") throw error;
-      throw new Error("workspaceRoot 不存在或无法访问");
+      throw new RequestInputError("workspaceRoot 不存在或无法访问");
     }
     return path;
   }
 
   async function chooseLocalDirectory(): Promise<string | undefined> {
-    if (folderPickerOpen) throw new Error("文件夹选择窗口已经打开");
+    if (folderPickerOpen) throw new RequestInputError("文件夹选择窗口已经打开");
     folderPickerOpen = true;
     try {
       const selected = await pickDirectory();
@@ -586,7 +584,7 @@ export function createDashboardApplication(
   }
 
   async function switchWorkspace(nextRoot: string): Promise<void> {
-    if (activeRuns.size > 0) throw new Error("请先等待运行中的任务结束，再切换工作空间");
+    if (activeRuns.size > 0) throw new RequestInputError("请先等待运行中的任务结束，再切换工作空间");
     const root = await resolveWorkspacePath(nextRoot);
     computer.releaseSessions();
     workspaceRoot = root;
@@ -709,7 +707,10 @@ export function createDashboardApplication(
     taskListItem,
     appendRunEvent
   };
-  const server = createServer(createDashboardHandler(routes));
+  const handleRequest = createDashboardHandler(routes);
+  const server = createServer((request, response) => {
+    void handleRequest(request, response);
+  });
   server.once("listening", () => void mainCapacity.start());
   // Take over the Mains a previous backend left running before any management
   // call can be asked about them: close, pause, interrupt and insertion all

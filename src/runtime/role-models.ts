@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections, type ModelConnection } from "./model-providers.js";
 import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./model-profile.js";
@@ -300,7 +301,8 @@ function connectionFor(
   scope: string
 ): ModelConnection {
   const connection = registry.profiles.find((profile) => profile.id === profileId);
-  if (!connection) throw new Error(`${scope}不存在（${profileId}），请重新选择；不会改用其他连接`);
+  if (!connection)
+    throw new RequestInputError(`${scope}不存在（${profileId}），请重新选择；不会改用其他连接`);
   return connection;
 }
 
@@ -323,7 +325,7 @@ export function resolveModelRole(
   env: NodeJS.ProcessEnv = process.env
 ): ResolvedModelRole {
   const role = request.role ?? "main";
-  if (!isRoleKey(role)) throw new Error(`未知的模型角色：${String(request.role)}`);
+  if (!isRoleKey(role)) throw new RequestInputError(`未知的模型角色：${String(request.role)}`);
   const registry = modelConnections(config);
   const providers = Boolean(config.modelProviders);
   const explicitProfileId = request.profileId?.trim() || undefined;
@@ -348,7 +350,7 @@ export function resolveModelRole(
       ? env.FORMICAND_API_KEY || connection.apiKey || config.apiKey || ""
       : connection.apiKey || "";
     if (!apiKey)
-      throw new Error(
+      throw new RequestInputError(
         `${ROLE_LABELS[role]} 角色引用的模型连接「${connection.name}」缺少可用的 API Key，请在执行主机重新填写`
       );
     return {
@@ -461,7 +463,8 @@ export function resolveDelegatedModelRole(
   request: DelegatedModelRequest,
   env: NodeJS.ProcessEnv = {}
 ): ResolvedModelRole | undefined {
-  if (!isDelegatedModelRole(request.role)) throw new Error(`未知的委派角色：${String(request.role)}`);
+  if (!isDelegatedModelRole(request.role))
+    throw new RequestInputError(`未知的委派角色：${String(request.role)}`);
   const explicitProfileId = request.profileId?.trim() || undefined;
   const explicitModel = request.model?.trim() || undefined;
   if (
@@ -544,7 +547,7 @@ export function saveRoleSettings(
   config: FormicandConfig,
   input: { role: unknown; projectDirectory?: string; settings: unknown }
 ): FormicandConfig {
-  if (!isBuiltinRole(input.role)) throw new Error("请选择有效的内置 Agent");
+  if (!isBuiltinRole(input.role)) throw new RequestInputError("请选择有效的内置 Agent");
   const role = input.role;
   // The parser keeps only fields that are set, so an empty record means "follow the level above".
   const parsed = parseRoleSettings(input.settings, ROLE_LABELS[role]);
@@ -552,7 +555,7 @@ export function saveRoleSettings(
   if (settings?.profileId) {
     const registry = modelConnections(config);
     if (!registry.profiles.some((profile) => profile.id === settings.profileId))
-      throw new Error("模型不存在，请刷新设置后重试");
+      throw new RequestInputError("模型不存在，请刷新设置后重试");
   }
   const next: FormicandConfig = { ...config };
   const roles: RoleModelConfig = { version: 1, ...config.roleModels };

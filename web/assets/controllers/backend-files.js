@@ -71,5 +71,5 @@ export function createBackendFiles(management, showToast) {
     true
   );
 
-  return { mediaUrl: mediaObjectUrl, clear, hydrateImages };
+  return { mediaUrl: mediaObjectUrl, hasMedia: managedMedia.has, clear, hydrateImages };
 }

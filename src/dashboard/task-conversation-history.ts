@@ -1,3 +1,4 @@
+import { readRunLedger } from "../runtime/run-ledger-read.js";
 import { join } from "node:path";
 import type { TaskRecord } from "../domain/types.js";
 import {
@@ -31,9 +32,10 @@ async function conversationLifecycle(
   taskWorkspace: string,
   taskId: string,
   currentRunEvents: Record<string, unknown>[],
-  selectedRuns?: string[]
+  selectedRuns: string[] | undefined,
+  ledgerRead: typeof readRunLedger
 ) {
-  const timingEvents = await readTaskTimingEvents(taskWorkspace, taskId, selectedRuns);
+  const timingEvents = await readTaskTimingEvents(taskWorkspace, taskId, selectedRuns, ledgerRead);
   const recentById = new Map<string, Record<string, unknown>>();
   for (const item of currentRunEvents) {
     if (typeof item.eventId === "string") recentById.set(item.eventId, item);
@@ -65,7 +67,8 @@ export async function readConversationWindow(
   messageVersions: Awaited<ReturnType<typeof readMessageVersions>>,
   activeAtStart: boolean,
   currentRunEvents: Record<string, unknown>[],
-  window?: HistoryWindow
+  window?: HistoryWindow,
+  ledgerRead = readRunLedger
 ) {
   const runId = task.activeRunId;
   const sources = window && (await historySources(taskWorkspace, taskId, runId, task.version));
@@ -84,7 +87,7 @@ export async function readConversationWindow(
     let count = window.limit;
     for (;;) {
       selectedRuns = await recentHistoryRuns(taskWorkspace, taskId, eligible, runId, count, window.oldestRun);
-      records = await readTaskRuntimeEvents(taskWorkspace, taskId, selectedRuns, false, window);
+      records = await readTaskRuntimeEvents(taskWorkspace, taskId, selectedRuns, false, window, ledgerRead);
       if (selectedRuns.length === eligible.length) break;
       // Maintenance and recovery Runs can end without a user turn. Include older
       // Runs until the window covers the requested number of delivered inputs.
@@ -99,9 +102,15 @@ export async function readConversationWindow(
     }
   } else {
     selectedRuns = eligible;
-    records = await readTaskRuntimeEvents(taskWorkspace, taskId, selectedRuns, false, window);
+    records = await readTaskRuntimeEvents(taskWorkspace, taskId, selectedRuns, false, window, ledgerRead);
   }
-  const lifecycle = await conversationLifecycle(taskWorkspace, taskId, currentRunEvents, selectedRuns);
+  const lifecycle = await conversationLifecycle(
+    taskWorkspace,
+    taskId,
+    currentRunEvents,
+    selectedRuns,
+    ledgerRead
+  );
   const runtimeEvents = versionRuntimeEvents(records, messageVersions);
   const sessionEntries = await readJsonFile(
     join(taskWorkspace, taskId, "agents", "main", "context", "messages.json"),

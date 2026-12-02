@@ -250,13 +250,14 @@ export function createRequirementPanel({
     const path = artifact.relativePath;
     const name = artifact.displayName || baseName(path);
     const href = artifactRequestUrls(state.selected, path, artifactVersion(artifact)).downloadUrl;
-    return `<span class="rp-attachment${nested ? " is-nested" : ""}" role="button" tabindex="0" data-artifact="${esc(
+    const downloadLabel = esc(ui`下载 ${name}`);
+    return `<span class="rp-attachment${nested ? " is-nested" : ""}"><button type="button" class="rp-attachment-open" data-artifact="${esc(
       path
     )}" title="${esc(path || name)}">${fileIcon(path || name)}<span class="rp-attachment-name">${esc(
       label ?? name
-    )}</span><span class="rp-spacer"></span><a class="rp-download" href="${esc(href)}" download="${esc(
+    )}</span></button><a class="rp-download" href="${esc(href)}" download="${esc(
       name
-    )}" aria-label="${ui`下载 ${name}`}" title="${ui`下载 ${name}`}">${icon("download")}</a></span>`;
+    )}" aria-label="${downloadLabel}" title="${downloadLabel}">${icon("download")}</a></span>`;
   }
 
   /**

@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
@@ -93,17 +94,17 @@ export async function handleTaskConversationRequest(
         content: commandContent(body),
         apply: async () => {
           const goal = typeof body.goal === "string" ? stripReferencesBlock(body.goal).trim() : "";
-          if (goal.includes("\0")) throw new Error("消息包含不支持的二进制字符");
-          if (!goal) throw new Error("goal must not be empty");
+          if (goal.includes("\0")) throw new RequestInputError("消息包含不支持的二进制字符");
+          if (!goal) throw new RequestInputError("goal must not be empty");
           const requested = typeof body.taskId === "string" ? body.taskId : id("task");
-          if (!/^[a-zA-Z0-9._-]+$/.test(requested)) throw new Error("unsafe task id");
+          if (!/^[a-zA-Z0-9._-]+$/.test(requested)) throw new RequestInputError("unsafe task id");
           if (body.temporary === true || body.projectId === null) {
             if (
               body.workspaceRoot !== undefined ||
               body.projectDirectory !== undefined ||
               body.projectId != null
             )
-              throw new Error("临时会话不能同时指定项目或目录");
+              throw new RequestInputError("临时会话不能同时指定项目或目录");
             return {
               status: 201,
               body: await publishTask(
@@ -117,13 +118,14 @@ export async function handleTaskConversationRequest(
             };
           }
           if (body.temporary !== undefined && body.temporary !== false)
-            throw new Error("temporary 必须是布尔值");
-          if (body.temporaryWorkspaceRoot !== undefined) throw new Error("临时工作区仅用于临时会话");
+            throw new RequestInputError("temporary 必须是布尔值");
+          if (body.temporaryWorkspaceRoot !== undefined)
+            throw new RequestInputError("临时工作区仅用于临时会话");
           if (body.projectId !== undefined) {
             if (typeof body.projectId !== "string" || !body.projectId.trim())
-              throw new Error("projectId 必须是非空字符串");
+              throw new RequestInputError("projectId 必须是非空字符串");
             if (body.workspaceRoot !== undefined || body.projectDirectory !== undefined)
-              throw new Error("会话继承项目文件夹，请在项目设置中更改");
+              throw new RequestInputError("会话继承项目文件夹，请在项目设置中更改");
             return {
               status: 201,
               body: await publishTask(
@@ -134,7 +136,7 @@ export async function handleTaskConversationRequest(
               )
             };
           }
-          if (body.projectDirectory !== undefined) throw new Error("会话文件夹设置已移至项目");
+          if (body.projectDirectory !== undefined) throw new RequestInputError("会话文件夹设置已移至项目");
           const root =
             body.workspaceRoot === undefined
               ? ports.workspaceRoot()
@@ -261,7 +263,7 @@ export async function handleTaskConversationRequest(
         content: { ...commandContent(body), sourceTaskId },
         apply: async () => {
           const requested = typeof body.taskId === "string" ? body.taskId : id("task");
-          if (!/^[a-zA-Z0-9._-]+$/.test(requested)) throw new Error("unsafe task id");
+          if (!/^[a-zA-Z0-9._-]+$/.test(requested)) throw new RequestInputError("unsafe task id");
           const title = typeof body.title === "string" ? body.title.trim() : "";
           return {
             status: 201,
@@ -368,7 +370,8 @@ export async function handleTaskConversationRequest(
       return true;
     }
     const body = await readJsonBody(request);
-    if (typeof body.answer !== "string" || !body.answer.trim()) throw new Error("请先选择选项或填写回答");
+    if (typeof body.answer !== "string" || !body.answer.trim())
+      throw new RequestInputError("请先选择选项或填写回答");
     const result = await human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
       if (record.proposal?.kind !== "tickets") return;
       if (!ports.developments) throw new HttpError(503, "开发票服务不可用");
@@ -408,7 +411,7 @@ export async function handleTaskConversationRequest(
     const body = await readJsonBody(request);
     const delivery = body.delivery ?? "steer";
     if (delivery !== "steer" && delivery !== "followUp")
-      throw new Error("消息发送方式须为 steer 或 followUp");
+      throw new RequestInputError("消息发送方式须为 steer 或 followUp");
     let message = typeof body.message === "string" ? body.message.trim() : "";
     if (ports.uploads && body.attachmentIds !== undefined) {
       const files = await ports.uploads.attach(location.workspaceRoot, taskId, body.attachmentIds);

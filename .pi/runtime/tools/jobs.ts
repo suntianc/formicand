@@ -49,7 +49,7 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
       };
       await store.updateTask(context.taskId, { capabilities });
       await context.refreshCapabilities();
-      context.updateRuntime({
+      void context.updateRuntime({
         runtimeLastEvent: {
           type: "capabilities_granted",
           summary:

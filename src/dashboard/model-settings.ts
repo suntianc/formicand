@@ -1,7 +1,6 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
-import { dirname } from "node:path";
+import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandConfigPath, readFormicandConfig, type FormicandConfig } from "../runtime/config.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { testModelConnection } from "../runtime/model-connection.js";
@@ -84,11 +83,7 @@ export function createModelSettings(
     const extracted = takeHostCredentials(persisted);
     const credentials = retainProviderCredentials(mergeHostCredentials(store.value, extracted), persisted);
     if (hasHostCredentials(credentials) || existsSync(store.path)) await store.write(credentials);
-    await mkdir(dirname(path), { recursive: true });
-    const temporary = `${path}.tmp-${randomUUID()}`;
-    await writeFile(temporary, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
-    await rename(temporary, path);
-    await chmod(path, 0o600);
+    await atomicWrite(path, JSON.stringify(persisted, null, 2) + "\n", { mode: 0o600 });
     for (const key of ["baseUrl", "apiBase", "model", "apiKey", "reasoningLevels", "autoLimits"] as const)
       delete config[key];
     Object.assign(config, persisted);
@@ -105,7 +100,7 @@ export function createModelSettings(
    * address and key they started with, so a change applies from the next one.
    */
   const update = async (change: (previous: FormicandConfig) => FormicandConfig) => {
-    if (managed()) throw new Error("当前模型连接由启动环境管理，请在启动配置中修改");
+    if (managed()) throw new RequestInputError("当前模型连接由启动环境管理，请在启动配置中修改");
     await withFileLock(path, async () => {
       store.reload();
       if (store.error) throw new Error(store.error);
@@ -140,7 +135,7 @@ export function createModelSettings(
      */
     async listModels(value: Record<string, unknown>) {
       const provider = draft(value);
-      if (!provider.apiKey) throw new Error("请先填写 API Key");
+      if (!provider.apiKey) throw new RequestInputError("请先填写 API Key");
       const listed = (
         await catalogModels({
           ...config,
@@ -175,7 +170,7 @@ export function createModelSettings(
     },
     /** Probe one model of a provider with the real request path. */
     async test(value: Record<string, unknown>) {
-      if (managed()) throw new Error("当前模型连接由启动环境管理，请在启动配置中修改");
+      if (managed()) throw new RequestInputError("当前模型连接由启动环境管理，请在启动配置中修改");
       const provider = draft(value);
       const model = typeof value.model === "string" ? value.model.trim() : "";
       const saved = provider.saved?.models.find((entry) => entry.id === model);
@@ -242,7 +237,7 @@ export function createModelSettings(
     },
     /** Main reads it at each turn's end, so a running conversation follows it from its next turn. */
     async saveContextTrim(value: Record<string, unknown>) {
-      if (typeof value.enabled !== "boolean") throw new Error("enabled 必须为布尔值");
+      if (typeof value.enabled !== "boolean") throw new RequestInputError("enabled 必须为布尔值");
       const enabled = value.enabled;
       await update((previous) => {
         const next = { ...previous };

@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import { mkdir } from "node:fs/promises";
 import { recoverMessageEditTransaction } from "../runtime/main-message-edit-transaction.js";
 import { readTaskActivity, type TaskActivityMetrics } from "../runtime/activity-metrics.js";
@@ -50,7 +51,7 @@ export interface TaskLocation {
 import { dirname, join, resolve } from "node:path";
 import { TemporaryWorkspaceStore } from "../workspace/temporary-workspaces.js";
 import { GlobalWorkspaceCatalog } from "../workspace/global-catalog.js";
-import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
+import { LocalWorkspaceStore, TaskNotFound } from "../workspace/workspace-store.js";
 import {
   GlobalProjectCatalog,
   ProjectCatalogError,
@@ -249,17 +250,20 @@ export function createWorkspaceDirectory(
         return {
           workspaceRoot: root,
           store: taskStore,
-          task: await taskStore.readTask(taskId),
+          task:
+            task.projectId === project.projectId && task.projectCatalogPath === projectCatalog.filePath
+              ? task
+              : await taskStore.readTask(taskId),
           projectId: project.projectId,
           projectName: project.projectName,
           projectDirectory: project.projectDirectory
         };
         // A Task may belong to another registered workspace root.
       } catch (error) {
-        if (error instanceof ProjectCatalogError) throw error;
+        if (!(error instanceof TaskNotFound)) throw error;
       }
     }
-    throw new Error(`unknown task: ${taskId}`);
+    throw new RequestInputError(`unknown task: ${taskId}`);
   }
 
   async function taskListItem(location: TaskLocation): Promise<TaskListItem> {

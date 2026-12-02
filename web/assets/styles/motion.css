@@ -11,7 +11,8 @@
   z-index: -1;
   box-sizing: border-box;
   pointer-events: none;
-  will-change: transform, width, height;
+  transform-origin: top left;
+  will-change: transform;
 }
 
 /* Opening or closing a sidebar or panel: the grid eases between its columns
