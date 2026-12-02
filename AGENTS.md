@@ -64,6 +64,7 @@
 | `THIRD_PARTY_NOTICES.md`             | product      | global       |
 | `docs/en/README.md`                  | product      | 英文文档     |
 | `docs/README.md`                     | product      | 文档         |
+| `docs/browser-extension-privacy.md`  | product      | 浏览器扩展   |
 | `docs/hero/README.md`                | product      | 界面         |
 | `scripts/eval/README.md`             | product      | 测评         |
 | `scripts/eval/repo/README.md`        | product      | 测评示例     |

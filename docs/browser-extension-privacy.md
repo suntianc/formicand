@@ -1,0 +1,57 @@
+# Formicand Chrome Extension Privacy Policy
+
+## English
+
+### Scope and purpose
+
+The Formicand Chrome extension connects the current Chrome profile to the Formicand desktop app on the same computer. It lets a Formicand session look at webpages and carry out browser tasks at your request.
+
+### Data used for browser tasks
+
+- When a session uses the browser, the extension uses the URLs and titles of eligible open tabs to find pages. It follows navigation in a session’s working tabs so that observations refer to the current page.
+- When the session observes a working tab, the extension reads visible page text and supported controls. Results reflect the content displayed by the website. The extension filters recognized password, one-time-code, and payment-card input fields from its browser controls.
+- The extension stores the automatic connection setting, session connection state, and working tab and group identifiers in Chrome’s local extension storage.
+
+### Where the data goes
+
+The extension exchanges tab information, page observations, browser commands, and results with the local Formicand desktop app through Chrome Native Messaging. Working tabs use the existing browser profile and its sign-in state.
+
+Formicand can include browser observations in requests to the model endpoint you configure. If you choose a remote model endpoint, those observations can leave your device, and the provider’s own data practices apply. If you ask Formicand to perform an action on a website, the site receives the normal browser requests and any information submitted as part of that action.
+
+### Storage and controls
+
+You can turn off automatic connection in the extension’s toolbar menu. Manual interaction in a working tab can invalidate an observation or yield control. The extension uses a signal that indicates only that you interacted with the page. Chrome manages the local settings stored by the extension. Formicand’s desktop session history and local model request records may retain browser observations as part of your task history. Manage those records in Formicand and consult your chosen model provider for its retention policy.
+
+### Limited Use
+
+Formicand uses information from Chrome extension APIs to provide the browser feature described above and follows the Chrome Web Store User Data Policy, including its Limited Use requirements. [Chrome Web Store Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use)
+
+For privacy questions, use the project’s support channel. Keep account details and private browsing data out of public issues. [Formicand support](https://github.com/suntianc/formicand/issues)
+
+## 简体中文
+
+### 适用范围与用途
+
+Formicand Chrome 扩展把当前浏览器配置连接到同一台电脑上的 Formicand 桌面端，让 Formicand 会话按你的请求查看网页并完成浏览器操作。
+
+### 执行任务时处理的数据
+
+- 会话使用浏览器时，扩展根据可访问的已打开标签页的网址和标题查找网页，并根据工作标签页的导航状态判断页面是否已变化。
+- 会话查看工作标签页时，扩展读取网页可见文字和受支持的控件。观察结果取决于网站当前显示的内容。扩展从可操作控件中排除能够识别的密码、一次性验证码和银行卡输入框。
+- 扩展在 Chrome 本机扩展存储中保留自动连接设置、会话连接状态，以及工作标签页和标签组的标识。
+
+### 数据去向
+
+扩展通过 Chrome 本机消息通道将标签页信息、网页观察、操作指令和结果与 Formicand 桌面端交换。工作标签页沿用当前浏览器配置和登录状态。
+
+Formicand 可能把网页观察结果加入发往你配置的模型服务的请求。如果选择远程模型服务，这些内容可能传出本机，并受该服务自身的数据政策约束。你要求 Formicand 操作网页时，目标网站会收到正常的浏览器请求和你通过该操作提交的信息。
+
+### 存储与控制
+
+你可以在扩展的工具栏菜单里关闭自动连接。手动操作工作标签页时，扩展会用一个信号标记用户介入，使此前观察失效或交还控制权。Chrome 管理扩展的本机设置。网页观察结果可能随任务保存在 Formicand 桌面会话和本机模型请求记录中，可在桌面端管理相应记录。模型服务的数据保留方式以所选服务商的政策为准。
+
+### 有限使用
+
+Formicand 将通过 Chrome 扩展接口获取的信息用于提供上述浏览器功能，并遵守 Chrome 网上应用店的用户数据政策及有限使用要求。[Chrome 网上应用店有限使用政策](https://developer.chrome.com/docs/webstore/program-policies/limited-use)
+
+如有隐私问题，可通过项目支持渠道联系。请从公开问题中省去账号信息及私人浏览数据。[Formicand 支持](https://github.com/suntianc/formicand/issues)
