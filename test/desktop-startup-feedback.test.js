@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { connectBackend } from "../desktop/backend.cjs";
 import { desktopPaths } from "../desktop/paths.cjs";
-import { launchWithFeedback } from "../desktop/startup-feedback.cjs";
+import { launchWithFeedback, showStartupView } from "../desktop/startup-feedback.cjs";
 
 async function setup(t) {
   const logs = await mkdtemp(join(tmpdir(), "formicand-startup-"));
@@ -179,4 +179,96 @@ test("missing packaged backend records a reason and supports retry before the se
   assert.equal(result, "quit");
   assert.equal((await f.records()).at(-1).reason, "missing_file");
   await assert.rejects(access(join(paths.logs, "backend.log")), { code: "ENOENT" });
+});
+
+function fakeHost({ insertCSS = async () => {} } = {}) {
+  const handlers = {};
+  const windowHandlers = {};
+  const host = { pages: [], removed: 0, closed: 0, focused: 0 };
+  class WebContentsView {
+    constructor() {
+      this.webContents = {
+        loadURL: async (url) => host.pages.push(decodeURIComponent(url.slice(url.indexOf(",") + 1))),
+        on: (event, handler) => (handlers[event] = handler),
+        setWindowOpenHandler: (handler) => (handlers.open = handler),
+        isDestroyed: () => host.closed > 0,
+        close: () => host.closed++,
+        focus: () => host.focused++,
+        insertCSS
+      };
+    }
+    setBackgroundColor() {}
+    setBounds() {}
+  }
+  const window = {
+    getContentSize: () => [800, 600],
+    contentView: { addChildView() {}, removeChildView: () => host.removed++ },
+    on() {},
+    once: (event, handler) => (windowHandlers[event] = handler),
+    removeListener() {},
+    isDestroyed: () => false
+  };
+  host.click = (url) => handlers["will-navigate"]({ url, preventDefault() {} });
+  host.openWindow = (url) => handlers.open({ url });
+  host.closeWindow = () => windowHandlers.closed();
+  host.show = (openLog = () => {}) =>
+    showStartupView({
+      window,
+      WebContentsView,
+      labels: { loading: "L", log: "G", failed: "F", retry: "R", quit: "Q" },
+      openLog
+    });
+  return host;
+}
+
+test("the startup view answers its buttons from links, including a modifier click, and escapes its detail", async () => {
+  const host = fakeHost();
+  let logs = 0;
+  const view = host.show(() => logs++);
+  view.loading();
+  assert.match(host.pages[0], /role="status">L</);
+  const choice = view.fail("<b>reason</b>");
+  assert.match(host.pages[1], /&lt;b&gt;reason/);
+  assert.equal(host.focused, 1);
+  host.click("https://startup.invalid/log");
+  assert.deepEqual(host.openWindow("https://startup.invalid/retry"), { action: "deny" });
+  assert.equal(await choice, "retry");
+  host.click("https://example.com/");
+  assert.equal(logs, 1);
+});
+
+test("closing the startup view removes it once even when the page never applies the fade", async () => {
+  const host = fakeHost({ insertCSS: () => new Promise(() => {}) });
+  const view = host.show();
+  view.close();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(host.removed, 1);
+  view.close();
+  host.closeWindow();
+  assert.equal(host.removed, 1);
+});
+
+test("closing the window ends a wait on the failure page", async () => {
+  const host = fakeHost();
+  const choice = host.show().fail("x");
+  host.closeWindow();
+  assert.equal(await choice, undefined);
+});
+
+test("quitting the app ends a wait on the failure page and removes the view", async (t) => {
+  const f = await setup(t);
+  const quit = new AbortController();
+  f.fail = () => {
+    setImmediate(() => quit.abort());
+    return new Promise(() => {});
+  };
+  const result = await launchWithFeedback({
+    ...f,
+    signal: quit.signal,
+    launch: async () => {
+      throw new Error("offline");
+    }
+  });
+  assert.equal(result, undefined);
+  assert.deepEqual(f.events, ["hidden"]);
 });

@@ -219,8 +219,11 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
 }
 const desktopMotion = installDesktopMotion(ipcMain, () => mainWindow, trust);
 
+// Quitting ends a wait on the startup failure page, which otherwise holds the quit sequence.
+const startupQuit = new AbortController();
 function launchWindowBackend(window) {
   return launchWithFeedback({
+    signal: startupQuit.signal,
     window,
     logs: paths.logs,
     language: language.get(),
@@ -755,6 +758,7 @@ app.on("before-quit", (event) => {
         return;
       }
     }
+    startupQuit.abort();
     await startupPromise;
     await updates?.dispose();
     // The backend keeps serving, and with it every task it already accepted.

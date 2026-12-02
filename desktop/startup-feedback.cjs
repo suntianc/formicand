@@ -161,12 +161,19 @@ function showStartupView({ window, WebContentsView, labels, openLog }) {
         console.warn("Could not show startup status", error.code);
     });
   };
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
-  contents.on("will-navigate", (event) => {
-    event.preventDefault();
-    const action = actionLinks[event.url];
+  const act = (url) => {
+    const action = actionLinks[url];
     if (action === "log") openLog();
     else if (action) answer?.(action);
+  };
+  // A middle or modifier click asks for a new window; it still means the same button.
+  contents.setWindowOpenHandler(({ url }) => {
+    act(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event) => {
+    event.preventDefault();
+    act(event.url);
   });
   window.contentView.addChildView(view);
   resize();
@@ -177,6 +184,8 @@ function showStartupView({ window, WebContentsView, labels, openLog }) {
     /** Resolves with "retry" or "quit", or undefined when the view goes away first. */
     fail: (detail) => {
       render(failurePage(labels, detail), true);
+      // Keyboard users reach the buttons without first clicking the page.
+      contents.focus();
       return new Promise((resolve) => {
         answer = (choice) => {
           answer = undefined;
@@ -184,13 +193,13 @@ function showStartupView({ window, WebContentsView, labels, openLog }) {
         };
       });
     },
-    /** Fades out over the dashboard, which has loaded underneath. */
+    /** Fades out over the dashboard, which has loaded underneath; removal never waits on the page. */
     close: () => {
       if (contents.isDestroyed()) return remove();
-      void contents.insertCSS("body{opacity:0}").then(
-        () => setTimeout(remove, fadeMs),
-        () => remove()
-      );
+      contents.insertCSS("body{opacity:0}").catch((error) => {
+        if (!contents.isDestroyed()) console.warn("Could not fade startup status", error.message);
+      });
+      setTimeout(remove, fadeMs);
     }
   };
 }
@@ -224,6 +233,15 @@ function createStartupTrace(file) {
   return { id, mark, lastStage: () => lastStage, flush: () => writes };
 }
 
+/** Waits for the failure page's choice; quitting the app ends the wait without a choice. */
+function failureChoice(view, detail, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve(undefined);
+    signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+    void view.fail(detail).then(resolve);
+  });
+}
+
 async function launchWithFeedback({
   launch,
   window,
@@ -232,6 +250,7 @@ async function launchWithFeedback({
   openLog,
   showView,
   cancelled,
+  signal,
   delayMs = 1500
 }) {
   const file = join(logs, "desktop-startup.jsonl");
@@ -263,8 +282,10 @@ async function launchWithFeedback({
         await trace.flush();
       }
       if (!failureReason || cancelled() || window.isDestroyed()) return;
-      const choice = await open().fail(
-        reasons[failureReason][labels === copy.en ? 1 : 0] + " (" + failureReason + ")"
+      const choice = await failureChoice(
+        open(),
+        reasons[failureReason][labels === copy.en ? 1 : 0] + " (" + failureReason + ")",
+        signal
       );
       if (choice === "quit") return "quit";
       if (choice !== "retry") return;
