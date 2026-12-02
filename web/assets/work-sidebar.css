@@ -466,10 +466,6 @@ html[data-theme] .conversation-item-title .conversation-question {
   background: var(--color-warn);
   box-shadow: 0 0 6px var(--color-warn);
 }
-html[data-theme] .conversation-item.active .conversation-question {
-  background: transparent;
-  box-shadow: 0 0 6px var(--color-accent);
-}
 /* Row state at rest: a pin for pinned sessions. On hover, keyboard focus or
    while its menu is open the row offers pin and archive instead; the title
    fades out under them at the same width. */

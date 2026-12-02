@@ -290,7 +290,9 @@ export function createSessionCatalog({
       } else {
         const task = record.payload;
         if (!task || typeof task.taskId !== "string") return;
-        if (index >= 0) state.tasks[index] = { ...state.tasks[index], ...task };
+        // The payload is the whole catalog entry, and a flag that turned off is
+        // left out of it, so it replaces the old entry instead of merging over it.
+        if (index >= 0) state.tasks[index] = task;
         else state.tasks.unshift(task);
         if (state.selected === task.taskId) acceptCatalogMetadata(task);
       }
