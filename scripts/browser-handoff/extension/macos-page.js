@@ -228,6 +228,79 @@
     function result(ok, text, dispatchStatus = "not_sent") {
       return { ok, text, dispatchStatus };
     }
+    const textTypes = ["text", "search", "email", "url", "tel", "number"];
+    // Pasted text travels in the event itself, so the system clipboard is never read or replaced.
+    // Without a control ID, the page's single web terminal or its focused editor receives it.
+    function paste(cmd) {
+      let el;
+      if (cmd.elementId) {
+        const entry = elements.get(cmd.elementId);
+        elements.clear();
+        if (
+          !entry ||
+          !entry.el.isConnected ||
+          !visible(entry.el) ||
+          entry.fingerprint !== fingerprint(entry.el)
+        )
+          return result(false, "页面已变化，请重新观察");
+        el = entry.el;
+      } else {
+        const terminals = document.querySelectorAll(".xterm-helper-textarea");
+        el =
+          terminals.length === 1
+            ? terminals[0]
+            : document.activeElement !== document.body
+              ? document.activeElement
+              : null;
+      }
+      if (!el || sensitive(el) || el.matches(":disabled,[aria-disabled=true]"))
+        return result(false, "没有可以接收粘贴的位置，请观察后用 elementId 指定输入框");
+      const data = new DataTransfer();
+      data.setData("text/plain", cmd.text);
+      showCursor(el.closest(".xterm") || el, false);
+      const taken = !el.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+      );
+      // xterm.js reads the event's text without cancelling it.
+      if (!taken && !el.classList.contains("xterm-helper-textarea")) {
+        const field =
+          el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLInputElement && textTypes.includes(el.type));
+        if (!field || el.readOnly)
+          return result(
+            false,
+            "页面没有接收粘贴内容，请重新观察；需要时调用 show 后在原生窗口输入",
+            "unknown"
+          );
+        // A script paste has no default action, so insert at the caret as a real paste would.
+        const start = el.selectionStart ?? el.value.length,
+          end = el.selectionEnd ?? start;
+        const proto =
+          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value").set.call(
+          el,
+          el.value.slice(0, start) + cmd.text + el.value.slice(end)
+        );
+        el.dispatchEvent(
+          new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: cmd.text })
+        );
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (cmd.enter)
+        for (const type of ["keydown", "keypress", "keyup"])
+          el.dispatchEvent(
+            new KeyboardEvent(type, {
+              key: "Enter",
+              code: "Enter",
+              keyCode: 13,
+              which: 13,
+              charCode: type === "keypress" ? 13 : 0,
+              bubbles: true,
+              cancelable: true
+            })
+          );
+      return result(true, "粘贴已发出，请重新观察结果", "sent");
+    }
     function execute(cmd) {
       if (paused) return result(false, "已暂停");
       if (!native && document.activeElement instanceof HTMLIFrameElement) {
@@ -244,6 +317,7 @@
         if (!marker && !document.hidden) showCursor(undefined, false);
         return result(true, observe());
       }
+      if (cmd.operation === "paste") return paste(cmd);
       const entry = elements.get(cmd.elementId);
       elements.clear();
       if (
@@ -285,8 +359,7 @@
         const proto =
           el instanceof HTMLTextAreaElement
             ? HTMLTextAreaElement.prototype
-            : el instanceof HTMLInputElement &&
-                ["text", "search", "email", "url", "tel", "number"].includes(el.type)
+            : el instanceof HTMLInputElement && textTypes.includes(el.type)
               ? HTMLInputElement.prototype
               : null;
         if (!proto || el.readOnly) return result(false, "字段不支持填写");

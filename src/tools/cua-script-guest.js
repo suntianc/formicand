@@ -341,23 +341,21 @@ export function installCuaGuest() {
         );
       return matches[index].id;
     }
-    async act(operation, target, value) {
-      const elementId = await this.control(target);
+    async input(fields) {
       this.snapshot = null;
       this.requiresObservation = true;
       try {
-        const result = await call("browser_handoff", {
-          operation,
-          pageId: this.pageId,
-          elementId,
-          ...(value === undefined ? {} : { value })
-        });
+        const result = await call("browser_handoff", { ...fields, pageId: this.pageId });
         this.requiresObservation = false;
         return result;
       } catch (error) {
         if (error.dispatchStatus === "not_sent") this.requiresObservation = false;
         throw error;
       }
+    }
+    async act(operation, target, value) {
+      const elementId = await this.control(target);
+      return this.input({ operation, elementId, ...(value === undefined ? {} : { value }) });
     }
     click(target) {
       return this.act("click", target);
@@ -367,6 +365,17 @@ export function installCuaGuest() {
     }
     select(target, value) {
       return this.act("select", target, value);
+    }
+    // Without a target the page's web terminal or focused editor receives the text.
+    async paste(text, options = {}) {
+      if (this.requiresObservation) throw observationRequired();
+      const elementId = options.target === undefined ? undefined : await this.control(options.target);
+      return this.input({
+        operation: "paste",
+        text,
+        ...(elementId === undefined ? {} : { elementId }),
+        ...(options.enter === true ? { enter: true } : {})
+      });
     }
     show() {
       return call("browser_handoff", { operation: "show", pageId: this.pageId });

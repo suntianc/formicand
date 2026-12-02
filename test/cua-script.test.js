@@ -577,3 +577,37 @@ test("Chrome pages find controls by name, observe again after input and count on
   assert.equal(calls.length, 1);
   assert.equal(lost.details.dispatchStatus ?? lost.details.calls[0].dispatchStatus, "unknown");
 });
+
+test("Chrome paste sends text to the page's terminal or a named field and counts as input", async (t) => {
+  const vm = controller(t),
+    calls = [];
+  const dispatch = async (name, params) => {
+    calls.push(params);
+    if (params.operation === "observe")
+      return result({
+        ok: true,
+        text: JSON.stringify({ controls: [{ id: "a/0", role: "textarea", name: "Notes" }] })
+      });
+    return result({ ok: true, text: "粘贴已发出", dispatchStatus: "sent" });
+  };
+  const run = await vm.execute(
+    {
+      code: "const page = cua.chrome.use('p1'); await page.paste('ls -la', {enter: true}); await page.paste('a\\nb', {target: {name: 'Notes'}});"
+    },
+    dispatch
+  );
+  assert.equal(run.isError, undefined);
+  assert.deepEqual(calls, [
+    { operation: "paste", text: "ls -la", enter: true, pageId: "p1" },
+    { operation: "observe", pageId: "p1" },
+    { operation: "paste", text: "a\nb", elementId: "a/0", pageId: "p1" }
+  ]);
+  assert.deepEqual(
+    run.details.calls.map((call) => [call.operation, call.dispatchStatus]),
+    [
+      ["paste", "sent"],
+      ["observe", undefined],
+      ["paste", "sent"]
+    ]
+  );
+});

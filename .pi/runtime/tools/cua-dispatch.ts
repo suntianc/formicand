@@ -131,7 +131,8 @@ export function createCuaDispatcher(pi: ExtensionAPI) {
         name === "computer_act" ||
           name === "computer_open_app" ||
           name === "browser_act" ||
-          (name === "browser_handoff" && ["open", "click", "fill", "select"].includes(String(operation)))
+          (name === "browser_handoff" &&
+            ["open", "click", "fill", "select", "paste"].includes(String(operation)))
       );
     }
   }
