@@ -12,9 +12,12 @@ export function createBrowserGrant({
   host,
   version,
   task,
+  taskKey,
   initiallyPaused = false,
   label,
   groupCopy,
+  taskGroupOf,
+  adoptCopy,
   copiesReady,
   isCopy,
   site,
@@ -33,6 +36,7 @@ export function createBrowserGrant({
   const sessions = new Map();
   const ids = new Map();
   const copiedSources = new Set();
+  let ownGroup = -1;
   const removedFromGroup = new Set();
   let active = true,
     connected = false,
@@ -86,7 +90,10 @@ export function createBrowserGrant({
     if (discovering) changed.add(tab.id);
     const origin = site(tab.url);
     let s = sessions.get(tab.id);
-    if (!opening && !s?.working && (copiedSources.has(tab.id) || isCopy(tab))) {
+    // A page this Task already copied into its group stays its working page.
+    const adopted =
+      !s && !opening && tab.groupId >= 0 && tab.groupId === ownGroup && !copiedSources.has(tab.id);
+    if (!adopted && !opening && !s?.working && (copiedSources.has(tab.id) || isCopy(tab))) {
       remove(tab.id);
       return;
     }
@@ -123,7 +130,7 @@ export function createBrowserGrant({
     const title = tab.title?.slice(0, 256) || origin;
     if (!s) {
       s = {
-        working: opening,
+        working: opening || adopted,
         opening,
         registry: sessions,
         leaveGroup: () => {
@@ -135,6 +142,7 @@ export function createBrowserGrant({
         tabId: tab.id,
         windowId: tab.windowId,
         task,
+        taskKey,
         label,
         origin,
         url: tab.url.slice(0, 2048),
@@ -144,6 +152,10 @@ export function createBrowserGrant({
         ready: false,
         epoch: 0
       };
+      if (adopted && !adoptCopy(s, tab)) {
+        remove(tab.id);
+        return;
+      }
       sessions.set(tab.id, s);
       ids.set(s.id, s);
       postState(s);
@@ -414,6 +426,7 @@ export function createBrowserGrant({
       await handshake.promise;
       if (!active) throw Error(chrome.i18n.getMessage("session_access_ended"));
       await copiesReady;
+      ownGroup = await taskGroupOf(taskKey);
       connected = true;
       discovering = true;
       const tabs = await chrome.tabs.query({});

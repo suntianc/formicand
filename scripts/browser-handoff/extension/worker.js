@@ -22,6 +22,25 @@ const copiesReady = chrome.storage.local.get(null).then(async (saved) => {
 function forgetCopy(id) {
   if (copies.delete(id)) void chrome.storage.local.remove(copyKey(id));
 }
+// Each browser request of a Task opens a new connection, so the Task's group is
+// remembered by its stable key: later copies join it instead of starting another.
+const taskGroupKey = (taskKey) => "taskGroup:" + taskKey;
+async function taskGroupOf(taskKey) {
+  if (!taskKey) return -1;
+  const key = taskGroupKey(taskKey);
+  const groupId = (await chrome.storage.local.get(key))[key];
+  if (!Number.isInteger(groupId)) return -1;
+  if (await chrome.tabGroups.get(groupId).catch(() => null)) return groupId;
+  await chrome.storage.local.remove(key);
+  return -1;
+}
+// A copy this Task made earlier and no live connection owns is the Task's own page again.
+function adoptCopy(s, tab) {
+  if (owners.has(tab.id) || tab.groupId < 0 || copies.get(tab.id) !== tab.groupId) return false;
+  owners.set(tab.id, s);
+  s.groupId = tab.groupId;
+  return true;
+}
 let layout = Promise.resolve();
 function serializeLayout(fn) {
   const next = layout.then(fn, fn);
@@ -37,14 +56,17 @@ const connections = connectConversations({
   host,
   version,
   updatePopup,
-  start: ({ id: task, label, initiallyPaused }, ended) =>
+  start: ({ id: task, label, taskKey, initiallyPaused }, ended) =>
     (macOS ? createMacGrant : createBrowserGrant)({
       host,
       version,
       task,
+      taskKey,
       label,
       initiallyPaused,
       groupCopy,
+      taskGroupOf,
+      adoptCopy,
       copiesReady,
       isCopy: (tab) => owners.has(tab.id) || (tab.groupId >= 0 && copies.get(tab.id) === tab.groupId),
       site,
@@ -125,13 +147,32 @@ async function groupCopy(s, groupName) {
   await serializeLayout(async () => {
     if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
     const peer = [...owners.values()].find(
-      (p) => p !== s && p.task === s.task && p.windowId === s.windowId && p.groupId >= 0
+      (p) =>
+        p !== s &&
+        (s.taskKey ? p.taskKey === s.taskKey : p.task === s.task) &&
+        p.windowId === s.windowId &&
+        p.groupId >= 0
     );
-    const groupId = await chrome.tabs.group({ tabIds: s.tabId, ...(peer ? { groupId: peer.groupId } : {}) });
+    let existing = peer?.groupId ?? -1;
+    if (existing < 0) {
+      const saved = await taskGroupOf(s.taskKey);
+      const group = saved >= 0 ? await chrome.tabGroups.get(saved).catch(() => null) : null;
+      if (group?.windowId === s.windowId) existing = saved;
+    }
+    // A later request of the same Task keeps its group under the name it asks for now.
+    if (existing >= 0 && groupName && (await chrome.tabGroups.get(existing)).title !== groupName)
+      await chrome.tabGroups.update(existing, { title: groupName });
+    const groupId = await chrome.tabs.group({
+      tabIds: s.tabId,
+      ...(existing >= 0 ? { groupId: existing } : {})
+    });
     s.groupId = groupId;
     copies.set(s.tabId, groupId);
-    await chrome.storage.local.set({ [copyKey(s.tabId)]: groupId });
-    if (!peer)
+    await chrome.storage.local.set({
+      [copyKey(s.tabId)]: groupId,
+      ...(s.taskKey ? { [taskGroupKey(s.taskKey)]: groupId } : {})
+    });
+    if (existing < 0)
       await chrome.tabGroups.update(groupId, {
         title: groupName || "Formicand · " + s.label.slice(0, 35),
         color: macOS ? groupColors[Math.floor(Math.random() * groupColors.length)] : "cyan"
