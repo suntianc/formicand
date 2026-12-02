@@ -9,7 +9,6 @@
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
     channel?.disconnect();
     channel = port;
-    let paused = true;
     // After show, the Agent drives this tab with native input, which is trusted too.
     let native = false;
     let elements = new Map();
@@ -116,22 +115,19 @@
       layoutObserver = new PerformanceObserver(schedule);
       layoutObserver.observe({ type: "layout-shift" });
     }
-    function suspend() {
-      paused = true;
+    function invalidateObservation() {
       elements.clear();
       resetCursor();
     }
+    // The user may work in the same page; their input only outdates the Agent's control ids.
     function human(event) {
-      if (!event.isTrusted || paused || native) return;
-      suspend();
-      port.postMessage({ type: "takeover" });
+      if (event.isTrusted && !native) invalidateObservation();
     }
     function frameFocus() {
+      // Input in an embedded document does not bubble into this one.
       setTimeout(() => {
-        if (!paused && !native && document.activeElement instanceof HTMLIFrameElement) {
-          suspend();
-          port.postMessage({ type: "takeover" });
-        }
+        if (channel === port && !native && document.activeElement instanceof HTMLIFrameElement)
+          invalidateObservation();
       }, 0);
     }
     addEventListener("blur", frameFocus);
@@ -141,7 +137,7 @@
     for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
     document.addEventListener("visibilitychange", visibility);
     port.onDisconnect.addListener(() => {
-      suspend();
+      invalidateObservation();
       if (channel === port) channel = undefined;
       for (const kind of ["pointerdown", "keydown", "beforeinput"]) removeEventListener(kind, human, true);
       removeEventListener("blur", frameFocus);
@@ -302,15 +298,8 @@
       return result(true, "粘贴已发出，请重新观察结果", "sent");
     }
     function execute(cmd) {
-      if (paused) return result(false, "已暂停");
-      if (!native && document.activeElement instanceof HTMLIFrameElement) {
-        suspend();
-        port.postMessage({ type: "takeover" });
-        return result(false, "用户正在子页面中操作");
-      }
       if (verificationPage()) {
-        suspend();
-        port.postMessage({ type: "takeover" });
+        invalidateObservation();
         return result(false, "请用户输入验证码");
       }
       if (cmd.operation === "observe") {
@@ -385,16 +374,11 @@
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
       if (message.type === "show-cursor") {
-        if (!paused && !marker && !document.hidden) showCursor(undefined, false);
+        if (!marker && !document.hidden) showCursor(undefined, false);
         return;
       }
       if (message.type === "clear-cursor") {
         resetCursor();
-        return;
-      }
-      if (message.type === "policy") {
-        suspend();
-        paused = message.paused;
         return;
       }
       if (message.type === "native") {

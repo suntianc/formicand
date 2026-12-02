@@ -547,7 +547,7 @@ Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通
 
 扩展界面随 Chrome 或 Edge 的界面语言显示简体中文或英文，其他语言使用英文。
 
-在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。同一会话结束控制后再用网页，仍接着用原来的副本和页面 ID，不再复制原标签。扩展菜单可以暂停或结束当前会话。长文本或多行文本用扩展的 `paste` 以粘贴事件送进网页，不读也不改系统剪贴板；不指定控件时送到页面里的网页终端或当前编辑器，`enter: true` 会接着按回车。网页终端这类画布内容扩展读不到，`observe` 会返回 `nativeInput`；Agent 先试 `paste`，页面不接收时再用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续，这些原生点击和按键不会被扩展当成用户接手。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
+在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。同一会话结束控制后再用网页，仍接着用原来的副本和页面 ID，不再复制原标签。长文本或多行文本用扩展的 `paste` 以粘贴事件送进网页，不读也不改系统剪贴板；不指定控件时送到页面里的网页终端或当前编辑器，`enter: true` 会接着按回车。网页终端这类画布内容扩展读不到，`observe` 会返回 `nativeInput`；Agent 先试 `paste`，页面不接收时再用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。扩展不会自行暂停或结束 Agent：用户在同一网页里点击或输入，只会让 Agent 下次动作前重新观察；遇到验证码时 Agent 在对话里请用户输入；要停下 Agent 就在 Formicand 里停止任务。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
 
 ### 操作本机窗口
 

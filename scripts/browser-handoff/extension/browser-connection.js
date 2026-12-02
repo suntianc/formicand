@@ -1,22 +1,19 @@
 // One discovery port per browser profile. Receivers appear only after a conversation requests the browser.
-export function connectConversations({ host, version, start, updatePopup, platformReady }) {
+export function connectConversations({ host, version, start, updatePopup, platformReady, taskControls }) {
   const scopes = new Map();
   let tasks = new Map(),
     stopped = {},
-    paused = {},
     automatic = true,
     watcher,
     reason = "",
     live = false;
   const retryAlarm = "formicand-browser-reconnect";
-  const ready = Promise.all([
-    chrome.storage.local.get(["automatic", "stopped", "pausedTasks"]),
-    platformReady
-  ]).then(([values]) => {
-    automatic = values.automatic !== false;
-    stopped = values.stopped || {};
-    paused = values.pausedTasks || {};
-  });
+  const ready = Promise.all([chrome.storage.local.get(["automatic", "stopped"]), platformReady]).then(
+    ([values]) => {
+      automatic = values.automatic !== false;
+      if (taskControls()) stopped = values.stopped || {};
+    }
+  );
   function saveStopped() {
     return chrome.storage.local.set({ stopped: { ...stopped } });
   }
@@ -26,13 +23,13 @@ export function connectConversations({ host, version, start, updatePopup, platfo
   const stopKey = (task) => (task.taskKey ? "task:" + task.taskKey : task.id);
   function startTask(task) {
     if (!automatic || stopped[stopKey(task)] || scopes.has(task.id)) return;
-    const scope = start({ ...task, initiallyPaused: Boolean(paused[stopKey(task)]) }, (action) => {
+    const scope = start(task, (action) => {
       if (scopes.get(task.id) !== scope) return;
       scopes.delete(task.id);
-      if (action === "ended" || action === "disconnected") {
+      if (taskControls() && (action === "ended" || action === "disconnected")) {
         stopped[stopKey(task)] = true;
         void saveStopped();
-      } else if (action === "failed") retry();
+      } else if (action === "failed" || action === "disconnected") retry();
       updatePopup();
     });
     scopes.set(task.id, scope);
@@ -99,9 +96,9 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         connections: [...tasks.values()].map((t) => ({
           ...t,
           stopped: Boolean(stopped[stopKey(t)]),
-          paused: scopes.get(t.id)?.paused || false,
           connected: scopes.has(t.id)
-        }))
+        })),
+        taskControls: taskControls()
       };
     },
     async toggle(enabled) {
@@ -129,19 +126,6 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         delete stopped[id];
         await saveStopped();
         startTask(tasks.get(id));
-      } else if (op === "resume") {
-        delete paused[stopKey(tasks.get(id))];
-        await chrome.storage.local.set({ pausedTasks: { ...paused } });
-        delete stopped[stopKey(tasks.get(id))];
-        await saveStopped();
-        if (scope) scope.resume();
-        else startTask(tasks.get(id));
-      } else if (op === "pause" && scope) {
-        scope.pause();
-        if (tasks.get(id).taskKey) {
-          paused[stopKey(tasks.get(id))] = true;
-          await chrome.storage.local.set({ pausedTasks: { ...paused } });
-        }
       } else if (op === "end") {
         stopped[stopKey(tasks.get(id))] = true;
         await saveStopped();

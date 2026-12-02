@@ -13,7 +13,6 @@ export function createBrowserGrant({
   version,
   task,
   recordKey,
-  initiallyPaused = false,
   label,
   groupCopy,
   recordOf,
@@ -26,7 +25,6 @@ export function createBrowserGrant({
   dispatch,
   forget,
   postState,
-  pause,
   reply,
   navigated,
   failure,
@@ -42,8 +40,6 @@ export function createBrowserGrant({
   const removedFromGroup = new Set();
   let active = true,
     connected = false,
-    paused = initiallyPaused,
-    pauseKey,
     heartbeat;
   const changed = new Set();
   let discovering = false;
@@ -52,13 +48,12 @@ export function createBrowserGrant({
     cursorRevision = 0;
   async function refreshCursor() {
     const s = cursorPage;
-    if (!s || paused || s.paused || !active) return;
+    if (!s || !active) return;
     const rev = ++cursorRevision;
     try {
       const tab = await chrome.tabs.get(s.tabId);
       const bounds = await backgroundCursorBounds(tab);
-      if (rev !== cursorRevision || s !== cursorPage || s.paused || paused || !active || ids.get(s.id) !== s)
-        return;
+      if (rev !== cursorRevision || s !== cursorPage || !active || ids.get(s.id) !== s) return;
       native.postMessage({ type: "cursor-visibility", pageId: s.id, bounds: bounds ?? null });
       s.page?.postMessage({ type: bounds ? "clear-cursor" : "show-cursor" });
     } catch {
@@ -152,7 +147,6 @@ export function createBrowserGrant({
         url: tab.url.slice(0, 2048),
         title,
         native,
-        paused,
         ready: false,
         epoch: 0
       };
@@ -188,16 +182,13 @@ export function createBrowserGrant({
     if (!site(url) || target.username || target.password) throw Error("只支持普通网页地址");
     const sourceId = source?.id;
     const current = () =>
-      active &&
-      !paused &&
-      (!parent || (!parent.paused && parent.current === id)) &&
-      (!source || (!source.paused && ids.get(sourceId) === source));
+      active && (!parent || parent.current === id) && (!source || ids.get(sourceId) === source);
     if (!current()) throw Error("原页操作已中断");
     const windowId =
       source?.windowId ??
       parent?.windowId ??
       (await chrome.windows.getLastFocused({ windowTypes: ["normal"] })).id;
-    if (!current()) throw Error("会话已暂停");
+    if (!current()) throw Error("原页操作已中断");
     const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: false });
     let navigating = false;
     try {
@@ -218,7 +209,7 @@ export function createBrowserGrant({
       if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
       if (!source && !parent && id) {
         const bounds = await backgroundCursorBounds(tab).catch(() => undefined);
-        if (!current() || sessions.get(tab.id) !== s) throw Error("会话已暂停");
+        if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
         moveCursorTo(s);
         if (bounds) native.postMessage({ type: "cursor", id, pageId: s.id, bounds });
       }
@@ -267,21 +258,6 @@ export function createBrowserGrant({
       chrome.tabs.onRemoved.removeListener(closed);
     }
   }
-  function setPaused(next) {
-    paused = next;
-    native.postMessage({ type: "browser", paused });
-    for (const s of ids.values()) {
-      if (next) {
-        pause(s);
-        s.bound?.();
-      } else if (s.paused) {
-        s.paused = false;
-        s.page?.postMessage({ type: "policy", paused: false });
-        postState(s);
-      }
-    }
-    updatePopup();
-  }
   // Bring a page to the front of its window, for native input the extension cannot provide.
   async function showPage(id, s) {
     const tab = await chrome.tabs.update(s.tabId, { active: true });
@@ -313,7 +289,7 @@ export function createBrowserGrant({
           });
         return;
       }
-      if (!s || s.paused || paused) throw Error("网页授权已结束或暂停");
+      if (!s) throw Error("网页授权已结束");
       if (message.command.operation === "show") {
         await showPage(message.id, s);
         return;
@@ -332,8 +308,7 @@ export function createBrowserGrant({
         await addDetail(original.url, undefined, undefined, s);
       }
       if (!s.ready) await waitForDocument(s.tabId);
-      if (!active || s.paused || paused || ids.get(message.command.pageId) !== s)
-        throw Error("页面已变化，请重新观察");
+      if (!active || ids.get(message.command.pageId) !== s) throw Error("页面已变化，请重新观察");
       if (!s.ready) {
         const ready = Promise.withResolvers();
         s.bound = ready.resolve;
@@ -347,8 +322,7 @@ export function createBrowserGrant({
         }
       }
       if (!active) return;
-      if (s.paused || paused || !s.ready || ids.get(message.command.pageId) !== s)
-        throw Error("网页尚未就绪，请重新观察");
+      if (!s.ready || ids.get(message.command.pageId) !== s) throw Error("网页尚未就绪，请重新观察");
       if (s.nativeInput && message.command.operation !== "observe") {
         s.nativeInput = false;
         s.page?.postMessage({ type: "native", on: false });
@@ -418,15 +392,11 @@ export function createBrowserGrant({
           version,
           browserName: navigator.userAgent.includes("Edg/") ? "Edge" : "Chrome"
         });
-        native.postMessage({ type: "browser", paused });
       } else if (message.type === "browser-ready") {
         reportIndex = message.capabilities?.includes("indexed") === true;
         handshake.resolve();
       } else if (message.type === "command") void command(message);
-      else if (message.type === "pause") {
-        pauseKey = message.key;
-        setPaused(true);
-      } else if (message.error) handshake.reject(Error(message.error));
+      else if (message.error) handshake.reject(Error(message.error));
     });
     chrome.tabs.onActivated.addListener(refreshCursor);
     chrome.windows.onFocusChanged.addListener(refreshCursor);
@@ -458,9 +428,6 @@ export function createBrowserGrant({
   }
   return {
     label,
-    get paused() {
-      return paused || [...sessions.values()].some((s) => s.paused);
-    },
     start,
     index,
     remove,
@@ -469,14 +436,6 @@ export function createBrowserGrant({
       copiedSources.delete(tabId);
       remove(tabId);
     },
-    end,
-    pause: () => setPaused(true),
-    resume() {
-      if (pauseKey) {
-        native.postMessage({ type: "resume", key: pauseKey });
-        pauseKey = undefined;
-      }
-      setPaused(false);
-    }
+    end
   };
 }
