@@ -166,12 +166,13 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
             controlAvailable: status.controlAvailable,
             reason: status.reason
           },
-          nextStep: !status.available
-            ? supportsWindowsBrowserHandoff
-              ? "当前原生桌面驱动不可用。已登录网页请启用 attached_browser，独立浏览使用 browser。"
-              : String(status.reason || "执行主机的窗口驱动不可用。")
-            : !access?.connected
-              ? "请用户在执行主机打开与后端版本一致的 Formicand 桌面版。"
+          // Without a desktop host the backend does not ask the driver, so connect first.
+          nextStep: !access?.connected
+            ? "请用户在执行主机打开与后端版本一致的 Formicand 桌面版。"
+            : !status.available
+              ? supportsWindowsBrowserHandoff
+                ? "当前原生桌面驱动不可用。已登录网页请启用 attached_browser，独立浏览使用 browser。"
+                : String(status.reason || "执行主机的窗口驱动不可用。")
               : !permitted
                 ? "请用户在执行主机桌面版的设置 › 窗口访问中开启屏幕录制和辅助功能，随后继续原任务。"
                 : session?.state === "active"

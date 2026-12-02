@@ -64,6 +64,8 @@ export interface ComputerDriver {
   projectWindow?: ProjectWindow;
   stopProjections?(): void;
   exclusiveDesktop?: boolean;
+  /** Answering status starts a helper process that keeps running until the driver is reset. */
+  statusStartsHelper?: boolean;
   actionTypes?: readonly GuiAction["type"][];
   status(signal?: AbortSignal, includeWindows?: boolean): Promise<ComputerStatus>;
   boundTarget?(target: ComputerWindow, sessionId: string, signal?: AbortSignal): Promise<ComputerWindow>;
