@@ -154,3 +154,40 @@ lines.on("line", line => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a capture macOS holds back tells the Agent to have the user check the permission notification", async () => {
+  const { MacCaptureHost } = await import("../dist/src/gui/macos-share-process.js");
+  const root = await mkdtemp(join(tmpdir(), "formicand-capture-stalled-"));
+  const executable = join(root, "helper.cjs");
+  const broker = new MacCaptureHost(executable, 150);
+  try {
+    // Like ReplayKit waiting on the user: the request is read and never answered.
+    await writeFile(executable, `#!${process.execPath}\nprocess.stdin.resume();\n`, { mode: 0o700 });
+    const target = {
+      pid: 11,
+      windowId: 12,
+      bundleId: "org.formicand.one",
+      application: "One",
+      title: "Test"
+    };
+    const live = new AbortController();
+    await assert.rejects(
+      broker.project(live.signal, 0, () => {}, target),
+      (error) => {
+        assert.equal(error.status, 408);
+        assert.equal(error.errorCode, "driver_timeout");
+        assert.equal(error.dispatchStatus, "not_sent");
+        assert.match(error.message, /通知中心/);
+        return true;
+      }
+    );
+    // A caller that gives up itself still sees its own reason.
+    const cancelled = new AbortController();
+    const pending = broker.observe(target, cancelled.signal);
+    cancelled.abort(new Error("caller stopped"));
+    await assert.rejects(pending, /caller stopped/);
+  } finally {
+    broker.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
