@@ -28,9 +28,12 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   registerImageTools(cuaBridge.capturePi, toolContext);
   registerSearchTools(pi, projectDirectory);
   registerWebSearchTools(pi, web);
-  registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace);
+  let browserTools: ReturnType<typeof registerBrowserTools> | undefined;
+  registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace, (active) =>
+    browserTools?.setHandoffCursorSuppressed(active)
+  );
   const handoffGroups = registerBrowserHandoff(cuaBridge.capturePi, toolContext);
-  const browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
+  browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
   pi.on("agent_end", async () => {
     await browserTools.releaseHandoff();
   });

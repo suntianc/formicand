@@ -11,6 +11,7 @@
     channel = port;
     // After show, the Agent drives this tab with native input, which is trusted too.
     let native = false;
+    let cursorAllowed = true;
     let elements = new Map();
     let marker, anchor, frame, resizeObserver, layoutObserver;
     function resetCursor() {
@@ -65,7 +66,7 @@
     function showCursor(el, click) {
       resetCursor();
       el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-      if (document.hidden) return;
+      if (document.hidden || !cursorAllowed) return;
       marker = document.createElement("span");
       marker.setAttribute("aria-hidden", "true");
       marker.style.cssText =
@@ -374,10 +375,12 @@
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
       if (message.type === "show-cursor") {
+        cursorAllowed = true;
         if (!marker && !document.hidden) showCursor(undefined, false);
         return;
       }
       if (message.type === "clear-cursor") {
+        cursorAllowed = false;
         resetCursor();
         return;
       }
@@ -386,6 +389,10 @@
         return;
       }
       if (message.type !== "command") return;
+      if (typeof message.showCursor === "boolean") {
+        cursorAllowed = message.showCursor;
+        if (!cursorAllowed) resetCursor();
+      }
       let reply;
       try {
         reply = execute(message.command);

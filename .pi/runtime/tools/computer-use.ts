@@ -19,7 +19,12 @@ class ComputerRequestError extends Error {
 
 /** Tools reach windows while the executor host's desktop app is connected and its system permissions are granted. */
 type WindowRef = { pid: number; windowId: number };
-export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDirectory?: string) {
+export function registerComputerTools(
+  pi: ExtensionAPI,
+  taskId: string,
+  taskDirectory?: string,
+  onCursorActive?: (active: boolean) => void
+) {
   if (!process.env.FORMICAND_DASHBOARD_URL) return;
   const launchUrl = process.env.FORMICAND_DASHBOARD_URL;
   const visual = createVisualFeedback(taskDirectory);
@@ -90,20 +95,27 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
       return { nextStep: "投递结果不确定。先只读观察核对实际效果，再决定是否重发。" };
     return {};
   }
-  const failed = (error: unknown): RuntimeToolResult => ({
-    ...text({
-      error: errorMessage(error),
-      ...(error instanceof ComputerRequestError
-        ? { status: error.status, ...error.metadata }
-        : {
-            errorCode:
-              error instanceof Error && error.name === "AbortError" ? "cancelled" : "invalid_argument",
-            dispatchStatus: "not_sent"
-          }),
-      ...(error instanceof ComputerRequestError ? recovery(error) : {})
-    }),
-    isError: true
-  });
+  const failed = (error: unknown): RuntimeToolResult => {
+    if (
+      error instanceof ComputerRequestError &&
+      ["target_closed", "no_session", "session_ended"].includes(String(error.metadata.errorCode))
+    )
+      onCursorActive?.(false);
+    return {
+      ...text({
+        error: errorMessage(error),
+        ...(error instanceof ComputerRequestError
+          ? { status: error.status, ...error.metadata }
+          : {
+              errorCode:
+                error instanceof Error && error.name === "AbortError" ? "cancelled" : "invalid_argument",
+              dispatchStatus: "not_sent"
+            }),
+        ...(error instanceof ComputerRequestError ? recovery(error) : {})
+      }),
+      isError: true
+    };
+  };
   async function feedback(
     result: Record<string, unknown>,
     supportsImages: boolean,
@@ -170,6 +182,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
       try {
         const result = await request("", undefined, signal);
         const session = result.session as { state?: string } | null;
+        onCursorActive?.(session?.state === "active");
         const access = result.access as { connected?: boolean } | undefined;
         const status = await request("", undefined, signal, true);
         const permitted = status.screenRecording !== false && status.accessibility !== false;
@@ -246,7 +259,10 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     }),
     async execute(_id, params, signal) {
       try {
-        return text(await request("/select", params, signal));
+        const result = await request("/select", params, signal);
+        const session = result.session as { state?: string } | null;
+        onCursorActive?.(session?.state === "active");
+        return text(result);
       } catch (error) {
         return failed(error);
       }
@@ -259,7 +275,9 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     parameters: Type.Object({ sessionId: Type.String() }),
     async execute(_id, params, signal) {
       try {
-        return text(await request("/release", params, signal));
+        const result = await request("/release", params, signal);
+        onCursorActive?.(false);
+        return text(result);
       } catch (error) {
         return failed(error);
       }
@@ -394,6 +412,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
           try {
             const { pid, windowId } = opened[0];
             const selected = await request("/select", { pid, windowId, mode: "control" }, signal);
+            onCursorActive?.((selected.session as { state?: string } | null)?.state === "active");
             const session = selected.session as { sessionId: string };
             const observation = await request("/observe", { sessionId: session.sessionId }, signal);
             return await observedResult(

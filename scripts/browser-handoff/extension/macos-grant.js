@@ -45,15 +45,33 @@ export function createBrowserGrant({
   let discovering = false;
   let reportIndex = false;
   let cursorPage,
-    cursorRevision = 0;
+    cursorRevision = 0,
+    cursorSuppressed = false;
+  function clearCursor(s) {
+    ++cursorRevision;
+    const target = s ?? cursorPage;
+    if (!target) return;
+    if (cursorPage === target) cursorPage = undefined;
+    target.page?.postMessage({ type: "clear-cursor" });
+    if (active && connected)
+      native.postMessage({ type: "cursor-visibility", pageId: target.id, bounds: null });
+  }
   async function refreshCursor() {
     const s = cursorPage;
-    if (!s || !active) return;
+    if (!s || !active || s.nativeInput || cursorSuppressed) return;
     const rev = ++cursorRevision;
     try {
       const tab = await chrome.tabs.get(s.tabId);
       const bounds = await backgroundCursorBounds(tab);
-      if (rev !== cursorRevision || s !== cursorPage || !active || ids.get(s.id) !== s) return;
+      if (
+        rev !== cursorRevision ||
+        s !== cursorPage ||
+        !active ||
+        s.nativeInput ||
+        cursorSuppressed ||
+        ids.get(s.id) !== s
+      )
+        return;
       native.postMessage({ type: "cursor-visibility", pageId: s.id, bounds: bounds ?? null });
       s.page?.postMessage({ type: bounds ? "clear-cursor" : "show-cursor" });
     } catch {
@@ -137,6 +155,7 @@ export function createBrowserGrant({
           remove(s.tabId);
         },
         addDetail,
+        cursorSuppressed: () => cursorSuppressed,
         id: adopted ? saved.pageId : crypto.randomUUID(),
         tabId: tab.id,
         windowId: tab.windowId,
@@ -207,11 +226,13 @@ export function createBrowserGrant({
       if (!s) throw Error("详情页不可操作");
       await groupCopy(s, groupName);
       if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
-      if (!source && !parent && id) {
+      if (!source && !parent && id && !cursorSuppressed) {
         const bounds = await backgroundCursorBounds(tab).catch(() => undefined);
         if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
-        moveCursorTo(s);
-        if (bounds) native.postMessage({ type: "cursor", id, pageId: s.id, bounds });
+        if (!cursorSuppressed) {
+          moveCursorTo(s);
+          if (bounds) native.postMessage({ type: "cursor", id, pageId: s.id, bounds });
+        }
       }
       navigating = true;
       await chrome.tabs.update(tab.id, { url });
@@ -260,9 +281,10 @@ export function createBrowserGrant({
   }
   // Bring a page to the front of its window, for native input the extension cannot provide.
   async function showPage(id, s) {
-    const tab = await chrome.tabs.update(s.tabId, { active: true });
     s.nativeInput = true;
+    clearCursor(s);
     s.page?.postMessage({ type: "native", on: true });
+    const tab = await chrome.tabs.update(s.tabId, { active: true });
     await chrome.windows.update(tab.windowId, { focused: true });
     if (active)
       native.postMessage({
@@ -327,7 +349,7 @@ export function createBrowserGrant({
         s.nativeInput = false;
         s.page?.postMessage({ type: "native", on: false });
       }
-      moveCursorTo(s);
+      if (!s.nativeInput && !cursorSuppressed) moveCursorTo(s);
       await dispatch(s, message);
     } catch (error) {
       // A task tab that failed to load shows Chrome's error page, which no script can enter.
@@ -395,6 +417,9 @@ export function createBrowserGrant({
       } else if (message.type === "browser-ready") {
         reportIndex = message.capabilities?.includes("indexed") === true;
         handshake.resolve();
+      } else if (message.type === "cursor-suppressed") {
+        cursorSuppressed = message.suppressed === true;
+        if (cursorSuppressed) clearCursor();
       } else if (message.type === "command") void command(message);
       else if (message.error) handshake.reject(Error(message.error));
     });

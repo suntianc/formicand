@@ -230,7 +230,10 @@ async function bind(s) {
       s.ready = true;
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
-      if (macOS && s.nativeInput) port.postMessage({ type: "native", on: true });
+      if (macOS && s.nativeInput) {
+        port.postMessage({ type: "native", on: true });
+        port.postMessage({ type: "clear-cursor" });
+      }
       postState(s);
       return;
     }
@@ -262,7 +265,9 @@ async function dispatch(s, message) {
   const epoch = s.epoch;
   try {
     const tab = await chrome.tabs.get(s.tabId);
-    const bounds = macOS ? await backgroundCursorBounds(tab).catch(() => undefined) : undefined;
+    const suppressed = macOS && (s.nativeInput || s.cursorSuppressed?.() === true);
+    const bounds =
+      macOS && !suppressed ? await backgroundCursorBounds(tab).catch(() => undefined) : undefined;
     if (s.registry.get(s.tabId) !== s || s.current !== message.id) return;
     if (tab.groupId !== s.groupId || tab.windowId !== s.windowId) {
       reply(s, message.id, failure("标签页已移出会话组"));
@@ -275,7 +280,7 @@ async function dispatch(s, message) {
     }
     if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
     s.clicking = message.command.operation === "click";
-    s.page.postMessage(message);
+    s.page.postMessage(macOS ? { ...message, showCursor: !suppressed && !bounds } : message);
   } catch {
     if (s.registry.get(s.tabId) === s) {
       reply(s, message.id, failure("页面已变化，请重新观察", "unknown"));

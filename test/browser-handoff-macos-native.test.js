@@ -169,8 +169,8 @@ test(
       const copied = await task.run({ operation: "observe", pageId: identity.pageId, groupName: "我的收藏" });
       assert.ok(copied.ok && copied.text.includes("My favourites"), JSON.stringify(copied));
       await new Promise((resolve) => setTimeout(resolve, 2200));
-      const cursorPid = () => {
-        const candidates = execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" })
+      const cursorPids = () =>
+        execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" })
           .split("\n")
           .map((row) => row.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/))
           .filter(
@@ -178,9 +178,12 @@ test(
               row &&
               Number(row[2]) === process.pid &&
               row[3].endsWith("/formicand-computer-use --cursor-host")
-          );
+          )
+          .map((row) => row[1]);
+      const cursorPid = () => {
+        const candidates = cursorPids();
         assert.equal(candidates.length, 1);
-        return candidates[0][1];
+        return candidates[0];
       };
       const pid = cursorPid();
       const windowId = () => execFileSync(cursorProbe, ["--cursor-pid", pid], { encoding: "utf8" }).trim();
@@ -259,11 +262,18 @@ test(
       assert.ok(shown.ok, JSON.stringify(shown));
       assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
       assert.equal(await selected(), url + "/terminal");
-      // Native input after show leaves the page usable.
+      // Handing off to native input clears both the extension's native cursor and any DOM cursor.
+      for (let i = 0; i < 40 && cursorPids().length > 0; i++) await new Promise((r) => setTimeout(r, 25));
+      assert.deepEqual(cursorPids(), []);
+      const terminalMarker = terminalPage.locator("html > span[aria-hidden=true]");
+      assert.equal(await terminalMarker.count(), 0);
+      // Native input after show leaves the page usable without reviving the extension cursor.
       await terminalPage.mouse.click(20, 20);
       await terminalPage.keyboard.type("ls");
       const afterNative = await task.run({ operation: "observe", pageId: terminal.pageId });
       assert.ok(afterNative.ok, JSON.stringify(afterNative));
+      assert.deepEqual(cursorPids(), []);
+      assert.equal(await terminalMarker.count(), 0);
       await typing.bringToFront();
       // After the background typing check, select the working tab as a user would.
       const working = context.pages().find((page) => page.url() === url + "/saved");
@@ -278,7 +288,46 @@ test(
       await marker.waitFor({ state: "attached", timeout: 2500 });
       await new Promise((resolve) => setTimeout(resolve, 2200));
       assert.equal(await marker.count(), 1);
+      assert.deepEqual(cursorPids(), []);
       assert.equal(await marker.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
+      // When native Computer Use owns a window cursor, the extension suppresses both cursors.
+      task.setCursorSuppressed(true);
+      await marker.waitFor({ state: "detached", timeout: 2500 });
+      assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
+      assert.equal(await marker.count(), 0);
+      assert.deepEqual(cursorPids(), []);
+      task.setCursorSuppressed(false);
+      assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
+      await marker.waitFor({ state: "attached", timeout: 2500 });
+      assert.deepEqual(cursorPids(), []);
+      // When the browser window loses focus while the tab remains visible (document.hidden === false),
+      // only the native background cursor shows — never a second DOM marker in the page.
+      await worker.evaluate(() => {
+        globalThis.__origWindowsGet = chrome.windows.get.bind(chrome.windows);
+        chrome.windows.get = async (...args) => ({
+          ...(await globalThis.__origWindowsGet(...args)),
+          focused: false
+        });
+      });
+      try {
+        assert.equal(await working.evaluate(() => document.hidden), false);
+        assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
+        await marker.waitFor({ state: "detached", timeout: 2500 });
+        for (let i = 0; i < 40 && cursorPids().length === 0; i++) await new Promise((r) => setTimeout(r, 25));
+        assert.equal(cursorPids().length, 1);
+        assert.equal(await marker.count(), 0);
+      } finally {
+        await worker.evaluate(() => {
+          if (globalThis.__origWindowsGet) {
+            chrome.windows.get = globalThis.__origWindowsGet;
+            delete globalThis.__origWindowsGet;
+          }
+        });
+      }
+      assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
+      await marker.waitFor({ state: "attached", timeout: 2500 });
+      for (let i = 0; i < 40 && cursorPids().length > 0; i++) await new Promise((r) => setTimeout(r, 25));
+      assert.deepEqual(cursorPids(), []);
       // The user may click and type in the Agent's page; the Agent only observes again.
       await working.mouse.click(5, 5);
       await working.keyboard.type("x");

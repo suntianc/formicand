@@ -102,6 +102,7 @@ export class BrowserHandoff {
   private nextConnection = 0;
   private active = false;
   private groupTitle?: string;
+  private cursorSuppressed = false;
   private cursor?: {
     peer: Peer;
     pageId?: string;
@@ -111,6 +112,14 @@ export class BrowserHandoff {
     if (this.cursor && (!peer || this.cursor.peer === peer) && (!pageId || this.cursor.pageId === pageId)) {
       this.cursor.display?.close();
       this.cursor = undefined;
+    }
+  }
+  setCursorSuppressed(suppressed: boolean) {
+    this.cursorSuppressed = suppressed;
+    if (suppressed) this.clearCursor();
+    for (const peer of this.peers) {
+      if (peer.ready && !peer.socket.destroyed)
+        writeMessage(peer.socket, { type: "cursor-suppressed", suppressed });
     }
   }
   private queue: Promise<void> = Promise.resolve();
@@ -211,6 +220,7 @@ export class BrowserHandoff {
             peer.readyAt = Date.now();
             peer.indexing = msg.indexComplete === true;
             writeMessage(socket, { type: "browser-ready", capabilities: ["indexed"] });
+            if (this.cursorSuppressed) writeMessage(socket, { type: "cursor-suppressed", suppressed: true });
             break;
           case "tab": {
             const page = pageSchema.parse(msg);
@@ -247,7 +257,7 @@ export class BrowserHandoff {
             } else if (this.cursor?.peer !== peer || !this.cursor.pageId || this.cursor.pageId !== msg.pageId)
               break;
             const owner = this.cursor;
-            if (bounds.data) {
+            if (bounds.data && !this.cursorSuppressed) {
               owner.display ??= createBrowserCursor();
               owner.display?.show({ bounds: bounds.data, browser: peer.browser });
             } else {
@@ -389,6 +399,7 @@ export class BrowserHandoff {
 
   private async cleanup() {
     this.groupTitle = undefined;
+    this.cursorSuppressed = false;
     try {
       if (this.file) await rm(this.file, { force: true });
     } finally {
