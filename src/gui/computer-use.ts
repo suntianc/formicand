@@ -1,4 +1,4 @@
-import type { ComputerWindow, ComputerDriver } from "./computer-driver.js";
+import type { ComputerWindow, ComputerDriver, ComputerStatus } from "./computer-driver.js";
 import { ComputerObservations, type ComputerSession as Session } from "./computer-observation.js";
 import { waitForObservation } from "./computer-wait.js";
 import { dispatchComputerAction, abortAfterDispatch } from "./computer-dispatch.js";
@@ -35,6 +35,8 @@ interface SelectionRequest {
   signal: AbortSignal;
 }
 
+const disconnectedReason = "请连接执行主机的 Formicand 桌面版";
+
 /** One desktop owner. A connected desktop host enables access; Tasks select windows within it. */
 export class ComputerUse {
   private session?: Session;
@@ -64,7 +66,16 @@ export class ComputerUse {
     });
     driver.onInterruption?.(() => this.releaseSessions());
   }
-  async status(signal?: AbortSignal, includeWindows = false) {
+  /** Without a desktop host a driver whose status starts a helper is left alone, so no idle helper starts. */
+  async status(signal?: AbortSignal, includeWindows = false): Promise<ComputerStatus> {
+    if (!this.connected && this.driver.statusStartsHelper)
+      return {
+        available: false,
+        screenRecording: false,
+        accessibility: false,
+        windows: [],
+        reason: disconnectedReason
+      };
     const status = await this.driver.status(signal, includeWindows);
     return this.driver.supportsProjections
       ? {
@@ -150,7 +161,7 @@ export class ComputerUse {
     this.notify();
   }
   private assertConnected() {
-    if (!this.connected) throw new ComputerUseError(403, "请连接执行主机的 Formicand 桌面版");
+    if (!this.connected) throw new ComputerUseError(403, disconnectedReason);
   }
   async discover(taskId: string, signal?: AbortSignal) {
     this.assertConnected();

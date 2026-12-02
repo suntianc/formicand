@@ -73,9 +73,10 @@ export async function checkSource(root, files) {
     }
     if (metadata.isSymbolicLink()) {
       // Unpacked macOS installations retain this path. Its tracked target is scanned separately.
+      // Windows reads the link back with backslashes.
       if (
         path !== "browser-extension" ||
-        (await readlink(resolve(root, path))) !== "scripts/browser-handoff/extension"
+        (await readlink(resolve(root, path))).replaceAll("\\", "/") !== "scripts/browser-handoff/extension"
       )
         findings.push({ path, line: 1, rule: "source-symlink-needs-review" });
       continue;

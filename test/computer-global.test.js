@@ -84,6 +84,28 @@ test("window access follows the desktop connection and never reuses observation 
   await assert.rejects(computer.observe("new", next.sessionId), /已释放/);
 });
 
+test("status without a desktop host never starts a lasting helper", async () => {
+  let probes = 0;
+  const { computer } = fixture({
+    statusStartsHelper: true,
+    status: async () => {
+      probes += 1;
+      return { available: true, screenRecording: true, accessibility: true, windows: [target] };
+    }
+  });
+  const offline = await computer.status(undefined, true);
+  assert.equal(offline.available, false);
+  assert.deepEqual(offline.windows, []);
+  assert.match(offline.reason, /桌面版/);
+  assert.equal(probes, 0);
+  computer.connect(true);
+  assert.equal((await computer.status()).available, true);
+  assert.equal(probes, 1);
+  computer.connect(false);
+  assert.equal((await computer.status()).available, false);
+  assert.equal(probes, 1);
+});
+
 test("global desktop ownership spans observations and consecutive actions; waiting tasks cannot steal it", async () => {
   const { computer, effects } = fixture();
   computer.connect(true);

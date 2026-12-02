@@ -95,6 +95,10 @@ test("source gate reports private files and symlinks without following them", as
     await symlink("scripts/browser-handoff/extension", alias);
     assert.deepEqual((await checkSource(root, ["browser-extension"])).findings, []);
     await rm(alias);
+    // A Windows checkout reads the same link back with backslashes.
+    await symlink("scripts\\browser-handoff\\extension", alias);
+    assert.deepEqual((await checkSource(root, ["browser-extension"])).findings, []);
+    await rm(alias);
     await symlink("config.json", alias);
     assert.deepEqual((await checkSource(root, ["browser-extension"])).findings, [
       { path: "browser-extension", line: 1, rule: "source-symlink-needs-review" }
