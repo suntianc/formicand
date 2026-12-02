@@ -226,8 +226,7 @@ function launchWindowBackend(window) {
     language: language.get(),
     launch: (trace) => launchBackend({ trace, window }),
     openLog: (file) => shell.showItemInFolder(file),
-    showLoading: (options) => showStartupView({ ...options, WebContentsView }),
-    showFailure: (window, options) => dialog.showMessageBox(window, options),
+    showView: (options) => showStartupView({ ...options, WebContentsView }),
     cancelled: () => closing || quitting
   }).then((result) => {
     if (result === "quit") app.quit();
