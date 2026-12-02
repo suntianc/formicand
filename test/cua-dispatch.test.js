@@ -149,3 +149,30 @@ test("Pi bridge marks only trusted failed call IDs and preserves structured evid
     undefined
   );
 });
+
+test("extension reads fail as not sent while extension input failures stay uncertain", async () => {
+  const f = fixture();
+  f.add(
+    "browser_handoff",
+    async () => {
+      throw new Error("extension disconnected");
+    },
+    Type.Object({ operation: Type.String(), pageId: Type.Optional(Type.String()) })
+  );
+  f.active.add("browser_handoff");
+  const read = await f.bridge.dispatch(
+    "browser_handoff",
+    { operation: "observe", pageId: "p" },
+    undefined,
+    f.ctx
+  );
+  assert.equal(read.details.dispatchStatus, "not_sent");
+  const input = await f.bridge.dispatch(
+    "browser_handoff",
+    { operation: "click", pageId: "p" },
+    undefined,
+    f.ctx
+  );
+  assert.equal(input.details.dispatchStatus, "unknown");
+  assert.equal(input.details.requiresObservation, true);
+});

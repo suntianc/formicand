@@ -43,6 +43,6 @@ Do the preparation first and ask only when the next action takes effect; for sen
 
 ## Scripts and cleanup
 
-Only Main owns these tools. For a known sequence enable `cua` plus the underlying group. Keep handles on `state` across cells, for example `state.win = cua.computer.use(sessionId)`. Return text or call `cua.emitImage(imageRef)`. Observe on navigation, unexpected dialogs or ambiguous targets. A script reset clears handles and preserves actions already sent. See [CUA scripts](../../../docs/en/README.md#cua-scripts).
+Only Main owns these tools. For a known sequence use `cua_script`; it loads with chrome, browser and computer. Keep handles on `state` across cells, for example `state.win = cua.computer.use(sessionId)` or `state.page = cua.chrome.use(pageId)`. A Chrome page clicks, fills and selects by `{ name, role }` from its latest observation. Return text or call `cua.emitImage(imageRef)`. Observe on navigation, unexpected dialogs or ambiguous targets. A script reset clears handles and preserves actions already sent. See [CUA scripts](../../../docs/en/README.md#cua-scripts).
 
 Release native windows with `computer_release`, close isolated pages and leave handoff result tabs in their group. Tell the user where to find them.

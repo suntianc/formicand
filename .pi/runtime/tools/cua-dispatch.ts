@@ -18,6 +18,7 @@ const CUA_TOOLS = new Set([
   "browser_act",
   "browser_wait",
   "browser_close",
+  "browser_handoff",
   "read_image"
 ]);
 type CapturedTool = {
@@ -123,10 +124,14 @@ export function createCuaDispatcher(pi: ExtensionAPI) {
       // The original tool keeps Task path boundaries, browser ownership and human desktop policy.
       return await tool.invoke(id, validated, signal, ctx);
     } catch (error) {
+      const operation = (validated as { operation?: unknown }).operation;
       return failed(
         "tool_failed",
         errorMessage(error),
-        name === "computer_act" || name === "computer_open_app" || name === "browser_act"
+        name === "computer_act" ||
+          name === "computer_open_app" ||
+          name === "browser_act" ||
+          (name === "browser_handoff" && ["open", "click", "fill", "select"].includes(String(operation)))
       );
     }
   }

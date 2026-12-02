@@ -29,7 +29,7 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   registerSearchTools(pi, projectDirectory);
   registerWebSearchTools(pi, web);
   registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace);
-  const handoffGroups = registerBrowserHandoff(pi, toolContext);
+  const handoffGroups = registerBrowserHandoff(cuaBridge.capturePi, toolContext);
   const browserTools = registerBrowserTools(cuaBridge.capturePi, toolContext);
   pi.on("agent_end", async () => {
     await browserTools.releaseHandoff();

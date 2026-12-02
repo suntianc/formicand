@@ -500,7 +500,7 @@ Subagents have their own tools: `submit_report` and `submit_review` return concl
 | `chrome`      | Operate signed-in websites in background tabs   | macOS desktop app and extension (0.4.4+ for Agent-named groups)                  |
 | `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                                    |
 | `computer`    | Operate application windows on this machine     | The model takes images; Windows desktop connected or macOS window access enabled |
-| `cua`         | Chain browser or window steps in JavaScript     | The `browser` or `computer` group it drives is open                              |
+| `cua`         | Chain browser or window steps in JavaScript     | Opens with `chrome`, `browser` or `computer`; the model takes images             |
 
 Browser, window and script tools belong to Main alone; Subagents do not inherit them.
 

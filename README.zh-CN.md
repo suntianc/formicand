@@ -488,16 +488,16 @@ formicand data restore --from ~/backups/project-data.json
 
 ### 按需加载工具组（`enable_tools`）
 
-| 工具组             | 作用                                 | 条件                                                |
-| ------------------ | ------------------------------------ | --------------------------------------------------- |
-| `attachments`      | 读用户上传的附件                     | 无                                                  |
-| `delivery`         | 把核对过的文件发布成可下载的产出物   | 无                                                  |
-| `jobs`             | 在后台运行长时间命令                 | 先用 `grant_capabilities` 记录长任务授权            |
-| `attached_browser` | 在已登录的 Chrome 或 Edge 中操作网页 | Windows 桌面版及浏览器扩展                          |
-| `chrome`           | 用现有登录态在后台操作网页           | macOS 桌面版和浏览器扩展，Agent 命名需 0.4.4 及以上 |
-| `browser`          | 操作 Formicand 自己开的 Chromium     | 模型支持图片输入；本机装有 Chromium                 |
-| `computer`         | 操作本机的应用窗口                   | 模型支持图片输入；用户在 App 里开启了窗口访问       |
-| `cua`              | 用 JavaScript 串起浏览器或窗口操作   | 同时打开它要驱动的 `browser` 或 `computer`          |
+| 工具组             | 作用                                 | 条件                                                            |
+| ------------------ | ------------------------------------ | --------------------------------------------------------------- |
+| `attachments`      | 读用户上传的附件                     | 无                                                              |
+| `delivery`         | 把核对过的文件发布成可下载的产出物   | 无                                                              |
+| `jobs`             | 在后台运行长时间命令                 | 先用 `grant_capabilities` 记录长任务授权                        |
+| `attached_browser` | 在已登录的 Chrome 或 Edge 中操作网页 | Windows 桌面版及浏览器扩展                                      |
+| `chrome`           | 用现有登录态在后台操作网页           | macOS 桌面版和浏览器扩展，Agent 命名需 0.4.4 及以上             |
+| `browser`          | 操作 Formicand 自己开的 Chromium     | 模型支持图片输入；本机装有 Chromium                             |
+| `computer`         | 操作本机的应用窗口                   | 模型支持图片输入；用户在 App 里开启了窗口访问                   |
+| `cua`              | 用 JavaScript 串起浏览器或窗口操作   | 随 `chrome`、`browser` 或 `computer` 一起打开；模型支持图片输入 |
 
 浏览器、本机窗口与脚本工具仅归 Main 所有，子代理不继承。
 
@@ -594,6 +594,7 @@ await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownlo
 
 - 仅存入 `state` 的数据保留到下一段（仅驻留内存、不跨进程）；每个异步操作须 `await`，等待超时默认抛错。
 - 通过 `return` 或 `console.log` 返回文本，通过 `cua.emitImage(imageRef)` 返回图片。
+- `cua.chrome` 通过浏览器扩展操作用户自己的 Chrome：`open(url)` 或 `use(pageId)` 拿到页面后，可以按控件名字点击、填写和选择，例如 `page.fill({ name: "邮箱" }, "a@example.com")`。按名字找控件时用最近一次观察，输入过后会先自动重新观察。
 - 沙箱无文件、命令行、网络和模块加载权限；单段默认 15s（上限 60s）、64 KiB 代码、64 MiB 内存、64 次工具调用、最多返回 4 张图；异常或取消自动重置环境。
 - 完整 API 见随附技能 [computer-use](.pi/skills/computer-use/SKILL.md)。
 

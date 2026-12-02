@@ -37,6 +37,7 @@ export type CuaScriptDispatcher = (
 ) => Promise<CuaScriptToolResult>;
 type CallSummary = {
   toolName: string;
+  operation?: string;
   status: "pending" | "completed" | "error";
   dispatchStatus?: string;
   errorCode?: string;
@@ -75,9 +76,15 @@ const HOST_TOOLS = new Set([
   "browser_observe",
   "browser_act",
   "browser_wait",
-  "browser_close"
+  "browser_close",
+  "browser_handoff"
 ]);
 const MUTATIONS = new Set(["computer_act", "computer_open_app", "browser_act", "browser_open"]);
+// Extension reads (list, observe, show) send no page input.
+const HANDOFF_MUTATIONS = new Set(["open", "click", "fill", "select"]);
+const mutates = (call: Pick<CallSummary, "toolName" | "operation">) =>
+  MUTATIONS.has(call.toolName) ||
+  (call.toolName === "browser_handoff" && HANDOFF_MUTATIONS.has(call.operation ?? ""));
 const imageRefPattern = /^img_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 class ScriptFailure extends Error {
   constructor(
@@ -134,7 +141,7 @@ function summarize(summary: CallSummary, value: Record<string, unknown>) {
     if (typeof observed[field] === "string") summary[field] = String(observed[field]).slice(0, 256);
 }
 function certainty(cell?: Cell) {
-  const calls = cell?.calls.filter((call) => MUTATIONS.has(call.toolName)) || [];
+  const calls = cell?.calls.filter(mutates) || [];
   return calls.some((call) => call.dispatchStatus === "unknown")
     ? "unknown"
     : calls.some((call) => call.dispatchStatus === "sent")
@@ -234,14 +241,19 @@ export class CuaScriptController {
     )
       throw new ScriptFailure("invalid_argument", "emitImage accepts only a Task imageRef");
     const toolName = name === "__emit_image" ? "read_image" : name;
+    const operation = (params as Record<string, unknown>).operation;
+    const summary: CallSummary = {
+      toolName,
+      ...(toolName === "browser_handoff" && typeof operation === "string"
+        ? { operation: operation.slice(0, 32) }
+        : {}),
+      status: "pending"
+    };
+    const mutating = mutates(summary);
+    if (mutating) summary.dispatchStatus = "not_sent";
     const deferred = context.newPromise();
     cell.pending.add(deferred);
     cell.deferred.add(deferred);
-    const summary: CallSummary = {
-      toolName,
-      status: "pending",
-      ...(MUTATIONS.has(toolName) ? { dispatchStatus: "not_sent" } : {})
-    };
     cell.calls.push(summary);
     let started = false;
     let received = false;
@@ -251,7 +263,7 @@ export class CuaScriptController {
         if (!cell.accepting || this.active !== cell)
           throw new ScriptFailure("cancelled", "CUA cell is no longer active");
         started = true;
-        if (MUTATIONS.has(toolName)) summary.dispatchStatus = "unknown";
+        if (mutating) summary.dispatchStatus = "unknown";
         const result = await cell.dispatcher(toolName, params as Record<string, unknown>, cell.signal);
         received = true;
         // Record certainty before processing images/large metadata or touching the guest.
@@ -262,12 +274,12 @@ export class CuaScriptController {
             summary.dispatchStatus = String(direct.dispatchStatus);
             knownDispatch = true;
           }
-        if (MUTATIONS.has(toolName) && !knownDispatch && !result.isError) summary.dispatchStatus = "sent";
+        if (mutating && !knownDispatch && !result.isError) summary.dispatchStatus = "sent";
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- cell.accepting 会在 run 的 finally 里被置为 false，TS 看不到 await 期间的闭包写入
         if (!cell.accepting || this.active !== cell || cell.signal.aborted) return;
         const value = resultMetadata(result);
         summarize(summary, value);
-        if (MUTATIONS.has(toolName) && typeof value.dispatchStatus !== "string")
+        if (mutating && typeof value.dispatchStatus !== "string")
           summary.dispatchStatus = result.isError ? "unknown" : "sent";
         summary.status = result.isError ? "error" : "completed";
         for (const block of result.content)
@@ -296,7 +308,7 @@ export class CuaScriptController {
         };
         summary.status = "error";
         summary.errorCode = failure.errorCode || (cell.signal.aborted ? "cancelled" : "host_failed");
-        if (MUTATIONS.has(toolName))
+        if (mutating)
           summary.dispatchStatus =
             failure.dispatchStatus || (received ? summary.dispatchStatus : started ? "unknown" : "not_sent");
         if (!cell.signal.aborted)
@@ -308,7 +320,7 @@ export class CuaScriptController {
                   error: failure.message || "CUA host failed",
                   errorCode: summary.errorCode,
                   dispatchStatus: summary.dispatchStatus || "not_sent",
-                  requiresObservation: failure.requiresObservation ?? MUTATIONS.has(toolName)
+                  requiresObservation: failure.requiresObservation ?? mutating
                 }
               })
             )
@@ -508,7 +520,7 @@ export class CuaScriptController {
           if (call.status === "pending") {
             call.status = "error";
             call.errorCode = errorCode;
-            if (MUTATIONS.has(call.toolName)) call.dispatchStatus ||= "unknown";
+            if (mutates(call)) call.dispatchStatus ||= "unknown";
           }
       const details = {
         error: String(failure.message || "CUA script failed").slice(0, 2048),

@@ -65,7 +65,7 @@ This grant covers window operations only. It is not a system sandbox for the pro
 
 ### CUA scripts
 
-`cua_script({ code, timeoutMs? })` runs asynchronous JavaScript in an isolated QuickJS and turns a settled sequence of steps into one call. It can only reach the browser and window tools already open, and their checks still apply; a script cannot open a tool group. `cua_reset({})` clears its variables and objects.
+`cua_script({ code, timeoutMs? })` runs asynchronous JavaScript in an isolated QuickJS and turns a settled sequence of steps into one call. It opens together with the `chrome`, `browser` or `computer` group. It can only reach the browser and window tools already open, and their checks still apply; a script cannot open a tool group. `cua_reset({})` clears its variables and objects.
 
 ```javascript
 // First segment: open the page and keep the object in state for later segments.
@@ -83,11 +83,14 @@ await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownlo
 | `cua.browser`  | `open(url)`, `use(pageId)`                                                                                       |
 | Page Tab       | `observe()`, `goto(url)`, `act(action)`, `wait(condition)`, `close()`, `clickAt`, `drag`, `scroll`, `frame(id)`  |
 | Locator        | `getByRole`, `getByLabel`, `getByText`, `getByTestId`, then `click`, `fill`, `press`, `select`, `waitFor`, `nth` |
+| `cua.chrome`   | `list()`, `open(url)`, `use(pageId)`                                                                             |
+| Chrome page    | `observe()`, `click(target)`, `fill(target, value)`, `select(target, value)`, `show()`                           |
 | `cua.computer` | `status()`, `discover()`, `select({pid, windowId, mode})`, `use(sessionId)`                                      |
 | Window         | `observe({ maxElements }?)`, `act(action)`, `wait(condition)`, `release()`                                       |
 
 - Only what goes into `state` survives to the next segment; local variables do not. State lives in memory and never crosses processes.
 - Await every action. A wait timeout throws by default, so a script does not type on blindly.
+- `cua.chrome` drives the user's own Chrome through the extension. A Chrome page target is a control ID or `{ name, role?, exact?, nth? }`, matched against the latest observation, for example `page.fill({ name: "Email" }, "a@example.com")`. After any input, a name target observes again first. Several matches fail with their names unless `nth` picks one.
 - Return text with `return` or `console.log`, and images with `cua.emitImage(imageRef)`.
 - A script has no files, shell, network or module loading.
 - A segment runs for 15 seconds by default and 60 at most, with 64 KiB of code, 64 MiB of memory, 64 tool calls and the last 4 images; timeouts, excess memory, uncaught exceptions and cancellation all reset the script environment.
