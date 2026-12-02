@@ -335,7 +335,7 @@ export function registerComputerTools(pi: ExtensionAPI, taskId: string, taskDire
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作；浏览器网页不收后台键盘，先 activate，窗口在前台时 type/key 走系统键盘。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。errorCode=user_active 表示用户正在用目标应用（或 activate 时正在用电脑），动作未发出：等几秒，重新观察后再试。",
+      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作；浏览器网页不收后台键盘，先 activate，窗口在前台时 type/key 走系统键盘。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。",
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(
