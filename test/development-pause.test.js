@@ -175,6 +175,10 @@ test("withdrawing a feature that never merged retires it; picking it up brings i
   // Only a pick-up of a withdrawn development of the same feature may start on it.
   await assert.rejects(develop(service, projectId, card.requirementId), { code: "requirement_retired" });
   const other = await service.createRequirement(projectId, { title: "导出", summary: "导出 CSV。" });
+  await assert.rejects(develop(service, projectId, other.requirementId, { continues: "x" }), {
+    code: "not_found",
+    message: "找不到 continues 指定的旧开发记录。首次开发请省略 continues。"
+  });
   const elsewhere = await develop(service, projectId, other.requirementId);
   await assert.rejects(
     develop(service, projectId, card.requirementId, { continues: elsewhere.developmentId }),

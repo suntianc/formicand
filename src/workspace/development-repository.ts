@@ -386,7 +386,11 @@ export class DevelopmentRepository {
   /** A withdrawn development of this requirement, for a new one to pick up again. */
   private async withdrawnOf(projectId: string, requirementId: string, value: unknown): Promise<string> {
     const developmentId = developmentIdentifier(value, "接续的开发记录 ID");
-    const row = await this.requireDevelopment(projectId, developmentId);
+    const row = await this.requireDevelopment(
+      projectId,
+      developmentId,
+      "找不到 continues 指定的旧开发记录。首次开发请省略 continues。"
+    );
     if (row.requirement_id !== requirementId || row.status !== "withdrawn")
       throw new ProjectDataInvalidError("continues 须是同一需求里一次已撤回的开发");
     return developmentId;
@@ -581,7 +585,11 @@ export class DevelopmentRepository {
     return rows[0];
   }
 
-  async requireDevelopment(projectId: string, developmentId: string): Promise<DevelopmentRow> {
+  async requireDevelopment(
+    projectId: string,
+    developmentId: string,
+    notFoundMessage = "找不到该需求的开发记录"
+  ): Promise<DevelopmentRow> {
     // PostgreSQL cannot lock the nullable side of an outer join, so the row is
     // locked on its own table and the requirement title is read separately.
     const rows = await this.transaction.query<DevelopmentRow>(
@@ -589,7 +597,7 @@ export class DevelopmentRepository {
         WHERE project_id = ? AND development_id = ?${this.lockRows ? " FOR UPDATE" : ""}`,
       [projectId, developmentId]
     );
-    if (!rows.length) throw new ProjectDataNotFoundError("找不到该需求的开发记录");
+    if (!rows.length) throw new ProjectDataNotFoundError(notFoundMessage);
     const titles = await this.transaction.query<{ title: string }>(
       "SELECT title FROM project_data_requirements WHERE project_id = ? AND requirement_id = ?",
       [projectId, rows[0].requirement_id]
