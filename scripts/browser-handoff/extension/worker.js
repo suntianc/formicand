@@ -70,17 +70,18 @@ const platformReady = chrome.runtime.getPlatformInfo().then(({ os }) => {
 });
 const connections = connectConversations({
   platformReady,
+  // Only the Windows popup can end or reconnect a task; on macOS the Agent is stopped in Formicand.
+  taskControls: () => !macOS,
   host,
   version,
   updatePopup,
-  start: ({ id: task, label, taskKey, initiallyPaused }, ended) =>
+  start: ({ id: task, label, taskKey }, ended) =>
     (macOS ? createMacGrant : createBrowserGrant)({
       host,
       version,
       task,
       recordKey: taskKey ?? "connection:" + task,
       label,
-      initiallyPaused,
       groupCopy,
       recordOf,
       rememberPage,
@@ -92,7 +93,6 @@ const connections = connectConversations({
       dispatch,
       forget,
       postState,
-      pause,
       reply,
       navigated,
       failure,
@@ -123,7 +123,8 @@ function postState(s) {
     origin: s.origin,
     url: s.url,
     title: s.title,
-    paused: Boolean(s.paused)
+    // The Windows host still reads this field; the extension no longer pauses pages.
+    ...(macOS ? {} : { paused: false })
   });
 }
 function reply(s, id, result) {
@@ -143,13 +144,6 @@ function navigated(s, text) {
       : failure(text, "unknown")
   );
 }
-function pause(s) {
-  s.paused = true;
-  updatePopup();
-  s.page?.postMessage({ type: "policy", paused: true });
-  if (s.current) reply(s, s.current, failure("操作已中断，请重新观察", "unknown"));
-  postState(s);
-}
 function forget(s) {
   if (s.registry.get(s.tabId) !== s) return;
   s.registry.delete(s.tabId);
@@ -163,7 +157,7 @@ function forget(s) {
 async function groupCopy(s, groupName) {
   owners.set(s.tabId, s);
   await serializeLayout(async () => {
-    if (s.registry.get(s.tabId) !== s || s.paused) throw Error("页面已暂停或结束");
+    if (s.registry.get(s.tabId) !== s) throw Error("页面已结束");
     const peer = [...owners.values()].find(
       (p) => p !== s && p.recordKey === s.recordKey && p.windowId === s.windowId && p.groupId >= 0
     );
@@ -200,7 +194,7 @@ async function openDetail(s, id, url) {
     reply(s, id, failure("扩展无法访问此网站"));
     return;
   }
-  if (s.paused || s.current !== id || s.registry.get(s.tabId) !== s) return;
+  if (s.current !== id || s.registry.get(s.tabId) !== s) return;
   await s.addDetail(url, s, id);
   reply(s, id, { ok: true, text: "详情已在后台打开，请使用 list 查看。", dispatchStatus: "sent" });
 }
@@ -217,10 +211,7 @@ async function bind(s) {
     s.leaveGroup();
     throw Error("标签页已移出会话组");
   }
-  if (site(tab.url) !== s.origin) {
-    if (macOS) pause(s);
-    throw Error("页面已导航，请重新观察");
-  }
+  if (site(tab.url) !== s.origin) throw Error("页面已导航，请重新观察");
   const [target] = await chrome.scripting.executeScript({
     target: { tabId: s.tabId },
     files: [macOS ? "macos-page.js" : "page.js"]
@@ -232,7 +223,6 @@ async function bind(s) {
     if (!current() || s.page !== port) return;
     if (message.type === "ready") {
       if (message.origin !== s.origin) {
-        if (macOS) pause(s);
         s.bound?.();
         port.disconnect();
         return;
@@ -240,10 +230,7 @@ async function bind(s) {
       s.ready = true;
       s.bound?.();
       s.title = tab.title?.slice(0, 256) || s.origin;
-      if (macOS) {
-        port.postMessage({ type: "policy", paused: s.paused });
-        if (s.nativeInput) port.postMessage({ type: "native", on: true });
-      }
+      if (macOS && s.nativeInput) port.postMessage({ type: "native", on: true });
       postState(s);
       return;
     }
@@ -267,7 +254,7 @@ async function bind(s) {
   });
 }
 async function dispatch(s, message) {
-  if (s.paused || !s.ready || s.current) {
+  if (!s.ready || s.current) {
     s.native.postMessage({ type: "reply", id: message.id, result: failure("页面暂不可操作") });
     return;
   }
@@ -282,7 +269,7 @@ async function dispatch(s, message) {
       s.leaveGroup();
       return;
     }
-    if (site(tab.url) !== s.origin || epoch !== s.epoch || s.paused || !s.ready) {
+    if (site(tab.url) !== s.origin || epoch !== s.epoch || !s.ready) {
       reply(s, message.id, failure("页面已变化，请重新观察"));
       return;
     }
@@ -328,12 +315,9 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
   }
 });
 async function popup(message) {
-  if (message.operation === "status") return { ...(await connections.status()), supportsPause: macOS };
+  if (message.operation === "status") return await connections.status();
   if (message.operation === "automatic") await connections.toggle(message.enabled === true);
-  else if (
-    message.task &&
-    (macOS ? ["pause", "resume", "end"] : ["reconnect", "end"]).includes(message.operation)
-  )
+  else if (!macOS && message.task && ["reconnect", "end"].includes(message.operation))
     await connections.control(message.task, message.operation);
   else throw Error(chrome.i18n.getMessage("popup_invalid_action"));
   return {};

@@ -17,12 +17,6 @@
   "popup_reconnect": {
     "message": "Reconnect"
   },
-  "popup_resume": {
-    "message": "Resume"
-  },
-  "popup_pause": {
-    "message": "Pause"
-  },
   "popup_end": {
     "message": "End control"
   },

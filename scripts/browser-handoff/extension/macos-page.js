@@ -9,7 +9,6 @@
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
     channel?.disconnect();
     channel = port;
-    let paused = true;
     // After show, the Agent drives this tab with native input, which is trusted too.
     let native = false;
     let elements = new Map();
@@ -120,10 +119,6 @@
       elements.clear();
       resetCursor();
     }
-    function suspend() {
-      paused = true;
-      invalidateObservation();
-    }
     // The user may work in the same page; their input only outdates the Agent's control ids.
     function human(event) {
       if (event.isTrusted && !native) invalidateObservation();
@@ -142,7 +137,7 @@
     for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
     document.addEventListener("visibilitychange", visibility);
     port.onDisconnect.addListener(() => {
-      suspend();
+      invalidateObservation();
       if (channel === port) channel = undefined;
       for (const kind of ["pointerdown", "keydown", "beforeinput"]) removeEventListener(kind, human, true);
       removeEventListener("blur", frameFocus);
@@ -303,7 +298,6 @@
       return result(true, "粘贴已发出，请重新观察结果", "sent");
     }
     function execute(cmd) {
-      if (paused) return result(false, "已暂停");
       if (verificationPage()) {
         invalidateObservation();
         return result(false, "请用户输入验证码");
@@ -380,16 +374,11 @@
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
       if (message.type === "show-cursor") {
-        if (!paused && !marker && !document.hidden) showCursor(undefined, false);
+        if (!marker && !document.hidden) showCursor(undefined, false);
         return;
       }
       if (message.type === "clear-cursor") {
         resetCursor();
-        return;
-      }
-      if (message.type === "policy") {
-        suspend();
-        paused = message.paused;
         return;
       }
       if (message.type === "native") {

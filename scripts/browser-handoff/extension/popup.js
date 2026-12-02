@@ -25,24 +25,14 @@ function button(label, task, operation) {
     });
   return el;
 }
-function row(connection, supportsPause) {
+function row(connection, taskControls) {
   const section = document.createElement("section");
   const title = document.createElement("p");
   title.textContent = connection.label;
   section.append(title);
-  if (connection.stopped)
-    section.append(button(message("popup_reconnect"), connection.id, supportsPause ? "resume" : "reconnect"));
-  else if (connection.connected) {
-    if (supportsPause)
-      section.append(
-        button(
-          message(connection.paused ? "popup_resume" : "popup_pause"),
-          connection.id,
-          connection.paused ? "resume" : "pause"
-        )
-      );
-    section.append(button(message("popup_end"), connection.id, "end"));
-  }
+  if (!taskControls) return section;
+  if (connection.stopped) section.append(button(message("popup_reconnect"), connection.id, "reconnect"));
+  else if (connection.connected) section.append(button(message("popup_end"), connection.id, "end"));
   return section;
 }
 async function refresh() {
@@ -52,7 +42,7 @@ async function refresh() {
   $("automatic").disabled = false;
   $("automatic").checked = state.automatic;
   $("connections").replaceChildren(
-    ...state.connections.map((connection) => row(connection, state.supportsPause))
+    ...state.connections.map((connection) => row(connection, state.taskControls))
   );
   $("notice").textContent = "";
   if (state.automatic) {

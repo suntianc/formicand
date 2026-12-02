@@ -218,7 +218,7 @@ test(
       assert.ok(shown.ok, JSON.stringify(shown));
       assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
       assert.equal(await selected(), url + "/terminal");
-      // Native input after show comes from the Agent and must not pause the page as a takeover.
+      // Native input after show leaves the page usable.
       await terminalPage.mouse.click(20, 20);
       await terminalPage.keyboard.type("ls");
       const afterNative = await task.run({ operation: "observe", pageId: terminal.pageId });
@@ -238,41 +238,46 @@ test(
       await new Promise((resolve) => setTimeout(resolve, 2200));
       assert.equal(await marker.count(), 1);
       assert.equal(await marker.evaluate((node) => getComputedStyle(node).pointerEvents), "none");
+      // The user may click and type in the Agent's page; the Agent only observes again.
+      await working.mouse.click(5, 5);
+      await working.keyboard.type("x");
+      const afterUser = await task.run({ operation: "observe", pageId: opened.pageId });
+      assert.ok(afterUser.ok && afterUser.text.includes("Verified saved item"), JSON.stringify(afterUser));
+      // The popup offers no pause or end on macOS; the Agent stops with its task in Formicand.
       const popup = await context.newPage();
       await popup.goto("chrome-extension://ndppdndiijfedmcdgcbdaolcbbdooanj/popup.html");
-      const control = (operation) =>
-        popup.evaluate(async (op) => {
-          const { connections } = await chrome.runtime.sendMessage({ operation: "status" });
-          if (!connections[0]) throw Error("No test task in extension popup");
-          return chrome.runtime.sendMessage({ operation: op, task: connections[0].id });
-        }, operation);
-      assert.equal((await control("pause")).ok, true);
+      const controls = await popup.evaluate(async () => {
+        const status = await chrome.runtime.sendMessage({ operation: "status" });
+        const task = status.connections[0]?.id;
+        const replies = [];
+        for (const operation of ["pause", "resume", "end", "reconnect"])
+          replies.push((await chrome.runtime.sendMessage({ operation, task })).ok);
+        return { taskControls: status.taskControls, task, replies };
+      });
+      assert.deepEqual(controls, {
+        taskControls: false,
+        task: controls.task,
+        replies: [false, false, false, false]
+      });
+      assert.ok(controls.task);
+      await popup.close();
+      await task.close();
       for (let i = 0; i < 40 && processAlive(pid); i++) await new Promise((r) => setTimeout(r, 25));
       assert.equal(processAlive(pid), false);
-      await task.close();
-      const paused = await task.run({ operation: "list", groupName: "继续整理" });
-      assert.ok(paused.ok);
-      assert.ok(paused.pages.length && paused.pages.every((page) => page.paused));
+      const again = await task.run({ operation: "list", groupName: "继续整理" });
+      assert.ok(again.ok, JSON.stringify(again));
       // A new request of the same Task keeps the page it copied before instead of copying it again.
       assert.ok(
-        paused.pages.some((page) => page.url === url + "/saved"),
-        JSON.stringify(paused.pages)
+        again.pages.some((page) => page.url === url + "/saved"),
+        JSON.stringify(again.pages)
       );
       // ...under the same page ID, and leaves out the user's tab it was copied from.
       assert.deepEqual(
-        paused.pages.filter((page) => page.url === url + "/original").map((page) => page.pageId),
+        again.pages.filter((page) => page.url === url + "/original").map((page) => page.pageId),
         [identity.pageId],
-        JSON.stringify(paused.pages)
+        JSON.stringify(again.pages)
       );
-      assert.equal((await task.run({ operation: "open", url })).ok, false);
-      assert.equal((await control("resume")).ok, true);
-      // The resume reaches the host over native messaging after the popup's reply.
-      let reopened;
-      for (let i = 0; i < 40; i++) {
-        reopened = await task.run({ operation: "open", url });
-        if (reopened.ok || !reopened.text.includes("暂停")) break;
-        await new Promise((r) => setTimeout(r, 50));
-      }
+      const reopened = await task.run({ operation: "open", url });
       assert.equal(reopened.ok, true, JSON.stringify(reopened));
       const resumed = await task.run({ operation: "observe", pageId: identity.pageId });
       assert.ok(resumed.ok && resumed.text.includes("My favourites"), JSON.stringify(resumed));
@@ -281,11 +286,6 @@ test(
         (await groups()).map(({ id, title }) => [id, title]),
         [[group.id, "继续整理"]]
       );
-      assert.equal((await control("end")).ok, true);
-      await task.close();
-      assert.equal((await task.run({ operation: "list" })).ok, false);
-      assert.equal((await control("resume")).ok, true);
-      assert.equal((await task.run({ operation: "list" })).ok, true);
     } finally {
       await task.close();
       await context?.close();

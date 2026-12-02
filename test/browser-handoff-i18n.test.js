@@ -28,14 +28,14 @@ for (const [locale, expected] of Object.entries({
     automatic: "Automatically connect to local sessions",
     sessions: "Browser sessions",
     waiting: "Waiting for a session to use the browser",
-    controls: ["Pause", "End control"]
+    controls: ["End control"]
   },
   zh_CN: {
     lang: "zh-CN",
     automatic: "自动连接本机会话",
     sessions: "浏览器会话",
     waiting: "等待会话使用浏览器",
-    controls: ["暂停", "结束控制"]
+    controls: ["结束控制"]
   }
 })) {
   test(`the ${locale} popup labels the waiting state and controls`, async () => {
@@ -45,7 +45,7 @@ for (const [locale, expected] of Object.entries({
       catalog(locale)
     ]);
     const { document } = parseHTML(html);
-    const state = { ok: true, automatic: true, live: true, supportsPause: true, connections: [] };
+    const state = { ok: true, automatic: true, live: true, taskControls: true, connections: [] };
     let onMessage;
     runInNewContext(script, {
       document,
@@ -80,5 +80,12 @@ for (const [locale, expected] of Object.entries({
       Array.from(document.querySelectorAll("button"), (button) => button.textContent),
       expected.controls
     );
+
+    // macOS offers no task controls: the Agent is stopped with its task in Formicand.
+    state.taskControls = false;
+    onMessage({ event: "handoff-changed" }, { id: "fixture-extension" });
+    await setImmediate();
+    assert.equal(document.querySelector("#connections p").textContent, "Fixture conversation");
+    assert.equal(document.querySelectorAll("button").length, 0);
   });
 }

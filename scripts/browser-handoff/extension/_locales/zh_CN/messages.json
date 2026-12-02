@@ -17,12 +17,6 @@
   "popup_reconnect": {
     "message": "重新连接"
   },
-  "popup_resume": {
-    "message": "继续"
-  },
-  "popup_pause": {
-    "message": "暂停"
-  },
   "popup_end": {
     "message": "结束控制"
   },

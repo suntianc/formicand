@@ -15,8 +15,7 @@ const pageSchema = z.object({
   pageId: z.uuid(),
   origin: z.url().max(4096),
   url: z.url().max(4096).optional(),
-  title: z.string().max(256),
-  paused: z.boolean()
+  title: z.string().max(256)
 });
 const resultSchema = z.object({
   ok: z.boolean(),
@@ -67,7 +66,6 @@ export const handoffInput = z.discriminatedUnion("operation", [
 type Peer = {
   socket: Socket;
   pages: Map<string, z.infer<typeof pageSchema>>;
-  paused: boolean;
   ready: boolean;
   indexed: boolean;
   indexing: boolean;
@@ -184,7 +182,6 @@ export class BrowserHandoff {
       indexed: false,
       indexing: false,
       readyAt: 0,
-      paused: false,
       pages: new Map()
     };
     const messages = readMessages(socket);
@@ -215,14 +212,9 @@ export class BrowserHandoff {
             peer.indexing = msg.indexComplete === true;
             writeMessage(socket, { type: "browser-ready", capabilities: ["indexed"] });
             break;
-          case "browser":
-            peer.paused = msg.paused === true;
-            if (peer.paused) this.clearCursor(peer);
-            break;
           case "tab": {
             const page = pageSchema.parse(msg);
             peer.pages.set(page.pageId, page);
-            if (page.paused) this.clearCursor(peer, page.pageId);
             break;
           }
           case "indexed":
@@ -236,7 +228,7 @@ export class BrowserHandoff {
             break;
           case "cursor":
           case "cursor-visibility": {
-            if (!this.active || peer.paused) break;
+            if (!this.active) break;
             const bounds = cursorBounds.nullable().safeParse(msg.bounds);
             if (!bounds.success) break;
             if (msg.type === "cursor") {
@@ -334,8 +326,7 @@ export class BrowserHandoff {
           [...p.pages.values()].map((page) => ({
             ...page,
             browser: p.browser,
-            connection: p.number,
-            paused: p.paused || page.paused
+            connection: p.number
           }))
         )
       };
@@ -346,8 +337,6 @@ export class BrowserHandoff {
         : undefined;
     if (!peer)
       return failure("请选择本次 list 返回的页面；多个浏览器配置同时在线时，open 也需要 pageId 指定配置。");
-    if (peer.paused || (input.pageId && peer.pages.get(input.pageId)?.paused))
-      return failure("用户已暂停此浏览器会话或页面");
     if (peer.namedGroups && !this.groupTitle)
       return failure("请在 list、open 或 observe 中传入本次任务的标签组名称 groupName。");
     const id = randomUUID();
@@ -374,8 +363,7 @@ export class BrowserHandoff {
         pageId: result.pageId,
         title: "",
         origin: new URL(input.url).origin,
-        url: input.url.slice(0, 4096),
-        paused: false
+        url: input.url.slice(0, 4096)
       });
     return peer.namedGroups
       ? result
