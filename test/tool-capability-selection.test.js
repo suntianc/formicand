@@ -227,9 +227,9 @@ test("desktop, browser and CUA tools require a Main connection that accepts imag
     assert.equal(imageCapable.pi.getActiveTools().includes(name), false);
 });
 
-test("desktop tool schemas follow active human observation/control grants and expiry", async (t) => {
+test("desktop tools follow the desktop connection and the window driver", async (t) => {
   const f = await fixture(t);
-  let session = null;
+  let access = { connected: false, supportsOpenApp: false };
   let driverAvailable = true;
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "application/json" });
@@ -240,7 +240,7 @@ test("desktop tool schemas follow active human observation/control grants and ex
               available: driverAvailable,
               reason: driverAvailable ? undefined : "执行主机未安装 Windows 窗口驱动"
             }
-          : { session }
+          : { session: null, access }
       )
     );
   });
@@ -250,27 +250,35 @@ test("desktop tool schemas follow active human observation/control grants and ex
     await new Promise((done) => server.close(done));
   });
   process.env.FORMICAND_DASHBOARD_URL = `http://127.0.0.1:${server.address().port}`;
+  const windowTools = [
+    "computer_discover",
+    "computer_select",
+    "computer_release",
+    "computer_observe",
+    "computer_wait",
+    "computer_act"
+  ];
   const main = f.start();
   await main.controller.refresh();
-  assert.equal(main.pi.getActiveTools().includes("computer_observe"), false);
-  session = { state: "active", mode: "observe", expiresAt: Date.now() + 60000 };
-  const resumed = f.start();
-  await resumed.controller.refresh();
-  assert.equal(resumed.pi.getActiveTools().includes("browser_handoff"), process.platform === "darwin");
+  for (const name of ["computer_status", ...windowTools, "cua_script"])
+    assert.equal(main.pi.getActiveTools().includes(name), false, name);
+  // A connected desktop loads the window tools, the extension and scripts without a request.
+  access = { connected: true, supportsOpenApp: true };
+  await main.controller.refresh();
+  for (const name of ["computer_status", "computer_open_app", ...windowTools, "cua_script"])
+    assert.ok(main.pi.getActiveTools().includes(name), name);
+  assert.equal(main.pi.getActiveTools().includes("browser_handoff"), process.platform === "darwin");
+  access = { connected: true, supportsOpenApp: false };
+  await main.controller.refresh();
+  assert.equal(main.pi.getActiveTools().includes("computer_open_app"), false);
+  // Without the connection only the status tool of a requested group stays.
+  access = { connected: false, supportsOpenApp: false };
+  await main.controller.refresh();
+  for (const name of [...windowTools, "computer_status"])
+    assert.equal(main.pi.getActiveTools().includes(name), false, name);
   await main.enable(["computer"]);
   assert.ok(main.pi.getActiveTools().includes("computer_status"));
-  await main.controller.refresh();
-  assert.ok(main.pi.getActiveTools().includes("computer_observe"));
-  assert.ok(main.pi.getActiveTools().includes("computer_wait"));
-  assert.equal(main.pi.getActiveTools().includes("computer_act"), false);
-  session.mode = "control";
-  await main.controller.refresh();
-  assert.ok(main.pi.getActiveTools().includes("computer_act"));
-  session.expiresAt = Date.now() - 1;
-  await main.controller.refresh();
-  assert.equal(main.pi.getActiveTools().includes("computer_observe"), false);
-  assert.equal(main.pi.getActiveTools().includes("computer_wait"), false);
-  assert.equal(main.pi.getActiveTools().includes("computer_act"), false);
+  for (const name of windowTools) assert.equal(main.pi.getActiveTools().includes(name), false, name);
   if (process.platform === "win32") {
     driverAvailable = false;
     const { details } = await main.enable(["computer"]);
@@ -293,7 +301,7 @@ test("computer discovery recovers all authorized tools when the managed listener
   const server = createServer((_request, response) =>
     response.end(
       JSON.stringify({
-        access: { policy: { enabled: true, mode: "control" }, paused: false, supportsOpenApp: true }
+        access: { connected: true, supportsOpenApp: true }
       })
     )
   );
