@@ -21,6 +21,8 @@ private final class HoverView: NSView {
 
 /// Where the human last left a mini screen: its bottom-right corner, in screen points.
 private let cornerKey = "projectionCorner"
+/// Whether the person last left a mini screen collapsed; new ones open the same way.
+private let collapsedKey = "projectionCollapsed"
 
 // All ScreenCaptureKit operations for this backend share one ReplayKit client lifetime.
 /// A free-standing mini screen. Expanded, it shows the window's live picture and,
@@ -96,6 +98,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         panel.contentView = root
         self.panel = panel
         panel.setFrame(NSRect(origin: origin(near: near, slot: slot), size: expandedSize), display: true)
+        if UserDefaults.standard.bool(forKey: collapsedKey) { show(collapsed: true) }
         panel.orderFrontRegardless()
         NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSWindow.didMoveNotification, object: panel)
     }
@@ -185,10 +188,14 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         view.addSubview(toggle)
         return view
     }
-    /// Swaps picture and chip in place, keeping the bottom-right corner.
     @MainActor @objc private func flip() {
+        show(collapsed: !collapsed)
+        UserDefaults.standard.set(collapsed, forKey: collapsedKey)
+    }
+    /// Swaps picture and chip in place, keeping the bottom-right corner.
+    @MainActor private func show(collapsed: Bool) {
         guard let panel else { return }
-        collapsed.toggle()
+        self.collapsed = collapsed
         let size = collapsed ? chip.frame.size : expandedSize
         let corner = NSPoint(x: panel.frame.maxX, y: panel.frame.minY)
         screen.isHidden = collapsed
