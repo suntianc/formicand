@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
@@ -181,6 +181,16 @@ test("an unknown job is an error, not a silent empty status", async () => {
     () => killJob({ directory: "/tmp/formicand-nonexistent", jobId: "job-1" }),
     /unknown job/
   );
+});
+
+test("the job list skips damaged records but does not hide one it cannot read", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "formicand-job-list-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(join(directory, "job-1.json"), "{");
+  await writeFile(join(directory, "job-2.json"), "{}");
+  assert.deepEqual(await listJobs({ directory }), []);
+  await mkdir(join(directory, "job-3.json"));
+  await assert.rejects(listJobs({ directory }), { code: "EISDIR" });
 });
 
 test("a job survives the process that started it, and is found again by a later Agent", async (t) => {
