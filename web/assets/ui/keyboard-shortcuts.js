@@ -6,6 +6,14 @@ const platform =
   "";
 const appleKeyboard = /^(darwin|mac|iphone|ipad|ipod)/i.test(platform);
 
+export function isPrimaryModifier(event) {
+  return (
+    !event.altKey &&
+    !event.shiftKey &&
+    (appleKeyboard ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  );
+}
+
 export function primaryShortcut(key) {
   return appleKeyboard ? `⌘${key}` : `Ctrl + ${key}`;
 }

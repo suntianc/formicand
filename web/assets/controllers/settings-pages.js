@@ -192,7 +192,8 @@ export function createSettingsPages({
     setSection(buttons[next].dataset.settingsSection);
   });
   root.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    event.preventDefault();
     close();
   });
   trigger?.addEventListener("click", () => open());

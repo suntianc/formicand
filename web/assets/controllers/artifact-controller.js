@@ -101,6 +101,7 @@ export function createArtifactController({
     showPdfPage(file, page) {
       pdfPage.set(file.key, page);
       renderArtifactDrawer();
+      $("#artifact-drawer .drawer-content").scrollTop = 0;
     },
     downloadDiff(tab, change) {
       if (tab.kind === "change") {
@@ -673,6 +674,13 @@ export function createArtifactController({
       if (view === "content" || isFile) revealLine();
       return;
     }
+    const sameTab = drawer.dataset.tab === tab.id;
+    const pickerScroll = sameTab && drawer.querySelector(".drawer-change-files")?.scrollTop;
+    const sameFile = sameTab && drawer.dataset.changePath === changePath;
+    const diffScroll = sameFile && drawer.querySelector(".drawer-change-main")?.scrollTop;
+    const focused = sameTab && drawer.contains(document.activeElement) ? document.activeElement : null;
+    const control = focused?.getAttributeNames().find((name) => name.startsWith("data-"));
+    drawer.dataset.changePath = changePath ?? "";
     const scrollTop =
       drawer.dataset.tab === tab.id ? drawer.querySelector(".drawer-content")?.scrollTop || 0 : 0;
     drawer.dataset.signature = signature;
@@ -784,6 +792,14 @@ export function createArtifactController({
       pdf ? "is-pdf" : ""
     }">${previewNote}${content}</div></div>`;
     drawer.querySelector(".drawer-content").scrollTop = scrollTop;
+    if (pickerScroll && drawer.querySelector(".drawer-change-files"))
+      drawer.querySelector(".drawer-change-files").scrollTop = pickerScroll;
+    if (diffScroll && drawer.querySelector(".drawer-change-main"))
+      drawer.querySelector(".drawer-change-main").scrollTop = diffScroll;
+    if (control)
+      drawer
+        .querySelector("[" + control + '="' + CSS.escape(focused.getAttribute(control)) + '"]:not(:disabled)')
+        ?.focus({ preventScroll: true });
     if (view === "content" || isFile) revealLine();
     bindDrawer(drawer, { tab, file, cached, change, urls, files });
     openWith.bind(drawer, state.selected, target);

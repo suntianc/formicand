@@ -379,6 +379,7 @@ export function createComposerModel({
   });
   createMenu($("#model-select"), $("#model-menu"), {
     toggleOnClick: false,
+    tabWithin: true,
     closeOnSelect: false,
     onClose: closeModelMenu
   });

@@ -463,3 +463,7 @@ html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) {
 html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-control {
   padding: 0 10px;
 }
+
+#human-questions[tabindex="-1"]:focus {
+  outline: none;
+}

@@ -1,8 +1,6 @@
 .composer {
   border-color: transparent;
-  transition:
-    border-color var(--motion-fast),
-    box-shadow var(--motion-fast);
+  transition: border-color var(--motion-fast);
 }
 .composer:focus-within {
   outline: 1px solid var(--ui-border-hover);
@@ -59,6 +57,7 @@
 .search-dialog .search-result {
   padding: 12px;
 }
+.search-dialog .search-result[aria-selected="true"],
 .search-dialog .search-result:focus-visible {
   outline: none;
   background: var(--ui-accent-soft);

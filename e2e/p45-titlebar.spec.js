@@ -51,6 +51,15 @@ test("the title row names the project, the requirement and walks back and forwar
     await forward.click();
     await expect(title).toHaveText("第二个会话");
 
+    // Revisiting the same task must keep both positions in the history.
+    await page.locator(`.conversation-item[data-task="${seeded.session.taskId}"]`).click();
+    await page.locator('.conversation-item[data-task="titlebar-b"]').click();
+    await back.click();
+    await expect(title).toHaveText(first);
+    await expect(back).toBeEnabled();
+    await forward.click();
+    await expect(title).toHaveText("第二个会话");
+
     // The same history answers ⌘[ and ⌘] outside text fields.
     await page.locator("#topbar-task").click();
     await page.keyboard.press("Meta+BracketLeft");

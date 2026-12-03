@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { isPrimaryModifier } from "../ui/keyboard-shortcuts.js";
 import { animateLayout } from "../ui/motion.js";
 import { conversationTitle, truncate } from "./work-title.js";
 
@@ -115,10 +116,21 @@ export function createWorkView({
       chip.title = ui`查看需求进度：${requirement.title}`;
     }
   }
+  let paneOpener;
   async function toggleOutputPane() {
+    const opening = document.body.classList.contains("output-collapsed");
+    const returnFocus = $("#agent-pane").contains(document.activeElement);
+    if (opening) paneOpener = document.activeElement;
     animateLayout(() => document.body.classList.toggle("output-collapsed"), { part: "pane" });
     requirementPanel.paintToggle();
-    if (!document.body.classList.contains("output-collapsed")) renderRightPanel();
+    if (!document.body.classList.contains("output-collapsed")) {
+      renderRightPanel();
+      if (window.matchMedia("(max-width: 1279px)").matches)
+        $("#agent-pane").querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+    } else if (returnFocus)
+      (paneOpener?.isConnected && paneOpener !== document.body ? paneOpener : $("#output-pane-toggle")).focus(
+        { preventScroll: true }
+      );
   }
 
   return {
@@ -139,6 +151,20 @@ export function bindWorkShortcuts({
   artifactDrawerOpen,
   closeArtifactDrawer
 }) {
+  const floatingPanelOpen = () =>
+    window.matchMedia("(max-width: 1279px)").matches &&
+    !document.body.classList.contains("output-collapsed") &&
+    $("#agent-pane").getClientRects().length > 0;
+  document.addEventListener("pointerdown", (event) => {
+    if (
+      floatingPanelOpen() &&
+      !artifactDrawerOpen() &&
+      !event.target.closest(
+        '#agent-pane, #output-pane-toggle, #topbar-requirement, [role="dialog"], .modal-backdrop'
+      )
+    )
+      void toggleOutputPane();
+  });
   $("#new-conversation").addEventListener("click", beginNewConversation);
   $("#titlebar-new-session").addEventListener("click", () => beginNewConversation());
   $("#topbar-requirement").addEventListener("click", () => {
@@ -149,7 +175,11 @@ export function bindWorkShortcuts({
   $("[data-panel-collapse]")?.addEventListener("click", () => void toggleOutputPane());
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || !$("#settings-entry").hidden) return;
-    const modifier = event.metaKey || event.ctrlKey;
+    const modifier = isPrimaryModifier(event);
+    if (modifier && event.key.toLowerCase() === "p" && $("#task-search:not([hidden])")) {
+      event.preventDefault();
+      return;
+    }
     const modalOpen =
       document.querySelector('[role="dialog"]') &&
       [...document.querySelectorAll('[role="dialog"]')].some((node) => node.getClientRects().length);
@@ -161,6 +191,13 @@ export function bindWorkShortcuts({
       event.preventDefault();
       beginNewConversation();
     }
-    if (event.key === "Escape" && artifactDrawerOpen()) closeArtifactDrawer(true);
+    if (event.isComposing || modalOpen || event.key !== "Escape") return;
+    if (artifactDrawerOpen()) {
+      event.preventDefault();
+      closeArtifactDrawer(true);
+    } else if (floatingPanelOpen()) {
+      event.preventDefault();
+      void toggleOutputPane();
+    }
   });
 }

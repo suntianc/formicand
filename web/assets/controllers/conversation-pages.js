@@ -99,7 +99,14 @@ export function createConversationPages() {
 export function bindConversationScrollback(scroll, button, state, loadEarlier) {
   let last = scroll.scrollTop,
     loading = false;
+  let selected, frame;
   const update = () => {
+    if (selected !== state.selected) {
+      selected = state.selected;
+      last = scroll.scrollTop;
+      cancelAnimationFrame(frame);
+      frame = undefined;
+    }
     button.hidden = !(
       state.selected &&
       state.detail?.task?.taskId === state.selected &&
@@ -122,10 +129,14 @@ export function bindConversationScrollback(scroll, button, state, loadEarlier) {
   scroll.addEventListener(
     "scroll",
     () => {
-      const up = scroll.scrollTop < last;
-      last = scroll.scrollTop;
-      update();
-      if (up && !button.hidden) void load();
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        update();
+        const up = scroll.scrollTop < last;
+        last = scroll.scrollTop;
+        if (up && !button.hidden) void load();
+      });
     },
     { passive: true }
   );

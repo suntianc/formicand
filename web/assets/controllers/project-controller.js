@@ -109,7 +109,7 @@ export function createProjectController({
       expanded && agents.length
         ? `<div class="subagent-list" data-view-key="agents:${id}" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task.status === "paused")).join("")}</div>`
         : "";
-    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${task.taskId === state.selected ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${task.taskId === state.selected ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(ui("归档"))}" title="${esc(ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
+    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${task.taskId === state.selected ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${task.taskId === state.selected ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
   };
   // An archived conversation stays listed while it is open, so its row menu
   // can restore it; it leaves the list once another conversation is selected.
@@ -283,6 +283,10 @@ export function createProjectController({
       const project = projectForTask(task);
       if (project) select(project.projectId);
       selectConversation(node.dataset.task);
+      if (iconRail.matches) {
+        node.closest(".project-group")?.classList.add("rail-dismissed");
+        $("#composer-input").focus({ preventScroll: true });
+      }
     });
     on("contextmenu", ".conversation-item[data-task]", (node, event) => {
       event.preventDefault();
@@ -456,13 +460,18 @@ export function createProjectController({
       const pin = (event) => {
         if (!iconRail.matches) return;
         const group = event.target.closest?.(".project-group");
+        if (event.type === "focusin") group?.classList.remove("rail-dismissed");
         const heading = group?.querySelector(".project-heading");
         if (heading)
           group.style.setProperty(
             "--rail-flyout-top",
-            `${Math.round(heading.getBoundingClientRect().top)}px`
+            `${Math.round(Math.max(4, Math.min(heading.getBoundingClientRect().top, innerHeight - group.querySelector(".conversation-list").offsetHeight - 8)))}px`
           );
       };
+      root.addEventListener("pointerout", (event) => {
+        const group = event.target.closest?.(".project-group");
+        if (group && !group.contains(event.relatedTarget)) group.classList.remove("rail-dismissed");
+      });
       root.addEventListener("pointerover", pin);
       root.addEventListener("focusin", pin);
       // A question dot belongs to the folded project in the rail and to the
@@ -592,6 +601,21 @@ export function createProjectController({
       menuPanel.innerHTML = ui`<div class="session-menu-main"><button type="button" role="menuitem" data-project-action="rename">${icon("pencil")}<span data-menu-label>重命名项目</span></button><button type="button" role="menuitem" data-project-action="remove" class="is-danger">${icon("trash")}<span data-menu-label>移除项目</span></button></div>`;
       document.body.append(menuPanel);
       projectMenu = createMenu(trigger, menuPanel, { toggleOnClick: false });
+      document.addEventListener(
+        "scroll",
+        (event) => {
+          if (
+            !menuPanel.hidden &&
+            event.target.contains?.(
+              document.querySelector(
+                '[data-project-settings][aria-expanded="true"], [data-rail-settings][aria-expanded="true"]'
+              )
+            )
+          )
+            projectMenu.close();
+        },
+        true
+      );
       menuPanel.addEventListener("click", (event) => {
         const action = event.target.closest("[data-project-action]")?.dataset.projectAction;
         const project = find(menuProjectId);

@@ -31,9 +31,11 @@ test("project collapse responds once and preserves state and keyboard focus thro
     await page.locator('.conversation-item[data-task="shell-a"]').click();
     await expect(page.locator("#topbar-task")).toHaveText("设计方案 A");
     await row.focus();
-    // The catalog poll is the only refresh control; the panel no longer has one.
-    const refresh = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/tasks");
-    await refresh;
+    // A catalog event refreshes the tree while its project heading owns focus.
+    await page.request.post(dashboard.base + "/api/tasks", {
+      data: { taskId: "shell-refresh", goal: "目录刷新" }
+    });
+    await expect(page.locator('.conversation-item[data-task="shell-refresh"]')).toBeAttached();
     await expect(row).toBeFocused();
     await expect(page.locator('.conversation-item[data-task="shell-a"]')).toHaveAttribute(
       "aria-current",
@@ -53,7 +55,7 @@ test("search confines keyboard focus, navigates results and restores the invokin
     const trigger = page.getByRole("button", { name: "搜索", exact: true });
     await trigger.click();
     const dialog = page.getByRole("dialog", { name: "搜索对话" });
-    const input = page.getByRole("textbox", { name: "搜索对话" });
+    const input = page.getByRole("combobox", { name: "搜索对话" });
     await expect(dialog).toBeVisible();
     await expect(input).toBeFocused();
     await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
@@ -66,9 +68,12 @@ test("search confines keyboard focus, navigates results and restores the invokin
     await page.keyboard.press("Tab");
     await expect(input).toBeFocused();
     await input.press("ArrowDown");
-    await expect(dialog.locator(".search-result").first()).toBeFocused();
+    await expect(input).toBeFocused();
+    await expect(dialog.locator(".search-result").first()).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowDown");
-    await expect(dialog.locator(".search-result").last()).toBeFocused();
+    await expect(dialog.locator(".search-result").last()).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.type("建模");
+    await expect(input).toHaveValue("建模");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -79,7 +84,7 @@ test("search confines keyboard focus, navigates results and restores the invokin
     await expect(dialog).toBeHidden();
     await expect(page.locator("#topbar-task")).toHaveText("建模方案 B");
     await page.locator("#composer-input").fill("B 的独立草稿");
-    await page.keyboard.press("Control+p");
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+p");
     await expect(dialog).toBeVisible();
     await input.fill("设计");
     await input.press("Enter");
@@ -98,7 +103,7 @@ test("search remains usable in narrow and short windows without changing the dra
     await page.locator("#composer-input").fill("搜索前保留的草稿");
     for (const width of [1440, 1280, 474, 320]) {
       await page.setViewportSize({ width, height: 550 });
-      await page.keyboard.press("Control+p");
+      await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+p");
       const dialog = page.getByRole("dialog", { name: "搜索对话" });
       await expect(dialog).toBeVisible();
       const bounds = await dialog.boundingBox();
@@ -289,12 +294,10 @@ test("deleting a sidebar conversation requires confirmation and removes its stor
     await seed(page, dashboard);
     await page.locator('.conversation-item[data-task="shell-a"]').click();
     await page.locator('.conversation-item[data-task="shell-b"]').click({ button: "right" });
-    await page.once("dialog", async (dialog) => {
-      expect(dialog.type()).toBe("confirm");
-      expect(dialog.message()).toContain("删除后无法恢复");
-      await dialog.accept();
-    });
     await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "删除会话" });
+    await expect(dialog).toContainText("删除后无法恢复");
+    await dialog.getByRole("button", { name: "删除", exact: true }).click();
     await expect(page.locator('.conversation-item[data-task="shell-b"]')).toHaveCount(0);
     await expect(page.locator("#topbar-task")).toHaveText("设计方案 A");
     expect((await page.request.get(`${dashboard.base}/api/tasks/shell-b`)).status()).toBe(400);
@@ -433,6 +436,60 @@ test("sidebar divider resizes without navigating, persists, supports keyboard an
     await page.setViewportSize({ width: 474, height: 800 });
     await expect(divider).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(474);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("dismissing project trust leaves the next project able to answer", async ({ page }) => {
+  const dashboard = await startDashboard();
+  try {
+    await page.route("**/generated/shell/app.js", (route) =>
+      route.fulfill({ body: "", contentType: "text/javascript" })
+    );
+    await page.goto(dashboard.base);
+    await page.evaluate(async () => {
+      const { createProjectTrustPrompt } = await import("/assets/controllers/project-trust-prompt.js");
+      let projectId;
+      document.querySelector("#composer-input").readOnly = false;
+      window.trustAnswers = [];
+      const prompt = createProjectTrustPrompt({
+        getProjectId: () => projectId,
+        api: async (_url, options) => {
+          if (options) {
+            window.trustAnswers.push(options.json);
+            return {};
+          }
+          return {
+            project: { projectId, projectName: projectId, displayDirectory: projectId },
+            agents: [{ name: "test" }],
+            skills: []
+          };
+        }
+      });
+      window.checkTrust = (id) => {
+        projectId = id;
+        return prompt.check();
+      };
+    });
+    await page.evaluate(() => window.checkTrust("first"));
+    const dialog = page.locator(".trust-dialog");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    const input = page.locator("#composer-input");
+    await input.fill("编辑中的草稿");
+    await page.evaluate(() => window.checkTrust("second"));
+    await expect(input).toBeFocused();
+    await expect(dialog).toBeHidden();
+    await page.locator("#model-select").focus();
+    await dialog.getByRole("button", { name: "不信任", exact: true }).click();
+    await page.evaluate(() => window.checkTrust("third"));
+    await dialog.getByRole("button", { name: "信任", exact: true }).click();
+    expect(await page.evaluate(() => window.trustAnswers)).toEqual([
+      { projectId: "second", trust: "untrusted" },
+      { projectId: "third", trust: "trusted" }
+    ]);
   } finally {
     await dashboard.stop();
   }

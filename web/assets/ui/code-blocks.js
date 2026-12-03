@@ -156,10 +156,16 @@ function zoom(block) {
   dialog.className = "block-zoom";
   dialog.setAttribute("aria-label", ui("放大查看"));
   dialog.innerHTML = `<div class="block-zoom-head"><span>${block.querySelector(".code-block-language")?.textContent || ""}</span><button type="button" class="code-block-action is-icon" data-zoom-close title="${ui("关闭")}" aria-label="${ui("关闭")}">${icon("close")}</button></div><div class="block-zoom-body"></div>`;
-  const copy = content.cloneNode(true);
-  copy.removeAttribute("data-diagram-canvas");
-  dialog.querySelector(".block-zoom-body").append(copy);
-  dialog.addEventListener("close", () => dialog.remove());
+  const placeholder = document.createComment("zoom");
+  content.replaceWith(placeholder);
+  dialog.querySelector(".block-zoom-body").append(content);
+  dialog.addEventListener("close", () => {
+    placeholder.replaceWith(content);
+    dialog.remove();
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target.closest("[data-message-artifact], [data-file-ref]")) dialog.close();
+  });
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog || event.target.closest("[data-zoom-close]")) dialog.close();
   });

@@ -341,7 +341,8 @@ export function createComposerSession({
       input.value || attachments.length || editing ? (editing ? { ...editDraft, editing } : draft) : null
     );
     draftOwners.set(current, token);
-    write("active", current);
+    const marker = keyFor("active");
+    if (memory.get(marker) !== current || pendingStorage.has(marker)) write("active", current);
   };
   const showDraft = (draft) => {
     shownDraftIdentity = draftIdentities.get(current);
@@ -539,6 +540,26 @@ export function createComposerSession({
     },
     release(sourceToken) {
       retainedDrafts.delete(sourceToken);
+    },
+    restoreRejected(identity, rejected) {
+      const slot = [...draftIdentities].find(([, value]) => value === identity)?.[0];
+      if (!slot) return false;
+      const saved = read(slot);
+      const next = saved?.editing?.original ?? saved;
+      const files = [...rejected.attachments, ...(next?.attachments || [])];
+      const restored = {
+        text: [rejected.text, next?.text].filter(Boolean).join("\n\n"),
+        attachments: files.filter(
+          (file, index) =>
+            !file.uploadId || files.findIndex((item) => item.uploadId === file.uploadId) === index
+        )
+      };
+      const record = saved?.editing
+        ? { ...saved, editing: { ...saved.editing, original: restored } }
+        : restored;
+      write(slot, record);
+      if (slot === current) showDraft(record);
+      return true;
     },
     get activeTask() {
       const key = read("active");

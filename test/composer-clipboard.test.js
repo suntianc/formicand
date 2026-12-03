@@ -14,6 +14,7 @@ function fixture() {
   const { document } = parseHTML("<html><body></body></html>");
   const input = {
     ownerDocument: document,
+    classList: document.createElement("textarea").classList,
     value: "旧草稿尾部",
     selectionStart: 3,
     selectionEnd: 5,

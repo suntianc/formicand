@@ -305,7 +305,8 @@ test("the running composer switches one primary action and preserves the draft t
     await expect(input).toHaveValue("停止等待期间写的草稿");
     await expect(send).toBeHidden();
     const readsBeforePoll = detailReads;
-    await expect.poll(() => detailReads).toBeGreaterThan(readsBeforePoll);
+    // With a healthy event stream the detail fallback polls every 30 seconds.
+    await expect.poll(() => detailReads, { timeout: 35_000 }).toBeGreaterThan(readsBeforePoll);
     await expect(stop).toBeVisible();
     await expect(stop).toBeDisabled();
     await expect(stop.locator("svg use")).toHaveAttribute("href", "#i-stop");

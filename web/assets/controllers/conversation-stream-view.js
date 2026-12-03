@@ -2,6 +2,29 @@ import { applyStreamingTextDeltas } from "../activity.js";
 import { atConversationEnd } from "./conversation-layout.js";
 import { reconcileMarkup, reconcileParts } from "../ui/reconcile.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
+
+function stableParagraphs(text) {
+  const last = text.lastIndexOf("\n\n");
+  if (last < 0) return 0;
+  if (!/[`~$\\\r]/.test(text.slice(0, last))) return last + 2;
+  // Fenced code can span blank lines. Only advance past a complete fence or
+  // inline code whose opening and closing runs are on the same line.
+  let fence = "",
+    end = 0,
+    offset = 0;
+  for (const line of text.split("\n")) {
+    offset += line.length + 1;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim())
+        fence = "";
+    } else if (marker) fence = marker[1];
+    else if (/(?:~~|\$\$|\\[[(]|\r|`)/.test(line.replace(/(^|[^`])`[^`\n]+`(?!`)/g, "$1"))) break;
+    else if (!line && offset <= text.length) end = offset;
+  }
+  return end;
+}
+
 export function patchStreamingAnswer({
   scroll,
   messages,
@@ -73,20 +96,21 @@ export function patchStreamingAnswer({
     text === fast.plainText + combinedDelta &&
     /^[\p{L}\p{N} ,，。？！、]+$/u.test(combinedDelta)
   ) {
-    tail.nodeValue += combinedDelta;
+    if (tail.appendData) tail.appendData(combinedDelta);
+    else tail.nodeValue += combinedDelta;
     fast.plainText = text;
   } else {
     const stable =
       bodyEl === fast.bodyEl && text.startsWith(fast.stablePrefix ?? "") ? (fast.stablePrefix ?? "") : "";
     const remainder = text.slice(stable.length);
-    const end = remainder.lastIndexOf("\n\n") + 2;
+    const end = stableParagraphs(remainder);
     const prefix = end > 1 ? remainder.slice(0, end) : "";
     const start = stable ? (bodyEl.childNodes[fast.stableNodes] ?? null) : bodyEl.firstChild;
     // Keep a leading newline on a detached suffix so the streaming parser
     // still recognizes an unfinished heading or list marker after a paragraph.
     // Fences, backtick spans and display math may cross blank lines. Leave
     // these blocks in the mutable suffix so later tokens can close them.
-    if (prefix && !/[`~$\\\r]/.test(prefix)) {
+    if (prefix) {
       const [count] = reconcileParts(
         bodyEl,
         [renderStreamingAnswerBody(prefix), renderStreamingAnswerBody("\n" + remainder.slice(end))],

@@ -120,79 +120,51 @@ export function createRequirementPanel({
       )?.requirementId;
     }
     if (!requirementId) return { session };
-    const requirement = (
-      await api(`/api/projects/${enc(projectId)}/ledger/${enc(requirementId)}`, { cache: "no-store" })
-    ).requirement;
-    let view;
-    try {
-      view = (
-        await api(`/api/projects/${enc(projectId)}/deliveries`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "view", requirementId })
-        })
-      ).view;
-    } catch (error) {
-      // 没有开发记录是正常状态；其它读取失败交由外层显示重试，不能当成“还没有开发”。
-      if (error?.status !== 404) throw error;
-    }
-    return { session, requirement, view };
+    const [ledger, deliveries] = await Promise.all([
+      api(`/api/projects/${enc(projectId)}/ledger/${enc(requirementId)}`, { cache: "no-store" }),
+      api(`/api/projects/${enc(projectId)}/deliveries`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "view", requirementId })
+      }).catch((error) => {
+        if (error?.status === 404) return {};
+        throw error;
+      })
+    ]);
+    return { session, requirement: ledger.requirement, view: deliveries.view };
   }
 
-  function start(taskId) {
+  async function ensure(taskId) {
     const projectId = selectedProjectId();
-    const current = ++epoch;
-    loading = (async () => {
-      try {
-        const records = await readRecords(taskId, projectId);
-        if (current !== epoch) return;
-        loaded = { taskId, projectId, at: Date.now(), ...records };
-      } catch (error) {
-        if (current !== epoch) return;
-        loaded = { taskId, projectId, at: Date.now(), error: error.message };
-      } finally {
-        if (current === epoch) {
-          loading = null;
-          render();
-        }
-      }
-    })();
-  }
-
-  function ensure(taskId) {
+    if (loading?.taskId === taskId && loading.projectId === projectId) return;
+    const refreshing = loaded?.taskId === taskId && loaded.projectId === projectId;
+    if (refreshing && Date.now() - loaded.at < REFRESH_MS) return;
     if (loaded?.taskId !== taskId) {
       loaded = null;
       bodySignature = undefined;
       usageSignature = undefined;
       unfolded = new Set();
-      start(taskId);
-      return;
     }
-    // Same Task, project now known or changed: reload, keeping the last records on screen.
-    if (loaded.projectId !== selectedProjectId()) {
-      if (!loading) start(taskId);
-      return;
-    }
-    if (loading || Date.now() - loaded.at < REFRESH_MS) return;
     const current = ++epoch;
-    loading = (async () => {
-      try {
-        const records = await readRecords(taskId, selectedProjectId());
-        if (current !== epoch || state.selected !== taskId) return;
-        loaded = { taskId, projectId: selectedProjectId(), at: Date.now(), ...records };
+    loading = { taskId, projectId };
+    try {
+      const records = await readRecords(taskId, projectId);
+      if (current === epoch) loaded = { taskId, projectId, at: Date.now(), ...records };
+    } catch (error) {
+      if (current !== epoch) return;
+      if (refreshing) loaded.at = Date.now();
+      else loaded = { taskId, projectId, at: Date.now(), error: error.message };
+    } finally {
+      if (current === epoch) {
+        loading = null;
         render();
-        // eslint-disable-next-line no-restricted-syntax -- 一次刷新失败保留上一次记录，面板不因轮询失败清空
-      } catch {
-        /* keep the last records */
-      } finally {
-        if (current === epoch) loading = null;
       }
-    })();
+    }
   }
 
   /** Forget the records; `keepTaskId` keeps them when the reset is for the Task already shown. */
   function reset(keepTaskId) {
-    if (keepTaskId && loaded?.taskId === keepTaskId) return;
+    if (keepTaskId && (loaded?.taskId === keepTaskId || loading?.taskId === keepTaskId)) return;
     epoch += 1;
     loading = null;
     loaded = null;
@@ -456,6 +428,7 @@ export function createRequirementPanel({
     if (!body) return;
     body.querySelector("[data-retry]")?.addEventListener("click", () => {
       loaded = null;
+      loading = null;
       bodySignature = undefined;
       epoch += 1;
       render();
@@ -501,8 +474,15 @@ export function createRequirementPanel({
 
   // The open card closes on Escape or a press anywhere outside it.
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && expanded && $("[data-requirement-usage] .rp-usage-card"))
+    if (
+      !event.isComposing &&
+      event.key === "Escape" &&
+      expanded &&
+      $("[data-requirement-usage] .rp-usage-card")
+    ) {
+      event.preventDefault();
       setUsageOpen(false);
+    }
   });
   document.addEventListener("pointerdown", (event) => {
     if (!expanded) return;

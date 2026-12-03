@@ -557,19 +557,8 @@
   margin-top: 20px;
 }
 .trust-remember {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   color: var(--color-text-2);
   font: 400 12px/1.4 var(--ui-font);
-  cursor: pointer;
-}
-.trust-remember input {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: var(--ui-accent);
 }
 .trust-actions {
   display: flex;

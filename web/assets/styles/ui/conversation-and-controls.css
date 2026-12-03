@@ -214,7 +214,10 @@ body {
 }
 .user-message-actions {
   position: absolute;
-  top: calc(100% + 6px);
+  top: 100%;
+  padding-top: 6px;
+  box-sizing: content-box;
+  pointer-events: none;
   right: 2px;
   display: flex;
   align-items: center;
@@ -233,6 +236,10 @@ body {
 .user-message-actions > .user-message-time,
 .user-message-actions .app-button {
   opacity: 0;
+}
+.chat-message.user:hover .user-message-actions,
+.chat-message.user:focus-within .user-message-actions {
+  pointer-events: auto;
 }
 .chat-message.user:hover .user-message-actions > .user-message-time,
 .chat-message.user:focus-within .user-message-actions > .user-message-time {
@@ -257,6 +264,9 @@ body {
   opacity: 1;
 }
 @media (hover: none) {
+  .user-message-actions {
+    pointer-events: auto;
+  }
   .user-message-actions .app-button {
     opacity: 1;
   }
@@ -303,6 +313,7 @@ body {
   }
 }
 .chat-message.is-editing .user-message-actions {
+  pointer-events: auto;
   position: relative;
   top: auto;
   right: auto;

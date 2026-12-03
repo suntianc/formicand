@@ -30,7 +30,12 @@ async function setup() {
       return;
     }
     requests.push(JSON.parse(raw));
-    complete(response, replies[requests.length - 1] ?? "多余的请求。");
+    complete(
+      response,
+      requests.length === 1
+        ? "<think>仅供推理</think>" + replies[0]
+        : (replies[requests.length - 1] ?? "多余的请求。")
+    );
   });
   provider.listen(0, "127.0.0.1");
   await once(provider, "listening");

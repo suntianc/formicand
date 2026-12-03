@@ -69,6 +69,30 @@ test("after first-use setup, leaving settings restores focus to its current open
   }
 });
 
+test("desktop search consumes the repeated system search shortcut", async () => {
+  const { native, page, root } = await bootDesktop();
+  try {
+    const shortcut = process.platform === "darwin" ? "Meta+p" : "Control+p";
+    await page.keyboard.press(shortcut);
+    const input = page.locator("#task-search-input");
+    await expect(input).toBeFocused();
+    await page.evaluate(() => {
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "p") document.body.dataset.searchKeyHandled = String(event.defaultPrevented);
+      });
+    });
+    await page.keyboard.press(shortcut);
+    await expect(page.locator("body")).toHaveAttribute("data-search-key-handled", "true");
+    await input.fill("当前会话");
+    await input.press("Escape");
+    await expect(input).toBeHidden();
+  } finally {
+    await quitDesktop(native);
+    await stopNativeBackend(root);
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("Windows shows spaced Ctrl shortcuts and a flat add-node header", async () => {
   test.skip(process.platform !== "win32", "Requires the Windows desktop shell");
   const { native, page, root } = await bootDesktop();

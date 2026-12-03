@@ -13,8 +13,29 @@ export function createConversationOperations({
   openNewConversation,
   stop,
   showToast,
-  confirmDelete = (task) => window.confirm(ui`确定删除“${titleFor(task)}”吗？删除后无法恢复。`)
+  confirmDelete
 }) {
+  const pending = new Set();
+  function askDelete(task) {
+    return new Promise((resolve) => {
+      const panel = document.createElement("div");
+      panel.className = "modal-backdrop app-dialog-backdrop";
+      panel.hidden = true;
+      panel.innerHTML = ui`<section role="dialog" aria-modal="true" aria-labelledby="delete-session-title" class="modal-card app-dialog"><h2 id="delete-session-title">删除会话</h2><p>确定删除“${esc(titleFor(task))}”吗？删除后无法恢复。</p><div class="dialog-actions"><button type="button" class="app-button is-secondary" autofocus data-close>取消</button><button type="button" class="app-button is-danger" data-delete>删除</button></div></section>`;
+      document.body.append(panel);
+      const dialog = createModal(panel, panel.querySelector("[data-close]"), {
+        onClose: () => {
+          panel.remove();
+          resolve(false);
+        }
+      });
+      panel.querySelector("[data-delete]").addEventListener("click", () => {
+        resolve(true);
+        dialog.close();
+      });
+      dialog.open();
+    });
+  }
   async function mutateConversation(taskId, options, leaveConversation = false) {
     const { token } = getNavigation();
     await api(`/api/tasks/${encodeURIComponent(taskId)}`, options);
@@ -82,16 +103,36 @@ export function createConversationOperations({
       if (action === "rename") return renameConversation(task);
       if (action === "stop") return await stop(taskId);
       if (action === "delete") {
-        if (!confirmDelete(task)) return;
+        if (!(await (confirmDelete ?? askDelete)(task))) return;
         await mutateConversation(taskId, { method: "DELETE" }, true);
         showToast(ui("会话已删除"));
         return;
       }
-      if (action === "pin" || action === "archive")
-        return await updateConversation(
-          action === "pin" ? { pinned: !task.pinned } : { archived: !task.archived },
-          taskId
+      if (action === "pin" || action === "archive") {
+        const key = taskId + ":" + action;
+        if (pending.has(key)) return;
+        pending.add(key);
+        const controls = [...document.querySelectorAll("[data-quick-task]")].filter(
+          (node) => node.dataset.quickTask === taskId && node.dataset.quickAction === action
         );
+        for (const control of controls) {
+          control.disabled = true;
+          control.setAttribute("aria-busy", "true");
+        }
+        try {
+          await updateConversation(
+            action === "pin" ? { pinned: !task.pinned } : { archived: !task.archived },
+            taskId
+          );
+        } finally {
+          pending.delete(key);
+          for (const control of controls) {
+            control.disabled = false;
+            control.removeAttribute("aria-busy");
+          }
+        }
+        return;
+      }
       if (action === "unread") {
         const unread = !readState.isUnread(taskId);
         readState.setUnread(taskId, unread);

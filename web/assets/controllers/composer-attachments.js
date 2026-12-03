@@ -32,6 +32,11 @@ export function createComposerAttachments({
       node.addEventListener("click", () => {
         state.attachments.splice(Number(node.dataset.removeAttachment), 1);
         renderAttachments();
+        const remaining = strip.querySelectorAll("[data-remove-attachment]");
+        (
+          remaining[Math.min(Number(node.dataset.removeAttachment), remaining.length - 1)] ??
+          $("#composer-input")
+        ).focus({ preventScroll: true });
         session().save();
         updateSendButton();
       })
@@ -64,11 +69,16 @@ export function createComposerAttachments({
     onStatus: (status) => {
       const panel = $("#upload-status");
       panel.hidden = !status;
+      if (status && !status.failed && panel.querySelector("[data-upload-progress]")) {
+        panel.querySelector("[data-upload-progress]").textContent =
+          ui`${status.name} · ${status.progress}% (${status.index}/${status.total})`;
+        return;
+      }
       panel.innerHTML = !status
         ? ""
         : status.failed
           ? ui`<span>${status.failed} 个文件未添加</span><button type="button" data-upload-retry>重试</button><button type="button" data-upload-cancel>关闭</button>`
-          : ui`<span>${esc(status.name)} · ${status.progress}% (${status.index}/${status.total})</span><button type="button" data-upload-cancel>取消</button>`;
+          : ui`<span data-upload-progress>${esc(status.name)} · ${status.progress}% (${status.index}/${status.total})</span><button type="button" data-upload-cancel>取消</button>`;
       panel
         .querySelector("[data-upload-retry]")
         ?.addEventListener("click", () => fileUpload.retry().catch((error) => showToast(error.message)));
@@ -96,26 +106,38 @@ export function createComposerAttachments({
   window.addEventListener("dragover", (event) => {
     if (Array.from(event.dataTransfer?.types || []).includes("Files")) event.preventDefault();
   });
-  $(".composer").addEventListener("dragover", (event) => {
+  const dropArea = $(".composer");
+  let dropTimer;
+  function clearDropHighlight() {
+    clearTimeout(dropTimer);
+    dropArea.classList.remove("is-file-drop");
+  }
+  dropArea.addEventListener("dragover", (event) => {
     if (Array.from(event.dataTransfer?.types || []).includes("Files")) {
-      $(".composer").classList.add("is-file-drop");
       event.preventDefault();
+      dropArea.classList.add("is-file-drop");
+      // External drags repeat dragover while held, but cancellation can arrive
+      // without a final dragleave or dragend in the renderer.
+      clearTimeout(dropTimer);
+      dropTimer = setTimeout(clearDropHighlight, 1500);
     }
   });
-  $(".composer").addEventListener("dragleave", (event) => {
-    if (!$(".composer").contains(event.relatedTarget)) $(".composer").classList.remove("is-file-drop");
+  dropArea.addEventListener("dragleave", (event) => {
+    if (!dropArea.contains(event.relatedTarget)) clearDropHighlight();
   });
-  $(".composer").addEventListener("drop", (event) => {
+  dropArea.addEventListener("drop", (event) => {
+    clearDropHighlight();
     const files = event.dataTransfer?.files;
     if (files?.length) {
       event.preventDefault();
       event.stopPropagation();
-      $(".composer").classList.remove("is-file-drop");
       void addFiles(files);
     }
   });
 
+  window.addEventListener("dragend", clearDropHighlight);
   window.addEventListener("drop", (event) => {
+    clearDropHighlight();
     if (event.dataTransfer?.files?.length) {
       event.preventDefault();
       showToast(ui("请将文件拖入对话输入区；当前内容已保留。"));

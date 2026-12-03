@@ -43,8 +43,8 @@ export function createConversationMenu({
   const items = () => [...panel.querySelectorAll("button:not(:disabled)")].filter(visible);
   const focusItem = (last = false) => {
     const options = items();
-    (last ? options.at(-1) : options[0])?.focus();
-    if (!options.length) panel.focus();
+    (last ? options.at(-1) : options[0])?.focus({ preventScroll: true });
+    if (!options.length) panel.focus({ preventScroll: true });
   };
 
   function setTrigger(next) {
@@ -77,8 +77,12 @@ export function createConversationMenu({
       anchor = currentTrigger.getBoundingClientRect();
     // From the pointer the menu opens where the click was; from the keyboard
     // it opens beside the row, inside the window either way.
-    const left = point ? point.x : anchor.right + 8 + width <= innerWidth ? anchor.right + 8 : anchor.left;
-    const top = point ? point.y : anchor.top;
+    const left = point
+      ? anchor.left + point.x
+      : anchor.right + 8 + width <= innerWidth
+        ? anchor.right + 8
+        : anchor.left;
+    const top = anchor.top + (point?.y ?? 0);
     return {
       left: Math.max(8, Math.min(left, innerWidth - width - 8)),
       top: Math.max(8, Math.min(top, innerHeight - height - 8))
@@ -109,7 +113,8 @@ export function createConversationMenu({
     setTrigger(nextTrigger);
     currentTrigger.closest(".conversation-row")?.classList.add("has-menu");
     currentTaskId = taskId;
-    point = at;
+    const anchor = nextTrigger.getBoundingClientRect();
+    point = at && { x: at.x - anchor.left, y: at.y - anchor.top };
     context = getContext();
     sync();
     panel.hidden = false;
@@ -171,6 +176,19 @@ export function createConversationMenu({
     if (button && !button.disabled && panel.contains(document.activeElement))
       button.focus({ preventScroll: true });
   });
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      const scroller = event.target;
+      if (panel.hidden || !scroller.contains?.(currentTrigger)) return;
+      const anchor = currentTrigger.getBoundingClientRect();
+      const bounds =
+        scroller === document ? { top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
+      if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) close();
+      else reposition();
+    },
+    { capture: true, passive: true }
+  );
   document.addEventListener("pointerdown", (event) => {
     if (!panel.hidden && !panel.contains(event.target)) close();
   });

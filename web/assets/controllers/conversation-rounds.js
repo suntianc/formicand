@@ -45,13 +45,14 @@ function typedTextOf(text, references = []) {
  * which sit above the bubble as cards (an image as its thumbnail), as Codex
  * shows a prompt with files.
  */
-function renderUserText(source, markdown) {
+function renderUserText(source, markdown, key) {
   // `/` and `@` words are marked where they stand; the manifest in front is for Main.
   const { text, references } = splitReferences(source);
   const typedText = (words) => typedTextOf(words, references);
   const uploaded = splitUploadedFiles(text);
   if (uploaded.files.length)
     return {
+      hasText: Boolean(uploaded.text.trim()),
       body: typedText(uploaded.text),
       uploads: `<div class="message-attachments message-uploads">${uploaded.files
         .map(
@@ -63,10 +64,11 @@ function renderUserText(source, markdown) {
 
   const marker = "\n\nAttached files:\n";
   const boundary = text.indexOf(marker);
-  if (boundary < 0) return { body: typedText(text), uploads: "" };
+  if (boundary < 0) return { body: typedText(text), uploads: "", hasText: Boolean(text.trim()) };
   const attachments = text.slice(boundary + marker.length);
   return {
-    body: ui`${typedText(text.slice(0, boundary))}<details class="message-attachments"><summary>查看附件内容</summary>${markdown(attachments)}</details>`,
+    hasText: Boolean(text.slice(0, boundary).trim()),
+    body: ui`${typedText(text.slice(0, boundary))}<details class="message-attachments" data-activity-key="${esc(key)}"><summary>查看附件内容</summary>${markdown(attachments)}</details>`,
     uploads: ""
   };
 }
@@ -199,13 +201,13 @@ export function createConversationRounds({
       const editor = messageEdit?.markup(task.taskId, message.id) || "";
       if (editor) inlineEditorRendered = true;
       const editable = message.id && message.id === state.detail?.editableMessage?.messageId;
-      const typed = renderUserText(text, markdown);
+      const typed = renderUserText(text, markdown, viewKey + ":attachments");
       // An attachment-only message has no words, so no empty bubble under its cards.
       const bubble = editor
         ? `<div class="markdown-body">${typed.body}</div>${editor}${messageEdit.actions?.(task.taskId, message.id) || ""}`
         : typed.body && `<div class="markdown-body">${typed.body}</div>`;
       const cls = `chat-message user${editor ? " is-editing" : ""}${extraClass ? ` ${extraClass}` : ""}`;
-      return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable)}</div></article>`;
+      return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
     };
 
     const renderFinalBubble = (message, active, isCurrent) => {
@@ -220,7 +222,15 @@ export function createConversationRounds({
       exchangeKeys.push(cacheKey);
       const historyOpen = hasOpenHistory(cacheKey);
       const cacheable =
-        !isCurrent && !editing && !round.exchanges.some((entry) => entry.awaitingDelivery) && !historyOpen;
+        !isCurrent &&
+        !(
+          editing &&
+          round.exchanges.some((exchange) =>
+            exchange.messages.some((message) => message.id === messageEdit.editingMessageId)
+          )
+        ) &&
+        !round.exchanges.some((entry) => entry.awaitingDelivery) &&
+        !historyOpen;
       const inLiveWindow =
         !virtualizeEnabled ||
         (virtualWindow.end < 0 && roundIndex >= recentStart) ||

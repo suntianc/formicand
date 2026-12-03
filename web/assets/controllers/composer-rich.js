@@ -239,7 +239,7 @@ export function createComposerRichEditor({
       spans = spans.filter((span) => activeTokenAt < span.start || activeTokenAt > span.end);
     }
 
-    const shouldBeActive = spans.length > 0;
+    const shouldBeActive = spans.length > 0 && !input.classList.contains("is-sent");
     const wasFocused = doc.activeElement === input || doc.activeElement === rich;
     const caret =
       forceCaret !== undefined ? forceCaret : preserveCaret || wasFocused ? activeSelection().end : undefined;
@@ -271,7 +271,7 @@ export function createComposerRichEditor({
     if (switchingOn || signature !== lastRenderedSignature) {
       rich.innerHTML = buildRichHtml(text, spans);
       lastRenderedSignature = signature;
-      if (focus || wasFocused || preserveCaret) {
+      if (focus || wasFocused) {
         if (doc.activeElement !== rich) rich.focus({ preventScroll: true });
         const pos = caret ?? text.length;
         applySelection(pos, pos);
@@ -430,6 +430,13 @@ export function createComposerRichEditor({
     lastCaret = activeSelection().end;
   });
 
+  input.addEventListener("compositionstart", () => {
+    composing = true;
+  });
+  input.addEventListener("compositionend", () => {
+    composing = false;
+    schedule();
+  });
   rich.addEventListener("compositionstart", () => {
     composing = true;
   });

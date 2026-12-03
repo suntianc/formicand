@@ -9,7 +9,7 @@ import { createModal } from "../ui/modal.js";
  * A project that carries its own Agents (`.formicand/agents`) or skills
  * (`.formicand/skills`, `.agents/skills`) is asked about the first time it is
  * opened: until the user says yes, none of it reaches Main or a Subagent.
- * Only names are read to ask. An answer not remembered holds for this page.
+ * Only names are read to ask. Dismissing leaves the project trust unchanged.
  */
 export function createProjectTrustPrompt({ api, getProjectId, showToast = () => {} }) {
   const asked = new Set();
@@ -26,7 +26,7 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
       <p class="trust-copy" id="trust-copy">信任后，项目自带的 Agent 和技能会交给 Main 和子 Agent 使用，技能里的脚本也可能运行。不信任则全部忽略。</p>
       <div class="trust-groups" data-trust-groups></div>
       <div class="trust-foot">
-        <label class="trust-remember"><input type="checkbox" data-trust-remember checked><span>记住选择，可在设置里撤销</span></label>
+        <span class="trust-remember">可在设置里撤销</span>
         <div class="trust-actions">
           <button class="app-button is-secondary" type="button" data-trust-no>不信任</button>
           <button class="app-button is-primary" type="button" data-trust-yes>信任</button>
@@ -34,7 +34,11 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
       </div>
     </section>`;
   document.body.append(panel);
-  const modal = createModal(panel, panel.querySelector("[data-trust-no]"));
+  const modal = createModal(panel, null, {
+    onClose: () => {
+      current = undefined;
+    }
+  });
   const $ = (selector) => panel.querySelector(selector);
 
   /** One kind of thing the project brings: a count, where it lives, and each name. */
@@ -76,7 +80,6 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
           )
         : ""
     ].join("");
-    $("[data-trust-remember]").checked = true;
     modal.open();
     // Focus the card, not a button: Enter must not answer a trust question by accident.
     $(".trust-dialog").focus();
@@ -87,12 +90,11 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
     current = undefined;
     modal.close();
     if (!projectId) return;
-    // Not remembered: nothing is written, so a trusted answer cannot load anything either.
-    if (!$("[data-trust-remember]").checked) return;
     try {
       await api("/api/agents/trust", { method: "POST", json: { projectId, trust } });
       if (trust === "trusted") showToast(ui("已信任此项目，下一轮起生效"));
     } catch (error) {
+      asked.delete(projectId);
       showToast(error?.message || ui("操作未完成"));
     }
   }
@@ -114,7 +116,22 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
         return;
       }
       if (preview.project.trust || (!preview.agents.length && !preview.skills.length)) return;
-      if (getProjectId() === projectId) show(preview);
+      const present = () => {
+        if (getProjectId() !== projectId || current) {
+          asked.delete(projectId);
+          return;
+        }
+        const field = document.activeElement;
+        if (
+          field?.matches("#composer-input, .composer-rich") &&
+          document.querySelector("#composer-input")?.value
+        ) {
+          field.addEventListener("blur", () => setTimeout(present, 0), { once: true });
+          return;
+        }
+        show(preview);
+      };
+      present();
     }
   };
 }

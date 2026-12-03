@@ -211,9 +211,6 @@ html[data-theme="light"] {
   opacity: 0;
   pointer-events: none;
 }
-.composer-rich:has(+ #composer-input.is-sent) {
-  visibility: hidden;
-}
 
 @media (max-width: 560px) {
   .composer-menu {

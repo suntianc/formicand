@@ -11,9 +11,9 @@ export function createConversationHistory({ back, forward, exists, open, limit =
     index = -1;
 
   const prune = () => {
-    const current = entries[index];
-    entries = entries.filter((taskId, position) => position === index || exists(taskId));
-    index = entries.indexOf(current);
+    const before = entries.slice(0, index).filter(exists);
+    entries = [...before, entries[index], ...entries.slice(index + 1).filter(exists)];
+    index = before.length;
   };
   const target = (step) => {
     for (let next = index + step; next >= 0 && next < entries.length; next += step)
@@ -48,6 +48,7 @@ export function createConversationHistory({ back, forward, exists, open, limit =
     if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
     if (!(event.metaKey || event.ctrlKey) || !["[", "]"].includes(event.key)) return;
     if (event.target.closest?.("input, textarea, select, [contenteditable='true'], .modal-backdrop")) return;
+    if (document.querySelector("#settings-entry:not([hidden]), .search-overlay:not([hidden])")) return;
     if (go(event.key === "[" ? -1 : 1)) event.preventDefault();
   };
 

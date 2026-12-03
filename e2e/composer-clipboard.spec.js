@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 
@@ -192,6 +193,37 @@ test("the same screenshot pasted twice becomes two numbered one-line attachments
       "image-1.png"
     ]);
     await page.locator(".composer").screenshot({ path: testInfo.outputPath("pasted-images.png") });
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("cancelling an external file drag over the composer clears the drop highlight", async ({
+  page
+}, testInfo) => {
+  const dashboard = await startDashboard();
+  try {
+    const file = testInfo.outputPath("drag.txt");
+    await writeFile(file, "drag fixture");
+    await page.goto(dashboard.base);
+    const input = page.locator("#composer-input");
+    await input.fill("保留草稿");
+    const box = await input.boundingBox();
+    const session = await page.context().newCDPSession(page);
+    const drag = (type) =>
+      session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        data: { items: [], files: [file], dragOperationsMask: 1 }
+      });
+    await drag("dragEnter");
+    await drag("dragOver");
+    await expect(page.locator(".composer")).toHaveClass(/is-file-drop/);
+    await drag("dragCancel");
+    await expect(page.locator(".composer")).not.toHaveClass(/is-file-drop/);
+    await expect(input).toHaveValue("保留草稿");
+    await expect(page.locator(".attachment-chip")).toHaveCount(0);
   } finally {
     await dashboard.stop();
   }

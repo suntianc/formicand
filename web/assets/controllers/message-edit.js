@@ -140,6 +140,12 @@ export function createMessageEditController({
         const newButton = !bindings.has(button);
         bindings.set(button, { taskId, editId });
         if (!newButton) continue;
+        button.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && !event.isComposing && ownsEdit(button)) {
+            event.preventDefault();
+            cancel();
+          }
+        });
         button.addEventListener("click", () => {
           if (!ownsEdit(button)) return;
           if (button.hasAttribute("data-cancel-message-edit")) cancel();
@@ -163,6 +169,7 @@ export function createMessageEditController({
       sync();
       onChange();
       const editor = root?.querySelector("[data-inline-message-edit]");
+      editor?.closest(".user-message-bubble")?.scrollIntoView?.({ block: "nearest" });
       editor?.focus({ preventScroll: true });
       editor?.setSelectionRange(editor.value.length, editor.value.length);
     },

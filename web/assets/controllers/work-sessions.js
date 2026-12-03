@@ -30,7 +30,7 @@ export function createWorkSessions({
   function selectConversation(taskId) {
     closeSessionMenu();
     markRead(taskId);
-    document.body.classList.remove("sidebar-mobile-open");
+    if (state.selected === taskId && state.detail?.task?.taskId === taskId && !state.detail.loading) return;
     state.selected = taskId;
     state.composingNew = false;
     resetArtifactTask();
@@ -60,7 +60,6 @@ export function createWorkSessions({
         state.selected === null &&
         composerSession.currentKey === `new:${encodeURIComponent(project?.projectId ?? "")}`
     });
-    document.body.classList.remove("sidebar-mobile-open");
     closeStream();
     state.selected = null;
     state.detail = null;

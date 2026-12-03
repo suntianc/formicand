@@ -8,6 +8,10 @@ const stableBox = async (locator) => {
   return locator.boundingBox();
 };
 
+function hoverEditableMessage(page) {
+  return page.locator(".chat-message.user:has([data-edit-message])").last().hover();
+}
+
 const layout = (page) =>
   page.evaluate(() => {
     const rect = (selector, last = false) => {
@@ -99,6 +103,7 @@ for (const pause of ["restart", "stop"]) {
           )
           .toBe(false);
       }
+      await hoverEditableMessage(page);
       await page.getByRole("button", { name: "编辑消息" }).click();
       await page.locator("[data-inline-message-edit]").fill("北京今天的天气怎么样？");
       await page.screenshot({ path: testInfo.outputPath("resend-pending-question.png") });
@@ -156,6 +161,7 @@ test("latest message edit preserves drafts, attachments and line breaks through 
       )
       .toBe(false);
     await page.locator("#composer-input").fill("UNSENT_DRAFT");
+    await hoverEditableMessage(page);
     await page.getByRole("button", { name: "编辑消息" }).click();
     await expect(page.locator("[data-inline-message-edit]")).toHaveValue("ORIGINAL_MESSAGE\nLINE_TWO");
     await expect(page.locator(".chat-message.user .inline-message-editor")).toBeVisible();
@@ -229,7 +235,9 @@ test("compact bubbles expand for editing with keyboard controls at desktop and n
       await message.hover();
       const bubble = await stableBox(message.locator(".user-message-bubble"));
       if (width >= 1280) expect(bubble.height).toBeLessThan(50);
+      await expect(edit).toBeEnabled();
       await edit.focus();
+      await expect(edit).toBeFocused();
       await expect(edit).toHaveCSS("opacity", "1");
       if (width === 1440) {
         await message.screenshot({ path: testInfo.outputPath("compact-bubble.png") });
@@ -271,6 +279,7 @@ test("compact bubbles expand for editing with keyboard controls at desktop and n
       expectUnmoved(before, await layout(page));
       expect(provider.requests).toHaveLength(1);
     }
+    await hoverEditableMessage(page);
     await edit.click();
     const input = message.getByRole("textbox", { name: "编辑消息内容" });
     await input.fill("修改后重发");
@@ -309,6 +318,7 @@ test("multiline editing grows within a bound and preserves the composer and scro
     const edit = page.getByRole("button", { name: "编辑消息", exact: true });
     await edit.scrollIntoViewIfNeeded();
     const before = await layout(page);
+    await hoverEditableMessage(page);
     await edit.click();
     expectExpanded(before, await layout(page));
     await page.getByRole("textbox", { name: "编辑消息内容" }).fill("修改第一行\n修改第二行\n修改第三行");
@@ -357,6 +367,7 @@ test("opening the latest editor near the bottom does not jump the conversation",
     });
     const before = await layout(page);
     expect(before.scrollTop).toBeGreaterThan(0);
+    await hoverEditableMessage(page);
     await page.getByRole("button", { name: "编辑消息", exact: true }).click();
     expectExpanded(before, await layout(page));
     await page.getByRole("button", { name: "取消编辑", exact: true }).click();
@@ -397,6 +408,7 @@ test("a stopped request shows 已停止 under itself, before and after it is edi
     await expect(page.locator("#send-button")).toBeVisible();
     await expect.poll(order).toEqual(["FIRST_MESSAGE", "SECOND_MESSAGE", "已停止"]);
     // The edit relaunches Main without a new message; its stop is still this request's.
+    await hoverEditableMessage(page);
     await page.getByRole("button", { name: "编辑消息" }).last().click();
     await page.locator("[data-inline-message-edit]").fill("EDITED_MESSAGE");
     await page.getByRole("button", { name: "发送编辑后的消息", exact: true }).click();
@@ -433,6 +445,7 @@ test("a sent edit shows its new text and a reply being prepared at once, and a r
       if (refuse) await route.fulfill({ status: 409, json: { error: "REFUSED_FOR_TEST" } });
       else await route.fallback();
     });
+    await hoverEditableMessage(page);
     await page.getByRole("button", { name: "编辑消息" }).click();
     await page.locator("[data-inline-message-edit]").fill("EDITED_MESSAGE");
     await page.getByRole("button", { name: "发送编辑后的消息", exact: true }).click();
@@ -499,6 +512,7 @@ test("editing a follow-up message keeps the earlier answer settled and never dro
       ["SECOND_EDITED", "SECOND_EDITED_ANSWER", "SECOND_PROMPT", "SECOND_ANSWER"],
       ["SECOND_REEDITED", "SECOND_REEDITED_ANSWER", "SECOND_EDITED", "SECOND_EDITED_ANSWER"]
     ]) {
+      await hoverEditableMessage(page);
       await page.getByRole("button", { name: "编辑消息" }).click();
       await page.locator("[data-inline-message-edit]").fill(nextPrompt);
       await page.evaluate(

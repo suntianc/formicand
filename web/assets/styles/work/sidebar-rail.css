@@ -101,7 +101,7 @@
   }
   /* A row's own menu leaves the tree focused, so the open menu keeps it shown. */
   html[data-theme]
-    .project-group:is(:hover, :focus-within, :has(.conversation-row.has-menu))
+    .project-group:not(.rail-dismissed):is(:hover, :focus-within, :has(.conversation-row.has-menu))
     > .conversation-list {
     display: flex;
   }

@@ -81,6 +81,8 @@ export function createComposerClipboard({ input, addFiles, attachedNames = () =>
     if (text) {
       if (isRich) return;
       event.preventDefault();
+      if (input.classList.contains("is-sent"))
+        input.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertFromPaste", bubbles: true }));
       input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
       input.dispatchEvent(new Event("input", { bubbles: true }));
       return;

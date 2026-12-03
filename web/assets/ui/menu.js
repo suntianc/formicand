@@ -2,7 +2,7 @@
 export function createMenu(
   trigger,
   panel,
-  { onOpen, onClose, toggleOnClick = true, closeOnSelect = true } = {}
+  { onOpen, onClose, toggleOnClick = true, closeOnSelect = true, tabWithin = false } = {}
 ) {
   const items = () =>
     [...panel.querySelectorAll('button:not(:disabled), a[href], [role="option"]')].filter(
@@ -32,11 +32,18 @@ export function createMenu(
       }
       return;
     }
+    if (event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       close(true);
     } else if (event.key === "Tab") {
+      if (tabWithin) {
+        const controls = [...panel.querySelectorAll('button:not(:disabled), [tabindex="0"]')].filter(
+          (node) => node.getClientRects().length
+        );
+        if (event.target !== (event.shiftKey ? controls[0] : controls.at(-1))) return;
+      }
       close(true);
     } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();

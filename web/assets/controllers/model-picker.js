@@ -121,19 +121,18 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
 
   const levels = railLevels;
   /** Where the pointer sits on the rail, in levels: 0 to the last, unrounded. */
-  const positionAt = (rail, clientX) => {
-    const box = rail.getBoundingClientRect();
+  const positionAt = (box, count, clientX) => {
     const knob = box.height;
     const share = (clientX - box.left - knob / 2) / Math.max(1, box.width - knob);
-    return Math.min(1, Math.max(0, share)) * (levels().length - 1);
+    return Math.min(1, Math.max(0, share)) * (count - 1);
   };
   // While dragging the knob stays under the pointer; the choice is made when
   // the pointer lets go, at the nearest notch. The heading names that notch as it moves.
-  const preview = (rail, position) => {
+  const preview = (rail, choices, position) => {
     const index = Math.round(position);
     rail.style.setProperty("--at", String(Number(position.toFixed(4))));
     const name = panel.querySelector(".effort-level-name");
-    if (name) name.textContent = levelLabel(levels()[index]);
+    if (name) name.textContent = levelLabel(choices[index]);
     rail
       .querySelectorAll(".effort-notch")
       .forEach((notch, at) => notch.classList.toggle("is-passed", at < index));
@@ -163,12 +162,14 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
     rail.focus();
     rail.setPointerCapture(event.pointerId);
     // A press glides to the notch under it; moving after that drags.
-    let position = positionAt(rail, event.clientX);
-    preview(rail, Math.round(position));
+    const box = rail.getBoundingClientRect();
+    const choices = levels();
+    let position = positionAt(box, choices.length, event.clientX);
+    preview(rail, choices, Math.round(position));
     const move = (next) => {
       rail.classList.add("is-dragging");
-      position = positionAt(rail, next.clientX);
-      preview(rail, position);
+      position = positionAt(box, choices.length, next.clientX);
+      preview(rail, choices, position);
     };
     const done = () => {
       rail.removeEventListener("pointermove", move);

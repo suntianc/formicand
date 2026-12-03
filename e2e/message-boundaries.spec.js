@@ -164,6 +164,7 @@ test("late follow-up 409 after completed cancellation cannot restart its task or
     await page.locator("#composer-input").press("Alt+Enter");
     await expect.poll(() => followUp?.attachmentIds?.length).toBe(1);
     expect(followUp.delivery).toBe("followUp");
+    await page.locator("#composer-input").pressSequentially("next draft");
 
     await select(page, "task-b");
     await page.locator("#composer-input").fill("B 的独立未发送草稿");
@@ -192,10 +193,10 @@ test("late follow-up 409 after completed cancellation cannot restart its task or
     await expect(page.locator("#attachment-strip")).toContainText("independent-b.txt");
 
     await select(page, "task-a");
-    await expect(page.locator("#composer-input")).toHaveValue("停止后必须保留的原始补充");
+    await expect(page.locator("#composer-input")).toHaveValue("停止后必须保留的原始补充\n\nnext draft");
     await expect(page.locator("#attachment-strip")).toContainText("cancelled-follow-up.txt");
     await page.reload();
-    await expect(page.locator("#composer-input")).toHaveValue("停止后必须保留的原始补充");
+    await expect(page.locator("#composer-input")).toHaveValue("停止后必须保留的原始补充\n\nnext draft");
     await expect(page.locator("#attachment-strip")).toContainText("cancelled-follow-up.txt");
     expect(errors).toEqual([]);
   } finally {

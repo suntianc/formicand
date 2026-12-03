@@ -1,7 +1,7 @@
 import { ui } from "./ui/language.js";
 
 /** Sidebar sizing is presentation state, independent of the selected task. */
-export function createSidebarLayout(layout, sidebar, divider, { outputPane, outputToggle } = {}) {
+export function createSidebarLayout(layout, sidebar, divider) {
   const storageKey = "formicand.sidebar-share";
   let share,
     dragging = false,
@@ -21,9 +21,9 @@ export function createSidebarLayout(layout, sidebar, divider, { outputPane, outp
     // The handle covers the gap and the main panel's left edge, so the panel
     // edge is what the pointer grabs; no line is drawn between the two.
     const gap = parseFloat(getComputedStyle(layout).columnGap) || 0;
+    const { min, max } = limits();
     divider.style.left = `${rect.right - layout.getBoundingClientRect().left}px`;
     divider.style.width = `${gap + 4}px`;
-    const { min, max } = limits();
     divider.setAttribute("aria-valuemin", String(min));
     divider.setAttribute("aria-valuemax", String(max));
     divider.setAttribute("aria-valuenow", String(Math.round(rect.width)));
@@ -32,7 +32,6 @@ export function createSidebarLayout(layout, sidebar, divider, { outputPane, outp
     divider.setAttribute("aria-label", ui`调整${label}宽度`);
     divider.setAttribute("aria-controls", pane.id);
     divider.title = ui`拖动调整${label}宽度，双击恢复默认`;
-    outputToggle?.setAttribute("aria-expanded", String(outputPane?.getBoundingClientRect().width > 0));
   };
   const apply = () => {
     if (share && layout.clientWidth > 900) {
@@ -42,7 +41,6 @@ export function createSidebarLayout(layout, sidebar, divider, { outputPane, outp
         `${Math.max(min, Math.min(max, layout.clientWidth * share))}px`
       );
     }
-    measure();
   };
   const setWidth = (width) => {
     const { min, max } = limits();
@@ -57,9 +55,16 @@ export function createSidebarLayout(layout, sidebar, divider, { outputPane, outp
       /* Keep the in-memory size. */
     }
   };
+  let dragLeft, pendingWidth, dragFrame;
+  function applyDrag() {
+    dragFrame = undefined;
+    if (pendingWidth !== undefined) setWidth(pendingWidth);
+    pendingWidth = undefined;
+  }
   divider.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     dragging = true;
+    dragLeft = layout.getBoundingClientRect().left;
     // The handle is wider than the seam; keep the grabbed point under the pointer.
     grabOffset = event.clientX - currentSidebar().getBoundingClientRect().right;
     divider.classList.add("is-dragging");
@@ -68,12 +73,16 @@ export function createSidebarLayout(layout, sidebar, divider, { outputPane, outp
     event.preventDefault();
   });
   divider.addEventListener("pointermove", (event) => {
-    if (dragging) setWidth(event.clientX - grabOffset - layout.getBoundingClientRect().left);
+    if (!dragging) return;
+    pendingWidth = event.clientX - grabOffset - dragLeft;
+    if (dragFrame === undefined) dragFrame = requestAnimationFrame(applyDrag);
   });
   const finish = () => {
     divider.classList.remove("is-dragging");
     if (!dragging) return;
     dragging = false;
+    cancelAnimationFrame(dragFrame);
+    applyDrag();
     document.body.classList.remove("workspace-resizing");
     save();
   };
@@ -105,7 +114,6 @@ export function createSidebarLayout(layout, sidebar, divider, { outputPane, outp
   });
   const observer = new ResizeObserver(measure);
   observer.observe(sidebar);
-  if (outputPane) observer.observe(outputPane);
   window.addEventListener("resize", apply);
   apply();
 }

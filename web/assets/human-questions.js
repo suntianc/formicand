@@ -291,6 +291,17 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   let signature;
   let displayedKey;
   let displayedTaskId;
+  let saveTimer, countdownTimer;
+  const flush = () => {
+    clearTimeout(saveTimer);
+    for (const [key, draft] of [...pendingStorage]) persist(key, draft);
+  };
+  window.addEventListener("pagehide", flush);
+  root.addEventListener("focusout", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flush();
+    syncCountdown();
+  });
   const keyFor = (taskId, requestId) =>
     `formicand.human.v1:${encodeURIComponent(taskId)}:${encodeURIComponent(requestId)}`;
   const storageMessage = ui("人工回复草稿暂时无法保存，请保留当前窗口");
@@ -411,9 +422,16 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     root.hidden = !visible;
     onVisibility(visible, pending.length);
     if (signature === next) return;
+    const sameQuestion = displayedKey === key;
+    if (!sameQuestion) flush();
+    const disclosures = sameQuestion ? [...root.querySelectorAll("details")].map((node) => node.open) : [];
     signature = next;
     displayedKey = key;
     displayedTaskId = taskId;
+    if (!visible || !request?.expiresAt) {
+      clearInterval(countdownTimer);
+      countdownTimer = undefined;
+    }
     if (!visible) {
       root.innerHTML = "";
       if (leavingQuestion) document.querySelector("#composer-input")?.focus({ preventScroll: true });
@@ -431,6 +449,10 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       index,
       total: pending.length
     });
+    root.querySelectorAll("details").forEach((node, i) => {
+      if (i < disclosures.length) node.open = disclosures[i];
+    });
+    syncCountdown();
     root.querySelectorAll("[data-human-page]").forEach((button) =>
       button.addEventListener("click", () => {
         selected.set(taskId, pending[index + Number(button.dataset.humanPage)].requestId);
@@ -448,7 +470,18 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       render();
       root.querySelector('input[name="human-choice"], textarea')?.focus({ preventScroll: true });
     };
-    const saveDraft = () => {
+    const validateStep = (all) => {
+      if (request.proposal) return true;
+      const current = draftFor(key);
+      const missing = questionsOf(request).findIndex(
+        (question, i) => (all || i === (current.step ?? 0)) && !partAnswer(question, current.parts?.[i])
+      );
+      if (missing < 0) return true;
+      errors.set(key, ui("请先选择选项或填写回答"));
+      goTo(missing);
+      return false;
+    };
+    const saveDraft = (event) => {
       const current = draftFor(key);
       const text = form.querySelector("textarea")?.value ?? "";
       let draft;
@@ -473,7 +506,12 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
         if (count) count.textContent = ui`已选 ${choices.length} 项`;
       }
       drafts.set(key, draft);
-      persist(key, draft);
+      errors.delete(key);
+      if (event?.type === "input" && event.target.matches("textarea")) {
+        pendingStorage.set(key, draft);
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(flush, 150);
+      } else persist(key, draft);
       form.querySelector(".human-error").textContent =
         errors.get(key) || (storageErrors.has(key) ? storageMessage : "");
       const submit = form.querySelector('.human-submit[type="submit"]');
@@ -481,22 +519,32 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       const feedback = form.querySelector("[data-human-feedback]");
       if (feedback) feedback.hidden = !text.trim();
     };
-    form.addEventListener("input", saveDraft);
-    form.addEventListener("change", saveDraft);
+    form.addEventListener("click", (event) => {
+      const radio = event.target.closest('input[type="radio"]');
+      if (radio && draftFor(key).parts?.[draftFor(key).step ?? 0]?.choices.includes(Number(radio.value))) {
+        radio.checked = false;
+        saveDraft(event);
+      }
+    });
+    form.addEventListener("input", (event) => {
+      if (event.target.matches("textarea")) saveDraft(event);
+    });
+    form.addEventListener("change", (event) => {
+      if (event.target.matches("input")) saveDraft(event);
+    });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (humanAnswer(request, draftFor(key))) void send(taskId, key, request);
+      if (validateStep(true) && humanAnswer(request, draftFor(key))) void send(taskId, key, request);
     });
     form
       .querySelectorAll("[data-human-step]")
       .forEach((button) => button.addEventListener("click", () => goTo(Number(button.dataset.humanStep))));
-    form
-      .querySelectorAll("[data-human-move]")
-      .forEach((button) =>
-        button.addEventListener("click", () =>
-          goTo((draftFor(key).step ?? 0) + Number(button.dataset.humanMove))
-        )
-      );
+    form.querySelectorAll("[data-human-move]").forEach((button) =>
+      button.addEventListener("click", () => {
+        const move = Number(button.dataset.humanMove);
+        if (move < 0 || validateStep(false)) goTo((draftFor(key).step ?? 0) + move);
+      })
+    );
     // Numbers pick an option (the one after the last is the typed answer);
     // Enter moves on or sends, Shift+Enter is a new line.
     form.addEventListener("keydown", (event) => {
@@ -574,14 +622,22 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
         node.dataset.settled === "1"
       );
   };
-  setInterval(tick, 1000);
+  function syncCountdown() {
+    if (document.hidden || root.hidden || !root.querySelector("[data-expires]")) {
+      clearInterval(countdownTimer);
+      countdownTimer = undefined;
+    } else if (countdownTimer === undefined) {
+      tick();
+      countdownTimer = setInterval(tick, 1000);
+    }
+  }
   return {
     update(value) {
       detail = value;
       render();
     },
     flushDrafts() {
-      for (const [key, draft] of [...pendingStorage]) persist(key, draft);
+      flush();
       render();
       return pendingStorage.size === 0;
     }

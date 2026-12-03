@@ -27,7 +27,8 @@ export function createRunControl({
   onChanged,
   interruptRun,
   continueRun,
-  isContinuing
+  isContinuing,
+  isStopping
 }) {
   const root = $("#run-control");
   const pauseButton = root?.querySelector("[data-run-pause]");
@@ -70,6 +71,7 @@ export function createRunControl({
     const task = selectedTask();
     if (!task || pausingTasks.has(task.taskId) || task.taskId !== state.selected || task.pause) return;
     pausingTasks.add(task.taskId);
+    render();
     pauseButton.disabled = true;
     pauseButton.setAttribute("aria-busy", "true");
     try {
@@ -90,7 +92,13 @@ export function createRunControl({
   async function interrupt() {
     const task = selectedTask();
     if (!task || task.taskId !== state.selected) return;
-    await interruptRun?.(task.taskId);
+    const pending = interruptRun?.(task.taskId);
+    render();
+    try {
+      await pending;
+    } finally {
+      render();
+    }
   }
 
   const LABELS = {
@@ -124,7 +132,14 @@ export function createRunControl({
     root.hidden = false;
     root.dataset.state = current.kind;
     root.toggleAttribute("data-run-paused", paused);
-    const name = LABELS[current.kind](current);
+    const stopping = Boolean(isStopping?.(task.taskId));
+    const name = stopping
+      ? ui("正在停止")
+      : pausingTasks.has(task.taskId)
+        ? ui("正在暂停")
+        : LABELS[current.kind](current);
+    stopButton.disabled = stopping;
+    stopButton.setAttribute("aria-busy", String(stopping));
     label.textContent = name;
     detail.hidden = true;
     root.setAttribute("aria-label", name);
@@ -164,7 +179,7 @@ export function createRunControl({
     render();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
     // Esc stops a working Main from the composer or the page itself, never
     // from inside a menu, dialog or field that has its own Escape.
     const focus = document.activeElement;
@@ -177,12 +192,26 @@ export function createRunControl({
     if (
       !fromComposer ||
       !root ||
-      root.hidden ||
+      !root.closest('[data-entry="work"]') ||
+      !root.getClientRects().length ||
+      stopButton.disabled ||
       stopButton.hidden ||
-      !["working", "retrying", "waiting"].includes(kind)
+      !["working", "retrying", "waiting", "pausing"].includes(kind)
     )
       return;
-    if (document.querySelector('[role="dialog"]:not([hidden]), [role="menu"]:not([hidden])')) return;
+    if (
+      [
+        ...document.querySelectorAll(
+          '[role="dialog"], [role="menu"], #settings-entry, #artifact-drawer, .rp-usage-card'
+        )
+      ].some((node) => node.getClientRects().length)
+    )
+      return;
+    if (
+      window.matchMedia("(max-width: 1279px)").matches &&
+      !document.body.classList.contains("output-collapsed")
+    )
+      return;
     event.preventDefault();
     void interrupt();
   });

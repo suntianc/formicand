@@ -1,4 +1,11 @@
 export default {
+  未发出的内容已放回后续草稿前面: "The unsent message was restored before your next draft.",
+  可在设置里撤销: "You can undo this in Settings",
+  "正在加载对话…": "Loading conversation…",
+  "正在重试…": "Retrying…",
+  取消归档: "Unarchive",
+  请先选择选项或填写回答: "Choose an option or enter an answer",
+  "草稿已更改，请重新发送": "Your draft changed. Send it again when ready.",
   "再次点击移除模型「": "Click again to remove model “",
   预览分页: "Preview pages",
   分叉: "Fork",

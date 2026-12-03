@@ -163,3 +163,68 @@ test("switching conversations during reference lookup leaves both drafts unsent"
     release();
   }
 });
+
+test("a pending chip message leaves the composer ready for the next draft", async ({ page, dashboard }) => {
+  const run = await runningTask(page, dashboard, { held: true });
+  const input = page.locator("#composer-input");
+  const rich = page.locator(".composer-rich");
+  try {
+    await input.fill("@src/file.js ");
+    await expect(rich).toBeFocused();
+    await rich.press("Enter");
+    await expect(input).toHaveClass(/is-sent/);
+    await expect(input).toBeFocused();
+    await page.keyboard.type("XYZ");
+    await expect(input).toHaveValue("XYZ");
+    run.release();
+    await expect.poll(run.settled).toBe(true);
+    await expect(input).toHaveValue("XYZ");
+  } finally {
+    run.release();
+  }
+});
+
+test("Escape stops once in work and stays with observation and composition", async ({ page, dashboard }) => {
+  await runningTask(page, dashboard);
+  const input = page.locator("#composer-input");
+  let stops = 0;
+  await page.route("**/api/tasks/*/action", (route) => {
+    if (route.request().postDataJSON().action === "stop") stops++;
+    return route.fulfill({ json: {} });
+  });
+  await input.fill("开始");
+  await input.press("Enter");
+  await expect(page.locator("#run-control")).toHaveAttribute("data-state", "working");
+  await input.dispatchEvent("keydown", { key: "Escape", isComposing: true, bubbles: true });
+  await page.locator('[data-entry-mode="observe"]').click();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Escape");
+  await page.locator('[data-entry-mode="work"]').click();
+  expect(stops).toBe(0);
+  await input.press("Escape");
+  await expect.poll(() => stops).toBe(1);
+});
+
+test("a rejected chip message restores both unsent drafts in their conversation", async ({ page }) => {
+  const gate = Promise.withResolvers();
+  await page.route("**/api/tasks/*/run", async (route) => {
+    await gate.promise;
+    await route.fulfill({ status: 409, json: { error: "模拟拒绝" } });
+  });
+  const input = page.locator("#composer-input");
+  try {
+    await input.fill("@src/file.js ");
+    await page.locator(".composer-rich").press("Enter");
+    await expect(input).toBeFocused();
+    await page.keyboard.type("下一句");
+    await page.locator('.conversation-item[data-task="composer-focus-other"]').click();
+    await input.fill("另一会话");
+    gate.resolve();
+    await expect(page.locator("#toast")).toContainText("未发出的内容已放回");
+    await expect(input).toHaveValue("另一会话");
+    await page.locator('.conversation-item[data-task="composer-focus-task"]').click();
+    await expect(input).toHaveValue("@src/file.js \n\n下一句");
+  } finally {
+    gate.resolve();
+  }
+});

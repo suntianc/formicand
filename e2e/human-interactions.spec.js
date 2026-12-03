@@ -129,7 +129,7 @@ async function nativeDrafts(page, store) {
       const electron = {
         contextBridge: { exposeInMainWorld: (name, value) => { window[name] = value; } },
         ipcRenderer: {
-          sendSync: () => snapshot,
+          sendSync: () => ({ drafts: snapshot }),
           on: (channel, handler) => { listeners[channel] = handler; },
           invoke: async (channel, ...args) => {
             if (channel === "formicand:save-composer-drafts") return window.__persistHumanDrafts(args[0], location.origin);
@@ -196,6 +196,18 @@ async function questionFixture(page, base) {
         detail = { task: { taskId, status: "running" }, humanRequests: [{ ...request }] };
         controller.update(detail);
       },
+      multipleSteps() {
+        detail = {
+          ...detail,
+          humanRequests: [
+            {
+              ...request,
+              questions: [{ question: "报告格式", options: ["PDF", "HTML"] }, { question: "交付日期" }]
+            }
+          ]
+        };
+        controller.update(detail);
+      },
       longQuestion() {
         detail = {
           ...detail,
@@ -246,6 +258,32 @@ test("human drafts keep focus through timeout and failed submission without repl
       { taskId: "human-task", requestId: "question-one", answer: "PDF\n\n补充说明：保留原回答和插入位置" },
       { taskId: "human-task", requestId: "question-one", answer: "PDF\n\n补充说明：保留原回答和插入位置" }
     ]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("unanswered steps stay actionable and a radio answer can be replaced with free text", async ({
+  page
+}) => {
+  const dashboard = await startDashboard();
+  try {
+    await questionFixture(page, dashboard.base);
+    await page.evaluate(() => window.humanFixture.multipleSteps());
+    await page.locator("#human-answer-text").press("Enter");
+    await expect(page.locator("#human-question-title")).toHaveText("报告格式");
+    await expect(page.locator(".human-error")).toContainText("请先选择");
+    const radio = page.getByRole("radio", { name: "PDF", exact: true });
+    await radio.click();
+    await expect(radio).toBeChecked();
+    await radio.click();
+    await expect(radio).not.toBeChecked();
+    await page.locator("#human-answer-text").fill("纯文本");
+    await page.locator("#human-answer-text").press("Enter");
+    await expect(page.locator("#human-question-title")).toHaveText("交付日期");
+    await page.locator("#human-answer-text").press("Enter");
+    await expect(page.locator(".human-error")).toContainText("请先选择");
+    expect(await page.evaluate(() => window.humanFixture.submissions)).toHaveLength(0);
   } finally {
     await dashboard.stop();
   }

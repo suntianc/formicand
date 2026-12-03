@@ -136,6 +136,27 @@ test("Windows Chromium uses buttonless webkit scrollbars that still fade per are
         { intervals: [50], timeout: 3000 }
       )
       .toMatch(/^(transparent|rgba\(0,\s*0,\s*0,\s*0\)|color\(srgb 0 0 0 \/ 0\))$/);
+
+    // Overlay scrollbars hit-test their contents on macOS. Hovering near the
+    // right edge keeps this area's thumb available even after the idle delay.
+    await page.mouse.move(597, 150);
+    const reveal = () =>
+      page
+        .locator("#win-scroll-probe")
+        .evaluate((node) => Number(getComputedStyle(node).getPropertyValue("--scroll-reveal")));
+    await expect.poll(reveal).toBe(1);
+    await page.mouse.down();
+    try {
+      await page.locator("#win-scroll-probe").evaluate((node) => {
+        node.scrollTop += 20;
+      });
+      await page.waitForTimeout(1100);
+      expect(await reveal()).toBe(1);
+    } finally {
+      await page.mouse.up();
+    }
+    await page.mouse.move(450, 200);
+    await expect.poll(reveal).toBe(0);
   } finally {
     await dashboard.stop();
   }

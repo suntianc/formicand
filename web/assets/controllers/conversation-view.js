@@ -100,7 +100,8 @@ export function createConversationView({
           return cached;
         }
         const epoch = toolDetailEpoch;
-        const entry = { status: "loading", detailKey };
+        const live = call.completed && toolDetails.get(detailKey.slice(0, -4) + "live");
+        const entry = live?.status === "ready" ? { ...live, detailKey } : { status: "loading", detailKey };
         toolDetails.set(detailKey, entry);
         if (toolDetails.size > TOOL_DETAIL_CACHE_LIMIT) {
           const oldest = toolDetails.keys().next().value;
@@ -168,13 +169,13 @@ export function createConversationView({
   // for the one message that can still be edited.
   // The copy button owns its temporary checkmark across catalog and stream refreshes.
   const copyKey = (message) => esc(`copy:${language}:${message.id ?? message.timestamp ?? ""}`);
-  const userActions = (message, editable) => {
+  const userActions = (message, editable, hasText) => {
     const time = Number.isFinite(message.timestamp) ? replyTime(message.timestamp) : undefined;
     return `<div class="user-message-actions" role="toolbar" aria-label="${ui("消息操作")}">${
       time
         ? `<time class="user-message-time" datetime="${esc(time.iso)}" title="${esc(time.full)}">${esc(time.short)}</time>`
         : ""
-    }<button type="button" class="app-button" data-user-copy data-ui-owned="${copyKey(message)}" aria-label="${ui("复制消息")}" title="${ui("复制消息")}">${icon("copy")}</button>${
+    }${hasText ? `<button type="button" class="app-button" data-user-copy data-ui-owned="${copyKey(message)}" aria-label="${ui("复制消息")}" title="${ui("复制消息")}">${icon("copy")}</button>` : ""}${
       editable
         ? `<button type="button" class="app-button" data-edit-message="${esc(message.id)}" aria-label="${ui("编辑消息")}" title="${ui("编辑消息")}">${icon("pencil")}</button>`
         : ""
@@ -184,7 +185,7 @@ export function createConversationView({
     const time = Number.isFinite(message.timestamp) ? replyTime(message.timestamp) : undefined;
     return `<div class="reply-actions${latest ? " is-latest" : ""}" role="toolbar" aria-label="${ui("回复操作")}"><button type="button" class="reply-action" data-reply-copy data-ui-owned="${copyKey(message)}" title="${ui("复制回复")}" aria-label="${ui("复制回复")}">${icon("copy")}</button>${
       message.id && fork
-        ? `<button type="button" class="reply-action" data-reply-fork="${esc(message.id)}" title="${ui("从这条回复 Fork 出新会话")}">${icon("git-branch")}<span>Fork</span></button>`
+        ? `<button type="button" class="reply-action" data-reply-fork="${esc(message.id)}" data-ui-owned="fork:${esc(message.id)}" title="${ui("从这条回复 Fork 出新会话")}">${icon("git-branch")}<span>Fork</span></button>`
         : ""
     }${
       time
@@ -259,7 +260,13 @@ export function createConversationView({
   };
   const rememberActivity = (node) => {
     const saved = activityStates.get(node.dataset.activityKey);
+    if (!detailsOpen(node) && !saved?.positions) {
+      activityStates.delete(node.dataset.activityKey);
+      return;
+    }
     const copies = readable(node) ? readingCopies(node) : [];
+    activityStates.delete(node.dataset.activityKey);
+    if (activityStates.size >= 1024) activityStates.delete(activityStates.keys().next().value);
     activityStates.set(node.dataset.activityKey, {
       open: detailsOpen(node),
       positions: copies.length
@@ -357,7 +364,7 @@ export function createConversationView({
     }
     const message = messageId && state.detail?.messages?.find((entry) => entry.id === messageId);
     const source = message
-      ? visibleText(message.content).trim()
+      ? visibleText(assistantDisplayContent(message.content, { includeRaw: true })).trim()
       : article.querySelector(".markdown-body")?.innerText || "";
     if (await copyText(source)) confirmCopied(button);
     else showToast(ui("当前环境不支持复制"));
@@ -368,7 +375,7 @@ export function createConversationView({
     return ui`<div class="request-error" role="alert" data-recovery-task="${esc(task.taskId)}">
       <div class="run-error-head">${icon("circle-alert")}<strong>${esc(failure.title)}</strong>${failure.retryCount ? ui`<span class="run-error-retry">${ui("已自动重试 ")}${failure.retryCount}${ui("次")}</span>` : ""}</div>
       <div class="request-error-actions">
-        <button data-retry-request type="button" title="${ui("从中断的步骤继续")}">${icon("rotate-ccw")}<span>重试</span></button>
+        <button data-retry-request data-ui-owned="retry:${esc(task.taskId)}" type="button" title="${ui("从中断的步骤继续")}">${icon("rotate-ccw")}<span>重试</span></button>
         <button data-error-details type="button" aria-expanded="${open}">${icon("chevron-down")}<span>查看详情</span></button>
       </div>
       <div class="run-error-detail" data-error-detail ${open ? "" : "hidden"}>
@@ -509,6 +516,9 @@ export function createConversationView({
     // While a sent user message is still local, its exchange key is positional
     // ("position:N"). Once persistence confirms the message's real key, carry
     // over any disclosures and focus the reader already opened during the run.
+    const provisionalStates = [...activityStates].filter(([key]) =>
+      key.startsWith(task.taskId + ":position:")
+    );
     for (const [exchangeIndex, exchange] of exchanges.entries()) {
       const provisional = `${task.taskId}:position:${exchangeIndex}`;
       const actual = `${task.taskId}:${exchange.key}`;
@@ -519,7 +529,7 @@ export function createConversationView({
         state.executionHistoryOpen.delete(provisional);
       }
       const prefix = `${provisional}:`;
-      for (const [key, value] of [...activityStates]) {
+      for (const [key, value] of provisionalStates) {
         if (!key.startsWith(prefix)) continue;
         const migrated = `${actual}:${key.slice(prefix.length)}`;
         if (!activityStates.has(migrated)) activityStates.set(migrated, value);
@@ -543,7 +553,10 @@ export function createConversationView({
       viewport.deactivate();
       if (state.detail?.loading) {
         const conversation = $("#conversation");
-        conversation.replaceChildren();
+        if (!state.detail.loadError) {
+          if (!conversation.querySelector("[data-history-loading]"))
+            conversation.innerHTML = ui('<p role="status" data-history-loading>正在加载对话…</p>');
+        } else conversation.replaceChildren();
         if (state.detail.loadError) {
           const error = document.createElement("p");
           error.textContent = state.detail.loadError;
@@ -695,8 +708,20 @@ export function createConversationView({
         const node = queryInRoots(bindRoots, selector)[0];
         if (!node || boundNodes.has(node)) continue;
         boundNodes.add(node);
-        node.addEventListener("click", () => {
-          if (ownsRecovery()) action();
+        node.addEventListener("click", async () => {
+          if (!ownsRecovery() || node.disabled) return;
+          if (!node.hasAttribute("data-retry-request")) return action();
+          node.disabled = true;
+          node.setAttribute("aria-busy", "true");
+          const label = node.querySelector("span");
+          if (label) label.textContent = ui("正在重试…");
+          try {
+            await action();
+          } finally {
+            node.disabled = false;
+            node.removeAttribute("aria-busy");
+            if (label) label.textContent = ui("重试");
+          }
         });
       }
       const detailsButton = queryInRoots(bindRoots, "[data-error-details]")[0];

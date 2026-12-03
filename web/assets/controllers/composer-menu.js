@@ -79,6 +79,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
   let active = 0;
   let fileTimer;
   let generation = 0;
+  let pending = false;
 
   function setAria(name, value) {
     for (const target of [input, editor.element]) {
@@ -108,6 +109,10 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
     }
     if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
       if (!items.length) {
+        if (pending) {
+          handled();
+          return true;
+        }
         if (event.key !== "Tab") close();
         return false;
       }
@@ -191,6 +196,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
 
   function close() {
     generation += 1;
+    pending = false;
     clearTimeout(fileTimer);
     trigger = undefined;
     items = [];
@@ -222,7 +228,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
   function render() {
     if (!trigger) return;
     if (!items.length) {
-      menu.innerHTML = `<div class="composer-menu-empty">${esc(trigger.kind === "/" ? ui("没有匹配的技能、模板或命令") : ui("没有匹配的文件、Agent 或资源"))}</div>`;
+      menu.innerHTML = `<div class="composer-menu-empty">${esc(pending ? ui("加载中…") : trigger.kind === "/" ? ui("没有匹配的技能、模板或命令") : ui("没有匹配的文件、Agent 或资源"))}</div>`;
     } else {
       let group;
       const rows = items
@@ -359,6 +365,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
             render();
           });
       }
+      pending = false;
       active = Math.min(active, Math.max(items.length - 1, 0));
       render();
     } catch (error) {
@@ -377,8 +384,23 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
     const next = { kind: match[2], query: match[3], start: before.length - match[3].length - 1 };
     const changed = !trigger || trigger.kind !== next.kind || trigger.start !== next.start;
     if (!changed && trigger.query === next.query) return;
+    generation += 1;
+    pending = true;
+    items = [];
     active = 0;
     trigger = next;
+    if (menu.hidden)
+      menu.style.maxHeight =
+        Math.min(
+          380,
+          Math.max(
+            60,
+            container.getBoundingClientRect().top -
+              (document.querySelector("#app-titlebar")?.getBoundingClientRect().bottom || 0) -
+              10
+          )
+        ) + "px";
+    render();
     clearTimeout(fileTimer);
     // File search runs on the backend; a short pause keeps one request per word, not per letter.
     if (next.kind === "@" && !changed) fileTimer = setTimeout(() => void refresh(), 120);
@@ -420,6 +442,9 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
   input.addEventListener("keydown", (event) => handleMenuKeydown(event), true);
   input.addEventListener("input", update);
   input.addEventListener("click", update);
+  document.addEventListener("selectionchange", () => {
+    if (trigger && [input, editor.element].includes(document.activeElement)) update();
+  });
   input.addEventListener("blur", scheduleBlurClose);
   menu.addEventListener("mousedown", (event) => event.preventDefault());
   menu.addEventListener("click", (event) => {
@@ -429,6 +454,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
 
   return {
     close,
+    syncEditor: editor.syncNow,
     get open() {
       return !menu.hidden;
     },
@@ -437,8 +463,12 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
       return findReferences(text, known);
     },
     /** Learn the skill names and MCP servers before a restored draft is sent. */
-    async prepare() {
-      await Promise.all([slashData(getProjectId()), agentData(getProjectId()), resourceData()]);
+    async prepare(text) {
+      const loads = [];
+      if (/(^|[\s(（])\/\S/.test(text)) loads.push(slashData(getProjectId()));
+      if (/(^|[\s(（])@\S/.test(text)) loads.push(agentData(getProjectId()));
+      if (/(^|[\s(（])@[\w-]+:\S/.test(text)) loads.push(resourceData());
+      await Promise.allSettled(loads);
     }
   };
 }

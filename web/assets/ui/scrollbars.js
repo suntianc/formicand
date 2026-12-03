@@ -40,6 +40,8 @@ export function revealScrollbarsWhileScrolling(doc = document) {
   const fades = new WeakMap();
   let inputAt = -Infinity;
   let pressed = false;
+  const held = new Set();
+  let hoverArea;
 
   const fade = (area, to) => {
     const from = Number(view.getComputedStyle(area).getPropertyValue("--scroll-reveal")) || 0;
@@ -73,25 +75,87 @@ export function revealScrollbarsWhileScrolling(doc = document) {
   // A press counts only while it is held, which is how a scrollbar is
   // dragged: the click that opens a panel ends before the reflow it causes.
   doc.addEventListener("pointerdown", () => (pressed = true), { capture: true, passive: true });
+  const settle = (area) => {
+    clearTimeout(timers.get(area));
+    timers.set(
+      area,
+      setTimeout(() => {
+        if (hoverArea === area || held.has(area)) return;
+        timers.delete(area);
+        fade(area, 0);
+      }, SETTLE_MS)
+    );
+  };
+  const release = () => {
+    pressed = false;
+    for (const area of held) settle(area);
+    held.clear();
+  };
   for (const type of ["pointerup", "pointercancel"])
-    doc.addEventListener(type, () => (pressed = false), { capture: true, passive: true });
+    doc.addEventListener(type, release, { capture: true, passive: true });
+  view.addEventListener("blur", release);
+  // Overlay scrollbars may hit-test the content underneath. Cache the nearest
+  // scrolling ancestor and its edge while the pointer stays over that content.
+  let hitTarget, candidate, right;
+  const hover = (area) => {
+    if (area === hoverArea) return;
+    const previous = hoverArea;
+    hoverArea = area;
+    if (previous) settle(previous);
+    if (area) {
+      clearTimeout(timers.get(area));
+      fade(area, 1);
+    }
+  };
+  doc.addEventListener(
+    "pointermove",
+    (event) => {
+      if (event.pointerType === "touch") return;
+      if (hitTarget !== event.target) {
+        hitTarget = event.target;
+        candidate = hitTarget;
+        while (candidate instanceof view.Element) {
+          if (
+            candidate.scrollHeight > candidate.clientHeight &&
+            ["auto", "scroll"].includes(view.getComputedStyle(candidate).overflowY)
+          )
+            break;
+          candidate = candidate.parentElement;
+        }
+        right = candidate?.getBoundingClientRect().right;
+      }
+      hover(candidate && event.clientX >= right - 12 && event.clientX <= right ? candidate : undefined);
+    },
+    { passive: true }
+  );
+  doc.addEventListener(
+    "pointerout",
+    (event) => {
+      if (!event.relatedTarget) {
+        hitTarget = undefined;
+        hover(undefined);
+      }
+    },
+    { passive: true }
+  );
+  view.addEventListener("resize", () => {
+    hitTarget = undefined;
+  });
 
   doc.addEventListener(
     "scroll",
     (event) => {
+      hitTarget = undefined;
       const area = event.target === doc ? doc.scrollingElement : event.target;
       if (!(area instanceof view.Element)) return;
       const byPerson = pressed || view.performance.now() - inputAt < INPUT_MS;
       if (!byPerson && !timers.has(area)) return;
       if (!timers.has(area)) fade(area, 1);
       clearTimeout(timers.get(area));
-      timers.set(
-        area,
-        setTimeout(() => {
-          timers.delete(area);
-          fade(area, 0);
-        }, SETTLE_MS)
-      );
+      if (pressed) {
+        timers.set(area, undefined);
+        held.add(area);
+      } else settle(area);
     },
     { capture: true, passive: true }
   );

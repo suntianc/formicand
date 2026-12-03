@@ -47,7 +47,7 @@ export function installSelectMenus(doc = document) {
   };
   const dismiss = () => close();
   const scrolled = (event) => {
-    if (current && !current.panel.contains(event.target)) close();
+    if (current && event.target.contains?.(current.select)) close();
   };
   const outside = (event) => {
     if (current && !current.panel.contains(event.target) && event.target !== current.select) close();

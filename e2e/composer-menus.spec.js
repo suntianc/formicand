@@ -98,6 +98,8 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     const keysBox = await menu.locator(".composer-menu-keys").boundingBox();
     expect(activeBox.y + activeBox.height).toBeLessThanOrEqual(keysBox.y + 1);
     await rich.pressSequentially("0007");
+    await rich.press("Enter");
+    await expect(input).toHaveValue("/pg-migration 处理 @0007");
     await expect(menu.locator(".composer-menu-group")).toHaveText(["文件"]);
     await expect(menu.locator(".composer-menu-item").first()).toContainText("0007_add_task_index.sql");
     await expect(menu.locator(".composer-menu-item").first()).toContainText("src/storage/migrations/");
@@ -189,6 +191,7 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     await expect(page.locator(".chat-message.main").first()).toBeVisible({ timeout: 30_000 });
     const editButton = page.getByRole("button", { name: "编辑消息" });
     await expect(editButton).toBeVisible({ timeout: 30_000 });
+    await page.locator(".chat-message.user").last().hover();
     await editButton.click();
     const editor = page.locator("[data-inline-message-edit]");
     await editor.fill("/pg-migration 复核 @src/storage/migrations/0007_add_task_index.sql");

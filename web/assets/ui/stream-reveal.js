@@ -1,5 +1,5 @@
 /** Whether `text` currently ends inside an unclosed fenced code block. */
-export function hasOpenFence(text) {
+function openFence(text) {
   let open = "";
   for (const line of String(text ?? "").split("\n")) {
     const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
@@ -7,7 +7,11 @@ export function hasOpenFence(text) {
     if (!open) open = match[1];
     else if (match[1][0] === open[0] && match[1].length >= open.length && !match[2].trim()) open = "";
   }
-  return Boolean(open);
+  return open;
+}
+
+export function hasOpenFence(text) {
+  return Boolean(openFence(text));
 }
 
 /**
@@ -18,7 +22,8 @@ export function hasOpenFence(text) {
  */
 export function completeMarkdown(text) {
   let lines = String(text).split("\n");
-  if (hasOpenFence(text)) return `${text}\n\`\`\``;
+  const fence = openFence(text);
+  if (fence) return `${text}\n${fence}`;
   let last = lines.at(-1);
   if (/^\s*(#{1,6}|[-*+]|\d+[.)]?|>|`{1,2}|\*{1,2})\s*$/.test(last) && lines.length > 1) {
     lines.pop();

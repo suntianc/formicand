@@ -118,7 +118,7 @@ export function createConversationDelivery({
         if (error.status !== 409 || !/没有正在运行/.test(error.message)) throw error;
         // An explicit stop supersedes this request, even after cancellation settles.
         if (isTaskStopping(taskId) || (stopEpochs.get(taskId) || 0) !== stopEpoch) {
-          showToast(ui("补充内容未发送，草稿已保留"));
+          showToast(ui("补充内容未发送，草稿已保留"), rejectedDraftNotice(draft));
           return;
         }
         await launchPrompt(taskId, text, {
@@ -132,6 +132,8 @@ export function createConversationDelivery({
           references
         });
         clearSubmittedDraft(taskId, draft);
+        finishSubmission(submission);
+        updateSendButton();
         await refresh();
         return;
       }
@@ -153,7 +155,7 @@ export function createConversationDelivery({
         renderAll();
       }
     } catch (error) {
-      showToast(ui`补充失败：${requestErrorMessage(error)}`);
+      showToast(ui`补充失败：${requestErrorMessage(error)}`, rejectedDraftNotice(draft));
     } finally {
       finishSubmission(submission);
       updateSendButton();
@@ -191,6 +193,7 @@ export function createConversationDelivery({
       input: $("#composer-input").value,
       attachments: JSON.stringify(state.attachments),
       token: composerSession.currentToken,
+      identity: composerSession.shownDraftIdentity,
       focusedSend: document.activeElement === $("#send-button")
     };
   }
@@ -204,24 +207,41 @@ export function createConversationDelivery({
     const input = $("#composer-input");
     const sent = Boolean(
       draft &&
+      !draft.replaced &&
       composerSession.currentToken === draft.token &&
       input.value === draft.input &&
       JSON.stringify(state.attachments) === draft.attachments
     );
     if (input.classList.contains("is-sent") === sent) return;
     input.classList.toggle("is-sent", sent);
+    composerMenu.syncEditor();
     $("#attachment-strip").classList.toggle("is-sent", sent);
   }
 
   // Typing while a message is on its way starts the next one in an empty box
   // instead of editing the hidden text that is being sent.
   $("#composer-input").addEventListener("beforeinput", (event) => {
-    if (event.target.classList.contains("is-sent")) event.target.value = "";
+    if (!event.target.classList.contains("is-sent")) return;
+    const draft = currentSubmission()?.draft;
+    if (draft) draft.replaced = true;
+    event.target.value = "";
+    showSentDraft(draft);
   });
 
+  function rejectedDraftNotice(draft) {
+    if (!draft.replaced || draft.accepted) return {};
+    const restored = composerSession.restoreRejected(draft.identity, {
+      text: draft.input,
+      attachments: JSON.parse(draft.attachments)
+    });
+    return restored ? { detail: ui("未发出的内容已放回后续草稿前面") } : {};
+  }
+
   function clearSubmittedDraft(taskId, draft) {
+    draft.accepted = true;
     const input = $("#composer-input");
     if (
+      !draft.replaced &&
       state.selected === taskId &&
       composerSession.currentToken === draft.token &&
       input.value === draft.input &&
@@ -335,10 +355,10 @@ export function createConversationDelivery({
     return Boolean($("#composer-input").value.trim() || state.attachments.length || attachments.busy);
   }
 
-  function updateSendButton() {
+  function updateSendButton(event) {
     messageEdit.sync();
     const pendingSubmission = currentSubmission();
-    const isSending = Boolean(pendingSubmission);
+    const isSending = Boolean(pendingSubmission) || resolvingReferences.has(composerSession.currentToken);
     showSentDraft(pendingSubmission?.draft);
     state.submittingTaskId = pendingSubmission?.launching ? state.selected : null;
     // While working, new messages wait in the queue and can be promoted explicitly.
@@ -348,21 +368,23 @@ export function createConversationDelivery({
     // Main waiting on its Subagents is not Main working: the composer stays a
     // send box and the status line carries pause and stop.
     const showStop = stopping || (running && !hasDraft && !waiting());
-    renderMessageQueue($("#queued-messages"), {
-      taskId: state.selected,
-      messages:
-        state.detail?.task?.taskId === state.selected
-          ? [...(state.detail.messages || []), ...state.localMessages]
-          : [],
-      running,
-      promoting: promotingMessages,
-      disabled: !state.online || stopping,
-      cancel: (taskId, messageId) => promoteQueuedMessage(taskId, messageId, "cancel"),
-      promote: promoteQueuedMessage
-    });
+    if (event?.type !== "input")
+      renderMessageQueue($("#queued-messages"), {
+        taskId: state.selected,
+        messages:
+          state.detail?.task?.taskId === state.selected
+            ? [...(state.detail.messages || []), ...state.localMessages]
+            : [],
+        running,
+        promoting: promotingMessages,
+        disabled: !state.online || stopping,
+        cancel: (taskId, messageId) => promoteQueuedMessage(taskId, messageId, "cancel"),
+        promote: promoteQueuedMessage
+      });
     const backendReady = isBackendReady();
     const awaitingSetup = firstUse.blocksSending();
     $("#send-button").hidden = showStop;
+    $("#send-button").setAttribute("aria-busy", String(isSending));
     $("#send-button").disabled =
       awaitingSetup || isSending || attachments.busy || stopping || !state.online || !backendReady;
     $("#stop-button").hidden = !showStop;
@@ -417,8 +439,8 @@ export function createConversationDelivery({
       showToast(requestErrorMessage(error));
     } finally {
       promotingMessages.delete(key);
-      if (state.selected === taskId) await loadDetail(taskId);
       updateSendButton();
+      if (state.selected === taskId) await loadDetail(taskId);
     }
   }
 
@@ -444,12 +466,11 @@ export function createConversationDelivery({
 
   /** What a message's `/` and `@` words reference; the menus' lists are read first when it has any. */
   function hasReferenceWords(text) {
-    return /(^|\s)[/@]\S/.test(text);
+    return /(^|[\s(（])[/@]\S/.test(text);
   }
   async function draftReferences(text) {
     if (!hasReferenceWords(text)) return [];
-    // eslint-disable-next-line no-restricted-syntax -- 列表读不到时按已知内容识别，消息照常发送
-    await composerMenu.prepare().catch(() => {});
+    await composerMenu.prepare(text);
     return composerMenu.references(text);
   }
 
@@ -549,11 +570,15 @@ export function createConversationDelivery({
     let references = [];
     if (hasReferenceWords(text)) {
       resolvingReferences.add(draft.token);
+      updateSendButton();
       try {
         references = await draftReferences(text);
       } finally {
         resolvingReferences.delete(draft.token);
+        updateSendButton();
       }
+      if (composerSession.currentToken === draft.token && input.value !== draft.input)
+        showToast(ui("草稿已更改，请重新发送"));
       if (
         state.selected !== selectedTask ||
         composerSession.currentToken !== draft.token ||
@@ -615,9 +640,11 @@ export function createConversationDelivery({
       associateSubmission(submission, taskId);
       await launchPrompt(taskId, prompt, runOptions);
       clearSubmittedDraft(taskId, draft);
+      finishSubmission(submission);
+      updateSendButton();
       await refresh();
     } catch (error) {
-      showToast(ui`发送失败：${requestErrorMessage(error)}`);
+      showToast(ui`发送失败：${requestErrorMessage(error)}`, rejectedDraftNotice(draft));
     } finally {
       finishSubmission(submission);
       renderAll();

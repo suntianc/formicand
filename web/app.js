@@ -88,11 +88,8 @@ let observation;
 let initialized = false;
 const $ = (selector) => document.querySelector(selector);
 createComposerLayout($("#composer-input"));
-createSidebarLayout($(".app-layout"), $(".conversation-sidebar"), $("#sidebar-divider"), {
-  outputPane: $(".agent-pane"),
-  outputToggle: $("#output-pane-toggle")
-});
-createResponsiveShell({
+createSidebarLayout($(".app-layout"), $(".conversation-sidebar"), $("#sidebar-divider"));
+const responsiveShell = createResponsiveShell({
   toggles: [$("#sidebar-toggle")],
   closeButton: $("#sidebar-drawer-close"),
   sidebar: $("#conversation-sidebar")
@@ -343,6 +340,7 @@ const runControl = createRunControl({
   onChanged: () => refresh(),
   interruptRun: (taskId) => delivery.stopRound(taskId),
   continueRun: (taskId) => delivery.continuePausedRun(taskId),
+  isStopping: (taskId) => delivery.isTaskStopping(taskId),
   isContinuing: (taskId) => delivery.isContinuing(taskId)
 });
 const { renderConversation } = conversationView;
@@ -431,6 +429,13 @@ async function humanAction(taskId, action, body) {
     body: JSON.stringify(body)
   });
   if (state.selected === taskId) {
+    if (result.request?.status === "answered" && state.detail?.task?.taskId === taskId) {
+      state.detail.humanRequests = (state.detail.humanRequests || []).map((request) =>
+        request.requestId === result.request.requestId ? result.request : request
+      );
+      if (result.resume?.status === "error") state.detail.humanResumePending = true;
+      humanQuestions.update(state.detail);
+    }
     await loadDetail(taskId);
     connectEventStream(taskId);
   }
@@ -460,7 +465,11 @@ const workSessions = createWorkSessions({
   projectController,
   newOperationId: () => management.newOperationId(),
   currentSubmission: () => delivery.currentSubmission(),
-  closeSessionMenu: () => sessionMenu.close(),
+  closeSessionMenu: () => {
+    sessionMenu.close();
+    composerMenu.close();
+    responsiveShell.close({ restoreFocus: false });
+  },
   markRead: (taskId) => conversationReadState.setUnread(taskId, false),
   resetRunControl: () => runControl.reset(),
   resetArtifactTask: artifacts.resetTask,
@@ -477,7 +486,7 @@ const { beginNewConversation, selectConversation } = workSessions;
 const openTaskSearch = createTaskSearch({
   $,
   tasks: () => state.tasks,
-  selectConversation
+  selectConversation: openConversation
 });
 
 createConversationLayout($("#conversation"));
@@ -486,7 +495,10 @@ $("#stop-button").addEventListener("click", () => void runControl.interrupt());
 
 bindWorkShortcuts({
   $,
-  beginNewConversation,
+  beginNewConversation: (projectId) => {
+    if (entryController.state().mode !== "work") entryController.setMode("work");
+    return beginNewConversation(projectId);
+  },
   openTaskSearch,
   toggleOutputPane: () => workView.toggleOutputPane(),
   artifactDrawerOpen: artifacts.isOpen,

@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { createProject, createTask } from "./p45-work-helpers.js";
 import { configureMerge, seedArtifact, seedRequirement } from "./p45-requirement-fixture.js";
 
 /**
@@ -151,6 +152,41 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
     await expect(panel.locator('.rp-step[data-state="current"]')).toHaveCount(0);
     expect(await panel.innerText()).not.toContain("待返修");
   } finally {
+    await dashboard.stop();
+  }
+});
+
+test("opening a narrow requirement panel shares its pending session request", async ({ page }, testInfo) => {
+  const dashboard = await startDashboard();
+  const gate = Promise.withResolvers();
+  try {
+    const project = await createProject(page, dashboard, "并发读取", testInfo.outputPath("pending-project"));
+    await createTask(page, dashboard, {
+      projectId: project.projectId,
+      taskId: "pending-panel",
+      goal: "需求进度"
+    });
+    let calls = 0;
+    await page.route("**/api/projects/*/main-sessions", async (route) => {
+      calls++;
+      await gate.promise;
+      await route.fulfill({ json: { sessions: [] } });
+    });
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await page.goto(dashboard.base + "/?task=pending-panel");
+    await expect.poll(() => calls).toBe(1);
+    const toggle = page.locator("#output-pane-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    expect(calls).toBe(1);
+  } finally {
+    gate.resolve();
+    await page.unrouteAll({ behavior: "wait" });
     await dashboard.stop();
   }
 });

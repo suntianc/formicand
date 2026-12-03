@@ -9,6 +9,8 @@ test("a streaming reply never shows open markdown syntax", () => {
   assert.equal(completeMarkdown("累计**行数与"), "累计**行数与**");
   // An open fence closes, so the half block renders as code.
   assert.equal(completeMarkdown("```bash\nif [[ $1"), "```bash\nif [[ $1\n```");
+  assert.equal(completeMarkdown("~~~~sh\necho ok"), "~~~~sh\necho ok\n~~~~");
+  assert.equal(completeMarkdown("````js\n```"), "````js\n```\n````");
   // A marker with nothing after it waits for its text.
   assert.equal(completeMarkdown("改动如下\n\n## "), "改动如下\n");
   assert.equal(completeMarkdown("步骤\n2."), "步骤");

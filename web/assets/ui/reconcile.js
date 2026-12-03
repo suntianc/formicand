@@ -45,7 +45,12 @@ function patchChildren(parent, source, start = parent.firstChild) {
 function patchNode(node, source) {
   if (node === source) return;
   if (node.nodeType !== 1) {
-    if (node.nodeValue !== source.nodeValue) node.nodeValue = source.nodeValue;
+    const previous = node.nodeValue;
+    const next = source.nodeValue;
+    if (previous !== next) {
+      if (node.appendData && next.startsWith(previous)) node.appendData(next.slice(previous.length));
+      else node.nodeValue = next;
+    }
     return;
   }
   // A rich block whose source is unchanged keeps what the reader did with it

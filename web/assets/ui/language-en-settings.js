@@ -328,7 +328,6 @@ export default {
   可写: "Writable",
   "信任后，项目自带的 Agent 和技能会交给 Main 和子 Agent 使用，技能里的脚本也可能运行。不信任则全部忽略。":
     "Once trusted, the project's own Agents and skills go to Main and Subagents, and scripts in the skills may run. If not, all of it is ignored.",
-  "记住选择，可在设置里撤销": "Remember; undo in Settings",
   不信任: "Don't trust",
   信任: "Trust",
   "个 Agent": "Agents",

@@ -46,9 +46,17 @@ export function createModal(panel, closeButton, { onClose = () => {}, animateCar
       }
     }
   };
-  closeButton.addEventListener("click", close);
+  closeButton?.addEventListener("click", close);
+  let backdropPress = false;
+  panel.addEventListener("pointerdown", (event) => {
+    backdropPress = event.target === panel;
+  });
+  panel.addEventListener("pointercancel", () => {
+    backdropPress = false;
+  });
   panel.addEventListener("click", (event) => {
-    if (event.target === panel) close();
+    if (event.target === panel && (backdropPress || event.detail === 0)) close();
+    backdropPress = false;
   });
   return {
     open() {
