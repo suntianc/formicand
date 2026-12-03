@@ -5,8 +5,12 @@ const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const { workerFlag, maxMessage } = require("./keychain-worker.cjs");
 
-const storageError = () =>
-  new Error("系统密钥存储访问失败，密钥尚未保存。请再次点击保存重试；如系统显示授权请求，请完成授权。");
+/** `helperFailed` marks a helper that crashed, timed out or is closed, as opposed to a refused request. */
+const storageError = (helperFailed = false) =>
+  Object.assign(
+    new Error("系统密钥存储访问失败，密钥尚未保存。请再次点击保存重试；如系统显示授权请求，请完成授权。"),
+    helperFailed ? { code: "keychain_helper_failed" } : {}
+  );
 
 /** Keep OS failures outside the UI process; only explicit saves reset a failed attempt. */
 function createRetryableStorage({ executable, args = [], env = process.env, timeout = 120000, appName }) {
@@ -82,9 +86,9 @@ function createRetryableStorage({ executable, args = [], env = process.env, time
   }
   const request = (operation, value) =>
     serial(async () => {
-      if (closed) throw storageError();
+      if (closed) throw storageError(true);
       const worker = current ?? (await start());
-      if (worker.failed) throw storageError();
+      if (worker.failed) throw storageError(true);
       return new Promise((resolve, reject) => {
         const finish = (error, value, brokenWorker = true) => {
           clearTimeout(timer);
@@ -92,7 +96,7 @@ function createRetryableStorage({ executable, args = [], env = process.env, time
           worker.reject = undefined;
           if (error) {
             if (brokenWorker) worker.failed = true;
-            reject(storageError());
+            reject(storageError(brokenWorker));
           } else resolve(value);
         };
         const timer = setTimeout(() => finish(storageError()), timeout);

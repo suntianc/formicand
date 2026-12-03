@@ -41,6 +41,7 @@ function createUiPreferenceStore(userData, { limit = maximumBytes } = {}) {
   let entries = {};
   let origin;
   let persisted = false;
+  let blocked;
   let pending = Promise.resolve();
   return {
     async load() {
@@ -53,9 +54,11 @@ function createUiPreferenceStore(userData, { limit = maximumBytes } = {}) {
         persisted = true;
       } catch (error) {
         if (error.code === "ENOENT") return;
-        // A file that cannot be read stays where it is; only content that is not a preference record is set aside.
+        // A file that cannot be read stays where it is and is not overwritten; only content that is
+        // not a preference record is set aside.
         if (error.code) {
-          console.warn("界面偏好无法读取，按默认选择启动", error.message);
+          console.warn("界面偏好无法读取，按默认选择启动，本次不保存", error.message);
+          blocked = "界面偏好记录无法读取，本次运行不保存";
           return;
         }
         // Only remembered choices are lost; keep the file for inspection.
@@ -70,6 +73,7 @@ function createUiPreferenceStore(userData, { limit = maximumBytes } = {}) {
     save(next, sourceOrigin) {
       let validated;
       try {
+        if (blocked) throw new Error(blocked);
         validated = validateEntries(next, limit);
       } catch (error) {
         return Promise.reject(error);
