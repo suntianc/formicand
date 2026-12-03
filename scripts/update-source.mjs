@@ -68,13 +68,9 @@ function commands({ root, env, toolchain, commandRunner } = {}) {
 /** Only the checkout owning this installation counts; a user's current project never does. */
 export async function isSourceCheckout(root) {
   if (!(await exists(join(root, ".git"))) || !(await exists(join(root, "tsconfig.json")))) return false;
-  try {
-    const { git } = commands({ root });
-    return (await realpath(await git("rev-parse", "--show-toplevel"))) === (await realpath(root));
-    // eslint-disable-next-line no-restricted-syntax -- 不是 Git 仓库或 rev-parse 失败就判定为“非源码检出”，不是更新错误
-  } catch {
-    return false;
-  }
+  // With .git present, a failing rev-parse is a Git problem to report, not proof of another kind of install.
+  const { git } = commands({ root });
+  return (await realpath(await git("rev-parse", "--show-toplevel"))) === (await realpath(root));
 }
 
 async function idleGitOperation(root, git) {

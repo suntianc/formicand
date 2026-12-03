@@ -134,8 +134,20 @@ export async function startPi() {
           projectDirectory = project.projectDirectory;
           projectExecution = await beginProjectExecution(workspaceRoot, taskId);
         });
-        // eslint-disable-next-line no-restricted-syntax -- 定时刷新执行状态失败不影响 Main 运行，下一个 10 秒周期会自动重试
-        projectExecutionTimer = setInterval(() => void projectExecution.refresh().catch(() => {}), 10_000);
+        // A failed refresh does not stop Main and the next 10-second tick retries; a lasting failure is logged once.
+        let refreshFailure;
+        const refreshExecution = () =>
+          projectExecution.refresh().then(
+            () => {
+              refreshFailure = undefined;
+            },
+            (error) => {
+              if (refreshFailure === error.message) return;
+              refreshFailure = error.message;
+              console.error(`[formicand] project execution refresh failed: ${error.message}`);
+            }
+          );
+        projectExecutionTimer = setInterval(() => void refreshExecution(), 10_000);
         projectExecutionTimer.unref();
       }
     } catch (error) {
@@ -311,19 +323,24 @@ async function resolvePiEntry(harnessRoot) {
   try {
     await access(piBin);
     return piBin;
-    // eslint-disable-next-line no-restricted-syntax -- npm 可能把依赖提升到包外，本地入口缺失时改为从已安装模块解析入口
-  } catch {
-    try {
-      // npm may hoist dependencies outside the package; resolve from this installed module.
-      const entry = fileURLToPath(
-        new URL("./bundle/cli.js", import.meta.resolve("@earendil-works/pi-coding-agent"))
-      );
-      await access(entry);
-      return entry;
-      // eslint-disable-next-line no-restricted-syntax -- 两种定位都失败时返回 undefined，由调用方打印安装提示并以退出码 1 结束
-    } catch {
-      return undefined;
-    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  // npm may hoist dependencies outside the package; resolve from this installed module.
+  // When neither is installed the caller prints the install hint and exits 1.
+  let entry;
+  try {
+    entry = fileURLToPath(new URL("./bundle/cli.js", import.meta.resolve("@earendil-works/pi-coding-agent")));
+  } catch (error) {
+    if (error.code === "ERR_MODULE_NOT_FOUND") return undefined;
+    throw error;
+  }
+  try {
+    await access(entry);
+    return entry;
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
   }
 }
 

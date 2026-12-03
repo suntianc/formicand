@@ -223,8 +223,11 @@ export async function validateCuaLive(args = process.argv.slice(2)) {
     });
     Object.assign(receipt, traceFacts(events), fixture.summary());
     const downloads = join(paths.workspaceRoot, taskId, "visual", "downloads");
-    // eslint-disable-next-line no-restricted-syntax -- 任务没有下载目录时按 0 个文件记账，receipt 的 downloads 断言据此判定失败
-    const files = await readdir(downloads).catch(() => []);
+    // A task without a downloads directory counts 0 files, which fails the downloads check.
+    const files = await readdir(downloads).catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
     receipt.downloadFiles = files.length;
     const actual = files.length === 1 ? await readFile(join(downloads, files[0])) : undefined;
     const expected = fixture.receipt();
