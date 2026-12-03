@@ -1734,9 +1734,30 @@
                 {
                   "type": "string",
                   "const": "computer"
+                },
+                {
+                  "type": "string",
+                  "const": "setup"
                 }
               ]
             }
+          }
+        }
+      }
+    },
+    {
+      "name": "tool_search",
+      "parameters": {
+        "type": "object",
+        "required": ["query"],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search query for deferred tools."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of tools to return. Defaults to 8."
           }
         }
       }
@@ -1744,26 +1765,29 @@
   ],
   "systemPrompt": {
     "structure": [
-      "<tools>",
-      "</tools>",
-      "<rules>",
-      "</rules>",
-      "<addendum>",
       "# Formicand Main Agent",
       "## Doing the work",
       "## Starting a task",
+      "## Tools",
       "## Files",
       "## When to ask the user",
       "## Talking to the user",
-      "</addendum>",
+      "<user_main_instructions>",
+      "</user_main_instructions>",
+      "<current_workspace>",
+      "</current_workspace>",
+      "<custom_agents>",
+      "</custom_agents>",
+      "<web_search>",
+      "</web_search>",
       "<skills>",
       "<available_skills>",
       "</available_skills>",
       "</skills>",
-      "<cwd>",
-      "</cwd>",
-      "<current_workspace>",
-      "</current_workspace>"
+      "<mcp_servers>",
+      "</mcp_servers>",
+      "<memory>",
+      "</memory>"
     ]
   }
 }

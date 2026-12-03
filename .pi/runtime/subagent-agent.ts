@@ -8,7 +8,7 @@ import { atomicWrite } from "../../dist/src/storage/atomic-file.js";
 import { JsonlEventStore } from "../../dist/src/storage/event-store.js";
 import { listAgentOutputFiles } from "../../dist/src/runtime/progress.js";
 import { createFormicandModel } from "../../dist/src/runtime/model-profile.js";
-import { formicandRoleIdentity } from "../../dist/src/domain/agent-identity.js";
+import { pickSections, withSystemLayout } from "./system-prompt-layout.ts";
 import { agentDisplayName } from "../../dist/src/runtime/agent-identity.js";
 import { delegationRoleGuidance } from "../../dist/src/runtime/delegation-model.js";
 import { ASK_MAIN_GUIDANCE, SEND_PEER_MESSAGE_GUIDANCE } from "../../dist/src/runtime/subagent-guidance.js";
@@ -291,9 +291,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     );
   });
 
-  // Role text is additive: Pi's own tool list and rules stay, and the role
-  // section states what this process is for. The transcript's identity line is
-  // rewritten per request below, like Main does for its own sessions.
+  // The role section states what this process is for, after the prompt it was launched with.
   pi.on("before_agent_start", async (event) => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 旧版 Pi 调用方可能只提供 systemPrompt，缺少结构化选项时走下面的回退分支
     if (event.systemPromptOptions) {
@@ -307,20 +305,12 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     return { systemPrompt: `${event.systemPrompt}\n\n<subagent_role>\n${rolePrompt()}\n</subagent_role>` };
   });
 
+  // The prompt Formicand launched it with (.pi/prompts/formicand-subagent.md)
+  // leads, then what is shared by every work item in this project, then this
+  // item's role; the role names the working directory, so Pi's cwd is left out.
   pi.on("context_with_system", (event) => ({
-    messages: event.messages.map((message) =>
-      message.role === "system" && message.sections
-        ? {
-            ...message,
-            sections: {
-              ...message.sections,
-              preamble: formicandRoleIdentity("Subagent"),
-              // The harness's own documentation pointer is Main's business; a
-              // delegated work item reads the project, not the runtime.
-              docs: null
-            }
-          }
-        : message
+    messages: withSystemLayout(event.messages, (current) =>
+      pickSections(current, ["preamble", "project_context", "skills", "subagent_role"])
     )
   }));
 

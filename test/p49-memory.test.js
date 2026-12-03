@@ -299,7 +299,7 @@ test(
     assert.ok((await f.request(`/api/tasks/${taskId}/run`, { prompt: "以后都用中文回复我" })).status < 300);
     await settle();
     const first = provider.requests[0].body.messages[0].content;
-    assert.doesNotMatch(first, /<memory>/, "nothing saved yet, no section");
+    assert.match(first, /<memory>\nThe memory index is empty\.\n<\/memory>/, "nothing saved yet");
     const stored = await readFile(join(f.home, "memory", "user", "reply-in-chinese.md"), "utf8");
     assert.match(stored, /用户英文不好/);
 

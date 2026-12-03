@@ -45,15 +45,19 @@ import {
   parseMainRequestModel
 } from "../../dist/src/storage/main-request-store.js";
 import { MainRequestRetry, mainRequestEnvironment } from "../../dist/src/runtime/main-request-retry.js";
-import { projectFormicandSystemMessage } from "../../dist/src/domain/agent-identity.js";
 import { JsonlEventStore } from "../../dist/src/storage/event-store.js";
 import { LocalWorkspaceStore } from "../../dist/src/workspace/workspace-store.js";
 import { projectForDirectory } from "../../dist/src/workspace/project-catalog.js";
 import { capabilityProvider } from "../../dist/src/runtime/capability-provider.js";
-import { skillCatalogPrompt, type SkillMetadata } from "../../dist/src/runtime/skill-registry.js";
-import { piSkill } from "./skills.ts";
 import { attachmentCapabilityProvider } from "../../dist/src/workspace/attachment-capabilities.js";
 import { withMainRuntimeContext } from "./main-context-prompt.ts";
+import { withSystemLayout } from "./system-prompt-layout.ts";
+import {
+  MAIN_SETTINGS_UPDATE_TYPE,
+  mainPromptSections,
+  promptSettings,
+  settingsUpdateIsStale
+} from "../../dist/src/runtime/main-prompt-snapshot.js";
 import { errorMessage, loadConfig, textFromMessage } from "./helpers.ts";
 import { registerMemoryTool } from "./tools/memory.ts";
 import { createProjectLedgerClient } from "../../dist/src/runtime/project-ledger-client.js";
@@ -117,7 +121,6 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   const taskWorkspace = resolve(workspaceRoot, taskId);
   const projectDirectory = resolve(process.env.FORMICAND_PROJECT_DIR ?? process.cwd());
   const harnessRoot = process.env.FORMICAND_HARNESS_ROOT ?? process.cwd();
-  let projectDefaultIdentity = true;
   const promptSources = await createMainPromptSources(pi, {
     config,
     workspaceRoot,
@@ -128,11 +131,6 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     readMemoryIndex: () => memoryIndexSection(),
     replaying: () => requestRetry?.isReplaying === true
   });
-  let currentSkillsSection: string | undefined;
-  const skillsSection = (skills: SkillMetadata[]): string | undefined => {
-    const catalog = skillCatalogPrompt(skills);
-    return catalog ? `<skills>\n${catalog}\n</skills>` : undefined;
-  };
   // The turn that is starting and the connection it moves onto (set once the model is known).
   let beforeTurnEvent: BeforeAgentStartEvent | undefined;
   let beforeTurnModel: (() => Promise<void>) | undefined;
@@ -221,79 +219,51 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     ].join("\n");
   let mcpProblem: string | undefined;
 
-  const prepareMainTurnSections = async (
-    notify: (problem: string) => void,
-    context: readonly SessionEntry[]
-  ) => {
+  const prepareMainTurn = async (notify: (problem: string) => void, context: readonly SessionEntry[]) => {
     // Real Pi assembles this hook before the per-request context hook, so tool
     // discovery must finish here to exist on the first model request.
     await beforeTurnModel?.();
-    const { head: snapshot, update } = await promptSources.currentPrompt(notify, context);
+    const { update } = await promptSources.currentPrompt(notify, context);
     // Uploads and desktop grants happen inside the conversation and apply at once.
     await capabilityTools.refresh();
-    currentSkillsSection = skillsSection(snapshot.skills);
-    // Keep SDK-owned tools and rules dynamic. Returning a forced prompt here
-    // freezes snippets when enable_tools changes the active loadout mid-turn.
-    return {
-      snapshot,
-      update,
-      sections: {
-        // Pi wraps each section in a tag of its own name.
-        current_workspace: workspaceSection(),
-        custom_agents: snapshot.customAgents,
-        memory: snapshot.memory,
-        // The user's extra instructions for Main add to the rules above and never replace them.
-        user_main_instructions: snapshot.userMainInstructions
-      }
-    };
+    return update;
+  };
+  const notifyOnce = (notify: (problem: string) => void) => (problem: string) => {
+    // Report a problem once, not again on every turn it persists.
+    if (problem !== mcpProblem) notify(problem);
+    mcpProblem = problem;
   };
 
   pi.on("before_agent_start", async (event, ctx) => {
     beforeTurnEvent = event;
-    const { snapshot, update, sections } = await prepareMainTurnSections((problem) => {
-      // Report a problem once, not again on every turn it persists.
-      if (problem !== mcpProblem) ctx.ui.notify(problem, "warning");
-      mcpProblem = problem;
-    }, ctx.sessionManager.buildContextEntries());
+    const update = await prepareMainTurn(
+      notifyOnce((problem) => ctx.ui.notify(problem, "warning")),
+      ctx.sessionManager.buildContextEntries()
+    );
     // Settings saved since the prompt was written follow the turn's input, and the prompt stays as it was.
-    const message = update ? { message: update } : undefined;
-    const options = event.systemPromptOptions;
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- systemPromptOptions 在旧版 Pi 调用方可能缺失，缺省时按项目默认身份处理
-    projectDefaultIdentity = !options?.customPrompt && options?.forceSystemPrompt === undefined;
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 旧版 Pi 调用方可能只提供 event.systemPrompt，缺少该系统选项时走下面的回退分支
-    if (options) {
-      options.skills = snapshot.skills.map(piSkill);
-      Object.assign(options.sections, sections);
-      return message;
-    }
-    // Compatibility with older extension callers lacking structured options.
-    return {
-      ...message,
-      systemPrompt: `${event.systemPrompt}\n<current_workspace>\n${sections.current_workspace}\n</current_workspace>`
-    };
+    return update ? { message: update } : undefined;
   });
 
-  let continuationSections: Awaited<ReturnType<typeof prepareMainTurnSections>>["sections"] | undefined;
   if (process.env.FORMICAND_MAIN_CONTINUATION) {
     registerMainContinuation(pi, async (ctx) => {
       beforeTurnEvent = undefined;
       // The update, if any, is added by the turn this continuation starts.
-      ({ sections: continuationSections } = await prepareMainTurnSections(
+      await prepareMainTurn(
         (problem) => console.error(`[Formicand] ${problem}`),
         ctx.sessionManager.buildContextEntries()
-      ));
+      );
       await requestRetry?.restore();
-      const options = ctx.getSystemPromptOptions();
-      projectDefaultIdentity = !options.customPrompt && options.forceSystemPrompt === undefined;
     });
   }
   pi.on("context_with_system", async (event, ctx) => {
-    const sections = continuationSections;
-    let messages = sections
-      ? event.messages.map((message) =>
-          message.role === "system" && message.sections
-            ? { ...message, sections: { ...message.sections, ...sections } }
-            : message
+    const prompt = promptSources.head;
+    let messages = prompt
+      ? withSystemLayout(event.messages, (current) =>
+          mainPromptSections(promptSettings(prompt), {
+            preamble: current.preamble ?? "",
+            workspace: workspaceSection(),
+            ...(current.project_context ? { projectContext: current.project_context } : {})
+          })
         )
       : event.messages;
     if (persistence.paths) {
@@ -305,21 +275,28 @@ export async function registerMainExtension(pi: ExtensionAPI) {
         ctx.ui.notify(`Main current context refresh failed: ${errorMessage(error)}`, "warning");
       }
     }
-    const skillSection = currentSkillsSection;
-    const scoped = messages.map((message) => {
-      if (message.role !== "system") return message;
-      const withSkills = skillSection
-        ? { ...message, sections: { ...message.sections, skills: skillSection } }
-        : message;
-      return projectDefaultIdentity ? projectFormicandSystemMessage(withSkills) : withSkills;
-    });
-    return { messages: scoped };
+    return { messages };
   });
 
   // Keep a bounded copy of the user-facing Main transcript. It is passed to
   // Coordinator automatically, so Main only needs to provide `task`.
   pi.on("context", async (event, ctx) => {
-    const messages = event.messages.filter((message) => !isMainContinuationMessage(message));
+    // A new context window gets a prompt written now; a settings update from
+    // before it is already part of that prompt and is left out.
+    const prompt = await promptSources.promptForRequest(
+      notifyOnce((problem) => ctx.ui.notify(problem, "warning")),
+      ctx.sessionManager.buildContextEntries()
+    );
+    const messages = event.messages.filter(
+      (message) =>
+        !isMainContinuationMessage(message) &&
+        !(
+          prompt &&
+          message.role === "custom" &&
+          message.customType === MAIN_SETTINGS_UPDATE_TYPE &&
+          settingsUpdateIsStale(message.timestamp, prompt)
+        )
+    );
     recentContext = messages.slice(-8);
     const firstUser = messages.find((message) => message.role === "user");
     const goal = firstUser ? stripReferencesBlock(textFromMessage(firstUser)).trim() : "";

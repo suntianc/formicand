@@ -105,23 +105,20 @@ for (const [api, compact] of [
             const system = messages.filter((message) => ["system", "developer"].includes(message.role));
             assert.equal(system.length, 1);
             assert.equal(text(system[0].content), saved.payload.systemPrompt);
-            assert.match(saved.payload.systemPrompt, /You are Formicand Main/);
+            assert.match(saved.payload.systemPrompt, /You are the Main Agent of Formicand/);
             assert.doesNotMatch(
               saved.payload.systemPrompt,
               /coding assistant running inside pi|Pi documentation \(read only/
             );
-            if (mainReceived.length === 1)
+            // A tool's guidelines travel in its description, so loading it leaves the prompt alone.
+            const guideline = "Publish only finished deliverables requested by the user";
+            assert.ok(!saved.payload.systemPrompt.includes(guideline));
+            if (mainReceived.length > 1)
               assert.ok(
-                !saved.payload.systemPrompt.includes(
-                  "Publish only finished deliverables requested by the user"
-                )
-              );
-            else
-              assert.ok(
-                saved.payload.systemPrompt.includes(
-                  "Publish only finished deliverables requested by the user"
-                ),
-                "new tool guidelines must stay dynamic"
+                toolDefinitions(body, api)
+                  .find((tool) => tool.name === "publish_artifact")
+                  .description.includes(guideline),
+                "a newly loaded tool brings its guidelines"
               );
             assert.ok(saved.payload.systemPrompt.length > 2_000, "archive the expanded Main policy");
             assert.ok(saved.payload.systemPrompt.includes(project), "include the actual project context");

@@ -250,7 +250,9 @@ export async function startPi() {
       // Pass the level explicitly: Pi otherwise restores old session defaults,
       // including the "off" value written by earlier Formicand launches.
       ...(thinkingIndex >= 0 ? [] : ["--thinking", thinkingLevel]),
-      "--append-system-prompt",
+      // Formicand's prompt is the whole system prompt: Pi adds no preamble,
+      // tool list or rules of its own (see .pi/runtime/tool-guidance.ts).
+      "--system-prompt",
       formicandPrompt,
       ...userArgs
     ];
@@ -399,6 +401,8 @@ async function startDelegatedAgent() {
     thinkingLevel,
     // Formicand resolves the skill catalog itself (see skill-registry).
     "--no-skills",
+    "--system-prompt",
+    resolve(harnessRoot, ".pi", "prompts", "formicand-subagent.md"),
     ...process.argv.slice(2)
   ];
   const argv = process.argv.slice(2);
