@@ -18,6 +18,8 @@ import { createSettingsPages } from "../web/assets/controllers/settings-pages.js
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
 import { saveTestConnection } from "./model-provider-fixture.mjs";
 import { saveRoleModel } from "./role-settings.mjs";
+import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { readTaskRecord, writeTaskRecord } from "./task-record-fixture.mjs";
 
 // These tests await the resident Main's actual exit before checking its slot.
 function startDashboard(options) {
@@ -315,7 +317,7 @@ test(
       mainSessionId: sessions.foxtrot.sessionId
     });
     assert.equal(behind.body.status, "queued", JSON.stringify(behind.body));
-    await rm(join(dashboard.workspaceRoot, sessions.echo.taskId), { recursive: true, force: true });
+    await new LocalWorkspaceStore(dashboard.workspaceRoot).deleteTask(sessions.echo.taskId);
     local.release("delta");
     await settle(request, sessions.delta.taskId, "completed");
     await waitFor(async () => {
@@ -525,11 +527,10 @@ test("the worker and the CLI spend the same budget as the page", { timeout: 240_
     "main"
   );
   await mkdir(workerInbox, { recursive: true });
-  const workerTaskPath = join(dashboard.workspaceRoot, workerSession.taskId, "task.json");
-  await writeFile(
-    workerTaskPath,
-    JSON.stringify({ ...JSON.parse(await readFile(workerTaskPath, "utf8")), activeRunId: wakeRunId })
-  );
+  await writeTaskRecord(dashboard.workspaceRoot, workerSession.taskId, {
+    ...(await readTaskRecord(dashboard.workspaceRoot, workerSession.taskId)),
+    activeRunId: wakeRunId
+  });
   await writeFile(
     join(workerInbox, "inbox-store.json"),
     JSON.stringify([
@@ -609,12 +610,11 @@ test("the worker and the CLI spend the same budget as the page", { timeout: 240_
   const freshSession = await externalSession(request, freshProject.projectId, "worker2");
   const freshRunId = `main-${freshSession.taskId}`;
   const freshInbox = join(dashboard.workspaceRoot, freshSession.taskId, "runs", freshRunId, "agents", "main");
-  const freshTask = join(dashboard.workspaceRoot, freshSession.taskId, "task.json");
   await mkdir(freshInbox, { recursive: true });
-  await writeFile(
-    freshTask,
-    JSON.stringify({ ...JSON.parse(await readFile(freshTask, "utf8")), activeRunId: freshRunId })
-  );
+  await writeTaskRecord(dashboard.workspaceRoot, freshSession.taskId, {
+    ...(await readTaskRecord(dashboard.workspaceRoot, freshSession.taskId)),
+    activeRunId: freshRunId
+  });
   // An interrupted checkpoint is the other durable wake the worker honours.
   await writeFile(
     join(dashboard.workspaceRoot, freshSession.taskId, "runs", freshRunId, "checkpoint.json"),

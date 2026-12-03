@@ -9,6 +9,7 @@ import {
   logOffsets,
   backendListening
 } from "../scripts/desktop-measure-support.mjs";
+import { readTaskRecord, writeTaskRecord } from "./task-record-fixture.mjs";
 
 test("measurement includes the app root and detached backend descendants without unrelated processes", () => {
   const table = [
@@ -69,7 +70,7 @@ test("measured fixture paths belong to each copied root and the source hash stay
   const root = await mkdtemp(join(tmpdir(), "desktop-fixture-test-"));
   try {
     const source = join(root, "template");
-    const { mkdir, readFile } = await import("node:fs/promises");
+    const { mkdir } = await import("node:fs/promises");
     const { ProjectCatalog } = await import("../dist/src/workspace/project-catalog.js");
     await mkdir(join(source, "workspace", "one"), { recursive: true });
     await mkdir(join(source, "projects", "one"), { recursive: true });
@@ -77,10 +78,7 @@ test("measured fixture paths belong to each copied root and the source hash stay
       projectName: "One",
       projectDirectory: join(source, "projects", "one")
     });
-    await writeFile(
-      join(source, "workspace", "one", "task.json"),
-      JSON.stringify({ workspaceRoot: join(source, "workspace") })
-    );
+    await writeTaskRecord(join(source, "workspace"), "one", { workspaceRoot: join(source, "workspace") });
     const original = await hashFixture(source);
     const first = join(root, "first");
     const second = join(root, "second");
@@ -88,15 +86,12 @@ test("measured fixture paths belong to each copied root and the source hash stay
     await prepareMeasuredFixture(source, second);
     for (const dest of [first, second]) {
       const [project] = await new ProjectCatalog(join(dest, "workspace")).list();
-      const task = JSON.parse(await readFile(join(dest, "workspace", "one", "task.json"), "utf8"));
+      const task = await readTaskRecord(join(dest, "workspace"), "one");
       assert.equal(project.projectDirectory, join(dest, "projects", "one"));
       assert.equal(task.workspaceRoot, join(dest, "workspace"));
     }
     assert.equal(await hashFixture(source), original);
-    await writeFile(
-      join(source, "workspace", "one", "task.json"),
-      JSON.stringify({ workspaceRoot: "/outside" })
-    );
+    await writeTaskRecord(join(source, "workspace"), "one", { workspaceRoot: "/outside" });
     await assert.rejects(prepareMeasuredFixture(source, join(root, "bad")), /outside fixture/);
   } finally {
     await rm(root, { recursive: true, force: true });

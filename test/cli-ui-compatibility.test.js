@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { preflightCliUi } from "../scripts/cli-ui-compatibility.mjs";
 import { buildCliUiManifest } from "../scripts/build-cli-ui.mjs";
 import { preflightCliShell } from "../scripts/cli-shell-compatibility.mjs";
+import { writeTaskRecord } from "./task-record-fixture.mjs";
 
 const exec = promisify(execFile);
 const sdkRoot = fileURLToPath(new URL("../", import.meta.resolve("@earendil-works/pi-coding-agent")));
@@ -158,15 +159,11 @@ test(
         profile = join(home, "pi");
       const extra = { FORMICAND_HOME: home, FORMICAND_WORKSPACE: workspace, PI_CODING_AGENT_DIR: profile };
       if (kind !== "new") {
-        await mkdir(join(workspace, "existing"), { recursive: true });
-        await writeFile(
-          join(workspace, "existing/task.json"),
-          JSON.stringify({
-            id: "existing",
-            status: "running",
-            userMarker: "keep-existing-task"
-          })
-        );
+        await writeTaskRecord(workspace, "existing", {
+          id: "existing",
+          status: "running",
+          userMarker: "keep-existing-task"
+        });
         await mkdir(profile, { recursive: true });
         await writeFile(join(profile, "keep.jsonl"), '{"user":"Pi retained"}\n');
         extra.FORMICAND_TASK_ID = "existing";

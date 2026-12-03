@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { readTaskRecord, writeTaskRecord } from "./task-record-fixture.mjs";
 
 const exec = promisify(execFile);
 const entry = resolve(process.env.FORMICAND_TEST_CLI_ENTRY || "scripts/formicand.mjs");
@@ -146,10 +147,7 @@ test(
     await run(prompt("Use an explicit Task.", ["--session", sessionFile]), {
       FORMICAND_TASK_ID: "explicit-resume"
     });
-    assert.equal(
-      JSON.parse(await readFile(join(workspace, "explicit-resume", "task.json"), "utf8")).taskId,
-      "explicit-resume"
-    );
+    assert.equal((await readTaskRecord(workspace, "explicit-resume")).taskId, "explicit-resume");
     await run(prompt("Keep the explicit Task after restarting.", ["--session", header.id]));
     assert.equal((await readdir(workspace)).filter((name) => name.startsWith("task-")).length, 2);
     assert.match((await run(["task", "list"])).stdout, /explicit-resume/);
@@ -177,12 +175,11 @@ test(
       "relative --session-dir must stay anchored to the original invocation cwd"
     );
     await assert.rejects(stat(join(project, "ignored-first")), { code: "ENOENT" });
-    const explicitTaskFile = join(workspace, "explicit-resume", "task.json");
-    await writeFile(
-      explicitTaskFile,
-      JSON.stringify({ ...JSON.parse(await readFile(explicitTaskFile, "utf8")), projectDirectory: other })
-    );
-    const taskBefore = await readFile(explicitTaskFile, "utf8"),
+    await writeTaskRecord(workspace, "explicit-resume", {
+      ...(await readTaskRecord(workspace, "explicit-resume")),
+      projectDirectory: other
+    });
+    const taskBefore = await readTaskRecord(workspace, "explicit-resume"),
       historyBefore = await readFile(sessionFile, "utf8"),
       requestCount = requests.length;
     await assert.rejects(
@@ -191,7 +188,7 @@ test(
       }),
       (error) => /project.*session|项目.*会话/.test(error.stderr)
     );
-    assert.equal(await readFile(explicitTaskFile, "utf8"), taskBefore);
+    assert.deepEqual(await readTaskRecord(workspace, "explicit-resume"), taskBefore);
     assert.equal(await readFile(sessionFile, "utf8"), historyBefore);
     assert.equal(requests.length, requestCount);
     const sharedDirectory = join(root, "shared-session-history");

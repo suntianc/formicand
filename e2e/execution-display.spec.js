@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
+import { writeTaskRecord } from "../test/task-record-fixture.mjs";
 
 const headings = ["核对脚本路径", "检查 Python 语法", "确认执行结果"];
 
@@ -636,19 +637,15 @@ test("bulky tool arguments and outputs load on demand when L3 expands and clear 
     ];
     await writeFile(join(runDir, "runtime-output.log"), `${logLines.map(JSON.stringify).join("\n")}\n`);
     await writeFile(join(contextDir, "messages.json"), JSON.stringify([userMessage, finalMessage]));
-    await writeFile(
-      join(dashboard.workspaceRoot, taskId, "task.json"),
-      JSON.stringify({
-        taskId,
-        goal: taskId,
-        projectId: dashboard.projectId,
-        projectDirectory: dashboard.projectDirectory,
-        status: "completed",
-        activeRunId: runId,
-        createdAt: "2026-11-23T00:00:00Z",
-        updatedAt: "2026-11-23T00:00:05Z"
-      })
-    );
+    await writeTaskRecord(dashboard.workspaceRoot, taskId, {
+      taskId,
+      goal: taskId,
+      projectId: dashboard.projectId,
+      status: "completed",
+      activeRunId: runId,
+      createdAt: "2026-11-23T00:00:00Z",
+      updatedAt: "2026-11-23T00:00:05Z"
+    });
 
     const toolCalls = [];
     page.on("request", (request) => {

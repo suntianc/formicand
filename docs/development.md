@@ -200,7 +200,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 ├── config.json                    配置（0600）
 ├── credentials.json               模型和搜索密钥（0600）
 ├── workspace/
-│   ├── index.sqlite               本机索引：项目名称、ID 和文件夹
+│   ├── index.sqlite               本机索引：项目清单和每个会话的状态
 │   └── <taskId>/                  每个任务的数据，见下
 ├── runtime/
 │   ├── project-data.sqlite        项目数据库（默认引擎）
@@ -218,7 +218,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 
 ```text
 <taskId>/
-├── task.json、task_events.jsonl   任务状态和事件
+├── task_events.jsonl             任务事件（状态在本机索引里）
 ├── inputs/<uploadId>/             用户上传的原始附件
 ├── artifacts/                     最终交付的文件
 ├── visual/images/、downloads/     截图和读过的图片、浏览器下载
@@ -236,7 +236,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 
 ## 项目数据
 
-项目、需求台账、看板、Main 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和文件夹记在存储目录的 `index.sqlite`（[项目清单](../src/workspace/project-catalog.ts)），不进共享数据，共享数据连不上时仍能列出本机项目；会话只记项目 ID，文件夹从这里读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
+项目、需求台账、看板、Main 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和各会话的状态、标题、所属项目记在存储目录的 `index.sqlite`（[本机索引](../src/storage/local-index.ts)），不进共享数据，共享数据连不上时仍能列出本机项目和会话；会话只记项目 ID，文件夹从项目清单读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
 
 交付阶段视图按所选开发记录批量读取审查计划和票。远端从项目数据服务的一次响应获取同一开发记录的阶段和票据。连接旧版服务时，客户端另查开发列表，按开发 ID 和所属后端补齐工作区。
 

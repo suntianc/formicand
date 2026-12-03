@@ -2,6 +2,7 @@ import { open, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { projectFormicandSystemMessage } from "../domain/agent-identity.js";
 import { recordingProducer, sanitizeRecording } from "./model-request-recorder.js";
+import { readStoredTask } from "./local-index.js";
 
 type Row = Record<string, unknown>;
 interface Entry extends Row {
@@ -87,7 +88,8 @@ export async function readSessionExportMetadata(workspaceRoot: string, taskId?: 
       throw error;
     }
   };
-  const task = await read(join(workspaceRoot, taskId, "task.json"));
+  const record = await readStoredTask(workspaceRoot, taskId);
+  const task = record === undefined ? undefined : object(JSON.parse(record));
   const index = await read(join(workspaceRoot, taskId, ".runtime", "artifacts.json"));
   return {
     task,

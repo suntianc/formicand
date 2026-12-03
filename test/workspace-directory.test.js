@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { access, mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const { createWorkspaceDirectory } = await import("../dist/src/dashboard/workspace-directory.js");
@@ -57,7 +57,7 @@ test("a Task without a project is left off the list and on disk, while explicit 
   );
   // Reading the list neither rewrites nor prunes records or Task files.
   assert.deepEqual(await directory.projectCatalog.list(), indexBefore);
-  await access(join(storage, "unassigned", "task.json"));
+  assert.equal((await store.readTask("unassigned")).goal, "没有项目的历史");
 });
 
 test("project order stays fixed when conversations in a later project are updated", async (t) => {

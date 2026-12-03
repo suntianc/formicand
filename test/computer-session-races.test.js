@@ -105,13 +105,15 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
           },
           () => pending?.destroy()
         );
-        await task("late");
+        // The subtests share one data directory, so each opens its own conversation.
+        const taskId = `late-${boundary}-${operation}`;
+        await task(taskId);
         dashboard.routePorts.computer.connect(true);
-        assert.equal((await request("late", "select", { ...target, mode: "observe" })).status, 200);
+        assert.equal((await request(taskId, "select", { ...target, mode: "observe" })).status, 200);
         const body = JSON.stringify(
           operation === "select" ? { ...target, windowId: 13, mode: "observe" } : {}
         );
-        pending = httpRequest(`${dashboard.dashboardUrl}/api/tasks/late/computer/${operation}`, {
+        pending = httpRequest(`${dashboard.dashboardUrl}/api/tasks/${taskId}/computer/${operation}`, {
           method: "POST",
           headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) }
         });
@@ -137,21 +139,21 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
             appendRunEvent: async () => {},
             releaseTaskWindows: (id) => dashboard.routePorts.computer.finishTask(id)
           });
-          assert.equal((await control.stopTask("late")).stopped, true);
+          assert.equal((await control.stopTask(taskId)).stopped, true);
         } else {
           dashboard.routePorts.computer.connect(false);
           dashboard.routePorts.computer.connect(true);
         }
         const before = probes;
-        const session = dashboard.routePorts.computer.current("late");
+        const session = dashboard.routePorts.computer.current(taskId);
         pending.end(body.slice(1));
         assert.equal(await bounded(response), 403, "a pre-boundary request is never readmitted");
         assert.equal(probes, before, "rejected requests cannot reach the native driver");
-        assert.deepEqual(dashboard.routePorts.computer.current("late"), session);
+        assert.deepEqual(dashboard.routePorts.computer.current(taskId), session);
         assert.equal(
           (
             await request(
-              "late",
+              taskId,
               operation,
               operation === "select" ? { ...target, windowId: 13, mode: "observe" } : {}
             )

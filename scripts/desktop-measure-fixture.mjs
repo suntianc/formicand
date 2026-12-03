@@ -62,7 +62,7 @@ export async function prepareMeasuredFixture(template, dataRoot) {
   }
   await cp(source, destination, { recursive: true, errorOnExist: true, force: false });
   for (const path of await files(destination)) {
-    // Project folders live in each storage root's local index.
+    // Project folders and Task records live in each storage root's local index.
     if (basename(path) === "index.sqlite") {
       const index = new DatabaseSync(path);
       try {
@@ -72,6 +72,10 @@ export async function prepareMeasuredFixture(template, dataRoot) {
           index
             .prepare("UPDATE projects SET project_directory = ? WHERE project_id = ?")
             .run(relocate(directory, source, destination, "projectDirectory"), id);
+        for (const { task_id: id, record } of index.prepare("SELECT task_id, record FROM tasks").all())
+          index
+            .prepare("UPDATE tasks SET record = ? WHERE task_id = ?")
+            .run(JSON.stringify(relocate(JSON.parse(record), source, destination)), id);
       } finally {
         index.close();
       }

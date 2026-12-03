@@ -16,6 +16,7 @@ import {
   startProjectDataDashboard
 } from "./p3-storage-fixture.mjs";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 
 /**
  * Persistent project Main sessions against the real Dashboard, the real Pi
@@ -412,10 +413,7 @@ test(
     assert.equal(adopted.local, true);
     assert.equal(adopted.title, "升级前的会话");
     // Adoption reads the old rows; it does not rewrite the Task snapshot.
-    assert.equal(
-      JSON.parse(await readFile(join(dashboard.workspaceRoot, "legacy-task", "task.json"), "utf8")).goal,
-      "升级前的会话"
-    );
+    assert.equal((await readTaskRecord(dashboard.workspaceRoot, "legacy-task")).goal, "升级前的会话");
 
     const run = await request("/api/tasks/legacy-task/run", {
       prompt: "继续升级前的会话。",

@@ -6,6 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { withFileLock } from "../storage/file-lock.js";
+import { readStoredTask } from "../storage/local-index.js";
 import { containedDirectory, containedFile, pathParts, UnsafePath } from "./contained-path.js";
 import { mimeTypeOf } from "./file-types.js";
 
@@ -28,6 +29,8 @@ interface TaskLocation {
   taskId: string;
 }
 interface TaskPaths {
+  root: string;
+  taskId: string;
   task: string;
   artifacts: string;
   runtime: string;
@@ -73,6 +76,8 @@ async function taskPaths(input: TaskLocation, create = false): Promise<TaskPaths
   const root = await realpath(requestedRoot);
   const task = await containedDirectory(root, [input.taskId], create);
   return {
+    root,
+    taskId: input.taskId,
     task,
     artifacts: join(task, "artifacts"),
     runtime: join(task, ".runtime"),
@@ -133,14 +138,10 @@ async function saveCache(
 }
 
 async function activeRun(paths: TaskPaths): Promise<string> {
-  try {
-    const task = (await readJson(join(paths.task, "task.json"))) as { activeRunId?: unknown };
-    if (typeof task.activeRunId === "string" && task.activeRunId) return task.activeRunId;
-  } catch (error) {
-    if (!missing(error) && !(error instanceof SyntaxError) && !(error instanceof UnsafeArtifactPath))
-      throw error;
-  }
-  return "workspace";
+  const record = await readStoredTask(paths.root, paths.taskId);
+  const runId =
+    record === undefined ? undefined : (JSON.parse(record) as { activeRunId?: unknown }).activeRunId;
+  return typeof runId === "string" && runId ? runId : "workspace";
 }
 
 function unchanged(entry: CacheEntry, details: Stats): boolean {

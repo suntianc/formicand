@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { createWorkspaceDirectory } from "../dist/src/dashboard/workspace-directory.js";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "formicand-project-catalog-"));
@@ -91,7 +92,7 @@ test("project edits inherit across conversations without moving their history or
     assert.equal(task.projectId, project.projectId);
     assert.equal(task.projectDirectory, f.second);
     // The folder lives only in the local index; the Task keeps its project id.
-    const stored = JSON.parse(await readFile(join(f.storageRoot, taskId, "task.json"), "utf8"));
+    const stored = await readTaskRecord(f.storageRoot, taskId);
     assert.equal(stored.projectId, project.projectId);
     assert.equal("projectDirectory" in stored, false);
   }
@@ -106,9 +107,7 @@ test("a failed directory preflight leaves every record untouched, while rename c
   await f.directory.createProjectTask("two", project.projectId, { goal: "Second" });
   const snapshot = async () => ({
     projects: await f.catalog.list(),
-    tasks: await Promise.all(
-      ["one", "two"].map((taskId) => readFile(join(f.storageRoot, taskId, "task.json"), "utf8"))
-    )
+    tasks: await Promise.all(["one", "two"].map((taskId) => readTaskRecord(f.storageRoot, taskId)))
   });
   const before = await snapshot();
   await assert.rejects(
