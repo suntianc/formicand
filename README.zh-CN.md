@@ -292,7 +292,7 @@ npm run ui        # 网页界面（默认 http://127.0.0.1:3880）
 - 关闭：配置 `"webSearch": { "provider": "off" }`，或设置环境变量 `FORMICAND_WEB_TOOLS=0`。
 - 自带密钥：配置 `webSearch.exaApiKey`，或设置 `FORMICAND_EXA_API_KEY` / `EXA_API_KEY`。
 
-修改后，常驻 Main 在下一轮开始时生效。
+关闭后 Main 的工具列表里仍保留这两个工具，以保护前缀缓存，调用时返回已关闭；子代理则不提供。生效时机见上文“生效时机”。
 
 ### 网络代理
 

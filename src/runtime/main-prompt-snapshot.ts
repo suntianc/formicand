@@ -70,7 +70,13 @@ const sections: {
   memory: (text) => tag("memory", text || "The memory index is empty."),
   userMainInstructions: (text) => tag("user_main_instructions", text || "None."),
   mcpServers: (names) => tag("mcp_servers", `Connected MCP servers: ${names.join(", ") || "none"}.`),
-  webSearch: (enabled) => tag("web_search", `Web search is ${enabled ? "on" : "off"}.`)
+  webSearch: (enabled) =>
+    tag(
+      "web_search",
+      enabled
+        ? "Web search is on: search and visit work."
+        : "Web search is off: search and visit fail until the user switches it on in settings."
+    )
 };
 
 function tag(name: string, body: string) {

@@ -69,7 +69,7 @@ test("a settings update names only what changed and is what Main sees from then 
   assert.match(update.content, /^<settings_update>\n[^]*<\/settings_update>$/);
   assert.match(update.content, /<skills>\n[^]*<name>a<\/name>[^]*<description>B &amp; more<\/description>/);
   assert.match(update.content, /<memory>\nThe memory index is empty\.\n<\/memory>/);
-  assert.match(update.content, /<web_search>\nWeb search is off\.\n<\/web_search>/);
+  assert.match(update.content, /<web_search>\nWeb search is off: search and visit fail/);
   assert.doesNotMatch(update.content, /<custom_agents>|<user_main_instructions>|<mcp_servers>/);
 
   // The latest update in the context wins; without one, the prompt's own settings.

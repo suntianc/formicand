@@ -16,7 +16,7 @@ import { registerSearchTools } from "./tools/file-search.ts";
 import { registerImageTools } from "./tools/images.ts";
 import type { FormicandToolContext } from "./extension.ts";
 export function registerMainDomainTools(pi: ExtensionAPI, toolContext: FormicandToolContext) {
-  const { taskId, taskWorkspace, projectDirectory, web } = toolContext;
+  const { taskId, taskWorkspace, projectDirectory } = toolContext;
   registerCoordinationTools(pi, toolContext);
   registerAgentTools(pi, toolContext);
   registerJobsTools(pi, toolContext);
@@ -27,7 +27,8 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   const cuaBridge = createCuaDispatcher(pi);
   registerImageTools(cuaBridge.capturePi, toolContext);
   registerSearchTools(pi, projectDirectory);
-  registerWebSearchTools(pi, web);
+  // Read at every call: the search setting can change between turns.
+  registerWebSearchTools(pi, () => toolContext.web);
   let browserTools: ReturnType<typeof registerBrowserTools> | undefined;
   registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace, (active) =>
     browserTools?.setHandoffCursorSuppressed(active)

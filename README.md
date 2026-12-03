@@ -296,7 +296,7 @@ Defaults to the [official Exa MCP](https://exa.ai/docs/get-started/exa-mcp) with
 - Off: `"webSearch": { "provider": "off" }`, or `FORMICAND_WEB_TOOLS=0`.
 - Your own Exa key: `webSearch.exaApiKey`, or `FORMICAND_EXA_API_KEY` / `EXA_API_KEY`.
 
-A resident Main picks up changes on its next turn.
+When off, Main still declares both tools, preserving prompt caching, and calls return that search is off; Subagents get neither. Changes apply as described under “When changes apply” above.
 
 ### Network proxy
 
