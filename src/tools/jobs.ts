@@ -6,6 +6,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
+import { whenMissing } from "../platform/missing-file.js";
 import { usesProcessGroups } from "../platform/process-group.js";
 import { isWindowsJobId, stopWindowsJob } from "../platform/windows-job-object.js";
 import { stopWindowsJobTree } from "../platform/windows-job-tree.js";
@@ -173,21 +174,26 @@ export async function startJob(
   return { jobId, logPath, pid: child.pid };
 }
 
+/** No readable record by that id: never started here, removed, or not a job record. */
+export class UnknownJobError extends Error {
+  constructor(jobId: string) {
+    super(`unknown job: ${jobId}`);
+  }
+}
+
 export async function jobStatus(
   input: JobsOptions & { jobId: string; tailBytes?: number }
 ): Promise<JobStatus> {
   const record = await readRecord(input.directory, input.jobId);
-  if (!record) throw new Error(`unknown job: ${input.jobId}`);
+  if (!record) throw new UnknownJobError(input.jobId);
   const tailBytes = input.tailBytes ?? 4_000;
   let logBytes = 0;
   let modifiedMs = Date.parse(record.startedAt);
-  try {
-    const info = await stat(record.logPath);
+  // A job that has not written anything yet may have no log file.
+  const info = await stat(record.logPath).catch(whenMissing(undefined));
+  if (info) {
     logBytes = info.size;
     modifiedMs = info.mtimeMs;
-    // eslint-disable-next-line no-restricted-syntax -- 任务刚启动时日志文件可能还不存在，缺失由 logBytes=0 和 tail 空串表达
-  } catch {
-    /* the job may not have written anything yet */
   }
 
   const recordedExit = record.finishedAt !== undefined;
@@ -229,9 +235,10 @@ export async function listJobs(input: JobsOptions): Promise<JobStatus[]> {
       statuses.push(
         await jobStatus({ directory: input.directory, jobId: entry.replace(/\.json$/, ""), tailBytes: 400 })
       );
-      // eslint-disable-next-line no-restricted-syntax -- 单条记录不可读（被截断或来自其它版本）时跳过该 job，其它记录仍要列出
-    } catch {
-      /* skip an unreadable record */
+    } catch (error) {
+      // A record removed meanwhile, truncated, or from another version is skipped; the rest are still listed.
+      if (error instanceof UnknownJobError || error instanceof SyntaxError) continue;
+      throw error;
     }
   }
   return statuses;
@@ -242,7 +249,7 @@ export async function listJobs(input: JobsOptions): Promise<JobStatus[]> {
  */
 export async function killJob(input: JobsOptions & { jobId: string; graceMs?: number }): Promise<JobStatus> {
   const record = await readRecord(input.directory, input.jobId);
-  if (!record) throw new Error(`unknown job: ${input.jobId}`);
+  if (!record) throw new UnknownJobError(input.jobId);
   const graceMs = input.graceMs ?? 5_000;
   if (record.windowsJobId !== undefined) {
     if (record.finishedAt === undefined)
@@ -324,14 +331,10 @@ function signalGroup(pid: number, signal: NodeJS.Signals): void {
 
 async function nextJobId(directory: string): Promise<string> {
   let highest = 0;
-  try {
-    for (const name of await readdir(directory)) {
-      const match = /^job-(\d+)\.json$/.exec(name);
-      if (match) highest = Math.max(highest, Number(match[1]));
-    }
-    // eslint-disable-next-line no-restricted-syntax -- 任务目录可能还不存在，视为还没有 job，从 job-1 开始编号
-  } catch {
-    /* first job in a fresh directory */
+  // A fresh directory has no jobs yet; one that cannot be listed must not restart numbering over existing records.
+  for (const name of await readdir(directory).catch(whenMissing([]))) {
+    const match = /^job-(\d+)\.json$/.exec(name);
+    if (match) highest = Math.max(highest, Number(match[1]));
   }
   return `job-${highest + 1}`;
 }
@@ -406,8 +409,9 @@ async function readTail(path: string, bytes: number): Promise<string> {
     } finally {
       await handle.close();
     }
-    // eslint-disable-next-line no-restricted-syntax -- 日志可能已被轮转或删除，读不到时返回空尾，jobStatus 的 logBytes 已经表达缺失
-  } catch {
-    return "";
+  } catch (error) {
+    // A log that is not written yet, or was rotated away, has an empty tail.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
   }
 }

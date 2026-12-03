@@ -565,19 +565,18 @@ export async function serveBackend(claimToken?: string, executable = process.exe
     // No timer that exits mid-teardown: the controller bounds the wait and
     // treats a surviving record as an incomplete stop. Removing the record is
     // the daemon's own proof that managed cleanup completed.
+    // Only the exit status and this log line remain once teardown fails.
+    const failed = (error: unknown) => {
+      console.error(
+        `[formicand] backend teardown failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+      process.exit(1);
+    };
     void application
       .stop()
       .then(() => closeStopObserver?.())
-      .then(
-        () =>
-          (published ? removeBackendInstance(paths, published) : Promise.resolve()).then(
-            () => process.exit(code),
-            () => process.exit(1)
-          ),
-        () => process.exit(1)
-      )
-      // eslint-disable-next-line no-restricted-syntax -- 进程收尾链上的拒绝已统一映射为退出码 1，此时只剩退出状态可表达，没有可上报通道
-      .catch(() => process.exit(1));
+      .then(() => (published ? removeBackendInstance(paths, published) : undefined))
+      .then(() => process.exit(code), failed);
   };
   const shutdown = (code: number) => {
     if (stopping) return;
