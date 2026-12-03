@@ -68,6 +68,8 @@ export async function handleTaskConversationRequest(
     | "queueInterjection"
     | "mainTurnActive"
     | "events"
+    | "taskLifecycle"
+    | "taskListItem"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
@@ -79,6 +81,25 @@ export async function handleTaskConversationRequest(
     resumeHumanAnswers,
     appendRunEvent
   } = ports;
+  /**
+   * A person who writes in an archived conversation wants it back, so an
+   * accepted message takes it out of the archive. Agent wakeups and queued
+   * starts do not pass here and leave the archive as it is.
+   */
+  async function unarchiveOnMessage(taskId: string): Promise<void> {
+    try {
+      if (!(await locateTask(taskId)).task.archived) return;
+      await publishTask(
+        ports.events,
+        await ports.taskListItem(await ports.taskLifecycle.updateTask(taskId, { archived: false }))
+      );
+    } catch (error) {
+      // The message is already accepted; failing the request would make the page send it again.
+      console.error(
+        `[formicand] unarchiving ${taskId} after a message failed: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
   if (request.method === "POST" && url.pathname === "/api/tasks") {
     const body = await readJsonBody(request);
     sendCommandOutcome(
@@ -208,36 +229,34 @@ export async function handleTaskConversationRequest(
       )
     )
       throw new HttpError(400, "文本附件无效或超过 128 KB。");
-    sendJson(
-      response,
-      202,
-      await ports.editMainMessage(
-        taskId,
-        {
-          scopeToken: body.scopeToken,
-          messageId: body.messageId as string,
-          versionId: body.versionId as string,
-          runId: body.runId as string,
-          editId: body.editId
-        },
-        body.body,
-        body.attachmentIds as string[],
-        body.model === undefined ? undefined : normalizeModel(body.model),
-        textAttachments.map((file) => ({
-          name: file.name,
-          text: file.text,
-          size: Buffer.byteLength(file.text, "utf8")
-        })),
-        body.references === undefined
-          ? ""
-          : await referencedPrompt(
-              ports.composer,
-              (await locateTask(taskId)).task.projectDirectory,
-              body.references,
-              ""
-            )
-      )
+    const edited = await ports.editMainMessage(
+      taskId,
+      {
+        scopeToken: body.scopeToken,
+        messageId: body.messageId as string,
+        versionId: body.versionId as string,
+        runId: body.runId as string,
+        editId: body.editId
+      },
+      body.body,
+      body.attachmentIds as string[],
+      body.model === undefined ? undefined : normalizeModel(body.model),
+      textAttachments.map((file) => ({
+        name: file.name,
+        text: file.text,
+        size: Buffer.byteLength(file.text, "utf8")
+      })),
+      body.references === undefined
+        ? ""
+        : await referencedPrompt(
+            ports.composer,
+            (await locateTask(taskId)).task.projectDirectory,
+            body.references,
+            ""
+          )
     );
+    await unarchiveOnMessage(taskId);
+    sendJson(response, 202, edited);
     return true;
   }
   const forkMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/fork$/);
@@ -316,31 +335,29 @@ export async function handleTaskConversationRequest(
         : normalizeReasoningEffort(body.thinkingLevel, "thinkingLevel");
     // A person waiting on the page keeps its demand when the external Main
     // budget is full; the accepted Run starts from the queue later.
-    sendJson(
-      response,
-      202,
-      await ports.launchMainRun({
-        taskId,
-        prompt,
-        ...(runId ? { runId } : {}),
-        ...(body.resume === true ? { resume: true } : {}),
-        ...(model ? { model } : {}),
-        ...(profileId ? { profileId } : {}),
-        ...(typeof body.retryRequestId === "string" ? { retryRequestId: body.retryRequestId } : {}),
-        ...(typeof body.body === "string" ? { body: body.body } : {}),
-        ...(thinkingLevel ? { thinkingLevel } : {}),
-        // A queued demand keeps the uploads it was submitted with, so the
-        // Run that starts later records the same attachment identity.
-        ...(Array.isArray(body.attachmentIds) && body.attachmentIds.length
-          ? { attachmentIds: body.attachmentIds as string[] }
-          : {}),
-        ...(body.mainSessionId === undefined ? {} : { mainSessionId: body.mainSessionId }),
-        ...(body.requirementId === undefined ? {} : { requirementId: body.requirementId }),
-        source: "composer",
-        origin: "http",
-        queueWhenFull: true
-      })
-    );
+    const launched = await ports.launchMainRun({
+      taskId,
+      prompt,
+      ...(runId ? { runId } : {}),
+      ...(body.resume === true ? { resume: true } : {}),
+      ...(model ? { model } : {}),
+      ...(profileId ? { profileId } : {}),
+      ...(typeof body.retryRequestId === "string" ? { retryRequestId: body.retryRequestId } : {}),
+      ...(typeof body.body === "string" ? { body: body.body } : {}),
+      ...(thinkingLevel ? { thinkingLevel } : {}),
+      // A queued demand keeps the uploads it was submitted with, so the
+      // Run that starts later records the same attachment identity.
+      ...(Array.isArray(body.attachmentIds) && body.attachmentIds.length
+        ? { attachmentIds: body.attachmentIds as string[] }
+        : {}),
+      ...(body.mainSessionId === undefined ? {} : { mainSessionId: body.mainSessionId }),
+      ...(body.requirementId === undefined ? {} : { requirementId: body.requirementId }),
+      source: "composer",
+      origin: "http",
+      queueWhenFull: true
+    });
+    await unarchiveOnMessage(taskId);
+    sendJson(response, 202, launched);
     return true;
   }
   const versionMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/message-versions\/([^/]+)$/);
@@ -374,6 +391,8 @@ export async function handleTaskConversationRequest(
     await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
       requestId
     });
+    // The answer is stored: the conversation leaves the archive even if resuming fails.
+    await unarchiveOnMessage(taskId);
     const resume = await resumeHumanAnswers(taskId);
     sendJson(response, 200, { request: result.request, resume });
     return true;
@@ -419,6 +438,7 @@ export async function handleTaskConversationRequest(
         message
       );
     const result = await ports.queueInterjection(taskId, target, message, delivery);
+    if (!result.error) await unarchiveOnMessage(taskId);
     sendJson(response, result.error ? 409 : 202, result);
     return true;
   }
