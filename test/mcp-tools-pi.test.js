@@ -181,7 +181,10 @@ test(
     // The next turn has the server's tools without a reload.
     const before = provider.requests.length;
     await turn(dashboard, "用一下", () => assert.fail("no question on the next turn"));
-    assert.match(JSON.stringify(provider.requests[before]), /mcp__fixture[-_]echo__echo|fixture-echo/);
+    const update = JSON.stringify(provider.requests[before].messages).match(
+      /<settings_update>.*?<\/settings_update>/
+    )?.[0];
+    assert.match(update ?? "", /fixture[-_]echo/, "the next turn's settings update lists the server");
     assert.doesNotMatch(JSON.stringify(provider.requests), new RegExp(SECRET), "Main never sees the secret");
     assert.doesNotMatch(await allText(dashboard.workspaceRoot), new RegExp(SECRET), "nor any task record");
   }

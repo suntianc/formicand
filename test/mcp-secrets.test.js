@@ -32,9 +32,10 @@ test("typed secrets must cover every label with one single line, and nothing els
   assert.match(mcpSecretValues(["KEY"], { KEY: "x".repeat(4097) }).error, /4096/);
 });
 
-test("text that echoes a secret back hides every value", () => {
+test("text that echoes a secret back hides every value, encoded or not", () => {
   assert.equal(
-    withoutMcpSecrets("bad k1 and t1 and k1", { KEY: "k1", TOKEN: "t1" }),
-    "bad *** and *** and ***"
+    withoutMcpSecrets("bad key1 and tok/1 tok%2F1 dG9rLzE= and key1", { KEY: "key1", TOKEN: "tok/1" }),
+    "bad *** and *** *** *** and ***"
   );
+  assert.equal(withoutMcpSecrets("a b a", { SHORT: "a" }), "a b a", "a value too short to be a secret stays");
 });

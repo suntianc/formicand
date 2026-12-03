@@ -464,7 +464,9 @@ function answerMessage(request: HumanRequest, state: "ready" | "consumed" = "rea
       requestId: request.requestId,
       question: request.question,
       answer: request.answer,
-      context: request.context
+      context: request.context,
+      // What the backend did on confirming reaches Main even when the waiting tool gave up first.
+      ...(request.mcpOutcome ? { mcpOutcome: request.mcpOutcome } : {})
     },
     createdAt: request.answeredAt ?? now()
   };

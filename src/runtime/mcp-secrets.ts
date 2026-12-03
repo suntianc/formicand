@@ -56,9 +56,17 @@ export function mcpSecretValues(
   return { values };
 }
 
-/** Text that may echo a secret back, such as a failed server's error, with every value hidden. */
+/**
+ * Text that may echo a secret back, such as a failed server's error, with every
+ * value hidden as typed, URL-encoded or base64. A value under four characters
+ * is left alone: hiding it would blank out ordinary words, and it hides nothing.
+ */
 export function withoutMcpSecrets(text: string, values: Readonly<Record<string, string>>): string {
   let hidden = text;
-  for (const value of Object.values(values)) hidden = hidden.split(value).join("***");
+  for (const value of Object.values(values)) {
+    if (value.length < 4) continue;
+    for (const form of new Set([value, encodeURIComponent(value), Buffer.from(value).toString("base64")]))
+      hidden = hidden.split(form).join("***");
+  }
   return hidden;
 }

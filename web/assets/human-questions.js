@@ -451,6 +451,8 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     if (!root.contains(active) || active === root) return;
     let selector;
     if (active.matches("textarea")) selector = "textarea";
+    else if (active.matches("[data-human-secret]"))
+      selector = `[data-human-secret="${CSS.escape(active.dataset.humanSecret)}"]`;
     else if (active.matches('input[name="human-choice"]'))
       selector = `input[name="human-choice"][value="${active.value}"]`;
     else if (active.matches("[data-human-page]"))
@@ -512,6 +514,13 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     );
     const request = pending[index];
     const key = keyFor(taskId, request?.requestId || "resume");
+    // A card that left this conversation takes the secrets typed on it along.
+    for (const typed of secrets.keys())
+      if (
+        typed.startsWith(keyFor(taskId, "")) &&
+        !pending.some((entry) => keyFor(taskId, entry.requestId) === typed)
+      )
+        secrets.delete(typed);
     const draft = request ? draftFor(key) : undefined;
     const error = errors.get(key) || (storageErrors.has(key) ? storageMessage : "");
     const next = JSON.stringify([taskId, pending, resumeNeeded, index, busy.has(key), error]);

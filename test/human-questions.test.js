@@ -162,7 +162,7 @@ test("a skill delete warns that the folder goes for good, and a removal does not
   assert.doesNotMatch(card("delete"), /<a>/);
 });
 
-test("an MCP proposal shows the whole command, a field per secret and no secret value", () => {
+test("an MCP proposal shows the whole command and a field per secret", () => {
   const card = (config, secrets) =>
     renderHumanQuestion({
       question: "x",

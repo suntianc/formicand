@@ -6,6 +6,7 @@ import { type LocalPrincipal } from "./local-access.js";
 import { commandContent, runCommand, sendCommandOutcome } from "./management-commands.js";
 import { id } from "../domain/types.js";
 import { HumanRequestStore } from "../runtime/human.js";
+import { requestMainPromptRefresh } from "../runtime/main-prompt-snapshot.js";
 import { WatcherRuntime } from "../runtime/watcher.js";
 import { streamRunEvents } from "./event-stream.js";
 import { inputPrompt } from "../workspace/input-store.js";
@@ -387,12 +388,27 @@ export async function handleTaskConversationRequest(
       throw new RequestInputError("请先选择选项或填写回答");
     // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
     const mcpOutcome = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
-    const result = await human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
+    const submitted = human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
       if (mcpOutcome) return { mcpOutcome };
       if (record.proposal?.kind !== "tickets") return;
       if (!ports.developments) throw new HttpError(503, "开发票服务不可用");
       await applyTicketAnswer(ports.developments, record, decision);
     });
+    let result: Awaited<typeof submitted>;
+    try {
+      result = await submitted;
+    } catch (error) {
+      // The server was saved for an answer that was not recorded: take it back, so the card can be answered again.
+      if (mcpOutcome?.saved && question.proposal?.kind === "mcp")
+        await ports.mcp?.remove(question.proposal.name).catch((cleanup: unknown) => {
+          console.error(
+            `[formicand] removing an MCP server whose confirmation was not recorded failed: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`
+          );
+        });
+      throw error;
+    }
+    // Main may have stopped waiting while the server was tested: its next turn still gets the server.
+    if (mcpOutcome?.saved) await requestMainPromptRefresh(location.workspaceRoot, taskId);
     await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
       requestId
     });

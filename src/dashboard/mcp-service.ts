@@ -4,6 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import {
   isHttpServer,
   mcpConfigPath,
@@ -335,6 +336,21 @@ export function createMcpService(options: McpServiceOptions) {
       const clash = (await readMcpServers(options.home)).find((record) =>
         sameMcpServerName(record.name, name)
       );
+      // This very entry saved by an earlier attempt whose answer was not recorded: report it as saved.
+      if (
+        clash?.name === name &&
+        clash.config &&
+        (isDeepStrictEqual(clash.config, config) ||
+          isDeepStrictEqual(clash.config, { ...config, enabled: false }))
+      ) {
+        const known = statusOf(clash);
+        return {
+          saved: true,
+          enabled: clash.config.enabled !== false,
+          state: known.state,
+          tools: known.tools
+        };
+      }
       if (clash) throw new HttpError(409, `已存在同名服务：${clash.name}`, "mcp_server_exists");
       const status = (await probe([{ name, config }])).get(name)!;
       const works = status.state === "connected" || status.state === "needs-auth";
