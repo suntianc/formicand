@@ -18,7 +18,7 @@ import { fakeEventHandlers } from "./fixtures/fake-pi-events.mjs";
 import { startSubagentBackend } from "./fixtures/subagent-backend-fixture.mjs";
 import { providerConfig } from "./model-provider-fixture.mjs";
 
-const extensionPath = resolve(".pi/extensions/formicand.ts");
+const extensionPath = resolve(".pi/runtime/extension.ts");
 const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
 
 function fakePi() {
@@ -198,8 +198,8 @@ test("call_subagent keeps task/mode required and dispatches one work item per ca
     FORMICAND_WORKSPACE: process.env.FORMICAND_WORKSPACE,
     FORMICAND_TASK_ID: process.env.FORMICAND_TASK_ID,
     FORMICAND_RUN_ID: process.env.FORMICAND_RUN_ID,
-    FORMICAND_SUBAGENT_BACKEND_URL: process.env.FORMICAND_SUBAGENT_BACKEND_URL,
-    FORMICAND_SUBAGENT_BACKEND_TOKEN: process.env.FORMICAND_SUBAGENT_BACKEND_TOKEN,
+    FORMICAND_DASHBOARD_URL: process.env.FORMICAND_DASHBOARD_URL,
+    FORMICAND_API_TOKEN: process.env.FORMICAND_API_TOKEN,
     FORMICAND_HOME: process.env.FORMICAND_HOME
   };
   const taskId = "extension-task";
@@ -215,8 +215,8 @@ test("call_subagent keeps task/mode required and dispatches one work item per ca
     process.env.FORMICAND_WORKSPACE = root;
     process.env.FORMICAND_TASK_ID = taskId;
     process.env.FORMICAND_RUN_ID = runId;
-    process.env.FORMICAND_SUBAGENT_BACKEND_URL = backend.url;
-    process.env.FORMICAND_SUBAGENT_BACKEND_TOKEN = backend.token;
+    process.env.FORMICAND_DASHBOARD_URL = backend.url;
+    process.env.FORMICAND_API_TOKEN = backend.token;
     const workspace = new LocalWorkspaceStore(root);
     await workspace.createTask(taskId, { goal: "extension regression" });
     await workspace.createRun(taskId, runId);

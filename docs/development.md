@@ -8,11 +8,10 @@
 - Mac App 和窗口操作需要 macOS 14+、Apple Silicon 和 Xcode Command Line Tools。
 - 附件解析的测试需要 Python 3.11 和 [scripts/document-requirements.txt](../scripts/document-requirements.txt) 里的库，用 `FORMICAND_PYTHON` 指向这个 Python。
 
-| 要开发的 | 准备                                                          | 启动                                       |
-| -------- | ------------------------------------------------------------- | ------------------------------------------ |
-| CLI      | `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`、`npm run build:cli` | `npm run cli`、`npm start`                 |
-| Web      | `npm ci`、`npm run build`                                     | `npm run ui`，默认 `http://127.0.0.1:3880` |
-| Mac App  | `npm ci`                                                      | `npm run desktop`                          |
+| 要开发的 | 准备                      | 启动                                       |
+| -------- | ------------------------- | ------------------------------------------ |
+| Web      | `npm ci`、`npm run build` | `npm run ui`，默认 `http://127.0.0.1:3880` |
+| Mac App  | `npm ci`                  | `npm run desktop`                          |
 
 ## 运行和调试
 
@@ -20,13 +19,12 @@
 - **开发版 App。** `npm run desktop` 构建后启动 `Formicand Dev`。`npm run desktop:install-dev` 把它装成固定的 `~/Applications/Formicand Dev.app`，可以从 Finder 或 Dock 打开，读的是当前仓库的代码；仓库换了位置要重新安装。开发版和正式版共用数据目录和单实例锁，不能同时打开。
 - **系统权限。** 验收屏幕录制和辅助功能时，从 Finder 或 `npm run desktop` 打开 App，不要直接执行 `Contents/MacOS/` 里的程序，否则权限会记到终端名下。每次开发运行时的身份不同，需要在系统设置里给对应的 `Formicand Dev` 条目授权。在登录钥匙串里建一张名为 `Formicand Local` 的自签名代码签名证书（或用 `FORMICAND_DEV_SIGNING_IDENTITY` 指定其他证书）后，开发运行时改用它签名，同一检出目录重建后保留授权。
 - **只改页面。** 改了前端模块或样式后运行 `npm run build:web-assets` 再刷新；持续开发时另开终端运行 `npm run watch:web-assets`。改了 TypeScript 或 Swift 要重新构建并重启。
-- **独立后端。** `formicand backend start|status|stop` 单独管理后端。实例信息在 `~/.formicand/runtime/backend-instance.json`。同一个数据目录只会有一个后端，再启动会复用已有的那个。
-- **更新源码。** `formicand update --check` 和 `formicand update` 按当前分支的 Git 上游更新并重新构建 CLI。有未提交改动、本地独有提交、分叉或处于合并中时会拒绝更新。
+- **独立后端。** `node dist/src/cli/backend.js start|status|stop` 单独管理后端。实例信息在 `~/.formicand/runtime/backend-instance.json`。同一个数据目录只会有一个后端，再启动会复用已有的那个。
+- **更新源码。** 在当前开发分支运行 `node scripts/update-source.mjs . --check` 查看可用更新，运行 `node scripts/update-source.mjs . desktop` 更新并构建桌面应用。
 
 ## 代码地图
 
 ```text
-scripts/formicand.mjs   CLI 启动器：init、doctor、start 等
 scripts/                构建、打包、开发启动、测试和文档检查
 src/cli/                可执行入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
@@ -68,7 +66,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | 运行指示与动效             | [motion](../web/assets/ui/motion.js)、[CSS 动效](../web/assets/styles/motion.css)、[时长与缓动](../web/assets/ui.css)                                                                                                                                                                                    |
 | 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[macOS 图层](../desktop/motion.mm)、[Windows 图层](../desktop/windows-motion/motion.cpp)                                                                                                                                 |
 | 桌面窗口、IPC、退出        | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[标题栏主题](../desktop/system-theme.cjs)、[三端窗口策略](../desktop/window-policy.cjs)                                                                                                                                                  |
-| CLI 命令                   | [formicand.mjs](../scripts/formicand.mjs)、[src/cli/](../src/cli/)                                                                                                                                                                                                                                       |
+| 后端与维护入口             | [桌面后端](../src/cli/backend.ts)、[源码 Web](../src/cli/dashboard.ts)、[项目台账维护](../scripts/project-data.mjs)                                                                                                                                                                                      |
 | 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/gui/computer-use.ts)、[Windows 标签页交接](../src/gui/browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts) |
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                 |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                     |
@@ -93,7 +91,7 @@ macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩
 
 ### 跨平台行为
 
-三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包与通用 CLI 包均不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
+三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 
 Windows 安装包的 [窗口驱动](../src/gui/windows-driver.ts) 通过私有管道绑定目标。原生适配器保留窗口身份、关闭通知和显式还原；[Cua Driver 客户端](../src/gui/windows-helper/src/cua.rs) 通过 stdio MCP 获取目标截图与辅助功能树，并以后台模式投递输入。会话释放时回收驱动及其子进程。同一适配器显示可拖动的会话状态悬浮框，并在 Cua 动作回执后绘制虚拟光标。构建脚本校验固定版 Windows x64 产物与许可证的 SHA-256。
 
@@ -123,7 +121,7 @@ Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scr
 
 浏览器模式的系统目录选择由[平台选择器](../src/platform/directory-picker.ts)处理，Linux 需要 zenity。桌面模式继续使用宿主的原生对话框。平台分支集中在 `src/platform/` 和 ESLint 点名的系统适配模块。
 
-运行时和 CLI 的子进程组规则见[进程组](../src/platform/process-group.ts)。在 Windows 上，[后台作业](../src/tools/jobs.ts)通过[独立进程](../src/platform/windows-job-worker.ts)隐藏命令窗口。启动作业的 Agent 退出后，命令继续写入原日志，后续 Agent 可核验进程身份并终止[从启动时归入同一 Windows Job Object 的所有进程](../src/platform/windows-job-object.ts)。旧作业记录沿用[按进程树停止](../src/platform/windows-job-tree.ts)的方式。文件系统的原子写入和快照分别由[原子写入](../src/storage/atomic-file.ts)与[快照](../src/storage/snapshot-file.ts)负责。验证、CLI 打包和源码更新通过[同一 npm 启动入口](../scripts/npm-command.mjs)选择可执行文件与参数。桌面打包入口见[打包和发布](#打包和发布)。
+运行时的子进程组规则见[进程组](../src/platform/process-group.ts)。在 Windows 上，[后台作业](../src/tools/jobs.ts)通过[独立进程](../src/platform/windows-job-worker.ts)隐藏命令窗口。启动作业的 Agent 退出后，命令继续写入原日志，后续 Agent 可核验进程身份并终止[从启动时归入同一 Windows Job Object 的所有进程](../src/platform/windows-job-object.ts)。旧作业记录沿用[按进程树停止](../src/platform/windows-job-tree.ts)的方式。文件系统的原子写入和快照分别由[原子写入](../src/storage/atomic-file.ts)与[快照](../src/storage/snapshot-file.ts)负责。验证、桌面打包和源码更新通过[同一 npm 启动入口](../scripts/npm-command.mjs)选择可执行文件与参数。桌面打包入口见[打包和发布](#打包和发布)。
 
 Agent 的命令工具按[平台命令工具](../src/platform/shell-tools.ts)决定：Windows 上凡是授予 `bash` 的地方同时提供 PowerShell，本机找不到 bash 时只提供 PowerShell。PowerShell 命令的写入目标由[PowerShell 写入解析](../src/tools/powershell-writes.ts)交给与 bash 相同的受保护路径规则。
 
@@ -131,8 +129,7 @@ Agent 的命令工具按[平台命令工具](../src/platform/shell-tools.ts)决�
 
 ```text
 Mac App (desktop/) ──┐
-浏览器页面 (web/) ───┼── HTTP / SSE ──→ 后端 src/dashboard/ ──→ 运行时 src/runtime/
-CLI (src/cli/) ──────┘                         │                    │
+浏览器页面 (web/) ───┘── HTTP / SSE ──→ 后端 src/dashboard/ ──→ 运行时 src/runtime/
                                                │                    ├→ Main 进程（Pi，常驻）
                                                │                    └→ 子代理进程（Pi，每个工作项一个）
                                                ├→ 窗口操作 src/gui/、权限 src/security/
@@ -147,7 +144,7 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 | 层         | 负责                                           | 主要入口                                                                                                                                          |
 | ---------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI        | 命令参数、诊断、启动和信号                     | [启动器](../scripts/formicand.mjs)、[CLI](../src/cli/formicand.ts)、[后端入口](../src/cli/dashboard.ts)                                           |
+| 后端宿主   | 后端启动、进程认领与信号                       | [桌面后端](../src/cli/backend.ts)、[源码 Web](../src/cli/dashboard.ts)                                                                            |
 | 页面       | 导航、展示、草稿、SSE 订阅和用户交互           | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[UI](../web/assets/ui/)                                                          |
 | 后端       | 服务装配、HTTP/SSE 路由、Main 进程的启动和停止 | [application](../src/dashboard/application.ts)、[routes](../src/dashboard/routes.ts)、[Run 服务](../src/dashboard/run-service.ts)                 |
 | 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts) |
@@ -161,7 +158,7 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 在 macOS 上运行 `pgrep -ifl formicand` 可以一起查看桌面端、后端和 Pi。新启动的主代理显示为 `Formicand Main`，执行和审查子代理都显示为 `Formicand Sub`。
 
-**后端独立于客户端。** 后端可以单独运行（`formicand backend start|status|stop`）。关掉 App 只关窗口，后端和正在跑的任务继续，下次打开连回同一个后端。
+**后端独立于客户端。** 后端可以单独运行（`node dist/src/cli/backend.js start|status|stop`）。关掉 App 只关窗口，后端和正在跑的任务继续，下次打开连回同一个后端。
 
 **Main 常驻。** 一次 Run 由同一个 Pi 进程服务，一轮结束后进程不退出，后续消息和回调由它接着处理。Main 在这几种情况下才结束：关闭会话、空闲超时、模型请求无法继续。空闲退出会保留会话，下一条消息重新拉起。后端重启后，会重新接管仍在运行的 Main。
 
@@ -232,7 +229,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 - 中间材料放 `work/`，子代理的候选文件放 `deliverables/`，Main 验收后用 `publish_artifact` 发布到 `artifacts/`。界面的产出物面板只显示 `artifacts/`。
 - `sessions/main/tool-capabilities.json` 记录本会话选过的工具组。Main 首次读取旧会话时会合并这个任务各 Run 的 `tool-capabilities.json`，并保留旧文件。恢复后的首个模型请求按当前安装的工具、模型能力和有效授权装配工具表。
 - `sessions/main/request-retry.json` 保存最近一次 Main 模型请求的原文，用于请求失败后原样重发。它含未脱敏的用户内容，权限 0600。
-- App 和 CLI 共用这个目录；开发版和正式版也共用，所以不能同时打开两个默认的桌面实例。测试时用 `FORMICAND_HOME` 或 `FORMICAND_DESKTOP_DATA` 换一个目录。
+- 开发版和正式版也共用，所以不能同时打开两个默认的桌面实例。测试时用 `FORMICAND_HOME` 或 `FORMICAND_DESKTOP_DATA` 换一个目录。
 
 ## 项目数据
 
@@ -258,19 +255,17 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 | `/api/web-search-settings`、`/api/main-capacity` | 联网搜索、外部 Main 名额                                                                                                                                      |
 | `/api/backend`、`/api/host`                      | 后端实例身份、桌面宿主专用接口                                                                                                                                |
 
-项目数据的备份与恢复用 CLI 的 `formicand data backup`、`formicand data restore`，不经 HTTP。
+在源码目录使用 `npm run data -- paths` 查看路径，使用 `npm run data -- backup --to PATH`、`npm run data -- restore --from PATH` 备份和恢复项目台账。
 
 改接口时，同时改生产者、消费者和行为测试。
 
-## 终端界面适配
+## Pi 命令执行适配
 
-CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时只在交互子进程里对一个经过审核的代码块做六处界面文字替换（重启提示、tmux 提示、反馈和崩溃提示等改成 Formicand 的说法），另有三处让命令行工具的身份变成 `AI_AGENT=formicand`、长输出文件名变成 `formicand-bash-*.log`。
+Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出写入 `formicand-bash-*.log`。
 
-替换内容固定在 [cli-ui-policy.json](../scripts/cli-ui-policy.json) 和 [cli-shell-policy.json](../scripts/cli-shell-policy.json)。构建和启动时都会核对 Pi 版本、文件 hash 和替换位置，对不上就报错，不会带着没适配的界面运行。升级 Pi 时要按新 bundle 重新生成和核对这两份策略，并逐条复核六处 UI 与三处 shell 差异的替换文本。
+[Shell 策略](../scripts/cli-shell-policy.json) 固定 Pi 版本、文件哈希与替换位置。构建检查替换后的 JavaScript 语法，启动时核对锁定的源码。升级或回滚 Pi 时同步核对这份策略，并运行运行时构建和 [shell 身份回归](../test/cli-shell-identity.test.js)。
 
-回滚要让三个 Pi 包和两份策略一起回到旧版本；只降包而保留新策略会在启动前的校验被拒绝。在升级合并点撤销时，按升级提交整体回退：升级是普通提交时直接 `git revert <升级提交>`；如果升级与已集成的其它改动在同一个合并提交里（例如同时带着 undici 8.13.1），普通 revert 会在 `package-lock.json` 冲突。先用 `git show --no-patch --format='%P' <合并提交>` 列出父提交：`^1` 是合并时所在的工作分支，`^2` 是被合入的需求分支。保留哪一侧，就用该侧序号执行 `git revert --no-commit -m <保留侧> <合并提交>`；例如保留需求分支的 undici 升级、只撤销 Pi 1.6.1 时用 `-m 2`。在合并提交处撤销后，`git diff --cached <保留侧父提交>` 和 `git diff <保留侧父提交>` 都应为空。随后 `npm ci`，确认三个直接 Pi 包为 1.5.2、`node_modules/undici` 为 8.13.1，再重新构建并运行 `npm run verify`。
-
-如果升级合并之后依赖或脚本又变了（例如后来加入可选依赖 `@ff-labs/fff-node`、把文件搜索换成索引实现），不要用升级前的提交整体覆盖 `package.json`、`package-lock.json` 和两份策略：后续依赖会被一起撤掉，`tsc --noEmit -p tsconfig.json` 会报 `TS2307` 找不到 `@ff-labs/fff-node`。这时只回退 Pi 和两份策略：用 `git checkout <升级提交>^ -- scripts/cli-ui-policy.json scripts/cli-shell-policy.json` 取回旧策略（`sdkVersion` 回到 1.5.2），再执行 `npm install --package-lock-only --save-exact @earendil-works/pi-agent-core@1.5.2 @earendil-works/pi-ai@1.5.2 @earendil-works/pi-coding-agent@1.5.2` 同步锁文件。`package.json` 只应改这三个 Pi 版本，锁文件里只应改 Pi 及其传递依赖，`@ff-labs/*` 和顶层 undici 的锁条目保留。随后 `npm ci`、`npm run build:cli`、`npm run check:extensions`，并确认三个直接 Pi 包为 1.5.2、`node_modules/undici` 仍为 8.13.1、`@ff-labs/fff-node` 及其平台二进制仍为 0.11.0。版本基线测试（`test/p46-pi-version.test.js` 等）仍按 1.6.1 断言；永久回滚要连同这些基线和升级时改过的测试一起回退，再跑 `npm run verify`。相邻版本的会话文件都是 v3，`test/p46-session-compat-pi.test.js` 用真实 1.5.2 与 1.6.1 进程实测两个方向续跑；跳过不构成兼容结论。
+相邻版本的会话续跑覆盖见 [Pi 会话兼容测试](../test/p46-session-compat-pi.test.js)。
 
 ## 信任边界
 
@@ -299,19 +294,19 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 
 ## 检查命令
 
-| 命令                                         | 检查什么                                                                         | 什么时候跑                |
-| -------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------- |
-| `npm run test:unit -- --file test/x.test.js` | 指定的 Node 测试，默认先构建                                                     | 每次相关修改              |
-| `npm run verify`                             | CLI 和页面资源构建、源码卫生、lint、扩展类型、增量格式、文档链接、发布执行器自测 | 完成一项修改后            |
-| `npm run verify:full`                        | 完整构建、静态检查和全部 Node 测试                                               | 发布前、影响面大的改动    |
-| `npm run check:ci`                           | GitHub 上跑的轻量检查                                                            | CI 自动跑                 |
-| `npm run check:source`                       | 有没有提交私有配置、密钥、个人路径和不该提交的产物                               | 提交前                    |
-| `npm run check:docs`                         | 文档里的本地链接和标题锚点                                                       | 改了文档或代码路径        |
-| `npm run test:browser`                       | Chromium 和 Electron 用户流程                                                    | 改了页面、HTTP 和页面联动 |
-| `npm run test:desktop`                       | 打包后的 App：设置、会话、退出重启、模拟升级。先 `npm run desktop:pack`          | 改了桌面宿主或打包        |
-| `npm run test:release`                       | 发版验收的全部环节                                                               | 准备发版                  |
+| 命令                                         | 检查什么                                                                           | 什么时候跑                |
+| -------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------- |
+| `npm run test:unit -- --file test/x.test.js` | 指定的 Node 测试，默认先构建                                                       | 每次相关修改              |
+| `npm run verify`                             | 运行时和页面资源构建、源码卫生、lint、扩展类型、增量格式、文档链接、发布执行器自测 | 完成一项修改后            |
+| `npm run verify:full`                        | 完整构建、静态检查和全部 Node 测试                                                 | 发布前、影响面大的改动    |
+| `npm run check:ci`                           | GitHub 上跑的轻量检查                                                              | CI 自动跑                 |
+| `npm run check:source`                       | 有没有提交私有配置、密钥、个人路径和不该提交的产物                                 | 提交前                    |
+| `npm run check:docs`                         | 文档里的本地链接和标题锚点                                                         | 改了文档或代码路径        |
+| `npm run test:browser`                       | Chromium 和 Electron 用户流程                                                      | 改了页面、HTTP 和页面联动 |
+| `npm run test:desktop`                       | 打包后的 App：设置、会话、退出重启、模拟升级。先 `npm run desktop:pack`            | 改了桌面宿主或打包        |
+| `npm run test:release`                       | 发版验收的全部环节                                                                 | 准备发版                  |
 
-单独跑 lint 前先 `npm run build:cli`，让 `.pi/` 引用的类型和源码一致；`verify` 已经按这个顺序跑。
+单独跑 lint 前先 `npm run build:runtime`，让 `.pi/` 引用的类型和源码一致；`verify` 已经按这个顺序跑。
 
 ## Lint 规则
 
@@ -337,7 +332,6 @@ CLI 的交互界面直接使用原版 Pi 1.6.1，不改依赖文件。启动时�
 | ---------------------- | --------------------------------------------------------------------- |
 | `npm run desktop:pack` | `.tmp/release/mac-arm64/Formicand.app`，用来跑 `npm run test:desktop` |
 | `npm run desktop:dist` | `release/Formicand-<版本>-mac-arm64.dmg` 和它的 SHA-256               |
-| `npm run cli:pack`     | `release/` 下的 CLI 安装包；用 `FORMICAND_PACKAGE_DIR` 换输出目录     |
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
 
@@ -348,7 +342,7 @@ Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构�
 1. 本地完成全部验收，见 [测试](testing.md#发版验收)。
 2. 改版本号并提交：`npm version 0.1.4 --no-git-tag-version`，连同本次要发布的源码和文档一起提交。
 3. 打 tag 并推送：`git tag v0.1.4`，推送提交和 tag。
-4. 在干净的 tag 检出上运行 `npm run release:local -- v0.1.4`。它会校验 tag 和版本，构建 DMG 和 CLI 包，生成校验文件，并上传到 GitHub Release 草稿。
+4. 在干净的 tag 检出上运行 `npm run release:local -- v0.1.4`。它会校验 tag 和版本，构建 DMG，生成 SHA-256 和绑定源码提交的构建记录，并上传到 GitHub Release 草稿。
 5. 核对草稿里的文件、版本和说明，手动点 Publish。测试版标成 Pre-release，并在说明里写明未签名、未公证。
 
 [桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
@@ -370,8 +364,8 @@ Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构�
 ## 文档约定
 
 - 每个事实只在一份文档里写，其他地方链接过去。现行行为写进使用和接口文档；还没做的范围和下一步记在需求台账的开发记录里，不写进仓库。
-- 改了命令、配置、路径或接口，在同一个改动里更新文档。命令必须和 `package.json`、脚本、CLI 帮助对得上。
-- 产品说明是根 [README](../README.zh-CN.md) 和 [README](../README.md) 一对，改一份要同步另一份。英文读者从 [AGENTS.en.md](../AGENTS.en.md) 和 [CONTRIBUTING.en.md](../CONTRIBUTING.en.md) 进入开发标准；开发与测试标准只写中文。浏览器、本机窗口、CUA 脚本和中断恢复的英文正文写在 [docs/en/README.md](en/README.md#built-in-capabilities)：它随 CLI 和桌面包装分发，安装里的 computer-use 技能只读得到 `.pi/skills` 和 `docs`，所以这几节要写全，不能只留指向根 README 的链接。过程记录（复盘、坑点、交接、架构决定与历史）只写中文。
+- 改了命令、配置、路径或接口，在同一个改动里更新文档。命令必须和 `package.json`、脚本对得上。
+- 产品说明是根 [README](../README.zh-CN.md) 和 [README](../README.md) 一对，改一份要同步另一份。英文读者从 [AGENTS.en.md](../AGENTS.en.md) 和 [CONTRIBUTING.en.md](../CONTRIBUTING.en.md) 进入开发标准；开发与测试标准只写中文。浏览器、本机窗口、CUA 脚本和中断恢复的英文正文写在 [docs/en/README.md](en/README.md#built-in-capabilities)：它随桌面包分发，安装里的 computer-use 技能只读得到 `.pi/skills` 和 `docs`，所以这几节要写全，不能只留指向根 README 的链接。过程记录（复盘、坑点、交接、架构决定与历史）只写中文。
 - 新增、移动或删除文档时，同步根 [AGENTS](../AGENTS.md#文档) 的文档登记表；仍在生效且难逆的选择写成 [架构决定](adr/)，被取代的决定和删掉的文档记进 [架构决定历史](adr-history.md)，未结项记在开发记录里。
 - 不提交真实密钥、私有服务、个人配置和用户任务。示例用占位符和通用路径。
 - 用相对 Markdown 链接。删除或移动文档时，更新所有引用它的地方，再跑 `npm run check:docs`。

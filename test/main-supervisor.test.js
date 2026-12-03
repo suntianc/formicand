@@ -7,11 +7,7 @@ import { join } from "node:path";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { InboxStore } from "../dist/src/runtime/scheduler.js";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
-import {
-  MainSupervisor,
-  MainSupervisorLoop,
-  resetMainSupervisorBackoff
-} from "../dist/src/runtime/main-supervisor.js";
+import { MainSupervisor, resetMainSupervisorBackoff } from "../dist/src/runtime/main-supervisor.js";
 import {
   mainIsAlive,
   readHeartbeat,
@@ -255,22 +251,6 @@ test("a completed Main resets the backoff while its previous state is being read
   } finally {
     await reader.close();
   }
-});
-
-test("the loop can run a single cycle and stop", async (t) => {
-  const { root, taskId } = await workspace(t);
-  await queueCallback(root, taskId);
-  const { supervisor, launches } = supervisorFor(root);
-  const cycles = [];
-  await new MainSupervisorLoop().run(supervisor, {
-    workspaceRoot: root,
-    once: true,
-    onCycle: (result) => {
-      cycles.push(result);
-    }
-  });
-  assert.equal(cycles.length, 1);
-  assert.equal(launches.length, 1);
 });
 
 test("a Main that keeps dying is relaunched with growing backoff", async (t) => {

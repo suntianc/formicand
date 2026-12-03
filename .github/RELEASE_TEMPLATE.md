@@ -11,16 +11,6 @@
 
 Mac App 目前面向 Apple Silicon、macOS 14 或以上。下载本版本的 DMG 和同名 .sha256，校验后拖入 Applications。{{MAC_SIGNING_NOTICE}}
 
-CLI 需要 Node.js >=22.19.0 与 npm。下载本版本的 tgz 和同名 .sha256，校验后安装；安装仍需要网络和安装脚本：
-
-```sh
-shasum -a 256 -c formicand-cli-{{VERSION}}.tgz.sha256
-npm install --global --prefix "$HOME/.local" ./formicand-cli-{{VERSION}}.tgz
-export PATH="$HOME/.local/bin:$PATH"
-formicand init
-formicand doctor
-```
-
 详细步骤见 [安装与配置]({{REPOSITORY_URL}}/blob/{{TAG}}/README.zh-CN.md)。需要自备模型服务与 API Key；连接测试和任务会消耗模型额度。
 
 ## 验收与已知限制 / Validation and limits

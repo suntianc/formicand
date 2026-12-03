@@ -15,7 +15,7 @@ import { fakeEventHandlers } from "./fixtures/fake-pi-events.mjs";
 
 const runFile = promisify(execFile);
 const launcherPath = resolve("scripts/start-pi.mjs");
-const extensionPath = resolve(".pi/extensions/formicand.ts");
+const extensionPath = resolve(".pi/runtime/extension.ts");
 const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
 
 async function launch({ args = [], config = {}, env = {} } = {}) {
@@ -51,10 +51,14 @@ console.log(JSON.stringify({
     const launchEnv = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !/^(FORMICAND_|PI_|FORMICAND_)/.test(key))
     );
-    const { stdout } = await runFile(process.execPath, [launcherPath, ...args], {
+    const { stdout } = await runFile(process.execPath, [launcherPath, "--mode", "rpc", ...args], {
       cwd: root,
       env: {
         ...launchEnv,
+        FORMICAND_AGENT_LAUNCH: "1",
+        FORMICAND_TASK_ID: "reasoning",
+        FORMICAND_RUN_ID: "fixture-run",
+        FORMICAND_WORKSPACE: join(root, "workspace"),
         FORMICAND_HOME: join(root, "home"),
         PI_CODING_AGENT_DIR: join(root, "pi"),
         FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
@@ -193,6 +197,8 @@ test("Formicand provider and new delegations use the active Main effort", async 
     "FORMICAND_WORKSPACE",
     "FORMICAND_TASK_ID",
     "FORMICAND_RUN_ID",
+    "FORMICAND_DASHBOARD_URL",
+    "FORMICAND_API_TOKEN",
     "FORMICAND_REASONING_EFFORT",
     "FORMICAND_SUPPORTS_REASONING_EFFORT"
   ];
@@ -224,15 +230,16 @@ test("Formicand provider and new delegations use the active Main effort", async 
       FORMICAND_API_BASE: "https://example.test",
       FORMICAND_API_KEY: "test-key",
       FORMICAND_WORKSPACE: root,
+      FORMICAND_AGENT_LAUNCH: "1",
       FORMICAND_TASK_ID: "reasoning",
       FORMICAND_RUN_ID: "main",
-      FORMICAND_SUBAGENT_BACKEND_URL: backend.url,
-      FORMICAND_SUBAGENT_BACKEND_TOKEN: backend.token
+      FORMICAND_DASHBOARD_URL: backend.url,
+      FORMICAND_API_TOKEN: backend.token
     });
     process.argv = [process.execPath, "pi"];
     await new LocalWorkspaceStore(root).createTask("reasoning", { goal: "Reasoning regression" });
     const extension = await loadExtension();
-    const pi = fakePi("off");
+    const pi = fakePi("high");
     await extension(pi);
     sessions.push(pi);
     const ctx = {
@@ -242,7 +249,7 @@ test("Formicand provider and new delegations use the active Main effort", async 
       isIdle: () => true
     };
     await pi.handlers.get("session_start")({ reason: "startup" }, ctx);
-    assert.equal(pi.getThinkingLevel(), "high", "direct extension startup must replace a legacy off default");
+    assert.equal(pi.getThinkingLevel(), "high", "the extension preserves the level supplied by the launcher");
     assert.equal(pi.providers.get("formicand-glm").models[0].compat.supportsReasoningEffort, true);
 
     for (const level of ["low", "max", "off"]) {

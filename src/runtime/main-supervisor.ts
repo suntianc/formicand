@@ -10,7 +10,6 @@ import { id, now } from "../domain/types.js";
 import { mainIsAlive, readHeartbeat } from "./main-heartbeat.js";
 import { clearSleep, readSleep } from "./main-sleep.js";
 import { isCancelledCallback } from "./main-inbox-delivery.js";
-import { AgentProcessHost, agentProcessDirectory, type AgentProcessRecord } from "./agent-process.js";
 
 /**
  * Restarts a Main that stopped while work was still addressed to it.
@@ -288,56 +287,9 @@ export async function resetMainSupervisorBackoff(workspaceRoot: string, taskId: 
   await writeRelaunch(workspaceRoot, taskId, { attempts: 0, lastAttemptAt: "" });
 }
 
-/** Repeats supervisor cycles, holding one workspace-wide lease while it runs. */
-export class MainSupervisorLoop {
-  private stopped = false;
-  stop(): void {
-    this.stopped = true;
-  }
-
-  async run(
-    supervisor: MainSupervisor,
-    options: {
-      intervalMs?: number;
-      once?: boolean;
-      taskId?: string;
-      signal?: AbortSignal;
-      workspaceRoot: string;
-      onCycle?: (result: MainSupervisorCycleResult) => void | Promise<void>;
-    }
-  ): Promise<void> {
-    const intervalMs = Math.max(5_000, options.intervalMs ?? 60_000);
-    await withFileLock(
-      join(options.workspaceRoot, ".main-supervisor-loop"),
-      async () => {
-        while (!this.stopped && !options.signal?.aborted) {
-          await options.onCycle?.(await supervisor.runCycle({ taskId: options.taskId }));
-          if (options.once) return;
-          await wait(intervalMs, options.signal);
-        }
-      },
-      { heartbeatMs: 10_000 }
-    );
-  }
-}
-
 function backoffMs(attempts: number): number {
   const index = Math.min(attempts, BACKOFF_MINUTES.length - 1);
   return BACKOFF_MINUTES[index] * 60_000;
-}
-
-function wait(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve();
-    let timer: ReturnType<typeof setTimeout>;
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    timer = setTimeout(done, ms);
-    signal?.addEventListener("abort", done, { once: true });
-  });
 }
 
 /**
@@ -354,60 +306,3 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
  */
 export const SUPERVISOR_WAKE_TURN =
   "Resume this task from its durable state: consume the pending Inbox messages and continue.";
-
-/**
- * The recovery launcher, for a host with no Dashboard process of its own.
- *
- * A recovered Main is resident too, and it is started through the same process
- * host as every other Main, so it writes the pid + OS start time record a later
- * backend uses to take it over. A Run with a live Main is never started twice:
- * the durable record is checked first and returned instead.
- *
- * Main resumes from its own durable state — Inbox, memory and the recorded
- * rounds — so the pending Inbox work starts its first turn; no wake prompt is
- * sent.
- */
-export async function spawnMainProcess(input: {
-  taskId: string;
-  runId: string;
-  harnessRoot: string;
-  workspaceRoot: string;
-  env?: NodeJS.ProcessEnv;
-}): Promise<AgentProcessRecord | undefined> {
-  const host = new AgentProcessHost({
-    workspaceRoot: input.workspaceRoot,
-    harnessRoot: input.harnessRoot,
-    env: { ...process.env, ...input.env },
-    // The Run is projected by whichever backend adopts the exit.
-    onExit: () => {}
-  });
-  // The supervisor decides about Main only; delegated processes in the same
-  // run directory belong to the backend that launched them.
-  const live = await host.adopt({ taskId: input.taskId, runId: input.runId, roles: ["main"] });
-  const running = live.find((record) => record.role === "main");
-  if (running) {
-    // Reuse is a decision, not a takeover: this host keeps no observer for a
-    // process it did not start.
-    host.close();
-    return running;
-  }
-  const task = await new LocalWorkspaceStore(input.workspaceRoot)
-    .readTask(input.taskId)
-    // eslint-disable-next-line no-restricted-syntax -- 任务记录缺失时按安装目录启动，启动器自己会按默认值补全项目目录
-    .catch(() => undefined);
-  const directory = agentProcessDirectory(input.workspaceRoot, input.taskId, input.runId, "main", "main");
-  return host.launch({
-    taskId: input.taskId,
-    runId: input.runId,
-    callId: input.runId,
-    agentId: "main",
-    role: "main",
-    workingDirectory: input.harnessRoot,
-    projectDirectory: task?.projectDirectory ?? join(input.workspaceRoot, input.taskId),
-    sessionDirectory: join(input.workspaceRoot, input.taskId, "sessions", "main", "pi"),
-    resultPath: join(directory, "process-result.json"),
-    mode: "resident",
-    sessionArgs: ["--continue"],
-    env: { FORMICAND_CLI_SESSION: "0" }
-  });
-}

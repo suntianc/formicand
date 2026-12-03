@@ -87,13 +87,15 @@ async function fixture(t, command) {
     FORMICAND_REASONING_EFFORT: "off",
     PI_CODING_AGENT_DIR: profile,
     PI_OFFLINE: "1",
+    FORMICAND_AGENT_LAUNCH: "1",
+    FORMICAND_TASK_ID: "shell-task",
+    FORMICAND_RUN_ID: "shell-run",
     AI_AGENT: "outside-user-value"
   };
   const child = spawn(
     node,
     [
-      join(harness, "scripts/formicand.mjs"),
-      "start",
+      join(harness, "scripts/start-pi.mjs"),
       "--mode",
       "rpc",
       "--provider",
@@ -188,7 +190,7 @@ async function fixture(t, command) {
 }
 
 test(
-  "public RPC shell exposes Formicand identity, retains the engine marker and creates a readable Formicand output file",
+  "managed RPC shell exposes Formicand identity, retains the engine marker and creates a readable Formicand output file",
   { timeout: 20000 },
   async (t) => {
     const f = await fixture(t);

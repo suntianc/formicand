@@ -4,7 +4,6 @@ import { createMainSessionPersistence } from "./main-session-persistence.ts";
 import { savedTurnModel, turnModelChanged } from "./main-turn-model.ts";
 import { createMainJobs } from "./main-jobs.ts";
 import { registerMainLifecycle } from "./main-lifecycle.ts";
-import { configuredWebTools } from "../../dist/src/runtime/web-search-config.js";
 import { readQueuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
 import { stripReferencesBlock } from "../../dist/src/runtime/composer-references.js";
 import type { BeforeAgentStartEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -54,9 +53,6 @@ import { errorMessage, loadConfig, textFromMessage } from "./helpers.ts";
 import { registerMemoryTool } from "./tools/memory.ts";
 import { createProjectLedgerClient } from "../../dist/src/runtime/project-ledger-client.js";
 import { CORE_TOOLS, registerCapabilityTools } from "./tools/capabilities.ts";
-import { createCliPresentation } from "./cli-ui.ts";
-import { registerCliCommands } from "./cli-commands.ts";
-import { recordCliSessionBinding } from "../../scripts/cli-session.mjs";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
 import { shellTools } from "./shell-tools.ts";
 import { registerFormicandProvider } from "./provider.ts";
@@ -116,22 +112,6 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   const taskWorkspace = resolve(workspaceRoot, taskId);
   const projectDirectory = resolve(process.env.FORMICAND_PROJECT_DIR ?? process.cwd());
   const harnessRoot = process.env.FORMICAND_HARNESS_ROOT ?? process.cwd();
-  const cliPresentation = createCliPresentation(pi, { harnessRoot, projectDirectory });
-  const cliCommands = registerCliCommands(pi, {
-    workspaceRoot,
-    taskId,
-    runId: mainRunId,
-    projectDirectory,
-    secrets: [
-      process.env.FORMICAND_API_KEY,
-      config.apiKey,
-      process.env.FORMICAND_EXA_API_KEY,
-      process.env.EXA_API_KEY,
-      config.webSearch?.exaApiKey,
-      configuredWebTools(config)?.exaApiKey,
-      ...(config.modelProviders?.providers.map((provider) => provider.apiKey) ?? [])
-    ].filter((value): value is string => Boolean(value))
-  });
   let projectDefaultIdentity = true;
   const promptSources = await createMainPromptSources(pi, {
     config,
@@ -491,9 +471,6 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     baseUrl,
     coordinator,
     currentThinkingLevel,
-    get cliDebugEnabled() {
-      return cliPresentation.debug;
-    },
     deliverCallbacks: () => deliverCallbacks(),
     flushSessionContext: (ctx: Pick<ExtensionContext, "sessionManager">) =>
       persistSessionContext(ctx, { force: true }),
@@ -564,40 +541,13 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       return currentSupportsImages;
     }
   });
-  pi.registerCommand("formicand-status", {
-    description: "Show Formicand workspace and active Coordinator jobs",
-    handler: async (_args, ctx) =>
-      ctx.ui.notify(
-        `workspace=${workspaceRoot}; task=${taskId}; mainTurns=${lifecycle.turnCount}/${lifecycle.maxTurns}`,
-        "info"
-      )
-  });
-
-  pi.registerCommand("formicand-tools", {
-    description: "Show Formicand tools currently visible to Main",
-    handler: async (_args, ctx) => ctx.ui.notify(`active tools: ${pi.getActiveTools().join(", ")}`, "info")
-  });
-
   pi.on("session_start", async (event, ctx) => {
     lifecycle.setSession(ctx);
     if (event.reason !== "startup") {
       await cuaScripts.reset();
       await browserTools.closeAll();
     }
-    cliPresentation.configure(ctx);
-    cliCommands.configure(ctx);
-    // Direct `pi -e formicand.ts` launches need the same defaults as npm start.
-    // Pi has already applied --thinking before session_start; preserve it,
-    // and preserve interactive changes when an extension is reloaded/forked.
-    const cliArgs = process.argv.slice(2);
-    const endOfOptions = cliArgs.indexOf("--");
-    const startupArgs = endOfOptions < 0 ? cliArgs : cliArgs.slice(0, endOfOptions);
-    if (event.reason !== "reload" && event.reason !== "fork" && !startupArgs.includes("--thinking")) {
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 旧版 Pi 宿主不提供 setThinkingLevel，缺方法时保留宿主已有的 thinking 级别
-      pi.setThinkingLevel?.(configuredReasoningEffort(runtimeEnv));
-    }
-    if (!baseUrl || !apiKey)
-      ctx.ui.notify("Formicand 模型未配置：请运行 formicand init，或设置模型环境变量。", "warning");
+    if (!baseUrl || !apiKey) ctx.ui.notify("请在 Formicand 的模型设置中配置连接。", "warning");
     else {
       const activeTools = shellTools(pi.getActiveTools());
       const requiredTools = [...CORE_TOOLS, "find", "grep"];
@@ -608,54 +558,11 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       const project = await projectForDirectory(workspaceRoot, projectDirectory);
       await taskStore.createTask(taskId, project ? { projectId: project.projectId } : { projectDirectory });
       await taskStore.createRun(taskId, mainRunId);
-      if (process.env.FORMICAND_CLI_SESSION === "1") {
-        const binding = await recordCliSessionBinding({
-          sessionManager: ctx.sessionManager,
-          workspaceRoot,
-          taskId,
-          projectDirectory,
-          appendEntry: (type, data) => pi.appendEntry(type, data),
-          allowOverride: event.reason === "startup" && process.env.FORMICAND_CLI_TASK_EXPLICIT === "1"
-        });
-        if (binding.status === "conflict") {
-          ctx.ui.notify(
-            "当前会话与任务不匹配。请退出后使用 formicand --continue 或 formicand --session <ID|path> 恢复。",
-            "error"
-          );
-          ctx.shutdown();
-          return;
-        }
-      }
       await capabilityTools.refresh();
       await persistence.initialize();
       await lifecycle.startInbox(ctx);
-      if (
-        !cliPresentation.startup(ctx, {
-          workspaceRoot,
-          taskId,
-          mainRunId,
-          modelId,
-          tools: pi.getActiveTools()
-        })
-      ) {
-        ctx.ui.notify(
-          `Formicand loaded · workspace ${workspaceRoot} · task ${taskId} · tools ${requiredTools.join(", ")}`,
-          "info"
-        );
-      }
     }
   });
-  if (process.env.FORMICAND_CLI_SESSION === "1") {
-    const refuseSessionSwitch = async (_event: unknown, ctx: ExtensionContext) => {
-      ctx.ui.notify(
-        "请先退出当前会话，再运行 formicand 新建，或 formicand --session <ID|path> 恢复。",
-        "info"
-      );
-      return { cancel: true };
-    };
-    pi.on("session_before_switch", refuseSessionSwitch);
-    pi.on("session_before_fork", refuseSessionSwitch);
-  }
   return toolContext;
 }
 

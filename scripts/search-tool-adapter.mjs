@@ -1,10 +1,7 @@
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tmpdir } from "node:os";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { runFileSearch, SEARCH_ADAPTER_MARKER } from "./file-search.mjs";
 
 const MARKER = SEARCH_ADAPTER_MARKER;
@@ -137,84 +134,6 @@ export async function installSearchToolAdapters(
     }
   }
   return { supported: true, installed };
-}
-
-/** Verify the same portable tools and adapters that a CLI launch will use. */
-export async function verifySearchToolInstallation(agentDir) {
-  // Keep the synthetic search corpus outside project-level ignore rules.
-  const probe = await mkdtemp(join(tmpdir(), "formicand-search-doctor-"));
-  try {
-    await mkdir(join(probe, ".git"));
-    await writeFile(join(probe, "visible.txt"), "formicand-search-probe\n", { mode: 0o600 });
-    await writeFile(join(probe, "ignored.txt"), "formicand-search-probe\n", { mode: 0o600 });
-    await writeFile(join(probe, ".gitignore"), "ignored.txt\n", { mode: 0o600 });
-    const found = await runFileSearch("find", { pattern: "*.txt" }, { cwd: probe });
-    const searched = await runFileSearch(
-      "grep",
-      { pattern: "formicand-search-probe", literal: true },
-      { cwd: probe }
-    );
-    if (
-      found.paths.join("\n") !== "visible.txt" ||
-      searched.matchCount !== 1 ||
-      !searched.text.startsWith("visible.txt:1:")
-    )
-      throw new Error("文件搜索验证失败；请重新安装完整 CLI 包。");
-    const adapters = await installSearchToolAdapters(agentDir);
-    if (adapters.supported) {
-      const execute = promisify(execFile);
-      const options = { cwd: probe, timeout: 10_000, maxBuffer: 64 * 1024 };
-      const fd = await execute(
-        join(agentDir, "bin/fd"),
-        [
-          "--glob",
-          "--hidden",
-          "--color=never",
-          "--no-require-git",
-          "--max-results",
-          "10",
-          "--",
-          "*.txt",
-          probe
-        ],
-        options
-      );
-      const paths = fd.stdout
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((path) => basename(path));
-      const rg = await execute(
-        join(agentDir, "bin/rg"),
-        [
-          "--json",
-          "--hidden",
-          "--line-number",
-          "--color=never",
-          "--fixed-strings",
-          "--",
-          "formicand-search-probe",
-          probe
-        ],
-        options
-      );
-      const matches = rg.stdout
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line))
-        .filter((entry) => entry.type === "match");
-      if (
-        paths.join("\n") !== "visible.txt" ||
-        matches.length !== 1 ||
-        basename(matches[0].data?.path?.text || "") !== "visible.txt"
-      )
-        throw new Error("终端文件补全与搜索适配器验证失败；请重新安装完整 CLI 包。");
-    }
-    return "可离线使用，无需安装 fd 或 rg";
-  } finally {
-    await rm(probe, { recursive: true, force: true });
-  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

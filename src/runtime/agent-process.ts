@@ -612,12 +612,12 @@ export class AgentProcessHost {
       ...process.env,
       ...this.baseEnv,
       ...input.env,
+      FORMICAND_AGENT_LAUNCH: "1",
       FORMICAND_HARNESS_ROOT: this.harnessRoot,
       FORMICAND_WORKSPACE: this.workspaceRoot,
       FORMICAND_PROJECT_DIR: input.projectDirectory ?? input.workingDirectory,
       FORMICAND_TASK_ID: input.taskId,
       FORMICAND_RUN_ID: input.runId,
-      FORMICAND_CLI_SESSION: "0",
       // The receiver binds exactly the endpoint the record names, so a writer
       // reading the record and the process listening never disagree.
       FORMICAND_WAKE_ENDPOINT: wakeEndpoint,

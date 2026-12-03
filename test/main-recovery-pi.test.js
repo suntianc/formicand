@@ -1105,7 +1105,7 @@ test(
 );
 
 test(
-  "real Pi standalone --print CLI launcher materializes request sidecar when Pi receives SIGKILL mid-tool",
+  "real one-shot Pi launcher materializes request sidecar when Pi receives SIGKILL mid-tool",
   { timeout: 60_000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-cli-sigkill-"));
@@ -1189,7 +1189,9 @@ test(
           FORMICAND_CONFIG: configPath,
           FORMICAND_HARNESS_ROOT: process.cwd(),
           FORMICAND_WORKSPACE: workspaceRoot,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: taskId,
+          FORMICAND_RUN_ID: "recover-run",
           FORMICAND_PROJECT_DIR: projectDir,
           PI_CODING_AGENT_DIR: piAgentDir
         },

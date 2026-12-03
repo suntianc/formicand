@@ -12,7 +12,7 @@ import { mainContextPaths, readMainContextState } from "../dist/src/runtime/main
 import { withFileLock } from "../dist/src/storage/file-lock.js";
 import { fakeEventHandlers } from "./fixtures/fake-pi-events.mjs";
 
-const extensionPath = resolve(".pi/extensions/formicand.ts");
+const extensionPath = resolve(".pi/runtime/extension.ts");
 const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
 const TASK = "jobs-task";
 const RUN = "main-jobs";

@@ -124,6 +124,7 @@ export async function sessionContextFixture(
     FORMICAND_CONFIG: join(root, "config.json"),
     FORMICAND_WORKSPACE: workspace,
     FORMICAND_PROJECT_DIR: project,
+    FORMICAND_AGENT_LAUNCH: "1",
     FORMICAND_TASK_ID: taskId,
     FORMICAND_RUN_ID: runId,
     FORMICAND_GLOBAL_INDEX: join(root, "workspaces.json"),

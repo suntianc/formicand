@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { cliHelp, parseCliCommand } from "../dist/src/cli/commands.js";
 import { createLoadSkillTool, discoverSkills } from "../dist/src/runtime/skill-registry.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { RETIRED_GUARDIAN_SWITCH } from "./retired-guardian-switch.mjs";
@@ -556,7 +555,7 @@ test(
       setActiveTools() {},
       sendMessage: async () => {}
     };
-    const extensionPath = resolve(".pi/extensions/formicand.ts");
+    const extensionPath = resolve(".pi/runtime/extension.ts");
     const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
     const { createJiti } = requirePi("jiti");
     const extension = await createJiti(pathToFileURL(extensionPath).href, {
@@ -571,13 +570,8 @@ test(
     for (const row of REMOVED.filter((entry) => entry.kind === "skill"))
       await assert.rejects(loader.execute({ name: row.name }), /unknown skill/, `${row.name} is gone`);
 
-    const help = cliHelp();
-    const commandRows = REMOVED.filter((entry) => entry.kind === "command");
-    for (const row of commandRows) {
-      assert.doesNotMatch(help, new RegExp(`formicand\\s+${row.name}\\b`), `${row.name} is still in help`);
-      assert.throws(() => parseCliCommand(row.name, []), /Unknown command/, `${row.name} is still accepted`);
-    }
     const packageJson = JSON.parse(await readFile("package.json", "utf8"));
+    assert.equal(packageJson.bin, undefined);
     for (const row of REMOVED.filter((entry) => entry.kind === "npmScript"))
       assert.equal(
         Object.hasOwn(packageJson.scripts ?? {}, row.name),

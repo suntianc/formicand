@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { repositoryRoot, runCommand } from "./test.mjs";
 
 /** Builds quick verification runs before its checks, and full verification replaces them. */
-export const verificationBuildScripts = ["build:cli", "build:web-assets"];
+export const verificationBuildScripts = ["build:runtime", "build:web-assets"];
 export const verificationCheckScripts = [
   "lint",
   "check:extensions",
@@ -35,7 +35,7 @@ export async function verify(args = process.argv.slice(2), run = runCommand) {
     console.log(
       full
         ? "Full verification builds all assets once, runs static checks, release-runner self-tests and all deterministic Node tests."
-        : "Quick verification builds the CLI and web assets, runs the static checks and the release-runner self-test. Run focused tests for changed behavior; use npm run verify:full for the full suite."
+        : "Quick verification builds the runtime and web assets, runs the static checks and the release-runner self-test. Run focused tests for changed behavior; use npm run verify:full for the full suite."
     );
     for (const step of steps) console.log(`${step.command} ${step.args.join(" ")}`);
     console.log(

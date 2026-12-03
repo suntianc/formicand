@@ -3,25 +3,25 @@
 ## 升级 Pi 后新版默认开启的能力改变行为
 
 - **Trigger：** 升级 `@earendil-works/pi-coding-agent`、`pi-ai`、`pi-agent-core`，或调整启动器 `scripts/start-pi-runtime.mjs` 的参数。
-- **What happens：** 新版默认值可能改变工具表和终端行为。例如内置 MCP 会读取用户的 `mcp.json` 并增加 `mcp__*` 工具，交互 TUI 和 `cacheWarming` 的默认设置也会变化。
+- **What happens：** Pi 的默认设置会影响模型能看到的 MCP 工具，也会影响进程空闲时是否发起缓存预热请求。
 - **Confirm：** 用 `node scripts/test.mjs --skip-build --file test/p46-pi-upgrade-pi.test.js` 对比请求结构、工具表与系统提示段落和冻结基线 `test/fixtures/p46-pi-upgrade-baseline.json`；逐条阅读 `node_modules/@earendil-works/pi-coding-agent/CHANGELOG.md` 两个版本之间的条目，找出「默认」变化。
-- **Avoid：** 在派单和审查时核对 `--no-mcp`、`--tui-mode regular` 与 `cache_warming_decision`，把需要保持的行为写成显式设置。需要启用的新能力单独验收。
+- **Avoid：** 核对 Main 从 Formicand 配置加载的 MCP 服务，以及子代理在未配置服务时收到的 `--no-mcp`。Main 和子代理都通过 `cache_warming_decision` 返回 `stop` 关闭缓存预热。
 - **Sources：** 2026-11-13《P4.6 Pi 升级与回滚》。
 
-## 升级后 CLI 策略哈希与深路径导入失效
+## 升级后 shell 策略哈希与深路径导入失效
 
-- **Trigger：** 升级 Pi 包后构建或运行 CLI 界面兼容检查。
-- **What happens：** `scripts/cli-ui-policy.json` 与 `scripts/cli-shell-policy.json` 锁定包内 `dist/bundle/` 文件的 SHA-256 和补丁锚点，新版 bundle 不匹配时检查失败；直接引用包内部文件的导入（例如 `pi-agent-core/harness/*`）可能已被移除，TypeBox 也不再由 `pi-ai` 重导出。
-- **Confirm：** `node scripts/test.mjs --skip-build --file test/cli-ui-compatibility.test.js`；`shasum -a 256` 对照策略文件中的 bundle 哈希；`rg "@earendil-works/pi-(ai|agent-core)/" src .pi scripts` 列出深路径导入，逐个确认新版仍存在。
-- **Avoid：** 升级时同步重新生成两份策略文件（由 `build-cli-ui.mjs` 的同一选择逻辑生成，逐处复核 UI 差异），`Type`/`Static`/`TSchema` 从与 Pi 同版本的直接依赖 `typebox` 导入。
+- **Trigger：** 升级 Pi 包后构建 Agent 运行时或检查 shell 命令执行适配。
+- **What happens：** `scripts/cli-shell-policy.json` 锁定包内 `dist/bundle/` 文件的 SHA-256 和补丁锚点，新版 bundle 不匹配时检查失败；直接引用包内部文件的导入（例如 `pi-agent-core/harness/*`）可能已被移除，TypeBox 也不再由 `pi-ai` 重导出。
+- **Confirm：** 运行 `npm run build:runtime` 校验 bundle 哈希、替换位置和语法，再运行 `node scripts/test.mjs --skip-build --file test/cli-shell-identity.test.js` 验证实际命令的身份和输出文件。用 `rg "@earendil-works/pi-(ai|agent-core)/" src .pi scripts` 找出深路径导入，核对新版包的导出。
+- **Avoid：** 对照新版 Pi 的源码逐处复核 shell 身份和输出路径的三处替换，同步更新 `scripts/cli-shell-policy.json` 中的版本、哈希和锚点。`Type`、`Static`、`TSchema` 从与 Pi 匹配的直接依赖 `typebox` 导入。
 - **Sources：** 2026-11-13《P4.6 Pi 升级与回滚》。
 
 ## 只降级 Pi 包无法回滚
 
 - **Trigger：** Pi 升级后出现问题，准备把三个包降回旧版本。
-- **What happens：** Pi 版本须与启动参数和两份 CLI 策略匹配。升级后若又添加了依赖，恢复整份旧清单会一起移除这些依赖，`npm ci` 仍可能成功，构建才报告缺包。
+- **What happens：** Pi 版本须与启动参数及 `scripts/cli-shell-policy.json` 匹配。升级后若又添加了依赖，恢复整份旧清单会一起移除这些依赖，`npm ci` 仍可能成功，构建才报告缺包。
 - **Confirm：** 对照升级前后的策略版本，再用 `git diff <升级提交>..HEAD -- package.json package-lock.json` 检查后续修改。在临时工作树回滚后构建并运行一个依赖后续改动的入口。
-- **Avoid：** 在升级合并点按保留侧父提交回退。已有后续依赖变更时，从当前清单调整 Pi 版本，恢复对应策略，执行 `npm ci` 并验证 CLI、扩展和搜索。[回滚步骤](../development.md#终端界面适配)
+- **Avoid：** 在升级合并点按保留侧父提交回退。已有后续依赖变更时，从当前清单调整 Pi 版本，恢复对应策略，执行 `npm ci` 并验证运行时、扩展和搜索。[回滚步骤](../development.md#pi-命令执行适配)
 - **Sources：** 2026-11-26《Pi 运行时兼容与文件搜索》，2026-11-13《P4.6 Pi 升级与回滚》。
 
 ## 依赖文件事件送达消息或唤醒

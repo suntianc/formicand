@@ -1,18 +1,19 @@
 import { npmCommand } from "./npm-command.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { readFile, mkdir, writeFile, readdir, stat } from "node:fs/promises";
+import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { parseOptions, loadPlan, parseTap, stepStatus, automationOutcome } from "./release-test-plan.mjs";
+import { localInstallerArtifact } from "./release-artifacts.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const help = `本地发布验收：npm run test:release -- [选项]
   --list                    查看分组和未自动执行项，不构建、不写报告
-  --stage basic,cli,app,cases  选择环节，默认全部
+  --stage basic,app,cases  选择环节，默认全部
   --native                  加入当前平台的原生 Electron 用例和可用的 Computer Use 测试，串行浏览器
-  --packages                构建 CLI tgz 及当前平台桌面安装包；最终安装仍需人工验收
+  --packages                构建当前平台桌面安装包，最终安装需人工验收
   --skip-build              调试已有构建，报告记录跳过构建
   --timeout-seconds N        每一步超时，默认 1800 秒
   --strict                  未完成全部发布证据时返回 2
@@ -238,24 +239,10 @@ async function main() {
   report.sourceChangedDuringRun = report.source.digest !== report.sourceAfter.digest;
   if (report.sourceChangedDuringRun && ["passed", "passed_with_skips"].includes(report.automationOutcome))
     report.automationOutcome = "incomplete";
-  for (const step of report.steps.filter(
-    (item) => item.id.endsWith("-package") && item.status === "passed"
-  )) {
-    // eslint-disable-next-line no-restricted-syntax -- 打包步骤可能没有产出 release 目录，按空文件列表继续生成报告
-    const files = await readdir(join(root, "release")).catch(() => []);
-    for (const file of files.filter((name) =>
-      step.id === "cli-package" ? name.endsWith(".tgz") : name.endsWith(".dmg")
-    )) {
-      const path = join(root, "release", file);
-      if ((await stat(path)).mtimeMs < Date.parse(step.startedAt)) continue;
-      report.artifacts.push({
-        path: `release/${file}`,
-        sha256: createHash("sha256")
-          .update(await readFile(path))
-          .digest("hex"),
-        validation: "built_not_install_verified"
-      });
-    }
+  const packageStep = report.steps.find((step) => step.id === "app-package" && step.status === "passed");
+  if (packageStep) {
+    const artifact = await localInstallerArtifact(root, process.platform, packageStep.startedAt);
+    if (artifact) report.artifacts.push(artifact);
   }
   await save();
   const summary = `# 本地发布验收结果\n\n工程结果：${report.automationOutcome}。发布验收：INCOMPLETE。\n\n源码：${report.source.commit}；工作区摘要：${report.source.digest}；运行中源码变化：${report.sourceChangedDuringRun}。\n\n| 步骤 | 状态 | 耗时（秒） | 跳过 |\n| --- | --- | --- | --- |\n${report.steps.map((step) => `| ${step.id} | ${step.status} | ${step.elapsedSeconds.toFixed(1)} | ${step.stats?.skipped ?? 0} |`).join("\n")}\n\n## 人工与未完成项\n\n${plan.manual.map((item) => `- [ ] ${item.id}：${item.description}（${item.document}）`).join("\n")}\n${[...plan.deferred, ...plan.deferredVariants].map((item) => `- [ ] ${item.file}${item.pattern ? ` / ${item.pattern}` : ""}：${item.reason}`).join("\n")}\n\n具体目录覆盖仍需核对，已有文件通过不能把规划项改为完整覆盖。真实模型、最终包安装、权限体验须按手册验收。日志仅保存在本地，分享前脱敏。\n`;

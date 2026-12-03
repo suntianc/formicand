@@ -1,3 +1,4 @@
+import { RequestInputError } from "../domain/request-input-error.js";
 import type { ReviewScope } from "./subagent-review.js";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
@@ -265,7 +266,7 @@ export class SubagentDispatchService {
       const known = new Set(items.map((item) => item.stepId));
       const unknown = dependsOn.filter((stepId) => !known.has(stepId));
       if (unknown.length > 0)
-        throw new Error(
+        throw new RequestInputError(
           `dependsOn 引用了本 Run 中不存在的工作项：${unknown.join("、")}；只能依赖已委派的 callId`
         );
     }

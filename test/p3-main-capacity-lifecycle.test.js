@@ -487,152 +487,6 @@ test(
   }
 );
 
-test("the worker and the CLI spend the same budget as the page", { timeout: 240_000 }, async (t) => {
-  const local = await provider(t);
-  const dashboard = await startDashboard({
-    modelEndpoint: local.base,
-    model: "fixture-model",
-    defaultProject: false,
-    config: { mainCapacity: { resident: 1, continuation: 0 } }
-  });
-  t.after(() => dashboard.stop());
-  const request = client(dashboard);
-  const pageProject = await createProject(request, dashboard, "shared-page");
-  const pageSession = await externalSession(request, pageProject.projectId, "page");
-  const workerProject = await createProject(request, dashboard, "shared-worker");
-  const workerSession = await externalSession(request, workerProject.projectId, "worker");
-  const cliProject = await createProject(request, dashboard, "shared-cli");
-  const cliSession = await externalSession(request, cliProject.projectId, "cli");
-
-  local.hold("page");
-  const untagged = () => local.requests.filter((entry) => entry.tag === undefined).length;
-  const started = await runTask(request, pageSession.taskId, {
-    prompt: "[tag:page] 页面需求。",
-    mainSessionId: pageSession.sessionId
-  });
-  assert.equal(started.body.status, "running", JSON.stringify(started.body));
-  await waitFor(async () => {
-    const now = await capacity(request);
-    return now.body.running.some((entry) => entry.taskId === pageSession.taskId);
-  }, "the page run did not take the external slot");
-
-  // Give the worker a durable wake so it really tries to start a Main.
-  const wakeRunId = `main-${workerSession.taskId}`;
-  const workerInbox = join(
-    dashboard.workspaceRoot,
-    workerSession.taskId,
-    "runs",
-    wakeRunId,
-    "agents",
-    "main"
-  );
-  await mkdir(workerInbox, { recursive: true });
-  await writeTaskRecord(dashboard.workspaceRoot, workerSession.taskId, {
-    ...(await readTaskRecord(dashboard.workspaceRoot, workerSession.taskId)),
-    activeRunId: wakeRunId
-  });
-  await writeFile(
-    join(workerInbox, "inbox-store.json"),
-    JSON.stringify([
-      {
-        messageId: "worker-wake",
-        recipientAgentId: "main",
-        kind: "human_command",
-        eventId: "worker-wake-event",
-        priority: 100,
-        state: "ready",
-        payload: { type: "human.message", message: "继续", delivery: "steer" },
-        createdAt: new Date().toISOString()
-      }
-    ])
-  );
-  const workerEnv = {
-    ...dashboard.env,
-    FORMICAND_WORKSPACE: dashboard.workspaceRoot,
-    FORMICAND_TASK_ID: workerSession.taskId
-  };
-  const worker = async (taskId = workerSession.taskId) => {
-    const { stdout, stderr, code } = await captured(["scripts/main-worker.mjs", "--task", taskId, "--once"], {
-      env: { ...workerEnv, FORMICAND_TASK_ID: taskId },
-      timeoutMs: 90_000
-    });
-    const receipt = stdout
-      .split("\n")
-      .filter((line) => line.trim().startsWith("{"))
-      .map((line) => JSON.parse(line))
-      .at(-1);
-    return { ...receipt, exitCode: code, stderr };
-  };
-  const refused = await worker();
-  assert.equal(refused.started, false, JSON.stringify(refused));
-  assert.equal(refused.reason, "main_capacity_queued");
-  assert.equal(refused.position, 1);
-  assert.deepEqual(await ownProcesses(dashboard.workspaceRoot, workerSession.taskId), []);
-  // The worker's demand joined the program's queue, not a private retry.
-  assert.deepEqual(
-    (await capacity(request)).body.queued.map((entry) => [entry.taskId, entry.origin]),
-    [[workerSession.taskId, "worker"]]
-  );
-
-  // The interactive CLI launcher is refused the same way while the budget is full.
-  const cli = await captured(
-    [
-      "scripts/start-pi.mjs",
-      "--print",
-      "--session-dir",
-      join(dashboard.workspaceRoot, cliSession.taskId, "sessions", "main", "pi")
-    ],
-    {
-      env: {
-        ...dashboard.env,
-        FORMICAND_WORKSPACE: dashboard.workspaceRoot,
-        FORMICAND_TASK_ID: cliSession.taskId
-      },
-      timeoutMs: 60_000
-    }
-  );
-  assert.notEqual(cli.code, 0, JSON.stringify(cli));
-  assert.match(`${cli.stderr}\n${cli.stdout}`, /名额已满/);
-  assert.deepEqual(await ownProcesses(dashboard.workspaceRoot, cliSession.taskId), []);
-
-  // Freeing the page's slot lets the program start the worker's demand.
-  local.release("page");
-  await settle(request, pageSession.taskId, "completed");
-  await waitFor(async () => {
-    const now = await capacity(request);
-    return now.body.running.some((entry) => entry.taskId === workerSession.taskId);
-  }, "the worker demand did not start from the queue");
-  await waitFor(() => untagged() === 1, "the worker demand never reached the model");
-  await settle(request, workerSession.taskId, "completed");
-
-  // With a free slot the worker starts its own Main through the same gate.
-  const freshProject = await createProject(request, dashboard, "shared-worker2");
-  const freshSession = await externalSession(request, freshProject.projectId, "worker2");
-  const freshRunId = `main-${freshSession.taskId}`;
-  const freshInbox = join(dashboard.workspaceRoot, freshSession.taskId, "runs", freshRunId, "agents", "main");
-  await mkdir(freshInbox, { recursive: true });
-  await writeTaskRecord(dashboard.workspaceRoot, freshSession.taskId, {
-    ...(await readTaskRecord(dashboard.workspaceRoot, freshSession.taskId)),
-    activeRunId: freshRunId
-  });
-  // An interrupted checkpoint is the other durable wake the worker honours.
-  await writeFile(
-    join(dashboard.workspaceRoot, freshSession.taskId, "runs", freshRunId, "checkpoint.json"),
-    JSON.stringify({ state: { status: "running" } })
-  );
-  const allowed = await worker(freshSession.taskId);
-  assert.equal(allowed.started, true, JSON.stringify(allowed));
-  await waitFor(
-    () => untagged() === 2,
-    `the worker's own Main never reached the model: ${JSON.stringify(allowed)}`
-  );
-  await waitFor(
-    async () => (await capacity(request)).body.running.length === 0,
-    "the worker slot was not released"
-  );
-  assert.deepEqual(local.failures, []);
-});
-
 test(
   "the runtime capacity page saves quotas for a remote external node and the service reports its Mains",
   { timeout: 120_000 },
@@ -1153,20 +1007,6 @@ test(
     });
     assert.notEqual(refused.status, 201, JSON.stringify(refused.body));
     assert.match(String(refused.body.error), /不可达|共享|storage|fetch|无法读取/i);
-    // The CLI and worker still see this backend's external identity, so they
-    // cannot mistake the Task for an internal conversation and bypass the cap.
-    const { openMainCapacityGate } = await import("../scripts/main-capacity-gate.mjs");
-    const gate = await openMainCapacityGate({
-      taskId: session.taskId,
-      cwd: process.cwd(),
-      env: secondary.env
-    });
-    assert.deepEqual(gate?.external, {
-      taskId: session.taskId,
-      projectId: project.projectId,
-      sessionId: session.sessionId,
-      kind: "regular"
-    });
     const afterRead = JSON.parse(await readFile(statePath, "utf8"));
     assert.deepEqual(
       afterRead.externalTasks.map((entry) => entry.taskId),
@@ -1963,6 +1803,7 @@ test(
         detached: true,
         env: {
           ...dashboard.env,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: firstSession.taskId,
           FORMICAND_RUN_ID: runId,
           FORMICAND_MAIN_CAPACITY_GRANTED: requestId
@@ -2046,6 +1887,7 @@ test(
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...dashboard.env,
+        FORMICAND_AGENT_LAUNCH: "1",
         FORMICAND_TASK_ID: "task-without-slot",
         FORMICAND_RUN_ID: "main-without-slot",
         FORMICAND_MAIN_CAPACITY_GRANTED: "request-without-slot"

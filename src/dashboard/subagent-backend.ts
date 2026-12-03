@@ -32,7 +32,6 @@ import {
   claimSubagentOwnership,
   readLiveSubagentOwner,
   releaseSubagentOwnership,
-  type SubagentOwnerKind,
   type SubagentOwnership
 } from "../runtime/subagent-owner.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
@@ -44,19 +43,11 @@ import type { TaskLocation } from "./workspace-directory.js";
  * One Dashboard owns delegated execution for every workspace root it serves:
  * it registers work items, launches the processes the queue says are runnable,
  * renews their leases, takes over the ones a previous backend left running, and
- * projects their exits. A CLI worker yields to it, so the same work item can
- * never be started or settled twice.
+ * projects their exits.
  */
 export interface SubagentBackendPorts {
   projectRoot: string;
   dashboardUrl: string;
-  /**
-   * Who this process is in the workspace's single-owner record.
-   *
-   * The Dashboard is the product backend and may replace a CLI host's claim. A
-   * CLI host claims as a worker, so a Dashboard that starts later takes over.
-   */
-  ownerKind?: SubagentOwnerKind;
   locateTask(taskId: string): Promise<TaskLocation>;
   workspaceRoots(): Promise<string[]>;
   /** This host's saved configuration; read again at every start boundary. */
@@ -178,7 +169,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
         return false;
       }
     }
-    const claimed = await claimSubagentOwnership(workspaceRoot, ports.ownerKind ?? "dashboard");
+    const claimed = await claimSubagentOwnership(workspaceRoot);
     ownership.set(workspaceRoot, claimed);
     if (claimed.owned) refusalCheckedAt.delete(workspaceRoot);
     else refusalCheckedAt.set(workspaceRoot, Date.now());

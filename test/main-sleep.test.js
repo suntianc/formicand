@@ -19,7 +19,7 @@ import { fakeEventHandlers } from "./fixtures/fake-pi-events.mjs";
  * purpose — and that the Main supervisor is what turns it into one wake.
  */
 
-const extensionPath = resolve(".pi/extensions/formicand.ts");
+const extensionPath = resolve(".pi/runtime/extension.ts");
 const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
 const TASK = "sleep-task";
 const RUN = `main-${TASK}`;

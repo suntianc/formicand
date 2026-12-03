@@ -63,7 +63,6 @@ export function mainRunEnv(input: MainRunEnvInput): Record<string, string> {
     FORMICAND_PROJECT_DIR: input.projectDirectory ?? input.taskWorkspace,
     FORMICAND_TASK_ID: input.taskId,
     FORMICAND_RUN_ID: input.runId,
-    FORMICAND_CLI_SESSION: "0",
     // Where the host-dependent tools reach this Dashboard and its credentials.
     FORMICAND_DASHBOARD_URL: input.dashboardUrl,
     FORMICAND_INITIAL_PROMPT: "1",

@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 
 test(
-  "real CLI Pi inherits a project's edited folder and holds it until process exit",
+  "backend Pi launcher inherits a project's edited folder and holds it until process exit",
   { timeout: 40_000 },
   async (t) => {
     let child;
@@ -109,7 +109,9 @@ test(
       FORMICAND_GLOBAL_INDEX: join(dashboard.root, "global.json"),
       FORMICAND_CONFIG: join(dashboard.root, "config.json"),
       FORMICAND_PROJECT_DIR: oldFolder,
+      FORMICAND_AGENT_LAUNCH: "1",
       FORMICAND_TASK_ID: "cli-project",
+      FORMICAND_RUN_ID: "project-run",
       FORMICAND_API_BASE: endpoint,
       FORMICAND_API_KEY: "local-fixture",
       FORMICAND_MODEL: "fixture",

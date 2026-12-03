@@ -17,7 +17,7 @@
 
 | 目录                                            | 职责                                      | 约束入口                                 |
 | ----------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| `src/cli/`、`scripts/formicand.mjs`             | 用户命令、启动器与 smoke 入口             | [代码地图](docs/development.md#代码地图) |
+| `src/cli/`                                      | 桌面后端与源码 Web 入口                   | [代码地图](docs/development.md#代码地图) |
 | `src/dashboard/`                                | 本地 HTTP/SSE、服务装配和 Run 编排        | [服务指引](src/dashboard/AGENTS.md)      |
 | `src/runtime/`                                  | Task/Run、调度、恢复、模型与 Pi 会话      | [运行时指引](src/runtime/AGENTS.md)      |
 | `src/gui/`、`src/security/`                     | 原生交互、窗口授权与执行权限              | [窗口访问](README.zh-CN.md#操作本机窗口) |
@@ -73,7 +73,7 @@
 
 ## 代码规则
 
-- CLI 与桌面宿主使用同一套服务。共享业务模块不能导入 CLI 入口；运行时层不能反向导入 Dashboard。ESLint 检查这些方向。
+- 桌面与源码 Web 使用同一套服务。共享业务模块不能导入 CLI 入口；运行时层不能反向导入 Dashboard。ESLint 检查这些方向。
 - 路由只校验、调用服务、映射响应；进程由 Run/ProcessHost 管理。导入服务模块不能启动端口、安装信号或发出模型请求。
 - 按功能职责扩展现有服务、控制器或 `.pi/runtime/tools/`。保持入口负责装配，避免把新能力集中到 `web/app.js`、Coordinator 或 Pi 扩展入口。
 - TypeScript 使用 strict 和 ESM，本地 TS 导入保留 `.js` 后缀；桌面宿主保留 `.cjs`。外部 JSON、文件、工具参数、HTTP/IPC 在入口验证，错误必须可定位且不泄露密钥。
@@ -120,7 +120,7 @@ Pi 包内部深路径（例如 `@earendil-works/pi-ai/api/...`）只允许模型
 
 ## 本地验证与交付
 
-开发环境使用 Node >=22.19.0 和 `npm ci`。日常按修改范围验证：纯文档改动运行 `check:docs` 和 `format:check`；行为改动运行相关测试及轻量 `npm run verify`（CLI 与 Web 资源构建、源码卫生、静态检查和发布执行器自测）。发布验收或影响范围广的修改显式运行 `npm run verify:full`，完成完整构建、发布 runner 自测和全量确定性 Node 回归，不对每次小修改重复全量执行。`npm run test:unit -- --match model` 选择相关文件，`npm run check:docs` 检查文档链接，`npm run check:source` 检查当前源码是否混入私有配置、凭据、个人路径或生成/旧文档。完整命令和测试分层以 [本地测试指南](docs/testing.md) 为准。相关测试不能由模拟断言替代真实生命周期；浏览器、原生、真实模型与干净安装分别记录结果。
+开发环境使用 Node >=22.19.0 和 `npm ci`。日常按修改范围验证：纯文档改动运行 `check:docs` 和 `format:check`；行为改动运行相关测试及轻量 `npm run verify`（运行时与 Web 资源构建、源码卫生、静态检查和发布执行器自测）。发布验收或影响范围广的修改显式运行 `npm run verify:full`，完成完整构建、发布 runner 自测和全量确定性 Node 回归，不对每次小修改重复全量执行。`npm run test:unit -- --match model` 选择相关文件，`npm run check:docs` 检查文档链接，`npm run check:source` 检查当前源码是否混入私有配置、凭据、个人路径或生成/旧文档。完整命令和测试分层以 [本地测试指南](docs/testing.md) 为准。相关测试不能由模拟断言替代真实生命周期；浏览器、原生、真实模型与干净安装分别记录结果。
 
 日常 PR 与 main 推送运行桌面纯策略单测和轻量静态检查 `npm run check:ci`。桌面相关路径另触发三平台目录包冒烟，也可定时或手动运行。发布 tag 或手动发版按[打包和发布](docs/development.md#打包和发布)生成草稿，干净机验收和发布确认另行留证。完整回归按改动范围在本地执行。
 

@@ -4,14 +4,6 @@ import { open, realpath, readFile, writeFile } from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mainInputDelivered, readMainInput } from "../dist/src/runtime/main-continuation.js";
 
-/** Resume the same Task in its project's new folder without rewriting its source transcript. */
-export async function alignSelectedTaskSession(sessionPath, sessionDirectory, projectDirectory) {
-  const target = await realpath(resolve(projectDirectory));
-  const session = SessionManager.open(sessionPath, resolve(sessionDirectory));
-  if (resolve(session.getHeader().cwd) === target) return sessionPath;
-  return SessionManager.forkFrom(sessionPath, target, resolve(sessionDirectory)).getSessionFile();
-}
-
 /** Recover a missing Pi transcript from the cancelled request's durable context snapshot. */
 export async function restoreUnflushedTaskSession(sessionDirectory, projectDirectory, snapshotPath) {
   const sessions = await SessionManager.listAll(resolve(sessionDirectory));

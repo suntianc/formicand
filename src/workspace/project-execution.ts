@@ -39,7 +39,7 @@ async function readLease(path: string): Promise<ProjectExecutionLease | undefine
   }
 }
 
-/** Covers the launcher-to-Pi startup gap, including an interactive CLI between turns. */
+/** Covers the launcher-to-Pi startup gap, including a resident Main between turns. */
 export async function projectExecutionIsAlive(workspaceRoot: string, taskId: string): Promise<boolean> {
   return mainIsAlive(await readLease(leasePath(workspaceRoot, taskId)));
 }

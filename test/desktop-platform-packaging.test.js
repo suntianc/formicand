@@ -35,7 +35,7 @@ test("native desktop builds select their target architecture and artifact format
     const filter = appFiles.find((matcher) => matcher.from === resolve(".")).createFilter();
     for (const [suffix, target] of [
       ["", "mac"],
-      ["-consent", "mac"],
+      ["-consent", null],
       ["-consent.sha256", null],
       [".exe", "win"],
       [".exe.sha256", null],

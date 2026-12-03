@@ -53,6 +53,7 @@ test(
           FORMICAND_CONFIG: config,
           FORMICAND_PROJECT_DIR: project,
           FORMICAND_WORKSPACE: workspace,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: "fixture-tabs",
           FORMICAND_RUN_ID: "fixture-run",
           PI_CODING_AGENT_DIR: join(root, "pi"),

@@ -45,8 +45,25 @@ async function checkChecksum(directory, artifact) {
     throw new Error("Release checksum does not match its artifact: " + artifact.name);
 }
 
-// Only native x64 candidates from the two experimental desktop builds join the Mac/CLI manifest.
+// Only native x64 candidates from the two experimental desktop builds join the desktop manifest.
 const installerSuffix = { win32: "win-x64.exe", linux: "linux-x64.AppImage" };
+
+/** Identify the installer written by a local desktop:dist step before release staging. */
+export async function localInstallerArtifact(root, platform, startedAt) {
+  const folder = platform === "darwin" ? "release" : ".tmp/release";
+  const suffix = platform === "darwin" ? "mac-arm64.dmg" : installerSuffix[platform];
+  if (!suffix) throw new Error("Unsupported desktop platform: " + platform);
+  const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  const name = `Formicand-${version}-${suffix}`;
+  const directory = join(root, folder);
+  try {
+    if ((await lstat(join(directory, name))).mtimeMs < Date.parse(startedAt)) return;
+    const { sha256 } = await fingerprint(directory, name);
+    return { path: `${folder}/${name}`, sha256, validation: "built_not_install_verified" };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
 
 async function authenticode(path) {
   const { stdout } = await execute(
@@ -120,14 +137,6 @@ export async function stageDesktopInstaller({
   return name;
 }
 
-async function archiveJson(archive, member, commandRunner) {
-  const { stdout } = await commandRunner("tar", ["-xOf", archive, member], {
-    encoding: "utf8",
-    maxBuffer: 1024 * 1024
-  });
-  return JSON.parse(stdout);
-}
-
 function macSigningReport(report, version) {
   const developerId = report?.mode === "developer-id";
   if (
@@ -161,12 +170,11 @@ function macSigningReport(report, version) {
   };
 }
 
-/** Validate actual artifacts against their tag and embedded CLI provenance before writing metadata. */
+/** Validate actual artifacts against their tag and desktop build provenance before writing metadata. */
 export async function inspectReleaseArtifacts({
   root = process.cwd(),
   tag = process.env.RELEASE_TAG,
   repository,
-  commandRunner = execute,
   requireSigningReport = false,
   requireDesktopInstallers = process.env.RELEASE_ALL_DESKTOP === "1",
   prepareSigningChecksum = false
@@ -180,7 +188,6 @@ export async function inspectReleaseArtifacts({
     );
   const directory = resolve(root, "release");
   const dmg = "Formicand-" + metadata.version + "-mac-arm64.dmg";
-  const cli = "formicand-cli-" + metadata.version + ".tgz";
   const signingName = "Formicand-" + metadata.version + "-mac-arm64.signing.json";
   const hasSigning = await exists(join(directory, signingName));
   if (requireSigningReport && !hasSigning)
@@ -193,7 +200,7 @@ export async function inspectReleaseArtifacts({
       metadata.version
     );
   }
-  const names = [dmg, dmg + ".sha256", cli, cli + ".sha256"];
+  const names = [dmg, dmg + ".sha256", dmg + ".build.json"];
   const artifacts = await Promise.all(names.map((name) => fingerprint(directory, name)));
 
   for (const [platform, suffix] of Object.entries(installerSuffix)) {
@@ -240,23 +247,16 @@ export async function inspectReleaseArtifacts({
   }
   const lookup = (name) => artifacts.find((artifact) => artifact.name === name);
   await checkChecksum(directory, lookup(dmg));
-  await checkChecksum(directory, lookup(cli));
-  const archive = join(directory, cli);
-  const [build, manifest] = await Promise.all([
-    archiveJson(archive, "package/build-info.json", commandRunner),
-    archiveJson(archive, "package/package.json", commandRunner)
-  ]);
+  const build = JSON.parse(await readFile(join(directory, dmg + ".build.json"), "utf8"));
   if (
+    build.name !== dmg ||
+    build.tag !== tag ||
     build.version !== metadata.version ||
     build.commit !== metadata.commit ||
-    build.dirty !== false ||
-    manifest.name !== "formicand-cli" ||
-    manifest.version !== metadata.version ||
-    releaseRepository(manifest.repository) !== sourceRepository
+    build.repository !== sourceRepository ||
+    build.sha256 !== lookup(dmg).sha256
   )
-    throw new Error(
-      "CLI archive provenance differs from the clean release tag; rebuild from that exact source"
-    );
+    throw new Error("DMG provenance differs from the clean release tag or artifact");
   return {
     schemaVersion: 1,
     version: metadata.version,

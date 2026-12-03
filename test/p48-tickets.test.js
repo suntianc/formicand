@@ -597,22 +597,9 @@ for (const late of [false, true])
         }
         const stale = await revisionCard("另一项修改");
         const legacy = await revisionCard("新标题", true);
-        const cli = await run(
-          process.execPath,
-          [
-            "scripts/formicand.mjs",
-            "human",
-            "reply",
-            legacy.requestId,
-            "确认修改",
-            "--task",
-            setup.taskId,
-            "--workspace",
-            dashboard.workspaceRoot
-          ],
-          { env: { ...process.env, FORMICAND_HOME: join(dashboard.root, "home") } }
-        );
-        assert.equal(JSON.parse(cli.stdout).delivered, true);
+        await setup.post(`/api/tasks/${setup.taskId}/human/${legacy.requestId}/answer`, {
+          answer: "确认修改"
+        });
         await setup.post(`/api/tasks/${setup.taskId}/human/${legacy.requestId}/answer`, {
           answer: "确认修改"
         });

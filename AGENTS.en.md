@@ -17,7 +17,7 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 
 | Location                                        | Responsibility                                              | Local instructions                                |
 | ----------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------- |
-| `src/cli/`, `scripts/formicand.mjs`             | User commands, launchers and smokes                         | [Code map](docs/development.md#代码地图)          |
+| `src/cli/`                                      | Desktop backend and source Web entrypoints                  | [Code map](docs/development.md#代码地图)          |
 | `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration           | [Service](src/dashboard/AGENTS.md)                |
 | `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions      | [Runtime](src/runtime/AGENTS.md)                  |
 | `src/gui/`, `src/security/`                     | Native interaction, window grants and execution permissions | [Window access](docs/en/README.md#native-windows) |
@@ -33,7 +33,7 @@ Directory guides and process records are in Chinese and are authoritative for th
 
 ## Implementation rules
 
-- CLI and Desktop share services. Shared modules must not import CLI entrypoints; runtime must not import Dashboard. ESLint enforces these directions.
+- Desktop and source Web share services. Shared modules must not import CLI entrypoints; runtime must not import Dashboard. ESLint enforces these directions.
 - Routes validate, call services and map responses. Run/ProcessHost own processes. Importing a service must not bind ports, install signals or issue model requests.
 - Extend the owning service, controller or `.pi/runtime/tools/`. Keep entrypoints focused on composition; do not centralize new capabilities in `web/app.js`, Coordinator or the Pi extension.
 - Use strict TypeScript and ESM with `.js` suffixes in local TS imports; Desktop keeps `.cjs`. Validate external JSON, files, tool arguments, HTTP and IPC at their entrypoints. Errors must be actionable and must not reveal secrets.
@@ -80,7 +80,7 @@ When a change touches a path below, the program will not merge it on Main's own 
 
 ## Verification and delivery
 
-Use Node >=22.19.0 and `npm ci`. Match validation to the change: documentation-only edits run `check:docs` and `format:check`; behavior changes run related tests and lightweight `npm run verify` (CLI and web asset builds, source hygiene, static checks and the release-runner self-test). Explicitly run `npm run verify:full` for release acceptance or changes with broad impact; it performs a complete build, release-runner self-tests and the full deterministic Node suite. Do not repeat the full suite for every small edit. `npm run test:unit -- --match model` selects test files; `npm run check:docs` checks documentation links; `npm run check:source` checks current source for private configuration, credentials, personal paths and generated/retired documents. See [local testing](docs/testing.md) for the full command inventory. Test doubles do not replace lifecycle tests; browser, native, real-model and clean-install evidence are separate.
+Use Node >=22.19.0 and `npm ci`. Match validation to the change: documentation-only edits run `check:docs` and `format:check`; behavior changes run related tests and lightweight `npm run verify` (runtime and web asset builds, source hygiene, static checks and the release-runner self-test). Explicitly run `npm run verify:full` for release acceptance or changes with broad impact; it performs a complete build, release-runner self-tests and the full deterministic Node suite. Do not repeat the full suite for every small edit. `npm run test:unit -- --match model` selects test files; `npm run check:docs` checks documentation links; `npm run check:source` checks current source for private configuration, credentials, personal paths and generated/retired documents. See [local testing](docs/testing.md) for the full command inventory. Test doubles do not replace lifecycle tests; browser, native, real-model and clean-install evidence are separate.
 
 Routine PRs and main pushes run pure desktop policy tests and `npm run check:ci`. Desktop-related paths also trigger native directory-package smoke tests on three platforms, with scheduled and manual runs available. Release tags and manual release runs prepare a draft. Record local full regression, clean-machine installation and publication approval separately. See the [release guide](docs/development.md#打包和发布).
 

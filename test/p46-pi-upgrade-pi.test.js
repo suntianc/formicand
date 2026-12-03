@@ -184,8 +184,7 @@ function rpcFixture(t, env) {
   const rpc = spawnPiRpc({
     command: process.execPath,
     args: [
-      join(harness, "scripts", "formicand.mjs"),
-      "start",
+      join(harness, "scripts", "start-pi.mjs"),
       "--mode",
       "rpc",
       "--thinking",
@@ -242,6 +241,7 @@ async function probeRpc(t, { startupSend }) {
     FORMICAND_CONFIG: join(root, "config.json"),
     FORMICAND_HARNESS_ROOT: harness,
     FORMICAND_WORKSPACE: workspace,
+    FORMICAND_AGENT_LAUNCH: "1",
     FORMICAND_TASK_ID: "probe-task",
     FORMICAND_RUN_ID: "probe-run",
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",

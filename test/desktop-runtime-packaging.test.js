@@ -74,10 +74,7 @@ test("desktop file selection includes the complete Pi runtime import closure and
   const stage = join(root, "app");
   await mkdir(stage);
   t.after(() => rm(root, { recursive: true, force: true }));
-  const included = await stageRuntimeFiles(
-    ["scripts/start-pi.mjs", "scripts/main-worker.mjs", ".pi/extensions/formicand.ts"],
-    stage
-  );
+  const included = await stageRuntimeFiles(["scripts/start-pi.mjs", ".pi/extensions/formicand.ts"], stage);
   assert.ok(included.size > 20, "the test must traverse real extension and compiled runtime consumers");
   // Installed production dependencies are shared; all Formicand modules are copied
   // exclusively from electron-builder's file selection into an external stage.
@@ -92,15 +89,13 @@ test("desktop file selection includes the complete Pi runtime import closure and
   const probe = `
     import {createRequire} from 'node:module';
     import {pathToFileURL} from 'node:url';
-    await import('./scripts/cli-session.mjs');
-    await import('./scripts/cli-session-picker.mjs');
-    await import('./scripts/cli-branding.mjs');
     await import('./scripts/search-tool-adapter.mjs');
     const require = createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'));
     const {createJiti} = require('jiti');
     const entry = ${JSON.stringify(join(stage, ".pi/extensions/formicand.ts"))};
     const jiti = createJiti(pathToFileURL(entry).href, {interopDefault:true});
     await jiti.import(entry, {default:true});
+    await jiti.import(${JSON.stringify(join(stage, ".pi/runtime/extension.ts"))}, {default:true});
     console.log('desktop-runtime-closure-loaded');
   `;
   const result = await exec(process.execPath, ["--input-type=module", "-e", probe], {

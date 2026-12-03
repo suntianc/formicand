@@ -7,7 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { IndexedFileSearch } from "../../../dist/src/runtime/indexed-file-search.js";
 import { assertPattern, resultLimit, runDiskSearch } from "../../../scripts/file-search.mjs";
 
@@ -48,39 +48,6 @@ export function registerSearchTools(pi: ExtensionAPI, cwd: string): void {
   const find = createFindToolDefinition(cwd);
   const grep = createGrepToolDefinition(cwd);
   pi.on("session_shutdown", () => index.close());
-  pi.on("session_start", (_event, ctx) => {
-    if (!ctx.hasUI) return;
-    ctx.ui.addAutocompleteProvider((current) => ({
-      ...current,
-      async getSuggestions(lines, line, col, options) {
-        const prefix = lines[line].slice(0, col).match(/(?:^|\s)(@(?:"[^"]*|[^\s"]*))$/)?.[1];
-        if (prefix) {
-          try {
-            const query = prefix.slice(prefix.startsWith('@"') ? 2 : 1);
-            const { paths } = await index.names(query, 20, undefined, options.signal);
-            if (paths.length && !options.signal.aborted)
-              return {
-                prefix,
-                items: paths.map((path) => ({
-                  value: /\s/.test(path) ? `@"${path}"` : `@${path}`,
-                  label: basename(path),
-                  description: path
-                }))
-              };
-          } catch (error) {
-            if (options.signal.aborted) return null;
-            ctx.ui.notify(
-              `File completion: ${error instanceof Error ? error.message : String(error)}`,
-              "warning"
-            );
-          }
-        }
-        return current.getSuggestions(lines, line, col, options);
-      },
-      applyCompletion: current.applyCompletion.bind(current),
-      shouldTriggerFileCompletion: current.shouldTriggerFileCompletion?.bind(current)
-    }));
-  });
   pi.registerTool({
     ...find,
     description: "Find files by fuzzy name or by an exact path or glob relative to the search directory.",

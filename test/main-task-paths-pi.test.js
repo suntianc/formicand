@@ -211,6 +211,7 @@ const footer = "draft";
           FORMICAND_CONFIG: join(root, "config.json"),
           FORMICAND_WORKSPACE: workspace,
           FORMICAND_PROJECT_DIR: project,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: taskId,
           FORMICAND_RUN_ID: "paths-run",
           FORMICAND_API_BASE: `http://127.0.0.1:${port}/v1`,

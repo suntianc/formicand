@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PNG } from "pngjs";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 
 function iconPixels(png) {
@@ -80,7 +80,7 @@ test("macOS window material shows the desktop through the page, keeps the glass 
       app.hide();
       BrowserWindow.getAllWindows().forEach((window) => window.hide());
     });
-    const page = await native.firstWindow();
+    const page = await dashboardWindow(native);
     await expect(page.locator("#composer-input")).toBeAttached();
     await expect(page.locator("html")).toHaveAttribute("data-window-material", "under-window");
     // The page adds no canvas layer over the native material.
@@ -119,9 +119,7 @@ test("macOS window material shows the desktop through the page, keeps the glass 
 
     const packageJson = JSON.parse(await readFile("package.json", "utf8"));
     expect(packageJson.name).toBe("formicand");
-    expect(packageJson.bin).toEqual({
-      formicand: "scripts/formicand.mjs"
-    });
+    expect(packageJson.bin).toBeUndefined();
     const builder = await import("../electron-builder.config.cjs");
     expect(builder.default.productName).toBe("Formicand");
     expect(builder.default.dmg.title).toContain("Formicand");

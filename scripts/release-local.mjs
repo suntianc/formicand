@@ -42,7 +42,6 @@ export async function runLocalRelease({
     console.log("Native installer, source receipt and SHA-256 prepared in release/ for the shared draft.");
     return;
   }
-  await run("npm", ["run", "cli:pack"]);
   await run("node", ["scripts/release-artifacts.mjs"]);
   await run("node", ["scripts/release-draft.mjs", "upload"]);
   console.log(

@@ -1,7 +1,6 @@
 /**
  * Preserve a caller's backend credential for model commands only when that
- * backend identifies it as a business session. A host credential is never
- * forwarded, even when a standalone CLI was started with one.
+ * backend identifies it as a business session. Host credentials stay with the backend.
  */
 export async function businessCommandEnvironment(
   env: NodeJS.ProcessEnv,

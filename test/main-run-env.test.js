@@ -38,7 +38,6 @@ test("the run's identity and workspace travel with it", () => {
   const env = mainRunEnv(base);
   assert.equal(env.FORMICAND_TASK_ID, "task");
   assert.equal(env.FORMICAND_RUN_ID, "main-1");
-  assert.equal(env.FORMICAND_CLI_SESSION, "0", "Dashboard Main uses its own fixed Task recovery policy");
   assert.equal(env.FORMICAND_WORKSPACE, "/tmp/ws");
   assert.equal(env.FORMICAND_MODEL, "glm-5.3");
   assert.equal(env.FORMICAND_API_BASE, "https://api.example.test");

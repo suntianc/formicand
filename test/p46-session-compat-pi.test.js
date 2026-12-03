@@ -150,7 +150,7 @@ function spawnPi(fixture, { bundleEntry, session }) {
     "--no-skills",
     "--no-context-files",
     "--extension",
-    join(repositoryRoot, ".pi", "extensions", "formicand.ts"),
+    join(repositoryRoot, ".pi", "runtime", "extension.ts"),
     "--provider",
     formicandProviderId(fixture.baseUrl, ""),
     "--model",
