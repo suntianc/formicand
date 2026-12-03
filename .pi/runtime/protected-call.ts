@@ -11,8 +11,8 @@ import { installedSkillRootNow } from "../../dist/src/runtime/skill-registry.js"
  * The protected-path guard both process roles use at the tool-call boundary.
  *
  * Main and a delegated process run in different project directories but apply
- * the same rule: the Formicand runtime, version-control metadata and the
- * installed skills are never a write target.
+ * the same rule: the Formicand runtime and the installed skills are never a
+ * write target.
  */
 export function taskProtectedPaths(projectDirectory: string): ProtectedPaths {
   // Installed skills are readable (see private-data) but are the user's

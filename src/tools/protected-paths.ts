@@ -22,8 +22,12 @@ export function formicandInstallRoot(): string {
  * real processes that can write wherever the OS lets them.
  */
 
-/** Version-control metadata, so history and hooks stay outside an Agent's edits. */
-export const DEFAULT_PROTECTED_PATHS: readonly string[] = [".git/"];
+/**
+ * None: everything in the user's project is the Agent's to change, `.git`
+ * included, since rewriting history is sometimes the task. An operator run such
+ * as an evaluation names its own through `FORMICAND_PROTECTED_PATHS`.
+ */
+export const DEFAULT_PROTECTED_PATHS: readonly string[] = [];
 
 export interface ProtectedPathOptions {
   /** Root the patterns are relative to. Usually the user's project directory. */
@@ -95,7 +99,7 @@ export class ProtectedPaths {
     const shown = containsFilePath(this.root, absolute) ? rel : absolute;
     throw new Error(
       `${shown} is read-only for agents (protected by "${pattern}"). ` +
-        `The Formicand runtime and version-control metadata are not edited by agents; ask the user if this file must change.`
+        `The Formicand runtime is not edited by agents; ask the user if this file must change.`
     );
   }
 

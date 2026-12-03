@@ -28,28 +28,30 @@ async function project(t) {
   return { root, workDir };
 }
 
-test("the guard protects version control, but not the project's own code", async (t) => {
+test("by default the whole project is the agent's to change, version control included", async (t) => {
   const { root } = await project(t);
   const guard = new ProtectedPaths({ root });
-  for (const path of [".git/config", ".git/hooks/pre-commit"])
-    assert.ok(guard.match(join(root, path)), `${path} must be protected`);
-  // The patterns resolve against the user's project, which is what the agent
-  // is here to change.
+  // Rewriting history is sometimes the task, so .git is not held back.
   for (const path of [
+    ".git/config",
+    ".git/hooks/pre-commit",
     "pipeline/synth.py",
     "eval/score.py",
-    "benchmarks/run.sh",
-    "test/cli.test.js",
     "src/synth/mix.py",
-    "dist/bundle.js",
     "README.md"
   ]) {
     assert.equal(guard.match(join(root, path)), undefined, `${path} must stay writable`);
   }
-  // A name that merely starts with a protected one is a different path.
-  assert.equal(guard.match(join(root, ".github/workflows/ci.yml")), undefined);
   // Paths outside the guarded root are some other check's business.
   assert.equal(guard.match("/tmp/elsewhere/file.txt"), undefined);
+});
+
+test("a named pattern protects its own path, not one that merely starts the same", async (t) => {
+  const { root } = await project(t);
+  const guard = new ProtectedPaths({ root, patterns: ["eval/"] });
+  assert.ok(guard.match(join(root, "eval/score.py")));
+  assert.equal(guard.match(join(root, "evaluation/notes.md")), undefined);
+  assert.equal(guard.match(join(root, "pipeline/synth.py")), undefined);
 });
 
 test("the harness install is protected by absolute path, wherever it sits", async (t) => {
@@ -67,7 +69,7 @@ test("the harness install is protected by absolute path, wherever it sits", asyn
 
   // Emptying the project patterns is allowed; the runtime stays protected.
   const opened = configuredProtectedPaths(root, { FORMICAND_PROTECTED_PATHS: "" }, [install]);
-  assert.equal(opened.match(join(root, ".git/config")), undefined);
+  assert.equal(opened.match(join(root, "pipeline/synth.py")), undefined);
   assert.equal(opened.match("/opt/formicand/src/x.ts"), install, "the runtime is never a write target");
 });
 
@@ -86,28 +88,24 @@ test("the environment preset can grant project writes for a preconfigured run", 
   assert.equal(projectWritesEnabled({ FORMICAND_PROJECT_WRITE: "false" }), false);
 });
 
-test("the protected set is configurable, and can be emptied deliberately", () => {
+test("a run names its own protected paths, and can empty them deliberately", () => {
   const root = "/project";
-  assert.ok(configuredProtectedPaths(root, {}).match("/project/.git/config"), "defaults apply when unset");
+  assert.equal(configuredProtectedPaths(root, {}).match("/project/scoring/run.py"), undefined);
 
   const custom = configuredProtectedPaths(root, { FORMICAND_PROTECTED_PATHS: "scoring/, golden.json" });
   assert.ok(custom.match("/project/scoring/run.py"));
   assert.ok(custom.match("/project/golden.json"));
-  assert.equal(
-    custom.match("/project/.git/config"),
-    undefined,
-    "an override replaces the defaults rather than adding to them"
-  );
+  assert.equal(custom.match("/project/.git/config"), undefined);
 
   assert.equal(
-    configuredProtectedPaths(root, { FORMICAND_PROTECTED_PATHS: "" }).match("/project/.git/config"),
+    configuredProtectedPaths(root, { FORMICAND_PROTECTED_PATHS: "" }).match("/project/scoring/run.py"),
     undefined,
     "the guard can be turned off, but only by saying so"
   );
 });
 
-test("the default set is version control only, not the project's own layout", () => {
-  assert.deepEqual(DEFAULT_PROTECTED_PATHS, [".git/"]);
+test("nothing in the project is protected unless a run names it", () => {
+  assert.deepEqual(DEFAULT_PROTECTED_PATHS, []);
 });
 
 test("protected target resolution bounds link chains and ordinary files still reject cycles", async (t) => {
