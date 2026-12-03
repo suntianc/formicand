@@ -22,6 +22,10 @@ test("archived conversations open, restore and delete from settings", async ({ p
 
     await page.goto(dashboard.base);
     await expect(page.locator('.conversation-item[data-task="kept"]')).toBeVisible();
+    // A folded project unfolds when a conversation in it is opened from settings.
+    const projectRow = page.locator('.project-group:has([data-task="kept"]) .project-row');
+    await projectRow.click();
+    await expect(projectRow).toHaveAttribute("aria-expanded", "false");
     const settings = await openSettings(page, "archived");
     const rows = settings.locator("[data-archived-task]");
     await expect(rows).toHaveCount(2);
@@ -31,7 +35,8 @@ test("archived conversations open, restore and delete from settings", async ({ p
     // Opening leaves settings for the conversation, which stays archived.
     await rows.nth(1).locator("[data-archived-open]").click();
     await expect(page.locator("#settings-entry")).toBeHidden();
-    await expect(page.locator('.conversation-row.is-archived [data-task="older"]')).toHaveCount(1);
+    await expect(projectRow).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('.conversation-row.is-archived [data-task="older"]')).toBeVisible();
     expect((await saved("older")).task.archived).toBe(true);
 
     // Unarchiving brings it back to the sidebar and off the list.
