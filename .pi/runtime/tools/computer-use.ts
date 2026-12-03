@@ -84,6 +84,8 @@ export function registerComputerTools(
       "系统没让窗口切到前台，常见原因是开始菜单或搜索面板占着前台。再 activate 一次；仍失败时请用户点一下目标窗口。",
     activate_unconfirmed: "切换后前台不是目标窗口。观察确认后再 activate 一次。",
     foreground_lost: "输入途中前台被切走，可能只发出了一部分。先观察核对，再 activate 并补发缺的部分。",
+    focus_changed: "重新观察并确认目标编辑框和插入点，再按实际内容继续。",
+    menu_active: "先观察当前菜单。需要输入正文时先关闭菜单，核对编辑框内容后再继续。",
     unsupported_action:
       "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions，或 activate 后用 click/type/key。"
   };

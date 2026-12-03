@@ -202,6 +202,10 @@ fn key_name(key: &str) -> String {
     .to_owned()
 }
 
+fn action_text(action: &Value) -> Result<&str, NativeError> {
+    action["text"].as_str().ok_or(reject("invalid_argument"))
+}
+
 pub fn act(
     driver: &mut Driver,
     target: &Target,
@@ -213,13 +217,9 @@ pub fn act(
     // Background keyboard input does not reach Chromium content; once the window owns
     // the foreground, send keys through the system input queue instead.
     let hwnd = target.check().map_err(reject)?;
-    if matches!(action["type"].as_str(), Some("type" | "key"))
-        && crate::foreground_input::owns_foreground(hwnd)
-    {
-        if action["type"] == "type" {
-            let text = action["text"].as_str().ok_or(reject("invalid_argument"))?;
-            crate::foreground_input::type_text(hwnd, text)?;
-        } else {
+    let handled = match action["type"].as_str() {
+        Some("type") => crate::foreground_input::type_text(hwnd, action_text(action)?)?,
+        Some("key") if crate::foreground_input::owns_foreground(hwnd) => {
             let keys = action["keys"]
                 .as_array()
                 .ok_or(reject("invalid_argument"))?
@@ -227,7 +227,11 @@ pub fn act(
                 .map(|key| key.as_str().ok_or(reject("invalid_argument")))
                 .collect::<Result<Vec<_>, _>>()?;
             crate::foreground_input::press(hwnd, &keys)?;
+            true
         }
+        _ => false,
+    };
+    if handled {
         crate::takeover::action(session, None, cue(action));
         return Ok(json!({"effectVerified":false}));
     }
@@ -327,6 +331,20 @@ fn cue(action: &Value) -> Cue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn type_action_requires_a_string_before_delivery() {
+        for action in [
+            json!({}),
+            json!({"text":null}),
+            json!({"text":42}),
+            json!({"text":["x"]}),
+        ] {
+            assert_eq!(action_text(&action), Err(("invalid_argument", "not_sent")));
+        }
+        assert_eq!(action_text(&json!({"text":""})), Ok(""));
+        assert_eq!(action_text(&json!({"text":"a\r\nb"})), Ok("a\r\nb"));
+    }
 
     #[test]
     fn marker_maps_capture_pixels_and_element_frames_to_desktop_coordinates() {
