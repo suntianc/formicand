@@ -20,6 +20,8 @@ import {
 } from "../runtime/mcp-config.js";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { displayPath } from "../runtime/display-path.js";
+import type { McpOutcome } from "../runtime/human.js";
+import { withoutMcpSecrets } from "../runtime/mcp-secrets.js";
 import { HttpError } from "./http.js";
 
 export type McpState = "connected" | "needs-auth" | "failed" | "disabled" | "unchecked" | "invalid";
@@ -315,6 +317,37 @@ export function createMcpService(options: McpServiceOptions) {
         await save(records);
       });
       return this.list();
+    },
+
+    /**
+     * Add a server the user confirmed in a conversation: test it first, then
+     * save it as it is, or switched off, or not at all when the test fails, as
+     * `onTestFailure` says. A server that waits for an OAuth sign-in counts as
+     * working. `secrets` are hidden from the error the test reports.
+     */
+    async addTested(
+      name: string,
+      raw: unknown,
+      onTestFailure: "discard" | "save_disabled",
+      secrets: Readonly<Record<string, string>>
+    ): Promise<McpOutcome> {
+      const config = validConfig(name, raw);
+      const clash = (await readMcpServers(options.home)).find((record) =>
+        sameMcpServerName(record.name, name)
+      );
+      if (clash) throw new HttpError(409, `已存在同名服务：${clash.name}`, "mcp_server_exists");
+      const status = (await probe([{ name, config }])).get(name)!;
+      const works = status.state === "connected" || status.state === "needs-auth";
+      const outcome = {
+        state: status.state,
+        tools: status.tools,
+        ...(status.error ? { error: withoutMcpSecrets(status.error, secrets) } : {})
+      };
+      if (!works && onTestFailure === "discard") return { saved: false, enabled: false, ...outcome };
+      const saved: McpServerConfig = works ? config : { ...config, enabled: false };
+      await this.save(name, saved);
+      if (works) statuses.set(name, { signature: signature(saved), status });
+      return { saved: true, enabled: works, ...outcome };
     },
 
     async importJson(text: string, replace: boolean) {

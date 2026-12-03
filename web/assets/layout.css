@@ -666,6 +666,61 @@ body {
   height: 13px;
   margin-top: 2px;
 }
+.proposal-config {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.proposal-code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ui-hover);
+  color: var(--ui-text);
+  font: 400 12px/1.6 var(--ui-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.proposal-code .proposal-tag {
+  margin: 0 2px;
+  line-height: 16px;
+}
+.proposal-secrets {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.proposal-secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--ui-hover);
+}
+.proposal-secret:has(input:focus-visible) {
+  box-shadow:
+    inset 0 0 0 1px var(--field-focus-edge),
+    0 0 0 3px var(--field-focus-ring);
+}
+.proposal-secret .ui-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--ui-muted);
+}
+.proposal-secret input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  color: var(--ui-text);
+  background: transparent;
+  font: 400 13px/1.4 var(--ui-mono);
+}
 .proposal-prompt {
   margin: 4px 0 4px;
   padding: 8px 12px;

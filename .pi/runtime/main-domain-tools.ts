@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerCoordinationTools } from "./tools/coordination.ts";
 import { registerAgentTools } from "./tools/agents.ts";
 import { registerSkillTools } from "./tools/skill-tools.ts";
+import { registerMcpTools } from "./tools/mcp-tools.ts";
 import { registerJobsTools } from "./tools/jobs.ts";
 import { registerProjectLedgerTool } from "./tools/project-ledger.ts";
 import { registerProjectDevelopmentTool } from "./tools/project-development.ts";
@@ -20,7 +21,15 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   const { taskId, taskWorkspace, projectDirectory } = toolContext;
   registerCoordinationTools(pi, toolContext);
   registerAgentTools(pi, toolContext);
-  const setupGroups = registerSkillTools(pi, toolContext);
+  const setupTools = [...registerSkillTools(pi, toolContext), ...registerMcpTools(pi, toolContext)];
+  const setupGroups: Record<string, { description: string; tools: readonly string[] }> = setupTools.length
+    ? {
+        setup: {
+          description: "Install or remove skills and add MCP servers the user asks for, after they confirm.",
+          tools: setupTools
+        }
+      }
+    : {};
   registerJobsTools(pi, toolContext);
   registerProjectLedgerTool(pi, toolContext);
   registerProjectDevelopmentTool(pi, toolContext);

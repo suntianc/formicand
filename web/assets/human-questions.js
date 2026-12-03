@@ -174,6 +174,52 @@ function renderSkillRemoval(request, draft, { busy, error, index, total }) {
     ${confirmFooter(request, draft, { busy, error })}</form>`;
 }
 
+const SECRET_PLACEHOLDER = /\{\{secret:([A-Za-z0-9_.-]{1,64})\}\}/g;
+
+/**
+ * An MCP server Main asks to add: the whole command it runs or the address it
+ * calls, a field for each secret Main left as a placeholder, and what happens
+ * when its test fails. A local command is called out: it runs on this computer.
+ */
+function renderMcpProposal(request, draft, { busy, error, index, total }) {
+  const { proposal } = request;
+  const { config } = proposal;
+  const local = "command" in config;
+  // A placeholder shows as the secret it asks for, which is typed below.
+  const code = (text) =>
+    `<code class="proposal-code">${esc(text).replace(SECRET_PLACEHOLDER, (_, label) => `<span class="proposal-tag">${icon("key-round")}${label}</span>`)}</code>`;
+  const fact = (label, value) =>
+    `<span class="proposal-fact"><span class="proposal-key">${esc(label)}</span>${value}</span>`;
+  const pairs = (map, separator) =>
+    Object.entries(map ?? {})
+      .map(([key, value]) => code(`${key}${separator}${value}`))
+      .join("");
+  const rows = local
+    ? [
+        fact(ui("命令"), code([config.command, ...(config.args ?? [])].join(" "))),
+        config.cwd ? fact(ui("目录"), code(config.cwd)) : "",
+        Object.keys(config.env ?? {}).length ? fact(ui("环境变量"), pairs(config.env, "=")) : ""
+      ]
+    : [
+        fact(ui("地址"), code(config.url)),
+        Object.keys(config.headers ?? {}).length ? fact(ui("请求头"), pairs(config.headers, ": ")) : ""
+      ];
+  const failure = ui(proposal.onTestFailure === "save_disabled" ? "保存但停用" : "不保存");
+  const secrets = proposal.secrets
+    .map(
+      (label) =>
+        `<label class="proposal-secret">${icon("key-round")}<span class="proposal-key is-mono">${esc(label)}</span><input type="password" data-human-secret="${esc(label)}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}" ${busy ? "disabled" : ""}></label>`
+    )
+    .join("");
+  return ui`<form class="human-question-form human-confirm mcp-proposal" aria-labelledby="human-question-title">
+    ${confirmHead("plug", ui("添加 MCP 服务"), index, total)}
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.name)}</h3><span class="proposal-tag">${icon(local ? "terminal" : "globe")}${esc(ui(local ? "本机命令" : "远程服务"))}</span></div>
+    <div class="proposal-config">${rows.join("")}${fact(ui("测试失败时"), `<span class="proposal-plain">${esc(failure)}</span>`)}</div>
+    ${secrets ? `<div class="proposal-secrets">${secrets}</div>` : ""}
+    ${local ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>确认后会在本机运行这条命令：先测试一次，之后每次对话都会运行。只添加你信任的来源。</span></p>` : ""}</div>
+    ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「换成远程地址」")))}</form>`;
+}
+
 /** The order tickets can run in: each step after the ones it depends on. */
 export function ticketFlow(tickets) {
   const depth = new Map();
@@ -316,6 +362,8 @@ export function renderHumanQuestion(
     return renderSkillProposal(request, draft, { busy, error, index, total });
   if (request.proposal?.kind === "skill_removal")
     return renderSkillRemoval(request, draft, { busy, error, index, total });
+  if (request.proposal?.kind === "mcp")
+    return renderMcpProposal(request, draft, { busy, error, index, total });
   return renderAsk(request, draft, { busy, error, index, total });
 }
 
@@ -324,6 +372,8 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   const drafts = new Map();
   const pendingStorage = new Map();
   const storageErrors = new Set();
+  // Secrets typed on an MCP card live only here, never in a draft or storage, and go with the answer.
+  const secrets = new Map();
   const errors = new Map();
   const busy = new Set();
   const selected = new Map();
@@ -490,6 +540,9 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       index,
       total: pending.length
     });
+    root.querySelectorAll("[data-human-secret]").forEach((input) => {
+      input.value = secrets.get(key)?.[input.dataset.humanSecret] ?? "";
+    });
     root.querySelectorAll("details").forEach((node, i) => {
       if (i < disclosures.length) node.open = disclosures[i];
     });
@@ -569,9 +622,11 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     });
     form.addEventListener("input", (event) => {
       if (event.target.matches("textarea")) saveDraft(event);
+      else if (event.target.matches("[data-human-secret]"))
+        secrets.set(key, { ...secrets.get(key), [event.target.dataset.humanSecret]: event.target.value });
     });
     form.addEventListener("change", (event) => {
-      if (event.target.matches("input")) saveDraft(event);
+      if (event.target.matches("input:not([data-human-secret])")) saveDraft(event);
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -635,16 +690,27 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     if (busy.has(key)) return;
     const answer = request && (chosen ?? humanAnswer(request, draftFor(key)));
     if (request && !answer) return;
+    const typed =
+      request?.proposal?.kind === "mcp" && answer === request.options?.[0]
+        ? (secrets.get(key) ?? {})
+        : undefined;
+    if (typed && request.proposal.secrets.some((label) => !typed[label]?.trim())) {
+      errors.set(key, ui("请先填写密钥"));
+      signature = undefined;
+      render();
+      return;
+    }
     busy.add(key);
     errors.delete(key);
     render();
     try {
-      const result = request ? await submit(taskId, request.requestId, answer) : await resume(taskId);
+      const result = request ? await submit(taskId, request.requestId, answer, typed) : await resume(taskId);
       const outcome = result.resume || result;
       if (outcome.status === "error")
         errors.set(keyFor(taskId, "resume"), outcome.error || ui("继续运行失败，请重试。"));
       if (request) {
         drafts.delete(key);
+        secrets.delete(key);
         persist(key, null);
       }
     } catch (error) {

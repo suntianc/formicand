@@ -688,6 +688,17 @@ export default {
   "会删除这个文件夹及其中所有文件，无法撤销。":
     "Deletes this folder and every file in it. This cannot be undone.",
   "写修改意见，比如「只装第一个」": "Write a change, such as “only the first one”",
+  "添加 MCP 服务": "Add MCP server",
+  本机命令: "Local command",
+  远程服务: "Remote server",
+  目录: "Folder",
+  测试失败时: "If the test fails",
+  保存但停用: "Save switched off",
+  不保存: "Don't save",
+  请先填写密钥: "Fill in the secrets first",
+  "确认后会在本机运行这条命令：先测试一次，之后每次对话都会运行。只添加你信任的来源。":
+    "Once confirmed, this command runs on this computer: once to test it, then in every conversation. Add only sources you trust.",
+  "写修改意见，比如「换成远程地址」": "Write a change, such as “use the remote address”",
   问题: "Questions",
   数字键勾选: "Numbers tick",
   数字键选择: "Numbers choose",

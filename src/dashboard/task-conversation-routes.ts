@@ -20,6 +20,7 @@ import {
 import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
+import { applyMcpAnswer } from "./mcp-answer.js";
 import { applyTicketAnswer } from "./ticket-answer.js";
 import { publishTask } from "./catalog-publication.js";
 
@@ -70,6 +71,7 @@ export async function handleTaskConversationRequest(
     | "events"
     | "taskLifecycle"
     | "taskListItem"
+    | "mcp"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
@@ -383,7 +385,10 @@ export async function handleTaskConversationRequest(
     const body = await readJsonBody(request);
     if (typeof body.answer !== "string" || !body.answer.trim())
       throw new RequestInputError("请先选择选项或填写回答");
+    // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
+    const mcpOutcome = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
     const result = await human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
+      if (mcpOutcome) return { mcpOutcome };
       if (record.proposal?.kind !== "tickets") return;
       if (!ports.developments) throw new HttpError(503, "开发票服务不可用");
       await applyTicketAnswer(ports.developments, record, decision);
