@@ -217,3 +217,30 @@ test("a confirmed delete removes the folder Formicand installed", { timeout: 120
   assert.equal(JSON.parse(results[1]).changed, true);
   assert.equal(existsSync(join(installed, "fixture-skill")), false);
 });
+
+test(
+  "a bundled skill cannot be deleted, by the tool or through the backend",
+  { timeout: 120_000 },
+  async (t) => {
+    const { dashboard, results, questions } = await skillTurn(t, () => assert.fail("nothing to confirm"), [
+      { name: "enable_tools", arguments: { groups: ["setup"] } },
+      { name: "remove_skill", arguments: { name: "code-review", delete: true } }
+    ]);
+    assert.equal(questions.length, 0, "the user is not asked about a delete that cannot happen");
+    const refused = JSON.parse(results[1]);
+    assert.equal(refused.changed, false);
+    assert.match(refused.error, /只能删除 Formicand 安装的技能/);
+    const bundled = (await api(dashboard, "/api/skills?scope=global")).skills.find(
+      (skill) => skill.name === "code-review" && skill.source === "bundled"
+    );
+    assert.equal(bundled.deletable, false);
+    const response = await fixtureFetch(`${dashboard.base}/api/skills/delete`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target: { scope: "global" }, directory: bundled.directory })
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "skill_not_deletable");
+    assert.equal(existsSync(join(bundled.directory, "SKILL.md")), true);
+  }
+);
