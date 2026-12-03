@@ -7,6 +7,7 @@ import { agentProcessRecordPath } from "./agent-process.js";
 import { parseReviewConclusion, type ReviewConclusion } from "./subagent-review.js";
 import type { WorkStatus } from "./scheduler.js";
 import { isTerminalWorkStatus } from "./subagent-work.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 export interface SubagentProgress {
   callId: string;
@@ -228,9 +229,10 @@ export async function findSubagentCall(input: {
   let entries;
   try {
     entries = await readdir(runsRoot, { withFileTypes: true });
-    // eslint-disable-next-line no-restricted-syntax -- runs 目录可能还不存在（Run 尚未创建），读不到按没有 Run 处理，调用方会继续下一个 Task
-  } catch {
-    return undefined;
+  } catch (error) {
+    // No Run has been created yet.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
   const runs = await Promise.all(
     entries
@@ -239,8 +241,8 @@ export async function findSubagentCall(input: {
         runId: entry.name,
         mtime: await stat(join(runsRoot, entry.name))
           .then((info) => info.mtimeMs)
-          // eslint-disable-next-line no-restricted-syntax -- 目录可能在 readdir 与 stat 之间被清理，mtime 0 让它排在最后，其余 Run 仍要返回
-          .catch(() => 0)
+          // Removed between readdir and stat: mtime 0 sorts it last.
+          .catch(whenMissing(0))
       }))
   );
   runs.sort((left, right) => right.mtime - left.mtime);

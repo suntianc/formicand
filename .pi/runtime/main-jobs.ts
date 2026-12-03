@@ -61,8 +61,9 @@ export function createMainJobs(
 
   /** Count running jobs and queue a wake for any that finished since the last check. */
   const pollJobs = async (): Promise<number> => {
-    // eslint-disable-next-line no-restricted-syntax -- 作业目录首次运行时还不存在，读取失败等价于当前没有作业
-    const jobs = await listJobs({ directory: jobsDirectory }).catch(() => []);
+    // A jobs folder that does not exist yet lists as empty; a failed read is
+    // not taken for "no running jobs".
+    const jobs = await listJobs({ directory: jobsDirectory });
     let running = 0;
     for (const job of jobs) {
       if (job.state === "running") {

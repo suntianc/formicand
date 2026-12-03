@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { InboxMessage } from "../domain/types.js";
 import type { WorkItem } from "./scheduler.js";
 import { agentDisplayName } from "./agent-identity.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 export interface SubagentCallStatus {
   callId: string;
@@ -40,8 +41,8 @@ export async function subagentCallStatuses(
         Boolean(callback) ||
         (await stat(join(input.workspaceRoot, input.taskId, diagnostics.resultPath))
           .then((result) => result.isFile())
-          // eslint-disable-next-line no-restricted-syntax -- 结果文件可能还没写出，stat 失败即表示结果不可用
-          .catch(() => false));
+          // The result may not be written yet.
+          .catch(whenMissing(false)));
       return {
         callId: item.stepId,
         agentId: item.agentId,

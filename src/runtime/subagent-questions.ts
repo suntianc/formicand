@@ -118,9 +118,11 @@ export class SubagentQuestionStore {
       try {
         const question = await this.read(taskId, entry.name.slice(0, -5));
         if (!status || question.status === status) questions.push(question);
-        // eslint-disable-next-line no-restricted-syntax -- 写到一半或损坏的问题文件读不出 JSON，跳过这条，目录中其余记录继续列出
-      } catch {
-        /* ignore an incomplete temporary file */
+      } catch (error) {
+        // A question removed since the listing, or written halfway, is skipped;
+        // one that cannot be read must not hide a pending question.
+        if (!(error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT"))
+          throw error;
       }
     }
     return questions.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

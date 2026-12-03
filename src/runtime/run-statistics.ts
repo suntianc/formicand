@@ -4,6 +4,7 @@ import { open, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { TaskRecord } from "../domain/types.js";
 import { agentDisplayName } from "./agent-identity.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 export interface TokenUsage {
   /** Pi input excludes cached input; output already includes reasoning. */
@@ -328,9 +329,10 @@ export function runTiming(input: {
 async function readJson<T>(path: string, fallback: T): Promise<T> {
   try {
     return JSON.parse(await readFile(path, "utf8"));
-    // eslint-disable-next-line no-restricted-syntax -- Run 元数据可能尚未写入或已损坏，缺失用调用方给的默认值表达
-  } catch {
-    return fallback;
+  } catch (error) {
+    // Run metadata not written yet, or damaged, reads as the caller's fallback.
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
   }
 }
 
@@ -343,8 +345,8 @@ export async function readRunStatistics(input: {
 }) {
   const runId = input.task.activeRunId;
   const taskRoot = join(input.workspaceRoot, input.task.taskId);
-  // eslint-disable-next-line no-restricted-syntax -- runs 目录可能还不存在（Task 尚未创建 Run），没有目录按空列表处理
-  const entries = await readdir(join(taskRoot, "runs"), { withFileTypes: true }).catch(() => []);
+  // A Task that has not created a Run yet has no runs folder.
+  const entries = await readdir(join(taskRoot, "runs"), { withFileTypes: true }).catch(whenMissing([]));
   const runIds = new Set(entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
   if (runId) runIds.add(runId);
   if (!runIds.size) return null;
@@ -355,8 +357,8 @@ export async function readRunStatistics(input: {
       const [metadata, queue, events] = await Promise.all([
         readJson<{ createdAt?: string; updatedAt?: string }>(join(runRoot, "run.json"), {}),
         readJson<Array<{ stepId: string; agentId: string }>>(join(runRoot, "queue.json"), []),
-        // eslint-disable-next-line no-restricted-syntax -- 该 Run 可能还没有 run_events.jsonl，读不到按空日志处理，其余 Run 照常统计
-        (input.ledgerRead ?? readRunLedger)(join(runRoot, "run_events.jsonl")).catch(() => [])
+        // A Run may not have a ledger yet.
+        (input.ledgerRead ?? readRunLedger)(join(runRoot, "run_events.jsonl")).catch(whenMissing([]))
       ]);
       const members = new Map(
         queue.filter((item) => item.agentId !== "main").map((item) => [item.agentId, item])

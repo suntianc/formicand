@@ -6,6 +6,7 @@ import { projectAgentsSkillRoots, projectTrustDecision } from "./project-trust.j
 import { removedSkillDirectories } from "./skill-index.js";
 import { parseSkillFrontmatter } from "./skill-frontmatter.js";
 import type { RuntimeTool } from "./tool.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 /** The skill catalog bundled with this install. */
 export function bundledSkillRoot(harnessRoot: string): string {
@@ -187,9 +188,9 @@ export function createLoadSkillTool(skills: SkillMetadata[]): RuntimeTool {
       const skill = byName.get(name);
       if (!skill) throw new Error(`unknown skill: ${name}`);
       const body = instructionsOf(await readFile(skill.path, "utf8"));
+      // The scripts folder is optional; without it the skill works as usual.
       const scripts = await readdir(join(skill.directory, "scripts"), { withFileTypes: true }).catch(
-        // eslint-disable-next-line no-restricted-syntax -- scripts 子目录是可选约定，没有它技能照常可用，空列表就是真实结果
-        () => []
+        whenMissing([])
       );
       return {
         name: skill.name,

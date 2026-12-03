@@ -5,11 +5,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { selectTaskToolGroups } from "../../../dist/src/runtime/task-tool-selection.js";
-import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
+import { LocalWorkspaceStore, TaskNotFound } from "../../../dist/src/workspace/workspace-store.js";
 import { resolveCapabilities } from "../../../dist/src/runtime/task-capabilities.js";
 import { supportsWindowsBrowserHandoff } from "../../../dist/src/platform/windows-browser-handoff.js";
 import { errorMessage } from "../helpers.ts";
 import { SESSION_HISTORY_TOOLS } from "./session-history.ts";
+import { whenMissing } from "../../../dist/src/platform/missing-file.js";
 
 export const CORE_TOOLS = [
   "load_skill",
@@ -103,15 +104,19 @@ export function registerCapabilityTools(
       }
       loaded = true;
     }
+    // Only a Task with no record falls back to the default grants; a record
+    // that cannot be read must not widen what this Task was given.
     const task = await new LocalWorkspaceStore(input.workspaceRoot)
       .readTask(input.taskId)
-      // eslint-disable-next-line no-restricted-syntax -- 任务记录缺失时按没有 capabilities 的默认配置启用工具
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (error instanceof TaskNotFound) return undefined;
+        throw error;
+      });
     const capabilities = resolveCapabilities(task?.capabilities);
     const uploads = await readdir(join(input.workspaceRoot, input.taskId, "inputs"), {
       withFileTypes: true
-      // eslint-disable-next-line no-restricted-syntax -- 任务首次运行还没有 inputs 目录，读目录失败等价于没有上传
-    }).catch(() => []);
+      // A Task's first run has no inputs folder yet.
+    }).catch(whenMissing([]));
     let connected = false;
     let supportsOpenApp = false;
     let desktopStatusUnavailable = false;

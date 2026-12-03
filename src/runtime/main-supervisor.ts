@@ -250,9 +250,12 @@ export class MainSupervisor {
         attempts: Number.isFinite(value.attempts) ? Math.max(0, value.attempts as number) : 0,
         lastAttemptAt: typeof value.lastAttemptAt === "string" ? value.lastAttemptAt : ""
       };
-      // eslint-disable-next-line no-restricted-syntax -- relaunch.json 尚未写入或已损坏时按首次失败放行，成功心跳会重新清零退避
-    } catch {
-      return { attempts: 0, lastAttemptAt: "" };
+    } catch (error) {
+      // Not written yet, or damaged: treated as a first failure; a live
+      // heartbeat clears the backoff again.
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
+        return { attempts: 0, lastAttemptAt: "" };
+      throw error;
     }
   }
 

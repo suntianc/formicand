@@ -683,9 +683,12 @@ async function readRecord(path: string): Promise<AgentProcessRecord | undefined>
     )
       return undefined;
     return value as AgentProcessRecord;
-    // eslint-disable-next-line no-restricted-syntax -- 记录尚未写入或已损坏时视为没有可接管的进程；调用方从队列恢复而不是猜测一个 pid
-  } catch {
-    return undefined;
+  } catch (error) {
+    // A record not written yet, or damaged, names no process to adopt; the
+    // caller recovers from the queue rather than guessing a pid. A record that
+    // cannot be read is not taken as absent.
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 }
 
