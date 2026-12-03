@@ -187,8 +187,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       /* diagnostics only */
     }
   };
-  // The guard covers Main as well as Subagents: neither edits this harness or
-  // version-control metadata.
+  // The guard covers Main as well as Subagents: neither edits this harness.
   const guard = taskProtectedPaths(projectDirectory);
 
   pi.on("tool_call", async (event) => {
