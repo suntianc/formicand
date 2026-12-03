@@ -1,7 +1,7 @@
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -150,6 +150,16 @@ test(
       ]
     });
     assert.equal(merge.state, "merged", JSON.stringify(merge));
+    // A merged development keeps neither its checkout nor its branch; the
+    // repository it came from still holds the commits the preview reads.
+    await execution.developmentSitesIdle();
+    const branch = development.workspace.branch;
+    await assert.rejects(stat(development.workspace.directory), { code: "ENOENT" });
+    assert.equal(await git(repository, ["branch", "--list", branch]), "");
+    assert.equal(
+      (await execution.get(project.projectId, development.developmentId)).workspace.state,
+      "removed"
+    );
 
     const whole = await request(projectPath(project.projectId, "/deliveries"), {
       action: "diff",
@@ -213,10 +223,8 @@ test(
       path: "notes.txt"
     });
     assert.equal(located.status, 200, JSON.stringify(located.body));
-    assert.equal(
-      located.body.absolutePath,
-      join(await realpath(development.workspace.directory), "notes.txt")
-    );
+    // The checkout is gone, so the file opens from the project's folder.
+    assert.equal(located.body.absolutePath, join(await realpath(repository), "notes.txt"));
     const outside = await request(projectPath(project.projectId, "/deliveries"), {
       action: "locate",
       developmentId: development.developmentId,

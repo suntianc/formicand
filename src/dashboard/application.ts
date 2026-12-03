@@ -26,7 +26,7 @@ import { availableModels as catalogModels, selectionLimits } from "../runtime/mo
 import { modelLevels, type ModelLevels } from "../runtime/model-levels.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 import { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
-import { findSubagentCall } from "../runtime/progress.js";
+import { findSubagentCall, subagentWorkItems } from "../runtime/progress.js";
 import { JsonlEventStore } from "../storage/event-store.js";
 import { InputStore } from "../workspace/input-store.js";
 
@@ -240,6 +240,17 @@ export function createDashboardApplication(
     ...(process.env.FORMICAND_MERGE_FAULT_INJECT
       ? { mergeFaultInject: process.env.FORMICAND_MERGE_FAULT_INJECT }
       : {}),
+    workItems: async (taskId) => {
+      let workspaceRoot: string;
+      try {
+        ({ workspaceRoot } = await workspaces.locateTask(taskId));
+      } catch (error) {
+        // A deleted conversation has no work items left that could still run.
+        if (error instanceof RequestInputError) return [];
+        throw error;
+      }
+      return subagentWorkItems({ workspaceRoot, taskId });
+    },
     // Review identity comes from this Task's own durable queue, never a body.
     call: async (taskId, callId) => {
       // eslint-disable-next-line no-restricted-syntax -- 评审引用的任务可能已被删除，定位失败按调用不存在返回 undefined
@@ -296,6 +307,13 @@ export function createDashboardApplication(
   developments.startDeliveryRecovery(
     Number.isFinite(deliverySyncTickMs) && deliverySyncTickMs > 0 ? deliverySyncTickMs : undefined
   );
+  // Checkouts of developments merged or withdrawn while this backend was not
+  // running, or before it removed them, go in one background pass per project.
+  void workspaces.projectCatalog
+    .list()
+    .then((projects) => developments.cleanDevelopmentSites(projects.map((project) => project.projectId)))
+    // eslint-disable-next-line no-restricted-syntax -- 启动时读不到项目列表只是这次不清理，下次启动或合入、撤回时再清
+    .catch(() => undefined);
   const { knownWorkspaceRoots, locateTask, taskListItem, globalTaskPayload } = workspaces;
   /**
    * The durable catalog event log, beside the sessions and receipts.
@@ -735,6 +753,7 @@ export function createDashboardApplication(
     async stop() {
       await subagents.stop();
       await developments.stopDeliveryRecovery();
+      await developments.developmentSitesIdle();
       await catalogEvents.close();
       computer.releaseSessions();
       // A recovery cycle must not start a Main into a service that is going

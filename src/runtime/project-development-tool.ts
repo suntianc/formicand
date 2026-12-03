@@ -527,7 +527,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         typeof input.continues === "string"
           ? await pickedUp(request, input.continues).catch((error: unknown) => ({
               developmentId: input.continues,
-              note: `Could not read the withdrawn development (${error instanceof Error ? error.message : String(error)}); find_by_requirement shows its branch.`
+              note: `Could not read the withdrawn development (${error instanceof Error ? error.message : String(error)}); start from the target branch.`
             }))
           : undefined;
       return { ...created, ...(pitfalls ? { pitfalls } : {}), ...(picked ? { continues: picked } : {}) };
@@ -702,22 +702,23 @@ function unconfirmed(answer: TicketConfirmation, tickets: TicketSetView, unchang
   };
 }
 
-/** The development a call acted on, from its arguments or from what it returned. */
-/** What a new development picks up: the withdrawn one's reason and the branch that still holds its work. */
+/** What a new development picks up: the withdrawn one's reason and any branch still holding its work. */
 async function pickedUp(request: ProjectDevelopmentClient, developmentId: string) {
   const { development } = (await request({ action: "get", developmentId })) as {
-    development: { reason?: string; workspace?: { branch?: string } };
+    development: { reason?: string; workspace?: { branch?: string; state?: string } };
   };
-  const branch = development.workspace?.branch;
+  // A withdrawn development's checkout and branch are deleted once nothing runs in them.
+  const branch = development.workspace?.state === "removed" ? undefined : development.workspace?.branch;
   return {
     developmentId,
     ...(development.reason ? { reason: development.reason } : {}),
     note: branch
       ? `Branch ${branch} still holds the withdrawn work: merge in what the user still wants rather than writing it again.`
-      : "The withdrawn work has no checkout on this machine; start from the target branch."
+      : "The withdrawn work is no longer kept on this machine; start from the target branch."
   };
 }
 
+/** The development a call acted on, from its arguments or from what it returned. */
 function developmentOf(input: Record<string, unknown>, result: Record<string, unknown>): string | undefined {
   if (typeof input.developmentId === "string" && input.developmentId) return input.developmentId;
   for (const key of ["development", "review", "merge", "tickets", "plan", "qualification", "view"]) {

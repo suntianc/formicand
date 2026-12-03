@@ -188,7 +188,11 @@ export function createDevelopmentReadinessService({
       tickets: tickets.tickets,
       ...(final ? { finalReview: fact(final, finalReviews(tickets.tickets, reviews)) } : {}),
       ...(ticketsAtLimit.length ? { ticketsAtLimit } : {}),
-      ...(workspaceReady ? { qualification: await deliveryQualification(projectId, developmentId) } : {}),
+      // Only active work before its merge reads the checkout: a merged one's is
+      // being removed, and paused or withdrawn work is answered before this.
+      ...(workspaceReady && record.status === "active" && merge?.state !== "merged"
+        ? { qualification: await deliveryQualification(projectId, developmentId) }
+        : {}),
       ...(review ? { review: fact(review, record.route === "quick" ? reviews : [review]) } : {}),
       ...(merge
         ? {

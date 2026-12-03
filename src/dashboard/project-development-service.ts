@@ -1,6 +1,7 @@
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
 import { createDevelopmentAuthorityService } from "./development-authority-service.js";
 import { conflict } from "./development-errors.js";
+import type { SubagentWorkItem } from "../runtime/progress.js";
 import type { WindowDevelopment } from "../runtime/session-handoff.js";
 import { type ReviewConclusion } from "../runtime/subagent-review.js";
 import { reviewBrief } from "../domain/development-ticket.js";
@@ -18,6 +19,7 @@ import { createDevelopmentReviewStartService } from "./development-review-start-
 import { createDevelopmentReadinessService } from "./development-readiness-service.js";
 import { createDevelopmentMergeRequestService } from "./development-merge-request-service.js";
 import { createDevelopmentDeliveryViewService } from "./development-delivery-view-service.js";
+import { createDevelopmentSiteCleanup } from "./development-site-cleanup.js";
 
 export interface DevelopmentProject {
   projectId: string;
@@ -75,6 +77,8 @@ export interface ProjectDevelopmentPorts {
   taskProject(taskId: string): Promise<DevelopmentProject | undefined>;
   /** A call this Task's own durable queue recorded; never an identity the model supplied. */
   call?(taskId: string, callId: string): Promise<WorkItemCallFact | undefined>;
+  /** Every work item this Task's queue recorded, to find a closed development's checkouts. */
+  workItems?(taskId: string): Promise<SubagentWorkItem[]>;
   /**
    * Wake the Task's Main with news it is waiting for, such as checks that ran
    * after its call returned. `noticeId` makes a repeated notice a no-op.
@@ -184,6 +188,13 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       requiredMergeConfig
     });
 
+  const sites = createDevelopmentSiteCleanup({ gateway, ports });
+  /** Closing a development never fails on its cleanup; the next pass retries it. */
+  const cleanSites = (projectId: string) => {
+    // eslint-disable-next-line no-restricted-syntax -- 清理失败的现场留到下一次清理（最迟下次启动）重试，不影响合入或撤回的结果
+    void sites.clean(projectId).catch(() => undefined);
+  };
+
   const mergeService = createDevelopmentMergeService({
     backendId: ports.backendId,
     startedAt: ports.startedAt,
@@ -194,7 +205,8 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     ensureProject: project,
     requiredMergeConfig,
     acceptanceReasons,
-    releaseReviewSites: releaseDevelopmentReviewSites
+    releaseReviewSites: releaseDevelopmentReviewSites,
+    delivered: cleanSites
   });
 
   const { requestMerge } = createDevelopmentMergeRequestService({
@@ -226,6 +238,18 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     const reviews = await (await gateway()).queryReviews(found.projectId, developmentId);
     const open = reviews.filter((review) => review.state === "in_review");
     return { projectId: found.projectId, directory: record.workspace.directory, open };
+  }
+
+  /** A withdrawn development's checkouts go right away; a paused one keeps them. */
+  async function updateDevelopment(
+    projectId: string,
+    developmentId: string,
+    input: DevelopmentUpdate,
+    backendId = ports.backendId
+  ) {
+    const updated = await (await gateway()).updateDevelopment(projectId, developmentId, input, backendId);
+    if (updated.status === "withdrawn") cleanSites(projectId);
+    return updated;
   }
 
   function forTask<Args extends unknown[], Result>(
@@ -361,11 +385,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return create(found.projectId, input, taskId);
     },
 
-    update(projectId: string, developmentId: string, input: DevelopmentUpdate, backendId = ports.backendId) {
-      return gateway().then((service) =>
-        service.updateDevelopment(projectId, developmentId, input, backendId)
-      );
-    },
+    update: updateDevelopment,
 
     async updateForTask(
       taskId: string,
@@ -374,8 +394,16 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       backendId = ports.backendId
     ) {
       const found = await taskProject(taskId);
-      return (await gateway()).updateDevelopment(found.projectId, developmentId, input, backendId);
+      return updateDevelopment(found.projectId, developmentId, input, backendId);
     },
+
+    /** Remove the checkouts of the projects' merged and withdrawn developments, in the background. */
+    cleanDevelopmentSites(projectIds: string[]) {
+      for (const projectId of projectIds) cleanSites(projectId);
+    },
+
+    /** Resolves once no cleanup pass is running. */
+    developmentSitesIdle: sites.idle,
 
     /**
      * Continue an existing workspace: return it when it is still the recorded

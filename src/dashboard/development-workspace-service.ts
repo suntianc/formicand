@@ -234,6 +234,9 @@ export function createDevelopmentWorkspaceService({
     await project(projectId);
     const service = await gateway();
     const record = await service.getDevelopment(projectId, developmentId, ports.backendId);
+    // A merged or withdrawn development's checkout is deleted, not rebuilt.
+    if (record.status === "merged" || record.status === "withdrawn")
+      throw conflict(developmentNotActive(record.status), "development_closed");
     const directory = record.workspace?.directory ?? workspaceDirectory(record.developmentId);
     const branch = record.workspace?.branch ?? workspaceBranch(record.developmentId);
     const config = await service.mergeConfig(projectId);
@@ -275,8 +278,12 @@ export function createDevelopmentWorkspaceService({
     await project(projectId);
     const developmentId = developmentIdentifier(developmentIdValue, "开发记录 ID");
     const record = await (await gateway()).getDevelopment(projectId, developmentId, ports.backendId);
-    if (!record.workspace || record.workspace.state !== "ready")
+    if (!record.workspace || record.workspace.state !== "ready") {
+      // A merged or withdrawn development's checkout is deleted, not missing.
+      if (record.status === "merged" || record.status === "withdrawn")
+        throw conflict(developmentNotActive(record.status), "development_closed");
       throw conflict("开发记录没有就绪的本机现场；先 ensure_workspace", "review_workspace_not_ready");
+    }
     return record;
   }
 

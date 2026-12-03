@@ -4,7 +4,7 @@ import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
 import type { DevelopmentRecord } from "../domain/project-development.js";
 import { memoryDirectory } from "../runtime/memory-store.js";
 import { DeliveryOutbox } from "../workspace/delivery-outbox.js";
-import { removeDevelopmentSites } from "../workspace/development-cleanup.js";
+import { removeDevelopmentSites, SITE_NAME } from "../workspace/development-cleanup.js";
 import type { ProjectRecord } from "../workspace/project-catalog.js";
 import type { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import type { createWorkspaceDirectory } from "./workspace-directory.js";
@@ -17,7 +17,7 @@ const WORKING = new Set(["running", "waiting", "paused"]);
 /** The checkout root's own folders, which no id may name. */
 const RESERVED = new Set(["work-items", "merges"]);
 /** An id that names exactly one directory entry of its own. */
-const NAME = { test: (id: string) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) && !RESERVED.has(id) };
+const NAME = { test: (id: string) => SITE_NAME.test(id) && !RESERVED.has(id) };
 const CALL_ID = /call-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 async function entries(directory: string): Promise<string[]> {

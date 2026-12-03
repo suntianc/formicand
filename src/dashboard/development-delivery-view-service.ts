@@ -64,19 +64,20 @@ export function createDevelopmentDeliveryViewService({
    * The merge commit is the immutable head once a merge exists, so later local
    * work in the same checkout cannot rewrite a delivered diff. `combinedBase`
    * is the target it was actually combined with; before a merge the recorded
-   * baseline and the latest frozen candidate stand in. A checkout this host no
-   * longer owns or cannot read yields no diff instead of reading another
-   * backend's checkout.
+   * baseline and the latest frozen candidate stand in. A checkout this host
+   * never had or cannot read yields no diff instead of reading another
+   * backend's checkout; once this host deleted it, the repository it came from
+   * still holds the recorded commits.
    */
   async function deliveryDiff(
     record: DevelopmentRecord,
+    source: string | undefined,
     delivery: DevelopmentDelivery | undefined,
     merges: DevelopmentMerge[],
     plan: ReviewPlan | undefined,
     reviews: DevelopmentReview[]
   ): Promise<DeliveryDiff | undefined> {
-    const workspace = record.workspace;
-    if (!workspace || workspace.state !== "ready") return undefined;
+    if (!source) return undefined;
     const deliveredMerge = delivery
       ? merges.find(
           (merge) => merge.mergeId === delivery.mergeId || merge.mergeCommit === delivery.mergedCommit
@@ -90,15 +91,19 @@ export function createDevelopmentDeliveryViewService({
       plan?.candidate.commit ??
       reviews.at(-1)?.candidate.commit;
     try {
+      // Without a recorded commit, only the checkout's own HEAD names the change.
       const head =
-        merge?.mergeCommit ?? candidateCommit ?? (await git(workspace.directory, ["rev-parse", "HEAD"]));
+        merge?.mergeCommit ??
+        candidateCommit ??
+        (record.workspace?.state === "ready" ? await git(source, ["rev-parse", "HEAD"]) : undefined);
+      if (!head) return undefined;
       const base = merge?.combinedBase ?? record.baseline.commit;
       // Git attributes and rename settings can change between reads. Concurrent
       // callers share the process and subsequent reads see the current settings.
-      const key = JSON.stringify([workspace.directory, base, head]);
+      const key = JSON.stringify([source, base, head]);
       let pending = diffStats.get(key);
       if (!pending) {
-        pending = git(workspace.directory, ["diff", "--numstat", `${base}..${head}`, "--"]).finally(() =>
+        pending = git(source, ["diff", "--numstat", `${base}..${head}`, "--"]).finally(() =>
           diffStats.delete(key)
         );
         diffStats.set(key, pending);
@@ -223,16 +228,26 @@ export function createDevelopmentDeliveryViewService({
       ? await service.getDevelopment(projectId, developmentId, ports.backendId)
       : await service.findDevelopmentByRequirement(projectId, requirementId!, ports.backendId);
     if (!record) throw new ProjectDataNotFoundError("该需求还没有开发记录");
-    const [plan, reviews, merges, deliveries, boardEntries] = await Promise.all([
+    const [plan, reviews, merges, deliveries, boardEntries, config] = await Promise.all([
       service.reviewPlan(projectId, record.developmentId),
       service.queryReviews(projectId, record.developmentId),
       service.queryMerges(projectId, record.developmentId),
       service.queryDeliveries(projectId, record.developmentId),
-      service.boardEntries(projectId)
+      service.boardEntries(projectId),
+      service.mergeConfig(projectId)
     ]);
+    // Where this host reads the change: its checkout while it exists, then the
+    // repository the checkout was made from, which shares its commits.
+    const source =
+      record.workspace?.state === "ready"
+        ? record.workspace.directory
+        : record.workspace?.state === "removed"
+          ? config?.repository
+          : undefined;
     return {
       service,
       record,
+      source,
       plan,
       reviews,
       merges,
@@ -255,7 +270,7 @@ export function createDevelopmentDeliveryViewService({
     options: DevelopmentReadOptions = {}
   ): Promise<DeliveryView> {
     await project(projectId, options);
-    const { service, record, plan, reviews, merges, delivery, board } = await resolvedDelivery(
+    const { service, record, source, plan, reviews, merges, delivery, board } = await resolvedDelivery(
       projectId,
       input,
       options
@@ -263,7 +278,7 @@ export function createDevelopmentDeliveryViewService({
     const [qualification, diff, roles, { tickets }, pending] = await Promise.all([
       // eslint-disable-next-line no-restricted-syntax -- 资格计算失败时视图省略该字段，合入与交付记录仍可读
       deliveryQualification(projectId, record.developmentId).catch(() => undefined),
-      deliveryDiff(record, delivery, merges, plan, reviews),
+      deliveryDiff(record, source, delivery, merges, plan, reviews),
       deliveryRoles(record, reviews),
       service.tickets(projectId, record.developmentId),
       mergeService.pendingDelivery(projectId, record.developmentId)
@@ -357,9 +372,10 @@ export function createDevelopmentDeliveryViewService({
    * The unified patch of the accepted change, for the read-only preview.
    *
    * Only a file the delivery diff already lists can be read, and only from the
-   * checkout this backend owns: the request names a path inside the change, not
-   * a file on the machine. A workspace this host no longer has reports that
-   * instead of returning an empty patch that looks like "no changes".
+   * checkout this backend owns or the repository it came from: the request
+   * names a path inside the change, not a file on the machine. A change this
+   * host cannot read reports that instead of returning an empty patch that
+   * looks like "no changes".
    */
   /** What one changed file holds at `head`; image bytes are read only when asked for that file. */
   async function fileContent(
@@ -395,16 +411,18 @@ export function createDevelopmentDeliveryViewService({
     options: DevelopmentReadOptions = {}
   ): Promise<DeliveryPatch> {
     await project(projectId, options);
-    const { record, plan, reviews, merges, delivery } = await resolvedDelivery(projectId, input, options);
-    const workspace = record.workspace;
-    if (!workspace || workspace.state !== "ready")
-      throw conflict("需求现场不在这台设备上，无法显示 diff", "delivery_patch_unavailable");
-    const diff = await deliveryDiff(record, delivery, merges, plan, reviews);
-    if (!diff) throw conflict("这台设备读不到需求现场，无法显示 diff", "delivery_patch_unavailable");
+    const { record, source, plan, reviews, merges, delivery } = await resolvedDelivery(
+      projectId,
+      input,
+      options
+    );
+    if (!source) throw conflict("需求现场不在这台设备上，无法显示 diff", "delivery_patch_unavailable");
+    const diff = await deliveryDiff(record, source, delivery, merges, plan, reviews);
+    if (!diff) throw conflict("这台设备读不到这次改动，无法显示 diff", "delivery_patch_unavailable");
     const path = typeof input.path === "string" ? input.path : undefined;
     if (path !== undefined && !diff.files.some((file) => file.path === path))
       throw conflict("该文件不在这次改动中", "delivery_patch_path_unknown");
-    const raw = await git(workspace.directory, [
+    const raw = await git(source, [
       "diff",
       "--no-color",
       "--unified=3",
@@ -421,7 +439,7 @@ export function createDevelopmentDeliveryViewService({
         ...(await Promise.all(
           selected
             .slice(index, index + 4)
-            .map((file) => fileContent(workspace.directory, diff.head, file.path, path !== undefined))
+            .map((file) => fileContent(source, diff.head, file.path, path !== undefined))
         ))
       );
     return {
@@ -434,8 +452,9 @@ export function createDevelopmentDeliveryViewService({
   }
 
   /**
-   * Where one changed file sits in the checkout this backend owns, for the
-   * desktop to hand to an application. Only a file the delivery diff lists.
+   * Where one changed file sits on this host, for the desktop to hand to an
+   * application: in the checkout while it exists, then in the project's
+   * repository. Only a file the delivery diff lists.
    */
   async function deliveryFileLocation(
     projectId: string,
@@ -443,20 +462,27 @@ export function createDevelopmentDeliveryViewService({
     options: DevelopmentReadOptions = {}
   ): Promise<{ absolutePath: string }> {
     await project(projectId, options);
-    const { record, plan, reviews, merges, delivery } = await resolvedDelivery(projectId, input, options);
-    const workspace = record.workspace;
-    if (!workspace || workspace.state !== "ready")
-      throw conflict("需求现场不在这台设备上，无法打开文件", "delivery_patch_unavailable");
-    const diff = await deliveryDiff(record, delivery, merges, plan, reviews);
-    if (!diff) throw conflict("这台设备读不到需求现场，无法打开文件", "delivery_patch_unavailable");
+    const { record, source, plan, reviews, merges, delivery } = await resolvedDelivery(
+      projectId,
+      input,
+      options
+    );
+    if (!source) throw conflict("需求现场不在这台设备上，无法打开文件", "delivery_patch_unavailable");
+    const diff = await deliveryDiff(record, source, delivery, merges, plan, reviews);
+    if (!diff) throw conflict("这台设备读不到这次改动，无法打开文件", "delivery_patch_unavailable");
     const path = typeof input.path === "string" ? input.path : "";
     if (!diff.files.some((file) => file.path === path))
       throw conflict("该文件不在这次改动中", "delivery_patch_path_unknown");
     try {
-      return { absolutePath: (await resolveProjectFile(workspace.directory, path)).absolutePath };
+      return { absolutePath: (await resolveProjectFile(source, path)).absolutePath };
     } catch (error) {
       if (error instanceof ProjectFileMissing)
-        throw conflict("这个文件在需求现场里已不存在", "delivery_file_missing");
+        throw conflict(
+          record.workspace?.state === "ready"
+            ? "这个文件在需求现场里已不存在"
+            : "这个文件在项目文件夹里已不存在",
+          "delivery_file_missing"
+        );
       throw error;
     }
   }

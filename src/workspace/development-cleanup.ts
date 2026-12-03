@@ -6,6 +6,9 @@ import { removeMergeSite } from "./project-merge.js";
 /** The prefix of every branch the app creates for its own checkouts. */
 const APP_BRANCH = "formicand/";
 
+/** A checkout name the app derives from one of its ids: one path segment, never `.` or `..`. */
+export const SITE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -26,6 +29,24 @@ async function isRepository(directory: string): Promise<boolean> {
     if (error instanceof GitCommandError) return false;
     throw error;
   }
+}
+
+/**
+ * The app's branches in a repository under the given `formicand/…` prefixes,
+ * by short name. A repository that is gone or no longer one has none.
+ */
+export async function appBranches(repository: string, prefixes: string[]): Promise<string[]> {
+  if (!(await isRepository(repository))) return [];
+  const patterns = prefixes
+    .filter((prefix) => prefix.startsWith(APP_BRANCH))
+    .map((prefix) => `refs/heads/${prefix}*`);
+  if (!patterns.length) return [];
+  // Full names: a short one is qualified when a tag shares it.
+  const listing = await git(repository, ["for-each-ref", "--format=%(refname)", ...patterns]);
+  return listing
+    .split("\n")
+    .filter(Boolean)
+    .map((ref) => ref.slice("refs/heads/".length));
 }
 
 /**
