@@ -18,29 +18,35 @@ const intent = {
   publishedAt: "2026-12-03T00:00:00.000Z"
 };
 
-test("a damaged outbox file is set aside and reported, and an unreadable folder is not taken as empty", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "formicand-outbox-"));
-  t.after(async () => {
-    await chmod(join(root, "outbox"), 0o700).catch(() => undefined);
-    await rm(root, { recursive: true, force: true });
-  });
-  const folder = join(root, "outbox");
-  const outbox = new DeliveryOutbox(folder);
-  assert.deepEqual(await outbox.projects(), []);
+test(
+  "a damaged outbox file is set aside and reported, and an unreadable folder is not taken as empty",
+  // A mode-000 folder stays readable on Windows and for root.
+  { skip: process.platform === "win32" || process.getuid?.() === 0 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-outbox-"));
+    t.after(async () => {
+      await chmod(join(root, "outbox"), 0o700).catch(() => undefined);
+      await rm(root, { recursive: true, force: true });
+    });
+    const folder = join(root, "outbox");
+    const outbox = new DeliveryOutbox(folder);
+    assert.deepEqual(await outbox.projects(), []);
 
-  await outbox.put(intent);
-  await outbox.put({ ...intent, projectId: "project_b" });
-  const file = `${createHash("sha256").update("project_a").digest("hex").slice(0, 32)}.json`;
-  await writeFile(join(folder, file), "{ not json");
-  assert.deepEqual(await outbox.projects(), ["project_b"], "discovery skips the damaged file");
+    await outbox.put(intent);
+    await outbox.put({ ...intent, projectId: "project_b" });
+    const file = `${createHash("sha256").update("project_a").digest("hex").slice(0, 32)}.json`;
+    await writeFile(join(folder, file), "{ not json");
+    await writeFile(join(folder, "stray.json"), "null");
+    assert.deepEqual(await outbox.projects(), ["project_b"], "discovery skips damaged files");
 
-  const logged = [];
-  t.mock.method(console, "error", (message) => logged.push(message));
-  assert.deepEqual(await outbox.list("project_a"), []);
-  assert.match(logged.join("\n"), /交付待同步记录已损坏，已另存为 .*\.corrupt-/);
-  assert.ok((await readdir(folder)).some((name) => name.startsWith(`${file}.corrupt-`)));
-  assert.equal((await outbox.list("project_b")).length, 1);
+    const logged = [];
+    t.mock.method(console, "error", (message) => logged.push(message));
+    assert.deepEqual(await outbox.list("project_a"), []);
+    assert.match(logged.join("\n"), /交付待同步记录已损坏，已另存为 .*\.corrupt-/);
+    assert.ok((await readdir(folder)).some((name) => name.startsWith(`${file}.corrupt-`)));
+    assert.equal((await outbox.list("project_b")).length, 1);
 
-  await chmod(folder, 0o000);
-  await assert.rejects(outbox.projects(), { code: "EACCES" });
-});
+    await chmod(folder, 0o000);
+    await assert.rejects(outbox.projects(), { code: "EACCES" });
+  }
+);

@@ -103,14 +103,17 @@ export class DeliveryOutbox {
     const projects = new Set<string>();
     for (const file of files.filter((name) => name.endsWith(".json"))) {
       try {
-        const parsed = JSON.parse(await readFile(join(this.root, file), "utf8")) as Partial<OutboxFile>;
-        if (typeof parsed.projectId === "string" && parsed.projectId) projects.add(parsed.projectId);
+        const parsed = JSON.parse(await readFile(join(this.root, file), "utf8")) as unknown;
+        const projectId = (parsed as Partial<OutboxFile> | null)?.projectId;
+        if (typeof projectId === "string" && projectId) projects.add(projectId);
       } catch (error) {
         // A file removed meanwhile has nothing pending; a damaged one is
         // preserved and reported by list(), which cannot be reached by project
-        // ID from here, so discovery skips it.
-        if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT")
-          throw error;
+        // ID from here. Either way one file must not hold back every project.
+        if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        console.error(
+          `[formicand] 交付待同步记录无法读取，本轮跳过 ${join(this.root, file)}：${error instanceof Error ? error.message : String(error)}`
+        );
       }
     }
     return [...projects];
@@ -213,7 +216,11 @@ export class DeliveryOutbox {
     } catch (error) {
       // Another reader set the same file aside first.
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
+      // The next write replaces the damaged file; say so, since its bytes go with it.
+      console.error(
+        `[formicand] 交付待同步记录已损坏，另存失败，下次写入会覆盖 ${path}：${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
     }
     console.error(`[formicand] 交付待同步记录已损坏，已另存为 ${kept}`);
   }

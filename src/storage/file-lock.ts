@@ -275,7 +275,12 @@ export async function withFileLock<T>(
             // A lock taken over meanwhile has no owner file, or one being
             // replaced; any other failure leaves the lock to go stale while
             // this holder still works, so it is reported.
-            if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return;
+            if (
+              error instanceof SyntaxError ||
+              (error as NodeJS.ErrnoException).code === "ENOENT" ||
+              isWindowsSharingError(error)
+            )
+              return;
             console.error(
               `[formicand] 文件锁续期失败 ${lockPath}：${error instanceof Error ? error.message : String(error)}`
             );

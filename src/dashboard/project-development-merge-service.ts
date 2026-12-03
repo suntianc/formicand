@@ -453,8 +453,14 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
 
   /** Every project with a local pending fact; a startup and periodic pass uses it. */
   async function resumePendingDeliveries(): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- 本地 outbox 目录读失败时这一轮没有待投递项目，条目仍在盘上等下次启动重放
-    for (const projectId of await deliveryOutbox.projects().catch(() => [])) {
+    // An unreadable outbox folder skips this pass; its entries stay on disk for the next one.
+    const projects = await deliveryOutbox.projects().catch((error: unknown) => {
+      console.error(
+        `[formicand] 交付待同步目录无法读取，本轮跳过补投：${error instanceof Error ? error.message : String(error)}`
+      );
+      return [];
+    });
+    for (const projectId of projects) {
       if (deliveryRecovery.stopping) return;
       // eslint-disable-next-line no-restricted-syntax -- 单个项目的补投失败不阻断其余项目，该项目条目留到下一次定期重放
       await replayDeliveries(projectId).catch(() => undefined);
