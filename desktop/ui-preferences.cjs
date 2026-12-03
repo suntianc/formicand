@@ -53,9 +53,15 @@ function createUiPreferenceStore(userData, { limit = maximumBytes } = {}) {
         persisted = true;
       } catch (error) {
         if (error.code === "ENOENT") return;
+        // A file that cannot be read stays where it is; only content that is not a preference record is set aside.
+        if (error.code) {
+          console.warn("界面偏好无法读取，按默认选择启动", error.message);
+          return;
+        }
         // Only remembered choices are lost; keep the file for inspection.
-        // eslint-disable-next-line no-restricted-syntax -- 偏好文件改名失败时按没有记录启动，界面回到默认选择即可
-        await fs.rename(path, `${path}.invalid-${randomUUID()}`).catch(() => {});
+        await fs.rename(path, `${path}.invalid-${randomUUID()}`).catch((renameError) => {
+          console.warn("界面偏好记录损坏且无法改名保留", renameError.message);
+        });
       }
     },
     snapshot() {

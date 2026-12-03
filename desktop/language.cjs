@@ -14,10 +14,11 @@ function createLanguageHost({ userData, ipcMain, getWindow, getDashboardUrl, onC
     async load() {
       try {
         const saved = JSON.parse(await fs.readFile(file, "utf8"));
-        if (valid(saved.language)) language = saved.language;
-        // eslint-disable-next-line no-restricted-syntax -- language.json may be missing or hold unparsable JSON, and the product keeps its zh-CN default
-      } catch {
-        // Missing or invalid preferences preserve the product's Chinese default.
+        if (valid(saved?.language)) language = saved.language;
+      } catch (error) {
+        // A missing or unparsable file keeps the product's Chinese default.
+        if (error.code !== "ENOENT" && !(error instanceof SyntaxError))
+          console.warn("语言偏好无法读取，使用默认语言", error.message);
       }
     },
     register() {

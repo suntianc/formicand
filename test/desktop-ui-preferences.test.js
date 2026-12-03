@@ -1,7 +1,7 @@
 import { assertPrivateFile } from "./fixtures/private-file.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,4 +44,14 @@ test("drafts and foreign keys are refused, and a damaged file is set aside", asy
   assert.equal(damaged.snapshot().persisted, false);
   const kept = (await readdir(root)).find((name) => name.startsWith("ui-preferences.json.invalid-"));
   assert.equal(await readFile(join(root, kept), "utf8"), "{broken");
+});
+
+test("a preference file that cannot be read stays in place instead of being set aside", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-ui-preferences-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "ui-preferences.json"));
+  const store = createUiPreferenceStore(root);
+  await store.load();
+  assert.deepEqual(store.snapshot(), { entries: {}, origin: undefined, persisted: false });
+  assert.deepEqual(await readdir(root), ["ui-preferences.json"]);
 });

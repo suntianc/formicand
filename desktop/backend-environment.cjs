@@ -25,8 +25,10 @@ function desktopBackendEnvironment(source = process.env, platform = process.plat
     if (existing.has(directory)) return false;
     try {
       return statSync(directory).isDirectory();
-      // eslint-disable-next-line no-restricted-syntax -- statSync throws ENOENT for the optional install directories that are absent on this machine
-    } catch {
+    } catch (error) {
+      // Optional install directories are absent on most machines.
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR")
+        console.warn("无法检查可选的命令目录", directory, error.message);
       return false;
     }
   });

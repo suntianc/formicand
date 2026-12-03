@@ -1,7 +1,7 @@
 import { assertPrivateFile } from "./fixtures/private-file.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -238,4 +238,15 @@ test("editing drafts use version 4 and preserve the original draft across a desk
     /草稿或附件/
   );
   assert.deepEqual(resumed.snapshot().entries, entries);
+});
+
+test("a draft file that cannot be read stays in place and blocks saving", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-drafts-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "composer-drafts.json"));
+  const store = createComposerDraftStore(root);
+  await store.load();
+  assert.match(store.snapshot().warning, /无法读取/);
+  await assert.rejects(store.save(draft("new"), "http://127.0.0.1:1"), /无法读取/);
+  assert.deepEqual(await readdir(root), ["composer-drafts.json"]);
 });
