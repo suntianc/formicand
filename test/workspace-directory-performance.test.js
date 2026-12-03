@@ -26,30 +26,13 @@ test("a catalog read shares project assignments and does not rescan known tasks 
     });
   await directory.globalTaskPayload();
 
-  const counts = { task: 0, project: 0 };
-  const original = fs.readFile;
-  fs.readFile = async (path, ...args) => {
-    const name = String(path);
-    if (name.startsWith(root)) {
-      if (name.endsWith("/task.json")) counts.task++;
-    }
-    return original(path, ...args);
-  };
-  syncBuiltinESMExports();
   const open = t.mock.method(SqliteDatabase, "open");
-  let payload;
-  try {
-    payload = await directory.globalTaskPayload();
-  } finally {
-    fs.readFile = original;
-    syncBuiltinESMExports();
-  }
-  counts.project = open.mock.callCount();
+  const payload = await directory.globalTaskPayload();
+  const opens = open.mock.callCount();
   open.mock.restore();
   assert.equal(payload.tasks.length, 57);
-  t.diagnostic(JSON.stringify(counts));
-  assert.ok(counts.task <= 57, `each Task should be read once, observed ${counts.task}`);
-  assert.ok(counts.project <= 3, `the project index must be read once per list, observed ${counts.project}`);
+  t.diagnostic(`index opens: ${opens}`);
+  assert.ok(opens <= 3, `Tasks and projects must come from a few index reads per list, observed ${opens}`);
 
   await store.updateTask("task-0", { title: "Renamed outside the catalog read" });
   await store.createTask("later", {

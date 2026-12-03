@@ -1,8 +1,8 @@
 import { readTemporaryWorkspace } from "./temporary-workspaces.js";
-import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { withFileLock } from "../storage/file-lock.js";
-import { atomicWrite } from "../storage/atomic-file.js";
+import type { SqlTransaction } from "../storage/project-data/database.js";
+import { withExistingLocalIndex, withLocalIndex } from "../storage/local-index.js";
 import {
   id,
   now,
@@ -14,7 +14,6 @@ import {
   type TaskStatus
 } from "../domain/types.js";
 import { publishTaskArtifact, type Artifact } from "./artifact-store.js";
-import { readProject, readProjects, type ProjectRecord } from "./project-catalog.js";
 
 export type { Artifact } from "./artifact-store.js";
 
@@ -51,13 +50,6 @@ export type TaskPatch = Partial<
 
 export interface TaskUpdateOptions {
   preserveUpdatedAt?: boolean;
-  /** Project metadata transactions can resume after a verified local writer exits. */
-  recoverDeadOwner?: boolean;
-}
-
-export interface TaskReadOptions {
-  /** Projects already read for a batch of Tasks, so each read does not open the index. */
-  projects?: ProjectRecord[];
 }
 
 export interface WorkspaceStore {
@@ -118,200 +110,128 @@ export class LocalWorkspaceStore implements WorkspaceStore {
   async createTask(taskId: string, metadata: TaskMetadata = {}): Promise<string> {
     await validateTemporaryRoot(metadata);
     const path = this.taskPath(taskId);
-    // One write opens a Task. Its layout and context files are created with the
-    // record, not repaired for a record that already exists.
-    const taskFile = join(path, "task.json");
-    const existing = await stat(taskFile).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return undefined;
-      throw error;
-    });
-    if (existing) return path;
-    return this.initializeTask(path, taskId, metadata);
+    // One insert opens a Task. Its layout and context files are created before
+    // the record, not repaired for a record that already exists.
+    if (await this.find(taskId)) return path;
+    await prepareTaskDirectory(path);
+    await this.insert(taskId, metadata);
+    return path;
   }
 
   /** Publish a newly allocated project Task only after its creation event is durable. */
   async createNewTask(taskId: string, metadata: TaskMetadata): Promise<void> {
-    const destination = this.taskPath(taskId);
     await validateTemporaryRoot(metadata);
+    const path = this.taskPath(taskId);
     await mkdir(this.root, { recursive: true });
-    // '+' cannot occur in Task IDs, so listings cannot adopt a staging directory.
-    const staging = await mkdtemp(join(this.root, ".creating+"));
+    // A fresh id owns its directory; an existing one is refused here.
+    await mkdir(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "EEXIST") throw new Error(`task already exists: ${taskId}`);
+      throw error;
+    });
     try {
-      await this.initializeTask(staging, taskId, metadata);
-      await rename(staging, destination);
+      await prepareTaskDirectory(path);
+      if (!(await this.insert(taskId, metadata))) throw new Error(`task already exists: ${taskId}`);
     } catch (error) {
-      await rm(staging, { recursive: true, force: true });
+      await rm(path, { recursive: true, force: true });
       throw error;
     }
   }
 
-  private async initializeTask(path: string, taskId: string, metadata: TaskMetadata): Promise<string> {
-    await mkdir(join(path, "artifacts"), { recursive: true });
-    await mkdir(join(path, "agents", "main", "work"), { recursive: true });
-    await mkdir(join(path, "agents", "main", "context"), { recursive: true });
-    await mkdir(join(path, "agents", "coordinator"), { recursive: true });
-    await mkdir(join(path, "agents", "subagents"), { recursive: true });
-    await mkdir(join(path, "sessions"), { recursive: true });
-    await mkdir(join(path, "runs"), { recursive: true });
-    try {
-      await writeFile(join(path, "agents", "main", "context", "messages.json"), "[]\n", { flag: "wx" });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    try {
-      await writeFile(
-        join(path, "agents", "main", "context", "state.json"),
-        `${JSON.stringify({ version: 1, contextEpoch: 0 }, null, 2)}\n`,
-        { flag: "wx" }
-      );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    }
-    try {
-      const createdAt = new Date().toISOString();
-      await writeFile(
-        join(path, "task.json"),
-        `${JSON.stringify(
-          {
-            taskId,
-            layoutVersion: 3,
-            status: "created",
-            version: 1,
-            createdAt,
-            updatedAt: createdAt,
-            ...stored(metadata),
-            completion: normalizeCompletion(metadata.completion, "created")
-          },
-          null,
-          2
-        )}\n`,
-        { flag: "wx" }
-      );
-    } catch (error) {
-      // Another process opened this Task while its directories were prepared.
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") return path;
-      throw error;
-    }
-    await appendFile(
-      join(path, "task_events.jsonl"),
-      `${JSON.stringify({ eventId: id("task-event"), type: "task.created", taskId, occurredAt: now(), payload: { goal: metadata.goal, completion: normalizeCompletion(metadata.completion, "created") } })}\n`,
-      "utf8"
+  /** Insert the record and its creation event; false when another process opened the Task first. */
+  private async insert(taskId: string, metadata: TaskMetadata): Promise<boolean> {
+    const createdAt = now();
+    const completion = normalizeCompletion(metadata.completion, "created");
+    const record = {
+      taskId,
+      layoutVersion: 3,
+      status: "created",
+      version: 1,
+      createdAt,
+      updatedAt: createdAt,
+      ...stored(metadata),
+      completion
+    };
+    return withLocalIndex(
+      this.root,
+      async (index) => {
+        const inserted = await index.execute("INSERT OR IGNORE INTO tasks (task_id, record) VALUES (?, ?)", [
+          taskId,
+          JSON.stringify(record)
+        ]);
+        if (!inserted) return false;
+        await appendFile(
+          join(this.taskPath(taskId), "task_events.jsonl"),
+          `${JSON.stringify({ eventId: id("task-event"), type: "task.created", taskId, occurredAt: now(), payload: { goal: metadata.goal, completion } })}\n`,
+          "utf8"
+        );
+        return true;
+      },
+      "write"
     );
-    return path;
   }
 
-  async readTask(taskId: string, options: TaskReadOptions = {}): Promise<TaskRecord> {
-    const path = join(this.taskPath(taskId), "task.json");
-    try {
-      const value = JSON.parse(await readFile(path, "utf8")) as Partial<TaskRecord> & { createdAt?: string };
-      const createdAt = value.createdAt ?? new Date(0).toISOString();
-      await validateTemporaryRoot(value);
-      const projectId = typeof value.projectId === "string" ? value.projectId : undefined;
-      // A project Task keeps only its project id; the folder lives in the local index.
-      const project = projectId
-        ? options.projects
-          ? options.projects.find((entry) => entry.projectId === projectId)
-          : await readProject(this.root, projectId)
-        : undefined;
-      return {
-        taskId,
-        layoutVersion: value.layoutVersion ?? 2,
-        status: value.status ?? "created",
-        goal: value.goal,
-        title: typeof value.title === "string" ? value.title : undefined,
-        catalogOnlyVersion: value.catalogOnlyVersion === value.version ? value.catalogOnlyVersion : undefined,
-        pinned: value.pinned === true,
-        archived: value.archived === true,
-        model: value.model,
-        temporaryWorkspaceRoot: value.temporaryWorkspaceRoot,
-        projectId,
-        projectDirectory: projectId
-          ? project?.projectDirectory
-          : typeof value.projectDirectory === "string"
-            ? value.projectDirectory
-            : undefined,
-        constraints: value.constraints,
-        successCriteria: value.successCriteria,
-        capabilities: normalizeCapabilities(value.capabilities),
-        activeRunId: value.activeRunId,
-        pause: normalizeRunPause(value.pause),
-        lastError: value.lastError,
-        createdAt,
-        updatedAt: value.updatedAt ?? createdAt,
-        completedAt: value.completedAt,
-        completion: normalizeCompletion(value.completion, value.status),
-        version: value.version ?? 1
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT")
-        throw new TaskNotFound(`unknown task: ${taskId}`);
-      throw error;
-    }
+  async readTask(taskId: string): Promise<TaskRecord> {
+    const task = await this.find(taskId);
+    if (!task) throw new TaskNotFound(`unknown task: ${taskId}`);
+    return task;
+  }
+
+  private async find(taskId: string): Promise<TaskRecord | undefined> {
+    const rows = await withExistingLocalIndex(this.root, (index) => queryTasks(index, taskId));
+    return rows?.length ? taskRecord(rows[0]) : undefined;
   }
 
   /** Conversations, for the sidebar, newest first. */
   async listTasks(): Promise<TaskRecord[]> {
-    let entries;
-    try {
-      entries = await readdir(this.root, { withFileTypes: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-      throw error;
-    }
+    const rows = (await withExistingLocalIndex(this.root, (index) => queryTasks(index))) ?? [];
     const tasks: TaskRecord[] = [];
-    const readOptions = { projects: entries.length ? await readProjects(this.root) : [] };
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !/^[a-zA-Z0-9._-]+$/.test(entry.name)) continue;
+    // A temporary workspace removed or damaged outside the app hides only its
+    // own conversation; reading that conversation alone still reports why.
+    for (const row of rows)
       try {
-        tasks.push(await this.readTask(entry.name, readOptions));
-        // eslint-disable-next-line no-restricted-syntax -- 根目录下还混着非任务目录和写坏的 task.json，读不了只跳过这一项，其余会话照常列出
-      } catch {
-        /* ignore unrelated directories */
+        tasks.push(await taskRecord(row));
+      } catch (error) {
+        console.warn(
+          `会话 ${row.taskId} 无法读取，已从列表中略过：${error instanceof Error ? error.message : String(error)}`
+        );
       }
-    }
     return tasks.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
   async updateTask(taskId: string, patch: TaskPatch, options: TaskUpdateOptions = {}): Promise<TaskRecord> {
-    const taskPath = this.taskPath(taskId);
-    const taskFile = join(taskPath, "task.json");
-    return withFileLock(
-      taskFile,
-      async () => {
-        const current = await this.readTask(taskId);
-        const next: TaskRecord = {
-          ...current,
-          ...patch,
-          completion: patch.completion
-            ? normalizeCompletion({ ...current.completion, ...patch.completion }, current.status)
-            : current.completion,
-          updatedAt: options.preserveUpdatedAt ? current.updatedAt : now(),
-          catalogOnlyVersion: Object.keys(patch).every((field) =>
-            ["title", "pinned", "archived"].includes(field)
-          )
-            ? current.version + 1
-            : undefined,
-          version: current.version + 1
-        };
-        await validateTemporaryRoot(next);
-        await atomicWrite(taskFile, `${JSON.stringify({ layoutVersion: 2, ...stored(next) }, null, 2)}\n`, {
-          createParent: false
-        });
-        await appendFile(
-          join(taskPath, "task_events.jsonl"),
-          `${JSON.stringify({ eventId: id("task-event"), type: "task.metadata_updated", taskId, fields: Object.keys(patch), occurredAt: now() })}\n`,
-          "utf8"
-        );
-        return next;
-      },
-      { recoverDeadOwner: options.recoverDeadOwner }
-    );
+    return this.rewrite(taskId, async (current) => {
+      const next: TaskRecord = {
+        ...current,
+        ...patch,
+        completion: patch.completion
+          ? normalizeCompletion({ ...current.completion, ...patch.completion }, current.status)
+          : current.completion,
+        updatedAt: options.preserveUpdatedAt ? current.updatedAt : now(),
+        catalogOnlyVersion: Object.keys(patch).every((field) =>
+          ["title", "pinned", "archived"].includes(field)
+        )
+          ? current.version + 1
+          : undefined,
+        version: current.version + 1
+      };
+      await validateTemporaryRoot(next);
+      return {
+        next,
+        event: { type: "task.metadata_updated", taskId, fields: Object.keys(patch) }
+      };
+    });
   }
 
   async deleteTask(taskId: string): Promise<void> {
-    const taskPath = this.taskPath(taskId);
     await this.readTask(taskId);
-    await rm(taskPath, { recursive: true, force: false });
+    // The directory goes first, so a removal that fails part way leaves the
+    // Task listed and the user can delete it again.
+    await rm(this.taskPath(taskId), { recursive: true, force: true });
+    await withLocalIndex(
+      this.root,
+      (index) => index.execute("DELETE FROM tasks WHERE task_id = ?", [taskId]),
+      "write"
+    );
   }
 
   async transitionTask(
@@ -319,11 +239,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
     status: TaskStatus,
     details: { runId?: string; error?: string; reason?: string; completion?: Partial<TaskCompletion> } = {}
   ): Promise<TaskRecord> {
-    const taskPath = this.taskPath(taskId);
-    const taskFile = join(taskPath, "task.json");
-    await mkdir(taskPath, { recursive: true });
-    return withFileLock(taskFile, async () => {
-      const current = await this.readTask(taskId);
+    return this.rewrite(taskId, async (current) => {
       const next = transitionTask(current, status);
       if (status === "running" && !details.completion) {
         // A new Main turn or a late callback reopens the task. Never carry a
@@ -340,13 +256,9 @@ export class LocalWorkspaceStore implements WorkspaceStore {
       if (details.runId) next.activeRunId = details.runId;
       if (details.error) next.lastError = details.error;
       if (status === "running") next.completedAt = undefined;
-      await atomicWrite(taskFile, `${JSON.stringify({ layoutVersion: 2, ...stored(next) }, null, 2)}\n`, {
-        createParent: false
-      });
-      await appendFile(
-        join(taskPath, "task_events.jsonl"),
-        `${JSON.stringify({
-          eventId: id("task-event"),
+      return {
+        next,
+        event: {
           type: "task.status_changed",
           taskId,
           status,
@@ -354,13 +266,42 @@ export class LocalWorkspaceStore implements WorkspaceStore {
           runId: details.runId ?? current.activeRunId,
           reason: details.reason,
           error: details.error,
-          completion: next.completion,
-          occurredAt: now()
-        })}\n`,
-        "utf8"
-      );
-      return next;
+          completion: next.completion
+        }
+      };
     });
+  }
+
+  /**
+   * Read, change and write one Task record in a single index transaction.
+   *
+   * The event is appended before the commit: a Task whose directory was
+   * removed fails here and keeps its record. A commit that fails afterwards
+   * leaves one event without its change; nothing replays the event log.
+   */
+  private async rewrite(
+    taskId: string,
+    change: (current: TaskRecord) => Promise<{ next: TaskRecord; event: Record<string, unknown> }>
+  ): Promise<TaskRecord> {
+    return withLocalIndex(
+      this.root,
+      async (index) => {
+        const rows = await queryTasks(index, taskId);
+        if (!rows.length) throw new TaskNotFound(`unknown task: ${taskId}`);
+        const { next, event } = await change(await taskRecord(rows[0]));
+        await index.execute("UPDATE tasks SET record = ? WHERE task_id = ?", [
+          JSON.stringify(stored(next)),
+          taskId
+        ]);
+        await appendFile(
+          join(this.taskPath(taskId), "task_events.jsonl"),
+          `${JSON.stringify({ eventId: id("task-event"), ...event, occurredAt: now() })}\n`,
+          "utf8"
+        );
+        return next;
+      },
+      "write"
+    );
   }
 
   async createRun(taskId: string, runId: string): Promise<string> {
@@ -439,6 +380,81 @@ function stored<T extends Pick<TaskRecord, "projectId" | "projectDirectory">>(
   if (!task.projectId) return task;
   const { projectDirectory: _directory, ...rest } = task;
   return rest;
+}
+
+interface TaskRow {
+  taskId: string;
+  record: string;
+  projectDirectory: string | null;
+}
+
+/** A project Task's folder comes from its project in the same index. */
+function queryTasks(index: SqlTransaction, taskId?: string): Promise<TaskRow[]> {
+  return index.query<TaskRow>(
+    `SELECT t.task_id AS taskId, t.record, p.project_directory AS projectDirectory
+       FROM tasks t LEFT JOIN projects p ON p.project_id = json_extract(t.record, '$.projectId')
+     ${taskId === undefined ? "" : "WHERE t.task_id = ?"}`,
+    taskId === undefined ? [] : [taskId]
+  );
+}
+
+async function taskRecord(row: TaskRow): Promise<TaskRecord> {
+  const value = JSON.parse(row.record) as Partial<TaskRecord> & { createdAt?: string };
+  const createdAt = value.createdAt ?? new Date(0).toISOString();
+  await validateTemporaryRoot(value);
+  const projectId = typeof value.projectId === "string" ? value.projectId : undefined;
+  return {
+    taskId: row.taskId,
+    layoutVersion: value.layoutVersion ?? 2,
+    status: value.status ?? "created",
+    goal: value.goal,
+    title: typeof value.title === "string" ? value.title : undefined,
+    catalogOnlyVersion: value.catalogOnlyVersion === value.version ? value.catalogOnlyVersion : undefined,
+    pinned: value.pinned === true,
+    archived: value.archived === true,
+    model: value.model,
+    temporaryWorkspaceRoot: value.temporaryWorkspaceRoot,
+    projectId,
+    projectDirectory: projectId
+      ? (row.projectDirectory ?? undefined)
+      : typeof value.projectDirectory === "string"
+        ? value.projectDirectory
+        : undefined,
+    constraints: value.constraints,
+    successCriteria: value.successCriteria,
+    capabilities: normalizeCapabilities(value.capabilities),
+    activeRunId: value.activeRunId,
+    pause: normalizeRunPause(value.pause),
+    lastError: value.lastError,
+    createdAt,
+    updatedAt: value.updatedAt ?? createdAt,
+    completedAt: value.completedAt,
+    completion: normalizeCompletion(value.completion, value.status),
+    version: value.version ?? 1
+  };
+}
+
+/** A Task's directories and empty Main context, created before its record. */
+async function prepareTaskDirectory(path: string): Promise<void> {
+  for (const directory of [
+    "artifacts",
+    join("agents", "main", "work"),
+    join("agents", "main", "context"),
+    join("agents", "coordinator"),
+    join("agents", "subagents"),
+    "sessions",
+    "runs"
+  ])
+    await mkdir(join(path, directory), { recursive: true });
+  for (const [file, content] of [
+    ["messages.json", "[]\n"],
+    ["state.json", `${JSON.stringify({ version: 1, contextEpoch: 0 }, null, 2)}\n`]
+  ])
+    try {
+      await writeFile(join(path, "agents", "main", "context", file), content, { flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
 }
 
 /**

@@ -263,8 +263,7 @@ export class MainSupervisor {
   }
 
   private async listTasks(): Promise<string[]> {
-    // Only Task directories: a workspace root can also hold resources or
-    // temporary-space markers, and those never own a Main.
+    // Only Tasks recorded in the local index; other directories in the root never own a Main.
     const tasks = await new LocalWorkspaceStore(this.options.workspaceRoot).listTasks();
     return tasks.map((task) => task.taskId);
   }

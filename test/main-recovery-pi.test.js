@@ -12,6 +12,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { killFixtureMain } from "./fixtures/main-processes.mjs";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { listenOnLocalHttpPort } from "../dist/src/platform/local-http-port.js";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 const { mainInputPath, saveMainInput } = await import("../dist/src/runtime/main-continuation.js");
 const { LocalWorkspaceStore } = await import("../dist/src/workspace/workspace-store.js");
 const { DurableScheduler, InboxStore } = await import("../dist/src/runtime/scheduler.js");
@@ -598,7 +599,7 @@ for (const action of ["cancel", "shutdown"]) {
         // The resident Main is not a child of the backend: the shutdown ends
         // the backend only, and the still-active final response keeps the
         // provisional finish_task completion it recorded.
-        const stored = JSON.parse(await readFile(join(local.workspaceRoot, taskId, "task.json"), "utf8"));
+        const stored = await readTaskRecord(local.workspaceRoot, taskId);
         assert.equal(stored.status, "completed");
         assert.equal(stored.completion.signal, "finish_task");
         assert.equal(stored.activeRunId, run.runId);
@@ -646,9 +647,7 @@ test(
       if (!killed && !body.messages.some((m) => m.role === "tool")) {
         const taskId = "wait-receipt-sigkill";
         if (!runId) {
-          runId = JSON.parse(
-            await readFile(join(local.workspaceRoot, taskId, "task.json"), "utf8")
-          ).activeRunId;
+          runId = (await readTaskRecord(local.workspaceRoot, taskId)).activeRunId;
         }
         const scheduler = new DurableScheduler(
           join(local.workspaceRoot, taskId, "runs", runId, "queue.json")

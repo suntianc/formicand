@@ -28,6 +28,7 @@ import { createSessionExport } from "../dist/src/storage/session-export.js";
 import { exportCliSession } from "../scripts/cli-session-export.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { CombinedAutocompleteProvider } from "@earendil-works/pi-tui";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 const exec = promisify(execFile);
 const entry = resolve(process.env.FORMICAND_TEST_CLI_ENTRY || "scripts/formicand.mjs");
 const piStartupTimeoutMs = 45_000;
@@ -217,7 +218,7 @@ async function fixture(t) {
 test("offline Formicand exports resolve nested session IDs, preserve branches, metadata and source bytes", async (t) => {
   const f = await fixture(t),
     before = await readFile(f.sessionPath),
-    taskBefore = await readFile(join(f.workspace, f.taskId, "task.json"));
+    taskBefore = await readTaskRecord(f.workspace, f.taskId);
   const result = JSON.parse((await f.run(["session", "export", f.sessionId])).stdout);
   assert.match(result.outputPath, /formicand-session-.*\.json$/);
   const raw = await readFile(result.outputPath, "utf8"),
@@ -239,7 +240,7 @@ test("offline Formicand exports resolve nested session IDs, preserve branches, m
   assert.ok(!raw.includes(f.searchKey));
   for (const key of f.secrets) assert.ok(!raw.includes(key));
   assert.deepEqual(await readFile(f.sessionPath), before);
-  assert.deepEqual(await readFile(join(f.workspace, f.taskId, "task.json")), taskBefore);
+  assert.deepEqual(await readTaskRecord(f.workspace, f.taskId), taskBefore);
   await assert.rejects(f.run(["session", "export", f.sessionId]), /导出文件已存在/);
   await f.run(["session", "export", f.sessionId.slice(0, 8), "--force"]);
   const htmlResult = JSON.parse((await f.run(["start", "--export", f.sessionPath])).stdout);

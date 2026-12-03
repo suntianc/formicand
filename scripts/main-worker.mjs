@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { formicandDataPaths } from "./data-home.cjs";
 import { capacityReceipt, openMainCapacityGate } from "./main-capacity-gate.mjs";
+import { readStoredTask } from "../dist/src/storage/local-index.js";
 
 // A small independent wake worker for long-running Tasks. It does not make
 // semantic decisions: it only starts a resumable Main session when durable
@@ -39,7 +40,7 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 try {
   while (!stopped) {
-    const wake = await readWakeState(taskRoot);
+    const wake = await readWakeState(workspaceRoot, taskId);
     if (wake.shouldWake) {
       const runId = wake.runId ?? process.env.FORMICAND_RUN_ID ?? `main-${taskId}`;
       const external = capacity?.external;
@@ -115,8 +116,10 @@ try {
   await lock.release();
 }
 
-async function readWakeState(root) {
-  const task = await readJson(join(root, "task.json"), {});
+async function readWakeState(workspaceRoot, taskId) {
+  const root = join(workspaceRoot, taskId);
+  const record = await readStoredTask(workspaceRoot, taskId);
+  const task = record === undefined ? {} : JSON.parse(record);
   const runId = typeof task.activeRunId === "string" ? task.activeRunId : undefined;
   const inbox = runId
     ? await readJson(join(root, "runs", runId, "agents", "main", "inbox-store.json"), [])

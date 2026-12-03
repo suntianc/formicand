@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
+import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 
 /**
  * Real Tasks, real durable logs: the Runs view is read from the same files a
@@ -71,24 +72,16 @@ export async function seedPulseLane(
     completedAt
   }
 ) {
-  const taskPath = join(dashboard.workspaceRoot, taskId, "task.json");
-  const task = JSON.parse(await readFile(taskPath, "utf8"));
-  await writeFile(
-    taskPath,
-    `${JSON.stringify(
-      {
-        ...task,
-        ...(title ? { title } : {}),
-        status,
-        ...(activeRunId ? { activeRunId: runId } : {}),
-        createdAt: new Date(createdAt).toISOString(),
-        updatedAt: new Date(completedAt ?? clock.base).toISOString(),
-        ...(completedAt ? { completedAt: new Date(completedAt).toISOString() } : {})
-      },
-      null,
-      2
-    )}\n`
-  );
+  const task = await readTaskRecord(dashboard.workspaceRoot, taskId);
+  await writeTaskRecord(dashboard.workspaceRoot, taskId, {
+    ...task,
+    ...(title ? { title } : {}),
+    status,
+    ...(activeRunId ? { activeRunId: runId } : {}),
+    createdAt: new Date(createdAt).toISOString(),
+    updatedAt: new Date(completedAt ?? clock.base).toISOString(),
+    ...(completedAt ? { completedAt: new Date(completedAt).toISOString() } : {})
+  });
   const runRoot = join(dashboard.workspaceRoot, taskId, "runs", runId);
   await mkdir(runRoot, { recursive: true });
   await writeFile(

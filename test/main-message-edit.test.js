@@ -675,40 +675,7 @@ test("editing archives a merged v1 request snapshot that independently passes va
   assert.equal((await reqStore.read()).state, "completed");
 });
 
-test("legacy 5-path edit transaction rolls back cleanly and clears extraneous sidecar", async (t) => {
-  const f = await fixture(t);
-  const txPath = join(f.root, "task", "sessions", "main", "edit-transaction.json");
-  const reqPath = mainRequestPath(f.root, "task");
-  const statePath = mainRequestStatePath(f.root, "task");
-  const context = mainContextPaths(f.root, "task");
-  await writeFile(reqPath, "LEGACY_BASE_BYTES");
-  await writeFile(statePath, "EXTRANEOUS_SIDECAR");
-  const legacyTx = {
-    version: 1,
-    taskId: "task",
-    runId: "new-run",
-    phase: "prepared",
-    intent: { editId: f.request.editId, prompt: "replacement" },
-    before: [
-      {
-        path: join(f.root, "task", "task.json"),
-        bytes: await readFile(join(f.root, "task", "task.json"), "utf8")
-      },
-      { path: join(f.root, "task", "sessions", "main", "versions.json"), bytes: null },
-      { path: context.messages, bytes: await readFile(context.messages, "utf8") },
-      { path: context.state, bytes: await readFile(context.state, "utf8") },
-      { path: reqPath, bytes: "LEGACY_BASE_BYTES" }
-    ]
-  };
-  await writeFile(txPath, JSON.stringify(legacyTx));
-  await writeFile(reqPath, "MUTATED_BASE");
-  await assert.equal(await recoverMessageEditTransaction(f.root, "task"), true);
-  assert.equal(await readFile(reqPath, "utf8"), "LEGACY_BASE_BYTES");
-  await assert.rejects(readFile(statePath), { code: "ENOENT" });
-  await assert.rejects(readFile(txPath), { code: "ENOENT" });
-});
-
-test("6-path edit transactions recover by phase (prepared & launch_ready) before downgrade without active transaction leftover", async (t) => {
+test("5-path edit transactions recover by phase (prepared & launch_ready) before downgrade without active transaction leftover", async (t) => {
   for (const phase of ["prepared", "launch_ready"]) {
     await t.test(phase, async (t) => {
       const f = await fixture(t);
@@ -725,9 +692,9 @@ test("6-path edit transactions recover by phase (prepared & launch_ready) before
       await prepareMessageEdit(f.root, "task", f.request, "edited", "new-run");
       const txPath = join(f.root, "task", "sessions", "main", "edit-transaction.json");
       const tx = JSON.parse(await readFile(txPath, "utf8"));
-      assert.equal(tx.before.length, 6);
-      assert.equal(tx.before[5].path, statePath);
-      assert.equal(tx.before[5].bytes, null);
+      assert.equal(tx.before.length, 5);
+      assert.equal(tx.before[4].path, statePath);
+      assert.equal(tx.before[4].bytes, null);
       if (phase === "launch_ready") {
         const input = {
           ...old,
@@ -825,8 +792,8 @@ test(
       const tx = JSON.parse(
         await readFile(join(f.root, "task", "sessions", "main", "edit-transaction.json"), "utf8")
       );
-      const baseEntry = tx.before[4];
-      const sidecarEntry = tx.before[5];
+      const baseEntry = tx.before[3];
+      const sidecarEntry = tx.before[4];
       assert.ok(baseEntry.bytes !== null);
       if (sidecarEntry.bytes !== null) {
         assert.equal(JSON.parse(sidecarEntry.bytes).snapshotChecksum, JSON.parse(baseEntry.bytes).checksum);
@@ -1152,7 +1119,7 @@ test("launch_ready recovery archives journal without forcing waiting while the e
   assert.equal((await store.readTask("task")).status, "waiting");
 });
 
-test("rollback interrupted after restoring task.json from launch_ready persists rolling_back so same-process and restart recovery restore original task", async (t) => {
+test("rollback interrupted after restoring the Task record from launch_ready persists rolling_back so same-process and restart recovery restore original task", async (t) => {
   if (process.platform === "win32") return;
   for (const mode of ["same-process", "restart"]) {
     await t.test(mode, async (t) => {
@@ -1185,7 +1152,8 @@ test("rollback interrupted after restoring task.json from launch_ready persists 
 
       const txPath = join(f.root, "task", "sessions", "main", "edit-transaction.json");
       const sessionsDir = join(f.root, "task", "sessions", "main");
-      const taskJsonPath = join(f.root, "task", "task.json");
+      const versionsPath = join(sessionsDir, "versions.json");
+      const indexUrl = JSON.stringify(pathToFileURL(resolve("dist/src/storage/local-index.js")).href);
       const modUrl = JSON.stringify(
         pathToFileURL(resolve("dist/src/runtime/main-message-edit-transaction.js")).href
       );
@@ -1193,12 +1161,14 @@ test("rollback interrupted after restoring task.json from launch_ready persists 
         pathToFileURL(resolve("dist/src/dashboard/workspace-directory.js")).href
       );
 
-      // Interrupt rollback RIGHT AFTER task.json has been restored back to old-run (before versions/retry restore).
+      // Interrupt rollback right after the Task record is restored to old-run and the first file is written back.
       const phase1Out = await childProcess(`
         import fsPromises from "node:fs/promises";
         import { syncBuiltinESMExports } from "node:module";
         const sessionsDir = ${JSON.stringify(sessionsDir)};
-        const taskJsonPath = ${JSON.stringify(taskJsonPath)};
+        const versionsPath = ${JSON.stringify(versionsPath)};
+        const { readStoredTask } = await import(${indexUrl});
+        const storedTask = async () => JSON.parse(await readStoredTask(${JSON.stringify(f.root)}, "task"));
         const txPath = ${JSON.stringify(txPath)};
         const root = ${JSON.stringify(f.root)};
         let taskRestored = false;
@@ -1208,7 +1178,7 @@ test("rollback interrupted after restoring task.json from launch_ready persists 
         const origOpen = fsPromises.open;
         fsPromises.rename = async function (src, dst, ...rest) {
           const out = await origRename.call(this, src, dst, ...rest);
-          if (!injectedOnce && String(dst) === taskJsonPath) {
+          if (!injectedOnce && String(dst) === versionsPath) {
             injectedOnce = true;
             taskRestored = true;
             failSync = true;
@@ -1221,7 +1191,7 @@ test("rollback interrupted after restoring task.json from launch_ready persists 
             const origSync = handle.sync.bind(handle);
             handle.sync = async () => {
               if (failSync) {
-                const err = new Error("EIO: interrupted mid-rollback after task.json restore");
+                const err = new Error("EIO: interrupted mid-rollback after the Task record restore");
                 err.code = "EIO";
                 throw err;
               }
@@ -1239,7 +1209,7 @@ test("rollback interrupted after restoring task.json from launch_ready persists 
         await assert.rejects(rollback(), { code: "EIO" });
         await assert.rejects(rollback(), { code: "EIO" });
         assert.equal(taskRestored, false);
-        assert.equal(JSON.parse(await fsPromises.readFile(taskJsonPath)).activeRunId, "aborted-launch-run");
+        assert.equal((await storedTask()).activeRunId, "aborted-launch-run");
         failSync = false;
         let rollbackErr = null;
         try {
@@ -1248,7 +1218,7 @@ test("rollback interrupted after restoring task.json from launch_ready persists 
           rollbackErr = err.code ?? err.message;
         }
         const txAfterInterrupt = JSON.parse(await fsPromises.readFile(txPath, "utf8"));
-        const taskAfterInterrupt = JSON.parse(await fsPromises.readFile(taskJsonPath, "utf8"));
+        const taskAfterInterrupt = await storedTask();
         let sameProcessLocated = null;
         if (${JSON.stringify(mode)} === "same-process") {
           failSync = false;

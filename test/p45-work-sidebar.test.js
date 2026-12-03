@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { createProjectController } from "../web/assets/controllers/project-controller.js";
+import { readTaskRecord, writeTaskRecord } from "./task-record-fixture.mjs";
 
 const project = (id, tasks = []) => ({
   projectId: id,
@@ -194,12 +195,12 @@ test("the catalog reports a pending question only while Main can still be waitin
     body: JSON.stringify({ taskId: "catalog-question", goal: "等待回答" })
   });
   assert.equal(response.status, 201);
-  const taskPath = join(dashboard.workspaceRoot, "catalog-question", "task.json");
-  const task = JSON.parse(await readFile(taskPath, "utf8"));
-  await writeFile(
-    taskPath,
-    `${JSON.stringify({ ...task, status: "waiting", activeRunId: "run-question" }, null, 2)}\n`
-  );
+  const task = await readTaskRecord(dashboard.workspaceRoot, "catalog-question");
+  await writeTaskRecord(dashboard.workspaceRoot, "catalog-question", {
+    ...task,
+    status: "waiting",
+    activeRunId: "run-question"
+  });
   const requests = join(dashboard.workspaceRoot, "catalog-question", "human", "requests");
   await mkdir(requests, { recursive: true });
   const requestPath = join(requests, "question-1.json");

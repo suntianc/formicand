@@ -8,6 +8,7 @@ import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { recordCliSessionBinding, resolveCliSession } from "../scripts/cli-session.mjs";
 import { alignSelectedTaskSession } from "../scripts/main-session.mjs";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "formicand-session-binding-"));
@@ -170,11 +171,10 @@ test("an explicit existing Task cannot silently move into a different session pr
   await f.record();
   f.flush();
   await f.store.createTask("foreign", { projectDirectory: join(f.root, "foreign") });
-  const taskFile = join(f.workspaceRoot, "foreign", "task.json");
-  const taskBefore = await readFile(taskFile, "utf8"),
+  const taskBefore = await readTaskRecord(f.workspaceRoot, "foreign"),
     sessionBefore = await readFile(f.session.getSessionFile(), "utf8");
   await assert.rejects(f.choose({ explicitTaskId: "foreign" }), /project.*session|项目.*会话/);
-  assert.equal(await readFile(taskFile, "utf8"), taskBefore);
+  assert.deepEqual(await readTaskRecord(f.workspaceRoot, "foreign"), taskBefore);
   assert.equal(await readFile(f.session.getSessionFile(), "utf8"), sessionBefore);
 });
 

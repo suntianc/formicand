@@ -62,7 +62,6 @@ test(
     await store.createRun("task", "run");
     const queuePath = join(root, "task", "runs", "run", "queue.json");
     const inboxPath = join(root, "task", "runs", "run", "agents", "main", "inbox-store.json");
-    const taskPath = join(root, "task", "task.json");
     await new DurableScheduler(queuePath).enqueue({
       stepId: "call-locked",
       taskId: "task",
@@ -84,7 +83,7 @@ test(
     });
 
     const pid = await deadPid();
-    for (const path of [queuePath, inboxPath, taskPath]) await forgeAbandonedLock(path, pid);
+    for (const path of [queuePath, inboxPath]) await forgeAbandonedLock(path, pid);
 
     // Each of these takes the lock a killed Main could have been holding when
     // it died. Waiting for the stale TTL here is what stalled a task detail
@@ -93,10 +92,8 @@ test(
     assert.equal((await new DurableScheduler(queuePath).list()).length, 1);
     assert.equal((await new InboxStore(inboxPath).list("main")).length, 1);
     assert.equal((await store.readTask("task")).taskId, "task");
-    // A write, not only a read: the transition takes the same lock.
-    await store.transitionTask("task", "running", { runId: "run" });
     assert.ok(Date.now() - started < 10_000, `locks were not reclaimed in time (${Date.now() - started}ms)`);
-    for (const path of [queuePath, inboxPath, taskPath]) assert.equal(existsSync(`${path}.lock`), false);
+    for (const path of [queuePath, inboxPath]) assert.equal(existsSync(`${path}.lock`), false);
   }
 );
 

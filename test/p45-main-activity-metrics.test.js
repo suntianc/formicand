@@ -12,6 +12,7 @@ import { readTaskActivity } from "../dist/src/runtime/activity-metrics.js";
 import { createWorkspaceDirectory } from "../dist/src/dashboard/workspace-directory.js";
 import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { readTaskRecord, writeTaskRecord } from "./task-record-fixture.mjs";
 
 /**
  * Activity metrics for a running Main and its Subagents.
@@ -357,12 +358,12 @@ test("idle time is sampled as zero and the retained window is bounded", { timeou
   assert.equal(subagent.workRole, "reviewer");
 
   // A Run that ended stops growing: the same two reads hours apart are identical.
-  const taskFile = join(storage, "task", "task.json");
   const completedAt = new Date(recentMs + activity.sliceMs).toISOString();
-  await writeFile(
-    taskFile,
-    JSON.stringify({ ...JSON.parse(await readFile(taskFile, "utf8")), status: "completed", completedAt })
-  );
+  await writeTaskRecord(storage, "task", {
+    ...(await readTaskRecord(storage, "task")),
+    status: "completed",
+    completedAt
+  });
   const ended = await store.readTask("task");
   const first = await readTaskActivity({ storageRoot: storage, task: ended, nowMs: now });
   const second = await readTaskActivity({

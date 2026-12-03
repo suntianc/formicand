@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { atomicWriteDurable, durableRemove, syncDirectory } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
+import { readStoredTask, restoreStoredTask } from "../storage/local-index.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import { agentProcessRecordPath, type AgentProcessRecord } from "./agent-process.js";
 import { mainContextPaths } from "./main-context.js";
@@ -13,13 +14,15 @@ import { mainIsAlive, readHeartbeat } from "./main-heartbeat.js";
 import { processIsAlive, readProcessIdentity } from "./process-identity.js";
 
 interface EditTransaction {
-  version: 1;
+  version: 2;
   taskId: string;
   runId: string;
   phase: "prepared" | "launch_ready" | "rolling_back";
   intent: { editId: string; prompt: string };
   sessionFile?: string;
   input?: Awaited<ReturnType<typeof readMainInput>>;
+  /** The Task's stored record before the edit. */
+  task: string;
   before: Array<{ path: string; bytes: string | null }>;
   retiredHumanRequests?: string[];
 }
@@ -40,8 +43,9 @@ async function read(root: string, taskId: string): Promise<EditTransaction | und
   if (bytes === null) return;
   const value = JSON.parse(bytes) as EditTransaction;
   if (
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 事务文件从磁盘读出，旧版本写入的 version 不是 1 时必须拒绝恢复
-    value.version !== 1 ||
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 事务文件从磁盘读出，旧版本写入的 version 不是 2 时必须拒绝恢复
+    value.version !== 2 ||
+    typeof value.task !== "string" ||
     value.taskId !== taskId ||
     !/^[a-zA-Z0-9._-]+$/.test(value.runId) ||
     !["prepared", "launch_ready", "rolling_back"].includes(value.phase) ||
@@ -52,28 +56,25 @@ async function read(root: string, taskId: string): Promise<EditTransaction | und
   )
     throw new Error("编辑事务无法恢复，记录已保留。");
   const expected = snapshotPaths(root, taskId);
-  const legacy = legacySnapshotPaths(root, taskId);
-  const matches = (paths: string[]) =>
-    value.before.length === paths.length &&
-    value.before.every(
+  if (
+    value.before.length !== expected.length ||
+    !value.before.every(
       (entry, index) =>
-        entry.path === paths[index] && (entry.bytes === null || typeof entry.bytes === "string")
-    );
-  if (!matches(expected) && !matches(legacy)) throw new Error("编辑事务恢复路径无效，记录已保留。");
+        entry.path === expected[index] && (entry.bytes === null || typeof entry.bytes === "string")
+    )
+  )
+    throw new Error("编辑事务恢复路径无效，记录已保留。");
   return value;
 }
-function legacySnapshotPaths(root: string, taskId: string) {
+function snapshotPaths(root: string, taskId: string) {
   const context = mainContextPaths(root, taskId);
   return [
-    join(root, taskId, "task.json"),
     join(root, taskId, "sessions", "main", "versions.json"),
     context.messages,
     context.state,
-    mainRequestPath(root, taskId)
+    mainRequestPath(root, taskId),
+    mainRequestStatePath(root, taskId)
   ];
-}
-function snapshotPaths(root: string, taskId: string) {
-  return [...legacySnapshotPaths(root, taskId), mainRequestStatePath(root, taskId)];
 }
 export async function beginMessageEditTransaction(
   root: string,
@@ -89,7 +90,9 @@ export async function beginMessageEditTransaction(
   const paths = snapshotPaths(root, taskId);
   const requestPath = mainRequestPath(root, taskId);
   const requestStatePath = mainRequestStatePath(root, taskId);
-  const nonRequestPaths = paths.slice(0, 4);
+  const nonRequestPaths = paths.slice(0, 3);
+  const task = await readStoredTask(root, taskId);
+  if (task === undefined) throw new Error("要编辑的会话不存在。");
   const [nonRequestBefore, requestBefore] = await Promise.all([
     Promise.all(nonRequestPaths.map(async (target) => ({ path: target, bytes: await optional(target) }))),
     withFileLock(
@@ -102,10 +105,19 @@ export async function beginMessageEditTransaction(
     )
   ]);
   const before = [...nonRequestBefore, ...requestBefore];
-  if (before[1].bytes === null) before[1].bytes = JSON.stringify(baselineVersions);
+  if (before[0].bytes === null) before[0].bytes = JSON.stringify(baselineVersions);
   await atomic(
     path,
-    JSON.stringify({ version: 1, taskId, runId, phase: "prepared", before, intent, retiredHumanRequests })
+    JSON.stringify({
+      version: 2,
+      taskId,
+      runId,
+      phase: "prepared",
+      task,
+      before,
+      intent,
+      retiredHumanRequests
+    })
   );
   live.add(path);
 }
@@ -211,7 +223,7 @@ export async function rollbackMessageEditTransaction(root: string, taskId: strin
       return;
     }
     // Durably record that launch never started and rollback is underway BEFORE
-    // rejecting new input or mutating task.json, so an interrupted rollback from
+    // rejecting new input or restoring the Task record, so an interrupted rollback from
     // `launch_ready` always resumes rollback instead of failing run-id validation.
     if (value.phase === "launch_ready") {
       await atomic(path, JSON.stringify({ ...value, phase: "rolling_back" }));
@@ -234,19 +246,19 @@ export async function rollbackMessageEditTransaction(root: string, taskId: strin
         await atomic(inputRecordPath, JSON.stringify({ ...JSON.parse(bytes), accepted: false }));
     }
     const requestPath = mainRequestPath(root, taskId);
-    const requestStatePath = mainRequestStatePath(root, taskId);
-    for (const entry of value.before.slice(0, 4)) {
+    await restoreStoredTask(root, taskId, value.task);
+    for (const entry of value.before.slice(0, 3)) {
       if (entry.bytes === null) await durableRemove(entry.path);
       else await atomic(entry.path, entry.bytes);
     }
     await withFileLock(
       requestPath,
       async () => {
-        const requestEntry = value.before[4];
+        const requestEntry = value.before[3];
         if (requestEntry.bytes === null) await durableRemove(requestEntry.path);
         else await atomic(requestEntry.path, requestEntry.bytes);
-        const sidecarEntry = value.before.at(5);
-        if (!sidecarEntry || sidecarEntry.bytes === null) await durableRemove(requestStatePath);
+        const sidecarEntry = value.before[4];
+        if (sidecarEntry.bytes === null) await durableRemove(sidecarEntry.path);
         else await atomic(sidecarEntry.path, sidecarEntry.bytes);
       },
       { recoverDeadOwner: true }

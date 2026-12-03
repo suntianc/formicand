@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, writeFile, stat, rm } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 
 const execute = promisify(execFile);
 const entry = resolve(process.env.FORMICAND_TEST_CLI_ENTRY || "scripts/formicand.mjs");
@@ -102,13 +103,12 @@ test("invalid CLI flags, missing values, numeric limits and operands are rejecte
 test("unknown cancel options preserve the Task, and expected failures have concise Formicand errors", async (t) => {
   const f = await fixture(t);
   await f.run(["task", "create", "sample", "--goal", "Retain this task"]);
-  const path = join(f.workspace, "sample", "task.json");
-  const before = await readFile(path, "utf8");
+  const before = await readTaskRecord(f.workspace, "sample");
   await assert.rejects(
     f.run(["task", "cancel", "sample", "--workspcae", join(f.root, "other")]),
     /Unknown option/
   );
-  assert.equal(await readFile(path, "utf8"), before);
+  assert.deepEqual(await readTaskRecord(f.workspace, "sample"), before);
   await assert.rejects(f.run(["task", "status", "missing"]), (error) => {
     assert.match(error.stderr, /^Formicand: unknown task: missing\s*$/);
     assert.doesNotMatch(error.stderr, /formicand:|file:\/\/|Node\.js|\bat /);

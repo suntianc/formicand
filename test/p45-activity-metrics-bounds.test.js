@@ -11,6 +11,7 @@ import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { ACTIVITY_SLICE_MS, readTaskActivity } from "../dist/src/runtime/activity-metrics.js";
 import { createManagementEventClient } from "../web/assets/controllers/management-events.js";
+import { readTaskRecord } from "./task-record-fixture.mjs";
 
 /**
  * The bounds of the activity window.
@@ -213,7 +214,7 @@ test(
     assert.equal(typeof task.activity, "object");
     // The metrics are derived, so the durable record keeps its old shape and
     // needs no migration or backup rewrite.
-    const persisted = JSON.parse(await readFile(join(storage, "task", "task.json"), "utf8"));
+    const persisted = await readTaskRecord(storage, "task");
     assert.equal(persisted.activity, undefined);
     assert.equal(persisted.samples, undefined);
 

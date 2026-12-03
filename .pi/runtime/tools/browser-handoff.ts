@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -6,7 +5,7 @@ import { z } from "zod";
 import { windowsBrowserHandoffHome } from "../../../dist/src/platform/windows-browser-handoff.js";
 import { mainSessionTitleFromGoal } from "../../../dist/src/domain/main-session.js";
 import { BrowserHandoff, handoffCommand } from "../../../dist/src/gui/browser-handoff.js";
-import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
+import { LocalWorkspaceStore, TaskNotFound } from "../../../dist/src/workspace/workspace-store.js";
 import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 
@@ -15,9 +14,12 @@ export function registerBrowserHandoff(pi: ExtensionAPI, context: FormicandToolC
   if (!home) return;
   let receiver: Promise<BrowserHandoff> | undefined;
   async function currentLabel() {
-    const task = existsSync(join(context.taskWorkspace, "task.json"))
-      ? await new LocalWorkspaceStore(context.workspaceRoot).readTask(context.taskId)
-      : undefined;
+    const task = await new LocalWorkspaceStore(context.workspaceRoot)
+      .readTask(context.taskId)
+      .catch((error: unknown) => {
+        if (error instanceof TaskNotFound) return undefined;
+        throw error;
+      });
     const title = mainSessionTitleFromGoal(
       task?.title || task?.goal,
       basename(context.projectDirectory || context.taskWorkspace)

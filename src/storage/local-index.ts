@@ -1,3 +1,4 @@
+import { access } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { SqlTransaction } from "./project-data/database.js";
 
@@ -9,7 +10,7 @@ import type { SqlTransaction } from "./project-data/database.js";
  * process that holds a storage root (backend, Main, CLI) finds it from the root.
  */
 export const LOCAL_INDEX_FILE = "index.sqlite";
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS projects (
@@ -19,6 +20,12 @@ const SCHEMA: readonly string[] = [
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL,
      removed_at TEXT
+   )`,
+  // A Task's metadata (status, title, project, active Run). Its events and
+  // working files stay in the Task's directory.
+  `CREATE TABLE IF NOT EXISTS tasks (
+     task_id TEXT PRIMARY KEY,
+     record TEXT NOT NULL
    )`
 ];
 
@@ -87,4 +94,42 @@ export async function withLocalIndex<T>(
   } finally {
     await database.close();
   }
+}
+
+/**
+ * Read the index only when it exists. A storage root nothing has written to
+ * has no projects or Tasks, and reading it must not create files.
+ */
+export async function withExistingLocalIndex<T>(
+  storageRoot: string,
+  action: (index: SqlTransaction) => Promise<T>
+): Promise<T | undefined> {
+  try {
+    await access(localIndexPath(storageRoot));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  return withLocalIndex(storageRoot, action);
+}
+
+/** A Task's stored record as written, or undefined when this root has no such Task. */
+export async function readStoredTask(storageRoot: string, taskId: string): Promise<string | undefined> {
+  const rows = await withExistingLocalIndex(storageRoot, (index) =>
+    index.query<{ record: string }>("SELECT record FROM tasks WHERE task_id = ?", [taskId])
+  );
+  return rows?.length ? rows[0].record : undefined;
+}
+
+/** Put back a record read by readStoredTask, for a transaction that undoes its own writes. */
+export async function restoreStoredTask(storageRoot: string, taskId: string, record: string): Promise<void> {
+  await withLocalIndex(
+    storageRoot,
+    (index) =>
+      index.execute(
+        "INSERT INTO tasks (task_id, record) VALUES (?, ?) ON CONFLICT (task_id) DO UPDATE SET record = excluded.record",
+        [taskId, record]
+      ),
+    "write"
+  );
 }

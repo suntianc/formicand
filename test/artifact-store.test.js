@@ -22,6 +22,7 @@ import {
   publishTaskArtifact,
   resolveTaskArtifact
 } from "../dist/src/workspace/artifact-store.js";
+import { writeTaskRecord } from "./task-record-fixture.mjs";
 
 async function fixture(t) {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "formicand-artifact-store-"));
@@ -29,10 +30,7 @@ async function fixture(t) {
   const taskId = "task_1";
   const task = join(workspaceRoot, taskId);
   await mkdir(join(task, "artifacts"), { recursive: true });
-  await writeFile(
-    join(task, "task.json"),
-    JSON.stringify({ taskId, layoutVersion: 2, activeRunId: "run_1" })
-  );
+  await writeTaskRecord(workspaceRoot, taskId, { taskId, layoutVersion: 2, activeRunId: "run_1" });
   return { workspaceRoot, taskId, task };
 }
 

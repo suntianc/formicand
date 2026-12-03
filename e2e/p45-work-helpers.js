@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs";
 
 /** Create a project that the sidebar must list independently of the default one. */
 export async function createProject(page, dashboard, projectName, projectDirectory) {
@@ -29,13 +30,14 @@ export async function createTask(page, dashboard, { taskId, goal, projectId }) {
  * projection instead of a rewritten response.
  */
 export async function markTaskRunning(dashboard, { taskId, runId, subagents = [] }) {
-  const taskPath = join(dashboard.workspaceRoot, taskId, "task.json");
-  const task = JSON.parse(await readFile(taskPath, "utf8"));
+  const task = await readTaskRecord(dashboard.workspaceRoot, taskId);
   const timestamp = new Date().toISOString();
-  await writeFile(
-    taskPath,
-    `${JSON.stringify({ ...task, status: "running", activeRunId: runId, updatedAt: timestamp }, null, 2)}\n`
-  );
+  await writeTaskRecord(dashboard.workspaceRoot, taskId, {
+    ...task,
+    status: "running",
+    activeRunId: runId,
+    updatedAt: timestamp
+  });
   const runRoot = join(dashboard.workspaceRoot, taskId, "runs", runId);
   await mkdir(runRoot, { recursive: true });
   await writeFile(join(runRoot, "run.json"), `${JSON.stringify({ createdAt: timestamp })}\n`);

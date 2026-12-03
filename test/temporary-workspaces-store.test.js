@@ -8,6 +8,7 @@ import {
   readTemporaryWorkspace
 } from "../dist/src/workspace/temporary-workspaces.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { writeTaskRecord } from "./task-record-fixture.mjs";
 
 test("temporary allocation commits distinct validated records and restart discovery ignores incomplete staging", async (t) => {
   const data = await mkdtemp(join(tmpdir(), "formicand-temporary-storage-"));
@@ -52,10 +53,10 @@ test("temporary Task metadata requires its own managed root and rejects unvalida
     store.createTask("bad", { goal: "bad", temporaryWorkspaceRoot: "relative" }),
     /invalid temporary workspace root/
   );
-  await writeFile(
-    join(root, "history", "legacy", "task.json"),
-    JSON.stringify({ taskId: "legacy", temporaryWorkspaceRoot: "relative" })
-  );
+  await writeTaskRecord(join(root, "history"), "legacy", {
+    taskId: "legacy",
+    temporaryWorkspaceRoot: "relative"
+  });
   await assert.rejects(store.readTask("legacy"), /invalid temporary workspace root/);
   const allocated = await new TemporaryWorkspaceStore(root).create(join(root, "history"));
   await assert.rejects(
@@ -69,4 +70,24 @@ test("temporary Task metadata requires its own managed root and rejects unvalida
   });
   assert.equal((await store.readTask("valid")).temporaryWorkspaceRoot, allocated.root);
   assert.equal((await store.readTask("valid")).projectId, undefined);
+});
+
+test("a temporary workspace removed outside the app hides only its own conversation", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-temporary-list-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new LocalWorkspaceStore(join(root, "history"));
+  await store.createTask("regular", { goal: "regular" });
+  const allocated = await new TemporaryWorkspaceStore(root).create(join(root, "history"));
+  await store.createTask("temporary", {
+    goal: "temporary",
+    temporaryWorkspaceRoot: allocated.root,
+    projectDirectory: allocated.root
+  });
+  await rm(allocated.root, { recursive: true });
+  t.mock.method(console, "warn", () => {});
+  assert.deepEqual(
+    (await store.listTasks()).map((task) => task.taskId),
+    ["regular"]
+  );
+  await assert.rejects(store.readTask("temporary"), /missing temporary workspace record/);
 });
