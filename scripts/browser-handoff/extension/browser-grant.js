@@ -325,10 +325,6 @@ export function createBrowserGrant({
     });
     native.onMessage.addListener((message) => {
       if (!active) return;
-      if (message.type === "ended") {
-        end("ended");
-        return;
-      }
       if (message.type === "connected") {
         if (message.protocol !== 2) {
           handshake.reject(Error(chrome.i18n.getMessage("session_update_required")));
@@ -339,12 +335,9 @@ export function createBrowserGrant({
           version,
           browserName: navigator.userAgent.includes("Edg/") ? "Edge" : "Chrome"
         });
-        // Protocol 2 hosts expect this field even for a connection without pause controls.
-        native.postMessage({ type: "browser", paused: false });
+        native.postMessage({ type: "browser" });
       } else if (message.type === "browser-ready") handshake.resolve();
       else if (message.type === "command") void command(message);
-      // Old desktop clients can still withdraw control with a protocol 2 pause frame.
-      else if (message.type === "pause") end("ended");
       else if (message.error) handshake.reject(Error(message.error));
     });
     chrome.permissions.onRemoved.addListener(permissionsRemoved);

@@ -1,35 +1,25 @@
 // One discovery port per browser profile. Receivers appear only after a conversation requests the browser.
-export function connectConversations({ host, version, start, updatePopup, platformReady, taskControls }) {
+export function connectConversations({ host, version, start, updatePopup, platformReady }) {
   const scopes = new Map();
   let tasks = new Map(),
-    stopped = {},
     automatic = true,
     watcher,
     reason = "",
     live = false;
   const retryAlarm = "formicand-browser-reconnect";
-  const ready = Promise.all([chrome.storage.local.get(["automatic", "stopped"]), platformReady]).then(
-    ([values]) => {
-      automatic = values.automatic !== false;
-      if (taskControls()) stopped = values.stopped || {};
-    }
-  );
-  function saveStopped() {
-    return chrome.storage.local.set({ stopped: { ...stopped } });
-  }
+  const ready = Promise.all([chrome.storage.local.get("automatic"), platformReady]).then(([values]) => {
+    automatic = values.automatic !== false;
+  });
   function retry() {
     void chrome.alarms.create(retryAlarm, { delayInMinutes: 1 });
   }
-  const stopKey = (task) => (task.taskKey ? "task:" + task.taskKey : task.id);
+  // A conversation stays connected until Formicand withdraws its receiver; only the task stops the Agent.
   function startTask(task) {
-    if (!automatic || stopped[stopKey(task)] || scopes.has(task.id)) return;
+    if (!automatic || scopes.has(task.id)) return;
     const scope = start(task, (action) => {
       if (scopes.get(task.id) !== scope) return;
       scopes.delete(task.id);
-      if (taskControls() && (action === "ended" || action === "disconnected")) {
-        stopped[stopKey(task)] = true;
-        void saveStopped();
-      } else if (action === "failed" || action === "disconnected") retry();
+      if (action === "failed" || action === "disconnected") retry();
       updatePopup();
     });
     scopes.set(task.id, scope);
@@ -41,13 +31,6 @@ export function connectConversations({ host, version, start, updatePopup, platfo
   function reconcile(records) {
     tasks = new Map(records.map((record) => [record.id, record]));
     for (const [id, scope] of scopes) if (!tasks.has(id)) scope.end();
-    let dirty = false;
-    for (const id of Object.keys(stopped))
-      if (!id.startsWith("task:") && !tasks.has(id)) {
-        delete stopped[id];
-        dirty = true;
-      }
-    if (dirty) void saveStopped();
     for (const task of tasks.values()) startTask(task);
     updatePopup();
   }
@@ -93,12 +76,7 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         automatic,
         live,
         reason,
-        connections: [...tasks.values()].map((t) => ({
-          ...t,
-          stopped: Boolean(stopped[stopKey(t)]),
-          connected: scopes.has(t.id)
-        })),
-        taskControls: taskControls()
+        connections: [...tasks.values()].map((t) => ({ ...t, connected: scopes.has(t.id) }))
       };
     },
     async toggle(enabled) {
@@ -117,20 +95,6 @@ export function connectConversations({ host, version, start, updatePopup, platfo
         await chrome.alarms.clear(retryAlarm);
       }
       updatePopup();
-    },
-    async control(id, op) {
-      await ready;
-      const scope = scopes.get(id);
-      if (!tasks.has(id)) throw Error(chrome.i18n.getMessage("session_ended"));
-      if (op === "reconnect") {
-        delete stopped[id];
-        await saveStopped();
-        startTask(tasks.get(id));
-      } else if (op === "end") {
-        stopped[stopKey(tasks.get(id))] = true;
-        await saveStopped();
-        scope?.end();
-      } else throw Error(chrome.i18n.getMessage("session_unavailable"));
     }
   };
 }

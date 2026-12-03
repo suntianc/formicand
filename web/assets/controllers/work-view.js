@@ -5,7 +5,6 @@ import { conversationTitle, truncate } from "./work-title.js";
 export function createWorkView({
   $,
   state,
-  computerUse,
   trustPrompt,
   humanQuestions,
   projectController,
@@ -42,7 +41,6 @@ export function createWorkView({
   }
 
   function renderAll(options) {
-    computerUse.syncTask();
     void trustPrompt.check();
     const detail = state.detail || {};
     const task = detail.task || {};
@@ -62,7 +60,6 @@ export function createWorkView({
   }
   function renderEmpty() {
     markRendered(undefined);
-    computerUse.syncTask();
     if (firstUse.active()) firstUse.render();
     else newSession.render();
     syncIdleComposer();

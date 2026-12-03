@@ -15,24 +15,11 @@ function run(fn) {
     $("notice").textContent = error.message;
   });
 }
-function button(label, task, operation) {
-  const el = document.createElement("button");
-  el.textContent = label;
-  el.onclick = () =>
-    run(async () => {
-      await send(operation, { task });
-      await refresh();
-    });
-  return el;
-}
-function row(connection, taskControls) {
+function row(connection) {
   const section = document.createElement("section");
   const title = document.createElement("p");
   title.textContent = connection.label;
   section.append(title);
-  if (!taskControls) return section;
-  if (connection.stopped) section.append(button(message("popup_reconnect"), connection.id, "reconnect"));
-  else if (connection.connected) section.append(button(message("popup_end"), connection.id, "end"));
   return section;
 }
 async function refresh() {
@@ -41,9 +28,7 @@ async function refresh() {
   if (id !== refreshId) return;
   $("automatic").disabled = false;
   $("automatic").checked = state.automatic;
-  $("connections").replaceChildren(
-    ...state.connections.map((connection) => row(connection, state.taskControls))
-  );
+  $("connections").replaceChildren(...state.connections.map(row));
   $("notice").textContent = "";
   if (state.automatic) {
     if (!state.live) $("notice").textContent = state.reason || message("popup_connecting");

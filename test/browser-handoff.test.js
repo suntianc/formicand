@@ -13,7 +13,7 @@ import {
 } from "../dist/src/gui/browser-handoff.js";
 
 test(
-  "a legacy extension can withdraw a page during an in-flight command",
+  "a browser that drops during an in-flight command leaves its result unknown",
   { skip: process.platform !== "win32", timeout: 15000 },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "formicand-handoff-test-"));
@@ -48,14 +48,22 @@ test(
     });
     socket.write(handoffFrame({ key }));
     assert.equal((await next()).type, "connected");
-    const state = { type: "state", origin: "https://example.test", title: "Fixture", paused: false };
-    socket.write(handoffFrame(state));
+    socket.write(handoffFrame({ type: "client", version: "1.0.1", browserName: "Chrome" }));
+    socket.write(handoffFrame({ type: "browser" }));
+    assert.equal((await next()).type, "browser-ready");
+    const tab = {
+      type: "tab",
+      pageId: "6ab0b650-190b-4bd6-bf5f-627133ff012a",
+      origin: "https://example.test",
+      title: "Fixture"
+    };
+    socket.write(handoffFrame(tab));
     let page;
     for (let i = 0; i < 100 && !page; i++) {
       await new Promise((r) => setTimeout(r, 10));
       [page] = (await receiver.execute({ operation: "list" })).pages;
     }
-    assert.equal(page.origin, state.origin);
+    assert.equal(page.origin, tab.origin);
     const read = receiver.execute({ operation: "observe", pageId: page.pageId });
     const command = await next();
     socket.write(
@@ -68,10 +76,9 @@ test(
     assert.equal((await read).text, "fixture");
     const pending = receiver.execute({ operation: "click", pageId: page.pageId, elementId: "old-target" });
     await next();
-    socket.write(handoffFrame({ ...state, paused: true }));
-    assert.equal((await pending).dispatchStatus, "unknown");
-    await assert.rejects(receiver.execute({ operation: "observe", pageId: page.pageId }), /暂停/);
     socket.destroy();
+    assert.equal((await pending).dispatchStatus, "unknown");
+    await assert.rejects(receiver.execute({ operation: "observe", pageId: page.pageId }), /标识/);
     await receiver.close();
     assert.deepEqual(await readdir(dir), []);
   }

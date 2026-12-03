@@ -165,35 +165,67 @@ impl Canvas {
     }
 
     /// The rounded arrow from the design file: a 24×26 box whose hotspot is (3, 3),
-    /// drawn at 82% of its height so it reads closer to a system pointer.
-    pub fn cursor(&self, x: f32, y: f32, fill: u32, stroke: u32) {
-        let p = |px: f32, py: f32| (x + px - 3.0, y + (py - 3.0) * 0.82);
-        self.path(
-            |path| unsafe {
-                let segments: [&[(f32, f32)]; 8] = [
-                    &[(4.3, 4.6), (3.9, 2.9), (5.2, 2.2), (6.4, 3.1)],
-                    &[(6.4, 3.1), (18.9, 12.6)],
-                    &[(18.9, 12.6), (20.5, 13.8), (19.9, 15.4), (18.1, 15.6)],
-                    &[(18.1, 15.6), (14.2, 16.1)],
-                    &[(14.2, 16.1), (13.4, 16.2), (12.9, 16.6), (12.5, 17.3)],
-                    &[(12.5, 17.3), (10.4, 21.0)],
-                    &[(10.4, 21.0), (9.4, 22.8), (7.9, 22.4), (7.6, 20.6)],
-                    &[(7.6, 20.6), (4.3, 4.6)],
-                ];
-                for segment in segments {
-                    let q: Vec<_> = segment.iter().map(|&(a, b)| p(a, b)).collect();
-                    let _ = if q.len() == 4 {
-                        GdipAddPathBezier(
-                            path, q[0].0, q[0].1, q[1].0, q[1].1, q[2].0, q[2].1, q[3].0, q[3].1,
-                        )
-                    } else {
-                        GdipAddPathLine(path, q[0].0, q[0].1, q[1].0, q[1].1)
-                    };
+    /// drawn at 82% of its height so it reads closer to a system pointer. `press`
+    /// scales it about the hotspot for a click's dip; `dy` shifts it down.
+    fn arrow(path: *mut GpPath, x: f32, y: f32, press: f32, dy: f32) {
+        let p = |px: f32, py: f32| (x + (px - 3.0) * press, y + dy + (py - 3.0) * 0.82 * press);
+        let segments: [&[(f32, f32)]; 8] = [
+            &[(4.3, 4.6), (3.9, 2.9), (5.2, 2.2), (6.4, 3.1)],
+            &[(6.4, 3.1), (18.9, 12.6)],
+            &[(18.9, 12.6), (20.5, 13.8), (19.9, 15.4), (18.1, 15.6)],
+            &[(18.1, 15.6), (14.2, 16.1)],
+            &[(14.2, 16.1), (13.4, 16.2), (12.9, 16.6), (12.5, 17.3)],
+            &[(12.5, 17.3), (10.4, 21.0)],
+            &[(10.4, 21.0), (9.4, 22.8), (7.9, 22.4), (7.6, 20.6)],
+            &[(7.6, 20.6), (4.3, 4.6)],
+        ];
+        for segment in segments {
+            let q: Vec<_> = segment.iter().map(|&(a, b)| p(a, b)).collect();
+            let _ = unsafe {
+                if q.len() == 4 {
+                    GdipAddPathBezier(
+                        path, q[0].0, q[0].1, q[1].0, q[1].1, q[2].0, q[2].1, q[3].0, q[3].1,
+                    )
+                } else {
+                    GdipAddPathLine(path, q[0].0, q[0].1, q[1].0, q[1].1)
                 }
-            },
+            };
+        }
+    }
+
+    pub fn cursor(&self, x: f32, y: f32, press: f32, fill: u32, stroke: u32) {
+        self.path(
+            |path| Self::arrow(path, x, y, press, 0.0),
             Some(fill),
             Some((stroke, 1.5)),
         );
+    }
+
+    /// The arrow's CSS `drop-shadow(0 dy blur rgba)`. GDI+ has no blur, so round-joined
+    /// strokes one DIP wider each are stacked until their combined alpha follows the
+    /// Gaussian edge (sigma = blur) that the page's cursor gets from the browser.
+    pub fn halo(&self, (x, y): (f32, f32), press: f32, dy: f32, rgb: u32, alpha: f32, blur: f32) {
+        let sigma = blur;
+        // CSS shadows the arrow's own alpha (body .55, outline .9), not a solid shape.
+        let alpha = alpha * 0.7;
+        // Upper tail of the normal distribution, close enough for a soft edge.
+        let tail = |d: f32| 1.0 / (1.0 + (1.702 * d / sigma).exp());
+        let bands = (sigma * 3.0).ceil() as usize;
+        let mut outside = 1.0;
+        for band in (1..=bands).rev() {
+            let target = 1.0 - alpha * tail(band as f32 - 0.5);
+            let a = 1.0 - target / outside;
+            outside = target;
+            let argb = ((a * 255.0).round() as u32).min(255) << 24 | rgb;
+            if argb >> 24 == 0 {
+                continue;
+            }
+            self.path(
+                |path| Self::arrow(path, x, y, press, dy),
+                None,
+                Some((argb, band as f32 * 2.0)),
+            );
+        }
     }
 
     fn font(&self, size: f32, bold: bool, use_font: impl FnOnce(*mut GpFont)) {

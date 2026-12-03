@@ -70,8 +70,6 @@ const platformReady = chrome.runtime.getPlatformInfo().then(({ os }) => {
 });
 const connections = connectConversations({
   platformReady,
-  // Only the Windows popup can end or reconnect a task; on macOS the Agent is stopped in Formicand.
-  taskControls: () => !macOS,
   host,
   version,
   updatePopup,
@@ -122,9 +120,7 @@ function postState(s) {
     pageId: s.id,
     origin: s.origin,
     url: s.url,
-    title: s.title,
-    // The Windows host still reads this field; the extension no longer pauses pages.
-    ...(macOS ? {} : { paused: false })
+    title: s.title
   });
 }
 function reply(s, id, result) {
@@ -214,7 +210,7 @@ async function bind(s) {
   if (site(tab.url) !== s.origin) throw Error("页面已导航，请重新观察");
   const [target] = await chrome.scripting.executeScript({
     target: { tabId: s.tabId },
-    files: [macOS ? "macos-page.js" : "page.js"]
+    files: ["page.js"]
   });
   if (!current()) return;
   const port = chrome.tabs.connect(s.tabId, { documentId: target.documentId, name: "formicand-page" });
@@ -280,7 +276,7 @@ async function dispatch(s, message) {
     }
     if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
     s.clicking = message.command.operation === "click";
-    s.page.postMessage(macOS ? { ...message, showCursor: !suppressed && !bounds } : message);
+    s.page.postMessage({ ...message, cursor: !macOS ? "brief" : suppressed || bounds ? "none" : "hold" });
   } catch {
     if (s.registry.get(s.tabId) === s) {
       reply(s, message.id, failure("页面已变化，请重新观察", "unknown"));
@@ -322,8 +318,6 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
 async function popup(message) {
   if (message.operation === "status") return await connections.status();
   if (message.operation === "automatic") await connections.toggle(message.enabled === true);
-  else if (!macOS && message.task && ["reconnect", "end"].includes(message.operation))
-    await connections.control(message.task, message.operation);
   else throw Error(chrome.i18n.getMessage("popup_invalid_action"));
   return {};
 }

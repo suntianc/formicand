@@ -24,7 +24,12 @@ use windows::{
 pub const UPDATE: u32 = WM_APP + 2;
 pub const TIMER: usize = 2;
 const CUE: Duration = Duration::from_millis(1500);
-const RIPPLE: Duration = Duration::from_millis(600);
+/// A click dips the arrow, then a ring spreads once the dip bottoms out, as on macOS and in pages.
+const PRESS: Duration = Duration::from_millis(220);
+const RING_DELAY: Duration = Duration::from_millis(90);
+const RING: Duration = Duration::from_millis(600);
+/// Formicand blue, shared by the glow and the click ring.
+const BLUE: u32 = 0x003869F4;
 const FADE: Duration = Duration::from_millis(300);
 
 pub static CAPTURE_OVERLAYS: LazyLock<bool> = LazyLock::new(|| {
@@ -66,8 +71,6 @@ struct View {
     drawn: String,
     /// Once dragged, the box stays where the human put it.
     placed: bool,
-    /// Whether the background under the current cue is dark.
-    dark: Option<(Instant, bool)>,
     /// The display name of the target window's program, looked up once per window.
     named: Option<(usize, String)>,
 }
@@ -178,7 +181,6 @@ impl View {
         if let Some(pointer) = self.marker {
             let _ = ShowWindow(pointer, SW_HIDE);
         }
-        self.dark = None;
     }
     unsafe fn tick(&mut self, hwnd: HWND) {
         if !self.ticking {
@@ -303,14 +305,6 @@ impl View {
         let Some(pointer) = self.marker else {
             return;
         };
-        let dark = match self.dark {
-            Some((time, dark)) if time == mark.time => dark,
-            _ => {
-                let dark = background_dark(point);
-                self.dark = Some((mark.time, dark));
-                dark
-            }
-        };
         let label = match &mark.cue {
             Cue::Agent => Some("Agent".to_owned()),
             Cue::Click => None,
@@ -323,40 +317,56 @@ impl View {
         let label_width = label
             .as_deref()
             .map_or(0.0, |text| measure(text, 11.0, true) + 18.0);
-        let width = pad + (18.0 + label_width + 2.0).max(32.0);
-        let height = pad + 44.0;
+        // The tag sits 15 right and 17 below the hotspot, with room for the glow's visible edge.
+        let width = pad + (15.0 + label_width + 9.0).max(32.0);
+        let height = pad + 46.0;
         let s = scale(target);
         let Some(canvas) = Canvas::new(width, height, s) else {
             return;
         };
-        if matches!(mark.cue, Cue::Click) && elapsed < RIPPLE {
-            let t = elapsed.as_secs_f32() / RIPPLE.as_secs_f32();
-            let alpha = ((1.0 - t) * 0.8 * 255.0) as u32;
-            let ring = if dark { 0x00FFFFFF } else { 0x0018181B };
+        let click = matches!(mark.cue, Cue::Click);
+        if click && elapsed >= RING_DELAY && elapsed < RING_DELAY + RING {
+            let t = (elapsed - RING_DELAY).as_secs_f32() / RING.as_secs_f32();
+            let eased = 1.0 - (1.0 - t) * (1.0 - t);
+            let fade = if eased < 0.4 {
+                1.0
+            } else {
+                (1.0 - eased) / 0.6
+            };
+            let alpha = |a: f32| ((a * fade * 255.0) as u32) << 24 | BLUE;
             canvas.circle(
                 pad,
                 pad,
-                20.0 * (0.4 + 1.1 * t),
-                Some((alpha / 6) << 24 | ring),
-                Some(((alpha * 2 / 5) << 24 | ring, 1.5)),
+                19.0 * (0.3 + 0.7 * eased),
+                Some(alpha(0.22)),
+                Some((alpha(0.9), 2.0)),
             );
         }
-        let (fill, chip, border) = if dark {
-            (0x73FFFFFF, 0x33FFFFFF, 0x4DFFFFFF)
+        let press = if click && elapsed < PRESS {
+            let t = elapsed.as_secs_f32() / PRESS.as_secs_f32();
+            if t < 0.4 {
+                1.0 - 0.2 * t / 0.4
+            } else {
+                0.8 + 0.2 * (t - 0.4) / 0.6
+            }
         } else {
-            (0x8C18181B, 0x7318181B, 0x38FFFFFF)
+            1.0
         };
-        canvas.cursor(pad, pad, fill, 0xE6FFFFFF);
+        // One dark tone with a white outline and a soft blue glow, the same as macOS and the
+        // extension's page cursor: drop-shadow(0 2px 3px rgba(0,0,0,.25)) and (0 0 6px blue .6).
+        canvas.halo((pad, pad), press, 0.0, BLUE, 0.6, 6.0);
+        canvas.halo((pad, pad), press, 2.0, 0x00000000, 0.25, 3.0);
+        canvas.cursor(pad, pad, press, 0x8C18181B, 0xE6FFFFFF);
         if let Some(text) = label.as_deref() {
             canvas.round_rect(
-                pad + 18.0,
-                pad + 20.0,
+                pad + 15.0,
+                pad + 17.0,
                 label_width,
                 20.0,
-                Some(chip),
-                Some((border, 1.0)),
+                Some(0x9E18181B),
+                Some((0x38FFFFFF, 1.0)),
             );
-            canvas.text(text, pad + 27.0, pad + 30.0, 11.0, true, 0xF2FFFFFF);
+            canvas.text(text, pad + 24.0, pad + 27.0, 11.0, true, 0xF2FFFFFF);
         }
         let remaining = CUE.saturating_sub(elapsed);
         let opacity = if remaining < FADE {
@@ -380,28 +390,6 @@ impl View {
             self.clear_marker(hwnd);
         }
     }
-}
-
-/// Samples the screen just below-right of the hotspot, where the arrow sits.
-unsafe fn background_dark(p: POINT) -> bool {
-    let dc = GetDC(None);
-    let mut total = 0.0;
-    let mut count = 0.0;
-    for (dx, dy) in [(6, 8), (10, 14), (4, 16), (14, 10)] {
-        let color = GetPixel(dc, p.x + dx, p.y + dy);
-        if color.0 == CLR_INVALID {
-            continue;
-        }
-        let (r, g, b) = (
-            color.0 & 0xFF,
-            (color.0 >> 8) & 0xFF,
-            (color.0 >> 16) & 0xFF,
-        );
-        total += 0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32;
-        count += 1.0;
-    }
-    ReleaseDC(None, dc);
-    count > 0.0 && total / count < 100.0
 }
 
 unsafe fn cursor_fits_target(target: HWND, p: POINT) -> bool {

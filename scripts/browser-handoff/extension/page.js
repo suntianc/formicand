@@ -9,6 +9,11 @@
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
     channel?.disconnect();
     channel = port;
+    // After show, the Agent drives this tab with native input, which is trusted too.
+    let native = false;
+    let cursorAllowed = true;
+    // On Windows the cursor shows only while an action lands; on macOS it stays with the Agent's tab.
+    let brief = false;
     let elements = new Map();
     let marker, anchor, timer, frame, resizeObserver, layoutObserver;
     function resetCursor() {
@@ -23,19 +28,16 @@
       removeEventListener("resize", schedule);
     }
     function position() {
-      if (!anchor?.isConnected || document.hidden) {
-        resetCursor();
-        return;
-      }
-      const box = anchor.getBoundingClientRect();
+      if (!marker || document.hidden) return;
+      const box = anchor?.isConnected
+        ? anchor.getBoundingClientRect()
+        : { left: 24, right: 24, top: 24, bottom: 24 };
       const left = Math.max(0, box.left),
         right = Math.min(innerWidth, box.right);
       const top = Math.max(0, box.top),
         bottom = Math.min(innerHeight, box.bottom);
-      if (right <= left || bottom <= top) {
-        resetCursor();
-        return;
-      }
+      // Retain the last position while the page replaces or scrolls away from the control.
+      if (anchor?.isConnected && (right <= left || bottom <= top)) return;
       place(Math.round((left + right) / 2), Math.round((top + bottom) / 2));
     }
     // Where the last pointer stood, so the next one glides from there like the native one.
@@ -66,19 +68,19 @@
     }
     function showCursor(el, click) {
       resetCursor();
-      el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
-      if (document.hidden) return;
+      el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      if (document.hidden || !cursorAllowed) return;
       marker = document.createElement("span");
       marker.setAttribute("aria-hidden", "true");
       marker.style.cssText =
         "all:initial!important;display:block!important;position:fixed!important;left:0!important;top:0!important;width:0!important;height:0!important;pointer-events:none!important;z-index:2147483647!important;";
       const shadow = marker.attachShadow({ mode: "closed" });
       const css = document.createElement("style");
-      // Same pointer as the native macOS one: a rounded translucent arrow, an "Agent" tag,
-      // and on a click a dip about the tip followed by a blue ring, after any glide.
+      // Same pointer as the native one: a rounded translucent arrow with a soft blue glow,
+      // an "Agent" tag, and on a click a dip about the tip followed by a blue ring, after any glide.
       css.textContent =
         "*{pointer-events:none!important}" +
-        "svg{position:absolute;left:-3px;top:-3px;width:24px;height:26px;overflow:visible;transform-origin:3px 3px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}" +
+        "svg{position:absolute;left:-3px;top:-3px;width:24px;height:26px;overflow:visible;transform-origin:3px 3px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25)) drop-shadow(0 0 6px rgba(56,105,244,.6))}" +
         "path{fill:rgba(24,24,27,.55);stroke:rgba(255,255,255,.9);stroke-width:1.5;stroke-linejoin:round}" +
         "b{position:absolute;left:15px;top:17px;box-sizing:border-box;height:20px;padding:0 9px;border-radius:10px;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,27,.62);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);color:rgba(255,255,255,.95);font:600 11px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;white-space:nowrap}" +
         "i{position:absolute;left:-20px;top:-20px;box-sizing:border-box;width:40px;height:40px;border-radius:50%;border:2px solid rgba(56,105,244,.9);background:rgba(56,105,244,.22);opacity:0;animation:ring .6s ease-out calc(var(--glide,0ms) + 90ms) both}" +
@@ -113,22 +115,24 @@
       addEventListener("scroll", schedule, { capture: true, passive: true });
       addEventListener("resize", schedule, { passive: true });
       resizeObserver = new ResizeObserver(schedule);
-      resizeObserver.observe(el);
+      if (el) resizeObserver.observe(el);
       layoutObserver = new PerformanceObserver(schedule);
       layoutObserver.observe({ type: "layout-shift" });
-      timer = setTimeout(resetCursor, 850 + glideMs);
+      if (brief) timer = setTimeout(resetCursor, 850 + glideMs);
     }
     function invalidateObservation() {
       elements.clear();
       resetCursor();
     }
+    // The user may work in the same page; their input only outdates the Agent's control ids.
     function human(event) {
-      if (event.isTrusted) invalidateObservation();
+      if (event.isTrusted && !native) invalidateObservation();
     }
     function frameFocus() {
       // Input in an embedded document does not bubble into this one.
       setTimeout(() => {
-        if (channel === port && document.activeElement instanceof HTMLIFrameElement) invalidateObservation();
+        if (channel === port && !native && document.activeElement instanceof HTMLIFrameElement)
+          invalidateObservation();
       }, 0);
     }
     addEventListener("blur", frameFocus);
@@ -189,7 +193,6 @@
       ]);
     }
     function observe() {
-      resetCursor();
       elements = new Map();
       const prefix = crypto.getRandomValues(new Uint32Array(4)).join("-"),
         controls = [];
@@ -233,12 +236,89 @@
     function result(ok, text, dispatchStatus = "not_sent") {
       return { ok, text, dispatchStatus };
     }
+    const textTypes = ["text", "search", "email", "url", "tel", "number"];
+    // Pasted text travels in the event itself, so the system clipboard is never read or replaced.
+    // Without a control ID, the page's single web terminal or its focused editor receives it.
+    function paste(cmd) {
+      let el;
+      if (cmd.elementId) {
+        const entry = elements.get(cmd.elementId);
+        elements.clear();
+        if (
+          !entry ||
+          !entry.el.isConnected ||
+          !visible(entry.el) ||
+          entry.fingerprint !== fingerprint(entry.el)
+        )
+          return result(false, "页面已变化，请重新观察");
+        el = entry.el;
+      } else {
+        const terminals = document.querySelectorAll(".xterm-helper-textarea");
+        el =
+          terminals.length === 1
+            ? terminals[0]
+            : document.activeElement !== document.body
+              ? document.activeElement
+              : null;
+      }
+      if (!el || sensitive(el) || el.matches(":disabled,[aria-disabled=true]"))
+        return result(false, "没有可以接收粘贴的位置，请观察后用 elementId 指定输入框");
+      const data = new DataTransfer();
+      data.setData("text/plain", cmd.text);
+      showCursor(el.closest(".xterm") || el, false);
+      const taken = !el.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+      );
+      // xterm.js reads the event's text without cancelling it.
+      if (!taken && !el.classList.contains("xterm-helper-textarea")) {
+        const field =
+          el instanceof HTMLTextAreaElement ||
+          (el instanceof HTMLInputElement && textTypes.includes(el.type));
+        if (!field || el.readOnly)
+          return result(
+            false,
+            "页面没有接收粘贴内容，请重新观察；需要时调用 show 后在原生窗口输入",
+            "unknown"
+          );
+        // A script paste has no default action, so insert at the caret as a real paste would.
+        const start = el.selectionStart ?? el.value.length,
+          end = el.selectionEnd ?? start;
+        const proto =
+          el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value").set.call(
+          el,
+          el.value.slice(0, start) + cmd.text + el.value.slice(end)
+        );
+        el.dispatchEvent(
+          new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: cmd.text })
+        );
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (cmd.enter)
+        for (const type of ["keydown", "keypress", "keyup"])
+          el.dispatchEvent(
+            new KeyboardEvent(type, {
+              key: "Enter",
+              code: "Enter",
+              keyCode: 13,
+              which: 13,
+              charCode: type === "keypress" ? 13 : 0,
+              bubbles: true,
+              cancelable: true
+            })
+          );
+      return result(true, "粘贴已发出，请重新观察结果", "sent");
+    }
     function execute(cmd) {
       if (verificationPage()) {
         invalidateObservation();
         return result(false, "请用户输入验证码");
       }
-      if (cmd.operation === "observe") return result(true, observe());
+      if (cmd.operation === "observe") {
+        if (!brief && !marker && !document.hidden) showCursor(undefined, false);
+        return result(true, observe());
+      }
+      if (cmd.operation === "paste") return paste(cmd);
       const entry = elements.get(cmd.elementId);
       elements.clear();
       if (
@@ -280,8 +360,7 @@
         const proto =
           el instanceof HTMLTextAreaElement
             ? HTMLTextAreaElement.prototype
-            : el instanceof HTMLInputElement &&
-                ["text", "search", "email", "url", "tel", "number"].includes(el.type)
+            : el instanceof HTMLInputElement && textTypes.includes(el.type)
               ? HTMLInputElement.prototype
               : null;
         if (!proto || el.readOnly) return result(false, "字段不支持填写");
@@ -306,7 +385,26 @@
     }
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
-      if (message.type !== "command" || channel !== port) return;
+      if (message.type === "show-cursor") {
+        cursorAllowed = true;
+        if (!marker && !document.hidden) showCursor(undefined, false);
+        return;
+      }
+      if (message.type === "clear-cursor") {
+        cursorAllowed = false;
+        resetCursor();
+        return;
+      }
+      if (message.type === "native") {
+        native = message.on;
+        return;
+      }
+      if (message.type !== "command") return;
+      if (["hold", "brief", "none"].includes(message.cursor)) {
+        cursorAllowed = message.cursor !== "none";
+        brief = message.cursor === "brief";
+        if (!cursorAllowed) resetCursor();
+      }
       let reply;
       try {
         reply = execute(message.command);

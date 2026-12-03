@@ -14,12 +14,6 @@
   "popup_sessions": {
     "message": "浏览器会话"
   },
-  "popup_reconnect": {
-    "message": "重新连接"
-  },
-  "popup_end": {
-    "message": "结束控制"
-  },
   "popup_connecting": {
     "message": "正在连接本机"
   },
@@ -37,12 +31,6 @@
   },
   "host_disconnected": {
     "message": "本机连接程序已断开"
-  },
-  "session_ended": {
-    "message": "会话已结束"
-  },
-  "session_unavailable": {
-    "message": "此会话暂不可操作"
   },
   "session_unresponsive": {
     "message": "会话未响应，请更新并重新打开 Formicand 会话"
