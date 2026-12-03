@@ -5,14 +5,18 @@ import {
 } from "../../dist/src/runtime/agent-definitions.js";
 import { configuredWebTools } from "../../dist/src/runtime/web-search-config.js";
 import { builtinAgentSettings } from "../../dist/src/runtime/role-models.js";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { processSkillLocations, resolveSkillCatalog } from "../../dist/src/runtime/skill-registry.js";
 import {
   MAIN_PROMPT_REUSE,
   readMainPromptSnapshot,
+  settingsInContext,
+  settingsUpdate,
   takeMainPromptRefresh,
   writeMainPromptSnapshot,
-  type MainPromptSnapshot
+  type MainPromptSettings,
+  type MainPromptSnapshot,
+  type MainSettingsUpdate
 } from "../../dist/src/runtime/main-prompt-snapshot.js";
 import { errorMessage, loadConfig } from "./helpers.ts";
 import { registerWebSearchTools } from "./tools/web-search.ts";
@@ -27,7 +31,8 @@ export async function createMainPromptSources(
     projectDirectory,
     harnessRoot,
     promptModel,
-    readMemoryIndex
+    readMemoryIndex,
+    replaying
   }: {
     config: ReturnType<typeof loadConfig>;
     workspaceRoot: string;
@@ -36,6 +41,8 @@ export async function createMainPromptSources(
     harnessRoot: string;
     promptModel: () => string;
     readMemoryIndex: () => Promise<string>;
+    /** A retry is replaying the request it failed on, which must not gain a message. */
+    replaying: () => boolean;
   }
 ) {
   let web = configuredWebTools(config);
@@ -54,13 +61,15 @@ export async function createMainPromptSources(
       (skill) => allowed === "all" || allowed.includes(skill.name)
     );
   };
-  // The prompt this conversation was given; see MainPromptSnapshot.
-  let promptSnapshot: MainPromptSnapshot | undefined;
+  // The system prompt this conversation was given, and the settings Main is to
+  // see now: the prompt's own, or newer ones carried by a settings update.
+  let head: MainPromptSnapshot | undefined;
+  let target: MainPromptSettings | undefined;
   // Servers registered while the extension loads connect when the session
-  // starts; the configuration is read again only when the prompt is generated,
-  // and a reused prompt keeps the servers it named.
+  // starts; the configuration is read again only with the other settings, and
+  // the servers Main is to see stay connected in between.
   const mcpServers = createMcpRegistration(pi, undefined, () =>
-    promptSnapshot ? promptSnapshot.mcpServers : mainSettings.mcp === "all" ? undefined : mainSettings.mcp
+    target ? target.mcpServers : mainSettings.mcp === "all" ? undefined : mainSettings.mcp
   );
   await mcpServers.sync();
   /**
@@ -89,42 +98,15 @@ export async function createMainPromptSources(
     registerWebSearchTools(pi, latest);
     pi.setActiveTools([...new Set([...active, "search", "visit"])]);
   };
-  /**
-   * The settings-derived prompt for the turn that is starting.
-   *
-   * Generated once per conversation and kept across turns, so a skill, server,
-   * Agent or memory added meanwhile does not rewrite the cached prefix. It is
-   * generated again for another model, after a reload request, and in a process
-   * that did not replace a running Main (idle wake, app restart). A process that
-   * replaced one (edit, retry, next Run) reuses the saved snapshot.
-   */
-  const currentPromptSnapshot = async (notify: (problem: string) => void): Promise<MainPromptSnapshot> => {
-    const refresh = await takeMainPromptRefresh(workspaceRoot, taskId);
-    const model = promptModel();
-    if (promptSnapshot && !refresh && promptSnapshot.model === model) return promptSnapshot;
-    if (!promptSnapshot && !refresh && process.env[MAIN_PROMPT_REUSE] === "1") {
-      const saved = await readMainPromptSnapshot(workspaceRoot, taskId).catch((error) => {
-        // An unreadable snapshot only costs this conversation its cached prefix once.
-        console.error(`[Formicand] Prompt snapshot: ${errorMessage(error)}`);
-        return undefined;
-      });
-      if (saved?.model === model) {
-        promptSnapshot = saved;
-        syncWebToolLoadout(saved.webSearch);
-        const problem = await mcpServers.sync();
-        if (problem) notify(problem);
-        return saved;
-      }
-    }
+  /** Read every setting the prompt names, and connect the tools they choose. */
+  const readSettings = async (notify: (problem: string) => void): Promise<MainPromptSettings> => {
     mainSettings = builtinAgentSettings(loadConfig(), "main", projectDirectory);
     syncWebToolLoadout();
-    promptSnapshot = undefined;
+    target = undefined;
     const problem = await mcpServers.sync();
     if (problem) notify(problem);
     const agents = await availableAgents(await processAgentLocations(projectDirectory));
-    const next: MainPromptSnapshot = {
-      version: 1,
-      model,
+    return {
       skills: await skillCatalogNow(),
       customAgents: agents.length ? customAgentsPrompt(agents) : "",
       memory: await readMemoryIndex(),
@@ -132,18 +114,75 @@ export async function createMainPromptSources(
       mcpServers: mcpServers.registered(),
       webSearch: Boolean(web)
     };
-    promptSnapshot = next;
-    await writeMainPromptSnapshot(workspaceRoot, taskId, next).catch((error) => {
-      console.error(`[Formicand] Prompt snapshot write: ${errorMessage(error)}`);
+  };
+  /**
+   * The system prompt for the turn that is starting, and the settings update
+   * the turn carries when Main's context does not show the current settings.
+   *
+   * The prompt is generated once per conversation and model and never
+   * rewritten, so the provider's cached prefix survives. Settings are read
+   * again in a process that did not replace a running Main (idle wake, app
+   * restart) and after a reload; what changed is appended to the conversation.
+   * A process that replaced one (edit, retry, next Run) keeps what Main saw.
+   * `context` is the compaction-aware session the turn continues.
+   */
+  const currentPrompt = async (
+    notify: (problem: string) => void,
+    context: readonly SessionEntry[]
+  ): Promise<{ head: MainPromptSnapshot; update?: MainSettingsUpdate }> => {
+    const model = promptModel();
+    // A retry sends its failed request again unchanged; a reload waits for the turn after it.
+    const replay = replaying();
+    const refresh = !replay && (await takeMainPromptRefresh(workspaceRoot, taskId));
+    let prompt = head;
+    if (!prompt) {
+      prompt = head = await savedPrompt(model);
+      if (prompt && !refresh && (replay || process.env[MAIN_PROMPT_REUSE] === "1"))
+        await keep(prompt, context, notify);
+    }
+    let settings = target;
+    if (!settings || refresh || prompt?.model !== model) {
+      settings = await readSettings(notify);
+      target = settings;
+      if (prompt?.model !== model) {
+        prompt = head = { version: 1, model, ...settings };
+        await writeMainPromptSnapshot(workspaceRoot, taskId, prompt).catch((error) => {
+          console.error(`[Formicand] Prompt snapshot write: ${errorMessage(error)}`);
+        });
+      }
+    }
+    // Checked every turn: a new context window can drop an update Main was given.
+    return {
+      head: prompt,
+      update: replay ? undefined : settingsUpdate(settingsInContext(context, prompt), settings)
+    };
+  };
+  /** The prompt this conversation was given by an earlier process, for the model in use. */
+  const savedPrompt = async (model: string) => {
+    const saved = await readMainPromptSnapshot(workspaceRoot, taskId).catch((error) => {
+      // An unreadable snapshot only costs this conversation its cached prefix once.
+      console.error(`[Formicand] Prompt snapshot: ${errorMessage(error)}`);
+      return undefined;
     });
-    return next;
+    return saved?.model === model ? saved : undefined;
+  };
+  /** Keep the settings Main already sees, with the tools they chose. */
+  const keep = async (
+    prompt: MainPromptSnapshot,
+    context: readonly SessionEntry[],
+    notify: (problem: string) => void
+  ) => {
+    target = settingsInContext(context, prompt);
+    syncWebToolLoadout(target.webSearch);
+    const problem = await mcpServers.sync();
+    if (problem) notify(problem);
   };
 
   return {
-    currentPromptSnapshot,
+    currentPrompt,
     get web() {
       return web;
     },
-    skillCatalogNow: async () => promptSnapshot?.skills ?? (await skillCatalogNow())
+    skillCatalogNow: async () => target?.skills ?? (await skillCatalogNow())
   };
 }

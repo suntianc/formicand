@@ -132,8 +132,8 @@ export function createResidentMainRegistry({
     const live = await host.adopt({ taskId, runId, roles: ["main"] });
     const record = live.find((candidate) => candidate.role === "main");
     if (!record || !sameLaunch(record, expected)) return undefined;
-    // A Main that outlived its backend generates its system prompt again at its
-    // next turn, as a restarted app would; settings saved meanwhile apply then.
+    // A Main that outlived its backend reads its settings again at its next
+    // turn, as a restarted app would; settings saved meanwhile apply then.
     await requestMainPromptRefresh(location.workspaceRoot, taskId).catch((error) =>
       console.error(
         `[formicand] prompt refresh request failed: ${error instanceof Error ? error.message : String(error)}`

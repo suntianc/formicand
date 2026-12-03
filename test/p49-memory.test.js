@@ -134,6 +134,25 @@ async function memoryFixture(t, options = {}) {
   return { ...dashboard, request, project, home, token: instance.value.token };
 }
 
+async function settleTurn(f, taskId) {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    await delay(100);
+    const detail = await f.request(`/api/tasks/${taskId}`);
+    if (
+      ["completed", "failed", "cancelled"].includes(detail.body.task?.status) &&
+      !detail.body.runtime?.active
+    )
+      return detail.body;
+  }
+  throw new Error("the turn did not settle");
+}
+
+/** The text of each message a model request carries; an assistant's tool call has none. */
+const requestTexts = (body) =>
+  body.messages.map(({ content }) =>
+    Array.isArray(content) ? content.map((part) => part.text ?? "").join("") : (content ?? "")
+  );
+
 test("settings and Main read one store; Main reaches only its own project and only while it is on", async (t) => {
   const f = await memoryFixture(t);
   const a = await f.project("项目 A");
@@ -245,7 +264,7 @@ test("settings and Main read one store; Main reaches only its own project and on
 });
 
 test(
-  "a memory Main saves in one turn is in its system prompt once the conversation reloads",
+  "a memory Main saves in one turn reaches it as a settings update once the conversation reloads",
   { timeout: 90_000 },
   async (t) => {
     let phase = "save";
@@ -275,18 +294,7 @@ test(
     const a = await f.project("项目 A");
     const created = await f.request("/api/tasks", { goal: "memory", projectId: a.projectId });
     const taskId = created.body.task?.taskId ?? created.body.taskId;
-    const settle = async () => {
-      for (let attempt = 0; attempt < 400; attempt++) {
-        await delay(100);
-        const detail = await f.request(`/api/tasks/${taskId}`);
-        if (
-          ["completed", "failed", "cancelled"].includes(detail.body.task?.status) &&
-          !detail.body.runtime?.active
-        )
-          return detail.body;
-      }
-      throw new Error("the turn did not settle");
-    };
+    const settle = () => settleTurn(f, taskId);
     assert.ok((await f.request(`/api/tasks/${taskId}/run`, { prompt: "以后都用中文回复我" })).status < 300);
     await settle();
     const first = provider.requests[0].body.messages[0].content;
@@ -306,20 +314,86 @@ test(
     await settle();
     assert.equal(provider.requests[before].body.messages[0].content, first, "the prompt is unchanged");
 
-    // ...and a reload brings in both memories at the next turn.
+    // ...and a reload brings in both memories at the next turn, after the
+    // conversation so far: the prompt itself is still the one it was given.
     assert.ok((await f.request(`/api/tasks/${taskId}/action`, { action: "reload" })).status < 300);
     before = provider.requests.length;
     assert.ok((await f.request(`/api/tasks/${taskId}/run`, { prompt: "再继续" })).status < 300);
     await settle();
-    const system = provider.requests[before].body.messages[0].content;
-    const section = system.match(/<memory>\n([^]*?)\n<\/memory>/)?.[1];
-    assert.ok(section, "the memory section is in the system prompt");
+    assert.equal(
+      provider.requests[before].body.messages[0].content,
+      first,
+      "the reload leaves the prompt unchanged"
+    );
+    const texts = requestTexts(provider.requests[before].body);
+    const updates = texts.filter((text) => text.includes("<settings_update>"));
+    assert.equal(updates.length, 1, "one settings update");
+    assert.ok(
+      texts.findIndex((text) => text.includes("再继续")) <= texts.indexOf(updates[0]),
+      "the update follows the turn's input"
+    );
+    assert.doesNotMatch(updates[0], /<skills>|<custom_agents>/, "only what changed");
+    const section = updates[0].match(/<memory>\n([^]*?)\n<\/memory>/)?.[1];
+    assert.ok(section, "the update carries the memory section");
     assert.match(
       section,
       /User \(all projects\) \[1\/80\]:\n- reply-in-chinese \[user, \d{4}-\d{2}-\d{2}\] 回复用中文大白话/
     );
     assert.match(section, /Project 项目 A \[1\/80\]:\n- ticket-split \[project, /);
     assert.doesNotMatch(section, /用户英文不好/, "only the index, not the body");
+
+    // The next turn keeps it where it is and adds no second one.
+    before = provider.requests.length;
+    assert.ok((await f.request(`/api/tasks/${taskId}/run`, { prompt: "最后一轮" })).status < 300);
+    await settle();
+    const later = provider.requests[before].body.messages;
+    assert.equal(later[0].content, first);
+    assert.equal(
+      later.filter((message) => JSON.stringify(message.content).includes("<settings_update>")).length,
+      1,
+      "the update stays in the conversation once"
+    );
     assert.deepEqual(failures, []);
+  }
+);
+
+test(
+  "Main woken after an idle exit keeps its prompt and is told of memory saved meanwhile",
+  { timeout: 90_000 },
+  async (t) => {
+    const provider = await modelProtocolFixture("openai-completions", () => ({ text: "好的。" }));
+    t.after(() => provider.close());
+    const f = await memoryFixture(t, {
+      modelEndpoint: provider.baseUrl,
+      model: "protocol-fixture",
+      env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "1200" }
+    });
+    const a = await f.project("项目 A");
+    const created = await f.request("/api/tasks", { goal: "wake", projectId: a.projectId });
+    const taskId = created.body.task?.taskId ?? created.body.taskId;
+    assert.ok((await f.request(`/api/tasks/${taskId}/run`, { prompt: "第一轮" })).status < 300);
+    await settleTurn(f, taskId);
+    const first = provider.requests[0].body.messages[0].content;
+    assert.doesNotMatch(requestTexts(provider.requests[0].body).join("\n"), /<settings_update>/);
+
+    await f.request("/api/memory/save", {
+      target: { scope: "project", projectId: a.projectId },
+      memory: sample("ticket-split", { type: "project" })
+    });
+    for (let attempt = 0; ; attempt++) {
+      assert.ok(attempt < 300, "the idle Main exits");
+      if (!(await f.request(`/api/tasks/${taskId}`)).body.runtime?.mainRunning) break;
+      await delay(100);
+    }
+
+    const before = provider.requests.length;
+    assert.ok((await f.request(`/api/tasks/${taskId}/run`, { prompt: "第二轮" })).status < 300);
+    await settleTurn(f, taskId);
+    const body = provider.requests[before].body;
+    assert.equal(body.messages[0].content, first, "the woken Main keeps the prompt it was given");
+    const updates = requestTexts(body).filter((text) => text.includes("<settings_update>"));
+    assert.equal(updates.length, 1);
+    assert.match(updates[0], /<memory>\n[^]*ticket-split/);
+    assert.doesNotMatch(updates[0], /<skills>|<mcp_servers>|<web_search>/, "only what changed");
   }
 );
