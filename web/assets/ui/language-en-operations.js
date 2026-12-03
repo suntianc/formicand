@@ -689,6 +689,9 @@ export default {
     "Deletes this folder and every file in it. This cannot be undone.",
   "写修改意见，比如「只装第一个」": "Write a change, such as “only the first one”",
   "添加 MCP 服务": "Add MCP server",
+  "删除 MCP 服务": "Delete MCP server",
+  "会从配置里删除这个服务和为它保存的密钥，无法撤销。":
+    "Deletes this server and the secrets saved for it from the configuration. This cannot be undone.",
   本机命令: "Local command",
   远程服务: "Remote server",
   目录: "Folder",

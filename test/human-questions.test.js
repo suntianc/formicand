@@ -190,6 +190,19 @@ test("an MCP proposal shows the whole command, a field per secret and no secret 
   assert.doesNotMatch(remote, /data-human-secret|在本机运行/);
 });
 
+test("an MCP delete names the server and what it runs, and warns it cannot be undone", () => {
+  const html = renderHumanQuestion({
+    question: "x",
+    options: ["确认删除", "拒绝"],
+    proposal: { kind: "mcp_removal", name: "<gh>", target: "npx", enabled: false }
+  });
+  assert.match(html, /删除 MCP 服务/);
+  assert.match(html, /<code class="proposal-code">npx<\/code>/);
+  assert.match(html, /已停用/);
+  assert.match(html, /无法撤销/);
+  assert.doesNotMatch(html, /<gh>/);
+});
+
 test("a recommended option is offered, and is what an unanswered question falls back to", async (t) => {
   // askhuman blocks for a bounded time, so the recommended option is a
   // commitment rather than a hint: it is what Formicand proceeds on when nobody

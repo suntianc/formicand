@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { McpProposal } from "../../../dist/src/runtime/human.js";
+import type { McpProposal, McpRemovalProposal } from "../../../dist/src/runtime/human.js";
 import { parseMcpServer, sameMcpServerName } from "../../../dist/src/runtime/mcp-config.js";
 import { mcpSecretLabels } from "../../../dist/src/runtime/mcp-secrets.js";
 import { requestMainPromptRefresh } from "../../../dist/src/runtime/main-prompt-snapshot.js";
@@ -10,6 +10,7 @@ import { backendRequest } from "./backend-request.ts";
 import { askHumanAndWait } from "./coordination.ts";
 
 const CONFIRM = "确认添加";
+const REMOVE = "确认删除";
 
 function result(payload: Record<string, unknown>, isError = false): RuntimeToolResult {
   return {
@@ -20,7 +21,7 @@ function result(payload: Record<string, unknown>, isError = false): RuntimeToolR
 }
 
 /**
- * Main adding an MCP server the user asked for.
+ * Main adding or deleting an MCP server the user asked for.
  *
  * The card shows the whole entry, the command it runs or the address it
  * calls, and asks the user for each secret Main left as a placeholder. On
@@ -109,5 +110,62 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
       });
     }
   });
-  return ["add_mcp_server"];
+  pi.registerTool({
+    name: "remove_mcp_server",
+    label: "Remove MCP Server",
+    description:
+      "Delete an MCP server from the user's configuration, with the secrets saved for it. Nothing changes unless the user confirms. Its tools are gone from the next turn.",
+    parameters: Type.Object(
+      { name: Type.String({ description: "The server's name." }) },
+      { additionalProperties: false }
+    ),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
+      let server: { name: string; enabled: boolean; config?: { command?: string; url?: string } } | undefined;
+      try {
+        const listed = (await backend("/api/mcp", undefined, signal)) as unknown as {
+          servers: NonNullable<typeof server>[];
+        };
+        server = listed.servers.find((entry) => entry.name === params.name);
+      } catch (error) {
+        return result({ removed: false, error: errorMessage(error) }, true);
+      }
+      if (!server) return result({ removed: false, error: `没有名为 ${params.name} 的服务。` }, true);
+      // Only what identifies it: arguments, variables, headers and a query may hold secrets.
+      const address = server.config?.url ? new URL(server.config.url) : undefined;
+      const proposal: McpRemovalProposal = {
+        kind: "mcp_removal",
+        name: server.name,
+        target: address ? `${address.origin}${address.pathname}` : (server.config?.command ?? ""),
+        enabled: server.enabled
+      };
+      const { settled } = await askHumanAndWait(
+        context,
+        {
+          question: `删除 MCP 服务：${server.name}`,
+          options: [REMOVE, "拒绝"],
+          // A timeout proceeds on the recommended option: keeping it.
+          recommended: [1],
+          proposal
+        },
+        signal,
+        ctx
+      );
+      const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
+      if (answer !== REMOVE)
+        return result({
+          removed: false,
+          status: settled.status,
+          ...(answer ? { answer } : {}),
+          instruction: "用户没有确认，什么也没删。"
+        });
+      try {
+        await backend("/api/mcp/remove", { name: server.name }, signal);
+      } catch (error) {
+        return result({ removed: false, error: errorMessage(error) }, true);
+      }
+      await requestMainPromptRefresh(context.workspaceRoot, context.taskId);
+      return result({ removed: true, name: server.name, note: "已删除，下一轮起它的工具不再可用。" });
+    }
+  });
+  return ["add_mcp_server", "remove_mcp_server"];
 }

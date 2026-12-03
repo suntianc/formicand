@@ -174,6 +174,17 @@ function renderSkillRemoval(request, draft, { busy, error, index, total }) {
     ${confirmFooter(request, draft, { busy, error })}</form>`;
 }
 
+/** An MCP server Main asks to delete: its name and what it runs or calls, and that this cannot be undone. */
+function renderMcpRemoval(request, draft, { busy, error, index, total }) {
+  const { proposal } = request;
+  return ui`<form class="human-question-form human-confirm mcp-proposal" aria-labelledby="human-question-title">
+    ${confirmHead("plug", ui("删除 MCP 服务"), index, total)}
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.name)}</h3>${proposal.enabled ? "" : `<span class="proposal-tag">${esc(ui("已停用"))}</span>`}</div>
+    <div class="proposal-config"><code class="proposal-code">${esc(proposal.target)}</code></div>
+    <p class="proposal-warning">${icon("triangle-alert")}<span>会从配置里删除这个服务和为它保存的密钥，无法撤销。</span></p></div>
+    ${confirmFooter(request, draft, { busy, error })}</form>`;
+}
+
 const SECRET_PLACEHOLDER = /\{\{secret:([A-Za-z0-9_.-]{1,64})\}\}/g;
 
 /**
@@ -364,6 +375,8 @@ export function renderHumanQuestion(
     return renderSkillRemoval(request, draft, { busy, error, index, total });
   if (request.proposal?.kind === "mcp")
     return renderMcpProposal(request, draft, { busy, error, index, total });
+  if (request.proposal?.kind === "mcp_removal")
+    return renderMcpRemoval(request, draft, { busy, error, index, total });
   return renderAsk(request, draft, { busy, error, index, total });
 }
 

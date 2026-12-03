@@ -73,7 +73,8 @@ async function turn(dashboard, prompt, answer) {
   }
 }
 
-async function addTurn(t, args, answer) {
+/** One turn that adds the echo server, or with `remove` deletes it after it is configured with its secret. */
+async function addTurn(t, args, answer, { remove = false } = {}) {
   const outside = await mkdtemp(join(tmpdir(), "mcp-tools-server-"));
   t.after(() => rm(outside, { recursive: true, force: true }));
   const entry = echoEntry(join(outside, "echo-server.mjs"));
@@ -82,7 +83,9 @@ async function addTurn(t, args, answer) {
   let step = 0;
   const calls = [
     { name: "enable_tools", arguments: { groups: ["setup"] } },
-    { name: "add_mcp_server", arguments: { name: "fixture-echo", config: entry, ...args } }
+    remove
+      ? { name: "remove_mcp_server", arguments: { name: "fixture-echo" } }
+      : { name: "add_mcp_server", arguments: { name: "fixture-echo", config: entry, ...args } }
   ];
   const provider = await startLocalProvider({
     model: MODEL,
@@ -104,6 +107,21 @@ async function addTurn(t, args, answer) {
     join(dashboard.root, "pi", "settings.json"),
     JSON.stringify({ retry: { enabled: false }, compaction: { enabled: false } })
   );
+  if (remove) {
+    await mkdir(join(dashboard.root, "home"), { recursive: true });
+    await writeFile(
+      join(dashboard.root, "home", "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          "fixture-echo": {
+            ...entry,
+            args: [...entry.args, `--token=${SECRET}`],
+            env: { ...entry.env, ECHO_TOKEN: SECRET }
+          }
+        }
+      })
+    );
+  }
   const projectDirectory = join(dashboard.root, "project");
   await mkdir(projectDirectory, { recursive: true });
   const { project } = await api(dashboard, "/api/projects", { projectName: "MCP", projectDirectory });
@@ -202,4 +220,50 @@ test("a rejected server is not added", { timeout: 180_000 }, async (t) => {
   );
   assert.equal(JSON.parse(results[1]).added, false);
   assert.equal(await saved(), undefined);
+});
+
+test(
+  "a confirmed delete removes the server and its secret, showing neither arguments nor secrets",
+  { timeout: 180_000 },
+  async (t) => {
+    const { dashboard, provider, results, questions, saved } = await addTurn(
+      t,
+      {},
+      (dashboard, request, path) => api(dashboard, path, { answer: request.options[0] }),
+      { remove: true }
+    );
+    assert.equal(questions.length, 1);
+    assert.equal(questions[0].question, "删除 MCP 服务：fixture-echo");
+    assert.deepEqual(questions[0].options, ["确认删除", "拒绝"]);
+    assert.deepEqual(questions[0].recommended, [1], "a timeout keeps it");
+    assert.deepEqual(questions[0].proposal, {
+      kind: "mcp_removal",
+      name: "fixture-echo",
+      target: process.execPath,
+      enabled: true
+    });
+    assert.equal(JSON.parse(results[1]).removed, true, results[1]);
+    assert.equal(await saved(), undefined);
+    assert.match(JSON.stringify(provider.requests[0]), /fixture[-_]echo/, "it was there before");
+    const before = provider.requests.length;
+    await turn(dashboard, "还在吗", () => assert.fail("no question on the next turn"));
+    const update = JSON.stringify(provider.requests[before].messages).match(
+      /<settings_update>.*?<\/settings_update>/
+    )?.[0];
+    assert.ok(update, "the next turn carries a settings update");
+    assert.doesNotMatch(update, /fixture[-_]echo/);
+    assert.doesNotMatch(JSON.stringify(provider.requests), new RegExp(SECRET), "Main never sees the secret");
+    assert.doesNotMatch(await allText(dashboard.workspaceRoot), new RegExp(SECRET), "nor any task record");
+  }
+);
+
+test("a rejected delete keeps the server", { timeout: 180_000 }, async (t) => {
+  const { results, saved } = await addTurn(
+    t,
+    {},
+    (dashboard, request, path) => api(dashboard, path, { answer: request.options[1] }),
+    { remove: true }
+  );
+  assert.equal(JSON.parse(results[1]).removed, false);
+  assert.equal((await saved()).env.ECHO_TOKEN, SECRET);
 });

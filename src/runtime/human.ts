@@ -89,6 +89,15 @@ export interface McpProposal {
   onTestFailure: "discard" | "save_disabled";
 }
 
+/** An MCP server Main wants deleted; see the remove_mcp_server tool. */
+export interface McpRemovalProposal {
+  kind: "mcp_removal";
+  name: string;
+  /** The command it runs, or the address it calls without its query; never an argument, variable or header. */
+  target: string;
+  enabled: boolean;
+}
+
 /** What the backend did with a confirmed MCP server, recorded on the question for the waiting tool. */
 export interface McpOutcome {
   saved: boolean;
@@ -99,7 +108,7 @@ export interface McpOutcome {
 }
 
 export type HumanProposal =
-  AgentProposal | TicketsProposal | SkillProposal | SkillRemovalProposal | McpProposal;
+  AgentProposal | TicketsProposal | SkillProposal | SkillRemovalProposal | McpProposal | McpRemovalProposal;
 
 /** One question with its choices. */
 export interface HumanQuestion {

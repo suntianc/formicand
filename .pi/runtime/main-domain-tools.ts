@@ -25,7 +25,8 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   const setupGroups: Record<string, { description: string; tools: readonly string[] }> = setupTools.length
     ? {
         setup: {
-          description: "Install or remove skills and add MCP servers the user asks for, after they confirm.",
+          description:
+            "Install or remove skills and add or remove MCP servers the user asks for, after they confirm.",
           tools: setupTools
         }
       }
