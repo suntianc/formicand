@@ -6,6 +6,7 @@ import { type LocalPrincipal } from "./local-access.js";
 import { commandContent, runCommand, sendCommandOutcome } from "./management-commands.js";
 import { id } from "../domain/types.js";
 import { HumanRequestStore } from "../runtime/human.js";
+import { requestMainPromptRefresh } from "../runtime/main-prompt-snapshot.js";
 import { WatcherRuntime } from "../runtime/watcher.js";
 import { streamRunEvents } from "./event-stream.js";
 import { inputPrompt } from "../workspace/input-store.js";
@@ -20,6 +21,7 @@ import {
 import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
+import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";
 import { applyTicketAnswer } from "./ticket-answer.js";
 import { publishTask } from "./catalog-publication.js";
 
@@ -70,6 +72,7 @@ export async function handleTaskConversationRequest(
     | "events"
     | "taskLifecycle"
     | "taskListItem"
+    | "mcp"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
@@ -383,11 +386,27 @@ export async function handleTaskConversationRequest(
     const body = await readJsonBody(request);
     if (typeof body.answer !== "string" || !body.answer.trim())
       throw new RequestInputError("请先选择选项或填写回答");
-    const result = await human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
+    // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
+    const applied = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
+    const submitted = human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
+      if (applied) return { mcpOutcome: applied.outcome };
       if (record.proposal?.kind !== "tickets") return;
       if (!ports.developments) throw new HttpError(503, "开发票服务不可用");
       await applyTicketAnswer(ports.developments, record, decision);
     });
+    let result: Awaited<typeof submitted>;
+    try {
+      result = await submitted;
+    } catch (error) {
+      await undoMcpAnswer(
+        ports.mcp,
+        applied,
+        async () => (await human.read(taskId, requestId)).status === "answered"
+      );
+      throw error;
+    }
+    // Main may have stopped waiting while the server was tested: its next turn still gets the server.
+    if (applied?.outcome.saved) await requestMainPromptRefresh(location.workspaceRoot, taskId);
     await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
       requestId
     });

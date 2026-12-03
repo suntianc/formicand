@@ -5,6 +5,7 @@ import { atomicWrite, syncDirectory } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { InboxStore } from "./scheduler.js";
 import type { AgentDefinition } from "./agent-definitions.js";
+import type { McpServerConfig } from "./mcp-config.js";
 
 /**
  * `unanswered` is a question the model stopped waiting for.
@@ -76,7 +77,40 @@ export interface SkillRemovalProposal {
   displayPath: string;
 }
 
-export type HumanProposal = AgentProposal | TicketsProposal | SkillProposal | SkillRemovalProposal;
+/** An MCP server Main wants added; see the add_mcp_server tool. */
+export interface McpProposal {
+  kind: "mcp";
+  name: string;
+  /** The entry as it is saved, with each secret still a `{{secret:LABEL}}` placeholder. */
+  config: McpServerConfig;
+  /** The labels the user fills in on the card; the backend puts them in the entry it saves. */
+  secrets: string[];
+  /** Main's choice for a server whose connection test fails: not saving it, or saving it switched off. */
+  onTestFailure: "discard" | "save_disabled";
+}
+
+/** An MCP server Main wants deleted; see the remove_mcp_server tool. */
+export interface McpRemovalProposal {
+  kind: "mcp_removal";
+  name: string;
+  /** The command it runs, or the origin it calls; never an argument, variable, header, path or query. */
+  target: string;
+  enabled: boolean;
+}
+
+/** What the backend did with a confirmed MCP server, recorded on the question for the waiting tool. */
+export interface McpOutcome {
+  saved: boolean;
+  /** The same entry was in the configuration already, so it was neither tested nor written again. */
+  existing?: boolean;
+  enabled: boolean;
+  state: string;
+  tools: string[];
+  error?: string;
+}
+
+export type HumanProposal =
+  AgentProposal | TicketsProposal | SkillProposal | SkillRemovalProposal | McpProposal | McpRemovalProposal;
 
 /** One question with its choices. */
 export interface HumanQuestion {
@@ -117,6 +151,8 @@ export interface HumanRequest extends HumanQuestion {
   closedAt?: string;
   /** Records the replacement Run and the unresolved state to restore on edit rollback. */
   superseded?: { runId: string; status: "pending" | "unanswered" };
+  /** What the backend did on confirming, when the change is applied there (an MCP server). */
+  mcpOutcome?: McpOutcome;
   /** What the answer approves, when the question is a confirmation of a change. */
   proposal?: HumanProposal;
 }
@@ -127,6 +163,15 @@ export interface HumanRequest extends HumanQuestion {
  * process alive. The answer is delivered through the ordinary Main Inbox by
  * the caller that owns the run.
  */
+/**
+ * Applies a confirmed change before the answer is recorded; what it returns is
+ * recorded with the answer, so the tool waiting on it learns the result.
+ */
+export type BeforeAnswer = (
+  request: HumanRequest,
+  answer: string
+) => Promise<void | { mcpOutcome?: McpOutcome }>;
+
 export class HumanRequestStore {
   constructor(private readonly workspaceRoot: string) {}
 
@@ -201,7 +246,7 @@ export class HumanRequestStore {
     taskId: string,
     requestId: string,
     answer: string,
-    beforeAnswer?: (request: HumanRequest, answer: string) => Promise<void>
+    beforeAnswer?: BeforeAnswer
   ): Promise<HumanRequest> {
     const path = this.path(taskId, requestId);
     return withFileLock(path, async () => {
@@ -212,7 +257,8 @@ export class HumanRequestStore {
       // not give up deciding.
       const next: HumanRequest = { ...request, status: "answered", answer: answer.trim(), answeredAt: now() };
       if (!next.answer) throw new Error("human answer must not be empty");
-      await beforeAnswer?.(request, next.answer);
+      const applied = await beforeAnswer?.(request, next.answer);
+      if (applied?.mcpOutcome) next.mcpOutcome = applied.mcpOutcome;
       await atomicWrite(path, json(next));
       return next;
     });
@@ -333,12 +379,7 @@ export class HumanRequestStore {
 
   /** A retry after a lost HTTP response keeps the first answer and repairs a
    * missing Inbox write; enqueue never replaces an already consumed answer. */
-  async submitAnswer(
-    taskId: string,
-    requestId: string,
-    answer: string,
-    beforeAnswer?: (request: HumanRequest, answer: string) => Promise<void>
-  ) {
+  async submitAnswer(taskId: string, requestId: string, answer: string, beforeAnswer?: BeforeAnswer) {
     if (!answer.trim()) throw new Error("human answer must not be empty");
     const request = await this.answer(taskId, requestId, answer, beforeAnswer);
     // enqueue never replaces the consumed receipt a waiting tool may have
@@ -425,7 +466,9 @@ function answerMessage(request: HumanRequest, state: "ready" | "consumed" = "rea
       requestId: request.requestId,
       question: request.question,
       answer: request.answer,
-      context: request.context
+      context: request.context,
+      // What the backend did on confirming reaches Main even when the waiting tool gave up first.
+      ...(request.mcpOutcome ? { mcpOutcome: request.mcpOutcome } : {})
     },
     createdAt: request.answeredAt ?? now()
   };

@@ -262,8 +262,13 @@ state.selectedProjectId = composerSession.activeProject;
 window.addEventListener("pagehide", () => composerSession.save());
 const humanQuestions = createHumanQuestions($("#human-questions"), {
   onError: showToast,
-  submit: (taskId, requestId, answer) =>
-    humanAction(taskId, `human/${encodeURIComponent(requestId)}/answer`, { answer }),
+  // An MCP card's secrets go beside the answer, never in it.
+  submit: (taskId, requestId, answer, secrets) =>
+    humanAction(
+      taskId,
+      `human/${encodeURIComponent(requestId)}/answer`,
+      secrets ? { answer, secrets } : { answer }
+    ),
   resume: (taskId) => humanAction(taskId, "human/resume", {}),
   onEditProposal: (proposal) => observation.openAgentProposal(proposal),
   onVisibility: (visible) => {

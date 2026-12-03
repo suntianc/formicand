@@ -162,6 +162,47 @@ test("a skill delete warns that the folder goes for good, and a removal does not
   assert.doesNotMatch(card("delete"), /<a>/);
 });
 
+test("an MCP proposal shows the whole command and a field per secret", () => {
+  const card = (config, secrets) =>
+    renderHumanQuestion({
+      question: "x",
+      options: ["确认添加", "拒绝"],
+      proposal: { kind: "mcp", name: "gh", config, secrets, onTestFailure: "save_disabled" }
+    });
+  const local = card(
+    { command: "npx", args: ["-y", "<server>"], env: { TOKEN: "{{secret:GITHUB_TOKEN}}" } },
+    ["GITHUB_TOKEN"]
+  );
+  assert.match(local, /npx -y &lt;server&gt;/);
+  assert.match(
+    local,
+    /TOKEN=<span class="proposal-tag">[^]*GITHUB_TOKEN<\/span>/,
+    "a placeholder shows its label"
+  );
+  assert.equal(local.match(/data-human-secret="GITHUB_TOKEN"/g).length, 1);
+  assert.match(local, /type="password"/);
+  assert.match(local, /在本机运行这条命令/, "a local command is called out");
+  assert.match(local, /保存但停用/);
+  assert.doesNotMatch(local, /<server>/);
+  const remote = card({ url: "https://example.test/mcp", headers: { "X-Team": "a" } }, []);
+  assert.match(remote, /https:\/\/example\.test\/mcp/);
+  assert.match(remote, /X-Team: a/);
+  assert.doesNotMatch(remote, /data-human-secret|在本机运行/);
+});
+
+test("an MCP delete names the server and what it runs, and warns it cannot be undone", () => {
+  const html = renderHumanQuestion({
+    question: "x",
+    options: ["确认删除", "拒绝"],
+    proposal: { kind: "mcp_removal", name: "<gh>", target: "npx", enabled: false }
+  });
+  assert.match(html, /删除 MCP 服务/);
+  assert.match(html, /<code class="proposal-code">npx<\/code>/);
+  assert.match(html, /已停用/);
+  assert.match(html, /无法撤销/);
+  assert.doesNotMatch(html, /<gh>/);
+});
+
 test("a recommended option is offered, and is what an unanswered question falls back to", async (t) => {
   // askhuman blocks for a bounded time, so the recommended option is a
   // commitment rather than a hint: it is what Formicand proceeds on when nobody

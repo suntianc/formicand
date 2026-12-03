@@ -1,9 +1,22 @@
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 
 /**
  * A stdio MCP server with two tools, for settings and runtime tests;
  * ECHO_RESOURCES=1 adds two resources and ECHO_EXTRA_TOOLS=n adds n more tools.
+ * ECHO_EXPECT_SHA256 makes it refuse to start, echoing the token it got,
+ * unless ECHO_TOKEN hashes to it.
  */
+const expected = process.env.ECHO_EXPECT_SHA256;
+if (
+  expected &&
+  createHash("sha256")
+    .update(process.env.ECHO_TOKEN ?? "")
+    .digest("hex") !== expected
+) {
+  process.stderr.write(`wrong token: ${process.env.ECHO_TOKEN}\n`);
+  process.exit(3);
+}
 const resources = process.env.ECHO_RESOURCES === "1";
 const extra = Array.from({ length: Number(process.env.ECHO_EXTRA_TOOLS) || 0 }, (_, index) => ({
   name: `extra_${index + 1}`,

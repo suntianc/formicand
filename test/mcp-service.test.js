@@ -146,3 +146,51 @@ test("import adds several servers, refuses clashes unless replacing, and failure
     ["echoes"]
   );
 });
+
+/** A stand-in for `pi mcp list` that fails every server with an error quoting its environment. */
+async function leakyPi(root) {
+  const entry = join(root, "leaky-pi.mjs");
+  await writeFile(
+    entry,
+    `import { readFileSync } from "node:fs";
+const { mcpServers } = JSON.parse(readFileSync(".pi/mcp.json", "utf8"));
+const servers = Object.entries(mcpServers).map(([name, config]) => {
+  const token = config.env?.TOKEN ?? "";
+  return { name, state: "failed", error: \`rejected \${token}, \${encodeURIComponent(token)}, \${Buffer.from(token).toString("base64")}\` };
+});
+process.stdout.write(JSON.stringify({ servers }));
+`
+  );
+  return entry;
+}
+
+test("a confirmed server that fails its test is reported with its secrets hidden, and saving it again is not a clash", async (t) => {
+  const { root, home, piAgentDir } = await setup(t);
+  const service = createMcpService({
+    home,
+    userHome: home,
+    piAgentDir,
+    harnessRoot: resolve("."),
+    piEntry: await leakyPi(root)
+  });
+  const secret = "s3cret/value+";
+  const config = { command: "gh-mcp", env: { TOKEN: secret } };
+  const { outcome, written } = await service.addTested("gh", config, "save_disabled", { TOKEN: secret });
+  assert.equal(written, true);
+  assert.equal(outcome.saved, true);
+  assert.equal(outcome.enabled, false);
+  assert.equal(outcome.error, "rejected ***, ***, ***");
+  assert.equal((await readMcpServers(home))[0].config.enabled, false);
+  // An attempt whose answer was not recorded saved it already; trying again reports that entry.
+  const again = await service.addTested("gh", config, "save_disabled", { TOKEN: secret });
+  assert.deepEqual(
+    [again.outcome.saved, again.outcome.existing, again.outcome.enabled, again.written],
+    [true, true, false, false]
+  );
+  await assert.rejects(service.addTested("gh", { command: "other" }, "save_disabled", {}), /已存在同名服务/);
+  const discarded = await service.addTested("gl", config, "discard", { TOKEN: secret });
+  assert.deepEqual(
+    [discarded.outcome.saved, discarded.written, (await readMcpServers(home)).length],
+    [false, false, 1]
+  );
+});

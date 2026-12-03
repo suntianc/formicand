@@ -7,12 +7,12 @@ import { formicandHome } from "../../../scripts/data-home.cjs";
 import { displayPath } from "../../../dist/src/runtime/display-path.js";
 import type { SkillProposal, SkillRemovalProposal } from "../../../dist/src/runtime/human.js";
 import { requestMainPromptRefresh } from "../../../dist/src/runtime/main-prompt-snapshot.js";
-import { runBackendUrl } from "../../../dist/src/runtime/run-backend-endpoint.js";
 import { installedSkillRoot } from "../../../dist/src/runtime/skill-registry.js";
 import { projectForDirectory } from "../../../dist/src/workspace/project-catalog.js";
 import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 import { askHumanAndWait } from "./coordination.ts";
+import { backendRequest } from "./backend-request.ts";
 
 const CONFIRM = "确认安装";
 
@@ -52,34 +52,12 @@ function result(payload: Record<string, unknown>, isError = false): RuntimeToolR
  * and only after the user confirms what they were shown: every skill with the
  * scripts it carries before an install, the skill and its folder before a
  * removal. The next turn reads the settings again, so the catalog follows
- * without the user reloading. Returns the tool group these tools belong to, or
- * nothing when no backend launched this Main.
+ * without the user reloading. Returns the tools it registered, none when no
+ * backend launched this Main.
  */
-export function registerSkillTools(
-  pi: ExtensionAPI,
-  context: FormicandToolContext
-): Record<string, { description: string; tools: readonly string[] }> {
-  const configured = process.env.FORMICAND_DASHBOARD_URL;
-  if (!configured) return {};
-  const launchUrl: string = configured;
-
-  /** A skill service call; a GET when there is no body. */
-  async function backend(path: string, body: unknown, signal: AbortSignal | undefined) {
-    const response = await fetch(new URL(path, await runBackendUrl(launchUrl)), {
-      method: body === undefined ? "GET" : "POST",
-      redirect: "error",
-      ...(signal ? { signal } : {}),
-      headers: {
-        "content-type": "application/json",
-        ...(process.env.FORMICAND_API_TOKEN ? { "x-formicand-token": process.env.FORMICAND_API_TOKEN } : {})
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) })
-    });
-    const payload = (await response.json()) as Record<string, unknown>;
-    if (!response.ok)
-      throw new Error(typeof payload.error === "string" ? payload.error : `HTTP ${response.status}`);
-    return payload;
-  }
+export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolContext): string[] {
+  const backend = backendRequest();
+  if (!backend) return [];
 
   /** The skill service's scope for this conversation; a project scope needs a project. */
   async function targetOf(scope: "global" | "project"): Promise<SkillTarget | undefined> {
@@ -309,10 +287,5 @@ export function registerSkillTools(
       });
     }
   });
-  return {
-    setup: {
-      description: "Install or remove skills the user asks for, after they confirm.",
-      tools: ["install_skill", "remove_skill"]
-    }
-  };
+  return ["install_skill", "remove_skill"];
 }
