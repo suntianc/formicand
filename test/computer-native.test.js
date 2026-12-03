@@ -223,6 +223,16 @@ test(
         await delay(50);
       }
       assert.equal(JSON.parse(await readFile(join(root, "saved.json"), "utf8")).field, axText);
+      // A background click on the button's pixels reaches it through the transparent layer above the window.
+      const pressedSave = (await wait((event) => event.saved)).saveCount;
+      observation = await computer.observe("native-probe", grant.sessionId);
+      await computer.act("native-probe", grant.sessionId, observation.observationId, {
+        type: "click",
+        x: 550,
+        y: observation.height - 276,
+        button: "left"
+      });
+      await wait((event) => event.saved && event.saveCount > pressedSave);
       observation = await computer.observe("native-probe", grant.sessionId);
       await computer.act("native-probe", grant.sessionId, observation.observationId, {
         type: "key",

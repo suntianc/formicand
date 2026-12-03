@@ -109,13 +109,13 @@ func checkTarget(_ request: [String: Any]) throws -> (NSRunningApplication, UInt
     guard app.bundleIdentifier == target.bundle else { try fail("目标进程的应用标识不匹配", "target_changed") }
     return (app, target.id, frame)
 }
-func windowElement(_ pid: pid_t, _ frame: CGRect, _ scan: AXScan? = nil) -> AXUIElement? {
+func windowElement(_ pid: pid_t, _ id: CGWindowID, _ frame: CGRect, _ scan: AXScan? = nil) -> AXUIElement? {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.25)
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
           let candidates = value as? [AXUIElement] else { return nil }
-    var match: AXUIElement?
+    var matches = [AXUIElement]()
     for candidate in candidates {
         if let scan {
             if scan.expired { return nil }
@@ -131,12 +131,17 @@ func windowElement(_ pid: pid_t, _ frame: CGRect, _ scan: AXScan? = nil) -> AXUI
               AXValueGetValue(size as! AXValue, .cgSize, &s) else { continue }
         if abs(p.x - frame.minX) < 1 && abs(p.y - frame.minY) < 1 &&
            abs(s.width - frame.width) < 1 && abs(s.height - frame.height) < 1 {
-            // Coincident windows cannot be distinguished by public AX geometry.
-            guard match == nil else { return nil }
-            match = candidate
+            matches.append(candidate)
         }
     }
-    return match
+    if matches.count == 1 { return matches[0] }
+    // Coincident windows, such as a full-size watermark layer over the document, share AX geometry.
+    // Keep the one whose AX title is the window server's title for this window, if exactly one is.
+    let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]] ?? []
+    guard let title = rows.first(where: { ($0[kCGWindowNumber as String] as? UInt32) == id })?[kCGWindowName as String] as? String
+    else { return nil }
+    let titled = matches.filter { axAttribute($0, kAXTitleAttribute, scan) as? String == title }
+    return titled.count == 1 ? titled[0] : nil
 }
 func axAttribute(_ element: AXUIElement, _ attribute: String, _ scan: AXScan? = nil) -> CFTypeRef? {
     if let scan, scan.expired { scan.incomplete = true; return nil }
@@ -316,7 +321,7 @@ private func webContentState(_ root: AXUIElement, frame: CGRect, observedArea: A
 
 func accessibilitySnapshot(_ target: WindowTarget, _ frame: CGRect, maxElements: Int, start: AXPageAnchor?) throws -> [String: Any] {
     let scan = AXScan(maxElements > 200 ? 4 : 2)
-    guard AXIsProcessTrusted(), let root = windowElement(target.pid, frame, scan) else {
+    guard AXIsProcessTrusted(), let root = windowElement(target.pid, target.id, frame, scan) else {
         if start != nil { try fail("无法核对窗口续读位置，请重新观察", "stale_cursor") }
         var unavailable: [String: Any] = ["text": "", "tree": ["elements": [], "available": false, "truncated": false]]
         if isBrowser(target.bundle) { unavailable["pageLoadState"] = "unknown" }
@@ -586,7 +591,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
             // or the budget expires, without repeatedly encoding PNGs and scanning the entire window.
             repeat {
                 try await clock.sleep(until: min(deadline, clock.now + .milliseconds(450)))
-                guard clock.now < deadline, let root = windowElement(target.pid, shot.frame) else { break }
+                guard clock.now < deadline, let root = windowElement(target.pid, target.id, shot.frame) else { break }
                 let state = webContentState(root, frame: shot.frame, observedArea: nil, browser: isBrowser(target.bundle))
                 if state != "loading" && state != "empty" { break }
             } while clock.now < deadline
@@ -712,7 +717,7 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
         }
         let blocked = controlBlockReason()
         if !blocked.isEmpty { try fail(blocked) }
-        let targetElement = windowElement(app.processIdentifier, frame)
+        let targetElement = windowElement(app.processIdentifier, windowID, frame)
         NSApp.setActivationPolicy(.accessory)
         var cursor: NSPanel?
         defer { cursor?.orderOut(nil) }
@@ -854,7 +859,7 @@ func ensureWindowTarget(_ request: [String: Any], _ windowID: UInt32, _ frame: C
 func ensureKeyboardTarget(_ request: [String: Any], _ app: NSRunningApplication, _ windowID: UInt32, _ frame: CGRect) throws {
     try ensureWindowTarget(request, windowID, frame)
     let application = AXUIElementCreateApplication(app.processIdentifier)
-    guard let target = windowElement(app.processIdentifier, frame) else {
+    guard let target = windowElement(app.processIdentifier, windowID, frame) else {
         try fail("无法唯一确定目标窗口的键盘接收方，请重新观察")
     }
     var focused: CFTypeRef?
