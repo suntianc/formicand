@@ -77,9 +77,14 @@ export async function processSkillLocations(
   return { harnessRoot, projectDirectory, home, userHome: homedir(), projectTrusted: trusted };
 }
 
+/** UI languages a skill can describe itself in, from `metadata.summary-zh` / `summary-en`. */
+export type SkillSummary = Partial<Record<"zh-CN" | "en", string>>;
+
 export interface SkillMetadata {
   name: string;
   description: string;
+  /** For people choosing a skill; the model reads `description` only. */
+  summary?: SkillSummary;
   path: string;
   directory: string;
 }
@@ -236,7 +241,13 @@ async function scanRoot(root: string, found: SkillMetadata[], seen: Set<string>)
   const add = (skill: ParsedSkill | undefined, path: string, directory: string) => {
     if (!skill || seen.has(skill.name)) return;
     seen.add(skill.name);
-    found.push({ name: skill.name, description: skill.description, path, directory });
+    found.push({
+      name: skill.name,
+      description: skill.description,
+      ...(skill.summary ? { summary: skill.summary } : {}),
+      path,
+      directory
+    });
   };
   // Pi also accepts individual skill files. Keep those user-configured paths
   // in the same scoped catalog as the directory roots.
@@ -271,6 +282,18 @@ async function scanRoot(root: string, found: SkillMetadata[], seen: Set<string>)
 interface ParsedSkill {
   name: string;
   description: string;
+  summary?: SkillSummary;
+}
+
+function summaryOf(metadata: unknown): SkillSummary | undefined {
+  if (typeof metadata !== "object" || metadata === null) return undefined;
+  const text = (key: string) => {
+    const value: unknown = Reflect.get(metadata, key);
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  const zh = text("summary-zh");
+  const en = text("summary-en");
+  return zh || en ? { ...(zh ? { "zh-CN": zh } : {}), ...(en ? { en } : {}) } : undefined;
 }
 
 async function parseSkill(path: string): Promise<ParsedSkill | undefined> {
@@ -285,7 +308,8 @@ async function parseSkill(path: string): Promise<ParsedSkill | undefined> {
         : basename(dirname(path));
     const description = typeof frontmatter.description === "string" ? frontmatter.description.trim() : "";
     if (!description) return undefined;
-    return { name, description };
+    const summary = summaryOf(frontmatter.metadata);
+    return { name, description, ...(summary ? { summary } : {}) };
     // eslint-disable-next-line no-restricted-syntax -- 单个 SKILL.md 读不出或 frontmatter 损坏时跳过该技能，其余目录继续被发现
   } catch {
     return undefined;

@@ -1,6 +1,9 @@
 ---
 name: retro
 description: A requirement's retro, once before its last merge. It turns its lessons into environment improvements and pitfalls in docs/pitfalls/. Use when project_development's next asks for one, or when the user asks for a retro.
+metadata:
+  summary-zh: 需求合入前复盘，把教训变成改进和坑点
+  summary-en: Look back before the last merge and turn lessons into fixes and pitfalls
 ---
 
 # Retro

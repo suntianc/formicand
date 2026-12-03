@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { discoverSkills } from "../dist/src/runtime/skill-registry.js";
+import {
+  createLoadSkillTool,
+  discoverSkills,
+  skillCatalogPrompt
+} from "../dist/src/runtime/skill-registry.js";
 
 async function discover(t, files) {
   const root = await mkdtemp(join(tmpdir(), "formicand-skill-frontmatter-"));
@@ -47,4 +51,25 @@ test("skills opt out with disable-model-invocation and need a description", asyn
     skills.map((skill) => skill.name),
     ["visible"]
   );
+});
+
+test("metadata summaries reach the UI and stay out of what the model reads", async (t) => {
+  const skills = await discover(t, {
+    both: '---\nname: both\ndescription: For the model.\nmetadata:\n  summary-zh: 给人看的简介\n  summary-en: "For people: short"\n  author: someone\n---\nbody\n',
+    english:
+      "---\nname: english\ndescription: English only.\nmetadata:\n  summary-en: Short English\n---\nbody\n",
+    plain: "---\nname: plain\ndescription: No metadata.\nmetadata:\n  author: someone\n---\nbody\n"
+  });
+
+  assert.deepEqual(
+    skills.map((skill) => [skill.name, skill.description, skill.summary]),
+    [
+      ["both", "For the model.", { "zh-CN": "给人看的简介", en: "For people: short" }],
+      ["english", "English only.", { en: "Short English" }],
+      ["plain", "No metadata.", undefined]
+    ]
+  );
+  assert.doesNotMatch(skillCatalogPrompt(skills), /给人看的简介|For people/);
+  const loaded = await createLoadSkillTool(skills).execute({ name: "both" });
+  assert.doesNotMatch(JSON.stringify(loaded), /给人看的简介|For people/);
 });

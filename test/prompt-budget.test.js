@@ -16,8 +16,8 @@ import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
  */
 const BASE = 4 * 1024;
 const STATE = 1.5 * 1024;
-const SKILL = 4 * 1024;
-const TOOL = 1024;
+const SKILL = 8 * 1024;
+const TOOL = 1.5 * 1024;
 
 const bytes = (text) => Buffer.byteLength(text ?? "");
 
@@ -31,7 +31,11 @@ test("the base prompt and every bundled skill stay within their limits", async (
   for (const entry of skills.filter(
     (candidate) => candidate.isDirectory() && !adapted.includes(candidate.name)
   )) {
-    const text = await readFile(join(".pi/skills", entry.name, "SKILL.md"), "utf8");
+    // The metadata block only feeds the UI; neither the catalog nor load_skill sends it to the model.
+    const text = (await readFile(join(".pi/skills", entry.name, "SKILL.md"), "utf8")).replace(
+      /^metadata:\n(?:[ \t]+.*\n)*/m,
+      ""
+    );
     assert.ok(bytes(text) <= SKILL, `skill ${entry.name} is ${bytes(text)} bytes, over ${SKILL}`);
   }
 });

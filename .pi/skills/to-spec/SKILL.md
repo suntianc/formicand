@@ -1,6 +1,9 @@
 ---
 name: to-spec
 description: Turn the conversation and the codebase into a spec for a requirement - problem, solution, implementation and testing decisions, out of scope - and record it as the development's goal. Use on the full route, after the interview and before splitting into tickets.
+metadata:
+  summary-zh: 把讨论和代码整理成需求规格
+  summary-en: Turn the discussion and code into a requirement spec
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/to-spec at abeeaf9. Changes: the spec is written to the development record's goal instead of an issue tracker; user stories become the requirement's completion criteria; seams are stated in the spec and checked with the user through the ticket confirmation. -->

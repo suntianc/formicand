@@ -23,7 +23,8 @@ import {
   skillRootsFor,
   type SkillEntry,
   type SkillLocations,
-  type SkillSource
+  type SkillSource,
+  type SkillSummary
 } from "../runtime/skill-registry.js";
 import { displayPath } from "../runtime/display-path.js";
 import { HttpError } from "./http.js";
@@ -35,6 +36,7 @@ const run = promisify(execFile);
 export interface SkillView {
   name: string;
   description: string;
+  summary?: SkillSummary;
   directory: string;
   path: string;
   /** `path` as the screen shows it: relative in the project, `~/…` under home. */
@@ -142,6 +144,7 @@ export function createSkillService(options: SkillServiceOptions) {
     return {
       name: entry.name,
       description: entry.description,
+      ...(entry.summary ? { summary: entry.summary } : {}),
       directory: entry.directory,
       path: entry.path,
       displayPath: displayPath(entry.path, {
@@ -195,6 +198,7 @@ export function createSkillService(options: SkillServiceOptions) {
         found.map(async (skill) => ({
           name: skill.name,
           description: skill.description,
+          ...(skill.summary ? { summary: skill.summary } : {}),
           scripts: await scripts(skill.directory),
           valid: SKILL_NAME.test(skill.name),
           exists: existsSync(join(destination, skill.name))

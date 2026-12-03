@@ -1,6 +1,9 @@
 ---
 name: codebase-design
 description: Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module's interface, find deepening opportunities, decide where a seam goes, make code more testable or AI-navigable, or when another skill needs the deep-module vocabulary.
+metadata:
+  summary-zh: 设计模块接口，找出值得加深的模块
+  summary-en: Design module interfaces and find modules worth deepening
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/codebase-design at abeeaf9. Changes: Design It Twice says who can run sub-agents in Formicand. -->

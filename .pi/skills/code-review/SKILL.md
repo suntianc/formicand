@@ -1,6 +1,9 @@
 ---
 name: code-review
 description: Review a candidate change along two axes, Spec (does it do what the ticket or requirement asked?) and Standards (does it follow the project's documented rules and stay clean?). Use as a Reviewer of a frozen candidate, or to review your own change before handing it over.
+metadata:
+  summary-zh: 按需求和项目规范两方面审查一次改动
+  summary-en: Review a change against its requirement and the project's rules
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/code-review at abeeaf9. Changes: the program or your brief supplies the change and the criteria; both axes run in this one session; findings follow Formicand's blocking rules, submitted by a Reviewer and fixed by the author in a self-review; a blocking finding in code nobody asked for is fixed by removing it. -->

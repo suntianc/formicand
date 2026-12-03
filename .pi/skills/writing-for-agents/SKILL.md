@@ -1,6 +1,9 @@
 ---
 name: writing-for-agents
 description: Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.
+metadata:
+  summary-zh: 编写给 Agent 看的文档和技能
+  summary-en: Write documents and skills for agents
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/productivity/writing-for-agents at abeeaf9. Changes: the skill mechanics follow Formicand, where every skill is model-invoked and task-routing is the router. -->

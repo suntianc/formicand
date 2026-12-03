@@ -452,7 +452,7 @@ formicand data restore --from ~/backups/project-data.json
 
 ### 其他设置
 
-- **界面语言**：「设置 → 通用 → 语言」，支持简体中文与 English，切换后刷新页面生效。
+- **界面语言**：「设置 → 通用 → 语言」，支持简体中文与 English，切换后刷新页面生效。 技能可在 `SKILL.md` 的 `metadata` 里写 `summary-zh`、`summary-en` 两句简介，`/` 菜单和技能页按界面语言显示，没写时显示 `description`；模型只读 `description`。
 - **外观**：App 保存在数据目录 `appearance.json`，Web 保存在浏览器本地存储。
 - **App 命令搜索路径**：从 Finder 或 Dock 打开的 App 会自动将 `~/.local/bin`、Homebrew 与 `/usr/local/bin` 补入 `PATH`。
 
