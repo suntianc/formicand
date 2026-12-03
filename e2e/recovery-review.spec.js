@@ -33,11 +33,11 @@ test("rename, pin, archive and restore keep the conversation identity and draft"
     await page.getByRole("button", { name: "搜索", exact: true }).click();
     await page.locator("#task-search-input").fill("本轮产品验收");
     await page.locator(".search-result").click();
-    // An archived conversation opened from search is listed, marked archived, so its menu can restore it.
+    // An archived conversation opened from search is listed, marked archived, so its menu can unarchive it.
     await expect(page.locator('.conversation-row.is-archived [data-task="organized"]')).toHaveCount(1);
     await expect(page.locator("#composer-input")).toHaveValue("会话组织不影响草稿");
     await page.locator('.conversation-item[data-task="organized"]').click({ button: "right" });
-    await page.getByRole("menuitem", { name: "恢复", exact: true }).click();
+    await page.getByRole("menuitem", { name: "取消归档", exact: true }).click();
     await expect(page.locator('.conversation-item[data-task="organized"]')).toBeVisible();
     const saved = await (await page.request.get(`${dashboard.base}/api/tasks/organized`)).json();
     expect(saved.task.title).toBe("本轮产品验收");

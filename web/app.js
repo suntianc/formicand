@@ -550,6 +550,8 @@ observation = createObservationSettings({
   entryController,
   onModelChanged,
   beginNewConversation,
+  openConversation,
+  conversationAction: (action, taskId, task) => sessionAction(action, taskId, task),
   showToast
 });
 const firstUse = createFirstUseView({
@@ -617,7 +619,10 @@ const catalog = createSessionCatalog({
   resetRequirements: (taskId) => requirementPanel.reset(taskId),
   onOnline: (online) => backendConnection?.setOnline(online),
   onBackendChanged: () => void draftRecovery.refresh(),
-  onCatalogChanged: () => observation.data.localChanged(),
+  onCatalogChanged: () => {
+    observation.data.localChanged();
+    observation.renderArchived();
+  },
   composerHasUnsentContent: () => delivery.composerHasUnsentContent(),
   renderConversationList,
   paintTopbarContext: () => workView.paintTopbarContext(),

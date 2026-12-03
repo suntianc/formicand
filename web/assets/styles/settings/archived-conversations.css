@@ -1,0 +1,28 @@
+/* Settings → Archived conversations: the title opens the conversation, the buttons act on it. */
+.archived-conversation-open {
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.archived-conversation-open .settings-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.archived-conversation-open:hover .settings-row-name {
+  color: var(--color-accent);
+}
+.archived-conversations .settings-row > .settings-outline-button {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+.archived-conversations .settings-outline-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.archived-conversations .settings-outline-button.is-danger {
+  color: var(--ui-danger);
+}

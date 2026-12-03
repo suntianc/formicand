@@ -64,7 +64,7 @@ export function createConversationMenu({
     };
     label("pin", task?.pinned ? ui("取消置顶") : ui("置顶"));
     label("unread", isUnread(currentTaskId, task) ? ui("标记为已读") : ui("标记为未读"));
-    label("archive", task?.archived ? ui("恢复") : ui("归档"));
+    label("archive", task?.archived ? ui("取消归档") : ui("归档"));
     // Stopping is offered only while the conversation runs; it is the one way
     // to stop a run whose composer is hidden behind a question or not open.
     const stop = panel.querySelector('[data-session-action="stop"]');

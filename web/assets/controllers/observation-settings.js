@@ -2,6 +2,7 @@ import { ui } from "../ui/language.js";
 import { createSettingsPages } from "./settings-pages.js";
 import { createSkillSettings } from "./skill-settings.js";
 import { createMemorySettings } from "./memory-settings.js";
+import { createArchivedConversations } from "./archived-conversations.js";
 import { createAgentSettings } from "./agent-settings.js";
 import { createMcpSettings } from "./mcp-settings.js";
 import { createObserveData } from "./observe-data.js";
@@ -22,6 +23,8 @@ export function createObservationSettings({
   entryController,
   onModelChanged,
   beginNewConversation,
+  openConversation,
+  conversationAction,
   showToast
 }) {
   /**
@@ -111,6 +114,18 @@ export function createObservationSettings({
     onSection: settingsPages.onSection,
     showToast
   });
+  const archivedConversations = createArchivedConversations({
+    panel: $('[data-settings-panel="archived"]'),
+    tasks: () => snapshot().tasks,
+    projects: () => snapshot().projects,
+    onSection: settingsPages.onSection,
+    // Opening leaves settings for the conversation; it stays archived.
+    openConversation: (taskId) => {
+      settingsPages.close();
+      openConversation(taskId);
+    },
+    act: conversationAction
+  });
   const observeSidebar = createObserveSidebar({
     root: $(".observe-nav"),
     pane: $("#observe-entry"),
@@ -152,6 +167,8 @@ export function createObservationSettings({
       observeRequirements.applyEntry(next);
     },
     openAgentProposal,
+    /** The conversation list changed: an open archive page follows it. */
+    renderArchived: archivedConversations.render,
     dispose() {
       observeOverview.dispose();
       observeRequirements.dispose();
