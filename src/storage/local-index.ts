@@ -35,6 +35,24 @@ export function localIndexLockPath(storageRoot: string): string {
 }
 
 /**
+ * Load SQLite on first use, so commands that never open the index do not load
+ * it. Node reports `node:sqlite` as experimental on load; that notice would
+ * land in a CLI conversation's terminal, so only it is dropped.
+ */
+async function loadSqlite() {
+  const emitWarning = process.emitWarning;
+  process.emitWarning = (warning: string | Error, ...rest: unknown[]) => {
+    if (String(warning).includes("SQLite is an experimental feature")) return;
+    Reflect.apply(emitWarning, process, [warning, ...rest]);
+  };
+  try {
+    return await import("./project-data/sqlite-database.js");
+  } finally {
+    process.emitWarning = emitWarning;
+  }
+}
+
+/**
  * Open the index for one operation and close it afterwards.
  *
  * Connections are not cached: a cached handle would keep the file open after
@@ -46,8 +64,7 @@ export async function withLocalIndex<T>(
   mode: "read" | "write" = "read"
 ): Promise<T> {
   const path = localIndexPath(storageRoot);
-  // Loaded on first use: commands that never open the index do not load SQLite.
-  const { SqliteDatabase } = await import("./project-data/sqlite-database.js");
+  const { SqliteDatabase } = await loadSqlite();
   const database = await SqliteDatabase.open(path);
   try {
     const [{ user_version: version }] = await database.query<{ user_version: number }>("PRAGMA user_version");

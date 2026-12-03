@@ -95,6 +95,15 @@ export async function readProject(
   return rows.length ? record(rows[0]) : undefined;
 }
 
+/** The project whose folder is `directory`, for a conversation started there outside the App. */
+export async function projectForDirectory(
+  storageRoot: string,
+  directory: string
+): Promise<ProjectRecord | undefined> {
+  const folder = resolve(directory);
+  return (await readProjects(storageRoot)).find((project) => project.projectDirectory === folder);
+}
+
 /**
  * This machine's projects, kept in the local index of the storage root that
  * holds their conversations. A Task records only its project id; the folder is
@@ -207,7 +216,16 @@ export class ProjectCatalog {
           },
           "write"
         );
-      return next.projectDirectory === previous.projectDirectory ? commit() : prepare(previous, next, commit);
+      if (next.projectDirectory === previous.projectDirectory) return commit();
+      // Refuse a taken folder before the idle check stops any of this project's work;
+      // commit checks again in its own transaction.
+      if (
+        (await this.list()).some(
+          (project) => project.projectId !== projectId && project.projectDirectory === next.projectDirectory
+        )
+      )
+        throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+      return prepare(previous, next, commit);
     });
   }
 

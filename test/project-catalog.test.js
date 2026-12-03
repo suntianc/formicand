@@ -118,6 +118,14 @@ test("a failed directory preflight leaves every record untouched, while rename c
     /active background work/
   );
   assert.deepEqual(await snapshot(), before);
+  // A taken folder is refused before the idle check can stop any work.
+  await f.directory.createProject({ projectName: "Other", projectDirectory: f.third });
+  await assert.rejects(
+    f.directory.updateProject(project.projectId, { projectDirectory: f.third }, () =>
+      assert.fail("a taken folder must be refused before the idle check")
+    ),
+    { status: 409 }
+  );
   const renamed = await f.directory.updateProject(project.projectId, { projectName: "Name changed" }, () =>
     assert.fail("rename must not inspect directory activity")
   );

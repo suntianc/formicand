@@ -44,6 +44,7 @@ import { MainRequestRetry, mainRequestEnvironment } from "../../dist/src/runtime
 import { projectFormicandSystemMessage } from "../../dist/src/domain/agent-identity.js";
 import { JsonlEventStore } from "../../dist/src/storage/event-store.js";
 import { LocalWorkspaceStore } from "../../dist/src/workspace/workspace-store.js";
+import { projectForDirectory } from "../../dist/src/workspace/project-catalog.js";
 import { capabilityProvider } from "../../dist/src/runtime/capability-provider.js";
 import { skillCatalogPrompt, type SkillMetadata } from "../../dist/src/runtime/skill-registry.js";
 import { piSkill } from "./skills.ts";
@@ -603,7 +604,9 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       const missingTools = requiredTools.filter((name) => !activeTools.includes(name));
       pi.setActiveTools([...activeTools, ...missingTools]);
       const taskStore = new LocalWorkspaceStore(workspaceRoot);
-      await taskStore.createTask(taskId, { projectDirectory });
+      // A conversation started in a project's folder joins that project.
+      const project = await projectForDirectory(workspaceRoot, projectDirectory);
+      await taskStore.createTask(taskId, project ? { projectId: project.projectId } : { projectDirectory });
       await taskStore.createRun(taskId, mainRunId);
       if (process.env.FORMICAND_CLI_SESSION === "1") {
         const binding = await recordCliSessionBinding({
