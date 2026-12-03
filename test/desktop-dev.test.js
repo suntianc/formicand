@@ -179,33 +179,89 @@ test(
     };
     const firstRoot = await prepare("first-worktree");
     const secondRoot = await prepare("second-worktree");
-    const firstEntry = await developmentExecutable({ root: firstRoot });
+    const firstEntry = await developmentExecutable({ root: firstRoot, signingIdentity: "-" });
     const first = await identity(firstEntry);
-    const second = await identity(await developmentExecutable({ root: secondRoot }));
+    const second = await identity(await developmentExecutable({ root: secondRoot, signingIdentity: "-" }));
     assert.notEqual(first.id, second.id, "two worktrees must not compete for the same TCC record");
     assert.notEqual(first.name, second.name, "the person granting access can distinguish the entries");
     assert.notEqual(first.requirement, second.requirement);
-    assert.deepEqual(await identity(await developmentExecutable({ root: firstRoot })), first);
+    assert.deepEqual(
+      await identity(await developmentExecutable({ root: firstRoot, signingIdentity: "-" })),
+      first
+    );
     const installed = await installDevelopmentApp({
       root: firstRoot,
-      directory: join(directory, "Applications")
+      directory: join(directory, "Applications"),
+      signingIdentity: "-"
     });
     assert.deepEqual(await identity(installed), first, "Finder copy retains the exact signed identity");
     assert.equal(
-      await installDevelopmentApp({ root: firstRoot, directory: join(directory, "Applications") }),
+      await installDevelopmentApp({
+        root: firstRoot,
+        directory: join(directory, "Applications"),
+        signingIdentity: "-"
+      }),
       installed
     );
     await writeFile(join(firstRoot, "package.json"), JSON.stringify({ version: "0.0.2" }));
-    const rebuilt = await identity(await developmentExecutable({ root: firstRoot }));
+    const rebuilt = await identity(await developmentExecutable({ root: firstRoot, signingIdentity: "-" }));
     assert.notEqual(rebuilt.id, first.id, "a changed ad-hoc runtime needs its own permission record");
     assert.notEqual(rebuilt.name, first.name);
     assert.notEqual(rebuilt.requirement, first.requirement);
     assert.deepEqual(
       await identity(
-        await installDevelopmentApp({ root: firstRoot, directory: join(directory, "Applications") })
+        await installDevelopmentApp({
+          root: firstRoot,
+          directory: join(directory, "Applications"),
+          signingIdentity: "-"
+        })
       ),
       rebuilt
     );
+  }
+);
+
+test(
+  "a local signing certificate keeps one permission identity per checkout across runtime changes",
+  { skip: process.platform !== "darwin", timeout: 120_000 },
+  async (t) => {
+    const signingIdentity = process.env.FORMICAND_DEV_SIGNING_IDENTITY || "Formicand Local";
+    const { stdout } = await run("/usr/bin/security", ["find-identity", "-p", "codesigning"]);
+    if (!stdout.includes(`"${signingIdentity}"`))
+      return t.skip(`no "${signingIdentity}" signing certificate`);
+    const directory = await mkdtemp(join(tmpdir(), "formicand-dev-signed-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const prepare = async (name) => {
+      const root = join(directory, name);
+      await mkdir(join(root, "build"), { recursive: true });
+      await mkdir(join(root, "desktop"));
+      await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
+      await copyFile("build/formicand.icns", join(root, "build/formicand.icns"));
+      await copyFile("desktop/entitlements.mac.plist", join(root, "desktop/entitlements.mac.plist"));
+      await writeFile(join(root, "package.json"), JSON.stringify({ version: "0.0.1" }));
+      return root;
+    };
+    const identity = async (executable) => {
+      const bundle = resolve(executable, "../../..");
+      const { stdout: plist } = await run("/usr/libexec/PlistBuddy", [
+        "-c",
+        "Print :CFBundleIdentifier",
+        join(bundle, "Contents/Info.plist")
+      ]);
+      const { stdout, stderr } = await run("/usr/bin/codesign", ["-d", "-r-", bundle]);
+      await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
+      return { id: plist.trim(), requirement: `${stdout}\n${stderr}`.match(/designated => (.+)/)?.[1] };
+    };
+    const firstRoot = await prepare("first-worktree");
+    const first = await identity(await developmentExecutable({ root: firstRoot, signingIdentity }));
+    assert.match(first.requirement, /certificate leaf/);
+    const second = await identity(
+      await developmentExecutable({ root: await prepare("second"), signingIdentity })
+    );
+    assert.notEqual(first.id, second.id, "two worktrees keep separate permission records");
+    await writeFile(join(firstRoot, "package.json"), JSON.stringify({ version: "0.0.2" }));
+    const rebuilt = await developmentExecutable({ root: firstRoot, signingIdentity });
+    assert.deepEqual(await identity(rebuilt), first, "a rebuilt runtime keeps the granted identity");
   }
 );
 
