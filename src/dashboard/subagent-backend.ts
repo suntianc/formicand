@@ -36,6 +36,7 @@ import {
 } from "../runtime/subagent-owner.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import type { TaskLocation } from "./workspace-directory.js";
+import { createFailureLog } from "./failure-log.js";
 
 /**
  * The serving backend for delegated agent processes.
@@ -103,6 +104,8 @@ const key = (input: TrackedRun) => `${input.workspaceRoot}\0${input.taskId}\0${i
 export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBackend {
   const services = new Map<string, SubagentDispatchService>();
   const tracked = new Map<string, TrackedRun>();
+  // Discovery repeats every few seconds; a lasting failure is logged once.
+  const discoveryFailures = createFailureLog();
   const ownership = new Map<string, SubagentOwnership>();
   // A refusal is re-examined on this cadence: the owner it lost to can die, and
   // a backend that refused once must then take the root rather than serve it
@@ -205,12 +208,21 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
     // the caller reports it and the next periodic pass tries again.
     const tasks = await new LocalWorkspaceStore(workspaceRoot).listTasks();
     for (const task of tasks) {
-      const runs = await readdir(join(workspaceRoot, task.taskId, "runs"), { withFileTypes: true }).catch(
+      const runsKey = `${workspaceRoot}\0${task.taskId}`;
+      const runs = await readdir(join(workspaceRoot, task.taskId, "runs"), { withFileTypes: true }).then(
+        (entries) => {
+          discoveryFailures.clear(runsKey);
+          return entries;
+        },
         (error: NodeJS.ErrnoException) => {
           // A Task without a runs folder has never run.
           if (error.code === "ENOENT") return [];
           // One unreadable Task does not stop the scan of the others.
-          console.error(`[formicand] subagent discovery skipped ${task.taskId}: ${error.message}`);
+          discoveryFailures.report(
+            runsKey,
+            error,
+            (failure) => `subagent discovery skipped ${task.taskId}: ${failure}`
+          );
           return [];
         }
       );
@@ -253,10 +265,14 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
   }
 
   const discoverReported = (root: string) =>
-    discover(root).catch((error: unknown) =>
-      console.error(
-        `[formicand] subagent discovery failed for ${root}: ${error instanceof Error ? error.message : String(error)}`
-      )
+    discover(root).then(
+      () => discoveryFailures.clear(root),
+      (error: unknown) =>
+        discoveryFailures.report(
+          root,
+          error,
+          (failure) => `subagent discovery failed for ${root}: ${failure}`
+        )
     );
 
   return {
@@ -282,13 +298,17 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
         void sweep();
         if (cycles % sweepEvery === 0)
           void (async () => {
-            for (const root of await ports.workspaceRoots()) {
+            const roots = await ports.workspaceRoots();
+            discoveryFailures.clear("workspace roots");
+            for (const root of roots) {
               if (isStopping()) return;
               await discoverReported(root);
             }
-          })().catch((error) =>
-            console.error(
-              `[formicand] subagent discovery failed: ${error instanceof Error ? error.message : String(error)}`
+          })().catch((error: unknown) =>
+            discoveryFailures.report(
+              "workspace roots",
+              error,
+              (failure) => `subagent discovery failed: ${failure}`
             )
           );
       }, interval);

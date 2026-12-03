@@ -103,7 +103,7 @@ export function createWorkspaceDirectory(
 
   async function listGlobalProjects(): Promise<{ tasks: TaskListItem[]; projects: ProjectListItem[] }> {
     const roots = await knownWorkspaceRoots();
-    const locations = await storedTasks(roots);
+    const locations = await storedTasks(roots, { skipUnreadable: true });
     const records = await projectCatalog.list();
     const grouped = new Map(
       records.map((project) => [
@@ -155,7 +155,12 @@ export function createWorkspaceDirectory(
     return { tasks, projects };
   }
 
-  async function storedTasks(roots?: string[]) {
+  /**
+   * Every Task in the given roots. The sidebar skips a root whose index cannot
+   * be read and names it; project archive and delete must see every Task, so
+   * for them the failure stands.
+   */
+  async function storedTasks(roots?: string[], { skipUnreadable = false } = {}) {
     const locations: Array<{
       workspaceRoot: string;
       store: LocalWorkspaceStore;
@@ -163,9 +168,9 @@ export function createWorkspaceDirectory(
     }> = [];
     for (const root of roots ?? (await knownWorkspaceRoots())) {
       const store = new LocalWorkspaceStore(root);
-      // A root whose folder is gone lists nothing by itself; one whose index
-      // cannot be read is skipped and named, so the other roots still list.
+      // A root whose folder is gone lists nothing by itself.
       const tasks = await store.listTasks().catch((error: unknown) => {
+        if (!skipUnreadable) throw error;
         console.error(
           `[formicand] 工作区 ${root} 的会话列表无法读取，本次略过：${error instanceof Error ? error.message : String(error)}`
         );

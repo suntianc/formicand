@@ -237,7 +237,11 @@ export function createProjectCloneService(options: {
         // since the listing is gone; the folder recovery cleans up is named by
         // the clone id either way.
         if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") continue;
-        throw error;
+        // One record that cannot be read must not stop recovery of the others.
+        console.error(
+          `[formicand] 克隆记录 ${name} 无法读取，本次略过：${error instanceof Error ? error.message : String(error)}`
+        );
+        continue;
       }
       const record = recordOf(parsed);
       if (record) records.push(record);
@@ -496,6 +500,10 @@ export function createProjectCloneService(options: {
     }
   }
   const ready = recover();
+  // A clone request awaits `ready` and gets this failure; until then it is only reported.
+  void ready.catch((error: unknown) => {
+    console.error(`[formicand] 克隆恢复失败：${error instanceof Error ? error.message : String(error)}`);
+  });
 
   async function normalize(
     input: ProjectCloneInput

@@ -249,7 +249,7 @@ export function createDashboardApplication(
         ({ workspaceRoot } = await workspaces.locateTask(taskId));
       } catch (error) {
         // A deleted conversation has no work items left that could still run.
-        if (error instanceof RequestInputError) return [];
+        if (isMissingTask(error)) return [];
         throw error;
       }
       return subagentWorkItems({ workspaceRoot, taskId });

@@ -6,6 +6,7 @@ import { ProjectDataConflictError } from "../domain/project-ledger.js";
 import { now } from "../domain/types.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
 import { DeliveryOutbox, type DeliveryIntent } from "../workspace/delivery-outbox.js";
+import { createFailureLog } from "./failure-log.js";
 import {
   isAncestor,
   mergeCandidate,
@@ -298,6 +299,7 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
   // later without a second development or merge.
 
   const deliveryReplays = new Map<string, Promise<DevelopmentMerge[]>>();
+  const replayFailures = createFailureLog();
   const deliveryRecovery = {
     timer: undefined as ReturnType<typeof setInterval> | undefined,
     running: undefined as Promise<void> | undefined,
@@ -537,11 +539,14 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
           const delivery = await syncDelivery(projectId, merge).catch(() => undefined);
           if (delivery?.state === "synced") resolved.set(merge.mergeId, merge);
         }
+        replayFailures.clear(projectId);
       } catch (error) {
         // An unreachable shared store leaves the outbox and merged rows intact;
         // the next read or apply retries them.
-        console.error(
-          `[formicand] 项目 ${projectId} 的交付补投失败，下次读取或合入时重试：${error instanceof Error ? error.message : String(error)}`
+        replayFailures.report(
+          projectId,
+          error,
+          (failure) => `项目 ${projectId} 的交付补投失败，下次读取或合入时重试：${failure}`
         );
       } finally {
         deliveryReplays.delete(projectId);
