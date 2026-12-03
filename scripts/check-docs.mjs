@@ -128,19 +128,24 @@ export function markdownAnchors(markdown) {
   return anchors;
 }
 
+const whenMissing = (error) => {
+  if (error.code === "ENOENT") return [];
+  throw error;
+};
+
 export async function documentationFiles(root) {
   const files = [...maintainedDocumentation];
   // English translations mirror maintained docs; other English files may be added without changing the gate.
-  // eslint-disable-next-line no-restricted-syntax -- 仓库可以没有 docs/en 目录，缺目录时只是没有英文翻译要检查
-  const english = await readdir(resolve(root, "docs/en"), { withFileTypes: true }).catch(() => []);
+  // A repository without docs/en simply has no translations to check.
+  const english = await readdir(resolve(root, "docs/en"), { withFileTypes: true }).catch(whenMissing);
   files.push(
     ...english
       .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
       .map((entry) => `docs/en/${entry.name}`)
   );
   async function agents(directory) {
-    // eslint-disable-next-line no-restricted-syntax -- 被扫描的目录在裁剪过的仓库里可能不存在，此时该目录没有 AGENTS.md 可加
-    for (const entry of await readdir(resolve(root, directory), { withFileTypes: true }).catch(() => [])) {
+    // A trimmed repository may lack a scanned directory, which then has no AGENTS.md to add.
+    for (const entry of await readdir(resolve(root, directory), { withFileTypes: true }).catch(whenMissing)) {
       if (entry.name === "node_modules" || entry.name === "generated" || entry.name === "fixtures") continue;
       const file = `${directory}/${entry.name}`;
       if (entry.isDirectory()) await agents(file);

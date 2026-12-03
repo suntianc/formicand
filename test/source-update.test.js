@@ -515,3 +515,11 @@ test("a concurrent edit after publication begins prevents destructive source rol
   assert.equal(await readFile(join(f.root, "notes.md"), "utf8"), "concurrent edit\n");
   assert.equal(await readFile(join(f.root, "dist/src/runtime/config.js"), "utf8"), "old build\n");
 });
+
+test("a checkout whose Git metadata cannot be read is reported, not taken for another install", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-source-broken-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, ".git"), "not a gitdir\n");
+  await writeFile(join(root, "tsconfig.json"), "{}\n");
+  await assert.rejects(isSourceCheckout(root), { code: "UPDATE_COMMAND_FAILED" });
+});

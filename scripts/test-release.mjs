@@ -40,8 +40,9 @@ async function sourceStamp() {
     hash.update(file);
     try {
       hash.update(await readFile(join(root, file)));
-      // eslint-disable-next-line no-restricted-syntax -- 已跟踪但磁盘上缺失的文件用固定标记参与摘要，不能让报告生成中断
-    } catch {
+    } catch (error) {
+      // A tracked file deleted on disk takes a fixed marker in the digest.
+      if (error.code !== "ENOENT") throw error;
       hash.update("<missing>");
     }
   }
