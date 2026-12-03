@@ -258,27 +258,24 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
   }
 
   function slashItems(data, query) {
-    const skills = ranked(data.skills, (skill) => skill.name, query)
-      .slice(0, GROUP_LIMIT)
-      .map((skill) => ({
-        group: ui("技能"),
-        iconHtml: skillIcon(),
-        iconTone: "ref",
-        label: `/${skill.name}`,
-        detail: skill.description,
-        badge: ui(SOURCE_LABELS[skill.source] ?? skill.source),
-        insert: `/${skill.name} `
-      }));
-    const prompts = ranked(data.prompts, (prompt) => prompt.name, query)
-      .slice(0, GROUP_LIMIT)
-      .map((prompt) => ({
-        group: ui("指令模板"),
-        iconHtml: promptIcon(),
-        label: `/${prompt.name}`,
-        detail: prompt.description,
-        badge: PROMPT_SOURCES[prompt.source],
-        insert: prompt.body
-      }));
+    // Every skill and template stays reachable; the list scrolls.
+    const skills = ranked(data.skills, (skill) => skill.name, query).map((skill) => ({
+      group: ui("技能"),
+      iconHtml: skillIcon(),
+      iconTone: "ref",
+      label: `/${skill.name}`,
+      detail: skill.description,
+      badge: ui(SOURCE_LABELS[skill.source] ?? skill.source),
+      insert: `/${skill.name} `
+    }));
+    const prompts = ranked(data.prompts, (prompt) => prompt.name, query).map((prompt) => ({
+      group: ui("指令模板"),
+      iconHtml: promptIcon(),
+      label: `/${prompt.name}`,
+      detail: prompt.description,
+      badge: PROMPT_SOURCES[prompt.source],
+      insert: prompt.body
+    }));
     const actions = ranked(commands, (command) => command.name, query).map((command) => ({
       group: ui("命令"),
       iconHtml: command.icon ? icon(command.icon) : commandIcon(),

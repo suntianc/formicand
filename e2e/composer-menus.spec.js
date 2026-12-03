@@ -1,8 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
+
+const bundledSkills = (await readdir(".pi/skills", { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
 
 async function seed(dashboard) {
   const home = dashboard.env.FORMICAND_HOME;
@@ -52,6 +56,14 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     await expect(input).toBeEditable();
     // The draft's project, whose files `@` searches, is known once the project list is drawn.
     await expect(page.locator(".project-group").first()).toBeVisible();
+
+    // A bare `/` lists every skill, past what fits on screen.
+    await input.pressSequentially("/");
+    for (const name of ["pg-migration", ...bundledSkills])
+      await expect(menu.locator(".composer-menu-label", { hasText: new RegExp(`^/${name}$`) })).toHaveCount(
+        1
+      );
+    await input.fill("");
 
     // `/` offers the skill, the prompt template and commands; a template becomes the draft's words.
     await input.pressSequentially("/pg");
