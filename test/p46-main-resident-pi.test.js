@@ -1203,6 +1203,11 @@ test(
     const detail = await f.detail("resident-archivable");
     assert.equal(detail.task.archived, true);
     assert.equal(detail.task.status, "completed");
+
+    // Writing in the archived conversation takes it out of the archive.
+    await f.api("/api/tasks/resident-archivable/run", { prompt: "BACK_FROM_ARCHIVE" });
+    assert.equal((await f.detail("resident-archivable")).task.archived, false);
+    await f.settleTurn("resident-archivable");
   }
 );
 

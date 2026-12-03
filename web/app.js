@@ -100,10 +100,11 @@ const conversationHistory = createConversationHistory({
   exists: (taskId) => state.tasks.some((task) => task.taskId === taskId),
   open: openConversation
 });
+/** Search, history, notifications and settings open a conversation: its project unfolds to show it. */
 function openConversation(taskId) {
   const task = state.tasks.find((entry) => entry.taskId === taskId);
   if (entryController.state().mode !== "work") entryController.setMode("work");
-  if (task) projectController.selectTask(task);
+  if (task) projectController.selectTask(task, { reveal: true });
   selectConversation(taskId);
 }
 let draftStorage;

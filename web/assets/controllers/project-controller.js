@@ -808,10 +808,13 @@ export function createProjectController({
       );
     },
     select,
-    selectTask(task) {
+    /** `reveal` unfolds the project, for a conversation opened from outside the sidebar. */
+    selectTask(task, { reveal = false } = {}) {
       const project = projectForTask(task);
-      if (project) select(project.projectId);
-      else if (task?.temporaryWorkspaceRoot) state.selectedProjectId = null;
+      if (project) {
+        select(project.projectId);
+        if (reveal && state.collapsedProjects.delete(project.projectId)) rememberCollapsed();
+      } else if (task?.temporaryWorkspaceRoot) state.selectedProjectId = null;
     },
     accept(data) {
       const incoming = data.projects || [];
