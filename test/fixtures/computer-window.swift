@@ -41,6 +41,13 @@ final class Delegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         window.contentView!.addSubview(save)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(input)
+        // A transparent layer with the document's exact frame, like Feishu's watermark window.
+        let watermark = NSWindow(contentRect: window.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        watermark.isOpaque = false
+        watermark.backgroundColor = .clear
+        watermark.ignoresMouseEvents = true
+        watermark.setAccessibilityTitle("WatermarkWidget")
+        window.addChildWindow(watermark, ordered: .above)
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
             self.emit(["event": event.type.rawValue, "characters": event.type == .keyDown ? (event.characters ?? "") : "", "flags": event.modifierFlags.rawValue, "window": event.windowNumber, "x": event.locationInWindow.x, "y": event.locationInWindow.y])
             return event
