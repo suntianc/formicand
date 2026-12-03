@@ -18,7 +18,7 @@
 
 - **用隔离的数据。** 开发和测试不要碰真实的任务、模型设置和文档。设置 `FORMICAND_HOME` 换一整套数据目录，只隔离桌面数据用 `FORMICAND_DESKTOP_DATA`。
 - **开发版 App。** `npm run desktop` 构建后启动 `Formicand Dev`。`npm run desktop:install-dev` 把它装成固定的 `~/Applications/Formicand Dev.app`，可以从 Finder 或 Dock 打开，读的是当前仓库的代码；仓库换了位置要重新安装。开发版和正式版共用数据目录和单实例锁，不能同时打开。
-- **系统权限。** 验收屏幕录制和辅助功能时，从 Finder 或 `npm run desktop` 打开 App，不要直接执行 `Contents/MacOS/` 里的程序，否则权限会记到终端名下。每次开发运行时的身份不同，需要在系统设置里给对应的 `Formicand Dev` 条目授权。
+- **系统权限。** 验收屏幕录制和辅助功能时，从 Finder 或 `npm run desktop` 打开 App，不要直接执行 `Contents/MacOS/` 里的程序，否则权限会记到终端名下。每次开发运行时的身份不同，需要在系统设置里给对应的 `Formicand Dev` 条目授权。在登录钥匙串里建一张名为 `Formicand Local` 的自签名代码签名证书（或用 `FORMICAND_DEV_SIGNING_IDENTITY` 指定其他证书）后，开发运行时改用它签名，同一检出目录重建后保留授权。
 - **只改页面。** 改了前端模块或样式后运行 `npm run build:web-assets` 再刷新；持续开发时另开终端运行 `npm run watch:web-assets`。改了 TypeScript 或 Swift 要重新构建并重启。
 - **独立后端。** `formicand backend start|status|stop` 单独管理后端。实例信息在 `~/.formicand/runtime/backend-instance.json`。同一个数据目录只会有一个后端，再启动会复用已有的那个。
 - **更新源码。** `formicand update --check` 和 `formicand update` 按当前分支的 Git 上游更新并重新构建 CLI。有未提交改动、本地独有提交、分叉或处于合并中时会拒绝更新。

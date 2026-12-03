@@ -19,8 +19,18 @@ function developmentToolchain(input = {}) {
   return { nodeExecutable: resolve(nodeExecutable), ...(npmCli ? { npmCli: resolve(npmCli) } : {}) };
 }
 
+/**
+ * A local code-signing certificate (FORMICAND_DEV_SIGNING_IDENTITY, default "Formicand Local")
+ * keeps one permission identity per checkout across rebuilds; without it the runtime is ad hoc.
+ */
+async function localSigningIdentity() {
+  const name = process.env.FORMICAND_DEV_SIGNING_IDENTITY || "Formicand Local";
+  const { stdout } = await run("/usr/bin/security", ["find-identity", "-p", "codesigning"]);
+  return stdout.includes(`"${name}"`) ? name : "-";
+}
+
 /** Brand a cached development runtime; app sources and private data stay in place. */
-export async function developmentExecutable({ root = projectRoot, toolchain } = {}) {
+export async function developmentExecutable({ root = projectRoot, toolchain, signingIdentity } = {}) {
   const tools = developmentToolchain(toolchain);
   const require = createRequire(join(root, "package.json"));
   const electron = require("electron");
@@ -29,7 +39,9 @@ export async function developmentExecutable({ root = projectRoot, toolchain } = 
   const source = resolve(dirname(electron), "../..");
   const icon = join(root, "build/formicand.icns");
   const entitlements = join(root, "desktop/entitlements.mac.plist");
+  const signing = signingIdentity ?? (await localSigningIdentity());
   const hash = createHash("sha256")
+    .update(signing)
     .update(root)
     .update(await readFile(join(root, "package.json")))
     .update(source)
@@ -46,8 +58,11 @@ export async function developmentExecutable({ root = projectRoot, toolchain } = 
   const destination = join(cache, hash);
   // Ad-hoc signatures bind grants to a code hash. Never reuse one TCC identity
   // for different immutable runtimes/worktrees, even when their names match.
-  const identifier = `io.github.suntianc.formicand.dev.runtime.${hash}`;
-  const displayName = `Formicand Dev (${hash.slice(0, 8)})`;
+  // A certificate binds grants to the identifier instead, so it names only the checkout.
+  const label =
+    signing === "-" ? hash : createHash("sha256").update(root).update(signing).digest("hex").slice(0, 24);
+  const identifier = `io.github.suntianc.formicand.dev.${signing === "-" ? "runtime" : "local"}.${label}`;
+  const displayName = `Formicand Dev (${label.slice(0, 8)})`;
   const executable = join(destination, "Formicand Dev.app/Contents/MacOS/Formicand Dev");
   const complete = join(destination, "ready");
   if (
@@ -157,13 +172,13 @@ export async function developmentExecutable({ root = projectRoot, toolchain } = 
       "--force",
       "--deep",
       "--sign",
-      "-",
+      signing,
       "--preserve-metadata=entitlements",
       bundle
     ]);
     // Keep nested Electron signatures/entitlements, then sign only our parent
     // identity with the release entitlements.
-    await run("/usr/bin/codesign", ["--force", "--sign", "-", "--entitlements", entitlements, bundle]);
+    await run("/usr/bin/codesign", ["--force", "--sign", signing, "--entitlements", entitlements, bundle]);
     await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
     await writeFile(join(staging, "ready"), `${hash}\n`);
     try {
@@ -183,11 +198,12 @@ export async function developmentExecutable({ root = projectRoot, toolchain } = 
 export async function installDevelopmentApp({
   root = projectRoot,
   directory = join(homedir(), "Applications"),
-  toolchain
+  toolchain,
+  signingIdentity
 } = {}) {
   if (process.platform !== "darwin") throw new Error("The development app installer requires macOS");
   const tools = developmentToolchain(toolchain);
-  const cached = await developmentExecutable({ root, toolchain: tools });
+  const cached = await developmentExecutable({ root, toolchain: tools, signingIdentity });
   const source = resolve(cached, "../../..");
   const destination = join(directory, "Formicand Dev.app");
   const executable = join(destination, "Contents/MacOS/Formicand Dev");
@@ -206,7 +222,7 @@ export async function installDevelopmentApp({
       "Print :CFBundleIdentifier",
       join(destination, "Contents/Info.plist")
     ]);
-    if (!/^io\.github\.suntianc\.formicand\.dev(?:\.runtime\.[a-f0-9]{24})?$/.test(stdout.trim()))
+    if (!/^io\.github\.suntianc\.formicand\.dev(?:\.(?:runtime|local)\.[a-f0-9]{24})?$/.test(stdout.trim()))
       throw new Error("Formicand Dev.app 已被其他应用占用");
     const pattern = "^" + executable.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "( |$)";
     try {
