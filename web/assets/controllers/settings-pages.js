@@ -20,6 +20,7 @@ export const SETTINGS_SECTIONS = [
   "skills",
   "mcp",
   "memory",
+  "archived",
   "members",
   "tools"
 ];

@@ -389,6 +389,11 @@ export default {
     "Added after the built-in prompt, e.g. write commit messages in Chinese; run the existing tests before a change.",
   全部跟随全局: "Follow global for all",
   已改为跟随全局: "Now follows global",
+  // Settings → Archived conversations
+  已归档会话: "Archived conversations",
+  没有已归档的会话: "No archived conversations",
+  "恢复：": "Resume: ",
+  "删除：": "Delete: ",
   // Settings → Memory
   记忆: "Memory",
   用户: "User",

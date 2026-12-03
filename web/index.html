@@ -537,6 +537,11 @@
           <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
           <path d="M2 12h20" />
         </symbol>
+        <symbol id="i-archive" viewBox="0 0 24 24">
+          <rect width="20" height="5" x="2" y="3" rx="1" />
+          <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+          <path d="M10 12h4" />
+        </symbol>
         <symbol id="i-brain" viewBox="0 0 24 24">
           <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z" />
           <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z" />
@@ -1075,6 +1080,9 @@
           <button class="settings-nav-item" type="button" data-settings-section="memory">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-brain" /></svg><span>记忆</span>
           </button>
+          <button class="settings-nav-item" type="button" data-settings-section="archived">
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-archive" /></svg><span>已归档会话</span>
+          </button>
           <button class="settings-nav-item" type="button" data-settings-section="members">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-team" /></svg><span>成员与通道</span>
           </button>
@@ -1281,6 +1289,12 @@
             class="settings-panel skill-settings memory-settings"
             data-settings-panel="memory"
             aria-label="记忆"
+            hidden
+          ></section>
+          <section
+            class="settings-panel is-large"
+            data-settings-panel="archived"
+            aria-label="已归档会话"
             hidden
           ></section>
           <section
