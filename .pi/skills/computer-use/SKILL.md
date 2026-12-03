@@ -1,6 +1,9 @@
 ---
 name: computer-use
 description: Operate signed-in browser tabs, isolated webpages and authorized desktop windows. Observe the target, act and verify the result, and confirm only the risky steps.
+metadata:
+  summary-zh: 操作已登录的浏览器标签页、网页和本机窗口
+  summary-en: Operate signed-in browser tabs, webpages and desktop windows
 ---
 
 # Computer Use

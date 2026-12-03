@@ -1,6 +1,9 @@
 ---
 name: tdd
 description: Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "red-green-refactor", or wants integration tests.
+metadata:
+  summary-zh: 测试驱动开发，红绿重构
+  summary-en: Test-driven development, red-green-refactor
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/tdd at abeeaf9. Changes: seams come from the ticket instead of a conversation with the user; tests go where the project's checks run them. -->

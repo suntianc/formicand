@@ -1,6 +1,9 @@
 ---
 name: domain-modeling
 description: Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.
+metadata:
+  summary-zh: 梳理项目术语，维护术语表和架构决定
+  summary-en: Sharpen project terms and keep the glossary and ADRs
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/domain-modeling at abeeaf9. Changes: where the files are written during a requirement, and what an Executor or Reviewer does with them; an edge case the user does not want handled is out of scope. -->

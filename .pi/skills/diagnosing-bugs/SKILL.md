@@ -1,6 +1,9 @@
 ---
 name: diagnosing-bugs
 description: Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug this", or reports something broken/throwing/failing/slow.
+metadata:
+  summary-zh: 排查难缠的问题和性能退化
+  summary-en: Track down hard bugs and performance regressions
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/diagnosing-bugs at abeeaf9. Changes: whoever you work for is "the user" below (Main, for a collaborator); the human-in-the-loop script is not bundled. -->

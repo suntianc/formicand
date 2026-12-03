@@ -12,7 +12,12 @@ import {
 } from "../runtime/mcp-config.js";
 import { projectTrustDecision } from "../runtime/project-trust.js";
 import { removedSkillDirectories } from "../runtime/skill-index.js";
-import { listSkillEntries, skillRootsFor, type SkillSource } from "../runtime/skill-registry.js";
+import {
+  listSkillEntries,
+  skillRootsFor,
+  type SkillSource,
+  type SkillSummary
+} from "../runtime/skill-registry.js";
 import { parseSkillFrontmatter } from "../runtime/skill-frontmatter.js";
 import { agentLocations, availableAgents } from "../runtime/agent-definitions.js";
 import { createProjectFileIndex, type ProjectFileIndex } from "../workspace/project-file-index.js";
@@ -22,6 +27,7 @@ export { fuzzyScore } from "../workspace/project-file-index.js";
 export interface ComposerSkill {
   name: string;
   description: string;
+  summary?: SkillSummary;
   source: SkillSource;
 }
 
@@ -141,7 +147,13 @@ export function createComposerService(options: ComposerServiceOptions) {
     );
     return entries
       .filter((entry) => !entry.removed && !entry.shadowedBy)
-      .map(({ name, description, source, path }) => ({ name, description, source, path }))
+      .map(({ name, description, summary, source, path }) => ({
+        name,
+        description,
+        ...(summary ? { summary } : {}),
+        source,
+        path
+      }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -208,9 +220,10 @@ export function createComposerService(options: ComposerServiceOptions) {
     async slash(projectId?: string) {
       const directory = await projectDirectory(projectId);
       return {
-        skills: (await skills(directory)).map(({ name, description, source }) => ({
+        skills: (await skills(directory)).map(({ name, description, summary, source }) => ({
           name,
           description,
+          ...(summary ? { summary } : {}),
           source
         })),
         prompts: await prompts(directory)

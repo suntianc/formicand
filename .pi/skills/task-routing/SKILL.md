@@ -1,6 +1,9 @@
 ---
 name: task-routing
 description: Which flow and which skills fit a task, and how to delegate work to collaborators. Load at the start of every task, before reading code or editing files.
+metadata:
+  summary-zh: 判断任务该走哪个流程、用哪些技能
+  summary-en: Pick the flow and skills for a task
 ---
 
 # Task routing

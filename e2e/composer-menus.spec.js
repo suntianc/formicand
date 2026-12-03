@@ -14,7 +14,7 @@ async function seed(dashboard) {
   await mkdir(skill, { recursive: true });
   await writeFile(
     join(skill, "SKILL.md"),
-    "---\nname: pg-migration\ndescription: PostgreSQL 迁移脚本与回滚\n---\n先写回滚。\n"
+    "---\nname: pg-migration\ndescription: PostgreSQL migrations and rollbacks\nmetadata:\n  summary-zh: PostgreSQL 迁移脚本与回滚\n---\n先写回滚。\n"
   );
   await mkdir(join(home, "prompts"), { recursive: true });
   await writeFile(
@@ -68,6 +68,10 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     await expect(menu).toBeVisible();
     await expect(menu.locator(".composer-menu-group")).toHaveText(["技能", "指令模板"]);
     await expect(menu.locator(".composer-menu-item.is-active")).toContainText("pg-migration");
+    // The Chinese UI shows the skill's Chinese summary, not the description written for the model.
+    await expect(menu.locator(".composer-menu-item.is-active .composer-menu-detail")).toHaveText(
+      "PostgreSQL 迁移脚本与回滚"
+    );
     await expect(menu.locator(".composer-menu-badge", { hasText: "全局" })).toHaveCount(0);
     await expect(menu).toContainText("~/.formicand/prompts");
     await input.press("ArrowDown");

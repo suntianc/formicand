@@ -31,6 +31,11 @@ function translate(source) {
   });
 }
 
+/** A skill's summary for people in the UI language, else the description written for the model. */
+export function skillDescription(skill) {
+  return skill.summary?.[language] ?? skill.description;
+}
+
 /** Translate source literals only; interpolated names, messages and HTML stay untouched. */
 export function ui(source, ...values) {
   if (typeof source === "string") return translate(source);

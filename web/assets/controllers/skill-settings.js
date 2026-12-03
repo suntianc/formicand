@@ -1,5 +1,5 @@
 import { icon } from "../ui/icons.js";
-import { ui } from "../ui/language.js";
+import { skillDescription, ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createModal } from "../ui/modal.js";
 
@@ -141,7 +141,8 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
         (view.filter === "all" || skill.source === view.filter) &&
         (!query ||
           skill.name.toLowerCase().includes(query) ||
-          skill.description.toLowerCase().includes(query))
+          skill.description.toLowerCase().includes(query) ||
+          skillDescription(skill).toLowerCase().includes(query))
     );
   }
 
@@ -214,7 +215,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
               skill
             ) => `<li><button type="button" class="skill-row" data-skill-select="${esc(skill.directory)}" aria-current="${skill.directory === view.selected}">
               ${skillMark(skill)}
-              <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skill.description)}</span></span>
+              <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skillDescription(skill))}</span></span>
               <span class="skill-tag${skill.shadowedBy ? " is-warn" : ""}">${esc(ui(SOURCE_LABEL[skill.source]))}</span>
             </button></li>`
           )
@@ -248,7 +249,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
         ${skill.removed ? detailAction("restore", "rotate-ccw", ui("恢复到索引")) : detailAction("remove", "eye-off", ui("从索引移除"))}
         ${skill.deletable ? detailAction("delete", "trash", ui("删除"), true) : ""}
       </div>
-      <p class="skill-description">${esc(skill.description)}</p>
+      <p class="skill-description">${esc(skillDescription(skill))}</p>
       <dl class="skill-facts">
         <dt>文件位置</dt><dd class="is-mono" title="${esc(skill.path)}">${esc(skill.displayPath)}</dd>
         <dt>同名技能</dt><dd>${shadow ? `${ui("已被覆盖，当前不生效：")}${esc(shadow.name)} · ${esc(ui(SOURCE_LABEL[shadow.source]))}` : ui("无")}</dd>
@@ -421,7 +422,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
       .map(
         (skill) => `<li><label class="skill-found-row">
           <input type="checkbox" data-skill-found-name value="${esc(skill.name)}"${!skill.valid ? " disabled" : checked.size === 0 || checked.has(skill.name) ? " checked" : ""}>
-          <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skill.description)}</span></span>
+          <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skillDescription(skill))}</span></span>
           ${skill.scripts.length ? `<span class="skill-tag is-warn">${esc(ui`含 ${skill.scripts.length} 个脚本`)}</span>` : ""}
           ${skill.exists ? `<span class="skill-tag is-warn">${esc(ui("将替换同名"))}</span>` : ""}
           ${!skill.valid ? `<span class="skill-tag">${esc(ui("名称不可用"))}</span>` : ""}

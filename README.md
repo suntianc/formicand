@@ -456,7 +456,7 @@ Other `FORMICAND_` variables are internal inter-process values and do not need m
 
 ### Other settings
 
-- **Language**: **Settings → General → Language** switches between 简体中文 and English and reloads to apply.
+- **Language**: **Settings → General → Language** switches between 简体中文 and English and reloads to apply. A skill can add `summary-zh` and `summary-en` under `metadata` in its `SKILL.md`; the `/` menu and the Skills page show the one for the UI language, else `description`, which is all the model reads.
 - **Appearance**: Saved in `appearance.json` in the data directory (App) or browser storage (Web UI).
 - **App command search path**: Launching the App from Finder or the Dock adds `~/.local/bin`, Homebrew and `/usr/local/bin` to `PATH`.
 

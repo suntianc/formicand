@@ -1,6 +1,9 @@
 ---
 name: to-tickets
 description: Break a requirement's spec into tracer-bullet tickets, each a vertical slice with its own scope, acceptance criteria and dependencies, and propose them through project_development. Use on the full route, after to-spec.
+metadata:
+  summary-zh: 把需求规格拆成可独立交付的票
+  summary-en: Split a spec into tickets that ship on their own
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/to-tickets at abeeaf9. Changes: tickets go to project_development's propose_tickets instead of an issue tracker or local files; the user confirms them through the program's confirmation. -->

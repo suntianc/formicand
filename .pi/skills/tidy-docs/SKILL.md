@@ -1,6 +1,9 @@
 ---
 name: tidy-docs
 description: Keep a project's documents in order through the registry table in its AGENTS.md. Use when a final review refuses for the registry, when a ledger tidy asks about the documents, or when the user asks to tidy, sort or clean up the project's documents.
+metadata:
+  summary-zh: 按登记表整理项目文档
+  summary-en: Tidy the project's documents by their registry
 ---
 
 # Tidy docs

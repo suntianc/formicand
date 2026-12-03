@@ -3,8 +3,8 @@
  * at the top of the file. Skill discovery keeps its own reader so `src/runtime/`
  * does not import a Pi package just to list skills; the supported grammar is
  * what skills and Agent definitions actually write (plain, quoted and block
- * scalars, and lists of names as `[a, b]` or `- a` lines), and keys with any
- * other structure are left alone.
+ * scalars, lists of names as `[a, b]` or `- a` lines, and indented mappings
+ * such as `metadata`), and keys with any other structure are left alone.
  */
 export interface ParsedSkillFrontmatter {
   frontmatter: Record<string, unknown>;
@@ -44,6 +44,12 @@ function parseMapping(block: string): Record<string, unknown> {
       index = list.next - 1;
       continue;
     }
+    if (!rest && /^[ \t]+[^\s#-][^:]*:/.test(lines[index + 1] ?? "")) {
+      const mapping = readNestedMapping(lines, index + 1);
+      frontmatter[key] = mapping.value;
+      index = mapping.next - 1;
+      continue;
+    }
     const scalar = readScalar(lines, index, rest);
     frontmatter[key] = scalar.value;
     index = scalar.next - 1;
@@ -69,6 +75,15 @@ function readScalar(lines: string[], start: number, first: string): { value: unk
     parts.push(stripComment(lines[index].trim()));
   }
   return { value: plainScalar(parts.join(" ").trim()), next: index + 1 };
+}
+
+/** Indented `key: value` lines under a key, such as the spec's `metadata` mapping. */
+function readNestedMapping(lines: string[], start: number): { value: Record<string, unknown>; next: number } {
+  let index = start;
+  while (index < lines.length && (/^[ \t]/.test(lines[index]) || !lines[index].trim())) index += 1;
+  const block = lines.slice(start, index);
+  const indent = firstContentIndent(block, 0);
+  return { value: parseMapping(block.map((line) => line.slice(indent)).join("\n")), next: index };
 }
 
 /** `- item` lines under a key, each a plain or quoted scalar. */

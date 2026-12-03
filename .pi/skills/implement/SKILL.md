@@ -1,6 +1,9 @@
 ---
 name: implement
 description: Implement a piece of work from a ticket, a requirement's criteria or a spec, test-first, and close it with a self-review. Use as Main on a requirement or one of its tickets, or as an Executor on a delegated ticket.
+metadata:
+  summary-zh: 先写测试再实现一张票或一个需求，最后自查
+  summary-en: Build a ticket or requirement test-first, then self-review
 ---
 
 <!-- Adapted from mattpocock/skills (MIT), skills/engineering/implement at abeeaf9. Changes: the work comes from the brief or the development record instead of an issue tracker; skills load with load_skill; the self-review runs even when an independent Reviewer follows; new machinery or a change to a working flow is asked about first. -->

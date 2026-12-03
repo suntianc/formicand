@@ -8,7 +8,7 @@ import {
   resourceIcon,
   skillIcon
 } from "../ui/reference-icons.js";
-import { ui } from "../ui/language.js";
+import { skillDescription, ui } from "../ui/language.js";
 import { findReferences, referenceToken } from "../references.js";
 import { createComposerRichEditor } from "./composer-rich.js";
 
@@ -257,7 +257,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
       iconHtml: skillIcon(),
       iconTone: "ref",
       label: skill.name,
-      detail: skill.description,
+      detail: skillDescription(skill),
       insert: `/${skill.name} `
     }));
     const prompts = ranked(data.prompts, (prompt) => prompt.name, query).map((prompt) => ({

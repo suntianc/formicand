@@ -1,6 +1,9 @@
 ---
 name: requirement-delivery
 description: Develop a requirement in the user's Git project through an isolated checkout, independent review and the project's shared merge entry. Use when the user asks for a feature, fix or change that should be recorded, reviewed and merged as a requirement.
+metadata:
+  summary-zh: 在隔离副本里开发需求，审查后合入
+  summary-en: Develop a requirement in an isolated checkout, then review and merge it
 ---
 
 # Requirement delivery
