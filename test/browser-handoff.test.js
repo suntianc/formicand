@@ -48,7 +48,7 @@ test(
     });
     socket.write(handoffFrame({ key }));
     assert.equal((await next()).type, "connected");
-    socket.write(handoffFrame({ type: "client", version: "1.0.1", browserName: "Chrome" }));
+    socket.write(handoffFrame({ type: "client", version: "1.0.0", browserName: "Chrome" }));
     socket.write(handoffFrame({ type: "browser" }));
     assert.equal((await next()).type, "browser-ready");
     const tab = {
