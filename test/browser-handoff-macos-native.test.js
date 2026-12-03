@@ -342,10 +342,10 @@ test(
         const replies = [];
         for (const operation of ["pause", "resume", "end", "reconnect"])
           replies.push((await chrome.runtime.sendMessage({ operation, task })).ok);
-        return { taskControls: status.taskControls, task, replies };
+        return { buttons: document.querySelectorAll("button").length, task, replies };
       });
       assert.deepEqual(controls, {
-        taskControls: false,
+        buttons: 0,
         task: controls.task,
         replies: [false, false, false, false]
       });
