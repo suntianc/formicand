@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { releaseFixtureResources } from "./fixtures/cleanup.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ export const CAPTURE_PROMPT = "你好！";
 export const CAPTURE_MODEL = "p46-upgrade-fixture";
 
 export async function createUpgradeTask(dashboard, taskId, goal, after) {
-  const created = await fetch(`${dashboard.base}/api/tasks`, {
+  const created = await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ taskId, goal })
@@ -23,7 +24,7 @@ export async function createUpgradeTask(dashboard, taskId, goal, after) {
   // Main remains resident after a completed turn. Close the session while its
   // Dashboard is still available, before the fixture removes its workspace.
   after(async () => {
-    const closed = await fetch(`${dashboard.base}/api/tasks/${taskId}/action`, {
+    const closed = await fixtureFetch(`${dashboard.base}/api/tasks/${taskId}/action`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "cancel" }),
@@ -76,14 +77,14 @@ export async function captureStandardMainRun({ api = "openai-completions", after
     JSON.stringify({ retry: { enabled: false }, compaction: { enabled: false } })
   );
   await createUpgradeTask(dashboard, "p46-upgrade-task", CAPTURE_PROMPT, after);
-  const run = await fetch(`${dashboard.base}/api/tasks/p46-upgrade-task/run`, {
+  const run = await fixtureFetch(`${dashboard.base}/api/tasks/p46-upgrade-task/run`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ prompt: CAPTURE_PROMPT })
   });
   if (run.status !== 202) throw new Error(`Main run was not accepted: ${run.status}`);
   for (let attempt = 0; attempt < 600; attempt += 1) {
-    const detail = await (await fetch(`${dashboard.base}/api/tasks/p46-upgrade-task`)).json();
+    const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/p46-upgrade-task`)).json();
     if (!detail.runtime.active) {
       if (detail.task.status !== "completed") throw new Error(`Main did not complete: ${detail.task.status}`);
       if (requests.length !== 1) throw new Error(`Expected one standard request, saw ${requests.length}`);

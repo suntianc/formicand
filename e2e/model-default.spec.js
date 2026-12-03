@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
 
@@ -22,7 +22,9 @@ for (const slowModels of [true, false]) {
         });
         expect(profile.status).toBe(200);
         for (const taskId of ["old-a", "old-b"]) {
-          await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
+          await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+            data: { taskId, goal: taskId }
+          });
           await page.route(`**/api/tasks/${taskId}`, async (route) => {
             const response = await route.fetch();
             const detail = await response.json();

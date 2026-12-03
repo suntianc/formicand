@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function renderFixture(page, base) {
   await page.route("**/app.js", (route) =>
@@ -131,7 +131,7 @@ async function renderFixture(page, base) {
 test("partial output, empty tool completion and stopped calls retain truthful visible states", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
@@ -162,7 +162,7 @@ test("partial output, empty tool completion and stopped calls retain truthful vi
 test("zero-output stream errors expose safe keyboard recovery without automatic reruns", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await renderFixture(page, dashboard.base);
     await page.evaluate(() => window.integrityFixture.failure());
@@ -203,7 +203,7 @@ test("zero-output stream errors expose safe keyboard recovery without automatic 
 test("partial errored thoughts stay readable and cancellation or completion clears failure recovery", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await renderFixture(page, dashboard.base);
     await page.evaluate(() => window.integrityFixture.failure({ partial: true }));
@@ -240,7 +240,7 @@ test("partial errored thoughts stay readable and cancellation or completion clea
 test("split final text stays readable during persistence and appears once after recovery", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {

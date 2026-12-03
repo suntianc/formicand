@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startConfiguredDashboard as startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function bridge(page, mode, installMethod, options = {}) {
   await page.addInitScript(
@@ -69,7 +69,7 @@ async function bridge(page, mode, installMethod, options = {}) {
 }
 
 test("installed App shows the local upgrade path without checking remotely", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "release", "manual", { initial: { phase: "manual", available: false } });
     await page.goto(dashboard.base);
@@ -85,7 +85,7 @@ test("installed App shows the local upgrade path without checking remotely", asy
 test("source App checks once and updates with progress while keeping saved drafts protected", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source");
     await page.goto(dashboard.base);
@@ -120,7 +120,7 @@ test("source App checks once and updates with progress while keeping saved draft
 });
 
 test("a refused source update leaves the draft editable and offers retry", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source");
     await page.goto(dashboard.base);
@@ -142,20 +142,8 @@ test("a refused source update leaves the draft editable and offers retry", async
   }
 });
 
-test("Web mode keeps desktop updates out of settings", async ({ page }) => {
-  const dashboard = await startDashboard();
-  try {
-    await page.goto(dashboard.base);
-    await page.locator("#user-menu-button").click();
-    await expect(page.locator("#settings-entry")).toBeVisible();
-    await expect(page.locator("[data-update-check]")).toHaveCount(0);
-  } finally {
-    await dashboard.stop();
-  }
-});
-
 test("a reloaded source App waits for backend recovery and then offers restart retry", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source");
     await page.goto(dashboard.base);
@@ -189,7 +177,7 @@ test("a reloaded source App waits for backend recovery and then offers restart r
 test("automatic update events show a circular reminder above settings with keyboard access", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source", { availableOnCheck: false });
     await page.goto(dashboard.base);
@@ -239,7 +227,7 @@ test("automatic update events show a circular reminder above settings with keybo
 });
 
 test("idle settings offer a single check action and check failures remain retryable", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source", { availableOnCheck: false });
     await page.goto(dashboard.base);
@@ -271,7 +259,7 @@ test("idle settings offer a single check action and check failures remain retrya
 });
 
 test("update details stay reachable on narrow screens", async ({ page }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source");
     await page.goto(dashboard.base);

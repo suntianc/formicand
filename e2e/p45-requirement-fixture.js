@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./renderer-test.js";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -58,7 +59,7 @@ const check = (name, exitCode) => ({ name, command: `test ${name}`, exitCode, ou
  */
 export async function seedRequirement(page, dashboard, project, input) {
   const api = async (path, body, headers = {}) => {
-    const response = await page.request.post(`${dashboard.base}${path}`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}${path}`, {
       data: body,
       headers: { "content-type": "application/json", ...headers }
     });
@@ -316,7 +317,11 @@ export async function seedRequirement(page, dashboard, project, input) {
  * agent traces. Statistics and activity are read from these files, not supplied.
  */
 export async function seedRun(page, dashboard, taskId, { toolCalls = 148, roles } = {}) {
-  const response = await page.request.get(`${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`);
+  const response = await fixtureRequest(
+    page,
+    "get",
+    `${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`
+  );
   expect(response.ok()).toBe(true);
   const detail = await response.json();
   const taskRoot = join(detail.storageRoot, taskId);
@@ -389,10 +394,16 @@ export async function configureMerge(
   // is a shared fact and cannot exist before that.
   expect(
     (
-      await page.request.get(`${dashboard.base}/api/projects/${encodeURIComponent(project.projectId)}/ledger`)
+      await fixtureRequest(
+        page,
+        "get",
+        `${dashboard.base}/api/projects/${encodeURIComponent(project.projectId)}/ledger`
+      )
     ).ok()
   ).toBe(true);
-  const response = await page.request.post(
+  const response = await fixtureRequest(
+    page,
+    "post",
     `${dashboard.base}/api/projects/${encodeURIComponent(project.projectId)}/merge-config`,
     {
       data: { repository, targetBranch: "main", executionBackendId },
@@ -409,7 +420,11 @@ export async function configureMerge(
  * same relative path and friendly name a real export produces.
  */
 export async function publishNamedArtifact(page, dashboard, taskId, { relativePath, displayName, content }) {
-  const response = await page.request.get(`${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`);
+  const response = await fixtureRequest(
+    page,
+    "get",
+    `${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`
+  );
   expect(response.ok()).toBe(true);
   const detail = await response.json();
   return publishTaskArtifact({
@@ -425,7 +440,11 @@ export async function publishNamedArtifact(page, dashboard, taskId, { relativePa
 
 /** Append one assistant reply to the conversation's saved history. */
 export async function seedAssistantMessage(page, dashboard, taskId, content) {
-  const response = await page.request.get(`${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`);
+  const response = await fixtureRequest(
+    page,
+    "get",
+    `${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`
+  );
   expect(response.ok()).toBe(true);
   const detail = await response.json();
   const path = join(detail.storageRoot, taskId, "agents", "main", "context", "messages.json");
@@ -448,7 +467,11 @@ export async function seedAssistantMessage(page, dashboard, taskId, content) {
 
 /** Publish one artifact file the way a finished run writes into artifacts/. */
 export async function seedArtifact(page, dashboard, taskId, name, content) {
-  const response = await page.request.get(`${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`);
+  const response = await fixtureRequest(
+    page,
+    "get",
+    `${dashboard.base}/api/tasks/${encodeURIComponent(taskId)}`
+  );
   expect(response.ok()).toBe(true);
   const detail = await response.json();
   const directory = join(detail.storageRoot, taskId, "artifacts");

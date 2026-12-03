@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { chooseAppearance, closeSettings } from "./settings-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
@@ -29,7 +29,7 @@ async function uiColors(page) {
 }
 
 test("system appearance responds to OS changes while the page remains open", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => {
       if (!localStorage.getItem("formicand.appearance"))
@@ -49,7 +49,7 @@ test("system appearance responds to OS changes while the page remains open", asy
 
 for (const initial of ["light", "dark"]) {
   test(`appearance follows a ${initial} OS and system changes preserve session state`, async ({ page }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
@@ -57,7 +57,7 @@ for (const initial of ["light", "dark"]) {
         if (!localStorage.getItem("formicand.appearance"))
           localStorage.setItem("formicand.appearance", "system");
       });
-      await page.request.post(`${dashboard.base}/api/tasks`, {
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
         data: { taskId: "theme", goal: "Theme fixture" }
       });
       await page.emulateMedia({ colorScheme: initial });
@@ -196,7 +196,7 @@ test("a real conversation keeps light markdown readable and user messages inside
 });
 
 test("light search and sidebar text remain readable in ordinary and hovered states", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const otherRoot = `${dashboard.root}/other-project`;
     const { mkdir } = await import("node:fs/promises");
@@ -205,7 +205,7 @@ test("light search and sidebar text remain readable in ordinary and hovered stat
       { taskId: "theme-selected", goal: "Selected project" },
       { taskId: "theme-unselected", goal: "Other project", workspaceRoot: otherRoot }
     ]) {
-      const response = await page.request.post(`${dashboard.base}/api/tasks`, { data: task });
+      const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: task });
       expect(response.ok()).toBe(true);
     }
     await page.emulateMedia({ colorScheme: "light" });
@@ -265,7 +265,7 @@ test("light search and sidebar text remain readable in ordinary and hovered stat
 });
 
 test("tool outcomes and recovery summaries stay readable in both neutral themes", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => {
       if (!localStorage.getItem("formicand.appearance"))
@@ -364,7 +364,7 @@ test("tool outcomes and recovery summaries stay readable in both neutral themes"
 test("manual appearance persists, ignores OS overrides and can return to system without losing drafts", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => {
       if (!localStorage.getItem("formicand.appearance"))
@@ -431,7 +431,7 @@ test("manual appearance persists, ignores OS overrides and can return to system 
 });
 
 test("rapid native selections keep the last saved appearance when a later save fails", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// isolated appearance host fixture" })
@@ -478,7 +478,7 @@ test("rapid native selections keep the last saved appearance when a later save f
 });
 
 test("a late native system save cannot overwrite a newer host theme change", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// isolated appearance host fixture" })
@@ -510,7 +510,7 @@ test("a late native system save cannot overwrite a newer host theme change", asy
 });
 
 test("native system appearance uses host changes even when browser media differs", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// isolated appearance host fixture" })
@@ -540,131 +540,6 @@ test("native system appearance uses host changes even when browser media differs
     await expect(html).toHaveCSS("color-scheme", "dark");
     await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute("content", "#0b0b0c");
     await expect(page.locator('[data-appearance-value="system"]')).toHaveAttribute("aria-checked", "true");
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("web tabs sync appearance preferences and storage removal restores each tab's system theme", async ({
-  page,
-  context
-}) => {
-  const dashboard = await startDashboard();
-  const peer = await context.newPage();
-  try {
-    await page.addInitScript(() => {
-      if (!localStorage.getItem("formicand.appearance"))
-        localStorage.setItem("formicand.appearance", "system");
-    });
-    await peer.addInitScript(() => {
-      if (!localStorage.getItem("formicand.appearance"))
-        localStorage.setItem("formicand.appearance", "system");
-    });
-    await page.emulateMedia({ colorScheme: "light" });
-    await peer.emulateMedia({ colorScheme: "dark" });
-    await page.goto(dashboard.base);
-    await peer.goto(dashboard.base);
-    const html = page.locator("html");
-    const peerHtml = peer.locator("html");
-    await expect(html).toHaveAttribute("data-theme", "light");
-    await expect(peerHtml).toHaveAttribute("data-theme", "dark");
-    await page.locator("#user-menu-button").click();
-    await chooseAppearance(page, "dark");
-    await expect(peerHtml).toHaveAttribute("data-appearance", "dark");
-    await expect(peerHtml).toHaveAttribute("data-theme", "dark");
-    await chooseAppearance(page, "system");
-    await expect(html).toHaveAttribute("data-theme", "light");
-    await expect(peerHtml).toHaveAttribute("data-appearance", "system");
-    await expect(peerHtml).toHaveAttribute("data-theme", "dark");
-    await peer.reload();
-    await expect(peerHtml).toHaveAttribute("data-theme", "dark");
-    await expect(peer.locator('[data-appearance-value="system"]')).toHaveAttribute("aria-checked", "true");
-    for (const operation of ["remove", "clear", "invalid"]) {
-      await chooseAppearance(page, "dark");
-      await expect(peerHtml).toHaveAttribute("data-appearance", "dark");
-      await peer.evaluate((operation) => {
-        if (operation === "clear") localStorage.clear();
-        else if (operation === "remove") localStorage.removeItem("formicand.appearance");
-        else localStorage.setItem("formicand.appearance", "invalid");
-      }, operation);
-      await expect(html).toHaveAttribute("data-appearance", "system");
-      await expect(html).toHaveAttribute("data-theme", "light");
-      await expect(page.locator('[data-appearance-value="system"]')).toHaveAttribute("aria-checked", "true");
-    }
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect(html).toHaveAttribute("data-theme", "dark");
-  } finally {
-    await peer.close();
-    await dashboard.stop();
-  }
-});
-
-test("system appearance still follows OS changes when browser preference storage is unavailable", async ({
-  page
-}) => {
-  const dashboard = await startDashboard();
-  try {
-    await page.addInitScript(() => {
-      const read = Storage.prototype.getItem;
-      const write = Storage.prototype.setItem;
-      Storage.prototype.getItem = function (key) {
-        if (key === "formicand.appearance") throw new DOMException("Storage blocked", "SecurityError");
-        return read.call(this, key);
-      };
-      Storage.prototype.setItem = function (key, value) {
-        if (key === "formicand.appearance") throw new DOMException("Storage blocked", "SecurityError");
-        return write.call(this, key, value);
-      };
-    });
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(dashboard.base);
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await page.locator("#user-menu-button").click();
-    await chooseAppearance(page, "dark");
-    await expect(page.locator("#appearance-status")).toContainText("无法保存");
-    await chooseAppearance(page, "system");
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await page.emulateMedia({ colorScheme: "dark" });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect(page.locator("html")).toHaveAttribute("data-appearance", "system");
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("system, invalid and empty web preferences follow the current OS after reload", async ({ page }) => {
-  const dashboard = await startDashboard();
-  try {
-    await page.emulateMedia({ colorScheme: "light" });
-    await page.goto(dashboard.base);
-    for (const value of ["system", "invalid", "", null]) {
-      await page.evaluate((value) => {
-        if (value === null) localStorage.removeItem("formicand.appearance");
-        else localStorage.setItem("formicand.appearance", value);
-      }, value);
-      await page.reload();
-      const followsSystem = value === "system";
-      await expect(page.locator("html")).toHaveAttribute("data-theme", followsSystem ? "light" : "dark");
-      await expect(page.locator("html")).toHaveAttribute(
-        "data-appearance",
-        followsSystem ? "system" : "dark"
-      );
-      await page.locator("#user-menu-button").click();
-      await expect(
-        page.locator(`[data-appearance-value="${followsSystem ? "system" : "dark"}"]`)
-      ).toHaveAttribute("aria-checked", "true");
-      for (const [value, label] of [
-        ["system", "跟随系统"],
-        ["light", "浅色"],
-        ["dark", "深色"]
-      ])
-        await expect(page.locator(`[data-appearance-value="${value}"]`)).toContainText(label);
-      await page.locator("#settings-back").click();
-      await page.emulateMedia({ colorScheme: "dark" });
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-      await page.emulateMedia({ colorScheme: "light" });
-      await expect(page.locator("html")).toHaveAttribute("data-theme", followsSystem ? "light" : "dark");
-    }
   } finally {
     await dashboard.stop();
   }

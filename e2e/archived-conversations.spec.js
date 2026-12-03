@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
 /**
@@ -7,13 +7,14 @@ import { openSettings } from "./settings-helper.js";
  * Opening one keeps it archived; restore and delete act on that conversation.
  */
 test("archived conversations open, restore and delete from settings", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const seed = (taskId, goal) =>
-      page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal } });
+      fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal } });
     const archive = (taskId) =>
-      page.request.patch(`${dashboard.base}/api/tasks/${taskId}`, { data: { archived: true } });
-    const saved = async (taskId) => (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+      fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/${taskId}`, { data: { archived: true } });
+    const saved = async (taskId) =>
+      (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
     await seed("kept", "仍在侧栏的会话");
     await seed("older", "先归档的会话");
     await seed("newer", "后归档的会话");
@@ -55,7 +56,7 @@ test("archived conversations open, restore and delete from settings", async ({ p
     await dialog.getByRole("button", { name: "删除", exact: true }).click();
     await expect(settings.locator("[data-archived-task]")).toHaveCount(0);
     await expect(settings.locator("[data-archived-empty]")).toBeVisible();
-    expect((await page.request.get(`${dashboard.base}/api/tasks/newer`)).ok()).toBe(false);
+    expect((await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/newer`)).ok()).toBe(false);
     await expect(page.locator('.conversation-item[data-task="kept"]')).toHaveCount(1);
   } finally {
     await dashboard.stop();

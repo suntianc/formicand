@@ -1,12 +1,14 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function seed(page, dashboard) {
   for (const [taskId, goal] of [
     ["shell-a", "设计方案 A"],
     ["shell-b", "建模方案 B"]
   ]) {
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal } });
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal }
+    });
     expect(response.ok()).toBe(true);
   }
   await page.goto(dashboard.base);
@@ -16,7 +18,7 @@ async function seed(page, dashboard) {
 test("project collapse responds once and preserves state and keyboard focus through refresh", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     const group = page.locator(".project-group");
@@ -32,7 +34,7 @@ test("project collapse responds once and preserves state and keyboard focus thro
     await expect(page.locator("#topbar-task")).toHaveText("设计方案 A");
     await row.focus();
     // A catalog event refreshes the tree while its project heading owns focus.
-    await page.request.post(dashboard.base + "/api/tasks", {
+    await fixtureRequest(page, "post", dashboard.base + "/api/tasks", {
       data: { taskId: "shell-refresh", goal: "目录刷新" }
     });
     await expect(page.locator('.conversation-item[data-task="shell-refresh"]')).toBeAttached();
@@ -49,7 +51,7 @@ test("project collapse responds once and preserves state and keyboard focus thro
 test("search confines keyboard focus, navigates results and restores the invoking control", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     const trigger = page.getByRole("button", { name: "搜索", exact: true });
@@ -97,7 +99,7 @@ test("search confines keyboard focus, navigates results and restores the invokin
 });
 
 test("search remains usable in narrow and short windows without changing the draft", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     await page.locator("#composer-input").fill("搜索前保留的草稿");
@@ -124,7 +126,7 @@ test("search remains usable in narrow and short windows without changing the dra
 });
 
 test("a rename dialog keeps its original target when the background selection changes", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     await page.locator('.conversation-item[data-task="shell-a"]').click();
@@ -146,7 +148,7 @@ test("a rename dialog keeps its original target when the background selection ch
 });
 
 test("a delayed archive response preserves the new conversation and its draft", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
@@ -181,7 +183,7 @@ test("a delayed archive response preserves the new conversation and its draft", 
 test("a pending rename keeps keyboard focus inside the dialog when its save button is disabled", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
@@ -229,7 +231,7 @@ test("a pending rename keeps keyboard focus inside the dialog when its save butt
 test("sidebar conversation menus stay anchored and edit their own session without navigating", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     await page.locator('.conversation-item[data-task="shell-a"]').click();
@@ -289,7 +291,7 @@ test("sidebar conversation menus stay anchored and edit their own session withou
 test("deleting a sidebar conversation requires confirmation and removes its stored history", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     await page.locator('.conversation-item[data-task="shell-a"]').click();
@@ -300,7 +302,7 @@ test("deleting a sidebar conversation requires confirmation and removes its stor
     await dialog.getByRole("button", { name: "删除", exact: true }).click();
     await expect(page.locator('.conversation-item[data-task="shell-b"]')).toHaveCount(0);
     await expect(page.locator("#topbar-task")).toHaveText("设计方案 A");
-    expect((await page.request.get(`${dashboard.base}/api/tasks/shell-b`)).status()).toBe(400);
+    expect((await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/shell-b`)).status()).toBe(400);
   } finally {
     await dashboard.stop();
   }
@@ -309,7 +311,7 @@ test("deleting a sidebar conversation requires confirmation and removes its stor
 test("a compact sidebar keeps navigation reachable at desktop and narrow widths without changing the draft", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     await page.locator('.conversation-item[data-task="shell-a"]').click();
@@ -403,7 +405,7 @@ test("a compact sidebar keeps navigation reachable at desktop and narrow widths 
 test("sidebar divider resizes without navigating, persists, supports keyboard and resets", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await seed(page, dashboard);
@@ -442,7 +444,7 @@ test("sidebar divider resizes without navigating, persists, supports keyboard an
 });
 
 test("dismissing project trust leaves the next project able to answer", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/generated/shell/app.js", (route) =>
       route.fulfill({ body: "", contentType: "text/javascript" })
@@ -496,7 +498,7 @@ test("dismissing project trust leaves the next project able to answer", async ({
 });
 
 test("a deferred project trust prompt waits for search and an unfinished draft", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const gate = Promise.withResolvers();
   try {
     await page.route("**/api/agents/trust-preview?*", async (route) => {

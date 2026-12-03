@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
@@ -31,8 +31,8 @@ async function recoveryFixture(
   const runs = [];
   const details = new Map();
   for (const taskId of ["recovery-a", "recovery-b"]) {
-    await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
-    const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
+    const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
     const original = {
       role: "user",
       timestamp: 1,

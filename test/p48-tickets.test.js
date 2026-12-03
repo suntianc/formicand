@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -293,7 +294,7 @@ async function repository(root) {
 /** A project on a real repository with one requirement and a Task bound to it. */
 async function project(dashboard, directory, name) {
   const post = async (path, body) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -460,7 +461,7 @@ test("a second backend writes tickets through the authority it reads", { timeout
     async () => ({ confirmed: true, status: "answered", answer: "确认这些票" })
   );
   assert.equal(result.confirmed, true);
-  const response = await fetch(
+  const response = await fixtureFetch(
     `${authority.base}/api/projects/${encodeURIComponent(projectId)}/developments`,
     {
       method: "POST",
@@ -537,7 +538,7 @@ for (const late of [false, true])
 
       let question;
       for (let attempt = 0; attempt < 600 && !question; attempt++) {
-        const detail = await (await fetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
+        const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
         question = detail.humanRequests?.find((entry) => entry.status === (late ? "unanswered" : "pending"));
         if (!question) await delay(100);
       }
@@ -564,7 +565,7 @@ for (const late of [false, true])
           developmentId
         });
         assert.equal(ledger.tickets.tickets[0].state, "confirmed");
-        const detail = await (await fetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
+        const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
         assert.equal(detail.humanRequests.filter((r) => r.proposal?.kind === "tickets").length, 1);
         const client = createProjectDevelopmentTool({
           dashboardUrl: dashboard.base,
@@ -609,7 +610,7 @@ for (const late of [false, true])
         });
         assert.equal(after.tickets.tickets[0].title, "新标题");
         assert.equal(after.tickets.tickets[0].changes.length, 1);
-        const refused = await fetch(
+        const refused = await fixtureFetch(
           `${dashboard.base}/api/tasks/${setup.taskId}/human/${stale.requestId}/answer`,
           {
             method: "POST",

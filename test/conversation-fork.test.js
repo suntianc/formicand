@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
@@ -17,7 +22,7 @@ const text = (message) =>
 test(
   "Fork copies a conversation's history up to one reply into a settled conversation in the same project",
   { timeout: 60000 },
-  async () => {
+  async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-conversation-fork-"));
     const workspaceRoot = join(root, "workspace");
     const projectDirectory = join(root, "project");
@@ -45,8 +50,11 @@ test(
       await mkdir(projectDirectory);
       await listenOnFixtureHttpPort(model);
       const port = await availableLocalHttpPort();
+      const origin = `http://127.0.0.1:${port}`;
+      const credential = registerFixtureBackend(origin);
+      t.after(() => forgetFixtureBackend(origin));
       const base = `http://127.0.0.1:${port}`;
-      child = spawn(process.execPath, ["dist/src/cli/dashboard.js"], {
+      child = spawn(process.execPath, ["dist/src/cli/backend.js", "serve"], {
         cwd: resolve("."),
         stdio: ["ignore", "pipe", "pipe"],
         env: {
@@ -55,6 +63,7 @@ test(
           FORMICAND_HOME: join(root, "home"),
           FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
           FORMICAND_CONFIG: join(root, "config.json"),
+          FORMICAND_API_TOKEN: credential,
           FORMICAND_UI_PORT: String(port),
           FORMICAND_API_BASE: `http://127.0.0.1:${model.address().port}`,
           FORMICAND_API_KEY: "test-key",
@@ -68,7 +77,7 @@ test(
       child.stdout.on("data", (chunk) => (output += chunk));
       child.stderr.on("data", (chunk) => (output += chunk));
       const request = async (method, path, body) => {
-        const response = await fetch(`${base}${path}`, {
+        const response = await fixtureFetch(`${base}${path}`, {
           method,
           headers: body ? { "content-type": "application/json" } : {},
           body: body ? JSON.stringify(body) : undefined
@@ -87,7 +96,7 @@ test(
       };
       for (let attempt = 0; attempt < 200; attempt++) {
         try {
-          if ((await fetch(`${base}/api/tasks`)).ok) break;
+          if ((await fixtureFetch(`${base}/api/tasks`)).ok) break;
         } catch {
           /* wait for listener */
         }

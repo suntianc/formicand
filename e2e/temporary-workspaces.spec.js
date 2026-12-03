@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
@@ -34,12 +34,16 @@ test("composer drop without a project creates a real temporary Main run and rest
     await page.locator("#send-button").click();
     await expect(page.locator("#project-modal")).toHaveCount(0);
     await expect
-      .poll(async () => (await (await page.request.get(d.base + "/api/tasks")).json()).tasks[0]?.status, {
-        timeout: 30_000
-      })
+      .poll(
+        async () =>
+          (await (await fixtureRequest(page, "get", d.base + "/api/tasks")).json()).tasks[0]?.status,
+        {
+          timeout: 30_000
+        }
+      )
       .toBe("completed");
     expect(model.requests.length).toBeGreaterThan(0);
-    const listing = await (await page.request.get(d.base + "/api/tasks")).json();
+    const listing = await (await fixtureRequest(page, "get", d.base + "/api/tasks")).json();
     expect(listing.projects).toEqual([]);
     expect(listing.tasks).toHaveLength(1);
     const task = listing.tasks[0];

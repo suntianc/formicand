@@ -1,9 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
 
 const { createComposerDraftStore } = createRequire(import.meta.url)("../desktop/composer-drafts.cjs");
@@ -12,7 +12,7 @@ const preload = await readFile("desktop/preload.cjs", "utf8");
 test("answered questions use a compact button with accessible full replies in both themes", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// Isolated answered-question display." })
@@ -233,7 +233,7 @@ async function questionFixture(page, base) {
 test("human drafts keep focus through timeout and failed submission without replaying an answer", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await questionFixture(page, dashboard.base);
     const answer = page.getByRole("textbox", { name: "其他回答或补充说明" });
@@ -266,7 +266,7 @@ test("human drafts keep focus through timeout and failed submission without repl
 test("unanswered steps stay actionable and a radio answer can be replaced with free text", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await questionFixture(page, dashboard.base);
     await page.evaluate(() => window.humanFixture.multipleSteps());
@@ -290,7 +290,7 @@ test("unanswered steps stay actionable and a radio answer can be replaced with f
 });
 
 test("an untouched question closes once Main proceeds on the recommendation", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await questionFixture(page, dashboard.base);
     await expect(page.locator("#human-questions")).toBeVisible();
@@ -303,7 +303,7 @@ test("an untouched question closes once Main proceeds on the recommendation", as
 });
 
 test("a late rejected submission cannot take focus from another task", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await questionFixture(page, dashboard.base);
     const answer = page.getByRole("textbox", { name: "其他回答或补充说明" });
@@ -327,7 +327,7 @@ test("a late rejected submission cannot take focus from another task", async ({ 
 test("long human questions scroll inside the card and keep the submission control reachable on a narrow screen", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.setViewportSize({ width: 320, height: 700 });
     await questionFixture(page, dashboard.base);
@@ -361,7 +361,7 @@ test("the shipped app close handler refuses a memory-only human reply and saves 
   page
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-human-app-close-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   try {
@@ -369,7 +369,9 @@ test("the shipped app close handler refuses a memory-only human reply and saves 
     const taskId = "human-app-close";
     expect(
       (
-        await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: "人工回复关闭验收" } })
+        await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+          data: { taskId, goal: "人工回复关闭验收" }
+        })
       ).ok()
     ).toBe(true);
     await new HumanRequestStore(dashboard.workspaceRoot).create({
@@ -412,8 +414,8 @@ test("desktop human draft and explicit choice survive a new origin and are remov
   context
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-human-draft-profile-"));
-  const first = await startDashboard();
-  const second = await startDashboard();
+  const first = await startConfiguredDashboard();
+  const second = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   try {
@@ -451,7 +453,7 @@ test("desktop human draft and explicit choice survive a new origin and are remov
 
 test("human drafts belong to their task and memory-only changes refuse a desktop close", async ({ page }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-human-draft-quota-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   try {

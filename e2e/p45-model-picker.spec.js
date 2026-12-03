@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
 import { activeModelOf, leaveSettings, openModelParams, selectProvider } from "./model-provider-ui.js";
@@ -13,7 +13,7 @@ import { activeModelOf, leaveSettings, openModelParams, selectProvider } from ".
 test("the reasoning rail follows each model's levels, keys move it, and a model switch keeps the nearest level", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route(/\/api\/models(\?.*)?$/, async (route) => {
       const response = await route.fetch();
@@ -116,7 +116,7 @@ test("a model's supported levels are checked by hand for a relay and read from P
   page
 }) => {
   const provider = await modelProtocolFixture("openai-completions", () => ({ text: "档位已确认" }));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const request = pageRequest(page, dashboard.base);
   try {
     const saved = await saveTestConnection(request, {
@@ -183,7 +183,7 @@ test("a model's /models limits fill its parameters and reach the run, until a fi
       }
     ]
   });
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const request = pageRequest(page, dashboard.base);
   try {
     const saved = await saveTestConnection(request, {

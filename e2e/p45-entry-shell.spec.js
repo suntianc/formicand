@@ -1,16 +1,18 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 test("work and observation keep their own selection, settings stays reachable and reload restores the entry", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     for (const [taskId, goal] of [
       ["entry-a", "入口验收 A"],
       ["entry-b", "入口验收 B"]
     ]) {
-      const response = await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal } });
+      const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+        data: { taskId, goal }
+      });
       expect(response.ok()).toBe(true);
     }
     await page.goto(dashboard.base);
@@ -59,7 +61,7 @@ test("work and observation keep their own selection, settings stays reachable an
 });
 
 test("the entry switch works from the keyboard and settings opens from either entry", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const workTab = page.getByRole("tab", { name: "工作", exact: true });

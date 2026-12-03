@@ -1,9 +1,8 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 
-/** The desktop host reaches windows once the system grants its permissions; settings show only those.
- * A browser connected to another host reads them without being able to request them. */
-export function installComputerUse({ api }) {
+/** Show the permissions the desktop host can request on this platform. */
+export function installComputerUse(native) {
   const settings = document.querySelector("#settings-entry");
   const section = document.createElement("details");
   section.className = "computer-setting";
@@ -19,7 +18,6 @@ export function installComputerUse({ api }) {
     <p data-computer-error role="alert" hidden></p></div>`;
   document.querySelector("#profile-settings-tools").append(section);
   const $ = (selector) => section.querySelector(selector);
-  const native = window.formicandDesktop?.computerUse;
   let permissions,
     generation = 0,
     permissionRequest = 0,
@@ -49,7 +47,7 @@ export function installComputerUse({ api }) {
     if (section.hidden) return;
     for (const button of section.querySelectorAll("[data-computer-permission]")) {
       const permission = button.dataset.computerPermission;
-      button.hidden = !native || permissions.requestablePermissions?.includes(permission) === false;
+      button.hidden = permissions.requestablePermissions?.includes(permission) === false;
       const label =
         permission === "screenRecording"
           ? { enabled: ui("屏幕录制已开启"), pending: ui("正在申请屏幕录制…"), idle: ui("开启屏幕录制") }
@@ -62,16 +60,14 @@ export function installComputerUse({ api }) {
     }
     const hostReason = () => (permissions.reason ? ui(permissions.reason) : undefined);
     $("[data-computer-state]").textContent = !permissions.available
-      ? (hostReason() ?? (native ? ui("当前电脑操作不可用") : ui("执行主机窗口访问不可用")))
+      ? (hostReason() ?? ui("当前电脑操作不可用"))
       : !permissionsReady()
-        ? native
-          ? ui("请先开启屏幕录制和辅助功能")
-          : ui("请在执行主机的桌面版开启屏幕录制和辅助功能")
+        ? ui("请先开启屏幕录制和辅助功能")
         : permissions.controlAvailable === false
           ? (hostReason() ?? ui("桌面暂不可操作"))
           : ui("已开启");
     const shareButton = $("[data-computer-share]");
-    shareButton.hidden = !native || !permissions.sharingPickerAvailable || !permissionsReady();
+    shareButton.hidden = !permissions.sharingPickerAvailable || !permissionsReady();
     shareButton.disabled = shareButton.hidden || picking;
     const shared = $("[data-computer-shared]");
     shared.hidden = shareButton.hidden || !permissions.sharedTargetCount;
@@ -105,7 +101,7 @@ export function installComputerUse({ api }) {
   async function refreshPermissions() {
     const version = generation;
     const request = ++permissionRequest;
-    const status = native ? await native({ operation: "status" }) : await api("/api/computer/status");
+    const status = await native({ operation: "status" });
     if (version !== generation || request !== permissionRequest) return;
     permissions = status;
     paint();
@@ -122,7 +118,7 @@ export function installComputerUse({ api }) {
     }
   }
   async function requestPermission(permission) {
-    if (!native || pendingPermissions.has(permission) || permissionGranted(permission)) return;
+    if (pendingPermissions.has(permission) || permissionGranted(permission)) return;
     const version = generation;
     pendingPermissions.add(permission);
     error();
@@ -140,7 +136,7 @@ export function installComputerUse({ api }) {
     }
   }
   $("[data-computer-share]").addEventListener("click", async () => {
-    if (!native || picking) return;
+    if (picking) return;
     picking = true;
     error();
     paint();

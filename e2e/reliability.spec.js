@@ -1,8 +1,8 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { splitUploadedFiles } from "../web/assets/uploaded-files.js";
-import { test, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 
 test("composer drafts and complete attachments survive conversations, refresh and rejection", async ({
   page
@@ -14,7 +14,7 @@ test("composer drafts and complete attachments survive conversations, refresh an
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     const task = await (
-      await page.request.post(`${dashboard.base}/api/tasks`, {
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
         data: { taskId: "draft-task", goal: "原会话" }
       })
     ).json();
@@ -67,7 +67,7 @@ test("composer drafts and complete attachments survive conversations, refresh an
 
 for (const width of [1280, 1440, 474, 320])
   test(`composer controls remain reachable at ${width}px`, async ({ page }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(dashboard.base);
@@ -224,7 +224,7 @@ test("real Pi receives a complete attachment and steering; stop aborts inference
     await expect(page.locator("#stop-button")).toBeHidden({ timeout: 10_000 });
     await expect(page.locator("#send-button")).toBeVisible();
     await expect(page.locator("#composer-input")).toHaveValue("等待发送期间写的下一条草稿");
-    const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+    const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
     expect(detail.task.status).toBe("cancelled");
     expect(detail.runtime.active).toBe(false);
     await expect.poll(() => closedHeld).toBe(true);

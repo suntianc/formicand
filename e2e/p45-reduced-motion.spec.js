@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const motion = (page) =>
   page.evaluate(() => {
@@ -32,7 +32,7 @@ const keyframes = (page, name) =>
   }, name);
 
 test("reduced motion stops every rendered animation while keeping opacity transitions", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();

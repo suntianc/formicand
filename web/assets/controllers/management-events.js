@@ -1,8 +1,7 @@
 /**
  * The shared client for the management snapshot and event stream.
  *
- * Every client of a backend — the Web UI now, the Wails host and future
- * entries later — reconciles the same way: take a snapshot, adopt its cursor,
+ * The Work and Observe views both take a snapshot, adopt its cursor,
  * then follow the events from that cursor. This module owns that handoff so a
  * screen never has to reason about duplicates, ordering or stale connections
  * itself.

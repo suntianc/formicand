@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { assertPrivateFile } from "./fixtures/private-file.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { parseModelRequestArchive } from "../dist/src/storage/model-request-recorder.js";
@@ -46,7 +47,7 @@ async function fixture(t, api, handle) {
     await new Promise((done) => provider.close(done));
   });
   const call = async (body) => {
-    const response = await fetch(`${dashboard.base}/api/tasks/retry-task/run`, {
+    const response = await fixtureFetch(`${dashboard.base}/api/tasks/retry-task/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -55,7 +56,7 @@ async function fixture(t, api, handle) {
     return { status: response.status, payload: await response.json() };
   };
   const detail = async () => {
-    const response = await fetch(`${dashboard.base}/api/tasks/retry-task`, { signal: t.signal });
+    const response = await fixtureFetch(`${dashboard.base}/api/tasks/retry-task`, { signal: t.signal });
     const value = await response.json();
     assert.equal(response.status, 200, JSON.stringify(value));
     return value;
@@ -71,7 +72,7 @@ async function fixture(t, api, handle) {
     }
     assert.fail("The real Main process did not settle");
   };
-  await fetch(`${dashboard.base}/api/tasks`, {
+  await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ taskId: "retry-task", goal: "你好！" })
@@ -142,7 +143,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
       const f = await fixture(t, api, ({ response, received }) =>
         received.length < 3 ? reject(response) : answer(response, api, { text: "你好！原请求已恢复。" })
       );
-      const upload = await fetch(`${f.dashboard.base}/api/uploads?name=source.txt`, {
+      const upload = await fixtureFetch(`${f.dashboard.base}/api/uploads?name=source.txt`, {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },
         body: "ORIGINAL_ATTACHMENT_BODY"
@@ -342,7 +343,7 @@ test(
     for (let count = 0; !held && count < 600; count++) await delay(50);
     assert.equal(held, true);
     assertPreserved(f.received[0], f.received[1]);
-    const response = await fetch(`${f.dashboard.base}/api/tasks/retry-task/action`, {
+    const response = await fixtureFetch(`${f.dashboard.base}/api/tasks/retry-task/action`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "cancel" })
@@ -370,7 +371,7 @@ for (const api of ["openai-completions", "openai-responses"])
       });
       const pixels =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-      const upload = await fetch(`${f.dashboard.base}/api/uploads?name=image.png`, {
+      const upload = await fixtureFetch(`${f.dashboard.base}/api/uploads?name=image.png`, {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },
         body: Buffer.from(pixels, "base64")

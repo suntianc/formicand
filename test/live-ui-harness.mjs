@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { NodeFilter, parseHTML } from "linkedom";
-import { startDashboard } from "./dashboard-fixture.mjs";
+import { fixtureHeaders } from "./fixtures/backend-credentials.mjs";
+import { startConfiguredDashboard } from "./dashboard-fixture.mjs";
 
 const HARNESS = fileURLToPath(new URL("..", import.meta.url));
 
@@ -220,7 +221,12 @@ export function createLiveBrowser(base) {
     const url = String(path);
     const absolute = url.startsWith("http") ? url : base + url;
     requests.push(`${options?.method ?? "GET"} ${url.split("?")[0]}`);
-    return track(realFetch(absolute, options).then(responseBodies));
+    const headers = fixtureHeaders(absolute, options?.headers);
+    return track(
+      realFetch(absolute, headers ? { ...options, headers, redirect: "manual" } : options).then(
+        responseBodies
+      )
+    );
   };
 
   return {
@@ -320,8 +326,29 @@ async function waitFor(view, selector) {
 }
 
 export async function session() {
-  const server = await startDashboard();
+  const server = await startConfiguredDashboard();
   const view = createLiveBrowser(server.base);
+  view.window.formicandDesktop = {
+    computerUse: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      requestablePermissions: ["screenRecording", "accessibility"]
+    }),
+    transportNonce: "fixture-nonce",
+    backend: {
+      authorize: async (input) =>
+        (
+          await fetch("/api/session", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ clientName: input.clientName, protocolVersion: input.protocolVersion })
+          })
+        ).json()
+    },
+    artifactViewer: { onClosed() {} },
+    onPrepareClose() {}
+  };
   const problems = [];
   const onRejection = (e) => problems.push(`unhandledRejection: ${e?.message ?? e}`);
   const onError = (e) => problems.push(`uncaught: ${e?.message ?? e}`);

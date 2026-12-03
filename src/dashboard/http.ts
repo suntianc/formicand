@@ -1,27 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-/**
- * The page's policy, with the explicitly trusted local backends as connect
- * targets. Without them a page served by one local backend may not manage
- * another, because its own CSP would refuse the fetch.
- */
-export function dashboardContentPolicy(trustedOrigins: string[] = []): string {
-  return [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob:",
-    "frame-src 'self' blob:",
-    `connect-src ${["'self'", ...trustedOrigins].join(" ")}`,
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'"
-  ].join("; ");
-}
-
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -78,13 +57,6 @@ export async function readJsonBody(
   return value as Record<string, unknown>;
 }
 
-/**
- * The local credential a request presents.
- *
- * One reader for the three shapes clients already use: header clients send
- * `x-formicand-token`, the desktop host installs an HttpOnly `formicand-session`
- * cookie, and other local tools may send `Authorization: Bearer`.
- */
 export function presentedCredential(request: IncomingMessage): string | undefined {
   const direct = request.headers["x-formicand-token"];
   if (typeof direct === "string" && direct) return direct;
@@ -93,13 +65,7 @@ export function presentedCredential(request: IncomingMessage): string | undefine
     const bearer = authorization.slice("Bearer ".length).trim();
     if (bearer) return bearer;
   }
-  return (
-    String(request.headers.cookie || "")
-      .split(";")
-      .map((item) => item.trim())
-      .find((item) => item.startsWith("formicand-session="))
-      ?.slice("formicand-session=".length) || undefined
-  );
+  return undefined;
 }
 
 export function sameSecret(provided: string | undefined, expected: string): boolean {
@@ -109,123 +75,25 @@ export function sameSecret(provided: string | undefined, expected: string): bool
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** Decides whether a request may use `/api/*`; the caller owns the credential policy. */
-export interface LocalCredentialPolicy {
-  admit(request: IncomingMessage): void;
-}
-
-/** The environment token, for a host with no session store: keep the old single-secret check. */
-export function environmentCredentialPolicy(): LocalCredentialPolicy {
-  return {
-    admit(request) {
-      const expected = process.env.FORMICAND_API_TOKEN;
-      if (expected && !sameSecret(presentedCredential(request), expected))
-        throw new HttpError(401, "本地会话未授权", "unauthorized");
-    }
-  };
-}
-
-/**
- * Exact local client origins a browser page may manage this backend from.
- *
- * A page served by one local backend can manage another one; a browser sends
- * such a request with the page's Origin and needs CORS. Only the loopback
- * origins listed explicitly are accepted — no wildcard and no non-local host —
- * so the listener and the same-origin rule stay as they are for everyone else.
- * Configuration is `FORMICAND_TRUSTED_CLIENT_ORIGINS=http://127.0.0.1:4000,...`.
- */
-export function trustedClientOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
-  const raw = env.FORMICAND_TRUSTED_CLIENT_ORIGINS;
-  if (!raw) return [];
-  const origins = new Set<string>();
-  for (const item of raw.split(",")) {
-    const origin = item.trim().replace(/\/+$/, "");
-    if (!origin) continue;
-    let valid = false;
-    try {
-      const parsed = new URL(origin);
-      valid =
-        parsed.protocol === "http:" &&
-        ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname) &&
-        parsed.origin === origin &&
-        origin.length <= 120;
-      // eslint-disable-next-line no-restricted-syntax -- 配置串不是合法 URL 时必须落到 valid=false 被拒绝，下面按条报出
-    } catch {
-      valid = false;
-    }
-    // A typo must not silently widen access; the accepted list is exactly what
-    // was written, and anything unreadable is reported instead of guessed.
-    if (!valid) {
-      console.error(`[formicand] 忽略了不是本机 http 来源的受信客户端配置：${origin}`);
-      continue;
-    }
-    origins.add(origin);
-  }
-  return [...origins];
-}
-
-/** The requesting page's origin when it is an explicitly trusted local client. */
-export function trustedClientOrigin(
-  request: IncomingMessage,
-  env: NodeJS.ProcessEnv = process.env
-): string | undefined {
-  const origin = request.headers.origin;
-  if (typeof origin !== "string" || !origin) return undefined;
-  return trustedClientOrigins(env).includes(origin) ? origin : undefined;
-}
-
-/**
- * Let the named trusted page read this response.
- *
- * The origin is exact and never a wildcard. Credentials are allowed because the
- * browser presents the host cookie when authorizing against another trusted
- * local backend, and the client sends its session in a header; either way the
- * real request still goes through the credential policy.
- */
-export function applyTrustedClientCors(response: ServerResponse, origin: string): void {
-  response.setHeader("access-control-allow-origin", origin);
-  // A browser sends the local credential cookie only when the response allows
-  // credentials. The origin is exact, never a wildcard.
-  response.setHeader("access-control-allow-credentials", "true");
-  response.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
-  // An observation page reads another trusted node; its read-only marker is
-  // the only extra header a browser may send.
-  response.setHeader(
-    "access-control-allow-headers",
-    "accept, authorization, content-type, x-formicand-token, x-formicand-read-only, x-formicand-history, x-formicand-detail-revision"
-  );
-  response.setHeader("access-control-expose-headers", "x-formicand-replayed");
-  response.setHeader("access-control-max-age", "600");
-  response.setHeader("vary", "origin");
-}
-
 /**
  * This server is a local, single-user API, not a remotely accessible backend.
  * Check Host as well as Origin, so DNS rebinding cannot turn it into one.
  * Non-browser local clients (Main and MCP) intentionally need no Origin header.
  */
-export function localRequestUrl(
-  request: IncomingMessage,
-  dashboardUrl: string,
-  policy: LocalCredentialPolicy = environmentCredentialPolicy()
-): URL {
+export function localRequestUrl(request: IncomingMessage, dashboardUrl: string): URL {
   const local = new URL(dashboardUrl);
   const host = request.headers.host;
   const localhost = `localhost:${local.port}`;
   if (host !== local.host && host !== localhost) throw new HttpError(403, "只能通过本机地址访问 Formicand");
   const origin = `${local.protocol}//${host}`;
   const requested = request.headers.origin;
-  // A page served by another trusted local backend names that origin. It is
-  // still a local client; anything else keeps the single-origin rule.
-  const crossOrigin = typeof requested === "string" && requested !== origin;
-  if ((crossOrigin && !trustedClientOrigin(request)) || request.headers["sec-fetch-site"] === "cross-site") {
+  if (
+    (requested !== undefined && requested !== origin) ||
+    request.headers["sec-fetch-site"] === "cross-site"
+  ) {
     throw new HttpError(403, "请从 Formicand 界面访问本地 API");
   }
   const url = new URL(request.url ?? "/", origin);
   if (url.origin !== origin) throw new HttpError(403, "请求地址不是本地 Formicand");
-  // A browser preflight deliberately carries no credentials. Answering it
-  // reveals only the origin, methods and headers, never data, so the actual
-  // request still goes through the credential policy.
-  if (url.pathname.startsWith("/api/") && request.method !== "OPTIONS") policy.admit(request);
   return url;
 }

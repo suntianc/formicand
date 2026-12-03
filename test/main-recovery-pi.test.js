@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
@@ -81,7 +82,7 @@ async function fixture(t, handle, { retryBaseDelayMs, env } = {}) {
     );
   }
   const api = async (path, body) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       ...(body === undefined
         ? {}
         : {
@@ -991,7 +992,7 @@ test(
     const pivot = allIndices[Math.floor(allIndices.length / 2)];
     const expectedTail = allIndices.filter((n) => n >= pivot);
     const sseController = new AbortController();
-    const sseRes = await fetch(`${local.base}/api/tasks/${taskId}/stream?after=${pivot}`, {
+    const sseRes = await fixtureFetch(`${local.base}/api/tasks/${taskId}/stream?after=${pivot}`, {
       signal: sseController.signal
     });
     assert.equal(sseRes.status, 200);

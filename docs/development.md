@@ -8,10 +8,9 @@
 - Mac App 和窗口操作需要 macOS 14+、Apple Silicon 和 Xcode Command Line Tools。
 - 附件解析的测试需要 Python 3.11 和 [scripts/document-requirements.txt](../scripts/document-requirements.txt) 里的库，用 `FORMICAND_PYTHON` 指向这个 Python。
 
-| 要开发的 | 准备                      | 启动                                       |
-| -------- | ------------------------- | ------------------------------------------ |
-| Web      | `npm ci`、`npm run build` | `npm run ui`，默认 `http://127.0.0.1:3880` |
-| Mac App  | `npm ci`                  | `npm run desktop`                          |
+| 要开发的 | 准备     | 启动              |
+| -------- | -------- | ----------------- |
+| Mac App  | `npm ci` | `npm run desktop` |
 
 ## 运行和调试
 
@@ -66,7 +65,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | 运行指示与动效             | [motion](../web/assets/ui/motion.js)、[CSS 动效](../web/assets/styles/motion.css)、[时长与缓动](../web/assets/ui.css)                                                                                                                                                                                    |
 | 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[macOS 图层](../desktop/motion.mm)、[Windows 图层](../desktop/windows-motion/motion.cpp)                                                                                                                                 |
 | 桌面窗口、IPC、退出        | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[标题栏主题](../desktop/system-theme.cjs)、[三端窗口策略](../desktop/window-policy.cjs)                                                                                                                                                  |
-| 后端与维护入口             | [桌面后端](../src/cli/backend.ts)、[源码 Web](../src/cli/dashboard.ts)、[项目台账维护](../scripts/project-data.mjs)                                                                                                                                                                                      |
+| 后端与维护入口             | [桌面后端](../src/cli/backend.ts)、[项目台账维护](../scripts/project-data.mjs)                                                                                                                                                                                                                           |
 | 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/gui/computer-use.ts)、[Windows 标签页交接](../src/gui/browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts) |
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                 |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                     |
@@ -75,7 +74,7 @@ Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 
 
 工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用，[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送期间为下一条消息单独保存文字和附件。请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 
-工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。[文件抽屉](../web/assets/controllers/artifact-controller.js) 持有当前任务的预览状态，[内容渲染](../web/assets/controllers/artifact-preview-content.js) 和 [抽屉交互](../web/assets/controllers/artifact-drawer-interactions.js) 分别处理文件格式和用户操作。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 管理卡片和资源轮询，[配额](../web/assets/controllers/settings-capacity.js) 负责编辑与保存。
+工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。[文件抽屉](../web/assets/controllers/artifact-controller.js) 持有当前任务的预览状态，[内容渲染](../web/assets/controllers/artifact-preview-content.js) 和 [抽屉交互](../web/assets/controllers/artifact-drawer-interactions.js) 分别处理文件格式和用户操作。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 展示当前后端的卡片和资源读数，[观测数据](../web/assets/controllers/observe-data.js) 复用其会话和目录事件。
 
 [项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询与票据写入逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/gui/computer-use.ts) 管理授权与操作队列，[观察](../src/gui/computer-observation.ts)、[等待](../src/gui/computer-wait.ts) 和 [动作投递](../src/gui/computer-dispatch.ts) 在该队列内执行。
 
@@ -119,7 +118,7 @@ Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scr
 
 宽屏工作区展开或收起右侧面板时，标题栏上的面板开关应保持原位。修改相关布局后，在受影响的系统上保持窗口大小不变，实际点击开关完成一次展开和收起，比较切换前后的按钮坐标，并确认点击区域与系统按钮区互不重叠。见[桌面标题栏回归测试](../e2e/p45-titlebar-desktop.spec.js)。
 
-浏览器模式的系统目录选择由[平台选择器](../src/platform/directory-picker.ts)处理，Linux 需要 zenity。桌面模式继续使用宿主的原生对话框。平台分支集中在 `src/platform/` 和 ESLint 点名的系统适配模块。
+项目、克隆目标和技能目录由桌面宿主的原生对话框选择。平台分支集中在 `src/platform/` 和 ESLint 点名的系统适配模块。
 
 运行时的子进程组规则见[进程组](../src/platform/process-group.ts)。在 Windows 上，[后台作业](../src/tools/jobs.ts)通过[独立进程](../src/platform/windows-job-worker.ts)隐藏命令窗口。启动作业的 Agent 退出后，命令继续写入原日志，后续 Agent 可核验进程身份并终止[从启动时归入同一 Windows Job Object 的所有进程](../src/platform/windows-job-object.ts)。旧作业记录沿用[按进程树停止](../src/platform/windows-job-tree.ts)的方式。文件系统的原子写入和快照分别由[原子写入](../src/storage/atomic-file.ts)与[快照](../src/storage/snapshot-file.ts)负责。验证、桌面打包和源码更新通过[同一 npm 启动入口](../scripts/npm-command.mjs)选择可执行文件与参数。桌面打包入口见[打包和发布](#打包和发布)。
 
@@ -128,8 +127,7 @@ Agent 的命令工具按[平台命令工具](../src/platform/shell-tools.ts)决�
 ## 架构
 
 ```text
-Mac App (desktop/) ──┐
-浏览器页面 (web/) ───┘── HTTP / SSE ──→ 后端 src/dashboard/ ──→ 运行时 src/runtime/
+桌面 App (desktop/ + web/) ── HTTP / SSE ──→ 后端 src/dashboard/ ──→ 运行时 src/runtime/
                                                │                    ├→ Main 进程（Pi，常驻）
                                                │                    └→ 子代理进程（Pi，每个工作项一个）
                                                ├→ 窗口操作 src/gui/、权限 src/security/
@@ -144,7 +142,7 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 | 层         | 负责                                           | 主要入口                                                                                                                                          |
 | ---------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 后端宿主   | 后端启动、进程认领与信号                       | [桌面后端](../src/cli/backend.ts)、[源码 Web](../src/cli/dashboard.ts)                                                                            |
+| 后端宿主   | 后端启动、进程认领与信号                       | [桌面后端](../src/cli/backend.ts)                                                                                                                 |
 | 页面       | 导航、展示、草稿、SSE 订阅和用户交互           | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[UI](../web/assets/ui/)                                                          |
 | 后端       | 服务装配、HTTP/SSE 路由、Main 进程的启动和停止 | [application](../src/dashboard/application.ts)、[routes](../src/dashboard/routes.ts)、[Run 服务](../src/dashboard/run-service.ts)                 |
 | 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts) |

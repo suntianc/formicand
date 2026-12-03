@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { readFile } from "node:fs/promises";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
@@ -30,7 +30,9 @@ for (const width of [1440, 900, 640])
       // The shared reader shows text up to 1 MiB, so this whole file is there.
       await expect(page.locator("[data-preview-content]")).toContainText("FILE_END");
       const original = await (
-        await page.request.get(
+        await fixtureRequest(
+          page,
+          "get",
           new URL(await page.locator("[data-preview-download]").getAttribute("href"), dashboard.base).href
         )
       ).body();

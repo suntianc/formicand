@@ -1,11 +1,11 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const taskId = "surface-hierarchy";
 const draft = "保留未发送的界面调整要求";
 
 async function setup(page) {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
@@ -15,7 +15,7 @@ async function setup(page) {
         json: { configured: true, current: "surface-fixture", models: ["surface-fixture"] }
       })
     );
-    const created = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId, goal: "界面层次验收" }
     });
     expect(created.ok()).toBe(true);

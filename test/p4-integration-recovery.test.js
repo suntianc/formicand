@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -44,7 +45,7 @@ async function servingInstance(root) {
 }
 
 const client = (dashboard) => async (path, body, method) => {
-  const response = await fetch(`${dashboard.base}${path}`, {
+  const response = await fixtureFetch(`${dashboard.base}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -222,7 +223,7 @@ test(
     assert.equal(crashed, undefined, "the killed backend cannot answer");
     await waitFor(() => !alive(executionInstance.pid), "the execution backend was not killed");
     await assert.rejects(
-      fetch(`${execution.base}/api/tasks`, { signal: AbortSignal.timeout(3_000) }),
+      fixtureFetch(`${execution.base}/api/tasks`, { signal: AbortSignal.timeout(3_000) }),
       "the dead backend no longer serves"
     );
 

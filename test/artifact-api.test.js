@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -14,7 +19,7 @@ import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 test(
   "Dashboard discovers final files and preserves binary downloads, ranges and bounded Unicode previews",
   { timeout: 20000 },
-  async () => {
+  async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-artifact-api-"));
     let child;
     try {
@@ -54,7 +59,10 @@ test(
       const config = join(root, "config.json");
       await writeFile(config, "{}");
       const port = await availableLocalHttpPort();
-      child = spawn(process.execPath, ["dist/src/cli/dashboard.js"], {
+      const origin = `http://127.0.0.1:${port}`;
+      const credential = registerFixtureBackend(origin);
+      t.after(() => forgetFixtureBackend(origin));
+      child = spawn(process.execPath, ["dist/src/cli/backend.js", "serve"], {
         cwd: resolve("."),
         stdio: "ignore",
         env: {
@@ -63,6 +71,7 @@ test(
           FORMICAND_HOME: join(root, "home"),
           FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
           FORMICAND_CONFIG: config,
+          FORMICAND_API_TOKEN: credential,
           FORMICAND_UI_PORT: String(port),
           FORMICAND_API_BASE: "",
           FORMICAND_API_KEY: ""
@@ -71,7 +80,7 @@ test(
       const base = `http://127.0.0.1:${port}`;
       for (let attempt = 0; attempt < 200; attempt++) {
         try {
-          if ((await fetch(`${base}/api/tasks`)).ok) break;
+          if ((await fixtureFetch(`${base}/api/tasks`)).ok) break;
         } catch {
           /* wait for listener */
         }
@@ -80,7 +89,7 @@ test(
       }
       const fileUrl = (name, extra = "") =>
         `${base}/api/tasks/task/artifact?path=${encodeURIComponent(name)}${extra}`;
-      let detail = await (await fetch(`${base}/api/tasks/task`)).json();
+      let detail = await (await fixtureFetch(`${base}/api/tasks/task`)).json();
       assert.equal(detail.artifacts.length, 6);
       assert.equal(
         detail.artifacts.some((entry) => /candidate|escape/.test(entry.relativePath)),
@@ -90,37 +99,39 @@ test(
         detail.artifacts.some((entry) => entry.relativePath === "result.json"),
         "final JSON files must not be filtered as logs"
       );
-      let preview = await (await fetch(fileUrl("报告 说明.md"))).json();
+      let preview = await (await fixtureFetch(fileUrl("报告 说明.md"))).json();
       assert.equal(preview.previewKind, "text");
       assert.equal(preview.content, "# 已验收\n");
       const oldVersion = preview.version;
       await writeFile(join(artifacts, "报告 说明.md"), "# 新版\n");
-      detail = await (await fetch(`${base}/api/tasks/task`)).json();
-      preview = await (await fetch(fileUrl("报告 说明.md"))).json();
+      detail = await (await fixtureFetch(`${base}/api/tasks/task`)).json();
+      preview = await (await fixtureFetch(fileUrl("报告 说明.md"))).json();
       assert.notEqual(preview.version, oldVersion);
       assert.equal(preview.content, "# 新版\n");
-      const long = await (await fetch(fileUrl("long.txt"))).json();
+      const long = await (await fixtureFetch(fileUrl("long.txt"))).json();
       assert.equal(long.truncated, true);
       assert.ok(Buffer.byteLength(long.content) <= 1024 * 1024);
       assert.equal(long.content.includes("\uFFFD"), false);
-      const binaryPreview = await (await fetch(fileUrl("演示 文稿.pptx"))).json();
+      const binaryPreview = await (await fixtureFetch(fileUrl("演示 文稿.pptx"))).json();
       assert.equal(binaryPreview.previewKind, "download");
       assert.equal(binaryPreview.content, undefined);
-      const download = await fetch(fileUrl("演示 文稿.pptx", "&download=1"));
+      const download = await fixtureFetch(fileUrl("演示 文稿.pptx", "&download=1"));
       assert.match(download.headers.get("content-disposition"), /^attachment; filename\*=UTF-8''/);
       assert.deepEqual(Buffer.from(await download.arrayBuffer()), binary);
-      assert.equal((await (await fetch(fileUrl("preview.pdf"))).json()).previewKind, "pdf");
-      assert.equal((await (await fetch(fileUrl("preview.png"))).json()).previewKind, "image");
-      const range = await fetch(fileUrl("演示 文稿.pptx", "&raw=1"), { headers: { range: "bytes=2-5" } });
+      assert.equal((await (await fixtureFetch(fileUrl("preview.pdf"))).json()).previewKind, "pdf");
+      assert.equal((await (await fixtureFetch(fileUrl("preview.png"))).json()).previewKind, "image");
+      const range = await fixtureFetch(fileUrl("演示 文稿.pptx", "&raw=1"), {
+        headers: { range: "bytes=2-5" }
+      });
       assert.equal(range.status, 206);
       assert.equal(range.headers.get("content-range"), "bytes 2-5/8");
       assert.deepEqual(Buffer.from(await range.arrayBuffer()), binary.subarray(2, 6));
-      const changedRange = await fetch(fileUrl("演示 文稿.pptx", "&raw=1"), {
+      const changedRange = await fixtureFetch(fileUrl("演示 文稿.pptx", "&raw=1"), {
         headers: { range: "bytes=2-5", "if-range": '"old-revision"' }
       });
       assert.equal(changedRange.status, 200);
       assert.deepEqual(Buffer.from(await changedRange.arrayBuffer()), binary);
-      const invalidRange = await fetch(fileUrl("preview.pdf", "&raw=1"), {
+      const invalidRange = await fixtureFetch(fileUrl("preview.pdf", "&raw=1"), {
         headers: { range: "bytes=999-" }
       });
       assert.equal(invalidRange.status, 416);
@@ -130,21 +141,22 @@ test(
         "/etc/passwd",
         "agents/main/deliverables/candidate.md"
       ]) {
-        assert.equal((await fetch(fileUrl(path))).status, 400);
+        assert.equal((await fixtureFetch(fileUrl(path))).status, 400);
       }
       const projectUrl = (name, extra = "") =>
         `${base}/api/tasks/task/project-file?path=${encodeURIComponent(name)}${extra}`;
-      const source = await (await fetch(projectUrl("src/hazard/HazardQuery.kt"))).json();
+      const source = await (await fixtureFetch(projectUrl("src/hazard/HazardQuery.kt"))).json();
       assert.equal(source.previewKind, "text");
       assert.equal(source.content, "fun query() = 1\n");
       assert.match(source.rawUrl, /project-file\?path=src%2Fhazard%2FHazardQuery\.kt&raw=1$/);
-      assert.equal((await (await fetch(projectUrl("blob.bin"))).json()).previewKind, "download");
-      assert.equal((await fetch(projectUrl("missing.kt"))).status, 404);
+      assert.equal((await (await fixtureFetch(projectUrl("blob.bin"))).json()).previewKind, "download");
+      assert.equal((await fixtureFetch(projectUrl("missing.kt"))).status, 404);
       for (const path of [".git/config", "linked.txt", "../secret.txt", "/etc/passwd"])
-        assert.equal((await fetch(projectUrl(path))).status, 400, path);
+        assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
       const resolveUrl = (reference) =>
         `${base}/api/tasks/task/project-file/resolve?path=${encodeURIComponent(reference)}`;
-      const resolved = async (reference) => (await (await fetch(resolveUrl(reference))).json()).matches;
+      const resolved = async (reference) =>
+        (await (await fixtureFetch(resolveUrl(reference))).json()).matches;
       assert.deepEqual(await resolved("./src/hazard/HazardQuery.kt"), ["src/hazard/HazardQuery.kt"]);
       assert.deepEqual(await resolved(join(projectDirectory, "src/Other.kt")), ["src/Other.kt"]);
       assert.deepEqual(
@@ -164,10 +176,10 @@ test(
       assert.deepEqual(await resolved("HazardQuery.kt"), ["src/hazard/HazardQuery.kt"]);
       assert.deepEqual(await resolved("/etc/passwd"), []);
       const located = await (
-        await fetch(`${base}/api/tasks/task/file-location?source=project&path=src%2FOther.kt`)
+        await fixtureFetch(`${base}/api/tasks/task/file-location?source=project&path=src%2FOther.kt`)
       ).json();
       assert.equal(located.absolutePath, join(await realpath(projectDirectory), "src", "Other.kt"));
-      const artifactLocation = await fetch(
+      const artifactLocation = await fixtureFetch(
         `${base}/api/tasks/task/file-location?source=artifact&path=${encodeURIComponent("报告 说明.md")}`
       );
       assert.equal(

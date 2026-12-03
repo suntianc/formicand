@@ -1,12 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 test("project rows keep disclosure, titles and actions aligned across widths and themes", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     for (const [index, projectName] of [
       "短项目",
@@ -15,12 +15,12 @@ test("project rows keep disclosure, titles and actions aligned across widths and
     ].entries()) {
       const projectDirectory = join(dashboard.root, `project-${index}`);
       await mkdir(projectDirectory);
-      const response = await page.request.post(`${dashboard.base}/api/projects`, {
+      const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
         data: { projectName, projectDirectory }
       });
       expect(response.status()).toBe(201);
       const { project } = await response.json();
-      const task = await page.request.post(`${dashboard.base}/api/tasks`, {
+      const task = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
         data: {
           taskId: `sidebar-${index}`,
           goal: `${projectName} — build with an agent team`,

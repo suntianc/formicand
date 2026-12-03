@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 /** Selects open the application's own option menu, not the system popup. */
 
@@ -12,7 +12,7 @@ async function openGeneral(page) {
 test("a select opens the app's menu with the current option checked, and a click chooses", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -68,7 +68,7 @@ test("a select opens the app's menu with the current option checked, and a click
 test("the keyboard opens, moves, finds by letter, chooses and dismisses without leaving settings", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();

@@ -1,7 +1,7 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedRequirement } from "./p45-requirement-fixture.js";
 
 /**
@@ -15,11 +15,11 @@ import { configureMerge, seedRequirement } from "./p45-requirement-fixture.js";
 test.setTimeout(120_000);
 
 test("the detail shows the recorded requirement and offers no session or diff", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const response = await page.request.post(`${dashboard.base}/api/projects`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "P4 验收示例项目", projectDirectory: directory }
     });
     expect(response.status(), await response.text()).toBeLessThan(300);

@@ -121,55 +121,7 @@
 .node-resource.is-danger .node-resource-fill {
   background: var(--color-danger, var(--ui-danger));
 }
-.node-capacity {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-line);
-}
-.node-capacity[hidden] {
-  display: none;
-}
-.node-capacity-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.node-capacity-label {
-  color: var(--color-text);
-  font-size: 13px;
-}
-.node-capacity-used {
-  min-width: 34px;
-  color: var(--color-text-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.node-capacity .settings-capacity-seg {
-  width: 10px;
-  height: 4px;
-}
-.node-capacity .settings-capacity-seg.is-ok {
-  background: var(--color-ok);
-}
-.node-capacity .settings-stepper > button,
-.node-capacity .settings-stepper-value {
-  width: 26px;
-  height: 26px;
-}
-.node-capacity .settings-stepper-value {
-  font-size: 13px;
-}
-.node-capacity-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.node-capacity-actions[hidden] {
-  display: none;
-}
+
 /* The backend switch the host adds sits under the cards; nothing shows without it. */
 #settings-node-backend:not(:has(.profile-setting)) {
   display: none;

@@ -1,8 +1,8 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { sidebarDrawerToggle } from "./p45-work-helpers.js";
 
 async function contained(dialog, page) {
@@ -16,7 +16,7 @@ async function contained(dialog, page) {
 }
 
 test("adding a project keeps a quiet two-mode dialog in both themes and sizes", async ({ page }, info) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "new-project");
     await mkdir(directory);
@@ -64,7 +64,9 @@ test("adding a project keeps a quiet two-mode dialog in both themes and sizes", 
         await expect(page.locator("#composer-input")).toHaveValue("创建项目之前的草稿");
       }
     }
-    expect((await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).projects).toEqual([]);
+    expect(
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).projects
+    ).toEqual([]);
   } finally {
     await dashboard.stop();
   }
@@ -73,7 +75,7 @@ test("adding a project keeps a quiet two-mode dialog in both themes and sizes", 
 test("project rename, archive and delete use shared dialogs without native prompts, and an archived project comes back with its folder", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   let nativeDialogs = 0;
   page.on("dialog", async (dialog) => {
     nativeDialogs++;
@@ -82,11 +84,11 @@ test("project rename, archive and delete use shared dialogs without native promp
   try {
     const projectDirectory = join(dashboard.root, "project");
     await mkdir(projectDirectory);
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "视觉检查项目", projectDirectory }
     });
     const { project } = await created.json();
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "kept-history", goal: "移除后保留的会话", projectId: project.projectId }
     });
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
@@ -133,12 +135,12 @@ test("project rename, archive and delete use shared dialogs without native promp
     await expect(archival).toBeHidden();
     await expect(group).toHaveCount(0);
     await expect(page.locator('.conversation-item[data-task="kept-history"]')).toHaveCount(0);
-    const listed = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    const listed = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json();
     expect(listed.projects.map((entry) => entry.projectId)).not.toContain(project.projectId);
     expect(listed.tasks.map((task) => task.taskId)).not.toContain("kept-history");
 
     // Adding the same folder again restores the project with its identity and conversations.
-    const again = await page.request.post(`${dashboard.base}/api/projects`, {
+    const again = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "回来的项目", projectDirectory }
     });
     expect(again.status()).toBe(201);
@@ -162,7 +164,7 @@ test("project rename, archive and delete use shared dialogs without native promp
     await confirm.click();
     await expect(deletion).toBeHidden();
     await expect(group).toHaveCount(0);
-    const remaining = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    const remaining = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json();
     expect(remaining.tasks.map((task) => task.taskId)).not.toContain("kept-history");
     expect(existsSync(projectDirectory)).toBe(true);
 
@@ -175,7 +177,7 @@ test("project rename, archive and delete use shared dialogs without native promp
 test("attachment previews retain file content and styled page controls at desktop and narrow widths", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
     await page.goto(dashboard.base);

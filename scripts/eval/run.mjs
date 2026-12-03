@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fixtureFetch } from "../../test/fixtures/backend-credentials.mjs";
 /**
  * Run the prompt eval task set against a real model.
  *
@@ -47,7 +48,7 @@ async function git(cwd, ...args) {
 }
 
 async function api(base, path, body) {
-  const response = await fetch(`${base}${path}`, {
+  const response = await fixtureFetch(`${base}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body)

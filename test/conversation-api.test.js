@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
@@ -17,7 +22,7 @@ test(
   "Dashboard retains follow-ups, reasoning, tools, final answers and title across a reopened Main",
   // Two real Pi launches, tool execution, idle shutdown and reload share this outer budget.
   { timeout: 120_000 },
-  async () => {
+  async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-conversation-api-"));
     const workspaceRoot = join(root, "workspace");
     const requests = [];
@@ -67,8 +72,11 @@ test(
       await writeFile(join(workspaceRoot, "fixture.txt"), "selected project evidence");
       await listenOnFixtureHttpPort(model);
       const port = await availableLocalHttpPort();
+      const origin = `http://127.0.0.1:${port}`;
+      const credential = registerFixtureBackend(origin);
+      t.after(() => forgetFixtureBackend(origin));
       const base = `http://127.0.0.1:${port}`;
-      child = spawn(process.execPath, ["dist/src/cli/dashboard.js"], {
+      child = spawn(process.execPath, ["dist/src/cli/backend.js", "serve"], {
         cwd: resolve("."),
         stdio: ["ignore", "pipe", "pipe"],
         env: {
@@ -77,6 +85,7 @@ test(
           FORMICAND_HOME: join(root, "home"),
           FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
           FORMICAND_CONFIG: join(root, "config.json"),
+          FORMICAND_API_TOKEN: credential,
           FORMICAND_UI_PORT: String(port),
           FORMICAND_API_BASE: `http://127.0.0.1:${model.address().port}`,
           FORMICAND_API_KEY: "test-key",
@@ -99,12 +108,12 @@ test(
         output += chunk;
       });
       const get = async (path) => {
-        const response = await fetch(`${base}${path}`);
+        const response = await fixtureFetch(`${base}${path}`);
         assert.equal(response.status, 200, await response.clone().text());
         return response.json();
       };
       const post = async (path, body) => {
-        const response = await fetch(`${base}${path}`, {
+        const response = await fixtureFetch(`${base}${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body)
@@ -115,7 +124,7 @@ test(
       };
       for (let attempt = 0; attempt < 200; attempt++) {
         try {
-          if ((await fetch(`${base}/api/tasks`)).ok) break;
+          if ((await fixtureFetch(`${base}/api/tasks`)).ok) break;
         } catch {
           /* wait for listener */
         }

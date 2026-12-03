@@ -1,8 +1,8 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
-import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
+import { dismissModelSetup, connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
 
 /**
  * A fresh data directory: no model connection and no project.
@@ -17,6 +17,7 @@ test("a fresh data directory walks the guide from the model to a working session
   try {
     await mkdir(projectDirectory);
     await page.goto(dashboard.base);
+    await dismissModelSetup(page);
 
     const guide = page.locator(".first-use");
     const modelStep = page.locator('.first-use-step[data-step="model"]');
@@ -97,6 +98,7 @@ test("the guide names the session step but leaves its action inactive", async ({
   try {
     await mkdir(projectDirectory);
     await page.goto(dashboard.base);
+    await dismissModelSetup(page);
     const sessionStep = page.locator('.first-use-step[data-step="session"]');
     await expect(sessionStep).toHaveAttribute("data-state", "pending");
     await expect(sessionStep.getByRole("button", { name: "新会话" })).toBeDisabled();
@@ -104,11 +106,12 @@ test("the guide names the session step but leaves its action inactive", async ({
 
     // A project alone does not start a session: the connection step still owns
     // the guide, so the same action stays inactive.
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "第二个项目", projectDirectory }
     });
     expect(created.ok()).toBe(true);
     await page.reload();
+    await dismissModelSetup(page);
     await expect(page.locator('.first-use-step[data-step="project"]')).toHaveAttribute("data-state", "done");
     await expect(sessionStep.getByRole("button", { name: "新会话" })).toBeDisabled();
   } finally {

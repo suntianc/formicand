@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import {
@@ -78,7 +78,9 @@ test("the composer shows and sends the Main connection's reasoning strength, and
     await chooseRoleModel(page, "main", "low-model");
     await expect
       .poll(async () => {
-        const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+        const status = await (
+          await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)
+        ).json();
         return status.modelRoles.roles.find((entry) => entry.role === "main")?.host?.profileId;
       })
       .not.toBeUndefined();
@@ -106,7 +108,7 @@ test("the composer shows and sends the Main connection's reasoning strength, and
     await expect.poll(() => provider.requests.length, { timeout: 30_000 }).toBe(beforeThird + 1);
     expect(provider.requests.at(-1).body.reasoning_effort).toBe("high");
 
-    const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(connectionsOf(status).find((profile) => profile.name === "低连接").reasoningEffort).toBe("low");
   } finally {
     await dashboard.stop();

@@ -10,7 +10,6 @@
     "build": "npm run build:base",
     "build:computer-use": "node scripts/build-computer-use.mjs",
     "test": "npm run build:full && node scripts/test.mjs",
-    "ui": "npm run build && node scripts/start-dashboard.mjs",
     "desktop": "npm run build && node scripts/build-desktop-motion.mjs && node scripts/desktop-dev.mjs",
     "test:browser": "npm run build:full && playwright test",
     "test:perf": "playwright test --config playwright.perf.config.js",

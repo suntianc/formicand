@@ -1,7 +1,7 @@
+import { attachTestRenderer, fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const projectName = "研究项目 · 多智能体协作与交互界面设计";
 const conversationTitle = "梳理项目中的界面布局、字体层级和侧边栏交互细节";
@@ -14,7 +14,7 @@ async function seed(page, dashboard, { extraTasks = 0 } = {}) {
   ]) {
     const projectDirectory = join(dashboard.root, directory);
     await mkdir(projectDirectory);
-    const response = await page.request.post(`${dashboard.base}/api/projects`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: name, projectDirectory }
     });
     expect(response.status()).toBe(201);
@@ -25,13 +25,13 @@ async function seed(page, dashboard, { extraTasks = 0 } = {}) {
     ["sidebar-long", conversationTitle, projects[0]],
     ["sidebar-document", "整理工作文档", projects[1]]
   ]) {
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId, goal, projectId: project.projectId }
     });
     expect(response.ok()).toBe(true);
   }
   for (let index = 0; index < extraTasks; index++) {
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: {
         taskId: `sidebar-history-${index}`,
         goal: `项目中的历史会话 ${index + 1}`,
@@ -87,7 +87,7 @@ async function expectStableBox(locator, original) {
 test("long sidebar titles keep their geometry while project and conversation actions appear", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const sidebar = await seed(page, dashboard);
     await moveOutside(page);
@@ -123,7 +123,7 @@ test("long sidebar titles keep their geometry while project and conversation act
 });
 
 test("hidden sidebar actions ignore pointer hits and keyboard Tab reveals each action", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const sidebar = await seed(page, dashboard);
     await moveOutside(page);
@@ -161,7 +161,7 @@ test("hidden sidebar actions ignore pointer hits and keyboard Tab reveals each a
 test("project disclosure keeps its folder slot without a chevron arrow when the project collapses", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const sidebar = await seed(page, dashboard);
     const disclosure = sidebar.group.locator(".project-disclosure"),
@@ -191,7 +191,7 @@ test("project disclosure keeps its folder slot without a chevron arrow when the 
 test("an open conversation menu keeps its row highlighted and mouse dismissal clears incidental focus", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
     const sidebar = await seed(page, dashboard);
@@ -232,13 +232,14 @@ test("an open conversation menu keeps its row highlighted and mouse dismissal cl
 });
 
 test("touch devices keep project and conversation actions visible without hover", async ({ browser }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   const context = await browser.newContext({
     hasTouch: true,
     isMobile: true,
     viewport: { width: 700, height: 900 }
   });
   try {
+    await attachTestRenderer(context);
     const page = await context.newPage();
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
     const sidebar = await seed(page, dashboard);
@@ -264,7 +265,7 @@ test("touch devices keep project and conversation actions visible without hover"
 });
 
 test("a menu opened from the last sidebar row stays inside the window", async ({ page }, info) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const sidebar = await seed(page, dashboard, { extraTasks: 18 });
     // Expand all 5-item pages so the sidebar fills the window down to the last row.

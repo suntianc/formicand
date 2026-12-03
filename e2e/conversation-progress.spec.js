@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { startDashboard } from "../test/dashboard-fixture.mjs";

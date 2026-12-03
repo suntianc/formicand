@@ -1,11 +1,11 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createProject, createTask, markTaskRunning } from "./p45-work-helpers.js";
 
 test("projects hold their Main sessions and Subagents, a running session is marked and folds persist", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const second = await createProject(page, dashboard, "第二个项目", `${dashboard.root}/second-project`);
     const projectId = dashboard.projectId;
@@ -105,7 +105,7 @@ test("projects hold their Main sessions and Subagents, a running session is mark
 });
 
 test("running indicator sits in the left indent without shifting session titles", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const projectId = dashboard.projectId;
     await createTask(page, dashboard, { taskId: "solo-running", goal: "独立运行中的会话", projectId });
@@ -119,7 +119,7 @@ test("running indicator sits in the left indent without shifting session titles"
       subagents: [{ agentId: "subagent_1", role: "executor", state: "leased" }]
     });
     await markTaskRunning(dashboard, { taskId: "pinned-running", runId: "run-pinned" });
-    await page.request.patch(`${dashboard.base}/api/tasks/pinned-running`, {
+    await fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/pinned-running`, {
       data: { pinned: true }
     });
     await page.goto(dashboard.base);
@@ -185,7 +185,7 @@ test("running indicator sits in the left indent without shifting session titles"
 test("running motion follows the viewport, page visibility and the effective motion preference", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await createTask(page, dashboard, {
       taskId: "motion-task",

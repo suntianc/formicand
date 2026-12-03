@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import {
   createProject,
   createTask,
@@ -116,7 +116,7 @@ const settleDrawer = async (page, open) => {
 test("the work surface keeps three columns at 1440 and turns the requirement panel into a right drawer below 1280", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await openWork(page, dashboard);
 
@@ -199,7 +199,7 @@ test("the work surface keeps three columns at 1440 and turns the requirement pan
 test("at 960 the sidebar collapses to an icon rail whose project expands the tree on hover", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const second = await createProject(page, dashboard, "第二个项目", `${dashboard.root}/second-project`);
     const seeded = await openWork(page, dashboard);
@@ -288,7 +288,7 @@ test("at 960 the sidebar collapses to an icon rail whose project expands the tre
 test("a web window at 390 is one column with the sidebar and the requirement panel as fullscreen drawers", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const seeded = await openWork(page, dashboard);
 
@@ -348,7 +348,7 @@ test("a web window at 390 is one column with the sidebar and the requirement pan
 });
 
 test("observation reflows every view and floats the requirement detail below 1280", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await openWork(page, dashboard);
     await chooseEntry(page, "观测");
@@ -428,7 +428,7 @@ test("observation reflows every view and floats the requirement detail below 128
 });
 
 test("settings keeps a usable single column on a 390 wide window", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -490,7 +490,7 @@ test("settings keeps a usable single column on a 390 wide window", async ({ page
 test("the light theme keeps every page's text and status colours readable at each breakpoint", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "light"));
     await openWork(page, dashboard);

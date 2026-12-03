@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { readFile } from "node:fs/promises";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
 import { saveRoleModel } from "../test/role-settings.mjs";
@@ -40,7 +40,7 @@ for (const imageApi of ["openai-completions", "openai-responses"]) {
       if (++textCalls === 1) return { name: "read_attachment", arguments: { id: pendingUploadId } };
       return { text: "纯文本继续完成" };
     });
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     const image = await readFile("web/assets/brand/formicand-icon.png");
     const pixels = image.toString("base64");
     const request = pageRequest(page, dashboard.base);

@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -43,7 +44,7 @@ test(
     });
     dashboard = await startDashboard({ modelEndpoint: provider.baseUrl });
     const api = async (path, body) => {
-      const response = await fetch(`${dashboard.base}${path}`, {
+      const response = await fixtureFetch(`${dashboard.base}${path}`, {
         ...(body === undefined
           ? {}
           : {

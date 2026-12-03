@@ -2,7 +2,8 @@ import { test, expect, _electron as electron } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
+import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
 test("host authorization recovery preserves drafts through backend switches and restart", async () => {
@@ -56,7 +57,7 @@ test("host authorization recovery preserves drafts through backend switches and 
       env,
       timeout: 60_000
     });
-    page = await native.firstWindow();
+    page = await dashboardWindow(native);
     page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.locator("#composer-input")).toBeAttached();
     await expect(page.locator("[data-backend-status]")).not.toContainText("正在连接", { timeout: 30_000 });
@@ -112,6 +113,14 @@ test("host authorization recovery preserves drafts through backend switches and 
       projectDirectory: projectDir
     });
     await post("/api/tasks", { taskId: "recovery-task", goal: "Earlier task", projectId: project.projectId });
+    await page.evaluate(
+      (origin) =>
+        localStorage.setItem(
+          "formicand.nodes.v1",
+          JSON.stringify([{ origin, name: "旧节点", role: "external" }])
+        ),
+      other.url
+    );
     await page.reload();
     // Model setup covers the sidebar with the settings page until it is closed.
     await closeModel();
@@ -163,6 +172,17 @@ test("host authorization recovery preserves drafts through backend switches and 
     await expect(page.getByRole("button", { name: "移除 held.txt" })).toBeVisible();
     const oldNonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await selectBackend(otherHome, other);
+    const observeProject = async (origin, visible) => {
+      await page.locator('[data-entry-mode="observe"]').click();
+      const nodes = page.locator("button[data-observe-node]");
+      await expect(nodes).toHaveCount(1);
+      await expect(nodes).toHaveAttribute("data-observe-node", origin);
+      const row = page.locator(`button[data-observe-project="${project.projectId}"]`);
+      if (visible) await expect(row).toBeVisible();
+      else await expect(row).toHaveCount(0);
+      await page.locator('[data-entry-mode="work"]').click();
+    };
+    await observeProject(other.url, false);
     await expect(page.locator("#composer-input")).toHaveValue("");
     await expect(page.getByRole("button", { name: "移除 held.txt" })).toHaveCount(0);
     const nonceCheck = await page.evaluate(async (old) => {
@@ -183,6 +203,7 @@ test("host authorization recovery preserves drafts through backend switches and 
       .setInputFiles({ name: "b.txt", mimeType: "text/plain", buffer: Buffer.from("backend B attachment") });
     await expect(page.getByRole("button", { name: "移除 b.txt" })).toBeVisible();
     await selectBackend(profile, primary);
+    await observeProject(primary.url, true);
     await expect(page.locator("#composer-input")).toHaveValue("typed before host session");
     await expect(page.getByRole("button", { name: "移除 held.txt" })).toBeVisible();
     await native.close();
@@ -206,14 +227,7 @@ test("host authorization recovery preserves drafts through backend switches and 
     );
   } finally {
     await native?.close();
-    if (primary)
-      console.log(
-        JSON.stringify({
-          event: "primary-stop",
-          ...(await stopBackend({ ...env, FORMICAND_HOME: profile }, primary)),
-          pid: primary.pid
-        })
-      );
+    await stopNativeBackend(profile);
     console.log(
       JSON.stringify({ event: "other-stop", ...(await stopBackend(otherEnv, other)), pid: other.pid })
     );

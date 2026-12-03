@@ -45,6 +45,18 @@ function browserEnvironment() {
   window.HTMLElement.prototype.getClientRects ??= () => [];
   globalThis.document = document;
   globalThis.window = window;
+  window.formicandDesktop = {
+    computerUse: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      requestablePermissions: ["screenRecording", "accessibility"]
+    }),
+    transportNonce: "fixture-nonce",
+    backend: { authorize: async () => (await fetch("/api/session", { method: "POST" })).json() },
+    artifactViewer: { onClosed() {} },
+    onPrepareClose() {}
+  };
   globalThis.NodeFilter = NodeFilter;
   globalThis.customElements = window.customElements;
   globalThis.HTMLElement = window.HTMLElement;

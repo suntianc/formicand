@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -68,23 +69,26 @@ test(
       await new Promise((done) => server.close(done));
     });
     const original = Buffer.from("原文件完整内容 😀");
-    const upload = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("材料.txt")}`, {
-      method: "POST",
-      body: original,
-      headers: { "content-type": "application/octet-stream" }
-    });
+    const upload = await fixtureFetch(
+      `${dashboard.base}/api/uploads?name=${encodeURIComponent("材料.txt")}`,
+      {
+        method: "POST",
+        body: original,
+        headers: { "content-type": "application/octet-stream" }
+      }
+    );
     assert.equal(upload.status, 201);
     const file = await upload.json();
     id = file.uploadId;
-    const download = await fetch(`${dashboard.base}/api/uploads/${id}`);
+    const download = await fixtureFetch(`${dashboard.base}/api/uploads/${id}`);
     assert.equal(download.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(Buffer.from(await download.arrayBuffer()), original);
-    const preview = await (await fetch(`${dashboard.base}/api/uploads/${id}/preview`)).json();
+    const preview = await (await fixtureFetch(`${dashboard.base}/api/uploads/${id}/preview`)).json();
     assert.equal(preview.content, original.toString());
     assert.equal(preview.previewKind, "text");
     assert.equal(preview.absolutePath, undefined);
     const post = (path, body) =>
-      fetch(dashboard.base + path, {
+      fixtureFetch(dashboard.base + path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body)
@@ -95,7 +99,7 @@ test(
     let detail;
     const deadline = Date.now() + 90_000;
     do {
-      detail = await (await fetch(`${dashboard.base}/api/tasks/file-http`)).json();
+      detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/file-http`)).json();
       if (detail.task.status === "completed" || detail.task.status === "failed") break;
       await delay(150);
     } while (Date.now() < deadline);

@@ -7,8 +7,7 @@ import { escapeHtml as esc } from "../ui/html.js";
  * The settings surface: one page with a left navigation, replacing the old
  * overview dialog.
  *
- * The page owns navigation and the node-shaped sections (connections, capacity,
- * members). Feature controllers render their own rows into a section container
+ * The page owns navigation and the node connection and member sections. Feature controllers render their own rows into a section container
  * and register a refresh hook, so model, tool and update settings keep their
  * existing save semantics and identity checks.
  */
@@ -32,14 +31,7 @@ export function createSettingsPages({
   nodes = () => [],
   members = () => [],
   mcp = () => [],
-  addNode,
-  renameNode,
-  reauthorizeNode,
-  reconnectNode,
-  disconnectNode,
-  removeNode,
-  addMcp,
-  showToast = () => {}
+  addMcp
 } = {}) {
   let section = "general";
   let opened = false;
@@ -55,16 +47,9 @@ export function createSettingsPages({
     root,
     api,
     nodes,
-    addNode,
-    renameNode,
-    reauthorizeNode,
-    reconnectNode,
-    disconnectNode,
-    removeNode,
-    showToast,
     visible: () => opened && section === "nodes"
   });
-  const { renderNodes, refreshCapacity, watchResources, closeNodeMenu, openNodeDialog } = nodeSettings;
+  const { renderNodes, watchResources } = nodeSettings;
   /* ---------------------------------------------------------------- members */
 
   function renderMembers() {
@@ -122,7 +107,6 @@ export function createSettingsPages({
   function runSection() {
     if (section === "nodes") {
       renderNodes();
-      void refreshCapacity();
     }
     watchResources();
     if (section === "members") renderMembers();
@@ -136,7 +120,6 @@ export function createSettingsPages({
       previousFocus = document.activeElement;
       opened = true;
     }
-    closeNodeMenu();
     if (next && SETTINGS_SECTIONS.includes(next)) section = next;
     if (app) app.hidden = true;
     root.hidden = false;
@@ -151,7 +134,6 @@ export function createSettingsPages({
   function close({ restoreFocus = true } = {}) {
     if (!root || root.hidden) return;
     opened = false;
-    closeNodeMenu();
     watchResources();
     root.hidden = true;
     if (app) app.hidden = false;
@@ -166,7 +148,6 @@ export function createSettingsPages({
 
   function setSection(next) {
     if (!SETTINGS_SECTIONS.includes(next) || next === section) return;
-    closeNodeMenu();
     section = next;
     paint();
     runSection();
@@ -215,15 +196,9 @@ export function createSettingsPages({
   function refresh() {
     if (!opened) return;
     if (section === "nodes") {
-      nodeSettings.refresh();
+      renderNodes();
     } else if (section === "members") renderMembers();
     else if (section === "tools") renderMcp();
-  }
-
-  /** Open the node section's chooser; the observation sidebar shares it. */
-  function addNodeDialog() {
-    open("nodes");
-    openNodeDialog();
   }
 
   /** Register work that has to run when its section is shown. */
@@ -237,7 +212,6 @@ export function createSettingsPages({
     open,
     close,
     refresh,
-    addNodeDialog,
     setSection,
     onSection,
     section: () => section,

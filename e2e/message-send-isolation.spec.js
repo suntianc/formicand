@@ -1,8 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 
 function deferred() {
@@ -20,7 +19,7 @@ async function seed(page, dashboard) {
   for (const taskId of ["task-a", "task-b"])
     expect(
       (
-        await page.request.post(`${dashboard.base}/api/tasks`, {
+        await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
           data: { taskId, goal: taskId }
         })
       ).ok()
@@ -337,8 +336,7 @@ test("a Main spawn failure reaches the composer without a running state", async 
     dashboard = await startDashboard({
       modelEndpoint: "http://127.0.0.1:1/v1",
       env: {
-        FORMICAND_HARNESS_ROOT: join(root, "missing-cwd"),
-        FORMICAND_UI_DIR: fileURLToPath(new URL("../web", import.meta.url))
+        FORMICAND_HARNESS_ROOT: join(root, "missing-cwd")
       }
     });
     await seed(page, dashboard);

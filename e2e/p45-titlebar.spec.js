@@ -1,12 +1,12 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createProject, createTask } from "./p45-work-helpers.js";
 import { seedRequirement } from "./p45-requirement-fixture.js";
 
 test("the title row names the project, the requirement and walks back and forward through conversations", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const project = await createProject(page, dashboard, "顶栏项目", testInfo.outputPath("titlebar-project"));
     const seeded = await seedRequirement(page, dashboard, project, {
@@ -109,9 +109,9 @@ test("the title row names the project, the requirement and walks back and forwar
 });
 
 test("the sidebar toggle collapses the sidebar on a wide window and remembers it", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "collapse-a", goal: "收起侧栏" }
     });
     await page.goto(dashboard.base);

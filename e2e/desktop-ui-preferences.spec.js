@@ -1,9 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
 
@@ -40,7 +40,7 @@ test("the desktop profile hands the page's remembered choices to a new origin af
   context
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-ui-preferences-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const drafts = createComposerDraftStore(root);
   await drafts.load();
   const preferences = createUiPreferenceStore(root);
@@ -85,7 +85,7 @@ test("the desktop profile hands the page's remembered choices to a new origin af
 
 test("a conversation keeps the model picked for it when the page starts again", async ({ page }) => {
   const provider = await modelProtocolFixture("openai-completions", () => ({ text: "已收到" }));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     // A connection saved in settings, as people use it: the conversation's
     // model then comes from the page's own memory, not the task record.

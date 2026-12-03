@@ -1,7 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
-import { addProviderThroughUi, chooseRoleModel, openBuiltinAgent } from "./model-provider-ui.js";
+import {
+  addProviderThroughUi,
+  chooseRoleModel,
+  dismissModelSetup,
+  openBuiltinAgent
+} from "./model-provider-ui.js";
 import {
   expectContained,
   expectNoHorizontalOverflow,
@@ -16,7 +21,7 @@ const navItem = (page, name) => page.locator(`[data-settings-section="${name}"]`
 test("the ten sections switch from one navigation, return to the entry and no settings dialog remains", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -35,6 +40,7 @@ test("the ten sections switch from one navigation, return to the entry and no se
       ["skills", "技能"],
       ["mcp", "MCP"],
       ["memory", "记忆"],
+      ["archived", "已归档会话"],
       ["members", "成员与通道"],
       ["tools", "工具"]
     ]) {
@@ -72,9 +78,9 @@ test("the ten sections switch from one navigation, return to the entry and no se
 });
 
 test("general preferences take effect, survive a reload and stay in their sections", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "settings-time", goal: "时间格式验收" }
     });
     expect(response.ok()).toBe(true);
@@ -157,9 +163,8 @@ test("providers are edited on the model page and the built-in Agents pick from t
   const dashboard = await startDashboard();
   try {
     await page.goto(dashboard.base);
-    await expect(page.locator("#composer-input")).toBeVisible();
-    await openSettings(page);
-    await navItem(page, "models").click();
+    await dismissModelSetup(page);
+    await openSettings(page, "models");
     await expect(section(page, "models")).toBeVisible();
 
     // An empty host shows where a provider is added, never a fake one.
@@ -181,7 +186,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
     await chooseRoleModel(page, "executor", "acceptance-model");
     for (const role of ["main", "executor", "reviewer"])
       await expect(page.locator(`[data-agent-select="builtin:${role}"]`)).toBeVisible();
-    const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     const model = status.providers[0].models[0];
     const bound = status.modelRoles.roles.find((entry) => entry.role === "executor");
     expect(bound.host.profileId).toBe(model.profileId);
@@ -195,9 +200,14 @@ test("providers are edited on the model page and the built-in Agents pick from t
     const effort = agents.locator("[data-agent-effort] option");
     await expect(effort).toHaveText(["默认", "关闭"]);
     await agents.locator("[data-agent-effort]").selectOption("off");
+    const saving = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/agents/builtin" && response.request().method() === "POST"
+    );
     await agents.locator("[data-agent-save]").click();
+    expect((await saving).ok()).toBe(true);
     await expect(page.locator("#toast")).toContainText("已保存");
-    const saved = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const saved = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(saved.modelRoles.roles.find((entry) => entry.role === "executor").host).toEqual({
       profileId: model.profileId,
       thinkingLevel: "off"
@@ -208,7 +218,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
 });
 
 test("node connections, tools and members show only the information each section owns", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -226,10 +236,13 @@ test("node connections, tools and members show only the information each section
     await expect(page.locator("#settings-node-local [data-backend-open]")).toHaveCount(1);
     await page.locator("#settings-node-local [data-backend-open]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeVisible();
+    const address = page.getByRole("dialog", { name: "后端" }).getByRole("textbox");
+    await address.press("Enter");
+    await expect(page).toHaveURL(dashboard.base + "/");
+    await expect(address).toBeFocused();
     await page.locator("[data-backend-close]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeHidden();
-    // No remote node is stored yet: only this machine's card and the add action.
-    await expect(page.locator("#settings-node-add")).toBeVisible();
+    await expect(page.locator("#settings-node-add")).toHaveCount(0);
     await expect(page.locator("#settings-node-cards [data-node]")).toHaveCount(1);
 
     await navItem(page, "tools").click();
@@ -259,7 +272,7 @@ test("a refused role change reports the reason and keeps the saved model", async
       model: "role-fixture",
       apiKey: "local-role-key"
     });
-    const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     const model = status.providers[0].models[0];
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -282,7 +295,7 @@ test("a refused role change reports the reason and keeps the saved model", async
     await expect(page.locator("#toast")).toContainText("保存被拒绝");
     // The unsaved choice stays in the form so it can be retried.
     await expect(agents.locator("[data-agent-save]")).toBeEnabled();
-    const after = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const after = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(after.modelRoles.roles.find((entry) => entry.role === "executor").host.profileId).toBe(
       model.profileId
     );
@@ -291,52 +304,48 @@ test("a refused role change reports the reason and keeps the saved model", async
   }
 });
 
-for (const desktop of [false, true]) {
-  test(`settings keep their rows legible at desktop and narrow widths and show the host update state in ${desktop ? "desktop" : "web"}`, async ({
-    page
-  }, info) => {
-    const dashboard = await startConfiguredDashboard();
-    try {
-      await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
-      if (desktop) {
-        await page.addInitScript(() => {
-          const update = {
-            mode: "source",
-            phase: "failed",
-            currentVersion: "fixture",
-            error: "更新暂不可用，请稍后重试"
-          };
-          window.formicandDesktop = {
-            onPrepareClose() {},
-            updateStatus: async () => update,
-            checkUpdates: async () => update,
-            applyUpdate: async () => update
-          };
-        });
+test("settings keep their rows legible at wide and narrow widths and show the desktop update state", async ({
+  page
+}, info) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
+    await page.addInitScript(() => {
+      const update = {
+        mode: "source",
+        phase: "failed",
+        currentVersion: "fixture",
+        error: "更新暂不可用，请稍后重试"
+      };
+      window.formicandDesktop = {
+        onPrepareClose() {},
+        updateStatus: async () => update,
+        checkUpdates: async () => update,
+        applyUpdate: async () => update
+      };
+    });
+    await page.goto(dashboard.base);
+    for (const width of [1440, 640]) {
+      await page.setViewportSize({ width, height: 760 });
+      const settings = await openSettings(page);
+      await expect(settings.getByRole("heading", { name: "通用", exact: true })).toBeVisible();
+      await expect(settings.locator("[data-update-error]")).toContainText("更新暂不可用");
+      await expectNoHorizontalOverflow(page, settings);
+      for (const row of await settings.locator(".settings-row-copy").all()) {
+        const bounds = await row.boundingBox();
+        if (bounds) expect(bounds.width).toBeGreaterThanOrEqual(100);
       }
-      await page.goto(dashboard.base);
-      for (const width of [1440, 640]) {
-        await page.setViewportSize({ width, height: 760 });
-        const settings = await openSettings(page);
-        await expect(settings.getByRole("heading", { name: "通用", exact: true })).toBeVisible();
-        if (desktop) await expect(settings.locator("[data-update-error]")).toContainText("更新暂不可用");
-        await expectNoHorizontalOverflow(page, settings);
-        for (const row of await settings.locator(".settings-row-copy").all()) {
-          const bounds = await row.boundingBox();
-          if (bounds) expect(bounds.width).toBeGreaterThanOrEqual(100);
-        }
-        await page.screenshot({ path: info.outputPath(`overview-${width}.png`) });
-        await page.locator('[data-settings-section="tools"]').click();
-        await expect(settings.locator("#profile-settings-tools")).toContainText("联网搜索");
-        await expect(settings.locator("#profile-settings-tools")).toContainText("窗口访问");
-        await page.locator("#settings-back").click();
-        await expect(settings).toBeHidden();
-      }
-    } finally {
-      await dashboard.stop();
+      await page.screenshot({ path: info.outputPath(`overview-${width}.png`) });
+      await page.locator('[data-settings-section="tools"]').click();
+      await expect(settings.locator("#profile-settings-tools")).toContainText("联网搜索");
+      await expect(settings.locator("#profile-settings-tools")).toContainText("窗口访问");
+      await page.locator("#settings-back").click();
+      await expect(settings).toBeHidden();
     }
-  });
-}
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 for (const theme of ["dark", "light"]) {
   test(`settings and their sub-pages stay contained and reachable in ${theme}`, async ({

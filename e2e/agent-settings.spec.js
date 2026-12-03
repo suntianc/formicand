@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { expectNoHorizontalOverflow, openSettings } from "./settings-helper.js";
 
 async function seedReferences(home) {
@@ -19,7 +19,7 @@ async function seedReferences(home) {
 test("global Agents: a built-in's fixed fields stay locked, a copy is edited, saved, switched off and deleted", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const home = dashboard.env.FORMICAND_HOME;
     await seedReferences(home);
@@ -92,7 +92,7 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
 test("built-in Agents: Main, Executor and Reviewer keep their settings, and a project overrides single fields", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const home = dashboard.env.FORMICAND_HOME;
     await seedReferences(home);
@@ -101,7 +101,8 @@ test("built-in Agents: Main, Executor and Reviewer keep their settings, and a pr
     const list = settings.locator("[data-agent-list]");
     const detail = settings.locator("[data-agent-detail]");
     const roles = async () =>
-      (await (await page.request.get(`${dashboard.base}/api/model-settings`)).json()).modelRoles.roles;
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json()).modelRoles
+        .roles;
     const host = async (role) => (await roles()).find((entry) => entry.role === role).host;
 
     // Main: its duty is shown, it has no permission field and its tools are a fixed line.
@@ -155,7 +156,7 @@ test("built-in Agents: Main, Executor and Reviewer keep their settings, and a pr
 test("a project with its own Agents is asked about once; trusted, its Agents are listed and offered by @", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const home = dashboard.env.FORMICAND_HOME;
     await mkdir(join(home, "agents"), { recursive: true });

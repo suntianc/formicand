@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir, writeFile, appendFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 function turn(index) {
   const timestamp = 1700000000000 + index * 2000;
@@ -34,10 +34,10 @@ const known = (p, limit = p.limit) =>
 
 for (const layout of ["separate Runs", "one resident Run"]) {
   test("paging preserves every turn and the scroll anchor in " + layout, async ({ page }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       const url = dashboard.base + "/api/tasks/paging";
-      const created = await page.request.post(dashboard.base + "/api/tasks", {
+      const created = await fixtureRequest(page, "post", dashboard.base + "/api/tasks", {
         data: { taskId: "paging", goal: "History paging", projectId: dashboard.projectId }
       });
       expect(created.ok()).toBe(true);
@@ -72,7 +72,9 @@ for (const layout of ["separate Runs", "one resident Run"]) {
         }
       }
       const get = async (header) =>
-        (await page.request.get(url, { headers: header ? { "x-formicand-history": header } : {} })).json();
+        (
+          await fixtureRequest(page, "get", url, { headers: header ? { "x-formicand-history": header } : {} })
+        ).json();
       const full = await get(),
         first = await get("12");
       const users = (d) => d.messages.filter((m) => m.role === "user").map((m) => m.content);
@@ -82,7 +84,7 @@ for (const layout of ["separate Runs", "one resident Run"]) {
       expect(idle.historyPage.mode).toBe("unchanged");
       expect(idle).not.toHaveProperty("runtimeEvents");
       const delta = await (
-        await page.request.get(url, {
+        await fixtureRequest(page, "get", url, {
           headers: {
             "x-formicand-history": known(first.historyPage),
             "x-formicand-detail-revision": first.metadataPatch.revision

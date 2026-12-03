@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
 async function openOverview(page, section = "general") {
@@ -7,7 +7,7 @@ async function openOverview(page, section = "general") {
 }
 
 test("settings navigation returns from a subpage to the page that opened it", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const overview = await openOverview(page, "tools");
@@ -42,7 +42,7 @@ for (const theme of ["dark", "light"]) {
   test(`settings navigation stays reachable by keyboard at the narrow layout in ${theme}`, async ({
     page
   }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await page.setViewportSize({ width: 640, height: 700 });
       await page.goto(dashboard.base);
@@ -76,7 +76,7 @@ for (const theme of ["dark", "light"]) {
 }
 
 test("returning from search settings preserves unsaved fields and secret drafts", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const overview = await openOverview(page, "tools");
@@ -104,7 +104,7 @@ test("returning from search settings preserves unsaved fields and secret drafts"
 });
 
 test("direct model setup opens the model page and exits to its original control", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const entry = page.locator("#model-setup-button");
@@ -135,7 +135,7 @@ for (const { section, entry, title, endpoint, field } of [
   test(`closing ${title} while its status loads cannot reopen settings after the response`, async ({
     page
   }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     let release;
     const pending = new Promise((resolve) => {
       release = resolve;
@@ -180,7 +180,7 @@ for (const { section, entry, title, endpoint, field } of [
   test(`a completed ${title} save after returning keeps the overview open and its focus`, async ({
     page
   }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     let release;
     const pending = new Promise((resolve) => {
       release = resolve;

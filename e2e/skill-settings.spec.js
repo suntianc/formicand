@@ -1,9 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { expectNoHorizontalOverflow, openSettings } from "./settings-helper.js";
 
 async function skill(directory, name, description, scripts = []) {
@@ -18,7 +18,7 @@ async function skill(directory, name, description, scripts = []) {
 /** A backend whose user home is a temporary folder, so `~/.agents/skills` is the test's own. */
 async function startWithHome() {
   const userHome = await mkdtemp(join(tmpdir(), "formicand-skill-home-"));
-  const dashboard = await startDashboard({ env: { HOME: userHome } });
+  const dashboard = await startConfiguredDashboard({ env: { HOME: userHome } });
   const home = dashboard.env.FORMICAND_HOME;
   return {
     dashboard,
@@ -95,7 +95,11 @@ test("a skill is added from a folder, then deleted", async ({ page }) => {
     await settings.getByRole("button", { name: "添加技能" }).click();
     const dialog = page.getByRole("dialog", { name: "添加技能" });
     await dialog.getByRole("radio", { name: "本地文件夹" }).click();
-    await dialog.locator("[data-skill-folder]").fill(source);
+    await page.evaluate((folder) => {
+      window.formicandDesktop.chooseProject = async () => folder;
+    }, source);
+    await dialog.locator("[data-skill-choose]").click();
+    await expect(dialog.locator("[data-skill-folder]")).toHaveValue(source);
     await dialog.getByRole("button", { name: "读取" }).click();
     await expect(dialog.locator("[data-skill-found-name]")).toHaveCount(2);
     await expect(dialog.locator("[data-skill-found-warning]")).toBeVisible();
@@ -133,11 +137,10 @@ test("project skills appear after the project is trusted, and long lists page", 
         "Bulk"
       );
     await page.goto(fixture.dashboard.base);
-    // The work view asks about the project's skills first; leaving it unanswered keeps the decision for settings.
+    // Decline the initial prompt, then grant trust from settings.
     const ask = page.getByRole("dialog", { name: /信任项目/ });
     await expect(ask).toContainText("1 个技能");
     await expect(ask.locator(".trust-names li")).toHaveText(["deploy"]);
-    await ask.getByLabel("记住选择，可在设置里撤销").uncheck();
     await ask.getByRole("button", { name: "不信任" }).click();
     const settings = await openSettings(page, "skills");
     const list = settings.locator("[data-skill-list]");

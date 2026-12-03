@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { killFixtureMain } from "./fixtures/main-processes.mjs";
 import assert from "node:assert/strict";
@@ -109,7 +110,7 @@ async function fixture(t, { handle, idleTimeoutMs, env = {} } = {}) {
     const startedAt = Date.now();
     let response;
     try {
-      response = await fetch(`${dashboard.base}${path}`, {
+      response = await fixtureFetch(`${dashboard.base}${path}`, {
         ...(body === undefined
           ? {}
           : {
@@ -1190,7 +1191,7 @@ test(
     );
     const record = await f.mainRecord("resident-archivable");
     assert.equal(alive(record.pid), true, "the finished round leaves its Main resident");
-    const archived = await fetch(`${f.dashboard.base}/api/tasks/resident-archivable`, {
+    const archived = await fixtureFetch(`${f.dashboard.base}/api/tasks/resident-archivable`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ archived: true })
@@ -1243,7 +1244,7 @@ test(
       maxAttempts: 1
     });
     const archive = () =>
-      fetch(`${f.dashboard.base}/api/tasks/resident-idle-archive`, {
+      fixtureFetch(`${f.dashboard.base}/api/tasks/resident-idle-archive`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ archived: true })
@@ -1282,9 +1283,11 @@ test(
     await f.dashboard.restart();
     // The adopted Main still owns the session, so deleting or archiving it is
     // the same destructive act it is while this backend spawned the process.
-    const removed = await fetch(`${f.dashboard.base}/api/tasks/resident-undeletable`, { method: "DELETE" });
+    const removed = await fixtureFetch(`${f.dashboard.base}/api/tasks/resident-undeletable`, {
+      method: "DELETE"
+    });
     assert.equal(removed.status, 400);
-    const archived = await fetch(`${f.dashboard.base}/api/tasks/resident-undeletable`, {
+    const archived = await fixtureFetch(`${f.dashboard.base}/api/tasks/resident-undeletable`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ archived: true })
@@ -1565,7 +1568,7 @@ test(
 
     // Later launches consult the same record; none may project the exit again.
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const rejected = await fetch(`${f.dashboard.base}/api/tasks/resident-dead-record/run`, {
+      const rejected = await fixtureFetch(`${f.dashboard.base}/api/tasks/resident-dead-record/run`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ prompt: "x".repeat(520 * 1024) })
@@ -1648,7 +1651,7 @@ test(
     /** The names one recorded model request declares, Main's own table included. */
     const declared = (body) => (body.tools ?? []).map((tool) => tool.function?.name ?? tool.name);
     const saveSearch = async (input) => {
-      const response = await fetch(`${f.dashboard.base}/api/web-search-settings`, {
+      const response = await fixtureFetch(`${f.dashboard.base}/api/web-search-settings`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(input)
@@ -1664,7 +1667,7 @@ test(
     assert.equal(declared(f.requests[0]).includes("search"), true);
     // A turn that is producing an answer still holds the provider; the resident
     // idle time between turns is not a running task.
-    const refused = await fetch(`${f.dashboard.base}/api/web-search-settings`, {
+    const refused = await fixtureFetch(`${f.dashboard.base}/api/web-search-settings`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ provider: "off" })

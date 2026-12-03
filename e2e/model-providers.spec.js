@@ -1,10 +1,10 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { fixtureRequest, test, expect, _electron as electron } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
@@ -13,6 +13,7 @@ import {
   activeModelOf,
   addProviderThroughUi,
   checkProvider,
+  dismissModelSetup,
   chooseRoleModel,
   openBuiltinAgent,
   leaveSettings,
@@ -34,7 +35,7 @@ const waitForIdle = (page, taskId) =>
     .toBe(false);
 
 for (const native of [false, true]) {
-  test(`${native ? "desktop" : "web"}: Main moves between providers of different formats and continues the same conversation`, async ({
+  test(`${native ? "Electron" : "Chromium renderer"}: Main moves between providers of different formats and continues the same conversation`, async ({
     page: browserPage
   }) => {
     test.setTimeout(120_000);
@@ -81,7 +82,6 @@ for (const native of [false, true]) {
         dashboard = await startDashboard();
         page = browserPage;
         await page.goto(dashboard.base);
-        await page.locator("#model-setup-button").click();
       }
       // First use opens the add dialog on the model page.
       await expect(setupDialog(page)).toBeVisible();
@@ -208,6 +208,7 @@ test("a provider check probes the saved model's settings and keeps the task draf
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(dashboard.base);
+    await dismissModelSetup(page);
     await page.locator("#composer-input").fill("检查连接不会丢失任务草稿");
     await page.locator("#model-setup-button").click();
     await expect(setupDialog(page)).toBeVisible();
@@ -247,7 +248,7 @@ test("a provider check probes the saved model's settings and keeps the task draf
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await leaveSettings(page);
     await expect(page.locator("#composer-input")).toHaveValue("检查连接不会丢失任务草稿");
-    const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(activeModelOf(status).supportsImages).toBe(true);
     expect(JSON.stringify(status)).not.toContain("private-test-key");
     expect(JSON.parse(await readFile(join(dashboard.root, "config.json"), "utf8")).model).toBe(
@@ -271,7 +272,6 @@ test("a refused key fails the check with a plain message", async ({ page }) => {
   await new Promise((done) => refusing.listen(0, "127.0.0.1", done));
   try {
     await page.goto(dashboard.base);
-    await page.locator("#model-setup-button").click();
     await expect(setupDialog(page)).toBeVisible();
     await addProviderThroughUi(page, {
       baseUrl: `http://127.0.0.1:${refusing.address().port}/v1`,
@@ -550,7 +550,7 @@ for (const viewport of [
 }
 
 test("a delayed provider model list cannot replace a second provider's choices", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const release = Promise.withResolvers();
   const reading = Promise.withResolvers();
   const snapshot = {

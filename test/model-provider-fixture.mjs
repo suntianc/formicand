@@ -6,6 +6,7 @@
  * flattened connection the runtime and role bindings use.
  */
 
+import { fixtureRequest } from "./fixtures/backend-credentials.mjs";
 import { saveRoleModel } from "./role-settings.mjs";
 
 const MODEL_FIELDS = [
@@ -141,7 +142,7 @@ export async function saveTestConnection(request, value) {
 export const pageRequest = (page, base) => async (path, body) => {
   const response =
     body === undefined
-      ? await page.request.get(`${base}${path}`)
-      : await page.request.post(`${base}${path}`, { data: body });
+      ? await fixtureRequest(page, "get", `${base}${path}`)
+      : await fixtureRequest(page, "post", `${base}${path}`, { data: body });
   return { status: response.status(), body: await response.json() };
 };

@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -11,7 +12,7 @@ async function fixture(t) {
   const directories = ["project-a", "project-b", "project-c"].map((name) => join(dashboard.root, name));
   await Promise.all(directories.map((directory) => mkdir(directory)));
   const request = async (path, body, method = "POST") => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method,
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })

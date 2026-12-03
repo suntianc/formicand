@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
@@ -54,7 +55,7 @@ async function provider(t) {
 
 function client(dashboard) {
   return async (path, body, method) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })

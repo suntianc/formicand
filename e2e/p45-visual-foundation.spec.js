@@ -1,9 +1,9 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
 test("Formicand replaces the old name in the title, mark and about row", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -14,9 +14,12 @@ test("Formicand replaces the old name in the title, mark and about row", async (
 
     const icon = await page.locator('link[rel="icon"]').getAttribute("href");
     expect(icon).toBe("/assets/brand/app-icon.svg");
-    const iconResponse = await page.request.get(new URL(icon, page.url()).href);
-    expect(iconResponse.ok()).toBe(true);
-    expect(iconResponse.headers()["content-type"]).toContain("svg");
+    const iconResponse = await page.evaluate(async (path) => {
+      const response = await fetch(path);
+      return { status: response.status, type: response.headers.get("content-type") };
+    }, icon);
+    expect(iconResponse.status).toBe(200);
+    expect(iconResponse.type).toContain("svg");
 
     const settings = await openSettings(page);
     const about = settings.locator(".about-product");

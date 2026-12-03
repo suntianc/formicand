@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
@@ -77,7 +77,7 @@ n-2^a-2^b
   });
   // All math code, styles and fonts must work with external network access blocked.
   await page.route("**/*", (route) =>
-    new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort()
+    new URL(route.request().url()).hostname === "127.0.0.1" ? route.fallback() : route.abort()
   );
   try {
     dashboard = await startDashboard({

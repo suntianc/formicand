@@ -17,6 +17,7 @@ playwright-report/
 /.watch-supervisor.lock/
 .tmp/
 .tools/
+/.codegraph/
 .pnpm-store/
 .ua/
 /agents/

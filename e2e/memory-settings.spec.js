@@ -1,8 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { expectNoHorizontalOverflow, openSettings } from "./settings-helper.js";
 
 /**
@@ -12,10 +12,10 @@ import { expectNoHorizontalOverflow, openSettings } from "./settings-helper.js";
 test("memories are added, edited, renamed and deleted, and a project's memory switches off", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const home = dashboard.env.FORMICAND_HOME;
-    const seeded = await page.request.post(`${dashboard.base}/api/memory/save`, {
+    const seeded = await fixtureRequest(page, "post", `${dashboard.base}/api/memory/save`, {
       data: {
         target: { scope: "user" },
         memory: {
@@ -74,7 +74,9 @@ test("memories are added, edited, renamed and deleted, and a project's memory sw
     await expect(enabled).toBeChecked();
     await enabled.uncheck();
     await expect(enabled).not.toBeChecked();
-    const view = await page.request.get(
+    const view = await fixtureRequest(
+      page,
+      "get",
       `${dashboard.base}/api/memory?scope=project&projectId=${encodeURIComponent(dashboard.projectId)}`
     );
     expect((await view.json()).enabled).toBe(false);
@@ -92,14 +94,14 @@ test("memories are added, edited, renamed and deleted, and a project's memory sw
 });
 
 test("a delayed memory read preserves the newly selected memory and its draft", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const release = Promise.withResolvers();
   const reading = Promise.withResolvers();
   try {
     for (const name of ["memo-a", "memo-b"])
       expect(
         (
-          await page.request.post(dashboard.base + "/api/memory/save", {
+          await fixtureRequest(page, "post", dashboard.base + "/api/memory/save", {
             data: {
               target: { scope: "user" },
               memory: { name, type: "user", description: name, body: name }

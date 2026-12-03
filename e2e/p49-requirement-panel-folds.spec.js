@@ -1,17 +1,17 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, publishNamedArtifact, seedRequirement } from "./p45-requirement-fixture.js";
 
 test("long criteria, changes and attachments fold, the phase reads as one line over a dot track, and the observation detail matches", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "折叠验收", projectDirectory: directory }
     });
     expect(created.status()).toBeLessThan(300);

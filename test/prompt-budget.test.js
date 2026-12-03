@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -95,7 +96,7 @@ test("Main's workspace state section stays within its limit", { timeout: 60_000 
   const dashboard = await startDashboard({ modelEndpoint: provider.baseUrl, model: "protocol-fixture" });
   t.after(() => dashboard.stop());
   const post = async (path, body) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)

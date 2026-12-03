@@ -1,20 +1,18 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fixtureMainProcesses, killFixtureChild, killFixtureMain } from "./fixtures/main-processes.mjs";
-import { parseHTML } from "linkedom";
 import { startDashboard as launchDashboard } from "./dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
-import { createSettingsPages } from "../web/assets/controllers/settings-pages.js";
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
 import { saveTestConnection } from "./model-provider-fixture.mjs";
 import { saveRoleModel } from "./role-settings.mjs";
@@ -93,7 +91,7 @@ async function provider(t) {
 
 function client(dashboard) {
   return async (path, body, method) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -488,7 +486,7 @@ test(
 );
 
 test(
-  "the runtime capacity page saves quotas for a remote external node and the service reports its Mains",
+  "the capacity service reports running and queued Mains and persists quota changes",
   { timeout: 120_000 },
   async (t) => {
     const local = await provider(t);
@@ -514,7 +512,7 @@ test(
       mainSessionId: waiting.sessionId
     });
 
-    const view = await (await fetch(`${dashboard.base}/api/main-capacity`)).json();
+    const view = await (await fixtureFetch(`${dashboard.base}/api/main-capacity`)).json();
     assert.equal(view.running.length, 1);
     assert.equal(view.running[0].projectName, "项目 ui-a");
     assert.equal(view.running[0].kind, "regular");
@@ -526,65 +524,14 @@ test(
     assert.equal(view.queued[0].origin, "http");
     assert.deepEqual(view.settings, { resident: 1, continuation: 0 });
 
-    let pages;
-    const previous = {
-      window: globalThis.window,
-      document: globalThis.document,
-      CSS: globalThis.CSS,
-      location: globalThis.location
-    };
-    t.after(() => {
-      pages?.close({ restoreFocus: false });
-      for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) delete globalThis[key];
-        else globalThis[key] = value;
-      }
+    const updated = await request("/api/main-capacity", {
+      action: "configure",
+      resident: 1,
+      continuation: 1
     });
-    const { window, document } = parseHTML(readFileSync("web/index.html", "utf8"));
-    globalThis.window = window;
-    globalThis.document = document;
-    globalThis.CSS = { escape: (value) => value };
-    globalThis.location = { origin: dashboard.base, host: new URL(dashboard.base).host };
-    window.HTMLElement.prototype.getClientRects ??= () => [];
-    const api = async (path, options) => {
-      const response = await fetch(`${dashboard.base}${path}`, options);
-      if (!response.ok) {
-        const body = await response.json();
-        throw new Error(body.error ?? `请求失败：${response.status}`);
-      }
-      return response.json();
-    };
-    pages = createSettingsPages({
-      root: document.querySelector("#settings-entry"),
-      app: document.querySelector("#app-layout"),
-      api,
-      nodes: () => [{ origin: "https://cloud.example.test", name: "云端", role: "external" }]
-    });
-    pages.open("nodes");
-    // Only the remote external node is offered; this machine never gets quotas.
-    await waitFor(
-      () => document.querySelector('[data-capacity-value="regular"]'),
-      "the capacity section did not render"
-    );
-    assert.equal(document.querySelectorAll("[data-capacity-node]").length, 1);
-    assert.equal(document.querySelector('[data-capacity-value="regular"]').textContent, "1");
-    assert.equal(document.querySelector('[data-capacity-value="continuation"]').textContent, "0");
-    document.querySelector('[aria-label="增加接续 Main"]').click();
-    assert.equal(document.querySelector('[data-capacity-value="continuation"]').textContent, "1");
-    // A background refresh keeps the number the person set.
-    pages.open("nodes");
-    await waitFor(
-      () => document.querySelector('[data-capacity-value="continuation"]')?.textContent === "1",
-      "a background refresh overwrote the edited quota"
-    );
-    // Saving submits what the page shows.
-    document.querySelector("[data-capacity-save]").click();
-    await waitFor(async () => {
-      const quota = await (await fetch(`${dashboard.base}/api/main-capacity`)).json();
-      return quota.settings?.continuation === 1;
-    }, "the quota set on the page was not saved");
-    const savedQuota = await (await fetch(`${dashboard.base}/api/main-capacity`)).json();
-    assert.deepEqual(savedQuota.settings, { resident: 1, continuation: 1 });
+    assert.equal(updated.status, 200);
+    const savedQuota = await capacity(request);
+    assert.deepEqual(savedQuota.body.settings, { resident: 1, continuation: 1 });
     local.release("ui-a");
     await settle(request, session.taskId, "completed");
     assert.deepEqual(local.failures, []);
@@ -1086,7 +1033,7 @@ async function outageProxy(t, authority) {
         )
           headers[name] = value;
       }
-      const upstream = await fetch(new URL(request.url, authority.base), {
+      const upstream = await fixtureFetch(new URL(request.url, authority.base), {
         method: request.method,
         headers,
         ...(chunks.length ? { body: Buffer.concat(chunks) } : {})
@@ -1456,11 +1403,14 @@ test(
     const waiting = await createProject(request, dashboard, "att-b");
     const blockerSession = await externalSession(request, blocker.projectId, "att-a");
     const waitingSession = await externalSession(request, waiting.projectId, "att-b");
-    const upload = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("材料.txt")}`, {
-      method: "POST",
-      body: Buffer.from("附件正文 😀"),
-      headers: { "content-type": "application/octet-stream" }
-    });
+    const upload = await fixtureFetch(
+      `${dashboard.base}/api/uploads?name=${encodeURIComponent("材料.txt")}`,
+      {
+        method: "POST",
+        body: Buffer.from("附件正文 😀"),
+        headers: { "content-type": "application/octet-stream" }
+      }
+    );
     assert.equal(upload.status, 201);
     const { uploadId } = await upload.json();
 
@@ -1555,12 +1505,12 @@ test(
     assert.equal(replanned.status, 409, JSON.stringify(replanned.body));
     assert.equal(replanned.body.code, "main_capacity_conflict");
     // A different attachment set is different input.
-    const uploadA = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("a.txt")}`, {
+    const uploadA = await fixtureFetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("a.txt")}`, {
       method: "POST",
       body: Buffer.from("附件甲"),
       headers: { "content-type": "application/octet-stream" }
     });
-    const uploadB = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("b.txt")}`, {
+    const uploadB = await fixtureFetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("b.txt")}`, {
       method: "POST",
       body: Buffer.from("附件乙"),
       headers: { "content-type": "application/octet-stream" }
@@ -1631,11 +1581,14 @@ test(
     const waiting = await createProject(request, secondary, "perm-b");
     const blockerSession = await externalSession(request, blocker.projectId, "perm-a");
     const waitingSession = await externalSession(request, waiting.projectId, "perm-b");
-    const upload = await fetch(`${secondary.base}/api/uploads?name=${encodeURIComponent("附件.txt")}`, {
-      method: "POST",
-      body: Buffer.from("永久失败也要保留的附件"),
-      headers: { "content-type": "application/octet-stream" }
-    });
+    const upload = await fixtureFetch(
+      `${secondary.base}/api/uploads?name=${encodeURIComponent("附件.txt")}`,
+      {
+        method: "POST",
+        body: Buffer.from("永久失败也要保留的附件"),
+        headers: { "content-type": "application/octet-stream" }
+      }
+    );
     assert.equal(upload.status, 201);
     const { uploadId } = await upload.json();
 

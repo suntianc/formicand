@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
@@ -76,7 +77,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
         await new Promise((done) => provider.close(done));
       });
       const call = async (path, body, method = "POST") => {
-        const response = await fetch(
+        const response = await fixtureFetch(
           dashboard.base + path,
           body === undefined
             ? {}

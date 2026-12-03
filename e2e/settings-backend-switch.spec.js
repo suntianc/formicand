@@ -1,22 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { fixtureFetch } from "../test/fixtures/backend-credentials.mjs";
+import { expect, test } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { saveTestConnection } from "../test/model-provider-fixture.mjs";
 import { openModelSettings } from "./model-provider-ui.js";
 import { openWebSearchSettings } from "./settings-helper.js";
-import { createServer } from "node:net";
-import { once } from "node:events";
-
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 async function post(base, path, body) {
-  const response = await fetch(`${base}${path}`, {
+  const response = await fixtureFetch(`${base}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body)
@@ -26,7 +16,7 @@ async function post(base, path, body) {
 }
 
 const request = (base) => async (path, body) => {
-  const response = await fetch(`${base}${path}`, {
+  const response = await fixtureFetch(`${base}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -34,23 +24,13 @@ const request = (base) => async (path, body) => {
   return { status: response.status, body: await response.json() };
 };
 
-test("dirty model and search settings stay with their backend when switching", async ({ page }) => {
-  const portA = await freePort();
-  let portB = await freePort();
-  while (portA === portB) portB = await freePort();
-  const origins = `http://127.0.0.1:${portA},http://127.0.0.1:${portB}`;
-  const a = await startDashboard({
-    defaultProject: false,
-    port: portA,
-    env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-  });
+test("desktop navigation drops unsaved settings without sending them to another backend", async ({
+  page
+}) => {
+  const a = await startDashboard({ defaultProject: false });
   let b;
   try {
-    b = await startDashboard({
-      defaultProject: false,
-      port: portB,
-      env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-    });
+    b = await startDashboard({ defaultProject: false });
     for (const [backend, name] of [
       [a, "a"],
       [b, "b"]
@@ -84,8 +64,10 @@ test("dirty model and search settings stay with their backend when switching", a
       await page.locator('[data-settings-section="nodes"]').click();
       await page.locator("[data-backend-open]").click();
       const dialog = page.getByRole("dialog", { name: "后端", exact: true });
-      await dialog.locator('[name="baseUrl"]').fill(base);
-      await dialog.locator('button[type="submit"]').click();
+      await page.evaluate((target) => {
+        window.formicandDesktop.backend.choose = () => location.assign(target);
+      }, base);
+      await dialog.getByRole("button", { name: "选择本地后端" }).click();
       await expect(dialog).toBeHidden();
       // The switch reloads the page; the node row is read again from settings.
       if (!(await page.locator("#settings-entry").isVisible()))
@@ -128,19 +110,19 @@ test("dirty model and search settings stay with their backend when switching", a
 
     await switchTo(a.base);
     model = await openModel();
-    await expect(model.locator(".provider-name-input")).toHaveValue("draft-name-a");
-    await expect(model.locator('[data-field="apiKey"]')).toHaveValue("draft-key-a");
-    await expect(model.locator('[data-field="baseUrl"]')).toHaveValue("https://draft-a.invalid/v1");
+    await expect(model.locator(".provider-name-input")).toHaveValue("profile-a");
+    await expect(model.locator('[data-field="apiKey"]')).toHaveValue("");
+    await expect(model.locator('[data-field="baseUrl"]')).toHaveValue("https://a.invalid/v1");
     search = await openSearch();
-    await expect(search.locator('[name="exaApiKey"]')).toHaveValue("draft-search-a");
+    await expect(search.locator('[name="exaApiKey"]')).toHaveValue("");
     await search.locator("[data-search-close]").click();
 
-    const modelA = await (await fetch(`${a.base}/api/model-settings`)).json();
-    const modelB = await (await fetch(`${b.base}/api/model-settings`)).json();
-    const searchA = await (await fetch(`${a.base}/api/web-search-settings`)).json();
-    const searchB = await (await fetch(`${b.base}/api/web-search-settings`)).json();
-    const backendA = await (await fetch(`${a.base}/api/backend`)).json();
-    const backendB = await (await fetch(`${b.base}/api/backend`)).json();
+    const modelA = await (await fixtureFetch(`${a.base}/api/model-settings`)).json();
+    const modelB = await (await fixtureFetch(`${b.base}/api/model-settings`)).json();
+    const searchA = await (await fixtureFetch(`${a.base}/api/web-search-settings`)).json();
+    const searchB = await (await fixtureFetch(`${b.base}/api/web-search-settings`)).json();
+    const backendA = await (await fixtureFetch(`${a.base}/api/backend`)).json();
+    const backendB = await (await fixtureFetch(`${b.base}/api/backend`)).json();
     expect(modelA.providers[0].name).toBe("profile-a");
     expect(modelB.providers[0].name).toBe("saved-name-b");
     expect(searchA).toMatchObject({ provider: "exa", authenticated: false });
@@ -182,7 +164,7 @@ test("dirty model and search settings stay with their backend when switching", a
         saves: requests
           .filter((request) => request.method === "POST")
           .map((request) => ({ origin: new URL(request.url).origin, path: new URL(request.url).pathname })),
-        aDraftsRestored: true,
+        aSavedValuesRestored: true,
         bResponsesRedacted: true
       })
     );

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -77,7 +77,7 @@ async function setup(handle) {
 }
 
 async function taskState(page, dashboard, taskId) {
-  const response = await page.request.get(`${dashboard.base}/api/tasks/${taskId}`);
+  const response = await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`);
   expect(response.ok()).toBe(true);
   return response.json();
 }

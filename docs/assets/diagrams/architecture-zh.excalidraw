@@ -421,12 +421,12 @@
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
       "fillStyle": "solid",
-      "text": "网页工作台\n[object Object]\n工作区与多节点观测",
+      "text": "桌面渲染器\nweb/\n工作区与当前节点观测",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "middle",
-      "originalText": "网页工作台\n[object Object]\n工作区与多节点观测",
+      "originalText": "桌面渲染器\nweb/\n工作区与当前节点观测",
       "lineHeight": 1.3
     },
     {
@@ -551,12 +551,12 @@
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
       "fillStyle": "solid",
-      "text": "连接本机或远端后端\n共用 ~/.formicand/",
+      "text": "连接当前本地后端\n共用 ~/.formicand/",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "middle",
-      "originalText": "连接本机或远端后端\n共用 ~/.formicand/",
+      "originalText": "连接当前本地后端\n共用 ~/.formicand/",
       "lineHeight": 1.3
     },
     {

@@ -1,15 +1,15 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
-import { connectModelThroughUi } from "./model-provider-ui.js";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
+import { connectModelThroughUi, dismissModelSetup } from "./model-provider-ui.js";
 
 async function seed(page, base, id, goal) {
-  await page.request.post(`${base}/api/tasks`, { data: { taskId: id, goal } });
+  await fixtureRequest(page, "post", `${base}/api/tasks`, { data: { taskId: id, goal } });
 }
 
 test("rename, pin, archive and restore keep the conversation identity and draft", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard.base, "organized", "很长的初始请求".repeat(100));
     await page.goto(dashboard.base);
@@ -39,7 +39,7 @@ test("rename, pin, archive and restore keep the conversation identity and draft"
     await page.locator('.conversation-item[data-task="organized"]').click({ button: "right" });
     await page.getByRole("menuitem", { name: "取消归档", exact: true }).click();
     await expect(page.locator('.conversation-item[data-task="organized"]')).toBeVisible();
-    const saved = await (await page.request.get(`${dashboard.base}/api/tasks/organized`)).json();
+    const saved = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/organized`)).json();
     expect(saved.task.title).toBe("本轮产品验收");
     expect(saved.task.archived).toBe(false);
     expect(saved.task.pinned).toBe(true);
@@ -48,7 +48,9 @@ test("rename, pin, archive and restore keep the conversation identity and draft"
   }
 });
 
-test("unconfigured Web offers model setup and an authentication failure can be retried", async ({ page }) => {
+test("unconfigured desktop offers model setup and an authentication failure can be retried", async ({
+  page
+}) => {
   test.setTimeout(60_000);
   let fail = true,
     requests = 0;
@@ -77,6 +79,7 @@ test("unconfigured Web offers model setup and an authentication failure can be r
   try {
     dashboard = await startDashboard();
     await page.goto(dashboard.base);
+    await dismissModelSetup(page);
     await page.locator("#composer-input").fill("配置后再完成这条请求");
     await page.locator("#model-setup-button").click();
     await connectModelThroughUi(page, {

@@ -1,11 +1,11 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 test("returned async tools retain real work status through progress, callbacks and completion", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// Isolated UI state fixture" })
@@ -127,7 +127,7 @@ test("returned async tools retain real work status through progress, callbacks a
 });
 
 test("Main sitting in a wait for its Subagents titles the transcript row with the wait", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// Isolated UI state fixture" })

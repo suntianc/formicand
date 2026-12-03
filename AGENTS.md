@@ -17,13 +17,13 @@
 
 | 目录                                            | 职责                                      | 约束入口                                 |
 | ----------------------------------------------- | ----------------------------------------- | ---------------------------------------- |
-| `src/cli/`                                      | 桌面后端与源码 Web 入口                   | [代码地图](docs/development.md#代码地图) |
+| `src/cli/`                                      | 桌面后端命令入口                          | [代码地图](docs/development.md#代码地图) |
 | `src/dashboard/`                                | 本地 HTTP/SSE、服务装配和 Run 编排        | [服务指引](src/dashboard/AGENTS.md)      |
 | `src/runtime/`                                  | Task/Run、调度、恢复、模型与 Pi 会话      | [运行时指引](src/runtime/AGENTS.md)      |
 | `src/gui/`、`src/security/`                     | 原生交互、窗口访问与执行权限              | [窗口访问](README.zh-CN.md#操作本机窗口) |
 | `src/domain/`、`src/storage/`、`src/workspace/` | 领域类型、事件、工作区与产出物            | [数据布局](docs/development.md#数据布局) |
 | `.pi/`                                          | 产品运行时的 Pi 装配、领域工具和技能      | [Pi 指引](.pi/AGENTS.md)                 |
-| `web/`                                          | Web 与桌面共用的界面与控制器              | [前端指引](web/AGENTS.md)                |
+| `web/`                                          | 桌面渲染器的界面与控制器                  | [前端指引](web/AGENTS.md)                |
 | `desktop/`                                      | Electron 窗口、可信 IPC、本地后端生命周期 | [桌面指引](desktop/AGENTS.md)            |
 | `test/`、`e2e/`                                 | Node 回归与浏览器/原生验收                | [测试指引](test/AGENTS.md)               |
 | `docs/`                                         | 用户指南、开发约定和接口参考              | [文档指引](docs/AGENTS.md)               |
@@ -73,7 +73,7 @@
 
 ## 代码规则
 
-- 桌面与源码 Web 使用同一套服务。共享业务模块不能导入 CLI 入口；运行时层不能反向导入 Dashboard。ESLint 检查这些方向。
+- 桌面渲染器通过 HTTP/SSE 访问本机后端。共享业务模块不能导入 CLI 入口；运行时层不能反向导入 Dashboard。ESLint 检查这些方向。
 - 路由只校验、调用服务、映射响应；进程由 Run/ProcessHost 管理。导入服务模块不能启动端口、安装信号或发出模型请求。
 - 按功能职责扩展现有服务、控制器或 `.pi/runtime/tools/`。保持入口负责装配，避免把新能力集中到 `web/app.js`、Coordinator 或 Pi 扩展入口。
 - TypeScript 使用 strict 和 ESM，本地 TS 导入保留 `.js` 后缀；桌面宿主保留 `.cjs`。外部 JSON、文件、工具参数、HTTP/IPC 在入口验证，错误必须可定位且不泄露密钥。

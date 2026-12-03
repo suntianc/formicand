@@ -4,7 +4,7 @@ import { endAgentProcesses } from "../test/dashboard-fixture.mjs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { addProviderThroughUi, checkProvider, leaveSettings, setupDialog } from "./model-provider-ui.js";
 
@@ -35,7 +35,7 @@ test("native edit restores an attachment-only message and survives relaunch with
   const executablePath = await developmentExecutable();
   const launch = async () => {
     native = await electron.launch({ executablePath, args: ["--use-mock-keychain", resolve(".")], env });
-    return native.firstWindow();
+    return dashboardWindow(native);
   };
   try {
     let page = await launch();
@@ -72,6 +72,7 @@ test("native edit restores an attachment-only message and survives relaunch with
     await expect(page.locator("#stop-button")).toBeHidden();
     const taskId = new URL(page.url()).searchParams.get("task");
     await page.locator("#composer-input").fill("NATIVE_UNSENT_DRAFT\nKEEP_LINE");
+    await page.locator(".chat-message.user:has([data-edit-message])").last().hover();
     await page.getByRole("button", { name: "编辑消息" }).click();
     await expect(page.locator("[data-inline-message-edit]")).toHaveValue("");
     await expect(page.locator(".inline-edit-attachments")).toContainText("native.txt");
@@ -132,6 +133,7 @@ test("native edit restores an attachment-only message and survives relaunch with
         }, stoppedTask)
       )
       .toBe(false);
+    await page.locator(".chat-message.user:has([data-edit-message])").last().hover();
     await page.getByRole("button", { name: "编辑消息" }).click();
     await page.locator("[data-inline-message-edit]").fill("NATIVE_AFTER_STOP");
     const accepted = page.waitForResponse((response) =>

@@ -1,15 +1,15 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 /** A conversation whose history is still on its way shows a placeholder in its shape, then its content. */
 test("opening a conversation shows a skeleton until its history lands", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     for (const [taskId, goal] of [
       ["first", "第一个会话"],
       ["second", "第二个会话"]
     ])
-      await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal } });
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal } });
     await page.goto(dashboard.base);
     await page.locator('.conversation-item[data-task="first"]').click();
     const welcome = page.locator("#conversation .welcome-empty");

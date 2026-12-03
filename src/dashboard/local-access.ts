@@ -4,19 +4,13 @@ import { atomicWriteSync } from "../storage/atomic-file.js";
 import { mkdir, open, rename } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
-import {
-  HttpError,
-  localRequestUrl,
-  presentedCredential,
-  sameSecret,
-  type LocalCredentialPolicy
-} from "./http.js";
+import { HttpError, presentedCredential, sameSecret } from "./http.js";
 
 /**
  * Local session authorization for one backend.
  *
- * M1 is a single-owner backend with several clients: the desktop host, the Web
- * UI and local tools all reach the same process. The instance token in the
+ * M1 is a single-owner backend with several clients: the desktop host and
+ * local tools all reach the same process. The instance token in the
  * instance record stays the host credential that a client uses to authorize
  * once. Authorizing mints a named session, and every later request presents
  * that session instead. Revoking a session is therefore immediate for the next
@@ -30,7 +24,7 @@ import {
 export type LocalPrincipal =
   { kind: "host"; principalId: "host" } | { kind: "session"; principalId: string; sessionId: string };
 
-export const HOST_PRINCIPAL: LocalPrincipal = { kind: "host", principalId: "host" };
+const HOST_PRINCIPAL: LocalPrincipal = { kind: "host", principalId: "host" };
 
 /** The credential a launched Main presents; shared by every process of one data root. */
 const RUN_TOKEN_FILE = "run-credential";
@@ -56,11 +50,6 @@ export interface AuthorizedSession {
 interface SessionDocument {
   version: 1;
   sessions: SessionRecord[];
-}
-
-export interface LocalRequestAdmission {
-  url: URL;
-  principal: LocalPrincipal;
 }
 
 const SESSION_FILE = "local-sessions.json";
@@ -130,8 +119,7 @@ export class LocalAccess {
    */
   constructor(
     directory: string,
-    private readonly bootstrapToken: () => string | undefined,
-    private readonly localHostToken: () => string | undefined = bootstrapToken
+    private readonly bootstrapToken: () => string | undefined
   ) {
     this.directory = directory;
     this.sessionsPath = join(directory, SESSION_FILE);
@@ -281,50 +269,21 @@ export class LocalAccess {
     ).map(summary);
   }
 
-  /** The credential policy the local transport applies to `/api/*`. */
-  private policy(): LocalCredentialPolicy {
-    return {
-      admit: (request) => {
-        const expected = this.bootstrapToken();
-        const presented = presentedCredential(request);
-        if (!presented) {
-          if (expected) throw new HttpError(401, "本地会话未授权", "unauthorized");
-          return;
-        }
-        if (expected && sameSecret(presented, expected)) return;
-        const localHost = this.localHostToken();
-        if (localHost && sameSecret(presented, localHost)) return;
-        if (sameSecret(presented, this.runToken)) return;
-        const record = this.findPresented(presented);
-        if (!record) throw new HttpError(401, "本地会话未授权", "unauthorized");
-        if (record.revokedAt)
-          throw new HttpError(401, "本地会话已撤销，请使用本地凭据重新授权", "session_revoked");
-      }
-    };
-  }
-
   isRunRequest(request: IncomingMessage): boolean {
     return sameSecret(presentedCredential(request), this.runToken);
   }
 
   principalOf(request: IncomingMessage): LocalPrincipal {
     const presented = presentedCredential(request);
-    if (!presented) return HOST_PRINCIPAL;
+    if (!presented) throw new HttpError(401, "本地会话未授权", "unauthorized");
     const expected = this.bootstrapToken();
     if (expected && sameSecret(presented, expected)) return HOST_PRINCIPAL;
-    const localHost = this.localHostToken();
-    if (localHost && sameSecret(presented, localHost)) return HOST_PRINCIPAL;
     if (sameSecret(presented, this.runToken))
       return { kind: "session", principalId: `session:${this.runSessionId}`, sessionId: this.runSessionId };
     const record = this.findPresented(presented);
-    return record
-      ? { kind: "session", principalId: `session:${record.sessionId}`, sessionId: record.sessionId }
-      : HOST_PRINCIPAL;
-  }
-
-  /** Host/Origin checks plus the local credential, for one request. */
-  admit(request: IncomingMessage, dashboardUrl: string): LocalRequestAdmission {
-    const url = localRequestUrl(request, dashboardUrl, this.policy());
-    return { url, principal: this.principalOf(request) };
+    if (!record) throw new HttpError(401, "本地会话未授权", "unauthorized");
+    if (record.revokedAt)
+      throw new HttpError(401, "本地会话已撤销，请使用本地凭据重新授权", "session_revoked");
+    return { kind: "session", principalId: `session:${record.sessionId}`, sessionId: record.sessionId };
   }
 }

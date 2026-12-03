@@ -536,9 +536,7 @@ export function createProjectController({
       const button = $("#project-directory-choose");
       button.disabled = true;
       try {
-        const selected = window.formicandDesktop
-          ? await window.formicandDesktop.chooseProject()
-          : (await api("/api/projects/choose-directory", { method: "POST" })).projectDirectory;
+        const selected = await window.formicandDesktop.chooseProject();
         if (epoch !== dialogEpoch || panel.hidden || !selected) return;
         $("#project-directory").value = selected;
       } catch (failure) {

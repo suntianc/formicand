@@ -127,6 +127,7 @@ const entryController = createEntryController({
   storage: draftStorage,
   onChange: (next) => {
     observation?.applyEntry(next);
+    if (next.mode === "work") requirementPanel.render();
   }
 });
 for (const button of document.querySelectorAll("[data-entry-mode]"))
@@ -143,20 +144,13 @@ for (const button of document.querySelectorAll("[data-observe-view]"))
 const initialConversationTaskId = conversationTaskId(location.href);
 let backendConnection;
 const taskNotifications = createTaskNotifications({ notify: window.formicandDesktop?.notify });
-/**
- * The one client every business call goes through.
- *
- * It owns the local session, the catalog snapshot and its event stream. The
- * page never learns a backend's file paths and never calls Electron IPC; the
- * desktop renderer and a plain browser consume exactly this module.
- */
+// Work and Observe share the desktop host's selected backend, session and catalog stream.
 const {
   management,
   api,
   isStreaming: catalogIsStreaming
 } = createWorkBackend({
   browserSessionStorage,
-  draftStorage,
   showToast,
   getCatalog: () => catalog,
   connectionChanged: (value) => backendConnection?.apply(value),
@@ -167,7 +161,7 @@ const {
 const artifactViewer = createArtifactViewer({
   read: (path) => management.blob(path),
   identity: () => management.state(),
-  host: window.formicandDesktop?.artifactViewer
+  host: window.formicandDesktop.artifactViewer
 });
 const backendFiles = createBackendFiles(management, showToast);
 window.addEventListener(
@@ -276,7 +270,7 @@ const humanQuestions = createHumanQuestions($("#human-questions"), {
     $(".composer").hidden = visible;
   }
 });
-const computerUse = installComputerUse({ api });
+const computerUse = installComputerUse(window.formicandDesktop.computerUse);
 const artifacts = createArtifactController({
   hasMedia: backendFiles.hasMedia,
   state,
@@ -298,6 +292,7 @@ const {
   openFileReference
 } = artifacts;
 const requirementPanel = createRequirementPanel({
+  isWorkActive: () => entryController.state().mode === "work",
   state,
   $,
   api,
@@ -543,8 +538,6 @@ observation = createObservationSettings({
   $,
   api,
   management,
-  storage: draftStorage,
-  sessionStorage: browserSessionStorage,
   isOnline: () => state.online,
   snapshot: () => ({ projects: state.projects, tasks: state.tasks }),
   visibleProjects: () => projectController.visibleProjects(),
@@ -674,9 +667,7 @@ $("#composer-input").removeAttribute("aria-busy");
  * half-populated screen.
  */
 async function bootBackend() {
-  const connected = await management.connect({
-    baseUrl: window.formicandDesktop?.backend ? "" : management.rememberedTarget()
-  });
+  const connected = await management.connect();
   if (connected.status !== "connected") {
     updateSendButton();
     return;
@@ -689,7 +680,7 @@ async function bootBackend() {
   if (!state.projectsLoaded) await refresh();
   await draftRecovery.refresh();
   updateSendButton();
-  if (window.formicandDesktop && state.modelConfigured === false) void modelSettings.open();
+  if (state.modelConfigured === false) void modelSettings.open();
 }
 initialized = true;
 void bootBackend().catch((error) => showToast(requestErrorMessage(error)));

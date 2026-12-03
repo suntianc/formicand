@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function palette(page) {
   return page.locator("html").evaluate((node) => {
@@ -18,7 +18,7 @@ async function palette(page) {
 test("human replies use the shared palette and retain answers through a visible submission error", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.route("**/app.js", (route) =>
       route.fulfill({ contentType: "application/javascript", body: "// Mount the shipped reply controller." })

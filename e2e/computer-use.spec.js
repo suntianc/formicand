@@ -1,18 +1,13 @@
-import { test, expect } from "@playwright/test";
-import { startConfiguredDashboard as startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { sidebarDrawerToggle } from "./p45-work-helpers.js";
 
 test("window access keeps desktop-only controls behind its settings row and preserves the draft", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // The host's real Screen Recording / Accessibility state must not decide this check:
-  // pin the execution host to one without a usable native driver.
-  await page.route("**/api/computer/status", (route) =>
-    route.fulfill({ json: { available: false, controlAvailable: false } })
-  );
   try {
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("尚未发送的测试草稿");
@@ -33,12 +28,13 @@ test("window access keeps desktop-only controls behind its settings row and pres
       await expect(access).toHaveJSProperty("open", false);
       await page.keyboard.press("Enter");
       await expect(access).toHaveJSProperty("open", true);
-      await expect(page.locator("[data-computer-state]")).toContainText("执行主机窗口访问不可用");
+      await expect(page.locator("[data-computer-state]")).toHaveText("已开启");
       await expect(settings.locator(".computer-setting button")).toHaveCount(3);
-      for (const button of await settings.locator(".computer-setting button").all()) {
+      for (const button of await settings.locator("[data-computer-permission]").all()) {
+        await expect(button).toBeVisible();
         await expect(button).toBeDisabled();
-        await expect(button).toBeHidden();
       }
+      await expect(settings.locator("[data-computer-share]")).toBeHidden();
       await expect(page.locator("[data-computer-request]")).toHaveCount(0);
       await expect(
         page.locator("#computer-access-dialog, [data-computer-window], [data-computer-mode]")
@@ -59,7 +55,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
     await expect(page.locator("#output-pane-toggle")).toBeVisible();
     await expect(page.locator("#details-modal, #details-close")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "选择窗口", exact: true })).toHaveCount(0);
-    const tasks = (await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).tasks;
+    const tasks = (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).tasks;
     expect(tasks.filter((task) => task.taskId !== "workspace")).toHaveLength(0);
     expect(errors).toEqual([]);
   } finally {
@@ -68,7 +64,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
 });
 
 test("native window permission state is read on open without requesting anything", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => {
       window.computerOperations = [];

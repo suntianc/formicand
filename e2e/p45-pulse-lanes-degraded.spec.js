@@ -1,7 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { expect, test } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createProject } from "./p45-work-helpers.js";
 import {
   createPulseRequirement,
@@ -10,53 +8,35 @@ import {
   seedPulseLane
 } from "./p45-pulse-fixture.js";
 
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 test.setTimeout(180_000);
 
 test("a node without metrics falls back to stage blocks and reduced motion refreshes a snapshot", async ({
   page
 }) => {
-  const portA = await freePort();
-  let portB = await freePort();
-  while (portB === portA) portB = await freePort();
-  const origins = `http://127.0.0.1:${portA},http://127.0.0.1:${portB}`;
-  const a = await startDashboard({
-    port: portA,
-    defaultProject: false,
-    env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-  });
-  let b;
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
-    b = await startDashboard({
-      port: portB,
-      defaultProject: false,
-      env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-    });
-    const projectA = await createProject(page, a, "P4 验收示例项目", `${a.root}/p4-project`);
-    const projectB = await createProject(page, b, "Formicand", `${b.root}/app-project`);
-    const requirementA = await createPulseRequirement(page, a, projectA.projectId, "按分数文件汇总总分");
-    const requirementB = await createPulseRequirement(page, b, projectB.projectId, "文档整理");
+    const projectA = await createProject(page, dashboard, "P4 验收示例项目", `${dashboard.root}/p4-project`);
+    const projectB = await createProject(page, dashboard, "Formicand", `${dashboard.root}/app-project`);
+    const requirementA = await createPulseRequirement(
+      page,
+      dashboard,
+      projectA.projectId,
+      "按分数文件汇总总分"
+    );
+    const requirementB = await createPulseRequirement(page, dashboard, projectB.projectId, "文档整理");
 
     const clock = pulseClock();
-    const withoutMetrics = await createPulseSession(page, a, {
+    const withoutMetrics = await createPulseSession(page, dashboard, {
       projectId: projectA.projectId,
       title: "评分汇总验收",
       requirementId: requirementA.requirementId
     });
-    const withMetrics = await createPulseSession(page, b, {
+    const withMetrics = await createPulseSession(page, dashboard, {
       projectId: projectB.projectId,
       title: "文档整理",
       requirementId: requirementB.requirementId
     });
-    await seedPulseLane(a, {
+    await seedPulseLane(dashboard, {
       taskId: withoutMetrics.taskId,
       runId: "run-without-metrics",
       createdAt: clock.ago(-24),
@@ -68,7 +48,7 @@ test("a node without metrics falls back to stage blocks and reduced motion refre
       ],
       clock
     });
-    await seedPulseLane(b, {
+    await seedPulseLane(dashboard, {
       taskId: withMetrics.taskId,
       runId: "run-with-metrics",
       createdAt: clock.ago(-12),
@@ -80,20 +60,19 @@ test("a node without metrics falls back to stage blocks and reduced motion refre
     // This node's protocol has no activity yet: the catalog answers without
     // the field, while the durable Task detail still names the Subagents.
     await page.route(
-      (url) => url.origin === new URL(a.base).origin && url.pathname === "/api/tasks",
+      (url) =>
+        url.origin === new URL(dashboard.base).origin &&
+        ["/api/tasks", "/api/events/snapshot"].includes(url.pathname),
       async (route) => {
         const response = await route.fetch();
         const catalog = await response.json();
-        catalog.tasks = catalog.tasks.map(({ activity: _activity, ...task }) => task);
+        catalog.tasks = catalog.tasks.map(({ activity, ...task }) =>
+          task.taskId === withoutMetrics.taskId ? task : { ...task, activity }
+        );
         await route.fulfill({ response, json: catalog });
       }
     );
-    await page.addInitScript(
-      ([key, records]) => localStorage.setItem(key, JSON.stringify(records)),
-      ["formicand.nodes.v1", [{ origin: new URL(b.base).origin, name: "云端", role: "internal" }]]
-    );
-
-    await page.goto(a.base);
+    await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
     await page.getByRole("tab", { name: "观测", exact: true }).click();
     await page.locator('[data-observe-view="runs"]').click();
@@ -104,7 +83,7 @@ test("a node without metrics falls back to stage blocks and reduced motion refre
     await expect(degraded).toContainText("指标未就绪");
     await expect(page.locator("[data-runs-live]")).toBeHidden();
 
-    const localCard = page.locator(`[data-runs-node="${a.base}"]`);
+    const localCard = page.locator(`[data-runs-node="${dashboard.base}"]`);
     const degradedLane = localCard.locator(`[data-runs-lane="${withoutMetrics.taskId}"]`);
     await expect(degradedLane).toHaveAttribute("data-degraded", "true", { timeout: 20_000 });
     await expect(degradedLane).toHaveAttribute("data-stage", "review");
@@ -126,8 +105,7 @@ test("a node without metrics falls back to stage blocks and reduced motion refre
     await expect(reviewer.locator(".runs-head.is-review")).toHaveCount(1);
 
     // A node that does publish activity keeps its pulse and stage pill.
-    const cloudCard = page.locator(`[data-runs-node="${b.base}"]`);
-    const liveLane = cloudCard.locator(`[data-runs-lane="${withMetrics.taskId}"]`);
+    const liveLane = localCard.locator(`[data-runs-lane="${withMetrics.taskId}"]`);
     await expect(liveLane).toHaveCount(1, { timeout: 20_000 });
     await expect(liveLane).toHaveAttribute("data-degraded", "false");
     await expect(liveLane.locator(".runs-pulse.is-dev")).toHaveCount(1);
@@ -153,7 +131,6 @@ test("a node without metrics falls back to stage blocks and reduced motion refre
     await expect(page.locator(".runs-axis")).toContainText("-5 分");
     await expect(degradedLane).toHaveAttribute("data-degraded", "true");
   } finally {
-    await b?.stop();
-    await a.stop();
+    await dashboard.stop();
   }
 });

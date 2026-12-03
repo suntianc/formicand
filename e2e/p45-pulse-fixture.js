@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./renderer-test.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -95,6 +96,10 @@ export async function seedPulseLane(
       `${JSON.stringify(
         subagents.map((subagent) => ({
           stepId: `call-${subagent.agentId}`,
+          taskId,
+          runId,
+          importance: "normal",
+          attempts: 1,
           agentId: subagent.agentId,
           status: subagent.state,
           createdAt: new Date(clock.at(subagent.from)).toISOString(),
@@ -122,16 +127,21 @@ export async function createPulseSession(
   dashboard,
   { projectId, title, requirementId, entryKind = "internal", kind = "regular" }
 ) {
-  const response = await page.request.post(`${dashboard.base}/api/projects/${projectId}/main-sessions`, {
-    data: { action: "create", title, requirementId, entryKind, kind }
-  });
+  const response = await fixtureRequest(
+    page,
+    "post",
+    `${dashboard.base}/api/projects/${projectId}/main-sessions`,
+    {
+      data: { action: "create", title, requirementId, entryKind, kind }
+    }
+  );
   if (!response.ok()) throw new Error(`session creation failed: ${response.status()}`);
   return (await response.json()).session;
 }
 
 /** One requirement through the public ledger contract. */
 export async function createPulseRequirement(page, dashboard, projectId, title) {
-  const response = await page.request.post(`${dashboard.base}/api/projects/${projectId}/ledger`, {
+  const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects/${projectId}/ledger`, {
     data: { action: "create", title, summary: `${title}的说明`, source: { kind: "internal" } }
   });
   if (!response.ok()) throw new Error(`requirement creation failed: ${response.status()}`);

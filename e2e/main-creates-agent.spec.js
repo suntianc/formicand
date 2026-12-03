@@ -1,8 +1,8 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { waitForMarkedDelegations } from "../test/fixtures/delegation-wait.mjs";
 
@@ -106,7 +106,7 @@ test("'Edit in settings' writes nothing and opens the definition on the Agent pa
 });
 
 test("'Ask Main to write it' starts a conversation with the request ready to finish", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();

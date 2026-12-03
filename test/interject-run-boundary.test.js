@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
+import { LocalAccess } from "../dist/src/dashboard/local-access.js";
 import { createDashboardHandler } from "../dist/src/dashboard/routes.js";
 import { createDashboardRunService } from "../dist/src/dashboard/run-service.js";
 import { readJsonFile } from "../dist/src/dashboard/event-stream.js";
@@ -65,6 +66,7 @@ async function fixture(t) {
     readJsonFile
   });
   const handler = createDashboardHandler({
+    access: new LocalAccess(root, () => "interject-fixture"),
     dashboardUrl: "http://127.0.0.1:1",
     computer: {},
     locateTask,
@@ -107,7 +109,11 @@ async function fixture(t) {
         yield Buffer.from('"必须保留在原运行的补充消息。","delivery":"steer"}');
       })()
     );
-    request.headers = { host: "127.0.0.1:1", "content-type": "application/json" };
+    request.headers = {
+      "x-formicand-token": "interject-fixture",
+      host: "127.0.0.1:1",
+      "content-type": "application/json"
+    };
     request.method = "POST";
     request.url = "/api/tasks/task/interject";
     const headers = new Map();

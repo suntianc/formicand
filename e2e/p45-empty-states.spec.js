@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createTask } from "./p45-work-helpers.js";
 
@@ -26,12 +26,14 @@ test("a model connection that is no longer usable returns the guide and locks se
     await expect(page.locator("#composer-input")).toHaveAttribute("placeholder", "连接模型后即可开始…");
     await expect(page.locator("#send-button")).toBeDisabled();
 
-    const before = (await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).tasks.length;
+    const before = (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).tasks
+      .length;
     await page.locator("#composer-input").fill("连接失效时不应发送");
     await page.locator("#composer-input").press("Enter");
     await expect(page.locator("#send-button")).toBeDisabled();
     expect(await page.locator('[role="dialog"]:visible').count()).toBe(0);
-    const after = (await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).tasks.length;
+    const after = (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).tasks
+      .length;
     expect(after).toBe(before);
   } finally {
     await dashboard.stop();

@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startConfiguredDashboard as startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function openSettings(page) {
   await page.locator("#user-menu-button").click();
@@ -42,44 +42,8 @@ async function hostFixture(page) {
   return state;
 }
 
-test("web settings show only the selected execution host's permission state", async ({ page }) => {
-  const dashboard = await startDashboard();
-  let status = {
-    available: true,
-    screenRecording: false,
-    accessibility: true,
-    controlAvailable: true,
-    windows: []
-  };
-  const hostRequests = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/host/computer")) hostRequests.push(request.url());
-  });
-  await page.route("**/api/computer/status", (route) => route.fulfill({ json: status }));
-  try {
-    await page.goto(dashboard.base);
-    await openSettings(page);
-    const state = page.locator("[data-computer-state]");
-    await expect(state).toHaveText("请在执行主机的桌面版开启屏幕录制和辅助功能");
-    await expect(page.locator(".computer-setting button:visible")).toHaveCount(0);
-    status = {
-      available: true,
-      screenRecording: true,
-      accessibility: true,
-      controlAvailable: false,
-      windows: [],
-      reason: "执行主机无图形桌面"
-    };
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(state).toHaveText("执行主机无图形桌面");
-    expect(hostRequests).toEqual([]);
-  } finally {
-    await dashboard.stop();
-  }
-});
-
 test("a host that asks for no system permissions shows no window access settings", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const host = await hostFixture(page);
   host.status = { ...host.status, requestablePermissions: [] };
   try {
@@ -95,7 +59,7 @@ test("a host that asks for no system permissions shows no window access settings
 });
 
 test("two buttons grant each OS permission independently and then window access is on", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const host = await hostFixture(page);
   host.status.screenRecording = false;
   host.status.accessibility = false;
@@ -140,7 +104,7 @@ test("two buttons grant each OS permission independently and then window access 
 });
 
 test("permission request failure stays retryable", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const host = await hostFixture(page);
   host.status.screenRecording = false;
   host.requestPermission = async () => {

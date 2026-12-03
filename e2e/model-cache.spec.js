@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
@@ -8,7 +8,8 @@ import {
   checkProvider,
   leaveSettings,
   openModelSettings,
-  saveProviderEdits
+  saveProviderEdits,
+  setupDialog
 } from "./model-provider-ui.js";
 
 for (const api of ["openai-completions", "openai-responses"]) {
@@ -63,7 +64,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
     const dashboard = await startDashboard();
     try {
       await page.goto(dashboard.base);
-      await page.locator("#model-setup-button").click();
+      await expect(setupDialog(page)).toBeVisible();
       await addProviderThroughUi(page, {
         baseUrl: `http://127.0.0.1:${provider.address().port}/v1`,
         api,
@@ -80,7 +81,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
       await expect(await checkProvider(page)).toContainText("连接通过");
       expect(requests[0].prompt_cache_key).toBe("formicand-connection-check");
       await page.reload();
-      const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+      const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
       expect(status.providers[0].supportsPromptCacheKey).toBe(true);
       await openModelSettings(page);
       await advanced.click();

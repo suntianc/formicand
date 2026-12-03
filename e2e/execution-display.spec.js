@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { writeTaskRecord } from "../test/task-record-fixture.mjs";
 
@@ -15,7 +15,7 @@ async function executionFixture(page, base, command) {
       requests.external.push(route.request().url());
       return route.abort("blockedbyclient");
     }
-    return route.continue();
+    return route.fallback();
   });
   await page.route("**/app.js", (route) =>
     route.fulfill({ contentType: "application/javascript", body: "// Isolated execution display fixture." })
@@ -313,7 +313,7 @@ async function expectCompactClean(page) {
 test("a compound command failure names the command group and retains successful probe output", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const requests = await executionFixture(
       page,
@@ -343,7 +343,7 @@ test("a compound command failure names the command group and retains successful 
 test("provider thinking envelopes, failure evidence, raw details and keyboard state survive updates and completion", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const requests = await executionFixture(page, dashboard.base);
     const liveSegment = page.locator(".process-segment.is-live");
@@ -434,7 +434,7 @@ test("provider thinking envelopes, failure evidence, raw details and keyboard st
 
 for (const width of [1440, 768, 320]) {
   test(`execution history and readable details fit a ${width}px viewport`, async ({ page }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await page.setViewportSize({ width, height: 900 });
       const requests = await executionFixture(page, dashboard.base);
@@ -501,7 +501,7 @@ for (const width of [1440, 768, 320]) {
 }
 
 test("independent detail reading positions survive streamed updates and reopening", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     // Long arguments and long output make both detail sections scrollable.
     const longCommand = `python3 ${"agents/main/work/synthetic-folder/".repeat(60)}check.py`;
@@ -536,7 +536,7 @@ test("independent detail reading positions survive streamed updates and reopenin
 test("reduced motion retains actual busy state and tool progress without rotating animations", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const requests = await executionFixture(page, dashboard.base);
@@ -565,13 +565,13 @@ test("reduced motion retains actual busy state and tool progress without rotatin
 test("bulky tool arguments and outputs load on demand when L3 expands and clear on task switch", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const taskId = "lazy-tool-e2e";
     const otherTaskId = "lazy-tool-other";
     const runId = "run-lazy-1";
     for (const id of [taskId, otherTaskId]) {
-      const created = await page.request.post(`${dashboard.base}/api/tasks`, {
+      const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
         data: { taskId: id, goal: id, projectId: dashboard.projectId }
       });
       expect(created.status()).toBe(201);

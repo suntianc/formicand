@@ -1,23 +1,11 @@
 import { RequestInputError } from "../domain/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
-import { readFile } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse } from "node:http";
-import { join } from "node:path";
 import type { ModelLevels } from "../runtime/model-levels.js";
-import {
-  applyTrustedClientCors,
-  dashboardContentPolicy,
-  HttpError,
-  localRequestUrl,
-  readJsonBody,
-  responseSignal,
-  sendJson,
-  trustedClientOrigin,
-  trustedClientOrigins
-} from "./http.js";
+import { HttpError, readJsonBody, localRequestUrl, responseSignal, sendJson } from "./http.js";
 import { protocolInfo } from "./backend-protocol.js";
 import type { CatalogEvents } from "./catalog-events.js";
-import { HOST_PRINCIPAL, type LocalAccess, type LocalPrincipal } from "./local-access.js";
+import type { LocalAccess } from "./local-access.js";
 import { handleSessionRequest } from "./session-routes.js";
 import { type CommandRunner } from "./management-commands.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
@@ -74,8 +62,7 @@ import { handleTaskFileRequest } from "./task-file-routes.js";
 
 export interface DashboardRoutePorts {
   backendInfo(): { backendId: string; pid: number; startedAt: string };
-  /** Local session authorization; absent only in partial handlers that serve one router. */
-  access?: LocalAccess;
+  access: LocalAccess;
   /** Durable receipts for idempotent change commands; absent in partial handlers. */
   commands?: CommandRunner;
   /** Snapshot and resumable catalog events; absent in partial handlers. */
@@ -109,7 +96,6 @@ export interface DashboardRoutePorts {
   computer: ComputerUse;
   computerHostRequest?: (input: unknown, signal?: AbortSignal) => Promise<unknown>;
   dashboardUrl: string;
-  uiRoot: string;
   webSearchSettings: ReturnType<typeof createWebSearchSettings>;
   modelSettings: ReturnType<typeof createModelSettings>;
   workspaceRoot(): string;
@@ -119,7 +105,6 @@ export interface DashboardRoutePorts {
   projectForRoot: WorkspaceDirectory["projectForRoot"];
   projectForId: WorkspaceDirectory["projectForId"];
   availableModels(): Promise<Array<{ id: string } & ModelLevels>>;
-  chooseLocalDirectory(): Promise<string | undefined>;
   resolveWorkspacePath(value: unknown): Promise<string>;
   createProject: WorkspaceDirectory["createProject"];
   updateProject(
@@ -165,7 +150,7 @@ export interface DashboardRoutePorts {
 export function createDashboardHandler(
   ports: DashboardRoutePorts
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
-  const { dashboardUrl, uiRoot, globalTaskPayload, locateTask } = ports;
+  const { dashboardUrl, globalTaskPayload, locateTask } = ports;
   /** A Task that no longer exists belongs to no project; other lookup failures reach the request. */
   const locateExistingTask = (taskId: string) =>
     locateTask(taskId).catch((error: unknown) => {
@@ -175,6 +160,7 @@ export function createDashboardHandler(
   const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
+      const url = localRequestUrl(request, dashboardUrl);
       if (request.url === "/api/host/computer" || request.url === "/api/host/computer/connect") {
         if (request.method !== "POST") throw new HttpError(405, "method not allowed");
         if (
@@ -182,11 +168,10 @@ export function createDashboardHandler(
           request.headers["sec-fetch-site"] !== undefined ||
           request.headers.cookie !== undefined ||
           typeof request.headers["x-formicand-token"] !== "string" ||
-          !request.headers["x-formicand-token"] ||
-          !ports.access
+          !request.headers["x-formicand-token"]
         )
           throw new HttpError(403, "需要本地连接凭据", "host_credential_required");
-        const { principal } = ports.access.admit(request, dashboardUrl);
+        const principal = ports.access.principalOf(request);
         if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
         const body = await readJsonBody(request, 16 * 1024);
         const identity = ports.backendInfo();
@@ -224,28 +209,23 @@ export function createDashboardHandler(
         if (!response.destroyed) sendJson(response, 200, { ...identity, result });
         return;
       }
-      const admitted = ports.access?.admit(request, dashboardUrl);
-      const url = admitted ? admitted.url : localRequestUrl(request, dashboardUrl);
-      // A page served by another trusted local backend reads this response
-      // through CORS. Same-origin requests get no extra headers.
-      const trustedOrigin = trustedClientOrigin(request);
-      if (trustedOrigin) applyTrustedClientCors(response, trustedOrigin);
-      if (request.method === "OPTIONS" && url.pathname.startsWith("/api/")) {
+      if (!url.pathname.startsWith("/api/")) {
+        sendJson(response, 404, { error: "not found" });
+        return;
+      }
+      if (request.method === "OPTIONS") {
         response.writeHead(204);
         response.end();
         return;
       }
-      const principal: LocalPrincipal = admitted?.principal ?? HOST_PRINCIPAL;
+      const principal = ports.access.principalOf(request);
       // Identity read-only: a host uses it to confirm that the process it
       // recorded is the one answering here, never to learn configuration.
       if (request.method === "GET" && url.pathname === "/api/backend") {
         sendJson(response, 200, { ...ports.backendInfo(), protocol: protocolInfo() });
         return;
       }
-      if (
-        ports.access &&
-        (await handleSessionRequest(request, response, url, ports.access, ports.backendInfo, principal))
-      )
+      if (await handleSessionRequest(request, response, url, ports.access, ports.backendInfo, principal))
         return;
       // A command receipt is how a client reconciles after a lost response: ask
       // whether its command landed, then retry with the same operation id.
@@ -351,52 +331,6 @@ export function createDashboardHandler(
       if (ports.mainCapacity && (await handleMainCapacityRequest(request, response, url, ports.mainCapacity)))
         return;
       if (ports.uploads && (await handleUploadRequest(request, response, url, ports.uploads))) return;
-      if (request.method === "GET" && url.pathname === "/") {
-        const html = await readFile(join(uiRoot, "index.html"), "utf8");
-        response.writeHead(200, {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-cache",
-          "content-security-policy": dashboardContentPolicy(trustedClientOrigins()),
-          "x-content-type-options": "nosniff"
-        });
-        response.end(html);
-        return;
-      }
-      if (
-        request.method === "GET" &&
-        (url.pathname === "/styles.css" || url.pathname === "/app.js" || url.pathname.startsWith("/assets/"))
-      ) {
-        const asset = await readFile(join(uiRoot, url.pathname.slice(1))).catch((error: unknown) => {
-          if (error instanceof Error && "code" in error && error.code === "ENOENT")
-            throw new HttpError(404, "静态资源不存在");
-          throw error;
-        });
-        const extension = url.pathname.slice(url.pathname.lastIndexOf(".")).toLowerCase();
-        const contentType =
-          (
-            {
-              ".css": "text/css; charset=utf-8",
-              ".js": "text/javascript; charset=utf-8",
-              ".html": "text/html; charset=utf-8",
-              ".json": "application/json",
-              ".svg": "image/svg+xml",
-              ".png": "image/png",
-              ".jpg": "image/jpeg",
-              ".jpeg": "image/jpeg",
-              ".webp": "image/webp",
-              ".gif": "image/gif",
-              ".ico": "image/x-icon",
-              ".woff": "font/woff",
-              ".woff2": "font/woff2",
-              ".ttf": "font/ttf",
-              ".gz": "application/gzip",
-              ".txt": "text/plain; charset=utf-8"
-            } as Record<string, string>
-          )[extension] ?? "application/octet-stream";
-        response.writeHead(200, { "content-type": contentType, "cache-control": "no-cache" });
-        response.end(asset);
-        return;
-      }
       if (request.method === "GET" && url.pathname === "/api/tasks") {
         response.setHeader("cache-control", "no-store");
         sendJson(response, 200, {

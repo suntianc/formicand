@@ -41,7 +41,7 @@ test("shared modules cannot import a CLI entrypoint or dashboard orchestration",
     0
   );
   assert.equal(
-    (await imports("src/cli/dashboard.ts", 'import { example } from "../dashboard/application.js";')).length,
+    (await imports("src/cli/backend.ts", 'import { example } from "../dashboard/application.js";')).length,
     0
   );
 });
@@ -183,7 +183,6 @@ test("the allowlist matches the bilingual entry documentation", async () => {
 test("shared runtime and web views read platform capabilities from their owner", async () => {
   const cases = [
     ["src/dashboard/application.ts", "process.platform", 1],
-    ["src/platform/directory-picker.ts", "process.platform", 0],
     ["src/runtime/process-identity.ts", "process.platform", 0],
     ["web/app.js", "window.formicandDesktop?.platform", 1],
     ["web/app.js", "globalThis.navigator?.userAgent", 1],

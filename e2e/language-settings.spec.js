@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 
 async function settings(page) {
@@ -59,11 +59,13 @@ test("language switches both shell and dynamic settings, retains drafts and pers
 test("English chrome preserves Chinese conversation titles and message text", async ({ page }) => {
   const dashboard = await startDashboard();
   try {
-    const response = await page.request.post(dashboard.base + "/api/tasks", {
+    const response = await fixtureRequest(page, "post", dashboard.base + "/api/tasks", {
       data: { taskId: "language-content", goal: "保存" }
     });
     expect(response.ok()).toBe(true);
-    const detail = await (await page.request.get(dashboard.base + "/api/tasks/language-content")).json();
+    const detail = await (
+      await fixtureRequest(page, "get", dashboard.base + "/api/tasks/language-content")
+    ).json();
     await page.route("**/api/tasks/language-content", (route) =>
       route.fulfill({
         json: {

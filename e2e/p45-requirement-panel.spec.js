@@ -1,7 +1,7 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createProject, createTask } from "./p45-work-helpers.js";
 import { configureMerge, seedArtifact, seedRequirement } from "./p45-requirement-fixture.js";
 
@@ -58,11 +58,11 @@ const CASES = [
 ];
 
 test("the requirement panel shows the recorded phase, criteria, change and attachments", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const response = await page.request.post(`${dashboard.base}/api/projects`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "需求进度验收", projectDirectory: directory }
     });
     expect(response.status(), await response.text()).toBeLessThan(300);
@@ -157,7 +157,7 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
 });
 
 test("opening a narrow requirement panel shares its pending session request", async ({ page }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const gate = Promise.withResolvers();
   try {
     const project = await createProject(page, dashboard, "并发读取", testInfo.outputPath("pending-project"));

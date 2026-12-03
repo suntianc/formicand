@@ -17,13 +17,13 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 
 | Location                                        | Responsibility                                              | Local instructions                                |
 | ----------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------- |
-| `src/cli/`                                      | Desktop backend and source Web entrypoints                  | [Code map](docs/development.md#代码地图)          |
+| `src/cli/`                                      | Desktop backend CLI                                         | [Code map](docs/development.md#代码地图)          |
 | `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration           | [Service](src/dashboard/AGENTS.md)                |
 | `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions      | [Runtime](src/runtime/AGENTS.md)                  |
 | `src/gui/`, `src/security/`                     | Native interaction, window access and execution permissions | [Window access](docs/en/README.md#native-windows) |
 | `src/domain/`, `src/storage/`, `src/workspace/` | Domain types, persistence, workspaces and artifacts         | [Data layout](docs/development.md#数据布局)       |
 | `.pi/`                                          | Product Pi composition, domain tools and skills             | [Pi](.pi/AGENTS.md)                               |
-| `web/`                                          | Shared Web/Desktop UI and controllers                       | [Frontend](web/AGENTS.md)                         |
+| `web/`                                          | Desktop renderer UI and controllers                         | [Frontend](web/AGENTS.md)                         |
 | `desktop/`                                      | Electron windows, trusted IPC and backend lifecycle         | [Desktop](desktop/AGENTS.md)                      |
 | `test/`, `e2e/`                                 | Node regressions and browser/native acceptance              | [Testing](test/AGENTS.md)                         |
 | `docs/`                                         | User guides, development conventions and API references     | [Documentation](docs/AGENTS.md)                   |
@@ -33,7 +33,7 @@ Directory guides and process records are in Chinese and are authoritative for th
 
 ## Implementation rules
 
-- Desktop and source Web share services. Shared modules must not import CLI entrypoints; runtime must not import Dashboard. ESLint enforces these directions.
+- The desktop renderer uses the local HTTP/SSE backend. Shared modules must not import CLI entrypoints; runtime must not import Dashboard. ESLint enforces these directions.
 - Routes validate, call services and map responses. Run/ProcessHost own processes. Importing a service must not bind ports, install signals or issue model requests.
 - Extend the owning service, controller or `.pi/runtime/tools/`. Keep entrypoints focused on composition; do not centralize new capabilities in `web/app.js`, Coordinator or the Pi extension.
 - Use strict TypeScript and ESM with `.js` suffixes in local TS imports; Desktop keeps `.cjs`. Validate external JSON, files, tool arguments, HTTP and IPC at their entrypoints. Errors must be actionable and must not reveal secrets.

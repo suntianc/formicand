@@ -24,7 +24,7 @@ const STATUS_LABEL = {
   disconnected: "已断开"
 };
 
-export function createObserveSidebar({ root, pane, data, addNode } = {}) {
+export function createObserveSidebar({ root, pane, data } = {}) {
   if (!root) return { render() {}, dispose() {} };
   const filter = { nodeOrigin: "", projectId: "" };
   const $ = (selector) => root.querySelector(selector);
@@ -182,12 +182,8 @@ export function createObserveSidebar({ root, pane, data, addNode } = {}) {
     if (node) return selectScope(node.dataset.observeNode, "");
     const project = event.target.closest("[data-observe-project]");
     if (project) return selectScope(project.dataset.observeProjectNode, project.dataset.observeProject);
-    if (event.target.closest("[data-observe-add-node]")) addNode?.();
   };
   root.addEventListener("click", onClick);
-
-  const addNodeButton = root.querySelector("[data-observe-add-node]");
-  if (addNodeButton) addNodeButton.hidden = !addNode;
 
   render();
 

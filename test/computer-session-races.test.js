@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -59,6 +64,15 @@ async function fixture(t, driver, cleanup = () => {}) {
   const root = await mkdtemp(join(tmpdir(), "formicand-computer-races-"));
   await writeFile(join(root, "config.json"), "{}");
   const port = await availableLocalHttpPort();
+  const origin = `http://127.0.0.1:${port}`;
+  const previousToken = process.env.FORMICAND_API_TOKEN;
+  const hostToken = registerFixtureBackend(origin);
+  process.env.FORMICAND_API_TOKEN = hostToken;
+  t.after(() => {
+    forgetFixtureBackend(origin);
+    if (previousToken === undefined) delete process.env.FORMICAND_API_TOKEN;
+    else process.env.FORMICAND_API_TOKEN = previousToken;
+  });
   const dashboard = createDashboardApplication({ projectRoot: root, port, computerDriver: driver });
   t.after(async () => {
     cleanup();
@@ -69,7 +83,7 @@ async function fixture(t, driver, cleanup = () => {}) {
   await once(dashboard.server, "listening");
   const base = dashboard.dashboardUrl;
   const post = async (path, body) => {
-    const response = await fetch(`${base}${path}`, {
+    const response = await fixtureFetch(`${base}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -84,7 +98,7 @@ async function fixture(t, driver, cleanup = () => {}) {
     new Promise((done) => {
       dashboard.server.once("request", (message) => message.once("end", () => setImmediate(done)));
     });
-  return { root, dashboard, task, request, admitted };
+  return { root, dashboard, task, request, admitted, hostToken };
 }
 
 test("HTTP admission invalidates incomplete desktop requests across a task stop or desktop reconnect", async (t) => {
@@ -93,7 +107,7 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
       await t.test(`${boundary} rejects the old ${operation} request`, async (t) => {
         let pending;
         let probes = 0;
-        const { root, dashboard, task, request } = await fixture(
+        const { root, dashboard, task, request, hostToken } = await fixture(
           t,
           {
             status: async () => {
@@ -115,7 +129,11 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
         );
         pending = httpRequest(`${dashboard.dashboardUrl}/api/tasks/${taskId}/computer/${operation}`, {
           method: "POST",
-          headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) }
+          headers: {
+            "content-type": "application/json",
+            "content-length": Buffer.byteLength(body),
+            "x-formicand-token": hostToken
+          }
         });
         const response = new Promise((resolve, reject) => {
           pending.once("response", async (incoming) => {

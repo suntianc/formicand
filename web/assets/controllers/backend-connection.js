@@ -1,7 +1,6 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { createSettingsModal } from "./settings-modal.js";
-import { normalizeBackendUrl } from "./management-client.js";
 
 /**
  * Which backend this page is managing, and how to reach another one.
@@ -26,25 +25,16 @@ export function createBackendConnection({ management, settingsHost, showToast, o
   const panel = document.createElement("div");
   panel.className = "modal-backdrop settings-backdrop";
   panel.hidden = true;
-  panel.innerHTML = ui`<section class="modal-card model-settings-card settings-card" role="dialog" aria-modal="true" aria-labelledby="backend-title"><header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div><h2 id="backend-title">后端</h2></div><button class="settings-nav-button" type="button" data-backend-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header><form class="settings-form"><div class="settings-scroll settings-form-content"><p class="settings-status" data-backend-state role="status"></p><label class="settings-field">后端地址<input name="baseUrl" type="url" inputmode="url" autocomplete="off" placeholder="http://127.0.0.1:3880" aria-describedby="backend-address-help"></label><small class="settings-help" id="backend-address-help">留空使用当前页面所在的后端。</small></div><div class="settings-feedback"><p data-backend-error role="alert"></p></div><footer class="modal-actions"><button type="button" class="app-button is-secondary" data-backend-page>当前页面</button><button type="button" class="app-button is-primary" data-backend-choose hidden>选择本地后端</button><button type="submit" class="app-button is-primary">连接</button></footer></form></section>`;
+  panel.innerHTML = ui`<section class="modal-card model-settings-card settings-card" role="dialog" aria-modal="true" aria-labelledby="backend-title"><header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div><h2 id="backend-title">后端</h2></div><button class="settings-nav-button" type="button" data-backend-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header><div class="settings-form"><div class="settings-scroll settings-form-content"><p class="settings-status" data-backend-state role="status"></p><label class="settings-field">后端地址<input name="baseUrl" type="url" readonly></label></div><div class="settings-feedback"><p data-backend-error role="alert"></p></div><footer class="modal-actions"><button type="button" class="app-button is-primary" data-backend-choose>选择本地后端</button></footer></div></section>`;
   document.body.append(panel);
-  const form = panel.querySelector("form");
-  const input = form.querySelector('[name="baseUrl"]');
-  const submit = form.querySelector('[type="submit"]');
+  const input = panel.querySelector('[name="baseUrl"]');
   const stateLine = panel.querySelector("[data-backend-state]");
   const errorLine = panel.querySelector("[data-backend-error]");
   const dialog = createSettingsModal(panel, panel.querySelector("[data-backend-close]"), {
     host: settingsHost,
     returnFocus: () => row.querySelector("[data-backend-open]").focus()
   });
-  const desktopBackend = window.formicandDesktop?.backend;
-  if (desktopBackend) {
-    form.querySelector("[data-backend-choose]").hidden = false;
-    form.querySelector("[data-backend-page]").hidden = true;
-    submit.hidden = true;
-    input.readOnly = true;
-    form.querySelector("#backend-address-help").hidden = true;
-  }
+  const desktopBackend = window.formicandDesktop.backend;
   let current = management.state();
   let busy = false;
   let offline = false;
@@ -108,7 +98,6 @@ export function createBackendConnection({ management, settingsHost, showToast, o
   async function run(action) {
     if (busy) return current;
     busy = true;
-    submit.disabled = true;
     errorLine.textContent = "";
     try {
       const next = await action();
@@ -117,7 +106,7 @@ export function createBackendConnection({ management, settingsHost, showToast, o
       if (next.status === "connected") {
         dialog.close();
         showToast(ui`已连接 ${host(next.baseUrl)}`);
-        await onReady?.(next);
+        await onReady(next);
       }
       return next;
     } catch (error) {
@@ -126,7 +115,6 @@ export function createBackendConnection({ management, settingsHost, showToast, o
       return current;
     } finally {
       busy = false;
-      submit.disabled = false;
     }
   }
 
@@ -140,21 +128,9 @@ export function createBackendConnection({ management, settingsHost, showToast, o
     else row.querySelector("[data-backend-open]").click();
   });
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    let target;
-    try {
-      target = normalizeBackendUrl(input.value.trim() === location.origin ? "" : input.value);
-    } catch (error) {
-      errorLine.textContent = error.message;
-      return;
-    }
-    void run(() => management.switchBackend({ baseUrl: target }));
-  });
-
   panel.querySelector("[data-backend-choose]").addEventListener("click", async () => {
-    if (!desktopBackend || busy) return;
-    const choose = form.querySelector("[data-backend-choose]");
+    if (busy) return;
+    const choose = panel.querySelector("[data-backend-choose]");
     choose.disabled = true;
     choose.setAttribute("aria-busy", "true");
     busy = true;
@@ -168,10 +144,6 @@ export function createBackendConnection({ management, settingsHost, showToast, o
       choose.removeAttribute("aria-busy");
       busy = false;
     }
-  });
-
-  panel.querySelector("[data-backend-page]").addEventListener("click", () => {
-    void run(() => management.switchBackend({ baseUrl: "" }));
   });
 
   return {

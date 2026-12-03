@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir } from "node:fs/promises";
@@ -29,7 +30,7 @@ test("Main searches and reads the other sessions of its own project only", async
   const dashboard = await startDashboard({ defaultProject: false });
   t.after(() => dashboard.stop());
   const post = async (path, body) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -49,7 +50,7 @@ test("Main searches and reads the other sessions of its own project only", async
     ["task-other", b.projectId]
   ])
     assert.equal((await post("/api/tasks", { taskId, goal: `${taskId} 的目标`, projectId })).status, 201);
-  const tasks = (await (await fetch(`${dashboard.base}/api/tasks`)).json()).tasks;
+  const tasks = (await (await fixtureFetch(`${dashboard.base}/api/tasks`)).json()).tasks;
   const session = (taskId, user, reply) => {
     const { storageRoot } = tasks.find((task) => task.taskId === taskId);
     const manager = SessionManager.create(

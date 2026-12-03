@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -45,7 +46,7 @@ test(
       config: { mainIdleTimeoutMs: 2000 }
     });
     const request = async (path, body, code) => {
-      const response = await fetch(
+      const response = await fixtureFetch(
         dashboard.base + path,
         body === undefined
           ? undefined
@@ -64,7 +65,7 @@ test(
       release();
       try {
         if (taskPath)
-          await fetch(dashboard.base + taskPath + "/action", {
+          await fixtureFetch(dashboard.base + taskPath + "/action", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: '{"action":"cancel"}'

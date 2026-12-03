@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
@@ -72,7 +72,7 @@ test("steering reaches the next model call while queued input waits until the cu
     await expect(page.locator("#send-button")).toBeHidden();
     await expect(page.locator("#message-delivery")).toHaveCount(0);
     const id = await page.locator(".conversation-item.active").getAttribute("data-task");
-    const invalid = await page.request.post(`${dashboard.base}/api/tasks/${id}/interject`, {
+    const invalid = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks/${id}/interject`, {
       data: { message: "不应接受", delivery: "invalid" }
     });
     expect(invalid.ok()).toBe(false);
@@ -103,7 +103,9 @@ test("steering reaches the next model call while queued input waits until the cu
     await expect(page.locator("#queued-messages")).not.toContainText("STEER_REQUEST");
     await expect(page.locator("#queued-messages")).toContainText("QUEUED_REQUEST");
     await expect(page.locator("#composer-input")).toHaveValue("下一条未发送的草稿");
-    const duplicate = await page.request.post(
+    const duplicate = await fixtureRequest(
+      page,
+      "post",
       `${dashboard.base}/api/tasks/${id}/interject/${messageId}/steer`
     );
     expect(duplicate.ok()).toBe(true);
@@ -240,11 +242,15 @@ test("stopped queued messages can be cancelled or sent once without losing the c
     const cancelId = await cancelled.getAttribute("data-cancel-message");
     await cancelled.click();
     await expect(page.locator("#queued-messages")).not.toContainText("CANCEL_AFTER_STOP");
-    const again = await page.request.post(
+    const again = await fixtureRequest(
+      page,
+      "post",
       `${dashboard.base}/api/tasks/${taskId}/interject/${cancelId}/cancel`
     );
     expect(again.ok()).toBe(true);
-    const cancelledSend = await page.request.post(
+    const cancelledSend = await fixtureRequest(
+      page,
+      "post",
       `${dashboard.base}/api/tasks/${taskId}/interject/${cancelId}/steer`
     );
     expect(cancelledSend.status()).toBe(409);
@@ -254,7 +260,9 @@ test("stopped queued messages can be cancelled or sent once without losing the c
     const messageId = await send.getAttribute("data-promote-message");
     await send.click();
     await expect.poll(() => provider.requests.length, { timeout: 20000 }).toBe(2);
-    const duplicate = await page.request.post(
+    const duplicate = await fixtureRequest(
+      page,
+      "post",
       `${dashboard.base}/api/tasks/${taskId}/interject/${messageId}/steer`
     );
     expect(duplicate.ok()).toBe(true);
@@ -283,7 +291,9 @@ test("stopped queued messages can be cancelled or sent once without losing the c
     await expect(page.locator("#queued-messages")).toBeHidden();
     await expect(page.locator(".chat-message.user").filter({ hasText: "SEND_AFTER_STOP" })).toHaveCount(1);
     await expect(page.locator("#conversation")).not.toContainText("CANCEL_AFTER_STOP");
-    const retry = await page.request.post(
+    const retry = await fixtureRequest(
+      page,
+      "post",
       `${dashboard.base}/api/tasks/${taskId}/interject/${messageId}/steer`
     );
     expect(retry.ok()).toBe(true);

@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { access, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -38,6 +39,7 @@ const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", ".git"]);
 const REMOVED = [
   // HTTP routes from the retired applications, goals, monitoring, memory,
   // science and component-catalogue surfaces.
+  route("POST", "/api/projects/choose-directory"),
   route("GET", "/api/applications"),
   route("GET", "/api/resources"),
   route("GET", "/api/components"),
@@ -118,10 +120,14 @@ const REMOVED = [
   command("watch-supervisor"),
   command("science"),
   command("data"),
+  npmScript("ui"),
   npmScript("smoke:coding"),
   npmScript("smoke:multi-subagent"),
 
   // Modules and asset directories that implemented the removed capabilities.
+  modulePath("scripts/start-dashboard.mjs"),
+  modulePath("src/cli/dashboard.ts"),
+  modulePath("src/platform/directory-picker.ts"),
   modulePath("src/applications"),
   modulePath("src/software"),
   modulePath("src/dashboard/application-routes.ts"),
@@ -497,14 +503,14 @@ function displayPath(path) {
 test("removed HTTP routes answer 404 and a fresh Task keeps the current layout", async (t) => {
   const dashboard = await startDashboard();
   t.after(() => dashboard.stop());
-  const created = await fetch(`${dashboard.base}/api/tasks`, {
+  const created = await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ taskId: "removed-routes", goal: "确认接口已移除" })
   });
   assert.equal(created.status, 201, await created.text());
   const request = async (method, path) => {
-    const response = await fetch(dashboard.base + path, {
+    const response = await fixtureFetch(dashboard.base + path, {
       method,
       headers: { "content-type": "application/json" },
       ...(method === "POST" ? { body: "{}" } : {})

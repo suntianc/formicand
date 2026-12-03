@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -55,7 +56,7 @@ async function makeRepository(directory) {
 
 /** The authority's own gateway, opened beside the serving Dashboard. */
 async function openAuthority(engine, dashboard) {
-  const info = await fetch(`${dashboard.base}/api/project-data`).then((response) => response.json());
+  const info = await fixtureFetch(`${dashboard.base}/api/project-data`).then((response) => response.json());
   const config =
     engine === "sqlite"
       ? { sqlite: { path: info.target } }

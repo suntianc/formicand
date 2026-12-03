@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -27,7 +28,7 @@ const userText = (body) =>
     .join("\n");
 
 const client = (dashboard) => async (path, body, method) => {
-  const response = await fetch(`${dashboard.base}${path}`, {
+  const response = await fixtureFetch(`${dashboard.base}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })

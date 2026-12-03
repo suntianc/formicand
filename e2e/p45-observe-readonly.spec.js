@@ -1,14 +1,14 @@
+import { fixtureRequest, expect, test } from "./renderer-test.js";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, test } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedRequirement, servingBackendId } from "./p45-requirement-fixture.js";
 import { createProject } from "./p45-work-helpers.js";
-import { addNode, freePort, openObservation } from "./p45-observe-fixture.js";
+import { openObservation } from "./p45-observe-fixture.js";
 
 /**
  * Observation watches a node without working on it.
  *
- * The remote node published a merge whose shared delivery has not been accepted
+ * The selected node published a merge whose shared delivery has not been accepted
  * yet. Watching its records from the observation entry must leave that pending
  * fact where it is: the port marks every node request read-only, so the total,
  * requirement and run views can switch, dwell and refresh without the observed
@@ -18,10 +18,11 @@ import { addNode, freePort, openObservation } from "./p45-observe-fixture.js";
  */
 test.setTimeout(240_000);
 
-/** A requirement's ledger status, read without a marker because it never replays. */
 /** Whether the ledger recorded the delivery: recording it adds the merged commit to the requirement. */
 async function deliveryRecorded(page, dashboard, projectId, requirementId) {
-  const response = await page.request.get(
+  const response = await fixtureRequest(
+    page,
+    "get",
     `${dashboard.base}/api/projects/${encodeURIComponent(projectId)}/ledger/${encodeURIComponent(requirementId)}`
   );
   expect(response.ok(), await response.text()).toBe(true);
@@ -32,62 +33,60 @@ async function deliveryRecorded(page, dashboard, projectId, requirementId) {
 test("the three observation views read a node read-only and never replay its pending delivery", async ({
   page
 }) => {
-  const portA = await freePort();
-  let portB = await freePort();
-  while (portB === portA) portB = await freePort();
-  const origins = `http://127.0.0.1:${portA},http://127.0.0.1:${portB}`;
-  const local = await startDashboard({
-    port: portA,
-    defaultProject: false,
-    env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-  });
-  let remoteOrigin = "";
+  const local = await startConfiguredDashboard({ defaultProject: false });
   const reads = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
-    if (!remoteOrigin || url.origin !== remoteOrigin) return;
+    if (url.origin !== local.base || !/\/(developments|reviews|merges|deliveries)$/.test(url.pathname))
+      return;
     reads.push({
       method: request.method(),
       path: url.pathname,
       readOnly: request.headers()["x-formicand-read-only"]
     });
   });
-  let remote;
   try {
-    remote = await startDashboard({
-      port: portB,
-      defaultProject: false,
-      env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-    });
-    remoteOrigin = remote.base;
-    const remoteProject = await createProject(page, remote, "远程项目", `${remote.root}/remote-project`);
-    const owner = await servingBackendId(remote);
+    const project = await createProject(page, local, "交付项目", `${local.root}/project`);
+    const owner = await servingBackendId(local);
     // This host owns the merge entry, so the merged row is one it would
     // complete on its next read; nothing else on the node will do it.
-    await configureMerge(page, remote, remoteProject, `${remote.root}/remote-project`, {
+    await configureMerge(page, local, project, `${local.root}/project`, {
       executionBackendId: owner
     });
-    const pending = await seedRequirement(page, remote, remoteProject, {
+    const pending = await seedRequirement(page, local, project, {
       phase: "merged",
-      title: "远程待补投",
+      title: "待补投的合入",
       executionBackendId: owner
     });
     const requirementId = pending.requirement.requirementId;
-    const projectPath = `/api/projects/${encodeURIComponent(remoteProject.projectId)}`;
-    expect(await deliveryRecorded(page, remote, remoteProject.projectId, requirementId)).toBe(false);
+    const projectPath = `/api/projects/${encodeURIComponent(project.projectId)}`;
+    expect(await deliveryRecorded(page, local, project.projectId, requirementId)).toBe(false);
 
-    await page.goto(local.base);
-    await addNode(page, { base: remote.base, name: "远程节点", role: "internal" });
-    await openObservation(page);
+    const workRead = Promise.withResolvers();
+    const releaseWorkRead = Promise.withResolvers();
+    await page.route("**/api/projects/*/main-sessions", async (route) => {
+      if (route.request().headers()["x-formicand-read-only"] === "1") return route.fallback();
+      const response = await route.fetch();
+      workRead.resolve();
+      await releaseWorkRead.promise;
+      await route.fulfill({ response });
+    });
+    try {
+      await page.goto(local.base + "/?task=" + encodeURIComponent(pending.session.taskId));
+      await workRead.promise;
+      await openObservation(page);
+    } finally {
+      releaseWorkRead.resolve();
+    }
 
     // The overview reads the node's lists as soon as it is shown, and the
     // merged row stays where its recorded facts put it.
-    await expect(page.locator(`[data-observe-node-card="${remote.base}"]`)).toHaveAttribute(
+    await expect(page.locator(`[data-observe-node-card="${local.base}"]`)).toHaveAttribute(
       "data-status",
       "online"
     );
     const mergeCell = page.locator(
-      `[data-observe-matrix-project="${remoteProject.projectId}"] [data-matrix-stage="merge"]`
+      `[data-observe-matrix-project="${project.projectId}"] [data-matrix-stage="merge"]`
     );
     await expect(mergeCell).toHaveText("1");
 
@@ -110,19 +109,13 @@ test("the three observation views read a node read-only and never replay its pen
 
     // Nothing on the observed node wrote: the delivery is still missing and the
     // requirement is still waiting for it.
-    expect(await deliveryRecorded(page, remote, remoteProject.projectId, requirementId)).toBe(false);
+    expect(await deliveryRecorded(page, local, project.projectId, requirementId)).toBe(false);
 
-    // The same read without the marker is the work entry's: it completes the
-    // delivery, so the assertions above were about the marker, not an empty
-    // outbox.
-    const delivered = await page.request.get(`${remote.base}${projectPath}/deliveries`);
-    expect(delivered.ok(), await delivered.text()).toBe(true);
-    expect((await delivered.json()).deliveries.map((entry) => entry.mergeId)).toEqual([
-      pending.merge.mergeId
-    ]);
-    expect(await deliveryRecorded(page, remote, remoteProject.projectId, requirementId)).toBe(true);
+    // Returning to Work fetches its delivery view and resumes reconciliation.
+    await page.locator('[data-entry-mode="work"]').click();
+    await expect.poll(() => deliveryRecorded(page, local, project.projectId, requirementId)).toBe(true);
+    expect(reads.some((read) => read.path === projectPath + "/deliveries" && !read.readOnly)).toBe(true);
   } finally {
-    await remote?.stop();
     await local.stop();
   }
 });

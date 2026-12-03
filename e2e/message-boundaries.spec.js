@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 
 function deferred() {
@@ -19,7 +19,7 @@ async function finishNavigationResponse(page, response) {
 
 async function seedConversations(page, dashboard) {
   for (const taskId of ["task-a", "task-b"])
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId, goal: taskId === "task-a" ? "原会话 A" : "另一会话 B" }
     });
 }
@@ -50,7 +50,7 @@ for (const status of [200, 409])
     page.on("pageerror", (error) => errors.push(error.message));
     try {
       await seedConversations(page, dashboard);
-      const original = await (await page.request.get(`${dashboard.base}/api/tasks/task-a`)).json();
+      const original = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/task-a`)).json();
       await page.route("**/api/tasks/task-a", (route) =>
         route.fulfill({
           json: { ...original, task: { ...original.task, status: "running" }, runtime: { active: true } }
@@ -117,7 +117,7 @@ test("late follow-up 409 after completed cancellation cannot restart its task or
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await seedConversations(page, dashboard);
-    const original = await (await page.request.get(`${dashboard.base}/api/tasks/task-a`)).json();
+    const original = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/task-a`)).json();
     await page.route("**/api/tasks", async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -177,9 +177,9 @@ test("late follow-up 409 after completed cancellation cannot restart its task or
     // This toast is set only after stopTask's refresh finishes. Release the
     // interjection after the cancellation request and its local guard settle.
     await expect(page.locator("#toast")).toContainText("会话已关闭，已保存的内容保留");
-    expect((await (await page.request.get(`${dashboard.base}/api/tasks/task-a`)).json()).task.status).toBe(
-      "cancelled"
-    );
+    expect(
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/task-a`)).json()).task.status
+    ).toBe("cancelled");
 
     const rejected = page.waitForResponse((response) =>
       response.url().endsWith("/api/tasks/task-a/interject")
@@ -345,7 +345,7 @@ test("sending during delayed conversation loading uses the selected task's model
     interjectCount = 0;
   try {
     await seedConversations(page, dashboard);
-    const original = await (await page.request.get(`${dashboard.base}/api/tasks/task-a`)).json();
+    const original = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/task-a`)).json();
     await page.route("**/api/tasks/task-a", (route) =>
       route.fulfill({
         json: {

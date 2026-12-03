@@ -1,11 +1,13 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const taskId = "polish_task";
 
 async function seedConversation(page, dashboard) {
-  await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: "打磨回归会话" } });
-  const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+  await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+    data: { taskId, goal: "打磨回归会话" }
+  });
+  const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
   await page.route(`**/api/tasks/${taskId}`, (route) =>
     route.fulfill({
       json: {
@@ -47,7 +49,7 @@ async function seedConversation(page, dashboard) {
 }
 
 test("desktop chrome keeps a top drag band while pane content stays selectable", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seedConversation(page, dashboard);
     await page.goto(dashboard.base);
@@ -87,7 +89,7 @@ test("desktop chrome keeps a top drag band while pane content stays selectable",
 });
 
 test("the composer accepts typing only after the first draft restore", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     // Hold the draft lease: restoring the leased draft writes the input, so
     // the composer must refuse typing until that restore has happened.
@@ -176,7 +178,7 @@ const lowContrastText = () => {
 
 for (const theme of ["dark", "light"]) {
   test(`text keeps AA contrast in the ${theme} theme`, async ({ page }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await seedConversation(page, dashboard);
       await page.goto(dashboard.base);
@@ -212,7 +214,7 @@ for (const theme of ["dark", "light"]) {
 test("the main panel edge resizes the sidebar without a dividing line, and margins match settings", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(dashboard.base);
@@ -244,7 +246,7 @@ test("the main panel edge resizes the sidebar without a dividing line, and margi
 });
 
 test("conversation rows and steps keep their geometry on hover", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seedConversation(page, dashboard);
     await page.goto(dashboard.base);
