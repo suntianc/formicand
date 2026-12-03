@@ -1,14 +1,14 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "../test/http-request-body-fixture.mjs";
 
 test("a final local artifact link downloads its indexed file without leaving the draft", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   const taskId = "markdown_task";
   const path =
     process.platform === "win32"
@@ -25,17 +25,17 @@ test("a final local artifact link downloads its indexed file without leaving the
     const projectDirectory = join(dashboard.root, "separate-project");
     await mkdir(projectDirectory);
     const { project } = await (
-      await page.request.post(`${dashboard.base}/api/projects`, {
+      await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
         data: { projectName: "文件链接项目", projectDirectory }
       })
     ).json();
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId, goal: "合成本地链接验收", projectId: project.projectId }
     });
     const root = join(dashboard.workspaceRoot, taskId, "artifacts");
     await mkdir(join(root, "exports", "res_scene"), { recursive: true });
     await writeFile(join(root, path), bytes);
-    const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+    const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
     expect(detail.artifacts).toHaveLength(1);
     expect(detail.workspaceRoot).toBe(projectDirectory);
     expect(detail.storageRoot).toBe(dashboard.workspaceRoot);
@@ -123,7 +123,7 @@ test("a final local artifact link downloads its indexed file without leaving the
 test("HTTP link punctuation and escaped labels remain inert in the production browser renderer", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const result = await page.evaluate(async () => {
@@ -164,13 +164,13 @@ test("HTTP link punctuation and escaped labels remain inert in the production br
 // conversation over it. Holding the catalog until the typing happened makes
 // that ordering independent of machine speed.
 test("a draft typed while the first catalog loads stays in the composer", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   let releaseCatalog;
   const catalogHeld = new Promise((resolve) => {
     releaseCatalog = resolve;
   });
   try {
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "catalog_task", goal: "catalog arrives after the typing" }
     });
     // Both first-catalog paths: the event client's snapshot and the fallback read.
@@ -193,7 +193,7 @@ test("a draft typed while the first catalog loads stays in the composer", async 
 // The upload is the composer's content too, even before its attachment exists:
 // a catalog restored on top of it would retire the upload.
 test("an upload in flight when the first catalog loads keeps its attachment", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   let releaseCatalog;
   let releaseUpload;
   let uploadReached;
@@ -201,7 +201,7 @@ test("an upload in flight when the first catalog loads keeps its attachment", as
   const uploadHeld = new Promise((resolve) => (releaseUpload = resolve));
   const uploading = new Promise((resolve) => (uploadReached = resolve));
   try {
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "catalog_task", goal: "catalog arrives mid-upload" }
     });
     await page.route(/\/api\/(tasks|events\/snapshot)$/, async (route) => {
@@ -239,11 +239,11 @@ test("an upload in flight when the first catalog loads keeps its attachment", as
 // Between the backend bind and the first catalog the composer must stay on the
 // conversation the link names, or typing goes into another conversation's draft.
 test("a conversation link keeps typing that lands before the catalog", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   let releaseCatalog;
   const catalogHeld = new Promise((resolve) => (releaseCatalog = resolve));
   try {
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "linked_task", goal: "the linked conversation" }
     });
     await page.route(/\/api\/(tasks|events\/snapshot)$/, async (route) => {
@@ -268,13 +268,13 @@ test("a conversation link keeps typing that lands before the catalog", async ({ 
 // A conversation link the catalog no longer lists must not hand typed text to
 // another conversation's draft, where it would be saved but never shown again.
 test("a stale conversation link keeps early typing in the composer", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   let releaseCatalog;
   let releaseSession;
   const catalogHeld = new Promise((resolve) => (releaseCatalog = resolve));
   const sessionHeld = new Promise((resolve) => (releaseSession = resolve));
   try {
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "other_task", goal: "the fallback conversation" }
     });
     await page.route(/\/api\/session$/, async (route) => {
@@ -342,7 +342,7 @@ test("a streamed artifact link completed mid-reply opens the artifact preview be
     });
     try {
       const taskId = "stream_artifact_click";
-      await page.request.post(`${dashboard.base}/api/tasks`, {
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
         data: { taskId, goal: "流式产物链接点击验收" }
       });
       const artifactsDir = join(dashboard.workspaceRoot, taskId, "artifacts");
@@ -394,7 +394,7 @@ test("a streamed artifact link completed mid-reply opens the artifact preview be
 test("file:// project links render as file chips and open the project preview at the referenced line", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   const taskId = "file_scheme_link_task";
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -405,14 +405,14 @@ test("file:// project links render as file chips and open the project preview at
     await writeFile(join(projectDirectory, "desktop", "config.json"), '{"sample": "PROJECT_FILE_BODY"}');
     await writeFile(targetFile, "// line 1\nconst beforeApply = true;\n// line 3\n");
     const { project } = await (
-      await page.request.post(`${dashboard.base}/api/projects`, {
+      await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
         data: { projectName: "file 协议链接项目", projectDirectory }
       })
     ).json();
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId, goal: "验证 file:// 链接预览", projectId: project.projectId }
     });
-    const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+    const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
     const url = pathToFileURL(targetFile);
     const wrongDrivePath = "Z:/unrelated/artifacts/main.cjs";
     const shortPath = "...\\desktop\\config.json";

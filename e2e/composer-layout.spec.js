@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { PNG } from "pngjs";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 
@@ -177,10 +177,10 @@ test("the running composer switches one primary action and preserves the draft t
     releaseCancel = resolve;
   });
   try {
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId, goal: "停止按钮交互验收" }
     });
-    const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+    const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
     await page.route(/\/api\/models(\?.*)?$/, (route) =>
       route.fulfill({
         json: { configured: true, current: "Example-Model", models: ["Example-Model"] }

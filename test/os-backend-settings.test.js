@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { assertPrivateFile } from "./fixtures/private-file.mjs";
 import assert from "node:assert/strict";
@@ -68,7 +69,7 @@ async function readTree(root) {
 
 function api(dashboard) {
   return async (path, body) => {
-    const response = await fetch(dashboard.base + path, {
+    const response = await fixtureFetch(dashboard.base + path, {
       signal: AbortSignal.timeout(10_000),
       ...(body === undefined
         ? {}

@@ -1,9 +1,9 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { test, expect } from "@playwright/test";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const evidenceRoot = process.env.P45_EVIDENCE_DIR;
@@ -98,7 +98,7 @@ test("the sidebar plus adds a project from a local folder and from a Git clone",
     await expect(cloneGroup).toHaveCount(1);
     await expect(cloneGroup.locator(".project-name")).toHaveText("website");
     expect(await readFile(join(cloneDirectory, "release.txt"), "utf8")).toBe("release branch\n");
-    const catalog = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    const catalog = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json();
     expect(catalog.projects.map((project) => project.projectDirectory)).toHaveLength(2);
     expect(catalog.projects.map((project) => project.projectDirectory)).toEqual(
       expect.arrayContaining([localDirectory, cloneDirectory])

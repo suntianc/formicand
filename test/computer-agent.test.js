@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import { endAgentProcesses } from "./dashboard-fixture.mjs";
@@ -161,8 +166,9 @@ for (const runExit of [false, true])
         PI_CODING_AGENT_DIR: join(root, "pi"),
         PI_OFFLINE: "1"
       });
-      delete process.env.FORMICAND_API_TOKEN;
       const base = `http://127.0.0.1:${await availableLocalHttpPort()}`;
+      process.env.FORMICAND_API_TOKEN = registerFixtureBackend(base);
+      t.after(() => forgetFixtureBackend(base));
       dashboard = createDashboardApplication({
         projectRoot: resolve("."),
         port: Number(new URL(base).port),
@@ -216,7 +222,7 @@ for (const runExit of [false, true])
       dashboard.server.listen(Number(new URL(base).port), "127.0.0.1");
       await once(dashboard.server, "listening");
       const post = (path, body) =>
-        fetch(`${base}${path}`, {
+        fixtureFetch(`${base}${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body)
@@ -249,7 +255,7 @@ for (const runExit of [false, true])
       );
       let task;
       for (let index = 0; index < 600; index++) {
-        task = (await (await fetch(`${base}/api/tasks/computer-agent`)).json()).task;
+        task = (await (await fixtureFetch(`${base}/api/tasks/computer-agent`)).json()).task;
         // The Run's work ends at its turn boundary, so a successful run leaves
         // the resident Main alive; the release is checked here as well, since
         // it happens at that same boundary rather than at process exit.

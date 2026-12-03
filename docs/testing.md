@@ -30,7 +30,7 @@ node --test test/repository-checks.test.js                # 不依赖构建的�
 - `--skip-build` 只在构建和当前源码一致时用，旧 `dist/` 的通过不算数。
 - 测试数和跳过数以本次运行为准，不要引用以前的通过计数。退出码 0 不代表跳过的部分验证过。
 
-浏览器测试：
+Chromium 渲染器用例通过测试上下文加载随包页面，业务请求连接带凭据的隔离后端。Electron 用例直接使用桌面宿主。运行方式如下。
 
 ```sh
 npx playwright install chromium      # 第一次需要

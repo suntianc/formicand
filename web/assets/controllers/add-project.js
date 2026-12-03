@@ -147,18 +147,12 @@ export function createAddProjectController({
     dialog?.close();
   }
 
-  async function chooseDirectory() {
-    const desktop = globalThis.window?.formicandDesktop;
-    if (desktop?.chooseProject) return desktop.chooseProject();
-    return (await api("/api/projects/choose-directory", { method: "POST" })).projectDirectory;
-  }
-
   async function pickFolder(input, { forClone = false } = {}) {
     const openedAt = epoch;
     const button = forClone ? $("#add-project-destination-choose") : $("#add-project-directory-choose");
     button.disabled = true;
     try {
-      const selected = await chooseDirectory();
+      const selected = await window.formicandDesktop.chooseProject();
       if (!selected || panel.hidden || openedAt !== epoch) return;
       const name = forClone ? repositoryName(remoteInput().value) : "";
       input.value = name ? joinPath(selected, name) : selected;

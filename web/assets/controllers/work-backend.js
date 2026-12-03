@@ -3,7 +3,6 @@ import { createVisiblePoll } from "../ui/visible-poll.js";
 import { ui } from "../ui/language.js";
 export function createWorkBackend({
   browserSessionStorage,
-  draftStorage,
   showToast,
   getCatalog,
   connectionChanged,
@@ -12,25 +11,21 @@ export function createWorkBackend({
 }) {
   let catalogStreaming = false;
   const management = createManagementClient({
-    ...(window.formicandDesktop?.backend
-      ? {
-          hostManagedSession: true,
-          transportHeaders: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce },
-          authorizeSession: async (input) => {
-            const result = await window.formicandDesktop.backend.authorize(input);
-            if (result.error) {
-              const error = new Error(result.error.message);
-              error.code = result.error.code;
-              error.status = result.error.status;
-              throw error;
-            }
-            if (result.temporaryCredential) showToast(ui("系统密钥库不可用，本次会话凭据仅保存在内存中"));
-            return result;
-          }
-        }
-      : {}),
+    clientName: "Formicand Desktop",
+    hostManagedSession: true,
+    transportHeaders: { "x-formicand-desktop-nonce": window.formicandDesktop.transportNonce },
+    authorizeSession: async (input) => {
+      const result = await window.formicandDesktop.backend.authorize(input);
+      if (result.error) {
+        const error = new Error(result.error.message);
+        error.code = result.error.code;
+        error.status = result.error.status;
+        throw error;
+      }
+      if (result.temporaryCredential) showToast(ui("系统密钥库不可用，本次会话凭据仅保存在内存中"));
+      return result;
+    },
     storage: browserSessionStorage,
-    targetStorage: draftStorage,
     events: {
       onSnapshot: (snapshot) => getCatalog().adoptCatalogSnapshot(snapshot),
       onEvent: (record) => getCatalog().applyCatalogEvent(record),

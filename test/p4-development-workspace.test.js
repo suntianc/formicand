@@ -1,9 +1,10 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { after, before, test } from "node:test";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join, normalize, sep } from "node:path";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { promisify } from "node:util";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import {
@@ -76,7 +77,7 @@ async function repositoryState(repository) {
 const client =
   (fixture) =>
   async (path, body, method = body === undefined ? "GET" : "POST") => {
-    const response = await fetch(`${fixture.base}${path}`, {
+    const response = await fixtureFetch(`${fixture.base}${path}`, {
       method,
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -148,7 +149,7 @@ async function startSecondary(t, authority, token) {
 
 /** A request that names an authenticated remote backend, like the remote gateway does. */
 async function declaredRequest(base, token, path, body, backendId) {
-  const response = await fetch(`${base}${path}`, {
+  const response = await fixtureFetch(`${base}${path}`, {
     method: body === undefined ? "GET" : "POST",
     headers: {
       "content-type": "application/json",
@@ -302,12 +303,10 @@ for (const engine of PROJECT_DATA_ENGINES) {
       await assert.rejects(readFile(join(workspace.directory, "untracked.txt"), "utf8"));
     }
     const worktrees = await git(repository, ["worktree", "list", "--porcelain"]);
-    const checkouts = worktrees
-      .split("\n")
-      .filter((line) => line.startsWith("worktree "))
-      .map((line) => normalize(line.slice(9)));
-    assert.ok(checkouts.includes(one.workspace.directory));
-    assert.ok(checkouts.includes(two.workspace.directory));
+    const checkoutPaths = worktrees.split("\n").filter((line) => line.startsWith("worktree "));
+    const checkouts = await Promise.all(checkoutPaths.map((line) => realpath(line.slice(9))));
+    for (const workspace of [one.workspace, two.workspace])
+      assert.ok(checkouts.includes(await realpath(workspace.directory)));
 
     // The user's directory keeps its committed content, reservation, edit and
     // untracked file; only the worktree registry under .git changed.

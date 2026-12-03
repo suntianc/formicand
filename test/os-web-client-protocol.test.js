@@ -204,7 +204,6 @@ function clientFor(instance, extra = {}) {
   const client = createManagementClient({
     fetch: hostFetch(instance, extra),
     storage: memoryStorage(),
-    targetStorage: memoryStorage(),
     events: {
       onSnapshot: (snapshot) => seen.snapshots.push(snapshot),
       onEvent: (record) => seen.events.push(record),

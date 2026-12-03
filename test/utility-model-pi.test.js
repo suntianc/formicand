@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -60,7 +61,7 @@ async function fixture(t, { utilityUp = true } = {}) {
     if (utilityUp) await utility.close();
   });
   const request = async (path, body) => {
-    const response = await fetch(
+    const response = await fixtureFetch(
       dashboard.base + path,
       body === undefined
         ? undefined

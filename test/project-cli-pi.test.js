@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -76,7 +77,7 @@ test(
     await writeFile(join(oldFolder, "project-marker.txt"), "OLD_PROJECT_MARKER");
     await writeFile(join(newFolder, "project-marker.txt"), "NEW_PROJECT_MARKER");
     const api = (path, method, body) =>
-      fetch(`${dashboard.base}${path}`, {
+      fixtureFetch(`${dashboard.base}${path}`, {
         method,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body)

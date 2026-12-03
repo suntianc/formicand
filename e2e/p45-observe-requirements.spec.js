@@ -1,8 +1,8 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { test, expect } from "@playwright/test";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedRequirement } from "./p45-requirement-fixture.js";
 import { createProject, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
@@ -26,7 +26,9 @@ async function freePort() {
 }
 
 async function publishNeed(page, dashboard, projectId, { requestId, title }) {
-  const response = await page.request.post(
+  const response = await fixtureRequest(
+    page,
+    "post",
     `${dashboard.base}/api/projects/${encodeURIComponent(projectId)}/board`,
     {
       data: {
@@ -200,7 +202,7 @@ test("a long list reads each project's phases once and draws more rows as it scr
     const project = await createProject(page, node, "长列表项目", `${node.root}/long-project`);
     const path = `/api/projects/${encodeURIComponent(project.projectId)}/ledger`;
     for (let index = 1; index <= 55; index += 1) {
-      const response = await page.request.post(`${node.base}${path}`, {
+      const response = await fixtureRequest(page, "post", `${node.base}${path}`, {
         data: { action: "create", title: `需求 ${index}`, summary: `第 ${index} 条。` }
       });
       expect(response.status(), await response.text()).toBeLessThan(300);

@@ -47,11 +47,11 @@ Formicand 的底层是一套通用的多智能体协作底座，上层围绕**�
 
 ### 平台支持状态
 
-| 平台                          | 桌面客户端                   | 网页工作台 (`npm run ui`) | Computer Use                                       |
-| ----------------------------- | ---------------------------- | ------------------------- | -------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 支持                      | 已可用（浏览器 + 桌面应用）                        |
-| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 支持                      | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
-| **Linux x64**                 | 实验性源码构建（AppImage）   | 支持                      | 暂未支持（隔离浏览器可用）                         |
+| 平台                          | 桌面客户端                   | Computer Use                                       |
+| ----------------------------- | ---------------------------- | -------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 已可用（浏览器 + 桌面应用）                        |
+| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
+| **Linux x64**                 | 实验性源码构建（AppImage）   | 暂未支持（隔离浏览器可用）                         |
 
 ---
 
@@ -126,7 +126,6 @@ cd formicand
 npm ci
 
 npm run desktop   # 桌面客户端（开发模式）
-npm run ui        # 网页界面（默认 http://127.0.0.1:3880）
 ```
 
 > [!NOTE]
@@ -216,7 +215,7 @@ npm run ui        # 网页界面（默认 http://127.0.0.1:3880）
 
 ### 配置文件
 
-源码运行的 Web 按顺序读取**第一份存在的文件**（文件之间不合并）：
+独立启动后端时按顺序读取**第一份存在的文件**（文件之间不合并）：
 
 1. 环境变量 `FORMICAND_CONFIG` 指定的文件；
 2. 启动目录下的 `.formicand/config.json`；
@@ -383,7 +382,7 @@ npm run data -- restore --from ~/backups/project-data.json
 | `FORMICAND_REASONING_EFFORT`                                        | 推理强度                                    |
 | `FORMICAND_WORKSPACE`                                               | 任务数据目录，默认 `~/.formicand/workspace` |
 | `FORMICAND_PROJECT_DIR`                                             | Main 读写文件和执行命令的项目目录           |
-| `FORMICAND_UI_PORT`                                                 | 源码运行 Web 的端口，默认 `3880`            |
+| `FORMICAND_UI_PORT`                                                 | 指定本机后端端口，默认自动选择              |
 | `FORMICAND_PROJECT_DATA_ENGINE`                                     | 项目数据引擎：`sqlite` 或 `postgres`        |
 | `FORMICAND_PROJECT_DATA_SQLITE` / `FORMICAND_PROJECT_DATA_URL`      | SQLite 文件路径 / PostgreSQL 连接地址       |
 | `FORMICAND_PROJECT_DATA_AUTHORITY` / `FORMICAND_PROJECT_DATA_TOKEN` | 共享项目数据服务的地址 / 凭据               |
@@ -399,7 +398,7 @@ npm run data -- restore --from ~/backups/project-data.json
 ### 其他设置
 
 - **界面语言**：「设置 → 通用 → 语言」，支持简体中文与 English，切换后刷新页面生效。 技能可在 `SKILL.md` 的 `metadata` 里写 `summary-zh`、`summary-en` 两句简介，`/` 菜单和技能页按界面语言显示，没写时显示 `description`；模型只读 `description`。
-- **外观**：App 保存在数据目录 `appearance.json`，Web 保存在浏览器本地存储。
+- **外观**：桌面应用保存在数据目录的 `appearance.json`。
 - **App 命令搜索路径**：从 Finder 或 Dock 打开的 App 会自动将 `~/.local/bin`、Homebrew 与 `/usr/local/bin` 补入 `PATH`。
 
 ### 连接失败

@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -75,7 +76,7 @@ async function fixture(t, handle) {
     await new Promise((done) => provider.close(done));
   });
   const api = async (path, body) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       ...(body === undefined
         ? {}
         : {
@@ -248,7 +249,7 @@ test(
 test("pausing a task with no running Main is refused", { timeout: 30_000 }, async (t) => {
   const local = await fixture(t, ({ response }) => complete(response, "unused"));
   await local.api("/api/tasks", { taskId: "idle-pause", goal: "没有运行时不能暂停" });
-  const response = await fetch(`${local.base}/api/tasks/idle-pause/action`, {
+  const response = await fixtureFetch(`${local.base}/api/tasks/idle-pause/action`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ action: "pause" })

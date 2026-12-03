@@ -1,27 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-/**
- * The page's policy, with the explicitly trusted local backends as connect
- * targets. Without them a page served by one local backend may not manage
- * another, because its own CSP would refuse the fetch.
- */
-export function dashboardContentPolicy(trustedOrigins: string[] = []): string {
-  return [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob:",
-    "frame-src 'self' blob:",
-    `connect-src ${["'self'", ...trustedOrigins].join(" ")}`,
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'"
-  ].join("; ");
-}
-
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -114,21 +93,10 @@ export interface LocalCredentialPolicy {
   admit(request: IncomingMessage): void;
 }
 
-/** The environment token, for a host with no session store: keep the old single-secret check. */
-export function environmentCredentialPolicy(): LocalCredentialPolicy {
-  return {
-    admit(request) {
-      const expected = process.env.FORMICAND_API_TOKEN;
-      if (expected && !sameSecret(presentedCredential(request), expected))
-        throw new HttpError(401, "本地会话未授权", "unauthorized");
-    }
-  };
-}
-
 /**
  * Exact local client origins a browser page may manage this backend from.
  *
- * A page served by one local backend can manage another one; a browser sends
+ * A renderer attached to one local backend can manage another one; a browser sends
  * such a request with the page's Origin and needs CORS. Only the loopback
  * origins listed explicitly are accepted — no wildcard and no non-local host —
  * so the listener and the same-origin rule stay as they are for everyone else.
@@ -207,7 +175,7 @@ export function applyTrustedClientCors(response: ServerResponse, origin: string)
 export function localRequestUrl(
   request: IncomingMessage,
   dashboardUrl: string,
-  policy: LocalCredentialPolicy = environmentCredentialPolicy()
+  policy: LocalCredentialPolicy
 ): URL {
   const local = new URL(dashboardUrl);
   const host = request.headers.host;
@@ -215,7 +183,7 @@ export function localRequestUrl(
   if (host !== local.host && host !== localhost) throw new HttpError(403, "只能通过本机地址访问 Formicand");
   const origin = `${local.protocol}//${host}`;
   const requested = request.headers.origin;
-  // A page served by another trusted local backend names that origin. It is
+  // A renderer attached to another trusted local backend names that origin. It is
   // still a local client; anything else keeps the single-origin rule.
   const crossOrigin = typeof requested === "string" && requested !== origin;
   if ((crossOrigin && !trustedClientOrigin(request)) || request.headers["sec-fetch-site"] === "cross-site") {

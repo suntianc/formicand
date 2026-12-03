@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -227,7 +228,7 @@ async function provider(t, handle) {
   return { base: `http://127.0.0.1:${port}/v1`, requests, failures };
 }
 async function api(dashboard, path, body, signal) {
-  const response = await fetch(dashboard.base + path, {
+  const response = await fixtureFetch(dashboard.base + path, {
     signal,
     method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json" },
@@ -441,7 +442,7 @@ test(
     const store = new MainRequestStore(mainRequestPath(dashboard.workspaceRoot, "guard"), "guard");
     const saved = await readFile(store.filePath, "utf8");
     const attempt = async (status, code, text) => {
-      const response = await fetch(dashboard.base + "/api/tasks/guard/run", {
+      const response = await fixtureFetch(dashboard.base + "/api/tasks/guard/run", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: '{"resume":true}'
@@ -456,7 +457,7 @@ test(
       assert.equal(unchanged.task.status, "failed");
     };
     const patchProject = async (projectDirectory) => {
-      const response = await fetch(dashboard.base + "/api/projects/" + original.projectId, {
+      const response = await fixtureFetch(dashboard.base + "/api/projects/" + original.projectId, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectDirectory })

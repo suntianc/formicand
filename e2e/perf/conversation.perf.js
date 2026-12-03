@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "../renderer-test.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createTask } from "../p45-work-helpers.js";
@@ -137,7 +137,7 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     report.open = {
       totalMs: Math.round(openMs),
       detailMs: responded - clicked,
-      detailBytes: (await (await page.request.get(response.url())).body()).length,
+      detailBytes: (await (await fixtureRequest(page, "get", response.url())).body()).length,
       renderMs: Math.round(opened - responded),
       mainThread: delta(after, before),
       longtasks: probe.longtasks,
@@ -147,7 +147,7 @@ test(`a ${ROUNDS}-round conversation opens, idles, scrolls and streams`, async (
     };
 
     // Where the detail's bytes go, by top-level field and by runtime event kind.
-    const body = await (await page.request.get(response.url())).json();
+    const body = await (await fixtureRequest(page, "get", response.url())).json();
     const size = (value) => JSON.stringify(value ?? null).length;
     const events = {};
     for (const record of body.runtimeEvents || []) {

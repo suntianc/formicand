@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
@@ -105,8 +110,11 @@ async function fixture(t, handle, maxTurns = 20, env = {}) {
   await writeFile(join(root, "config.json"), "{}");
   const modelPort = await listenOnFixtureHttpPort(model);
   const port = await availableLocalHttpPort();
+  const origin = `http://127.0.0.1:${port}`;
+  const credential = registerFixtureBackend(origin);
+  t.after(() => forgetFixtureBackend(origin));
   const workspaceRoot = join(root, "workspace");
-  child = spawn(process.execPath, ["dist/src/cli/dashboard.js"], {
+  child = spawn(process.execPath, ["dist/src/cli/backend.js", "serve"], {
     cwd: resolve("."),
     stdio: ["ignore", "pipe", "pipe"],
     env: {
@@ -115,6 +123,7 @@ async function fixture(t, handle, maxTurns = 20, env = {}) {
       FORMICAND_HOME: join(root, "home"),
       FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
       FORMICAND_CONFIG: join(root, "config.json"),
+      FORMICAND_API_TOKEN: credential,
       FORMICAND_UI_PORT: String(port),
       FORMICAND_API_BASE: `http://127.0.0.1:${modelPort}`,
       FORMICAND_API_KEY: "test-key",
@@ -134,7 +143,7 @@ async function fixture(t, handle, maxTurns = 20, env = {}) {
     output += chunk;
   });
   const api = async (path, body) => {
-    const response = await fetch(
+    const response = await fixtureFetch(
       `http://127.0.0.1:${port}${path}`,
       body
         ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
@@ -222,7 +231,7 @@ test("askhuman waits for the answer and continues the same turn with it", { time
   assert.equal(requests.length, 1, "waiting for a human must not keep querying the model");
 
   const path = `/api/tasks/task/human/${question.requestId}/answer`;
-  const empty = await fetch(f.base + path, {
+  const empty = await fixtureFetch(f.base + path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ answer: " " })
@@ -364,7 +373,7 @@ test(
 
     // A reply aimed at a run that is no longer the active one is refused.
     await new LocalWorkspaceStore(f.workspaceRoot).updateTask("task", { activeRunId: "another-run" });
-    const response = await fetch(`${f.base}/api/tasks/task/human/${first.requestId}/answer`, {
+    const response = await fixtureFetch(`${f.base}/api/tasks/task/human/${first.requestId}/answer`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ answer: "PDF" })
@@ -871,7 +880,7 @@ test(
     );
 
     // The user clicking "complete" must not close a Task somebody is blocked on.
-    const response = await fetch(`${f.base}/api/tasks/task/action`, {
+    const response = await fixtureFetch(`${f.base}/api/tasks/task/action`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "complete" })
@@ -935,7 +944,7 @@ test(
     // The resident Main is still the conversation: an insertion between turns
     // opens the next one instead of being refused, and it reaches the model.
     const betweenTurns = turns.length;
-    const inserted = await fetch(`${f.base}/api/tasks/task/interject`, {
+    const inserted = await fixtureFetch(`${f.base}/api/tasks/task/interject`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ message: "空闲时再补一句" })
@@ -952,7 +961,7 @@ test(
     // is told to send an ordinary message instead of the request silently
     // doing nothing.
     await until(f.detail, (value) => !value.runtime?.mainRunning, "the idle Main to exit");
-    const response = await fetch(`${f.base}/api/tasks/task/interject`, {
+    const response = await fixtureFetch(`${f.base}/api/tasks/task/interject`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ message: "现在没有在跑" })

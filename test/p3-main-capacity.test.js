@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -67,7 +68,7 @@ async function provider(t) {
 
 function client(dashboard) {
   return async (path, body, method) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -424,7 +425,11 @@ test("concurrent external session saves never exceed the project limit", { timeo
   const refused = results.find((result) => result.status === 409);
   assert.match(refused.body.error, /上限/);
   const listed = await request(`/api/projects/${encodeURIComponent(project.projectId)}/main-sessions`);
-  assert.deepEqual(listed.body.sessions.map((session) => session.title).sort(), ["并发一", "已保存"].sort());
+  const accepted = results.find((result) => result.status === 201);
+  assert.deepEqual(
+    listed.body.sessions.map((session) => session.sessionId).sort(),
+    [first.body.session.sessionId, accepted.body.session.sessionId].sort()
+  );
   // The saved sessions still count for the quota check.
   const reduced = await setCapacity(request, { resident: 1 });
   assert.equal(reduced.status, 409, JSON.stringify(reduced.body));

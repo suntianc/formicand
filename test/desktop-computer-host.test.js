@@ -184,75 +184,71 @@ test(
   }
 );
 
-test(
-  "open development dashboard keeps ordinary API open while host control requires its instance token",
-  { timeout: 90000 },
-  async (t) => {
-    const base = await mkdtemp(join(tmpdir(), "formicand-open-dashboard-"));
-    const paths = desktopPaths(root, join(base, "home"), {});
-    await prepareDesktopData(paths, "test");
-    await writeFile(paths.configPath, "{}\n");
-    const port = await availableLocalHttpPort();
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !/^(FORMICAND_|PI_|FORMICAND_|ELECTRON_)/.test(key))
-    );
-    const child = spawn(process.execPath, [join(root, "dist/src/cli/dashboard.js")], {
-      cwd: root,
-      env: {
-        ...env,
-        FORMICAND_HOME: paths.userData,
-        FORMICAND_UI_PORT: String(port),
-        FORMICAND_HARNESS_ROOT: root,
-        FORMICAND_CONFIG: paths.configPath,
-        FORMICAND_WORKSPACE: paths.workspaceRoot,
-        FORMICAND_GLOBAL_INDEX: paths.globalIndex,
-        PI_CODING_AGENT_DIR: paths.piAgentDir,
-        FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-        FORMICAND_DISABLE_SESSION_TITLES: "1",
-        PI_OFFLINE: "1"
-      },
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    const exited = new Promise((done) => child.once("exit", done));
-    t.after(async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-      await exited;
-      await rm(base, { recursive: true, force: true });
-    });
-    let record;
-    for (let i = 0; i < 400; i++) {
-      try {
-        record = JSON.parse(await readFile(join(paths.userData, "runtime/backend-instance.json"), "utf8"));
-        break;
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      await new Promise((done) => setTimeout(done, 25));
+test("backend requires authorization for ordinary API and host operations", { timeout: 90000 }, async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "formicand-open-dashboard-"));
+  const paths = desktopPaths(root, join(base, "home"), {});
+  await prepareDesktopData(paths, "test");
+  await writeFile(paths.configPath, "{}\n");
+  const port = await availableLocalHttpPort();
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(FORMICAND_|PI_|FORMICAND_|ELECTRON_)/.test(key))
+  );
+  const child = spawn(process.execPath, [join(root, "dist/src/cli/backend.js"), "serve"], {
+    cwd: root,
+    env: {
+      ...env,
+      FORMICAND_HOME: paths.userData,
+      FORMICAND_UI_PORT: String(port),
+      FORMICAND_HARNESS_ROOT: root,
+      FORMICAND_CONFIG: paths.configPath,
+      FORMICAND_WORKSPACE: paths.workspaceRoot,
+      FORMICAND_GLOBAL_INDEX: paths.globalIndex,
+      PI_CODING_AGENT_DIR: paths.piAgentDir,
+      FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
+      FORMICAND_DISABLE_SESSION_TITLES: "1",
+      PI_OFFLINE: "1"
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  const exited = new Promise((done) => child.once("exit", done));
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    await exited;
+    await rm(base, { recursive: true, force: true });
+  });
+  let record;
+  for (let i = 0; i < 400; i++) {
+    try {
+      record = JSON.parse(await readFile(join(paths.userData, "runtime/backend-instance.json"), "utf8"));
+      break;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
     }
-    assert.ok(record);
-    const openResponse = await fetch(`${record.url}/api/backend`);
-    assert.equal(openResponse.status, 200);
-    assert.equal((await call(record, { operation: "status" }, null)).status, 403);
-    assert.equal(
-      (await call(record, { operation: "status" }, record.token, { origin: record.url })).status,
-      403
-    );
-    const hostResponse = await call(record, { operation: "status" });
-    assert.equal(hostResponse.status, 200);
-    assert.equal(typeof hostResponse.body.result.available, "boolean");
-    const attached = await connectBackend(paths, {}, process.execPath);
-    assert.equal(attached.pid, child.pid);
-    assert.equal(typeof (await attached.computer({ operation: "status" })).available, "boolean");
-    const { createBackendAuthorization } = require("../desktop/backend-authorization.cjs");
-    const authorization = createBackendAuthorization({ appRoot: root });
-    const identity = await authorization.select(paths.userData);
-    assert.equal(identity.pid, child.pid);
-    assert.equal(
-      typeof (await authorization.computerBackend(identity).computer({ operation: "status" })).available,
-      "boolean"
-    );
+    await new Promise((done) => setTimeout(done, 25));
   }
-);
+  assert.ok(record);
+  const openResponse = await fetch(`${record.url}/api/backend`);
+  assert.equal(openResponse.status, 401);
+  assert.equal((await call(record, { operation: "status" }, null)).status, 403);
+  assert.equal(
+    (await call(record, { operation: "status" }, record.token, { origin: record.url })).status,
+    403
+  );
+  const hostResponse = await call(record, { operation: "status" });
+  assert.equal(hostResponse.status, 200);
+  assert.equal(typeof hostResponse.body.result.available, "boolean");
+  const attached = await connectBackend(paths, {}, process.execPath);
+  assert.equal(attached.pid, child.pid);
+  assert.equal(typeof (await attached.computer({ operation: "status" })).available, "boolean");
+  const { createBackendAuthorization } = require("../desktop/backend-authorization.cjs");
+  const authorization = createBackendAuthorization({ appRoot: root });
+  const identity = await authorization.select(paths.userData);
+  assert.equal(identity.pid, child.pid);
+  assert.equal(
+    typeof (await authorization.computerBackend(identity).computer({ operation: "status" })).available,
+    "boolean"
+  );
+});
 
 test(
   "the host bridge opens window access by connecting and requests only the named permission",

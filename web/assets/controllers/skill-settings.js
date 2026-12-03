@@ -536,9 +536,8 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
   });
   addEl("[data-skill-choose]").addEventListener("click", async () => {
     try {
-      const result = await api("/api/projects/choose-directory", { method: "POST" });
-      if (!result.cancelled && result.projectDirectory)
-        addEl("[data-skill-folder]").value = result.projectDirectory;
+      const directory = await window.formicandDesktop.chooseProject();
+      if (directory) addEl("[data-skill-folder]").value = directory;
     } catch (error) {
       addError(error?.message || ui("无法打开文件夹选择"));
     }

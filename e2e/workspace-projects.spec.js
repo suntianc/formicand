@@ -1,12 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
 async function createProject(page, dashboard, projectName, projectDirectory) {
   await mkdir(projectDirectory, { recursive: true });
-  const response = await page.request.post(`${dashboard.base}/api/projects`, {
+  const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
     data: { projectName, projectDirectory }
   });
   expect(response.status()).toBe(201);
@@ -23,7 +23,7 @@ async function projectAction(page, projectId, name) {
 }
 const newConversationFor = (page, projectId) => page.locator(`[data-project-create="${projectId}"]`);
 const taskDetail = async (page, dashboard, taskId) =>
-  (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+  (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
 async function expectTaskProject(page, dashboard, taskId, expected) {
   const detail = await taskDetail(page, dashboard, taskId);
   for (const [field, value] of Object.entries(expected))
@@ -33,7 +33,7 @@ async function expectTaskProject(page, dashboard, taskId, expected) {
 test("creating and editing an empty project survives a service restart without creating a conversation", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   const original = join(dashboard.root, "empty-project");
   const updated = join(dashboard.root, "updated-project");
   try {
@@ -49,7 +49,9 @@ test("creating and editing an empty project survives a service restart without c
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.locator("#composer-input")).toHaveValue("创建前未发送的草稿");
-    expect((await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).projects).toEqual([]);
+    expect(
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).projects
+    ).toEqual([]);
     await page.evaluate((directory) => {
       window.formicandDesktop = { chooseProject: async () => directory };
     }, original);
@@ -67,7 +69,9 @@ test("creating and editing an empty project survives a service restart without c
     await expect(groupFor(page, projectId)).toContainText("独立项目");
     await expect(groupFor(page, projectId)).toContainText("还没有对话");
     await page.screenshot({ path: test.info().outputPath("empty-project-sidebar.png") });
-    expect((await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).tasks).toEqual([]);
+    expect((await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).tasks).toEqual(
+      []
+    );
     await page.reload();
     await expect(groupFor(page, projectId)).toBeVisible();
     dialog = await projectAction(page, projectId, "重命名项目");
@@ -75,7 +79,7 @@ test("creating and editing an empty project survives a service restart without c
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog).toBeHidden();
     // The folder has no screen any more; the API still moves an idle project.
-    const moved = await page.request.patch(`${dashboard.base}/api/projects/${projectId}`, {
+    const moved = await fixtureRequest(page, "patch", `${dashboard.base}/api/projects/${projectId}`, {
       data: { projectDirectory: updated }
     });
     expect(moved.ok()).toBe(true);
@@ -85,7 +89,7 @@ test("creating and editing an empty project survives a service restart without c
     dialog = await projectAction(page, projectId, "重命名项目");
     await expect(dialog.getByRole("textbox", { name: "项目名称" })).toHaveValue("重命名的项目");
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
-    const catalog = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    const catalog = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json();
     expect(catalog.tasks).toEqual([]);
     expect(catalog.projects).toEqual([
       expect.objectContaining({
@@ -108,7 +112,7 @@ test("project drafts inherit the selected project and canceling settings preserv
   try {
     const a = await createProject(page, dashboard, "项目 A", join(dashboard.root, "a"));
     const b = await createProject(page, dashboard, "项目 B", join(dashboard.root, "b"));
-    await page.request.post(`${dashboard.base}/api/tasks`, {
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "original", goal: "原会话", projectId: a.projectId }
     });
     await page.goto(dashboard.base);
@@ -137,7 +141,9 @@ test("project drafts inherit the selected project and canceling settings preserv
     await newConversationFor(page, b.projectId).locator("..").hover();
     await newConversationFor(page, b.projectId).click();
     await expect(page.locator("#composer-input")).toHaveValue("项目 B 的新会话草稿");
-    expect((await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).tasks).toHaveLength(1);
+    expect(
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).tasks
+    ).toHaveLength(1);
     expect(provider.requests).toHaveLength(0);
     await page.locator("#new-conversation").click();
     await expect(page.locator(".project-group.is-selected .project-name")).toHaveText("项目 B");
@@ -241,7 +247,7 @@ test("two projects use isolated real Pi working directories and reject folder ch
     const replacement = join(dashboard.root, "replacement");
     await mkdir(replacement);
     // A running conversation keeps its project: neither moving nor archiving it is allowed.
-    const move = await page.request.patch(`${dashboard.base}/api/projects/${a.projectId}`, {
+    const move = await fixtureRequest(page, "patch", `${dashboard.base}/api/projects/${a.projectId}`, {
       data: { projectDirectory: replacement }
     });
     expect(move.status()).toBe(409);
@@ -266,7 +272,7 @@ test("two projects use isolated real Pi working directories and reject folder ch
     await expect(deletion).toBeHidden({ timeout: 30_000 });
     await expect(groupFor(page, a.projectId)).toHaveCount(0);
     await expect(groupFor(page, b.projectId)).toBeVisible();
-    const remaining = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    const remaining = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json();
     expect(remaining.tasks.map((task) => task.taskId)).not.toContain(ids[0]);
   } finally {
     release();
@@ -278,12 +284,12 @@ test("two projects use isolated real Pi working directories and reject folder ch
 test("a conversation in its own folder keeps its project visible while explicit empty projects remain visible", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   const folder = join(dashboard.root, "folder-project");
   try {
     await mkdir(folder);
     const empty = await createProject(page, dashboard, "空项目", join(dashboard.root, "empty"));
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "folder-task", goal: "目录会话", workspaceRoot: folder }
     });
     expect(response.status()).toBe(201);
@@ -303,7 +309,9 @@ test("a conversation in its own folder keeps its project visible while explicit 
     await page.reload();
     await expect(page.locator("#composer-input")).toHaveValue("会话的未发送草稿");
     await expect(page.locator(".project-group.is-selected .project-row")).toHaveAttribute("title", folder);
-    await page.request.patch(`${dashboard.base}/api/tasks/folder-task`, { data: { archived: true } });
+    await fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/folder-task`, {
+      data: { archived: true }
+    });
     await page.reload();
     // The open conversation stays listed, marked archived, until the user leaves it.
     await expect(page.locator('.conversation-item[data-task="folder-task"]').locator("..")).toHaveClass(

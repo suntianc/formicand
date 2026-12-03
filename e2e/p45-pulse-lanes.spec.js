@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { fixtureRequest, expect, test } from "./renderer-test.js";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { createProject } from "./p45-work-helpers.js";
 import {
   createPulseRequirement,
@@ -382,7 +382,7 @@ test("two nodes draw pulse lanes, Subagent branches, capacity groups and a stall
 });
 
 test("a Main that finished inside the window keeps a still waveform", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const project = await createProject(page, dashboard, "收尾项目", `${dashboard.root}/finished-project`);
     const finished = await createPulseSession(page, dashboard, {
@@ -408,7 +408,7 @@ test("a Main that finished inside the window keeps a still waveform", async ({ p
       main: { from: -20, to: -10 },
       status: "waiting"
     });
-    const archiving = await page.request.patch(`${dashboard.base}/api/tasks/${archived.taskId}`, {
+    const archiving = await fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/${archived.taskId}`, {
       data: { archived: true }
     });
     expect(archiving.status(), await archiving.text()).toBe(200);

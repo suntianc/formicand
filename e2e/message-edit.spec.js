@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
@@ -85,7 +85,8 @@ for (const pause of ["restart", "stop"]) {
         await expect
           .poll(
             async () =>
-              (await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json()).runtime.active
+              (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json())
+                .runtime.active
           )
           .toBe(true);
       } else {
@@ -99,7 +100,8 @@ for (const pause of ["restart", "stop"]) {
         await expect
           .poll(
             async () =>
-              (await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json()).runtime.active
+              (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json())
+                .runtime.active
           )
           .toBe(false);
       }
@@ -116,7 +118,9 @@ for (const pause of ["restart", "stop"]) {
       await expect(page.locator("#human-questions")).toBeHidden();
       await expect(page.locator("#composer-input")).toHaveValue("保留底部草稿");
       await expect(page.locator("[data-inline-message-edit]")).toHaveCount(0);
-      const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+      const detail = await (
+        await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)
+      ).json();
       expect(detail.humanRequests[0].status).toBe("cancelled");
       const context = JSON.stringify(provider.requests.at(-1).body.messages);
       expect(context).toContain("北京今天的天气怎么样？");
@@ -157,7 +161,8 @@ test("latest message edit preserves drafts, attachments and line breaks through 
     await expect
       .poll(
         async () =>
-          (await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json()).runtime.active
+          (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json()).runtime
+            .active
       )
       .toBe(false);
     await page.locator("#composer-input").fill("UNSENT_DRAFT");
@@ -223,7 +228,8 @@ test("compact bubbles expand for editing with keyboard controls at desktop and n
     await expect
       .poll(
         async () =>
-          (await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json()).runtime.active
+          (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json()).runtime
+            .active
       )
       .toBe(false);
     const message = page.locator(".chat-message.user");
@@ -312,7 +318,8 @@ test("multiline editing grows within a bound and preserves the composer and scro
     await expect
       .poll(
         async () =>
-          (await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json()).runtime.active
+          (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json()).runtime
+            .active
       )
       .toBe(false);
     const edit = page.getByRole("button", { name: "编辑消息", exact: true });
@@ -353,7 +360,8 @@ test("opening the latest editor near the bottom does not jump the conversation",
       await expect
         .poll(
           async () =>
-            (await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json()).runtime.active
+            (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json())
+              .runtime.active
         )
         .toBe(false);
       // The page, not only the backend, has to see the round end; otherwise

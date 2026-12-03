@@ -2,7 +2,7 @@ import { test, expect, _electron as electron } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { developmentExecutable } from "./desktop-runtime-helper.js";
+import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
@@ -38,7 +38,7 @@ test("desktop appearance applies natively and preserves the live backend across 
       app.hide();
       BrowserWindow.getAllWindows().forEach((window) => window.hide());
     });
-    const page = await native.firstWindow();
+    const page = await dashboardWindow(native);
     await expect(page.locator("#composer-input")).toBeAttached();
     return page;
   };

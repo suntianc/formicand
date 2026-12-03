@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function renderSyntheticThought(page, base, firstThoughtInput) {
   // Use the shipped DOM, CSS and conversation controller, without booting the
@@ -190,7 +190,7 @@ async function renderSyntheticThought(page, base, firstThoughtInput) {
 test("completed tool batches are compact, keyboard accessible, and keep failures and active commands visible at all widths", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     for (const width of [1440, 1280, 474, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -232,7 +232,7 @@ test("completed tool batches are compact, keyboard accessible, and keep failures
 test("progress animates before tokens, during retries and between tools until completion or stop", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     for (const width of [1440, 1280, 474, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -309,7 +309,7 @@ test("progress animates before tokens, during retries and between tools until co
 test("streaming thought expansion, keyboard focus and reading position survive deltas, polling and completion", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const apiRequests = await renderSyntheticThought(page, dashboard.base);
     const segment = page.locator("details.process-segment");
@@ -389,7 +389,7 @@ test("streaming thought expansion, keyboard focus and reading position survive d
 test("collapsed thinking uses one real sentence and dense streaming keeps its row and animation continuous", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     for (const width of [1440, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -480,7 +480,7 @@ test("collapsed thinking uses one real sentence and dense streaming keeps its ro
 test("reduced motion keeps the same real thought prose and running status without a rotating animation", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const apiRequests = await renderSyntheticThought(
@@ -506,7 +506,7 @@ test("reduced motion keeps the same real thought prose and running status withou
 test("the actual model's Markdown planning heading is plain when folded and formatted when opened", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const thought =
       "**Planning project inspection and testing**\nI should read the project instructions first.";
@@ -541,7 +541,7 @@ test("the actual model's Markdown planning heading is plain when folded and form
 test("mixed thinking and tools render flat prose inline when opened and stay out of the final answer", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const apiRequests = await renderSyntheticThought(
       page,
@@ -574,7 +574,7 @@ test("mixed thinking and tools render flat prose inline when opened and stay out
 test("interrupted reasoning retains partial text and distinguishes an ended pre-tool thought from a stopped one", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     for (const stopReason of ["aborted", "error", "length"]) {
       const apiRequests = await renderSyntheticThought(page, dashboard.base);
@@ -600,7 +600,7 @@ test("interrupted reasoning retains partial text and distinguishes an ended pre-
 test("mid-round speech breaks onto its own line between collapsed live process rows that expand on click", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const apiRequests = await renderSyntheticThought(page, dashboard.base, "先读入口文件。");
     await page.evaluate(() => {

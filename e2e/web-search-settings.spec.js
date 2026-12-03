@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { openWebSearchSettings } from "./settings-helper.js";
 
@@ -17,9 +17,9 @@ test("Web search is anonymous by default, can be disabled, authenticated and cle
     await dialog.locator('[name="provider"]').selectOption("off");
     await dialog.getByRole("button", { name: "保存设置" }).click();
     await expect(dialog).toBeHidden();
-    expect((await (await page.request.get(`${dashboard.base}/api/web-search-settings`)).json()).enabled).toBe(
-      false
-    );
+    expect(
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/web-search-settings`)).json()).enabled
+    ).toBe(false);
     await openSearch(page);
     await dialog.locator('[name="provider"]').selectOption("exa");
     await dialog.getByText("高级设置 · 可选认证", { exact: true }).click();

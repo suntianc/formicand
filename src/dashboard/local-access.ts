@@ -15,8 +15,8 @@ import {
 /**
  * Local session authorization for one backend.
  *
- * M1 is a single-owner backend with several clients: the desktop host, the Web
- * UI and local tools all reach the same process. The instance token in the
+ * M1 is a single-owner backend with several clients: the desktop host and
+ * local tools all reach the same process. The instance token in the
  * instance record stays the host credential that a client uses to authorize
  * once. Authorizing mints a named session, and every later request presents
  * that session instead. Revoking a session is therefore immediate for the next
@@ -130,8 +130,7 @@ export class LocalAccess {
    */
   constructor(
     directory: string,
-    private readonly bootstrapToken: () => string | undefined,
-    private readonly localHostToken: () => string | undefined = bootstrapToken
+    private readonly bootstrapToken: () => string | undefined
   ) {
     this.directory = directory;
     this.sessionsPath = join(directory, SESSION_FILE);
@@ -287,13 +286,8 @@ export class LocalAccess {
       admit: (request) => {
         const expected = this.bootstrapToken();
         const presented = presentedCredential(request);
-        if (!presented) {
-          if (expected) throw new HttpError(401, "本地会话未授权", "unauthorized");
-          return;
-        }
+        if (!presented) throw new HttpError(401, "本地会话未授权", "unauthorized");
         if (expected && sameSecret(presented, expected)) return;
-        const localHost = this.localHostToken();
-        if (localHost && sameSecret(presented, localHost)) return;
         if (sameSecret(presented, this.runToken)) return;
         const record = this.findPresented(presented);
         if (!record) throw new HttpError(401, "本地会话未授权", "unauthorized");
@@ -312,8 +306,6 @@ export class LocalAccess {
     if (!presented) return HOST_PRINCIPAL;
     const expected = this.bootstrapToken();
     if (expected && sameSecret(presented, expected)) return HOST_PRINCIPAL;
-    const localHost = this.localHostToken();
-    if (localHost && sameSecret(presented, localHost)) return HOST_PRINCIPAL;
     if (sameSecret(presented, this.runToken))
       return { kind: "session", principalId: `session:${this.runSessionId}`, sessionId: this.runSessionId };
     const record = this.findPresented(presented);

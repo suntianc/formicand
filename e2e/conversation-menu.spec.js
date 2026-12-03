@@ -1,12 +1,14 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { sidebarDrawerToggle } from "./p45-work-helpers.js";
 
 const titles = { "menu-a": "设计方案 A", "menu-b": "建模方案 B" };
 
 async function seed(page, dashboard) {
   for (const [taskId, goal] of Object.entries(titles)) {
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal } });
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal }
+    });
     expect(response.ok()).toBe(true);
   }
   await page.route("**/api/tasks/menu-b", async (route) => {
@@ -70,7 +72,7 @@ async function expectOriginalDraft(page) {
 test("marking another conversation unread survives refresh and clears when it is opened", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     const marker = page.locator('[data-task="menu-b"] .conversation-unread');
@@ -98,7 +100,7 @@ test("marking another conversation unread survives refresh and clears when it is
 test("the menu offers rename, pin, unread, archive and delete, and quick actions keep the draft", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     const menu = await openSidebarMenu(page);
@@ -134,7 +136,7 @@ test("the menu offers rename, pin, unread, archive and delete, and quick actions
 test("pinning and renaming the selected task update the UI without fetching its history", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     const detailReads = [];
@@ -147,7 +149,7 @@ test("pinning and renaming the selected task update the UI without fetching its 
     await row.locator('[data-quick-action="pin"]').click();
     await expect(row.locator(".conversation-pin")).toHaveCount(1);
     const catalogRead = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/tasks");
-    await page.request.patch(dashboard.base + "/api/tasks/menu-a", { data: { title: "新名称" } });
+    await fixtureRequest(page, "patch", dashboard.base + "/api/tasks/menu-a", { data: { title: "新名称" } });
     await expect(page.locator("#topbar-task")).toHaveText("新名称");
     await catalogRead;
     await expect(page.locator("#composer-input")).toHaveValue("保留 A 的未发送草稿");
@@ -160,7 +162,7 @@ test("pinning and renaming the selected task update the UI without fetching its 
 test("the menu keeps keyboard focus through refresh and stays inside desktop and narrow viewports", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     for (const width of [1440, 640]) {
@@ -171,7 +173,7 @@ test("the menu keeps keyboard focus through refresh and stays inside desktop and
       await page.keyboard.press("ArrowDown");
       await expect(menu.locator('[data-session-action="pin"]')).toBeFocused();
       if (width === 1440) {
-        await page.request.patch(`${dashboard.base}/api/tasks/menu-b`, { data: { pinned: true } });
+        await fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/menu-b`, { data: { pinned: true } });
         // The catalog poll re-renders the rows under the open menu.
         await page.waitForResponse((response) => new URL(response.url()).pathname === "/api/tasks");
         await expect(
@@ -202,7 +204,7 @@ test("the menu keeps keyboard focus through refresh and stays inside desktop and
 });
 
 test("following a conversation link selects that conversation", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   let releaseTaskList;
   try {
     await seed(page, dashboard);

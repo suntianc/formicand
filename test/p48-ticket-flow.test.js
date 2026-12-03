@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -620,7 +621,7 @@ test(
     deferCleanup(t, () => dashboard.stop());
     const token = await servingToken(dashboard.root);
     const post = async (path, body, auth = false) => {
-      const response = await fetch(`${dashboard.base}${path}`, {
+      const response = await fixtureFetch(`${dashboard.base}${path}`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(auth ? { "x-formicand-token": token } : {}) },
         body: JSON.stringify(body)
@@ -682,7 +683,9 @@ test(
     const accepted = await dispatch({ task: "背景：分页从 1 开始。", developmentId, ticketId: "01" });
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     assert.equal(accepted.body.ticketId, "01");
-    const detail = await fetch(`${dashboard.base}/api/tasks/${taskId}`).then((response) => response.json());
+    const detail = await fixtureFetch(`${dashboard.base}/api/tasks/${taskId}`).then((response) =>
+      response.json()
+    );
     const queue = await new DurableScheduler(
       join(dashboard.workspaceRoot, taskId, "runs", detail.task.activeRunId, "queue.json")
     ).list();

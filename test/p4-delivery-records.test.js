@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
@@ -70,7 +71,7 @@ async function commitFile(directory, name, content) {
 }
 
 async function openAuthority(engine, dashboard) {
-  const info = await fetch(`${dashboard.base}/api/project-data`).then((response) => response.json());
+  const info = await fixtureFetch(`${dashboard.base}/api/project-data`).then((response) => response.json());
   const config =
     engine === "sqlite"
       ? { sqlite: { path: info.target } }
@@ -85,7 +86,7 @@ async function openAuthority(engine, dashboard) {
 }
 
 const client = (dashboard) => async (path, body, method) => {
-  const response = await fetch(`${dashboard.base}${path}`, {
+  const response = await fixtureFetch(`${dashboard.base}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -160,7 +161,7 @@ async function startPartitionProxy(target) {
     delete headers.connection;
     delete headers["content-length"];
     delete headers["transfer-encoding"];
-    const upstream = await fetch(`${target}${url}`, {
+    const upstream = await fixtureFetch(`${target}${url}`, {
       method: request.method,
       headers,
       ...(body.length ? { body } : {})
@@ -879,11 +880,14 @@ test(
     });
     deferCleanup(t, () => remote.close());
     const beforeNext = await observer.query("PRAGMA data_version");
-    const nextResponse = await fetch(`${dashboard.base}/api/projects/${project.projectId}/developments`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-formicand-read-only": "1" },
-      body: JSON.stringify({ action: "next", developmentId: boardDevelopment.developmentId })
-    });
+    const nextResponse = await fixtureFetch(
+      `${dashboard.base}/api/projects/${project.projectId}/developments`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-formicand-read-only": "1" },
+        body: JSON.stringify({ action: "next", developmentId: boardDevelopment.developmentId })
+      }
+    );
     assert.equal(nextResponse.status, 200, await nextResponse.text());
     assert.deepEqual(
       await observer.query("PRAGMA data_version"),

@@ -1,4 +1,4 @@
-import { test, expect, _electron as electron } from "@playwright/test";
+import { test, expect, _electron as electron } from "./renderer-test.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { release, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,7 +8,7 @@ import {
   quitDesktop,
   desktopExit
 } from "./desktop-runtime-helper.js";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { dismissModelSetup } from "./model-provider-ui.js";
 
@@ -538,35 +538,8 @@ test("content scrolled behind the title row or the settings margin never takes t
   }
 });
 
-test("the browser keeps its design margin and reserves nothing for native window controls", async ({
-  page
-}) => {
-  const dashboard = await startDashboard();
-  try {
-    await page.goto(dashboard.base);
-    await expect(page.locator("#entry-work")).toBeVisible();
-    const metrics = await page.evaluate(() => {
-      const toggle = document.querySelector("#sidebar-toggle").getBoundingClientRect();
-      const main = document.querySelector("#work-entry").getBoundingClientRect();
-      return {
-        platform: document.documentElement.dataset.desktopPlatform ?? null,
-        toggleX: Math.round(toggle.x),
-        mainX: Math.round(main.x),
-        mainY: Math.round(main.y)
-      };
-    });
-    expect(metrics.platform).toBeNull();
-    expect(metrics.toggleX).toBe(12);
-    expect(metrics.mainX).toBe(258);
-    expect(metrics.mainY).toBe(44);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
-  } finally {
-    await dashboard.stop();
-  }
-});
-
 test("settings keeps a usable return control in overlay, fullscreen and native chrome", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#entry-work")).toBeVisible();

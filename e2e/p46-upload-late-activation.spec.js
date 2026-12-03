@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 
 // The draft on screen is activated again once the page binds its backend, and
@@ -11,8 +11,8 @@ for (const firstProject of [false, true])
       modelEndpoint: "http://127.0.0.1:1/v1",
       defaultProject: firstProject
     });
-    let releaseSession;
-    const sessionGate = new Promise((resolve) => (releaseSession = resolve));
+    let releaseCatalog;
+    const catalogGate = new Promise((resolve) => (releaseCatalog = resolve));
     let releaseUpload;
     const uploadGate = new Promise((resolve) => (releaseUpload = resolve));
     let uploading = false;
@@ -23,19 +23,22 @@ for (const firstProject of [false, true])
         if (request.method() === "POST" && (url.pathname === "/api/tasks" || url.pathname.endsWith("/run")))
           sends.push(url.pathname);
       });
-      await page.route("**/api/session", async (route) => {
-        await sessionGate;
-        await route.continue();
-      });
+      // Desktop authorizes before the first upload; catalog adoption can still arrive during it.
+      for (const path of ["tasks", "events/snapshot", "events/stream*"])
+        await page.route("**/api/" + path, async (route) => {
+          await catalogGate;
+          await route.continue();
+        });
       await page.route("**/api/uploads?name=late.txt", async (route) => {
         uploading = true;
         await uploadGate;
         await route.continue();
       });
-      const bound = page.waitForRequest(/\/api\/models(\?.*)?$/);
+      const bound = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/tasks" && response.ok()
+      );
       await page.goto(dashboard.base);
-      // The composer only accepts input after the page's first activation; the
-      // session is still unbound, so the activation under test is a later one.
+      // The composer is ready before the first catalog is applied.
       await expect(page.locator("#composer-input")).toBeEditable();
       await page.locator("#file-input").setInputFiles({
         name: "late.txt",
@@ -43,7 +46,7 @@ for (const firstProject of [false, true])
         buffer: Buffer.from("late activation")
       });
       await expect.poll(() => uploading).toBe(true);
-      releaseSession();
+      releaseCatalog();
       await bound;
       if (firstProject) await expect(page.locator("#composer-project")).toBeVisible();
       // The kept upload still owns the composer: sending stays blocked until it lands.
@@ -60,7 +63,7 @@ for (const firstProject of [false, true])
       await expect(send).toHaveAttribute("title", "发送（Enter）");
       expect(sends).toEqual([]);
     } finally {
-      releaseSession();
+      releaseCatalog();
       releaseUpload();
       await dashboard.stop();
     }
@@ -121,7 +124,7 @@ test("an upload does not follow the person to another conversation", async ({ pa
   const releases = new Map();
   try {
     for (const taskId of ["upload-a", "upload-b"])
-      await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
     await page.route("**/api/uploads?name=*", async (route) => {
       const name = new URL(route.request().url()).searchParams.get("name");
       if (name === "pending.txt") await new Promise((resolve) => releases.set(name, resolve));

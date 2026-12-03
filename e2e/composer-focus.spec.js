@@ -1,11 +1,11 @@
-import { test as base, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test as base, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const taskId = "composer-focus-task";
 const otherTaskId = "composer-focus-other";
 const test = base.extend({
   dashboard: async ({}, use) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await use(dashboard);
     } finally {
@@ -16,7 +16,7 @@ const test = base.extend({
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     for (const id of [taskId, otherTaskId])
-      await page.request.post(`${dashboard.base}/api/tasks`, {
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
         data: { taskId: id, goal: id }
       });
     await page.route(/\/api\/models(\?.*)?$/, (route) =>
@@ -32,7 +32,7 @@ const test = base.extend({
 });
 
 async function runningTask(page, dashboard, { held = false } = {}) {
-  const detail = await (await page.request.get(`${dashboard.base}/api/tasks/${taskId}`)).json();
+  const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json();
   let active = false;
   let started = false;
   let settled = false;

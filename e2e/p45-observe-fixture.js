@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./renderer-test.js";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { expect } from "@playwright/test";
@@ -14,7 +15,9 @@ export async function freePort() {
 
 /** Publish one external need, as another channel would. */
 export async function publishNeed(page, dashboard, projectId, { requestId, title }) {
-  const response = await page.request.post(
+  const response = await fixtureRequest(
+    page,
+    "post",
     `${dashboard.base}/api/projects/${encodeURIComponent(projectId)}/board`,
     {
       data: {

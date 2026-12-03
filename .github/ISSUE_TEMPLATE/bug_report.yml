@@ -24,7 +24,6 @@ body:
         - Mac App / DMG
         - Windows App / NSIS
         - Linux App / AppImage
-        - Source Web / 源码 Web
         - Source App / 源码 App
     validations:
       required: true

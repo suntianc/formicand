@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -55,7 +56,7 @@ async function toolFixture(t) {
   });
   deferCleanup(t, () => dashboard.stop());
   const request = async (path, body, method = body === undefined ? "GET" : "POST") => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method,
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -252,9 +253,12 @@ test("the Main tool records and reads developments only for its own project", as
       return true;
     }
   );
-  const denied = await fetch(`${f.base}/api/projects/${encodeURIComponent(f.b.projectId)}/developments`, {
-    headers: { "x-formicand-token": f.token, "x-formicand-task-id": f.taskA }
-  });
+  const denied = await fixtureFetch(
+    `${f.base}/api/projects/${encodeURIComponent(f.b.projectId)}/developments`,
+    {
+      headers: { "x-formicand-token": f.token, "x-formicand-task-id": f.taskA }
+    }
+  );
   const deniedBody = await denied.json();
   assert.equal(denied.status, 403, JSON.stringify(deniedBody));
   assert.equal(deniedBody.code, "project_scope_denied");

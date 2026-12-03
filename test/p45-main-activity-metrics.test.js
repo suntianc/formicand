@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ const systemText = (body) =>
     .join("\n");
 
 async function api(dashboard, path, body) {
-  const response = await fetch(`${dashboard.base}${path}`, {
+  const response = await fixtureFetch(`${dashboard.base}${path}`, {
     ...(body === undefined
       ? {}
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -51,7 +52,7 @@ async function api(dashboard, path, body) {
 function readCatalogStream(dashboard, cursor) {
   const controller = new AbortController();
   const events = [];
-  const reading = fetch(`${dashboard.base}/api/events/stream?cursor=${cursor}`, {
+  const reading = fixtureFetch(`${dashboard.base}/api/events/stream?cursor=${cursor}`, {
     signal: controller.signal
   }).then(async (response) => {
     assert.equal(response.status, 200, "the subscription must be admitted at the snapshot cursor");

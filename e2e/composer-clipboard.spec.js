@@ -1,6 +1,6 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { writeFile } from "node:fs/promises";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const pasteKey = process.platform === "darwin" ? "Meta+v" : "Control+v";
 
@@ -31,13 +31,13 @@ test("trusted keyboard paste keeps mixed text, selections and per-session drafts
   page,
   context
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     for (const taskId of ["clipboard-first", "clipboard-second"])
-      await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal: taskId } });
     await page.route(/\/api\/models(\?.*)?$/, (route) =>
       route.fulfill({ json: { configured: true, current: "fixture", models: ["fixture"] } })
     );
@@ -149,7 +149,7 @@ test("the same screenshot pasted twice becomes two numbered one-line attachments
   page,
   context
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(dashboard.base);
@@ -201,7 +201,7 @@ test("the same screenshot pasted twice becomes two numbered one-line attachments
 test("cancelling an external file drag over the composer clears the drop highlight", async ({
   page
 }, testInfo) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const file = testInfo.outputPath("drag.txt");
     await writeFile(file, "drag fixture");

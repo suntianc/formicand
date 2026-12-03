@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -189,7 +190,7 @@ test("an empty catalog shows the project empty state next to the add entry", (t)
 test("the catalog reports a pending question only while Main can still be waiting", async (t) => {
   const dashboard = await startDashboard();
   t.after(() => dashboard.stop());
-  const response = await fetch(`${dashboard.base}/api/tasks`, {
+  const response = await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ taskId: "catalog-question", goal: "等待回答" })
@@ -215,12 +216,12 @@ test("the catalog reports a pending question only while Main can still be waitin
       createdAt: new Date().toISOString()
     })}\n`
   );
-  const catalog = await (await fetch(`${dashboard.base}/api/tasks`)).json();
+  const catalog = await (await fixtureFetch(`${dashboard.base}/api/tasks`)).json();
   assert.equal(catalog.tasks.find((entry) => entry.taskId === "catalog-question").pendingQuestion, true);
 
   const settled = JSON.parse(await readFile(requestPath, "utf8"));
   await writeFile(requestPath, `${JSON.stringify({ ...settled, status: "answered", answer: "继续" })}\n`);
-  const answered = await (await fetch(`${dashboard.base}/api/tasks`)).json();
+  const answered = await (await fixtureFetch(`${dashboard.base}/api/tasks`)).json();
   assert.equal(
     "pendingQuestion" in answered.tasks.find((entry) => entry.taskId === "catalog-question"),
     false

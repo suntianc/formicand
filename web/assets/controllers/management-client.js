@@ -1,8 +1,7 @@
 /**
  * The shared client for one backend's management protocol.
  *
- * The browser and the desktop renderer both drive the same backend through
- * this module: authorize a local session, read the catalog snapshot, follow its
+ * The desktop Work and Observe views use this protocol to authorize a local session, read the catalog snapshot, follow its
  * events, send change commands that stay idempotent across a lost response, and
  * switch to another backend without letting the old identity reach the new
  * view. It never touches Electron IPC and never reads backend files — only the
@@ -29,7 +28,6 @@ export const CLIENT_PROTOCOL_VERSION = "1.0";
 export const REQUIRED_CAPABILITIES = ["session.authorize", "events.snapshot", "events.stream"];
 
 const SESSION_STORE = "formicand.management.sessions.v1";
-const TARGET_STORE = "formicand.management.target.v1";
 const SELF_KEY = "self";
 
 function memoryStorage() {
@@ -95,20 +93,18 @@ function parseProtocol(text) {
  * @param {string} [options.protocolVersion]
  * @param {typeof fetch} [options.fetch]
  * @param {Storage} [options.storage]        session storage (per page lifetime)
- * @param {Storage} [options.targetStorage]  last selected backend (across reloads)
  * @param {object} [options.events]          onSnapshot/onEvent/onReset/onStatus/retryDelayMs
  * @param {(state: object) => void} [options.onStateChange]
  */
 export function createManagementClient({
   baseUrl = "",
-  clientName = "Formicand Web",
+  clientName = "Formicand",
   protocolVersion = CLIENT_PROTOCOL_VERSION,
   fetch: fetchImpl = (...args) => globalThis.fetch(...args),
   authorizeSession,
   hostManagedSession = false,
   transportHeaders = {},
   storage = memoryStorage(),
-  targetStorage = memoryStorage(),
   events = {},
   onStateChange = () => {}
 } = {}) {
@@ -421,10 +417,8 @@ export function createManagementClient({
   /**
    * Exchange the host credential for a named session.
    *
-   * The page's own backend accepts the credential the host installed (the
-   * desktop cookie) or, in local development without a token, no credential at
-   * all. A revoked session is never silently replaced: the person sees the
-   * refusal and reauthorizes.
+   * The desktop host authorizes its renderer. Observation clients use their
+   * own backend session and report revocation until explicitly reauthorized.
    */
   async function authorize({ baseUrl: target = state.baseUrl, reuse = false } = {}) {
     epoch += 1;
@@ -559,12 +553,6 @@ export function createManagementClient({
   async function switchBackend({ baseUrl: next }) {
     const target = normalizeBackendUrl(next);
     events.onReset?.({ reason: "backend_switched", backendId: null, nextBaseUrl: target });
-    try {
-      writeJson(targetStorage, TARGET_STORE, target);
-      // eslint-disable-next-line no-restricted-syntax -- a disabled storage only loses the remembered backend choice; the switch itself still connects
-    } catch {
-      /* a disabled storage only loses the remembered choice */
-    }
     return connect({ baseUrl: target, reuse: true });
   }
 
@@ -748,12 +736,6 @@ export function createManagementClient({
     update({ status: "stopped" });
   }
 
-  /** The last chosen backend, for a page booting with a remembered target. */
-  function rememberedTarget() {
-    const value = readJson(targetStorage, TARGET_STORE, "");
-    return typeof value === "string" ? value : "";
-  }
-
   return {
     state: publicState,
     connect,
@@ -768,7 +750,6 @@ export function createManagementClient({
     upload,
     openStream,
     stop,
-    rememberedTarget,
     url: absoluteUrl,
     newOperationId: operationId
   };

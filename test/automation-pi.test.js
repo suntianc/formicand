@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -55,7 +56,7 @@ test(
     });
     t.after(() => d.stop());
     const api = async (path, body) => {
-      const response = await fetch(d.base + path, {
+      const response = await fixtureFetch(d.base + path, {
         ...(body === undefined
           ? {}
           : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -95,7 +96,7 @@ test(
     assert.equal(step, 5);
     assert.equal(await readFile(join(directory, "report.md"), "utf8"), resultText);
     assert.ok(detail.artifacts.some((item) => item.relativePath === "report.md"));
-    const download = await fetch(d.base + "/api/tasks/automation/artifact?path=report.md&download=1");
+    const download = await fixtureFetch(d.base + "/api/tasks/automation/artifact?path=report.md&download=1");
     assert.equal(download.status, 200);
     assert.equal(await download.text(), resultText);
     await d.restart({ newPort: true });

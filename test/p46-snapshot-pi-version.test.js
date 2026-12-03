@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -220,7 +221,7 @@ async function dashboard(t) {
   const store = new MainRequestStore(mainRequestPath(dashboard.workspaceRoot, "retry-task"), "retry-task");
   const settle = async (status) => {
     for (let attempt = 0; attempt < 600; attempt += 1) {
-      const detail = await (await fetch(`${dashboard.base}/api/tasks/retry-task`)).json();
+      const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/retry-task`)).json();
       if (!detail.runtime.active) {
         assert.equal(detail.task.status, status, JSON.stringify(detail.task));
         return detail;
@@ -230,7 +231,7 @@ async function dashboard(t) {
     assert.fail("the real Main process did not settle");
   };
   const call = async (body) =>
-    fetch(`${dashboard.base}/api/tasks/retry-task/run`, {
+    fixtureFetch(`${dashboard.base}/api/tasks/retry-task/run`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -240,7 +241,7 @@ async function dashboard(t) {
 
 test("a real retry of an archive from another Pi version rebuilds and succeeds", async (t) => {
   const f = await dashboard(t);
-  await fetch(`${f.dashboard.base}/api/tasks`, {
+  await fixtureFetch(`${f.dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ taskId: "retry-task", goal: "原始输入" })

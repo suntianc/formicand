@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -283,7 +284,7 @@ test("GET /api/tasks/:taskId omits bulky tool bodies and /tool-call fetches full
   try {
     const taskId = "tool-detail-http";
     const runId = "run-1";
-    const created = await fetch(`${local.base}/api/tasks`, {
+    const created = await fixtureFetch(`${local.base}/api/tasks`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ taskId, goal: "按需读取工具详情", projectId: local.projectId })
@@ -341,7 +342,7 @@ test("GET /api/tasks/:taskId omits bulky tool bodies and /tool-call fetches full
     ];
     await writeFile(join(runDir, "runtime-output.log"), `${logLines.map(JSON.stringify).join("\n")}\n`);
 
-    const detailRes = await fetch(`${local.base}/api/tasks/${taskId}`);
+    const detailRes = await fixtureFetch(`${local.base}/api/tasks/${taskId}`);
     assert.equal(detailRes.status, 200);
     const detailText = await detailRes.text();
     assert.equal(detailText.includes("alpha-line\nalpha-line"), false, "task detail omits bulky args");
@@ -350,7 +351,9 @@ test("GET /api/tasks/:taskId omits bulky tool bodies and /tool-call fetches full
     const endEvent = detailBody.runtimeEvents.find((entry) => entry.payload?.type === "tool_execution_end");
     assert.equal(endEvent.payload.detailOmitted, true);
 
-    const toolRes = await fetch(`${local.base}/api/tasks/${taskId}/tool-call?callId=call-big&runId=${runId}`);
+    const toolRes = await fixtureFetch(
+      `${local.base}/api/tasks/${taskId}/tool-call?callId=call-big&runId=${runId}`
+    );
     assert.equal(toolRes.status, 200);
     const toolBody = await toolRes.json();
     assert.equal(toolBody.toolCallId, "call-big");
@@ -359,9 +362,9 @@ test("GET /api/tasks/:taskId omits bulky tool bodies and /tool-call fetches full
     assert.equal(toolBody.result.content[0].text, bigOutput);
     assert.match(toolBody.result.content[1].data, /图片二进制内容，2048 个编码字符/);
 
-    const missingRes = await fetch(`${local.base}/api/tasks/${taskId}/tool-call?callId=nope`);
+    const missingRes = await fixtureFetch(`${local.base}/api/tasks/${taskId}/tool-call?callId=nope`);
     assert.equal(missingRes.status, 404);
-    const badRes = await fetch(`${local.base}/api/tasks/${taskId}/tool-call?callId=`);
+    const badRes = await fixtureFetch(`${local.base}/api/tasks/${taskId}/tool-call?callId=`);
     assert.equal(badRes.status, 400);
   } finally {
     await local.stop();

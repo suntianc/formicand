@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../renderer-test.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createTask } from "../p45-work-helpers.js";

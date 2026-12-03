@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
 
 const toast = (page, text) => page.locator(".toast-card").filter({ hasText: text }).last();
@@ -8,7 +8,7 @@ test("switching conversations stays quiet; a Main question and a node reconnect 
   page
 }, testInfo) => {
   test.setTimeout(90_000);
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await createTask(page, dashboard, {
       taskId: "notice-report",
@@ -27,7 +27,8 @@ test("switching conversations stays quiet; a Main question and a node reconnect 
     await page.locator('.conversation-item[data-task="notice-login"]').click();
     await expect(toast(page, "评分汇总验收")).toHaveCount(0);
     expect(
-      (await (await page.request.get(`${dashboard.base}/api/tasks/notice-report`)).json()).task.status
+      (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/notice-report`)).json()).task
+        .status
     ).toBe("running");
 
     await writeHumanQuestion(dashboard, {
@@ -46,7 +47,7 @@ test("switching conversations stays quiet; a Main question and a node reconnect 
     await page.screenshot({ path: testInfo.outputPath("run-notifications-1440.png") });
     // A conversation created while the page cannot read the catalog appears
     // only if the recovered read adopts the backend's current state.
-    const added = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const added = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "notice-offline", goal: "断线期间新增", projectId: dashboard.projectId }
     });
     expect(added.ok()).toBe(true);

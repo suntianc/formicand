@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -115,7 +116,7 @@ async function memoryFixture(t, options = {}) {
   const dashboard = await startDashboard({ defaultProject: false, ...options });
   t.after(() => dashboard.stop());
   const request = async (path, body, method = body === undefined ? "GET" : "POST") => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method,
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })

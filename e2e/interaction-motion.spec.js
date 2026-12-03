@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
 /**
@@ -149,7 +149,7 @@ test("reduced motion keeps every interaction still", async ({ page }) => {
 });
 
 test("looping CSS effects sleep offscreen and the app motion setting overrides the OS", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(dashboard.base);

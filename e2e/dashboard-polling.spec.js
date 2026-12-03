@@ -1,7 +1,7 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 
 const paths = ["/api/tasks"];
 const deferred = () => {
@@ -31,7 +31,7 @@ async function instrument(page) {
   return counts;
 }
 async function post(page, base, path, data) {
-  const response = await page.request.post(base + path, { data });
+  const response = await fixtureRequest(page, "post", base + path, { data });
   expect(response.ok()).toBe(true);
   return response.json();
 }
@@ -86,11 +86,11 @@ test("a task catalog slower than the polling period still applies and preserves 
 test("unchanged detail polls retain current controls and a collapsed output pane catches up when opened", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await post(page, dashboard.base, "/api/tasks", { taskId: "stable-a", goal: "界面保持稳定" });
     const seedArtifact = async (name, content) => {
-      const detail = await (await page.request.get(`${dashboard.base}/api/tasks/stable-a`)).json();
+      const detail = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/stable-a`)).json();
       const directory = join(detail.storageRoot, "stable-a", "artifacts");
       await mkdir(directory, { recursive: true });
       await writeFile(join(directory, name), content);
@@ -136,7 +136,7 @@ test("unchanged detail polls retain current controls and a collapsed output pane
 test("streamed replies received while hidden appear on return and a late old stream cannot replace the next conversation's draft", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const records = [];
   try {
     for (const taskId of ["stream-a", "stream-b"])
@@ -255,7 +255,7 @@ test("streamed replies received while hidden appear on return and a late old str
 test("idle catalog polls skip full history while task changes and the fallback still refresh it", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await post(page, dashboard.base, "/api/tasks", { taskId: "idle-history", goal: "闲置会话" });
     await instrument(page);
@@ -279,7 +279,7 @@ test("idle catalog polls skip full history while task changes and the fallback s
       await (await response).finished();
     }
     expect(details).toBe(initial);
-    const renamed = await page.request.patch(`${dashboard.base}/api/tasks/idle-history`, {
+    const renamed = await fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/idle-history`, {
       data: { title: "外部更新" }
     });
     expect(renamed.ok()).toBe(true);

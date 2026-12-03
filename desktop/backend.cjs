@@ -10,13 +10,13 @@ const { createComputerHost } = require("./computer-host.cjs");
  *
  * The app no longer owns a private backend child: it attaches to the data
  * root's serving instance through the same lifecycle the CLI uses, so a desktop
- * launch, `backend start` and the development dashboard all resolve to one
+ * launch and `backend start` both resolve to one
  * process. The backend outlives this client — quitting the app must not stop a
  * task it already accepted — and the next launch finds the same instance again.
  *
  * The instance record is the only thing read from disk: it is the host
  * credential the renderer's local session is derived from. Business data stays
- * on the HTTP protocol the browser also uses.
+ * on the authenticated HTTP API.
  */
 
 function instancePath(paths) {
@@ -80,7 +80,6 @@ async function backendEnvironment(paths, settings) {
     FORMICAND_GLOBAL_INDEX: paths.globalIndex,
     PI_CODING_AGENT_DIR: paths.piAgentDir,
     FORMICAND_CONFIG: paths.configPath,
-    FORMICAND_UI_DIR: path.join(paths.appRoot, "web"),
     ...legacySettings
   };
 }

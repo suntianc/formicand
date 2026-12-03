@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const NODES = [
   { origin: "https://cloud.example.test", name: "云端", role: "external", state: "online" },
@@ -7,7 +7,7 @@ const NODES = [
 ];
 
 test("node cards carry the quotas of remote external nodes only and save both", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript((nodes) => {
       localStorage.setItem("formicand.nodes.v1", JSON.stringify(nodes));
@@ -57,7 +57,7 @@ test("node cards carry the quotas of remote external nodes only and save both", 
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect
       .poll(async () => {
-        const view = await (await page.request.get(`${dashboard.base}/api/main-capacity`)).json();
+        const view = await (await fixtureRequest(page, "get", `${dashboard.base}/api/main-capacity`)).json();
         return view.settings;
       })
       .toEqual({ resident: 4, continuation: 1 });
@@ -79,7 +79,7 @@ test("node cards carry the quotas of remote external nodes only and save both", 
 test("members show the owner and the notification channels and callbacks stay placeholders", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();

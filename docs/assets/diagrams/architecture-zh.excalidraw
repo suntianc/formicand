@@ -421,12 +421,12 @@
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
       "fillStyle": "solid",
-      "text": "网页工作台\n[object Object]\n工作区与多节点观测",
+      "text": "桌面渲染器\nweb/\n工作区与多节点观测",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "middle",
-      "originalText": "网页工作台\n[object Object]\n工作区与多节点观测",
+      "originalText": "桌面渲染器\nweb/\n工作区与多节点观测",
       "lineHeight": 1.3
     },
     {

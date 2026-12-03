@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -185,7 +186,7 @@ async function runMainSearch(t) {
   await writeFile(join(projectDirectory, ".gitignore"), "src/generated.txt\n");
   await writeFile(join(projectDirectory, "src", "generated.txt"), "uniqueIgnoredNeedle\n");
   await writeFile(join(projectDirectory, "long.txt"), "longPreviewNeedle" + "x".repeat(3000));
-  const projectResponse = await fetch(`${dashboard.base}/api/projects`, {
+  const projectResponse = await fixtureFetch(`${dashboard.base}/api/projects`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ projectName: "Search fixture", projectDirectory })
@@ -203,7 +204,7 @@ async function runMainSearch(t) {
     JSON.stringify({ retry: { enabled: false }, compaction: { enabled: false } })
   );
 
-  const create = await fetch(`${dashboard.base}/api/tasks`, {
+  const create = await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -213,14 +214,14 @@ async function runMainSearch(t) {
     })
   });
   assert.equal(create.status, 201, await create.text());
-  const run = await fetch(`${dashboard.base}/api/tasks/${TASK_ID}/run`, {
+  const run = await fixtureFetch(`${dashboard.base}/api/tasks/${TASK_ID}/run`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ prompt: "Use find and grep to inspect the fixture files." })
   });
   assert.equal(run.status, 202, await run.text());
   const detail = await waitFor(async () => {
-    const value = await (await fetch(`${dashboard.base}/api/tasks/${TASK_ID}`)).json();
+    const value = await (await fixtureFetch(`${dashboard.base}/api/tasks/${TASK_ID}`)).json();
     return value.runtime.active ? undefined : value;
   }, "Main turn to settle");
   assert.equal(detail.task.status, "completed", JSON.stringify(detail.task));

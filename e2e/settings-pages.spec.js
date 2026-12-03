@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { pageRequest, saveTestConnection } from "../test/model-provider-fixture.mjs";
 import { addProviderThroughUi, chooseRoleModel, openBuiltinAgent } from "./model-provider-ui.js";
@@ -74,7 +74,7 @@ test("the ten sections switch from one navigation, return to the entry and no se
 test("general preferences take effect, survive a reload and stay in their sections", async ({ page }) => {
   const dashboard = await startDashboard();
   try {
-    const response = await page.request.post(`${dashboard.base}/api/tasks`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "settings-time", goal: "时间格式验收" }
     });
     expect(response.ok()).toBe(true);
@@ -181,7 +181,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
     await chooseRoleModel(page, "executor", "acceptance-model");
     for (const role of ["main", "executor", "reviewer"])
       await expect(page.locator(`[data-agent-select="builtin:${role}"]`)).toBeVisible();
-    const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     const model = status.providers[0].models[0];
     const bound = status.modelRoles.roles.find((entry) => entry.role === "executor");
     expect(bound.host.profileId).toBe(model.profileId);
@@ -197,7 +197,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
     await agents.locator("[data-agent-effort]").selectOption("off");
     await agents.locator("[data-agent-save]").click();
     await expect(page.locator("#toast")).toContainText("已保存");
-    const saved = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const saved = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(saved.modelRoles.roles.find((entry) => entry.role === "executor").host).toEqual({
       profileId: model.profileId,
       thinkingLevel: "off"
@@ -259,7 +259,7 @@ test("a refused role change reports the reason and keeps the saved model", async
       model: "role-fixture",
       apiKey: "local-role-key"
     });
-    const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     const model = status.providers[0].models[0];
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -282,7 +282,7 @@ test("a refused role change reports the reason and keeps the saved model", async
     await expect(page.locator("#toast")).toContainText("保存被拒绝");
     // The unsaved choice stays in the form so it can be retried.
     await expect(agents.locator("[data-agent-save]")).toBeEnabled();
-    const after = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+    const after = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
     expect(after.modelRoles.roles.find((entry) => entry.role === "executor").host.profileId).toBe(
       model.profileId
     );

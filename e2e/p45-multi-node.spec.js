@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { fixtureRequest, expect, test } from "./renderer-test.js";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
@@ -14,15 +14,16 @@ async function freePort() {
 }
 
 async function createRequirement(page, dashboard, projectId, title) {
-  const response = await page.request.post(`${dashboard.base}/api/projects/${projectId}/ledger`, {
+  const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects/${projectId}/ledger`, {
     data: { action: "create", title, summary: `${title}的说明`, source: { kind: "internal" } }
   });
   expect(response.ok()).toBe(true);
 }
 
-async function stopChild(dashboard, child) {
+// Simulate the node dropping out while renderers still hold its event streams open.
+async function interruptNode(child) {
   const exited = once(child, "exit");
-  child.kill("SIGTERM");
+  child.kill("SIGKILL");
   await exited;
 }
 
@@ -150,7 +151,7 @@ test("two local nodes aggregate in observation while work stays on this machine"
     // focus on its own row instead of replacing the list.
     const remoteNodeRow = page.locator(`button[data-observe-node="${b.base}"]`);
     await remoteNodeRow.focus();
-    await stopChild(b, b.child);
+    await interruptNode(b.child);
     await expect(remoteNodeRow).toContainText("离线", { timeout: 15_000 });
     await expect(remoteNodeRow).toBeFocused();
     await expect(page.locator(`button[data-observe-node="${a.base}"]`)).not.toContainText("离线");
@@ -222,7 +223,7 @@ test("two local nodes aggregate in observation while work stays on this machine"
     await expect(page.locator("button[data-observe-node]")).toHaveCount(1);
 
     // The local node reports a stopped backend as offline and recovers.
-    await stopChild(a, a.child);
+    await interruptNode(a.child);
     await expect(page.locator(`button[data-observe-node="${a.base}"]`)).toContainText("离线", {
       timeout: 20_000
     });
@@ -249,7 +250,7 @@ test("two local nodes aggregate in observation while work stays on this machine"
     const request = await created;
     const taskId = request.postDataJSON().taskId;
     expect(taskId).toBeTruthy();
-    const remoteCatalog = await (await page.request.get(`${b.base}/api/tasks`)).json();
+    const remoteCatalog = await (await fixtureRequest(page, "get", `${b.base}/api/tasks`)).json();
     expect(remoteCatalog.tasks.some((task) => task.taskId === taskId)).toBe(false);
   } finally {
     await b?.stop();

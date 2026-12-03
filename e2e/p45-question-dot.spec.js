@@ -1,11 +1,11 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
 
 test("a Main question marks its session and its folded project until the person answers", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await createTask(page, dashboard, {
       taskId: "question-login",
@@ -52,7 +52,7 @@ test("a Main question marks its session and its folded project until the person 
 });
 
 test("deleting the selected conversation clears its question card", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await createTask(page, dashboard, {
       taskId: "question-deleted",
@@ -70,7 +70,7 @@ test("deleting the selected conversation clears its question card", async ({ pag
     await session.click();
     await expect(page.locator("#human-questions")).toContainText("这个会话删除后，问题卡还留着吗？");
 
-    const deleted = await page.request.delete(`${dashboard.base}/api/tasks/question-deleted`);
+    const deleted = await fixtureRequest(page, "delete", `${dashboard.base}/api/tasks/question-deleted`);
     expect(deleted.ok()).toBe(true);
     await expect(page.locator("#human-questions")).toBeHidden({ timeout: 15_000 });
     // This host has no model connection, so the empty work entry is the

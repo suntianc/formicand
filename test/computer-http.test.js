@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
@@ -69,11 +74,19 @@ test("a lost HTTP response after action dispatch reports unknown and never retri
   }
 });
 
-test("computer HTTP follows the desktop connection and isolates tasks, observations and stops", async () => {
+test("computer HTTP follows the desktop connection and isolates tasks, observations and stops", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-computer-http-"));
   await writeFile(join(root, "config.json"), "{}");
-  await symlink(resolve("web"), join(root, "web"));
   const port = await availableLocalHttpPort();
+  const origin = `http://127.0.0.1:${port}`;
+  const previousToken = process.env.FORMICAND_API_TOKEN;
+  const hostToken = registerFixtureBackend(origin);
+  process.env.FORMICAND_API_TOKEN = hostToken;
+  t.after(() => {
+    forgetFixtureBackend(origin);
+    if (previousToken === undefined) delete process.env.FORMICAND_API_TOKEN;
+    else process.env.FORMICAND_API_TOKEN = previousToken;
+  });
   const target = {
     pid: 11,
     windowId: 12,
@@ -138,7 +151,7 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
   await once(dashboard.server, "listening");
   const base = dashboard.dashboardUrl;
   const post = (path, body) =>
-    fetch(`${base}${path}`, {
+    fixtureFetch(`${base}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -273,12 +286,12 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
       const metadata = JSON.parse(acted.content[0].text);
       assert.equal(metadata.observation.image, undefined);
       assert.deepEqual(metadata.observation.visualFeedback, { imageIncluded: false, unchanged: true });
-      const preview = (await (await fetch(`${base}/api/tasks/computer-task/computer/preview`)).json())
+      const preview = (await (await fixtureFetch(`${base}/api/tasks/computer-task/computer/preview`)).json())
         .preview;
       assert.equal(preview.sessionId, grant.sessionId);
       assert.equal(preview.observationId, undefined);
       assert.equal(
-        (await (await fetch(`${base}/api/tasks/other-task/computer/preview`)).json()).preview,
+        (await (await fixtureFetch(`${base}/api/tasks/other-task/computer/preview`)).json()).preview,
         null
       );
       const textResult = await tools
@@ -378,16 +391,16 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
       (await post("/api/tasks/computer-task/computer/observe", { sessionId: grant.sessionId })).status,
       403
     );
-    const status = await (await fetch(`${base}/api/tasks/computer-task/computer`)).json();
+    const status = await (await fixtureFetch(`${base}/api/tasks/computer-task/computer`)).json();
     assert.equal(status.session.state, "ended");
     assert.deepEqual(effects, ["activate", "activate", "press"]);
     assert.equal(
-      (await (await fetch(`${base}/api/tasks/computer-task/computer/preview`)).json()).preview,
+      (await (await fixtureFetch(`${base}/api/tasks/computer-task/computer/preview`)).json()).preview,
       null
     );
     assert.equal(
       (
-        await fetch(`${base}/api/tasks/computer-task/computer`, {
+        await fixtureFetch(`${base}/api/tasks/computer-task/computer`, {
           headers: { origin: "https://untrusted.example" }
         })
       ).status,
@@ -412,7 +425,7 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
     const selected = (
       await (await post("/api/tasks/computer-task/computer/select", { ...target, mode: "observe" })).json()
     ).session;
-    const access = await (await fetch(`${base}/api/computer/access`)).json();
+    const access = await (await fixtureFetch(`${base}/api/computer/access`)).json();
     assert.equal(access.owner.taskId, "computer-task");
     let finished = false;
     const queued = post("/api/tasks/other-task/computer/select", { ...target, mode: "observe" }).then(
@@ -435,7 +448,7 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
       (await post("/api/tasks/other-task/computer/observe", { sessionId: other.sessionId })).status,
       403
     );
-    assert.equal((await (await fetch(`${base}/api/computer/access`)).json()).connected, false);
+    assert.equal((await (await fixtureFetch(`${base}/api/computer/access`)).json()).connected, false);
     dashboard.routePorts.computer.connect(true);
     let arrived;
     const entered = new Promise((resolve) => {
@@ -445,7 +458,11 @@ test("computer HTTP follows the desktop connection and isolates tasks, observati
     const lateBody = '{"pid":11,"windowId":12,"mode":"observe"}';
     const oldRequest = httpRequest(`${base}/api/tasks/other-task/computer/select`, {
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(lateBody) }
+      headers: {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(lateBody),
+        "x-formicand-token": hostToken
+      }
     });
     const lateResponse = new Promise((resolve, reject) => {
       oldRequest.once("response", async (response) => {

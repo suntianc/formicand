@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const reveal = (page) =>
   page.evaluate(() =>
@@ -9,7 +9,7 @@ const reveal = (page) =>
 test("a scrollbar fades in while the person scrolls, fades out after, and a reflow never shows it", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -68,7 +68,7 @@ test("a scrollbar fades in while the person scrolls, fades out after, and a refl
 });
 
 test("Windows Chromium uses buttonless webkit scrollbars that still fade per area", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();

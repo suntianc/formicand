@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startConfiguredDashboard as startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function openSettings(page) {
   await page.locator("#user-menu-button").click();
@@ -42,8 +42,8 @@ async function hostFixture(page) {
   return state;
 }
 
-test("web settings show only the selected execution host's permission state", async ({ page }) => {
-  const dashboard = await startDashboard();
+test("renderer settings show only the selected execution host's permission state", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
   let status = {
     available: true,
     screenRecording: false,
@@ -79,7 +79,7 @@ test("web settings show only the selected execution host's permission state", as
 });
 
 test("a host that asks for no system permissions shows no window access settings", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const host = await hostFixture(page);
   host.status = { ...host.status, requestablePermissions: [] };
   try {
@@ -95,7 +95,7 @@ test("a host that asks for no system permissions shows no window access settings
 });
 
 test("two buttons grant each OS permission independently and then window access is on", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const host = await hostFixture(page);
   host.status.screenRecording = false;
   host.status.accessibility = false;
@@ -140,7 +140,7 @@ test("two buttons grant each OS permission independently and then window access 
 });
 
 test("permission request failure stays retryable", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const host = await hostFixture(page);
   host.status.screenRecording = false;
   host.requestPermission = async () => {

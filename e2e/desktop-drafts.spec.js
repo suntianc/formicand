@@ -1,19 +1,15 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const { createComposerDraftStore } = createRequire(import.meta.url)("../desktop/composer-drafts.cjs");
 const preload = await readFile("desktop/preload.cjs", "utf8");
-const activeDraft = (store) => {
-  const entries = store.snapshot().entries;
-  const key = JSON.parse(entries["formicand.composer.v1:active"] || '"new"');
-  return entries[`formicand.composer.v1:${key}`];
-};
-
-async function installNativeBridge(page, store, persist, seed = false) {
+async function installNativeBridge(page, dashboard, store, persist, seed = false) {
+  const { backendId } = await (await fixtureRequest(page, "get", dashboard.base + "/api/backend")).json();
+  const prefix = `formicand.composer.v1:${backendId}:`;
   await page.exposeFunction("__persistDrafts", persist);
   const snapshot = store.snapshot();
   await page.addInitScript({
@@ -27,7 +23,7 @@ async function installNativeBridge(page, store, persist, seed = false) {
     const electron = {
       contextBridge: { exposeInMainWorld: (name, value) => { window[name] = value; } },
       ipcRenderer: {
-        sendSync: () => snapshot,
+        sendSync: () => ({ drafts: snapshot }),
         on: (channel, handler) => { listeners[channel] = handler; },
         invoke: async (channel, ...args) => {
           if (channel === "formicand:save-composer-drafts") return window.__persistDrafts(args[0], location.origin);
@@ -38,10 +34,16 @@ async function installNativeBridge(page, store, persist, seed = false) {
     };
     window.__sendNative = (channel, ...args) => listeners[channel]?.({}, ...args);
     (function(require, process) { ${preload} })((name) => electron, { platform: "darwin", env: {} });
-    const active = JSON.parse(localStorage.getItem("formicand.composer.v1:active") || '"new"');
-    window.__draftAtPreload = localStorage.getItem("formicand.composer.v1:" + active);
+    const prefix = ${JSON.stringify(prefix)};
+    const active = JSON.parse(localStorage.getItem(prefix + "active"));
+    window.__draftAtPreload = localStorage.getItem(prefix + active);
   })();`
   });
+  return () => {
+    const entries = store.snapshot().entries;
+    const key = entries[prefix + "active"];
+    return key && entries[prefix + JSON.parse(key)];
+  };
 }
 
 test("desktop preload restores drafts before page modules on a new origin and refuses a failed close save", async ({
@@ -49,7 +51,7 @@ test("desktop preload restores drafts before page modules on a new origin and re
   context
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-chromium-draft-profile-"));
-  const first = await startDashboard();
+  const first = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   let fail = false;
@@ -58,17 +60,17 @@ test("desktop preload restores drafts before page modules on a new origin and re
     await store.save(entries, origin);
   };
   try {
-    await installNativeBridge(page, store, persist);
+    const activeDraft = await installNativeBridge(page, first, store, persist);
     await page.goto(first.base);
     await page.locator("#composer-input").fill("修改模型并重启服务后继续这份任务草稿");
-    await expect.poll(() => activeDraft(store)).toContain("修改模型并重启服务");
+    await expect.poll(() => activeDraft()).toContain("修改模型并重启服务");
     await page.evaluate(() => localStorage.setItem("other-source-setting", "do-not-transfer"));
     const originalOrigin = first.base;
     await page.close();
     await first.restart({ newPort: true });
     expect(first.base).not.toBe(originalOrigin);
     const restored = await context.newPage();
-    await installNativeBridge(restored, store, persist, true);
+    await installNativeBridge(restored, first, store, persist, true);
     await restored.goto(first.base);
     await expect(restored.locator("#composer-input")).toHaveValue("修改模型并重启服务后继续这份任务草稿");
     expect(await restored.evaluate(() => JSON.parse(window.__draftAtPreload).text)).toContain(
@@ -94,11 +96,11 @@ test("the native draft bridge captures async attachment saves and programmatic c
   page
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-programmatic-drafts-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   try {
-    await installNativeBridge(page, store, (entries, origin) => store.save(entries, origin));
+    await installNativeBridge(page, dashboard, store, (entries, origin) => store.save(entries, origin));
     await page.goto(dashboard.base);
     await page.evaluate(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -129,11 +131,13 @@ test("real composer attachment changes reach the desktop mirror and memory-only 
   page
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-composer-storage-recovery-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   try {
-    await installNativeBridge(page, store, (entries, origin) => store.save(entries, origin));
+    const activeDraft = await installNativeBridge(page, dashboard, store, (entries, origin) =>
+      store.save(entries, origin)
+    );
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("保留这份草稿");
     await page.locator("#file-input").setInputFiles({
@@ -141,9 +145,9 @@ test("real composer attachment changes reach the desktop mirror and memory-only 
       mimeType: "text/plain",
       buffer: Buffer.from("异步读取的完整附件")
     });
-    await expect.poll(() => activeDraft(store)).toContain("async-notes.txt");
+    await expect.poll(() => activeDraft()).toContain("async-notes.txt");
     await page.getByRole("button", { name: "移除 async-notes.txt", exact: true }).click();
-    await expect.poll(() => JSON.parse(activeDraft(store)).attachments.length).toBe(0);
+    await expect.poll(() => JSON.parse(activeDraft()).attachments.length).toBe(0);
     await page.evaluate(() => {
       window.__restoreStorageWrite = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -156,13 +160,13 @@ test("real composer attachment changes reach the desktop mirror and memory-only 
     await page.evaluate(() => window.__sendNative("formicand:prepare-close", "quota-refuse-close"));
     await expect.poll(() => page.evaluate(() => window.__lastDraftAck)).toBe(false);
     await expect(page.locator("#composer-input")).toHaveValue("存储配额失败后的最新内存草稿");
-    expect(activeDraft(store)).not.toContain("最新内存草稿");
+    expect(activeDraft()).not.toContain("最新内存草稿");
     await page.evaluate(() => {
       Storage.prototype.setItem = window.__restoreStorageWrite;
       window.__sendNative("formicand:prepare-close", "quota-recovered-close");
     });
     await expect.poll(() => page.evaluate(() => window.__lastDraftAck)).toBe(true);
-    expect(JSON.parse(activeDraft(store)).text).toBe("存储配额失败后的最新内存草稿");
+    expect(JSON.parse(activeDraft()).text).toBe("存储配额失败后的最新内存草稿");
   } finally {
     await dashboard.stop();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -173,11 +177,13 @@ test("an attachment still being read keeps the window open until its complete te
   page
 }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-pending-attachment-close-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   try {
-    await installNativeBridge(page, store, (entries, origin) => store.save(entries, origin));
+    const activeDraft = await installNativeBridge(page, dashboard, store, (entries, origin) =>
+      store.save(entries, origin)
+    );
     let release;
     const pending = new Promise((resolve) => (release = resolve));
     let received = false;
@@ -202,14 +208,16 @@ test("an attachment still being read keeps the window open until its complete te
     await expect(page.locator("#attachment-strip")).toContainText("still-reading.txt");
     await page.evaluate(() => window.__sendNative("formicand:prepare-close", "complete-attachment"));
     await expect.poll(() => page.evaluate(() => window.__lastDraftAck)).toBe(true);
-    expect(JSON.parse(activeDraft(store))).toMatchObject({
+    expect(JSON.parse(activeDraft())).toMatchObject({
       text: "带完整附件的退出草稿",
       attachments: [{ name: "still-reading.txt", kind: "text" }]
     });
-    const savedFile = JSON.parse(activeDraft(store)).attachments[0];
+    const savedFile = JSON.parse(activeDraft()).attachments[0];
     expect(
       (
-        await (await page.request.get(`${dashboard.base}/api/uploads/${savedFile.uploadId}`)).body()
+        await (
+          await fixtureRequest(page, "get", `${dashboard.base}/api/uploads/${savedFile.uploadId}`)
+        ).body()
       ).toString()
     ).toBe("必须完整保存的附件首尾");
   } finally {
@@ -220,7 +228,7 @@ test("an attachment still being read keeps the window open until its complete te
 
 test("a kept upload still blocks closing after its draft is activated again", async ({ page }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-kept-upload-close-"));
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const store = createComposerDraftStore(root);
   await store.load();
   let releaseCatalog;
@@ -229,7 +237,7 @@ test("a kept upload still blocks closing after its draft is activated again", as
   const uploadGate = new Promise((resolve) => (releaseUpload = resolve));
   let uploading = false;
   try {
-    await installNativeBridge(page, store, (entries, origin) => store.save(entries, origin));
+    await installNativeBridge(page, dashboard, store, (entries, origin) => store.save(entries, origin));
     // Hold the catalog so the first project selects the visible draft after the
     // upload has already started.
     await page.route("**/api/tasks", async (route) => {

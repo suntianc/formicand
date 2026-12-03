@@ -1,3 +1,8 @@
+import {
+  registerFixtureBackend,
+  forgetFixtureBackend,
+  fixtureFetch
+} from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
@@ -115,9 +120,9 @@ test(
         PI_CODING_AGENT_DIR: join(root, "pi"),
         PI_OFFLINE: "1"
       });
-      delete process.env.FORMICAND_API_TOKEN;
       const port = await availableLocalHttpPort();
       base = `http://127.0.0.1:${port}`;
+      process.env.FORMICAND_API_TOKEN = registerFixtureBackend(base);
       dashboard = createDashboardApplication({
         projectRoot: resolve("."),
         port,
@@ -147,7 +152,7 @@ test(
       dashboard.server.listen(port, "127.0.0.1");
       await once(dashboard.server, "listening");
       const post = (path, body) =>
-        fetch(`${base}${path}`, {
+        fixtureFetch(`${base}${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body)
@@ -169,7 +174,7 @@ test(
       let task;
       const deadline = Date.now() + 140_000;
       do {
-        task = (await (await fetch(`${base}/api/tasks/cua-script-agent`)).json()).task;
+        task = (await (await fixtureFetch(`${base}/api/tasks/cua-script-agent`)).json()).task;
         // A resident Main remains available after its completed turn.
         if (["completed", "failed"].includes(task.status)) break;
         await delay(150);
@@ -197,7 +202,7 @@ test(
       assert.equal(cancelled.dispatchStatus, "unknown");
       assert.equal(cancelled.vmReset, true);
       assert.equal(cancelled.requiresObservation, true);
-      const detail = await (await fetch(`${base}/api/tasks/cua-script-agent`)).json();
+      const detail = await (await fixtureFetch(`${base}/api/tasks/cua-script-agent`)).json();
       const failedTool = detail.runtimeEvents.find(
         (event) =>
           event.payload.type === "tool_execution_end" &&
@@ -244,7 +249,7 @@ test(
       // this process through stdio until the idle timeout.
       await (
         base
-          ? fetch(`${base}/api/tasks/cua-script-agent/action`, {
+          ? fixtureFetch(`${base}/api/tasks/cua-script-agent/action`, {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ action: "cancel" })
@@ -257,6 +262,7 @@ test(
       await new Promise((done) => model.close(done));
       for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
       Object.assign(process.env, previous);
+      if (base) forgetFixtureBackend(base);
       // A process that was just ended can write one last record; retry the
       // removal instead of failing a test whose assertions already passed.
       await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });

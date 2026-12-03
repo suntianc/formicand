@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { once } from "node:events";

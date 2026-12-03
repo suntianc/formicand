@@ -906,8 +906,8 @@
 <g>
 <path d="M 55.7 248.3 Q 130.8 248.2, 205.8 248.3 Q 217.8 248.3, 217.8 260.3 Q 218.0 292.2, 217.8 323.8 Q 217.8 335.8, 205.8 335.8 Q 130.6 335.9, 55.7 335.8 Q 43.7 335.8, 43.7 323.8 Q 43.6 291.9, 43.7 260.3 Q 43.7 248.3, 55.7 248.3" fill="#142638"/>
 <path d="M 56.4 247.5 Q 131.2 247.2, 205.2 247.5 Q 217.2 247.5, 217.2 259.5 Q 216.8 292.1, 217.2 324.7 Q 217.2 336.7, 205.2 336.7 Q 130.8 337.0, 56.4 336.7 Q 44.4 336.7, 44.4 324.7 Q 44.5 291.9, 44.4 259.5 Q 44.4 247.5, 56.4 247.5 M 55.8 247.7 Q 130.9 248.0, 206.4 247.7 Q 218.4 247.7, 218.4 259.7 Q 218.4 292.2, 218.4 324.3 Q 218.4 336.3, 206.4 336.3 Q 131.2 336.3, 55.8 336.3 Q 43.8 336.3, 43.8 324.3 Q 43.6 291.8, 43.8 259.7 Q 43.8 247.7, 55.8 247.7" fill="none" stroke="#74c0fc" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="131" y="277.8" text-anchor="middle" class="ex-node-title" font-size="15" fill="#eef0f4">网页工作台</text>
-<text x="131" y="297.8" text-anchor="middle" class="ex-mono" font-size="11.7" fill="#a0a8b8">npm run ui</text>
+<text x="131" y="277.8" text-anchor="middle" class="ex-node-title" font-size="15" fill="#eef0f4">桌面渲染器</text>
+<text x="131" y="297.8" text-anchor="middle" class="ex-mono" font-size="11.7" fill="#a0a8b8">web/</text>
 <text x="131" y="315.8" text-anchor="middle" class="ex-node-line" font-size="12.2" fill="#a0a8b8">工作区与多节点观测</text>
 </g>
 <g>

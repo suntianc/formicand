@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -56,7 +57,7 @@ async function fixture(t, api, handle, env = {}) {
     JSON.stringify({ retry: { enabled: false }, compaction: { enabled: false } })
   );
   async function call(path, body) {
-    const response = await fetch(`${dashboard.base}/api/tasks/edit-task${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}/api/tasks/edit-task${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -64,7 +65,7 @@ async function fixture(t, api, handle, env = {}) {
     return { status: response.status, payload: await response.json() };
   }
   async function detail() {
-    const response = await fetch(`${dashboard.base}/api/tasks/edit-task`);
+    const response = await fixtureFetch(`${dashboard.base}/api/tasks/edit-task`);
     const value = await response.json();
     assert.equal(response.status, 200, JSON.stringify(value));
     return value;
@@ -97,7 +98,7 @@ async function fixture(t, api, handle, env = {}) {
     }
     assert.fail("Real Pi edit run did not settle");
   }
-  const created = await fetch(`${dashboard.base}/api/tasks`, {
+  const created = await fixtureFetch(`${dashboard.base}/api/tasks`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ taskId: "edit-task", goal: "PREFIX_INPUT" })
@@ -174,7 +175,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
       assert.equal((await f.edit(original, "NEW_WEATHER_INPUT_BEIJING", [], editId)).status, 202);
       assert.equal(f.requests.length, 2);
       const archive = await (
-        await fetch(
+        await fixtureFetch(
           `${f.dashboard.base}/api/tasks/edit-task/message-versions/${edited.conversationVersions[0].versionId}`
         )
       ).json();
@@ -225,16 +226,20 @@ for (const api of ["openai-completions", "openai-responses"]) {
     assert.equal(edited.conversationVersions[0].currentMessageId, edited.editableMessage.messageId);
     assert.equal(edited.conversationVersions[0].messages, undefined);
     assert.equal(edited.conversationVersions[0].runtimeEvents, undefined);
-    const archiveResponse = await fetch(
+    const archiveResponse = await fixtureFetch(
       `${f.dashboard.base}/api/tasks/edit-task/message-versions/${edited.conversationVersions[0].versionId}`
     );
     assert.equal(archiveResponse.status, 200);
     const archive = await archiveResponse.json();
     assert.ok(archive.messages.some((message) => message.id === sourceMessageId));
     assert.match(JSON.stringify(archive), /OLD_ANSWER/);
-    const missing = await fetch(`${f.dashboard.base}/api/tasks/edit-task/message-versions/${randomUUID()}`);
+    const missing = await fixtureFetch(
+      `${f.dashboard.base}/api/tasks/edit-task/message-versions/${randomUUID()}`
+    );
     assert.equal(missing.status, 404);
-    const malformed = await fetch(`${f.dashboard.base}/api/tasks/edit-task/message-versions/invalid%2Fpath`);
+    const malformed = await fixtureFetch(
+      `${f.dashboard.base}/api/tasks/edit-task/message-versions/invalid%2Fpath`
+    );
     assert.equal(malformed.status, 400);
     assert.doesNotMatch(JSON.stringify(edited.messages), /OLD_INPUT|OLD_ANSWER/);
     const versions = JSON.parse(

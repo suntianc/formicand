@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const taskId = "composer-visibility";
 const marker = "上一轮输出的最后一句必须保持可见。";
@@ -8,7 +8,9 @@ const draft = Array.from({ length: 12 }, (_, i) => `第二轮要求 ${i + 1}：�
 );
 
 async function setup(page, dashboard) {
-  await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: "多轮输入可见性" } });
+  await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+    data: { taskId, goal: "多轮输入可见性" }
+  });
   await page.route(`**/api/tasks/${taskId}`, async (route) => {
     const response = await route.fetch();
     const detail = await response.json();
@@ -69,7 +71,7 @@ async function expectUncovered(page) {
 test("typing the next round, adding an attachment and shrinking the draft keep the last answer above the composer at every width", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await setup(page, dashboard);
     for (const width of [1440, 1280, 474, 320]) {
@@ -115,7 +117,7 @@ test("typing the next round, adding an attachment and shrinking the draft keep t
 });
 
 test("growing the next-round draft preserves the position while reading older output", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await setup(page, dashboard);
     const scroll = page.locator("#conversation");

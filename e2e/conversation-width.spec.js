@@ -1,9 +1,9 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function seed(page, dashboard, { failed = false } = {}) {
   const taskId = "reading-width";
-  await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal: "阅读列验收" } });
+  await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, { data: { taskId, goal: "阅读列验收" } });
   const user = { role: "user", timestamp: 1, content: "请核对这份合成报告。" };
   let humanQuestion;
   const answer = {
@@ -93,7 +93,7 @@ async function checkColumn(page) {
 }
 
 test("failure recovery stays within the shared column", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard, { failed: true });
     for (const width of [1440, 2560, 320]) {
@@ -114,7 +114,7 @@ test("failure recovery stays within the shared column", async ({ page }) => {
 test("reading columns stay within the viewport across desktop and mobile breakpoints", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.emulateMedia({ colorScheme: "light" });
     await seed(page, dashboard);

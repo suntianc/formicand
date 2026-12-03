@@ -1,8 +1,8 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { agentDisplayName } from "../web/assets/agent-names.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { openObservation } from "./p45-observe-fixture.js";
 import { REMOTE_BACKEND, configureMerge, seedRequirement } from "./p45-requirement-fixture.js";
 
@@ -21,11 +21,11 @@ test.setTimeout(120_000);
 test("tickets and the phase they set show in the work panel, the detail and the overview", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const response = await page.request.post(`${dashboard.base}/api/projects`, {
+    const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "票的显示", projectDirectory: directory }
     });
     expect(response.status(), await response.text()).toBeLessThan(300);
@@ -37,7 +37,9 @@ test("tickets and the phase they set show in the work panel, the detail and the 
     });
     const developmentId = records.development.developmentId;
     const tickets = async (body) => {
-      const result = await page.request.post(
+      const result = await fixtureRequest(
+        page,
+        "post",
         `${dashboard.base}/api/projects/${encodeURIComponent(project.projectId)}/developments`,
         {
           data: { action: "write_tickets", developmentId, ...body },

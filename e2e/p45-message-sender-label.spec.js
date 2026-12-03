@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 async function bootRenderer(page, base) {
   await page.route("**/app.js", (route) =>
@@ -14,7 +14,7 @@ async function bootRenderer(page, base) {
 test("assistant replies render as body text without a sender label, keeping thinking and tool activity", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bootRenderer(page, dashboard.base);
     await page.evaluate(async () => {
@@ -84,7 +84,7 @@ test("assistant replies render as body text without a sender label, keeping thin
 });
 
 test("a streaming reply shows its state without a sender label", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await bootRenderer(page, dashboard.base);
     await page.evaluate(async () => {

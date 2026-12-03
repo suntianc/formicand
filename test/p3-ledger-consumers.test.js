@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir } from "node:fs/promises";
@@ -57,7 +58,7 @@ async function toolFixture(t) {
   });
   t.after(() => dashboard.stop());
   const request = async (path, body, method = "POST") => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method,
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -158,7 +159,7 @@ test("the Main tool reads and writes only the current project through the produc
   assert.ok(!ignored.requirements.some((requirement) => requirement.requirementId === requirementId));
 
   // A crafted project URL with another Task's scope header is refused.
-  const denied = await fetch(`${f.base}/api/projects/${encodeURIComponent(f.b.projectId)}/ledger`, {
+  const denied = await fixtureFetch(`${f.base}/api/projects/${encodeURIComponent(f.b.projectId)}/ledger`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

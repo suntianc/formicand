@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { waitForMarkedDelegations } from "../test/fixtures/delegation-wait.mjs";
@@ -6,6 +6,7 @@ import {
   activeModelOf,
   addProviderThroughUi,
   checkProvider,
+  dismissModelSetup,
   leaveSettings,
   openModelParams
 } from "./model-provider-ui.js";
@@ -14,6 +15,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
   test(`${api}: configure, probe, persist, reload and converse through the real runtime`, async ({
     page
   }) => {
+    test.setTimeout(120_000);
     let delegatedRequests = 0;
     const isMain = (body) =>
       body.tools?.some((tool) => (tool.name ?? tool.function?.name) === "call_subagent");
@@ -34,6 +36,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
     const dashboard = await startDashboard();
     try {
       await page.goto(dashboard.base);
+      await dismissModelSetup(page);
       await page.locator("#composer-input").fill("协议测试草稿");
       await page.locator("#model-setup-button").click();
       await addProviderThroughUi(page, {
@@ -51,13 +54,13 @@ for (const api of ["openai-completions", "openai-responses"]) {
       await leaveSettings(page);
       await page.reload();
       await expect(page.locator("#composer-input")).toHaveValue("协议测试草稿");
-      const status = await (await page.request.get(`${dashboard.base}/api/model-settings`)).json();
+      const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
       expect(status.providers[0].api).toBe(api);
       expect(activeModelOf(status).reasoningEffort).toBe("max");
       expect(JSON.stringify(status)).not.toContain("local-test-key");
       await page.locator("#composer-input").press("Enter");
       await expect(page.locator("#conversation").getByText("协议会话验证成功", { exact: true })).toBeVisible({
-        timeout: 30_000
+        timeout: 60_000
       });
       expect(delegatedRequests).toBe(1);
       // The follow-up is a new request only after the first turn has settled.

@@ -1,7 +1,7 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import {
   configureMerge,
   publishNamedArtifact,
@@ -14,11 +14,11 @@ import {
 test("usage stays folded until asked, and diff and attachments preview inside the work entry", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "预览验收", projectDirectory: directory }
     });
     expect(created.status()).toBeLessThan(300);
@@ -169,11 +169,11 @@ test("usage stays folded until asked, and diff and attachments preview inside th
 test("a changed image opens in the image viewer, from its row and from the whole change", async ({
   page
 }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "图片改动", projectDirectory: directory }
     });
     expect(created.status()).toBeLessThan(300);
@@ -210,11 +210,11 @@ test("a changed image opens in the image viewer, from its row and from the whole
 });
 
 test("an exported artifact keeps its friendly name in the panel and the drawer", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "导出命名", projectDirectory: directory }
     });
     expect(created.status()).toBeLessThan(300);
@@ -257,12 +257,12 @@ test("an exported artifact keeps its friendly name in the panel and the drawer",
 });
 
 test("a message attachment still opens the preview at the narrow desktop width", async ({ page }) => {
-  const dashboard = await startDashboard({ defaultProject: false });
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     await page.setViewportSize({ width: 800, height: 700 });
     const directory = join(dashboard.root, "project");
     await mkdir(directory, { recursive: true });
-    const created = await page.request.post(`${dashboard.base}/api/projects`, {
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
       data: { projectName: "窄窗口预览", projectDirectory: directory }
     });
     expect(created.status()).toBeLessThan(300);
@@ -279,7 +279,11 @@ test("a message attachment still opens the preview at the narrow desktop width",
       content: "# 窄窗口\n"
     });
     const detail = await (
-      await page.request.get(`${dashboard.base}/api/tasks/${encodeURIComponent(records.session.taskId)}`)
+      await fixtureRequest(
+        page,
+        "get",
+        `${dashboard.base}/api/tasks/${encodeURIComponent(records.session.taskId)}`
+      )
     ).json();
     const absolute = join(detail.storageRoot, records.session.taskId, "artifacts", relativePath);
     await seedAssistantMessage(page, dashboard, records.session.taskId, `[验收记录](<${absolute}>)`);

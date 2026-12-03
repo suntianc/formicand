@@ -1,9 +1,8 @@
 // Runs before styles for the first paint, then attaches only the settings control.
 (() => {
-  const key = "formicand.appearance";
   const materialKey = "formicand.window-material";
-  const host = window.formicandDesktop?.appearance;
-  const windowMaterial = window.formicandDesktop?.windowMaterial?.material;
+  const host = window.formicandDesktop.appearance;
+  const windowMaterial = window.formicandDesktop.windowMaterial?.material;
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   const valid = (value) => ["system", "light", "dark"].includes(value);
   const validTheme = (value) => ["light", "dark"].includes(value);
@@ -16,27 +15,15 @@
   } catch {
     /* The host material stays on. */
   }
-  // New Web sessions start in the product's dark workspace; an existing
-  // explicit preference still wins immediately below.
-  let preference = "dark";
-  let hostEffective;
+  let preference = valid(host.initial?.preference) ? host.initial.preference : "system";
+  let hostEffective = validTheme(host.initial?.effective) ? host.initial.effective : undefined;
   let effective;
   let pending = 0;
   let revision = 0;
   let hostRevision = 0;
-  try {
-    const saved = host ? host.initial : { preference: localStorage.getItem(key) };
-    if (valid(saved?.preference)) preference = saved.preference;
-    if (validTheme(saved?.effective)) hostEffective = saved.effective;
-    // eslint-disable-next-line no-restricted-syntax -- localStorage.getItem throws in a storage-restricted session; the page must still paint with the system theme
-  } catch {
-    // Storage-unavailable sessions retain the system fallback, so a browser
-    // privacy restriction never locks the page to an unchangeable theme.
-    preference = "system";
-  }
   let confirmedPreference = preference;
   function paintMaterial() {
-    // A host window material replaces the painted backdrop; the browser keeps it.
+    // Use the painted backdrop when the host provides no native material.
     document.documentElement.dataset.windowMaterial =
       materialAvailable && materialPreference === "on" ? windowMaterial : "none";
     const toggle = document.querySelector("#window-material-toggle");
@@ -59,7 +46,7 @@
     window.dispatchEvent(new CustomEvent("formicand:appearance", { detail: { preference, effective } }));
   }
   paint();
-  host?.onChange((value) => {
+  host.onChange((value) => {
     if (valid(value?.preference)) {
       hostRevision++;
       confirmedPreference = value.preference;
@@ -73,13 +60,6 @@
   media.addEventListener("change", () => {
     if (preference === "system") paint();
   });
-  window.addEventListener("storage", (event) => {
-    if (!host && (event.key === key || event.key === null)) {
-      preference = valid(event.newValue) ? event.newValue : "system";
-      confirmedPreference = preference;
-      paint();
-    }
-  });
   async function choose(next) {
     if (!valid(next)) return;
     const currentRevision = ++revision;
@@ -88,23 +68,21 @@
     paint();
     const status = document.querySelector("#appearance-status");
     try {
-      if (host) {
-        const beforeSave = hostRevision;
-        const saved = await host.set(preference);
-        // A native update received during the save is newer than its returned snapshot.
-        if (hostRevision === beforeSave) {
-          confirmedPreference = saved.preference;
-          hostEffective = validTheme(saved.effective) ? saved.effective : undefined;
-        }
-        if (currentRevision === revision) {
-          preference = confirmedPreference;
-          paint();
-        }
-      } else localStorage.setItem(key, preference);
+      const beforeSave = hostRevision;
+      const saved = await host.set(preference);
+      // A native update received during the save is newer than its returned snapshot.
+      if (hostRevision === beforeSave) {
+        confirmedPreference = saved.preference;
+        hostEffective = validTheme(saved.effective) ? saved.effective : undefined;
+      }
+      if (currentRevision === revision) {
+        preference = confirmedPreference;
+        paint();
+      }
       if (currentRevision === revision && status) status.textContent = "";
-      // eslint-disable-next-line no-restricted-syntax -- saving the theme fails in private or full-storage sessions; the status line reports it and the previous preference is restored
+      // eslint-disable-next-line no-restricted-syntax -- the host can reject a preference write; the status line reports it and the previous preference is restored
     } catch {
-      if (host && currentRevision === revision) {
+      if (currentRevision === revision) {
         preference = confirmedPreference;
         paint();
       }
@@ -134,7 +112,7 @@
     () => {
       paint();
       const status = document.querySelector("#appearance-status");
-      if (host?.initial?.warning && status) status.textContent = host.initial.warning;
+      if (host.initial?.warning && status) status.textContent = host.initial.warning;
       for (const button of document.querySelectorAll("[data-appearance-value]"))
         button.addEventListener("click", () => void choose(button.dataset.appearanceValue));
       document

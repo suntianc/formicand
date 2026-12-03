@@ -26,7 +26,6 @@ const { connectBackend } = require("../desktop/backend.cjs");
 const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
 const repositoryRoot = resolve(import.meta.dirname, "..");
 const backendEntry = join(repositoryRoot, "dist/src/cli/backend.js");
-const dashboardEntry = join(repositoryRoot, "dist/src/cli/dashboard.js");
 
 const alive = (pid) => {
   try {
@@ -349,7 +348,7 @@ test("late pre-session refusal cannot revoke a newly authorized session", { time
 });
 
 test(
-  "one data root is served by one instance across backend start, desktop attach and the development dashboard",
+  "one data root is served by one instance across backend start, desktop attach and direct serve",
   { timeout: 120_000 },
   async (t) => {
     const root = await createRoot("formicand-connect-owner-");
@@ -371,14 +370,9 @@ test(
     assert.equal(served.status, 200);
     assert.equal(served.body.backendId, instance.backendId);
 
-    // The development dashboard reuses the same instance on its own port instead
-    // of listening as a second server for the same data root.
-    const dashboard = await runProcess(process.execPath, [dashboardEntry], {
-      ...root.env,
-      FORMICAND_UI_PORT: "3897"
-    });
-    assert.equal(dashboard.code, 0, dashboard.err);
-    assert.match(dashboard.out, /already served/u);
+    const direct = await backendCommand(["serve"], { ...root.env, FORMICAND_UI_PORT: "3897" });
+    assert.equal(direct.code, 0, direct.err);
+    assert.equal(direct.body.pid, instance.pid);
     await assert.rejects(fetch("http://127.0.0.1:3897/api/tasks", { signal: AbortSignal.timeout(1_000) }));
 
     // Two concurrent starts still resolve to the one instance.
@@ -435,8 +429,7 @@ test(
     const client = createManagementClient({
       baseUrl: a.url,
       fetch: hostFetch(credentials, seen),
-      storage: memoryStorage(),
-      targetStorage: memoryStorage()
+      storage: memoryStorage()
     });
     t.after(() => client.stop());
 

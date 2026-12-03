@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { PNG } from "pngjs";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
 // One token set drives both themes.
@@ -132,7 +132,7 @@ const corner = async (page) => {
 test("Web paints one solid per-theme backdrop under one token set, with glass panels and no canvas layer", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => localStorage.setItem("formicand.appearance", "dark"));
     await page.goto(dashboard.base);

@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createTask } from "./p45-work-helpers.js";
 
 /**
@@ -42,7 +42,7 @@ const box = async (locator) => {
 const between = (value, a, b) => value > Math.min(a, b) + 1 && value < Math.max(a, b) - 1;
 
 test("selected backgrounds glide between options and the sidebar eases open and closed", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await createTask(page, dashboard, {
@@ -133,7 +133,7 @@ for (const source of ["system", "setting"])
   test(`reduced motion (${source}) moves selections and the sidebar at once`, async ({ page }) => {
     if (source === "system") await page.emulateMedia({ reducedMotion: "reduce" });
     else await page.addInitScript(() => localStorage.setItem("formicand.reduced-motion", "on"));
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await createTask(page, dashboard, {
@@ -161,7 +161,7 @@ for (const source of ["system", "setting"])
   });
 
 test("the side panel opens in one motion and does not replay its entrance", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.setViewportSize({ width: 1440, height: 900 });
     await createTask(page, dashboard, { taskId: "pane-a", goal: "面板会话", projectId: dashboard.projectId });

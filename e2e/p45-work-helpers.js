@@ -1,3 +1,4 @@
+import { fixtureRequest } from "./renderer-test.js";
 import { expect } from "@playwright/test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { readTaskRecord, writeTaskRecord } from "../test/task-record-fixture.mjs
 /** Create a project that the sidebar must list independently of the default one. */
 export async function createProject(page, dashboard, projectName, projectDirectory) {
   await mkdir(projectDirectory, { recursive: true });
-  const response = await page.request.post(`${dashboard.base}/api/projects`, {
+  const response = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
     data: { projectName, projectDirectory }
   });
   if (!response.ok()) throw new Error(`project creation failed: ${response.status()}`);
@@ -15,7 +16,7 @@ export async function createProject(page, dashboard, projectName, projectDirecto
 
 /** Create one Main session through the public Task contract. */
 export async function createTask(page, dashboard, { taskId, goal, projectId }) {
-  const response = await page.request.post(`${dashboard.base}/api/tasks`, {
+  const response = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
     data: { taskId, goal, projectId }
   });
   if (!response.ok()) throw new Error(`task creation failed: ${response.status()}`);

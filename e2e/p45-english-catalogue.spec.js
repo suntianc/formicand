@@ -1,6 +1,6 @@
+import { fixtureRequest, expect, test } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { providerConfig } from "../test/model-provider-fixture.mjs";
 import { configureMerge, seedArtifact, seedRequirement, seedRun } from "./p45-requirement-fixture.js";
@@ -272,7 +272,7 @@ test("run controls, notifications, the requirement panel and the preview drawer 
     // The run bar paints for an active runtime; a recorded run without a live
     // model stream still has the same controls and labels.
     const detail = await (
-      await page.request.get(`${dashboard.base}/api/tasks/${records.session.taskId}`)
+      await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${records.session.taskId}`)
     ).json();
     await page.route(`**/api/tasks/${encodeURIComponent(records.session.taskId)}`, (route) =>
       route.request().method() === "GET"
@@ -346,7 +346,9 @@ test("observation overview, requirements, detail and runs read English", async (
       content: "Total the scores in one file.",
       criteria: ["the total matches"]
     });
-    const published = await page.request.post(
+    const published = await fixtureRequest(
+      page,
+      "post",
       `${dashboard.base}/api/projects/${encodeURIComponent(project.projectId)}/board`,
       {
         data: {

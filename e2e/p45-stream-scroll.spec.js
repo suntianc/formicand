@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { createTask } from "./p45-work-helpers.js";
 import { cloneRounds, longReply, startPerfDashboard } from "./perf/fixture.js";
 

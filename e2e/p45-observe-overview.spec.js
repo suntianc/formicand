@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./renderer-test.js";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedRequirement } from "./p45-requirement-fixture.js";
 import { seedCapacitySlots } from "./p45-pulse-fixture.js";

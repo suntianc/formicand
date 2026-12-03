@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { sidebarDrawerToggle } from "./p45-work-helpers.js";
 
 async function seed(page, dashboard) {
@@ -7,7 +7,9 @@ async function seed(page, dashboard) {
     ["dialog-a", "需要保留草稿的会话 A"],
     ["dialog-b", "可以继续处理的会话 B"]
   ]) {
-    const created = await page.request.post(`${dashboard.base}/api/tasks`, { data: { taskId, goal } });
+    const created = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId, goal }
+    });
     expect(created.ok()).toBe(true);
   }
   // Emulated color schemes drive the theme only while the page follows the system.
@@ -42,7 +44,7 @@ async function contained(dialog, width, height) {
 test("rename uses the shared dialog controls in light and dark at desktop and narrow sizes", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await seed(page, dashboard);
     for (const theme of ["light", "dark"]) {
@@ -112,7 +114,7 @@ test("rename uses the shared dialog controls in light and dark at desktop and na
 test("rename retains its field and focus while saving fails, and recent conversations share the same dialog", async ({
   page
 }, info) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;

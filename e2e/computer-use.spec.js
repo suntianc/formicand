@@ -1,11 +1,11 @@
-import { test, expect } from "@playwright/test";
-import { startConfiguredDashboard as startDashboard } from "../test/dashboard-fixture.mjs";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { sidebarDrawerToggle } from "./p45-work-helpers.js";
 
 test("window access keeps desktop-only controls behind its settings row and preserves the draft", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // The host's real Screen Recording / Accessibility state must not decide this check:
@@ -59,7 +59,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
     await expect(page.locator("#output-pane-toggle")).toBeVisible();
     await expect(page.locator("#details-modal, #details-close")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "选择窗口", exact: true })).toHaveCount(0);
-    const tasks = (await (await page.request.get(`${dashboard.base}/api/tasks`)).json()).tasks;
+    const tasks = (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json()).tasks;
     expect(tasks.filter((task) => task.taskId !== "workspace")).toHaveLength(0);
     expect(errors).toEqual([]);
   } finally {
@@ -68,7 +68,7 @@ test("window access keeps desktop-only controls behind its settings row and pres
 });
 
 test("native window permission state is read on open without requesting anything", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.addInitScript(() => {
       window.computerOperations = [];

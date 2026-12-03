@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -90,7 +91,7 @@ async function mainRunFixture(t, { runId, inbox }) {
       join(dashboard.workspaceRoot, "startup-task", "runs", runId, "agents", "main", "inbox-store.json")
     )
   );
-  const started = await fetch(`${dashboard.base}/api/tasks/startup-task/run`, {
+  const started = await fixtureFetch(`${dashboard.base}/api/tasks/startup-task/run`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ prompt: "你好！", runId })
@@ -98,7 +99,7 @@ async function mainRunFixture(t, { runId, inbox }) {
   assert.equal(started.status, 202);
   let detail;
   for (let attempt = 0; attempt < 600; attempt += 1) {
-    detail = await (await fetch(`${dashboard.base}/api/tasks/startup-task`)).json();
+    detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/startup-task`)).json();
     if (!detail.runtime.active) break;
     await delay(50);
   }

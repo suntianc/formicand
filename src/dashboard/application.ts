@@ -12,7 +12,6 @@ import { createLinkPreviewService } from "./link-preview-service.js";
 import { createNodeResources } from "./node-resources.js";
 import { agentLocations, resolveAgent } from "../runtime/agent-definitions.js";
 import { homedir } from "node:os";
-import { pickDirectory } from "../platform/directory-picker.js";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -62,22 +61,18 @@ import { createComputerPlatform } from "../platform/computer-use.js";
 import { createTaskConversationService } from "./task-conversation-service.js";
 import { createComputerHostRequest } from "./computer-host-service.js";
 /** Assemble one local Dashboard; importing this module never opens a port or installs signals. */
-export function createDashboardApplication(
-  options: {
-    projectRoot?: string;
-    port?: number;
-    computerDriver?: ComputerDriver;
-    computerClock?: () => number;
-    /** Local management credential used by the optional open development dashboard. */
-    localAccessToken?: string;
-    /** Published by the managed backend after it starts listening. */
-    runBackendEndpoint?: string;
-    /** Supplied by a host that persists identity; otherwise this process is the identity. */
-    backendIdentity?: { backendId: string; startedAt: string };
-  } = {}
-) {
+export function createDashboardApplication(options: {
+  projectRoot?: string;
+  port: number;
+  computerDriver?: ComputerDriver;
+  computerClock?: () => number;
+  /** Published by the managed backend after it starts listening. */
+  runBackendEndpoint?: string;
+  /** Supplied by a host that persists identity; otherwise this process is the identity. */
+  backendIdentity?: { backendId: string; startedAt: string };
+}) {
   const projectRoot = resolve(options.projectRoot ?? process.env.FORMICAND_HARNESS_ROOT ?? process.cwd());
-  const port = options.port ?? Number(process.env.FORMICAND_UI_PORT ?? 3880);
+  const port = options.port;
   const backendIdentity = options.backendIdentity ?? { backendId: id("backend"), startedAt: now() };
   /**
    * Where this Dashboard answers.
@@ -95,7 +90,6 @@ export function createDashboardApplication(
   const coordinator = new CoordinatorRuntime();
   const computerPlatform = createComputerPlatform(projectRoot);
   const computerDriver: ComputerDriver = options.computerDriver ?? computerPlatform.driver;
-  let folderPickerOpen = false;
   const globalIndexPath = data.globalIndex;
   /**
    * Local session authorization for this data root.
@@ -104,11 +98,7 @@ export function createDashboardApplication(
    * reads the host credential the serving process published. The credential is
    * read through a getter because a daemon sets it before assembling services.
    */
-  const access = new LocalAccess(
-    dirname(globalIndexPath),
-    () => process.env.FORMICAND_API_TOKEN,
-    () => options.localAccessToken ?? process.env.FORMICAND_API_TOKEN
-  );
+  const access = new LocalAccess(dirname(globalIndexPath), () => process.env.FORMICAND_API_TOKEN);
   /**
    * Durable receipts for idempotent change commands, beside the sessions and
    * the backend identity so a restart can answer a retry with the saved result.
@@ -521,8 +511,6 @@ export function createDashboardApplication(
     if (result.status === "failed") throw new Error(result.error);
   });
 
-  const uiRoot = process.env.FORMICAND_UI_DIR ?? join(projectRoot, "web");
-
   function runtimeValue(
     name: "FORMICAND_API_BASE" | "FORMICAND_API_KEY" | "FORMICAND_MODEL"
   ): string | undefined {
@@ -598,17 +586,6 @@ export function createDashboardApplication(
     return path;
   }
 
-  async function chooseLocalDirectory(): Promise<string | undefined> {
-    if (folderPickerOpen) throw new RequestInputError("文件夹选择窗口已经打开");
-    folderPickerOpen = true;
-    try {
-      const selected = await pickDirectory();
-      return selected ? await resolveWorkspacePath(selected) : undefined;
-    } finally {
-      folderPickerOpen = false;
-    }
-  }
-
   const computerHostRequest = createComputerHostRequest(computer, () => computerDriver);
   const modelSettings = createModelSettings(projectRoot, runtimeConfig);
   const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
@@ -677,7 +654,6 @@ export function createDashboardApplication(
     computer,
     computerHostRequest,
     dashboardUrl,
-    uiRoot,
     // A resident Main keeps its Run between turns, so "a Run exists" is not "a
     // turn is running": both settings services may only refuse while a turn is
     // actually producing an answer, and the next turn reads what was saved.
@@ -689,7 +665,6 @@ export function createDashboardApplication(
     projectForId: workspaces.projectForId,
     workspaceRoot: () => workspaceRoot,
     availableModels,
-    chooseLocalDirectory,
     resolveWorkspacePath,
     createProject: workspaces.createProject,
     updateProject: (projectId, input) =>

@@ -12,25 +12,10 @@ export async function handleProjectCatalogRequest(
   url: URL,
   ports: Pick<
     DashboardRoutePorts,
-    | "chooseLocalDirectory"
-    | "commands"
-    | "createProject"
-    | "updateProject"
-    | "archiveProject"
-    | "deleteProject"
-    | "events"
+    "commands" | "createProject" | "updateProject" | "archiveProject" | "deleteProject" | "events"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
-  const { chooseLocalDirectory } = ports;
-  if (request.method === "POST" && url.pathname === "/api/projects/choose-directory") {
-    const directory = await chooseLocalDirectory();
-    sendJson(response, 200, {
-      cancelled: !directory,
-      ...(directory ? { projectDirectory: directory } : {})
-    });
-    return true;
-  }
   if (request.method === "POST" && url.pathname === "/api/projects") {
     const body = await readJsonBody(request);
     sendCommandOutcome(

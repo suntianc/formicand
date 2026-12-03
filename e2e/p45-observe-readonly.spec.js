@@ -1,5 +1,5 @@
+import { fixtureRequest, expect, test } from "./renderer-test.js";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, test } from "@playwright/test";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedRequirement, servingBackendId } from "./p45-requirement-fixture.js";
 import { createProject } from "./p45-work-helpers.js";
@@ -21,7 +21,9 @@ test.setTimeout(240_000);
 /** A requirement's ledger status, read without a marker because it never replays. */
 /** Whether the ledger recorded the delivery: recording it adds the merged commit to the requirement. */
 async function deliveryRecorded(page, dashboard, projectId, requirementId) {
-  const response = await page.request.get(
+  const response = await fixtureRequest(
+    page,
+    "get",
     `${dashboard.base}/api/projects/${encodeURIComponent(projectId)}/ledger/${encodeURIComponent(requirementId)}`
   );
   expect(response.ok(), await response.text()).toBe(true);
@@ -115,7 +117,7 @@ test("the three observation views read a node read-only and never replay its pen
     // The same read without the marker is the work entry's: it completes the
     // delivery, so the assertions above were about the marker, not an empty
     // outbox.
-    const delivered = await page.request.get(`${remote.base}${projectPath}/deliveries`);
+    const delivered = await fixtureRequest(page, "get", `${remote.base}${projectPath}/deliveries`);
     expect(delivered.ok(), await delivered.text()).toBe(true);
     expect((await delivered.json()).deliveries.map((entry) => entry.mergeId)).toEqual([
       pending.merge.mergeId

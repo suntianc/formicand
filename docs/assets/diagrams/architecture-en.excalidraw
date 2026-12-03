@@ -421,12 +421,12 @@
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
       "fillStyle": "solid",
-      "text": "Web UI\n[object Object]\nWork & Observe UI",
+      "text": "Desktop renderer\nweb/\nWork & Observe UI",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "middle",
-      "originalText": "Web UI\n[object Object]\nWork & Observe UI",
+      "originalText": "Desktop renderer\nweb/\nWork & Observe UI",
       "lineHeight": 1.3
     },
     {

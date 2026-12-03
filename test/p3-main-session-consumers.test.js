@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -57,7 +58,7 @@ async function provider(t, { hold = () => false, wait, rejectFirst = false, reje
 
 function client(dashboard) {
   return async (path, body, method) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -328,7 +329,7 @@ test(
     assert.equal(afterRun.activeRunId, null);
 
     // A run recorded for the session from the wrong backend is refused.
-    const crossWrite = await fetch(
+    const crossWrite = await fixtureFetch(
       `${authority.base}/api/projects/${encodeURIComponent(project.projectId)}/main-sessions`,
       {
         method: "POST",
@@ -395,7 +396,7 @@ test(
       projectId: session.projectId,
       taskId: session.taskId
     });
-    const located = await fetch(
+    const located = await fixtureFetch(
       `${authority.base}/api/projects/${encodeURIComponent(project.projectId)}/main-sessions`,
       {
         method: "POST",
@@ -411,7 +412,7 @@ test(
     const locatedBody = await located.json();
     assert.equal(locatedBody.record.session.sessionId, session.sessionId);
     assert.equal(locatedBody.record.session.projectId, claimed.body.entry.assignment.handler.projectId);
-    const missing = await fetch(
+    const missing = await fixtureFetch(
       `${authority.base}/api/projects/${encodeURIComponent(project.projectId)}/main-sessions`,
       {
         method: "POST",

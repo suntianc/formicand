@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -128,7 +129,7 @@ test(
     });
     const route = "/api/tasks/search-task";
     const api = async (path, body) => {
-      const response = await fetch(
+      const response = await fixtureFetch(
         dashboard.base + path,
         body
           ? {

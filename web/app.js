@@ -155,7 +155,6 @@ const {
   isStreaming: catalogIsStreaming
 } = createWorkBackend({
   browserSessionStorage,
-  draftStorage,
   showToast,
   getCatalog: () => catalog,
   connectionChanged: (value) => backendConnection?.apply(value),
@@ -668,9 +667,7 @@ $("#composer-input").removeAttribute("aria-busy");
  * half-populated screen.
  */
 async function bootBackend() {
-  const connected = await management.connect({
-    baseUrl: window.formicandDesktop?.backend ? "" : management.rememberedTarget()
-  });
+  const connected = await management.connect();
   if (connected.status !== "connected") {
     updateSendButton();
     return;
@@ -683,7 +680,7 @@ async function bootBackend() {
   if (!state.projectsLoaded) await refresh();
   await draftRecovery.refresh();
   updateSendButton();
-  if (window.formicandDesktop && state.modelConfigured === false) void modelSettings.open();
+  if (state.modelConfigured === false) void modelSettings.open();
 }
 initialized = true;
 void bootBackend().catch((error) => showToast(requestErrorMessage(error)));

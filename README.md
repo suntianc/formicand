@@ -47,11 +47,11 @@ Formicand pairs a general-purpose multi-agent runtime with **domain-specific wor
 
 ### Platform support
 
-| Platform                      | Desktop App                          | Web UI (`npm run ui`) | Computer Use                                              |
-| ----------------------------- | ------------------------------------ | --------------------- | --------------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Supported             | Available (browser + desktop)                             |
-| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | Supported             | In development (browser & tab handoff ready; desktop WIP) |
-| **Linux x64**                 | Experimental from source (AppImage)  | Supported             | Not yet (isolated browser available)                      |
+| Platform                      | Desktop App                          | Computer Use                                              |
+| ----------------------------- | ------------------------------------ | --------------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Available (browser + desktop)                             |
+| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | In development (browser & tab handoff ready; desktop WIP) |
+| **Linux x64**                 | Experimental from source (AppImage)  | Not yet (isolated browser available)                      |
 
 ---
 
@@ -126,7 +126,6 @@ cd formicand
 npm ci
 
 npm run desktop   # Desktop App (development mode)
-npm run ui        # Web UI (default http://127.0.0.1:3880)
 ```
 
 > [!NOTE]
@@ -216,7 +215,7 @@ A connection has four core parts:
 
 ### Configuration file
 
-The source-run Web UI loads the **first existing file** without merging:
+The standalone backend loads the **first existing file** without merging:
 
 1. The file named by `FORMICAND_CONFIG`;
 2. `.formicand/config.json` in the start directory;
@@ -387,7 +386,7 @@ All times are in milliseconds. When `mainIdleTimeoutMs` elapses with no turn or 
 | `FORMICAND_REASONING_EFFORT`                                        | Reasoning effort                                                 |
 | `FORMICAND_WORKSPACE`                                               | Task data directory, `~/.formicand/workspace` by default         |
 | `FORMICAND_PROJECT_DIR`                                             | The project folder Main edits and runs commands in               |
-| `FORMICAND_UI_PORT`                                                 | Web UI port when run from source, `3880` by default              |
+| `FORMICAND_UI_PORT`                                                 | Optional local backend port (automatically selected by default)  |
 | `FORMICAND_PROJECT_DATA_ENGINE`                                     | Project data engine: `sqlite` or `postgres`                      |
 | `FORMICAND_PROJECT_DATA_SQLITE` / `FORMICAND_PROJECT_DATA_URL`      | SQLite file path / PostgreSQL address                            |
 | `FORMICAND_PROJECT_DATA_AUTHORITY` / `FORMICAND_PROJECT_DATA_TOKEN` | Shared project data address / credential                         |
@@ -403,7 +402,7 @@ Other `FORMICAND_` variables are internal inter-process values and do not need m
 ### Other settings
 
 - **Language**: **Settings → General → Language** switches between 简体中文 and English and reloads to apply. A skill can add `summary-zh` and `summary-en` under `metadata` in its `SKILL.md`; the `/` menu and the Skills page show the one for the UI language, else `description`, which is all the model reads.
-- **Appearance**: Saved in `appearance.json` in the data directory (App) or browser storage (Web UI).
+- **Appearance**: Saved in `appearance.json` in the desktop data directory.
 - **App command search path**: Launching the App from Finder or the Dock adds `~/.local/bin`, Homebrew and `/usr/local/bin` to `PATH`.
 
 ### Connection failures

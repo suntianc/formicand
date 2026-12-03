@@ -1,4 +1,10 @@
+import {
+  fixtureFetch,
+  registerFixtureBackend,
+  forgetFixtureBackend
+} from "./fixtures/backend-credentials.mjs";
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
@@ -84,18 +90,20 @@ export async function startDashboard({
   const record = (chunk) => {
     output = `${output}${chunk}`.slice(-4_000);
   };
-  let published;
+  let base = `http://127.0.0.1:${port}`;
+  const token = env.FORMICAND_API_TOKEN?.trim() || randomBytes(32).toString("hex");
   const launch = () => {
-    const dashboardProcess = spawn(process.execPath, ["dist/src/cli/dashboard.js"], launchOptions);
-    dashboardProcess.once("message", (message) => {
-      if (message?.type === "dashboard.ready") published = dashboardProcess;
-    });
+    launchOptions.env.FORMICAND_API_TOKEN = registerFixtureBackend(
+      base,
+      token,
+      env.FORMICAND_TRUSTED_CLIENT_ORIGINS
+    );
+    const dashboardProcess = spawn(process.execPath, ["dist/src/cli/backend.js", "serve"], launchOptions);
     dashboardProcess.stdout.on("data", record);
     dashboardProcess.stderr.on("data", record);
     return dashboardProcess;
   };
   let child = launch();
-  let base = `http://127.0.0.1:${port}`;
   const stopChild = async () => {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, "exit");
@@ -117,10 +125,12 @@ export async function startDashboard({
       if (child.exitCode !== null || child.signalCode !== null)
         throw new Error(`Dashboard exited before listening: ${output}`);
       try {
-        // HTTP starts listening before the backend publishes its credential and sends dashboard.ready.
+        // Publication follows listen; match the child before admitting any test traffic.
         if (
-          published === child &&
-          (await fetch(`${base}/api/tasks`, { signal: AbortSignal.timeout(500) })).ok
+          JSON.parse(
+            await readFile(join(launchOptions.env.FORMICAND_HOME, "runtime/backend-instance.json"), "utf8")
+          ).pid === child.pid &&
+          (await fixtureFetch(`${base}/api/tasks`, { signal: AbortSignal.timeout(500) })).ok
         ) {
           return;
         }
@@ -135,6 +145,7 @@ export async function startDashboard({
   const stop = () =>
     (stopping ??= (async () => {
       await stopChild();
+      forgetFixtureBackend(base);
       // A resident Main and a delegated process outlive the backend that
       // started them. The fixture is what finally ends them, by the identity
       // recorded at launch.
@@ -147,7 +158,7 @@ export async function startDashboard({
     await ready();
     let project;
     if (defaultProject) {
-      const response = await fetch(`${base}/api/projects`, {
+      const response = await fixtureFetch(`${base}/api/projects`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectName: "测试项目", projectDirectory: workspaceRoot })
@@ -171,6 +182,7 @@ export async function startDashboard({
       stop,
       async restart({ newPort = false } = {}) {
         await stopChild();
+        forgetFixtureBackend(base);
         if (newPort) {
           port = await availableLocalHttpPort();
           base = `http://127.0.0.1:${port}`;

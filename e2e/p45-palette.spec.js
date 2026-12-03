@@ -1,5 +1,5 @@
-import { test, expect } from "@playwright/test";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { test, expect } from "./renderer-test.js";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 /**
  * The palette (#34): overlays are solid (#28), emphasis is black and white
@@ -74,7 +74,7 @@ for (const theme of ["dark", "light"])
   test(`the ${theme} palette keeps overlays solid, emphasis neutral and its own selected look`, async ({
     page
   }) => {
-    const dashboard = await startDashboard();
+    const dashboard = await startConfiguredDashboard();
     try {
       await page.addInitScript((value) => localStorage.setItem("formicand.appearance", value), theme);
       await page.goto(dashboard.base);

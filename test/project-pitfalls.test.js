@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -102,7 +103,7 @@ test(
     t.after(() => dashboard.stop());
     const token = await servingToken(dashboard.root);
     const post = async (path, body) => {
-      const response = await fetch(`${dashboard.base}${path}`, {
+      const response = await fixtureFetch(`${dashboard.base}${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body)
@@ -160,7 +161,7 @@ test(
     t.after(() => dashboard.stop());
     const token = await servingToken(dashboard.root);
     const post = async (path, body) => {
-      const response = await fetch(`${dashboard.base}${path}`, {
+      const response = await fixtureFetch(`${dashboard.base}${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body)

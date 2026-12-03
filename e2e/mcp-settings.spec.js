@@ -1,9 +1,9 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./renderer-test.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { expectNoHorizontalOverflow, openSettings } from "./settings-helper.js";
 
 const echoServer = resolve("test/fixtures/mcp-echo-server.mjs");
@@ -11,7 +11,7 @@ const stored = async (home) => JSON.parse(await readFile(join(home, "mcp.json"),
 
 test("a local server is tested, saved, tuned, switched off and deleted", async ({ page }) => {
   // `${HOST_TOKEN}` is read from the backend's environment when Pi connects.
-  const dashboard = await startDashboard({ env: { HOST_TOKEN: "token-value" } });
+  const dashboard = await startConfiguredDashboard({ env: { HOST_TOKEN: "token-value" } });
   try {
     const home = dashboard.env.FORMICAND_HOME;
     await page.goto(dashboard.base);
@@ -79,7 +79,7 @@ test("a local server is tested, saved, tuned, switched off and deleted", async (
 });
 
 test("pasted JSON imports several servers and problems are listed with their reason", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   // A remote server that answers 401 asks for an OAuth sign-in.
   const locked = createServer((_request, response) => {
     response.writeHead(401, { "www-authenticate": 'Bearer realm="mcp"' });
@@ -128,7 +128,7 @@ test("pasted JSON imports several servers and problems are listed with their rea
 test("a long tool list scrolls inside the server's details, not the whole settings page", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await writeFile(
       join(dashboard.env.FORMICAND_HOME, "mcp.json"),

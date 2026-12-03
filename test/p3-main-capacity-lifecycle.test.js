@@ -1,3 +1,4 @@
+import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -93,7 +94,7 @@ async function provider(t) {
 
 function client(dashboard) {
   return async (path, body, method) => {
-    const response = await fetch(`${dashboard.base}${path}`, {
+    const response = await fixtureFetch(`${dashboard.base}${path}`, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -514,7 +515,7 @@ test(
       mainSessionId: waiting.sessionId
     });
 
-    const view = await (await fetch(`${dashboard.base}/api/main-capacity`)).json();
+    const view = await (await fixtureFetch(`${dashboard.base}/api/main-capacity`)).json();
     assert.equal(view.running.length, 1);
     assert.equal(view.running[0].projectName, "项目 ui-a");
     assert.equal(view.running[0].kind, "regular");
@@ -547,7 +548,7 @@ test(
     globalThis.location = { origin: dashboard.base, host: new URL(dashboard.base).host };
     window.HTMLElement.prototype.getClientRects ??= () => [];
     const api = async (path, options) => {
-      const response = await fetch(`${dashboard.base}${path}`, options);
+      const response = await fixtureFetch(`${dashboard.base}${path}`, options);
       if (!response.ok) {
         const body = await response.json();
         throw new Error(body.error ?? `请求失败：${response.status}`);
@@ -580,10 +581,10 @@ test(
     // Saving submits what the page shows.
     document.querySelector("[data-capacity-save]").click();
     await waitFor(async () => {
-      const quota = await (await fetch(`${dashboard.base}/api/main-capacity`)).json();
+      const quota = await (await fixtureFetch(`${dashboard.base}/api/main-capacity`)).json();
       return quota.settings?.continuation === 1;
     }, "the quota set on the page was not saved");
-    const savedQuota = await (await fetch(`${dashboard.base}/api/main-capacity`)).json();
+    const savedQuota = await (await fixtureFetch(`${dashboard.base}/api/main-capacity`)).json();
     assert.deepEqual(savedQuota.settings, { resident: 1, continuation: 1 });
     local.release("ui-a");
     await settle(request, session.taskId, "completed");
@@ -1086,7 +1087,7 @@ async function outageProxy(t, authority) {
         )
           headers[name] = value;
       }
-      const upstream = await fetch(new URL(request.url, authority.base), {
+      const upstream = await fixtureFetch(new URL(request.url, authority.base), {
         method: request.method,
         headers,
         ...(chunks.length ? { body: Buffer.concat(chunks) } : {})
@@ -1456,11 +1457,14 @@ test(
     const waiting = await createProject(request, dashboard, "att-b");
     const blockerSession = await externalSession(request, blocker.projectId, "att-a");
     const waitingSession = await externalSession(request, waiting.projectId, "att-b");
-    const upload = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("材料.txt")}`, {
-      method: "POST",
-      body: Buffer.from("附件正文 😀"),
-      headers: { "content-type": "application/octet-stream" }
-    });
+    const upload = await fixtureFetch(
+      `${dashboard.base}/api/uploads?name=${encodeURIComponent("材料.txt")}`,
+      {
+        method: "POST",
+        body: Buffer.from("附件正文 😀"),
+        headers: { "content-type": "application/octet-stream" }
+      }
+    );
     assert.equal(upload.status, 201);
     const { uploadId } = await upload.json();
 
@@ -1555,12 +1559,12 @@ test(
     assert.equal(replanned.status, 409, JSON.stringify(replanned.body));
     assert.equal(replanned.body.code, "main_capacity_conflict");
     // A different attachment set is different input.
-    const uploadA = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("a.txt")}`, {
+    const uploadA = await fixtureFetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("a.txt")}`, {
       method: "POST",
       body: Buffer.from("附件甲"),
       headers: { "content-type": "application/octet-stream" }
     });
-    const uploadB = await fetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("b.txt")}`, {
+    const uploadB = await fixtureFetch(`${dashboard.base}/api/uploads?name=${encodeURIComponent("b.txt")}`, {
       method: "POST",
       body: Buffer.from("附件乙"),
       headers: { "content-type": "application/octet-stream" }
@@ -1631,11 +1635,14 @@ test(
     const waiting = await createProject(request, secondary, "perm-b");
     const blockerSession = await externalSession(request, blocker.projectId, "perm-a");
     const waitingSession = await externalSession(request, waiting.projectId, "perm-b");
-    const upload = await fetch(`${secondary.base}/api/uploads?name=${encodeURIComponent("附件.txt")}`, {
-      method: "POST",
-      body: Buffer.from("永久失败也要保留的附件"),
-      headers: { "content-type": "application/octet-stream" }
-    });
+    const upload = await fixtureFetch(
+      `${secondary.base}/api/uploads?name=${encodeURIComponent("附件.txt")}`,
+      {
+        method: "POST",
+        body: Buffer.from("永久失败也要保留的附件"),
+        headers: { "content-type": "application/octet-stream" }
+      }
+    );
     assert.equal(upload.status, 201);
     const { uploadId } = await upload.json();
 

@@ -40,7 +40,7 @@ import {
  * recorded process to finish its managed work and exit. Neither command nor
  * importing this module registers a system service.
  *
- * Every way into the server obeys one ownership rule for a data root. A
+ * Starting or serving directly obeys one ownership rule for a data root. A
  * startup claim names the startup responsible for the boot; a spawned child
  * publishes its instance record under the lifecycle lock only while it still
  * owns that claim, and a direct `serve` takes the same lock and either reuses a
@@ -400,8 +400,8 @@ export async function backendStatus(env: NodeJS.ProcessEnv = process.env): Promi
 /**
  * One data root has one serving process.
  *
- * Every entry that wants to serve — the detached daemon, a direct `serve` and
- * the development dashboard — asks here first. A verified instance is reused,
+ * A direct `serve` acquires the same ownership claim as a detached start.
+ * A verified instance is reused,
  * an identity that cannot be confirmed is refused, and only the caller that
  * recorded the startup claim may publish the instance record.
  */
