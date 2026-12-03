@@ -682,6 +682,8 @@ export default {
   修改已确认的票: "Change a confirmed ticket",
   确认要做的票: "Confirm the tickets",
   "写修改意见，比如「02 和 03 合成一张」": "Write a change, such as “merge 02 and 03”",
+  安装技能: "Install skills",
+  "写修改意见，比如「只装第一个」": "Write a change, such as “only the first one”",
   问题: "Questions",
   数字键勾选: "Numbers tick",
   数字键选择: "Numbers choose",

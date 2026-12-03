@@ -46,7 +46,25 @@ export interface TicketsProposal {
   reason?: string;
 }
 
-export type HumanProposal = AgentProposal | TicketsProposal;
+/** Skills Main wants to install from a folder or a Git repository; see the install_skill tool. */
+export interface SkillProposal {
+  kind: "skill";
+  /** The folder or repository as Main named it. */
+  source: string;
+  scope: "global" | "project";
+  /** The folder the skills are copied into, as shown to the user. */
+  displayDestination: string;
+  skills: {
+    name: string;
+    description: string;
+    /** Files under the skill's `scripts/`, which the Agent may run once it is installed. */
+    scripts: string[];
+    /** A skill of this name is installed there already and is replaced. */
+    replaces: boolean;
+  }[];
+}
+
+export type HumanProposal = AgentProposal | TicketsProposal | SkillProposal;
 
 /** One question with its choices. */
 export interface HumanQuestion {

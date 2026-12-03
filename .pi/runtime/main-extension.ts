@@ -525,7 +525,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   };
   const {
     memoryTool: registeredMemory,
-    handoffGroups,
+    toolGroups,
     browserTools,
     cuaScripts
   } = registerMainDomainTools(pi, toolContext);
@@ -547,7 +547,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     await persistence.pendingWrites;
   });
   const capabilityTools = registerCapabilityTools(pi, {
-    additionalGroups: handoffGroups,
+    additionalGroups: toolGroups,
     workspaceRoot,
     taskId,
     // Read per refresh: a resident Main can move to a text-only connection

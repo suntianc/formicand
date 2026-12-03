@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerCoordinationTools } from "./tools/coordination.ts";
 import { registerAgentTools } from "./tools/agents.ts";
+import { registerSkillInstallTool } from "./tools/skill-install.ts";
 import { registerJobsTools } from "./tools/jobs.ts";
 import { registerProjectLedgerTool } from "./tools/project-ledger.ts";
 import { registerProjectDevelopmentTool } from "./tools/project-development.ts";
@@ -19,6 +20,7 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   const { taskId, taskWorkspace, projectDirectory } = toolContext;
   registerCoordinationTools(pi, toolContext);
   registerAgentTools(pi, toolContext);
+  const setupGroups = registerSkillInstallTool(pi, toolContext);
   registerJobsTools(pi, toolContext);
   registerProjectLedgerTool(pi, toolContext);
   registerProjectDevelopmentTool(pi, toolContext);
@@ -39,5 +41,5 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
     await browserTools.releaseHandoff();
   });
   const cuaScripts = registerCuaScriptTools(cuaBridge.capturePi, cuaBridge.dispatch);
-  return { memoryTool, handoffGroups, browserTools, cuaScripts };
+  return { memoryTool, toolGroups: { ...handoffGroups, ...setupGroups }, browserTools, cuaScripts };
 }
