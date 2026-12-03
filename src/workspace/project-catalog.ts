@@ -230,10 +230,11 @@ export class ProjectCatalog {
   }
 
   /**
-   * Take a project off the list. Nothing on disk is deleted: the record keeps
-   * its id and folder, and `prepare` checks the project is idle before `commit`.
+   * Archive a project: take it off the list. Nothing on disk is deleted: the
+   * record keeps its id and folder, and `prepare` checks the project is idle
+   * before `commit`. Adding the same folder again brings it back.
    */
-  async remove(
+  async archive(
     projectId: string,
     prepare: (project: ProjectRecord, commit: () => Promise<ProjectRecord>) => Promise<ProjectRecord>
   ): Promise<ProjectRecord> {
@@ -255,6 +256,27 @@ export class ProjectCatalog {
         )
       );
     });
+  }
+
+  /**
+   * Delete a project's record, archived or not. `prepare` runs under the
+   * catalog lock and decides whether `commit` drops the row.
+   */
+  async delete(
+    projectId: string,
+    prepare: (project: ProjectRecord, commit: () => Promise<void>) => Promise<void>
+  ): Promise<void> {
+    return this.withProjectLock(projectId, (project) =>
+      prepare(project, () =>
+        withLocalIndex(
+          this.storageRoot,
+          async (index) => {
+            await index.execute(`DELETE FROM projects WHERE project_id = ?`, [projectId]);
+          },
+          "write"
+        )
+      )
+    );
   }
 
   private withOperation<T>(action: () => Promise<T>): Promise<T> {

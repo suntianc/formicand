@@ -193,6 +193,15 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     return result.project as ProjectIdentity;
   }
 
+  async releaseProject(projectId: unknown, _backendId: string): Promise<{ deleted: boolean }> {
+    // The authority takes this backend's identity from the request, not the body.
+    const result = await this.request("/api/project-data/bindings", {
+      method: "DELETE",
+      body: { projectId: ledgerProjectId(projectId) }
+    });
+    return { deleted: result.deleted === true };
+  }
+
   async projects(): Promise<SharedProject[]> {
     const result = await this.request("/api/project-data/projects");
     return (result.projects as SharedProject[] | undefined) ?? [];

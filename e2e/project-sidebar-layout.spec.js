@@ -78,10 +78,10 @@ test("project rows keep disclosure, titles and actions aligned across widths and
     await expect(page.locator(".project-group.is-selected")).toHaveCount(1);
     await headings.first().hover();
     await headings.first().locator(".project-settings").click();
-    // The ⋯ menu holds only renaming and removing (#33).
+    // The ⋯ menu holds renaming, archiving and deleting (#33).
     const menu = page.getByRole("menu", { name: /^项目操作：/ });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem")).toHaveText(["重命名项目", "移除项目"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["重命名项目", "归档项目", "删除项目"]);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(headings.first().locator(".project-settings")).toBeFocused();

@@ -71,6 +71,15 @@ export function createWorkspaceDirectory(
   const projectCatalog = new ProjectCatalog(workspaceRoot);
   const catalogReady = mkdir(workspaceRoot, { recursive: true });
 
+  /**
+   * Projects being deleted. Work may not start in one, nor queue behind the
+   * deletion while holding the catalog lock every project shares.
+   */
+  const deleting = new Set<string>();
+  function refuseDeleting(projectId: string) {
+    if (deleting.has(projectId)) throw new ProjectCatalogError("项目正在删除", 409);
+  }
+
   /** One storage root holds every conversation of this backend. */
   async function knownWorkspaceRoots(): Promise<string[]> {
     await catalogReady;
@@ -148,6 +157,11 @@ export function createWorkspaceDirectory(
       }
     }
     return locations;
+  }
+  async function projectTaskIds(projectId: string): Promise<string[]> {
+    return (await storedTasks())
+      .filter(({ task }) => !task.temporaryWorkspaceRoot && task.projectId === projectId)
+      .map(({ task }) => task.taskId);
   }
   function resolveProject(task: TaskLocation["task"], records: ProjectRecord[]): ProjectRecord | undefined {
     return records.find((record) => record.projectId === task.projectId);
@@ -228,6 +242,7 @@ export function createWorkspaceDirectory(
     await catalogReady;
     await withFileLock(join(dirname(globalIndexPath), "task-creation.lock"), () =>
       projectCatalog.withProjectLock(projectId, async () => {
+        refuseDeleting(projectId);
         for (const root of await knownWorkspaceRoots()) {
           const existing = await new LocalWorkspaceStore(root).readTask(taskId).catch((error: Error) => {
             if (error.message === `unknown task: ${taskId}`) return undefined;
@@ -308,20 +323,65 @@ export function createWorkspaceDirectory(
         [];
       return { ...project, workspaceRoot: project.projectDirectory, tasks };
     },
-    /** Take an idle project off the list; its folder and conversations stay on disk. */
-    async removeProject(
+    /** Archive an idle project: it leaves the list; its folder and conversations stay on disk. */
+    async archiveProject(
       projectId: string,
       guard: <T>(taskIds: string[], action: () => Promise<T>) => Promise<T>
     ) {
       await catalogReady;
       let taskIds: string[] = [];
-      const project = await projectCatalog.remove(projectId, async (previous, commit) => {
-        taskIds = (await storedTasks())
-          .filter(({ task }) => !task.temporaryWorkspaceRoot && task.projectId === previous.projectId)
-          .map(({ task }) => task.taskId);
+      const project = await projectCatalog.archive(projectId, async (previous, commit) => {
+        refuseDeleting(previous.projectId);
+        taskIds = await projectTaskIds(previous.projectId);
         return guard(taskIds, commit);
       });
       return { projectId: project.projectId, removedAt: project.removedAt!, taskIds };
+    },
+    /** Every conversation of a project, archived ones included. */
+    projectTaskIds,
+    /**
+     * Delete an idle project and every conversation in it. `purge` removes the
+     * project's other data while its conversations are held idle; the
+     * conversations go next and the project's record last, so a failure leaves
+     * the project listed for another try. The project folder is never touched.
+     *
+     * The catalog lock, which every project shares, is taken only briefly and
+     * never while holding a conversation's queue, the order every start uses:
+     * once to mark the project as being deleted and list its conversations,
+     * and again to drop its record. The slow removals run between, under the
+     * conversations' own queues, while starts in the project are refused.
+     * The mark lives in this backend's process, the one that serves the
+     * storage root.
+     */
+    async deleteProject(
+      projectId: string,
+      guard: <T>(taskIds: string[], action: () => Promise<T>) => Promise<T>,
+      purge: (project: ProjectRecord, taskIds: string[]) => Promise<void>
+    ): Promise<{ projectId: string; taskIds: string[] }> {
+      await catalogReady;
+      const taskIds = await projectCatalog.withProjectLock(projectId, async () => {
+        refuseDeleting(projectId);
+        const ids = await projectTaskIds(projectId);
+        deleting.add(projectId);
+        return ids;
+      });
+      try {
+        await guard(taskIds, async () => {
+          await purge(await projectCatalog.get(projectId), taskIds);
+          const store = new LocalWorkspaceStore(workspaceRoot);
+          for (const taskId of taskIds) await store.deleteTask(taskId);
+        });
+        await projectCatalog.delete(projectId, async (_project, commit) => {
+          // A conversation another process started in the project meanwhile is
+          // not covered by this deletion; refuse rather than orphan it.
+          if ((await projectTaskIds(projectId)).length)
+            throw new ProjectCatalogError("删除期间项目里有新会话，请再删除一次", 409);
+          await commit();
+        });
+      } finally {
+        deleting.delete(projectId);
+      }
+      return { projectId, taskIds };
     },
     persistProjectTask,
     async createProjectTask(taskId: string, projectId: string, metadata: TaskMetadata) {
@@ -335,10 +395,8 @@ export function createWorkspaceDirectory(
     ) {
       await catalogReady;
       const project = await projectCatalog.update(projectId, input, async (previous, _next, commit) => {
-        const taskIds = (await storedTasks())
-          .filter(({ task }) => !task.temporaryWorkspaceRoot && task.projectId === previous.projectId)
-          .map(({ task }) => task.taskId);
-        return guard(taskIds, commit);
+        refuseDeleting(previous.projectId);
+        return guard(await projectTaskIds(previous.projectId), commit);
       });
       return {
         ...project,
@@ -351,7 +409,10 @@ export function createWorkspaceDirectory(
       const location = await locateTask(taskId);
       return location.task.temporaryWorkspaceRoot
         ? action()
-        : projectCatalog.withProjectLock(location.projectId, action);
+        : projectCatalog.withProjectLock(location.projectId, () => {
+            refuseDeleting(location.projectId);
+            return action();
+          });
     },
     get root() {
       return workspaceRoot;

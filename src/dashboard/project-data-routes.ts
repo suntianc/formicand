@@ -121,10 +121,20 @@ export async function handleProjectDataRequest(
     return true;
   }
   if (url.pathname === "/api/project-data/bindings") {
-    if (request.method !== "POST") throw new HttpError(405, "method not allowed");
+    if (request.method !== "POST" && request.method !== "DELETE")
+      throw new HttpError(405, "method not allowed");
     const service = await ports.runtime.service();
     const body = await readJsonBody(request);
-    const backendId = declaredBackend(request, ports.backendId) ?? ports.backendId;
+    const declared = declaredBackend(request, ports.backendId);
+    const backendId = declared ?? ports.backendId;
+    if (request.method === "DELETE") {
+      // Only a remote backend lets go over HTTP; this backend releases its own
+      // binding in process, when the project itself is deleted.
+      if (!declared || declared === ports.backendId)
+        throw new HttpError(400, "解除绑定需要声明远端后端身份", "backend_required");
+      sendJson(response, 200, await service.releaseProject(body.projectId, declared));
+      return true;
+    }
     const project = await service.ensureProject({
       projectId: body.projectId,
       projectName: body.projectName,

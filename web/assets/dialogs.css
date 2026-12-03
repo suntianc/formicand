@@ -145,7 +145,14 @@ html[data-theme] :is(.modal-backdrop, .search-overlay) {
 html[data-theme="dark"] {
   --color-on-danger: #1c1111;
 }
-/* A destructive confirmation (移除项目) is the dialog's main action, in the danger colour. */
+.app-dialog .dialog-list {
+  margin: -14px 0 22px;
+  padding-left: 20px;
+  color: var(--ui-secondary);
+  font: 400 var(--ui-type-caption)/1.65 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+/* A destructive confirmation (删除项目) is the dialog's main action, in the danger colour. */
 .app-dialog .dialog-actions .is-danger {
   color: var(--color-on-danger, white);
   background: var(--ui-danger);

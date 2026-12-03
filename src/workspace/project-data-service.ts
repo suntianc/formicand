@@ -83,6 +83,9 @@ export class ProjectDataService implements ProjectDataGateway {
   ensureProject(input: Parameters<ProjectDataRepository["ensureProject"]>[0]) {
     return this.transaction((repository) => repository.ensureProject(input));
   }
+  releaseProject(projectId: unknown, backendId: string) {
+    return this.transaction((repository) => repository.releaseProject(projectId, backendId));
+  }
   projects() {
     return this.transaction((repository) => repository.projects());
   }

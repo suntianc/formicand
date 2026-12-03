@@ -397,6 +397,8 @@ formicand data restore --from ~/backups/project-data.json
 
 Backups hold only project database records (not conversation history or project files). Stop all backends writing to that data directory before restoring. Mismatched schema versions refuse to open with file and version details.
 
+In the sidebar's project menu, **Archive project** only hides the project and its conversations; adding the same folder again restores them. **Delete project** first stops the project's running conversations, then permanently deletes this machine's conversations, requirement development checkouts with their `formicand/` branches, and project memory. The shared ledger is deleted too only when no other backend uses the project; otherwise only this machine's binding is removed. Neither touches the files in the project folder.
+
 </details>
 
 <details>

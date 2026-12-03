@@ -162,24 +162,24 @@ test("project creation and folder changes use the same cross-instance lock as ta
   assert.equal((await f.store.readTask("new")).projectDirectory, f.third);
 });
 
-test("removing a project hides it and its conversations, and adding its folder again restores both (#33)", async (t) => {
+test("archiving a project hides it and its conversations, and adding its folder again restores both (#33)", async (t) => {
   const f = await fixture(t);
   const project = await f.directory.createProject({ projectName: "Removable", projectDirectory: f.first });
   await f.directory.createProjectTask("kept-task", project.projectId, { goal: "kept" });
   const idle = (_ids, action) => action();
   let guarded;
-  const removed = await f.directory.removeProject(project.projectId, (ids, action) => {
+  const archived = await f.directory.archiveProject(project.projectId, (ids, action) => {
     guarded = ids;
     return action();
   });
   assert.deepEqual(guarded, ["kept-task"], "the idle check covers the project's conversations");
-  assert.deepEqual(removed.taskIds, ["kept-task"]);
+  assert.deepEqual(archived.taskIds, ["kept-task"]);
   let listed = await f.directory.globalTaskPayload();
   assert.deepEqual(listed.projects, []);
   assert.deepEqual(listed.tasks, []);
   // Nothing on disk is deleted, and the record keeps its owner.
   assert.equal((await f.store.readTask("kept-task")).projectId, project.projectId);
-  await assert.rejects(f.directory.removeProject(project.projectId, idle), /找不到项目/);
+  await assert.rejects(f.directory.archiveProject(project.projectId, idle), /找不到项目/);
   await assert.rejects(
     f.directory.updateProject(project.projectId, { projectName: "x" }, idle),
     /找不到项目/
@@ -199,12 +199,94 @@ test("removing a project hides it and its conversations, and adding its folder a
     [project.projectId]
   );
 
-  // A busy project is not removed.
+  // A busy project is not archived.
   await assert.rejects(
-    f.directory.removeProject(project.projectId, () => Promise.reject(new Error("busy"))),
+    f.directory.archiveProject(project.projectId, () => Promise.reject(new Error("busy"))),
     /busy/
   );
   assert.equal((await f.directory.globalTaskPayload()).projects.length, 1);
+});
+
+test("deleting a project removes its conversations and record after its data, and leaves its folder (#33)", async (t) => {
+  const f = await fixture(t);
+  const project = await f.directory.createProject({ projectName: "Deleted", projectDirectory: f.first });
+  const other = await f.directory.createProject({ projectName: "Other", projectDirectory: f.second });
+  await f.directory.createProjectTask("gone-1", project.projectId, { goal: "one" });
+  await f.directory.createProjectTask("gone-2", project.projectId, { goal: "two" });
+  await f.directory.createProjectTask("stays", other.projectId, { goal: "other" });
+  await writeFile(join(f.first, "user-file.txt"), "mine");
+
+  // A failed purge leaves the project and its conversations for another try.
+  await assert.rejects(
+    f.directory.deleteProject(
+      project.projectId,
+      (_ids, action) => action(),
+      async () => {
+        throw new Error("purge failed");
+      }
+    ),
+    /purge failed/
+  );
+  assert.equal((await f.directory.globalTaskPayload()).projects.length, 2);
+  assert.equal((await f.store.readTask("gone-1")).projectId, project.projectId);
+
+  let guarded, purged;
+  const deleted = await f.directory.deleteProject(
+    project.projectId,
+    (ids, action) => {
+      guarded = [...ids].sort();
+      return action();
+    },
+    async (record, ids) => {
+      purged = { projectId: record.projectId, ids: [...ids].sort() };
+      // The conversations are still there while the project's data goes.
+      assert.equal((await f.store.readTask("gone-2")).projectId, project.projectId);
+      // Work in the project is refused at once instead of queueing behind the
+      // deletion, and the catalog lock is free for other projects.
+      await assert.rejects(
+        f.directory.withTaskProjectLock("gone-1", async () => {}),
+        /项目正在删除/
+      );
+      await assert.rejects(
+        f.directory.createProjectTask("late", project.projectId, { goal: "late" }),
+        /项目正在删除/
+      );
+      await f.directory.createProjectTask("meanwhile", other.projectId, { goal: "meanwhile" });
+    }
+  );
+  assert.deepEqual(guarded, ["gone-1", "gone-2"]);
+  assert.deepEqual(purged, { projectId: project.projectId, ids: ["gone-1", "gone-2"] });
+  assert.deepEqual([...deleted.taskIds].sort(), ["gone-1", "gone-2"]);
+  const listed = await f.directory.globalTaskPayload();
+  assert.deepEqual(
+    listed.projects.map((entry) => entry.projectId),
+    [other.projectId]
+  );
+  assert.deepEqual(listed.tasks.map((task) => task.taskId).sort(), ["meanwhile", "stays"]);
+  await assert.rejects(f.store.readTask("gone-1"), /unknown task/);
+  assert.equal(await readFile(join(f.first, "user-file.txt"), "utf8"), "mine");
+  // Its folder is free for a new project, which starts empty.
+  const again = await f.directory.createProject({ projectName: "Again", projectDirectory: f.first });
+  assert.notEqual(again.projectId, project.projectId);
+  assert.deepEqual(again.tasks, []);
+
+  // An archived project can be deleted too.
+  await f.directory.archiveProject(other.projectId, (_ids, action) => action());
+  await f.directory.deleteProject(
+    other.projectId,
+    (_ids, action) => action(),
+    async () => {}
+  );
+  await assert.rejects(f.store.readTask("stays"), /unknown task/);
+  await assert.rejects(f.store.readTask("meanwhile"), /unknown task/);
+  await assert.rejects(
+    f.directory.deleteProject(
+      other.projectId,
+      (_ids, action) => action(),
+      async () => {}
+    ),
+    /找不到项目/
+  );
 });
 
 test("a failed creation event leaves no project Task for the session list to adopt", async (t) => {

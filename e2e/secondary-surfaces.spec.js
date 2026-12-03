@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test, expect } from "@playwright/test";
@@ -69,7 +70,7 @@ test("adding a project keeps a quiet two-mode dialog in both themes and sizes", 
   }
 });
 
-test("project rename and removal use shared dialogs without native prompts, and a removed project comes back with its folder", async ({
+test("project rename, archive and delete use shared dialogs without native prompts, and an archived project comes back with its folder", async ({
   page
 }, info) => {
   const dashboard = await startDashboard({ defaultProject: false });
@@ -124,12 +125,12 @@ test("project rename and removal use shared dialogs without native prompts, and 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
 
-    // Removing says what stays, then takes the project and its conversations off the list.
-    const removal = await open("移除项目");
-    await expect(removal).toContainText("工作文件夹里的文件不会被删除");
-    await page.screenshot({ path: info.outputPath("project-remove-1440.png") });
-    await removal.getByRole("button", { name: "移除项目", exact: true }).click();
-    await expect(removal).toBeHidden();
+    // Archiving says what stays, then takes the project and its conversations off the list.
+    const archival = await open("归档项目");
+    await expect(archival).toContainText("文件和会话记录都保留");
+    await page.screenshot({ path: info.outputPath("project-archive-1440.png") });
+    await archival.getByRole("button", { name: "归档", exact: true }).click();
+    await expect(archival).toBeHidden();
     await expect(group).toHaveCount(0);
     await expect(page.locator('.conversation-item[data-task="kept-history"]')).toHaveCount(0);
     const listed = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
@@ -147,6 +148,23 @@ test("project rename and removal use shared dialogs without native prompts, and 
     await page.reload();
     await expect(group).toContainText("回来的项目");
     await expect(page.locator('.conversation-item[data-task="kept-history"]')).toBeVisible();
+
+    // Deleting names what goes and what stays, and waits for the project's name.
+    const deletion = await open("删除项目");
+    await expect(deletion).toContainText("无法恢复");
+    await expect(deletion).toContainText("工作文件夹里的文件不会被删除");
+    const confirm = deletion.getByRole("button", { name: "删除项目", exact: true });
+    await expect(confirm).toBeDisabled();
+    await deletion.getByRole("textbox").fill("回来");
+    await expect(confirm).toBeDisabled();
+    await deletion.getByRole("textbox").fill("回来的项目");
+    await page.screenshot({ path: info.outputPath("project-delete-1440.png") });
+    await confirm.click();
+    await expect(deletion).toBeHidden();
+    await expect(group).toHaveCount(0);
+    const remaining = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    expect(remaining.tasks.map((task) => task.taskId)).not.toContain("kept-history");
+    expect(existsSync(projectDirectory)).toBe(true);
 
     expect(nativeDialogs).toBe(0);
   } finally {

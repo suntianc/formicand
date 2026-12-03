@@ -249,7 +249,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 | `/api/tasks`                                     | 任务、消息、Run、派单、产出物、窗口操作                                                                                                                       |
 | `/api/events`                                    | SSE 事件流，断线后按序号补齐                                                                                                                                  |
 | `/api/projects`、`/api/tasks`                    | 项目、台账、看板、Main 会话、开发与合入记录；台账动作（`lookup`、`context`、`tidy` 等）是发到 `/api/projects/:id/ledger`（或 `/api/tasks/:id/ledger`）的 POST |
-| `/api/project-data`                              | 项目数据服务的描述、项目列表和目录绑定                                                                                                                        |
+| `/api/project-data`                              | 项目数据服务的描述、项目列表和目录绑定（`DELETE` 解除本后端的绑定，最后一个后端解除时删除该项目的共享记录）                                                   |
 | `/api/composer`、`/api/uploads`                  | 草稿和附件上传                                                                                                                                                |
 | `/api/model-settings`、`/api/models`             | 模型供应商和模型                                                                                                                                              |
 | `/api/agents`、`/api/skills`、`/api/mcp`         | 自定义 Agent、技能、MCP 服务                                                                                                                                  |
