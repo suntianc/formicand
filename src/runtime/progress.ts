@@ -5,6 +5,8 @@ import { listTaskArtifacts, type Artifact } from "../workspace/artifact-store.js
 import { agentDisplayName } from "./agent-identity.js";
 import { agentProcessRecordPath } from "./agent-process.js";
 import { parseReviewConclusion, type ReviewConclusion } from "./subagent-review.js";
+import type { WorkStatus } from "./scheduler.js";
+import { isTerminalWorkStatus } from "./subagent-work.js";
 
 export interface SubagentProgress {
   callId: string;
@@ -283,6 +285,44 @@ export async function findSubagentCall(input: {
     };
   }
   return undefined;
+}
+
+/** One delegated work item as the Task's durable queue holds it. */
+export interface SubagentWorkItem {
+  callId: string;
+  /** The requirement development it was bound to, when it ran in that development's checkout. */
+  developmentId?: string;
+  /** False while the item may still run in its checkout. */
+  finished: boolean;
+}
+
+/** Every work item the Task's Runs queued; a Task without Runs has none. */
+export async function subagentWorkItems(input: {
+  workspaceRoot: string;
+  taskId: string;
+}): Promise<SubagentWorkItem[]> {
+  const runsRoot = join(input.workspaceRoot, input.taskId, "runs");
+  let entries;
+  try {
+    entries = await readdir(runsRoot, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const items: SubagentWorkItem[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const queue = await readJson<
+      Array<{ stepId: string; status: WorkStatus; payload?: { developmentId?: string } }>
+    >(join(runsRoot, entry.name, "queue.json"), []);
+    for (const item of queue)
+      items.push({
+        callId: item.stepId,
+        ...(item.payload?.developmentId ? { developmentId: item.payload.developmentId } : {}),
+        finished: isTerminalWorkStatus(item.status)
+      });
+  }
+  return items;
 }
 
 /**

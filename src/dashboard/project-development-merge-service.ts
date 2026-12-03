@@ -30,6 +30,8 @@ interface DevelopmentMergePorts extends Pick<
   requiredMergeConfig(projectId: string): Promise<MergeConfig>;
   acceptanceReasons(projectId: string, merge: DevelopmentMerge): Promise<string[]>;
   releaseReviewSites(projectId: string, developmentId: string): Promise<void>;
+  /** A delivery was recorded, so its development is merged and its checkouts can go. */
+  delivered?(projectId: string): void;
 }
 
 /** Owns the local publication queue and recovery for this execution backend. */
@@ -311,6 +313,7 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
     if (!receipt) return undefined;
     try {
       const delivery = await (await gateway()).syncDelivery(projectId, receipt);
+      ports.delivered?.(projectId);
       if (delivery.state === "synced")
         // eslint-disable-next-line no-restricted-syntax -- 交付已同步，删不掉本地待投递条目只会让下次重放再确认一次幂等同步
         await deliveryOutbox.remove(projectId, merge.mergeId).catch(() => undefined);

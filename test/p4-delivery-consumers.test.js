@@ -293,10 +293,9 @@ test(
       retro: { nothing: "放行的发现是需求范围外的建议，没有仓库的坑" }
     });
     assert.equal(reviewedMerge.state, "merged", JSON.stringify(reviewedMerge));
-    // Local work after the merge must not rewrite the delivered diff.
-    const unmergedHead = await commitFile(reviewed.workspace.directory, "not-delivered.txt", "local only\n");
-    assert.notEqual(unmergedHead, reviewedMerge.mergeCommit);
-    await assert.rejects(readFile(join(repository, "not-delivered.txt"), "utf8"));
+    // A merged development keeps no checkout; its delivered diff is read from the repository.
+    await execution.developmentSitesIdle();
+    await assert.rejects(readdir(reviewed.workspace.directory), { code: "ENOENT" });
     assert.equal(await git(repository, ["rev-parse", "main"]), reviewedMerge.mergeCommit);
 
     // --- the quick direct path -------------------------------------------------
@@ -350,8 +349,8 @@ test(
       ledgerAfter.history.map((entry) => [entry.text, entry.developmentId]),
       [["加了 quick.txt", quick.developmentId]]
     );
-    const quickUnmergedHead = await commitFile(quick.workspace.directory, "quick-later.txt", "local only\n");
-    assert.notEqual(quickUnmergedHead, quickMerge.mergeCommit);
+    await execution.developmentSitesIdle();
+    await assert.rejects(readdir(quick.workspace.directory), { code: "ENOENT" });
 
     // --- the project view ------------------------------------------------------
     const viewed = await request(projectPath(project.projectId, "/deliveries"), {
@@ -393,7 +392,6 @@ test(
     assert.equal(view.diff.head, reviewedMerge.mergeCommit);
     assert.equal(view.diff.candidateCommit, reviewedCandidate);
     assert.equal(view.diff.mergedCommit, reviewedMerge.mergeCommit);
-    assert.equal(await git(reviewed.workspace.directory, ["rev-parse", "HEAD"]), unmergedHead);
     assert.equal(view.merges.at(-1).mergeCommit, reviewedMerge.mergeCommit);
     assert.equal(view.merges.at(-1).checks[0].exitCode, 0);
     assert.equal(view.delivery.state, "synced");
@@ -421,7 +419,6 @@ test(
     assert.equal(quickView.diff.head, quickMerge.mergeCommit);
     assert.equal(quickView.diff.candidateCommit, quickCandidate);
     assert.equal(quickView.diff.mergedCommit, quickMerge.mergeCommit);
-    assert.equal(await git(quick.workspace.directory, ["rev-parse", "HEAD"]), quickUnmergedHead);
 
     const tool = createProjectDevelopmentTool({
       dashboardUrl: dashboard.base,

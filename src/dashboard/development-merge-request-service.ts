@@ -200,6 +200,15 @@ export function createDevelopmentMergeRequestService({
   ): Promise<DevelopmentMerge> {
     await project(projectId);
     const developmentId = developmentIdentifier(input.developmentId, "开发记录 ID");
+    // A merged development's checkout is removed once it is delivered, so a
+    // retry gets the receipt it was delivered with instead of a candidate.
+    const closed = await (await gateway()).getDevelopment(projectId, developmentId, ports.backendId);
+    if (closed.status === "merged") {
+      const delivered = [...(await (await gateway()).queryMerges(projectId, developmentId))]
+        .reverse()
+        .find((entry) => entry.state === "merged");
+      if (delivered) return delivered;
+    }
     // A closed development still answers a retry of its merged candidate below.
     const record = await reviewDevelopment(projectId, developmentId);
     const config = await requiredMergeConfig(projectId);

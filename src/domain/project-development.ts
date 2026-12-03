@@ -19,16 +19,26 @@ export type DevelopmentRoute = "quick" | "full";
 /**
  * `active` while the work goes on; `paused` when the user stops it for now and
  * it keeps its checkout to resume; `merged` once its merge was delivered;
- * `withdrawn` when the user drops it. A requirement has at most one open
+ * `withdrawn` when the user drops it. A merged or withdrawn development's
+ * checkout and branches are deleted. A requirement has at most one open
  * (active or paused) development, so the next one starts after the last is
  * merged or withdrawn.
  */
 export type DevelopmentStatus = "active" | "paused" | "merged" | "withdrawn";
-export type DevelopmentWorkspaceState = "ready" | "failed";
+/**
+ * `ready` once the checkout is verified; `failed` when it could not be
+ * prepared; `removed` after the development was merged or withdrawn and this
+ * backend deleted its checkout and branches.
+ */
+export type DevelopmentWorkspaceState = "ready" | "failed" | "removed";
 
 export const DEVELOPMENT_ROUTES: readonly DevelopmentRoute[] = ["quick", "full"];
 export const DEVELOPMENT_STATUSES: readonly DevelopmentStatus[] = ["active", "paused", "merged", "withdrawn"];
-export const DEVELOPMENT_WORKSPACE_STATES: readonly DevelopmentWorkspaceState[] = ["ready", "failed"];
+export const DEVELOPMENT_WORKSPACE_STATES: readonly DevelopmentWorkspaceState[] = [
+  "ready",
+  "failed",
+  "removed"
+];
 
 export interface DevelopmentBaseline {
   /** The repository branch the work starts from. */
