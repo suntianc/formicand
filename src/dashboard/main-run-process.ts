@@ -388,7 +388,7 @@ export function createMainRunProcess({
       FORMICAND_MAIN_RETRY_REQUEST_ID: retryRequest?.requestId ?? "",
       FORMICAND_MAIN_RETRY_MODEL: retryRequest ? JSON.stringify(retryRequest.model) : "",
       // An edit, a retry or a process taking over from a running Main keeps the
-      // conversation's system prompt; an idle wake or a restart generates it again.
+      // settings Main saw; an idle wake or a restart reads them again.
       [MAIN_PROMPT_REUSE]: submission?.edit || retryRequest || admission.replacedResident ? "1" : ""
     };
     const outputPath = join(taskWorkspace, taskId, "runs", runId, "runtime-output.log");

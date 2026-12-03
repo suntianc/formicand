@@ -6,7 +6,12 @@ import { createMainJobs } from "./main-jobs.ts";
 import { registerMainLifecycle } from "./main-lifecycle.ts";
 import { readQueuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
 import { stripReferencesBlock } from "../../dist/src/runtime/composer-references.js";
-import type { BeforeAgentStartEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  BeforeAgentStartEvent,
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry
+} from "@earendil-works/pi-coding-agent";
 import { readPersistedSessionReceiptKeys } from "../../dist/src/runtime/main-inbox-delivery.js";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -120,7 +125,8 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     projectDirectory,
     harnessRoot,
     promptModel: () => (currentModel ? `${currentModel.provider}/${currentModel.id}` : modelId),
-    readMemoryIndex: () => memoryIndexSection()
+    readMemoryIndex: () => memoryIndexSection(),
+    replaying: () => requestRetry?.isReplaying === true
   });
   let currentSkillsSection: string | undefined;
   const skillsSection = (skills: SkillMetadata[]): string | undefined => {
@@ -216,11 +222,14 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     ].join("\n");
   let mcpProblem: string | undefined;
 
-  const prepareMainTurnSections = async (notify: (problem: string) => void) => {
+  const prepareMainTurnSections = async (
+    notify: (problem: string) => void,
+    context: readonly SessionEntry[]
+  ) => {
     // Real Pi assembles this hook before the per-request context hook, so tool
     // discovery must finish here to exist on the first model request.
     await beforeTurnModel?.();
-    const snapshot = await promptSources.currentPromptSnapshot(notify);
+    const { head: snapshot, update } = await promptSources.currentPrompt(notify, context);
     // Uploads and desktop grants happen inside the conversation and apply at once.
     await capabilityTools.refresh();
     currentSkillsSection = skillsSection(snapshot.skills);
@@ -228,6 +237,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     // freezes snippets when enable_tools changes the active loadout mid-turn.
     return {
       snapshot,
+      update,
       sections: {
         // Pi wraps each section in a tag of its own name.
         current_workspace: workspaceSection(),
@@ -241,11 +251,13 @@ export async function registerMainExtension(pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event, ctx) => {
     beforeTurnEvent = event;
-    const { snapshot, sections } = await prepareMainTurnSections((problem) => {
+    const { snapshot, update, sections } = await prepareMainTurnSections((problem) => {
       // Report a problem once, not again on every turn it persists.
       if (problem !== mcpProblem) ctx.ui.notify(problem, "warning");
       mcpProblem = problem;
-    });
+    }, ctx.sessionManager.buildContextEntries());
+    // Settings saved since the prompt was written follow the turn's input, and the prompt stays as it was.
+    const message = update ? { message: update } : undefined;
     const options = event.systemPromptOptions;
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- systemPromptOptions 在旧版 Pi 调用方可能缺失，缺省时按项目默认身份处理
     projectDefaultIdentity = !options?.customPrompt && options?.forceSystemPrompt === undefined;
@@ -253,10 +265,11 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     if (options) {
       options.skills = snapshot.skills.map(piSkill);
       Object.assign(options.sections, sections);
-      return;
+      return message;
     }
     // Compatibility with older extension callers lacking structured options.
     return {
+      ...message,
       systemPrompt: `${event.systemPrompt}\n<current_workspace>\n${sections.current_workspace}\n</current_workspace>`
     };
   });
@@ -265,8 +278,10 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   if (process.env.FORMICAND_MAIN_CONTINUATION) {
     registerMainContinuation(pi, async (ctx) => {
       beforeTurnEvent = undefined;
-      ({ sections: continuationSections } = await prepareMainTurnSections((problem) =>
-        console.error(`[Formicand] ${problem}`)
+      // The update, if any, is added by the turn this continuation starts.
+      ({ sections: continuationSections } = await prepareMainTurnSections(
+        (problem) => console.error(`[Formicand] ${problem}`),
+        ctx.sessionManager.buildContextEntries()
       ));
       await requestRetry?.restore();
       const options = ctx.getSystemPromptOptions();

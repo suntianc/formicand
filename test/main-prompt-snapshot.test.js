@@ -4,8 +4,12 @@ import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  MAIN_SETTINGS_UPDATE_TYPE,
+  promptSettings,
   readMainPromptSnapshot,
   requestMainPromptRefresh,
+  settingsInContext,
+  settingsUpdate,
   takeMainPromptRefresh,
   writeMainPromptSnapshot
 } from "../dist/src/runtime/main-prompt-snapshot.js";
@@ -43,4 +47,54 @@ test("a snapshot of another version is generated again rather than read", async 
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "prompt-snapshot.json"), JSON.stringify({ ...snapshot, version: 2 }));
   assert.equal(await readMainPromptSnapshot(root, "task"), undefined);
+});
+
+test("a settings update names only what changed and is what Main sees from then on", () => {
+  const seen = promptSettings(snapshot);
+  assert.equal(settingsUpdate(seen, structuredClone(seen)), undefined, "no change, no message");
+
+  const target = {
+    ...seen,
+    skills: [
+      ...seen.skills,
+      { name: "b", description: "B & more", path: "/s/b/SKILL.md", directory: "/s/b" }
+    ],
+    memory: "",
+    webSearch: false
+  };
+  const update = settingsUpdate(seen, target);
+  assert.equal(update.customType, MAIN_SETTINGS_UPDATE_TYPE);
+  assert.equal(update.display, false, "hidden from the conversation the user reads");
+  assert.deepEqual(update.details.settings, target);
+  assert.match(update.content, /^<settings_update>\n[^]*<\/settings_update>$/);
+  assert.match(update.content, /<skills>\n[^]*<name>a<\/name>[^]*<description>B &amp; more<\/description>/);
+  assert.match(update.content, /<memory>\nThe memory index is empty\.\n<\/memory>/);
+  assert.match(update.content, /<web_search>\nWeb search is off\.\n<\/web_search>/);
+  assert.doesNotMatch(update.content, /<custom_agents>|<user_main_instructions>|<mcp_servers>/);
+
+  // The latest update in the context wins; without one, the prompt's own settings.
+  const entry = (details, customType = MAIN_SETTINGS_UPDATE_TYPE) => ({
+    type: "custom_message",
+    customType,
+    content: "",
+    display: false,
+    details
+  });
+  assert.deepEqual(settingsInContext([], snapshot), seen);
+  assert.deepEqual(
+    settingsInContext(
+      [
+        entry(update.details),
+        entry({ settings: { ...seen } }, "formicand-agent-message"),
+        { type: "message" }
+      ],
+      snapshot
+    ),
+    target
+  );
+  const newer = { ...target, memory: "NEWER" };
+  assert.deepEqual(settingsInContext([entry(update.details), entry({ settings: newer })], snapshot), newer);
+  // A context window that left the update behind shows the prompt's own again,
+  // so the next turn carries the update once more.
+  assert.deepEqual(settingsUpdate(settingsInContext([], snapshot), target), update);
 });
