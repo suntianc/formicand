@@ -38,20 +38,27 @@ export async function hasUnfinishedSubagentWork(input: {
   runId: string;
 }): Promise<boolean> {
   const runRoot = join(input.workspaceRoot, input.taskId, "runs", input.runId);
-  const items = await new DurableScheduler(join(runRoot, "queue.json"))
-    .list()
-    // eslint-disable-next-line no-restricted-syntax -- 队列读不出来时按没有未完成项处理；进程记录仍会让它保持未完成
-    .catch(() => []);
+  // A queue that cannot be read is not "nothing unfinished": the caller keeps
+  // the work open rather than settling it on a failed read.
+  const items = await new DurableScheduler(join(runRoot, "queue.json")).list();
   if (items.some(workItemUnsettled)) return true;
-  const agents = await readdir(join(runRoot, "agents", "subagents"), { withFileTypes: true })
-    // eslint-disable-next-line no-restricted-syntax -- 没有子代理目录的 Run 就没有进程记录，按没有未结算进程处理
-    .catch(() => []);
+  const agents = await readdir(join(runRoot, "agents", "subagents"), { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      // A Run without a subagents folder has no process records.
+      if (error.code === "ENOENT") return [];
+      throw error;
+    }
+  );
   for (const entry of agents) {
     if (!entry.isDirectory()) continue;
     const record = await readFile(join(runRoot, "agents", "subagents", entry.name, "process.json"), "utf8")
       .then((text) => JSON.parse(text) as { settledAt?: string })
-      // eslint-disable-next-line no-restricted-syntax -- 记录不存在或损坏时没有可接管的进程，队列行才是那份结论
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        // No record, or a damaged one, names no process; the queue row is the conclusion.
+        if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
+          return undefined;
+        throw error;
+      });
     if (record && !record.settledAt) return true;
   }
   return false;

@@ -454,8 +454,9 @@ function textBytes(content: unknown): number {
 async function readJson<T>(path: string, fallback: T): Promise<T> {
   try {
     return JSON.parse(await readFile(path, "utf8")) as T;
-    // eslint-disable-next-line no-restricted-syntax -- Run 元数据可能尚未写入或已损坏，缺失用调用方给的默认值表达
-  } catch {
-    return fallback;
+  } catch (error) {
+    // Run metadata not written yet, or damaged, reads as the caller's fallback.
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
   }
 }

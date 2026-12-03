@@ -17,6 +17,7 @@ import {
 import { enqueueMainCallback, formatSubagentSummary } from "./subagent-callback.js";
 import { SubagentSettlement, settledResult, type SubagentProcessResult } from "./subagent-settlement.js";
 import { pitfallsHint } from "./project-pitfalls.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 export type { SubagentProcessResult } from "./subagent-settlement.js";
 
@@ -634,11 +635,8 @@ function delegatedPrompt(task: string, pitfalls?: string): string {
 
 /** The transcript a continuation appends to; absent when the earlier attempt left none. */
 async function resumeSessionFile(directory: string): Promise<string> {
-  const files = (
-    await readdir(directory)
-      // eslint-disable-next-line no-restricted-syntax -- 会话目录不存在就是没有可续接的记录，下面的报错是给调用方的结论
-      .catch(() => [] as string[])
-  )
+  const files = // No session folder means no record to continue; the caller reports it.
+  (await readdir(directory).catch(whenMissing([] as string[])))
     .filter((file) => file.endsWith(".jsonl"))
     .sort()
     .reverse();

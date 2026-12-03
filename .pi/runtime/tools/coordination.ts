@@ -10,6 +10,7 @@ import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store
 import { createSubagentClient } from "../../../dist/src/runtime/subagent-client.js";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
+import { whenMissing } from "../../../dist/src/platform/missing-file.js";
 
 /** coordination tools depend only on explicit runtime ports. */
 export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandToolContext) {
@@ -355,8 +356,10 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           ? params.questionId.trim()
           : undefined;
       if (questionId) {
-        // eslint-disable-next-line no-restricted-syntax -- 问题记录不存在或读取失败对调用方是同一个结果：下一行按 unknown question 拒绝，存储异常不必再单独抛出
-        const question = await context.questionStore.read(context.taskId, questionId).catch(() => undefined);
+        // Only a question with no record is unknown; a failed read reports itself.
+        const question = await context.questionStore
+          .read(context.taskId, questionId)
+          .catch(whenMissing(undefined));
         if (!question) throw new Error(`unknown question: ${questionId}`);
         // A mismatched pair means the answer was aimed at the wrong collaborator,
         // which is worth surfacing rather than silently delivering.

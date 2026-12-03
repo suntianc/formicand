@@ -7,6 +7,7 @@ import { readQueuedUserTurn } from "./queued-user-turn.js";
 import type { MainInput } from "./main-continuation.js";
 import { conversationMessages, type ConversationMessage } from "./conversation-view.js";
 import { summarizeToolArgs, summarizeToolPartialResult, summarizeToolResult } from "./tool-event-summary.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 export function runtimeEventRecord(
   taskId: string,
@@ -128,10 +129,9 @@ export async function readTaskRuntimeEvents(
     runIds.map(async (runId) => {
       const path = join(directory, runId);
       const [metadata, ledger] = await Promise.all([
-        // eslint-disable-next-line no-restricted-syntax -- 早期 Run 从未写过 run.json，缺失时按空元数据继续，createdAt 留空并由 runId 兜底排序
-        readFile(join(path, "run.json"), "utf8").catch(() => "{}"),
-        // eslint-disable-next-line no-restricted-syntax -- 同上，run_events.jsonl 可能尚未创建，缺失只表示该 Run 没有账本事件
-        ledgerRead(join(path, "run_events.jsonl")).catch(() => [])
+        // Early Runs never wrote run.json, and a new Run may have no ledger yet.
+        readFile(join(path, "run.json"), "utf8").catch(whenMissing("{}")),
+        ledgerRead(join(path, "run_events.jsonl")).catch(whenMissing([]))
       ]);
       let createdAt = "";
       try {
@@ -211,10 +211,9 @@ export async function readTaskTimingEvents(
     ids.map(async (runId) => {
       const runPath = join(directory, runId);
       const [metadata, ledger] = await Promise.all([
-        // eslint-disable-next-line no-restricted-syntax -- 早期 Run 可能缺少 run.json，回退到 runId 排序
-        readFile(join(runPath, "run.json"), "utf8").catch(() => "{}"),
-        // eslint-disable-next-line no-restricted-syntax -- 新建 Run 可能尚未落盘 run_events.jsonl
-        ledgerRead(join(runPath, "run_events.jsonl")).catch(() => [])
+        // Early Runs may lack run.json, and a new Run may have no ledger yet.
+        readFile(join(runPath, "run.json"), "utf8").catch(whenMissing("{}")),
+        ledgerRead(join(runPath, "run_events.jsonl")).catch(whenMissing([]))
       ]);
       let createdAt = "";
       try {

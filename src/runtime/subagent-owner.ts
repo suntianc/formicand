@@ -106,8 +106,9 @@ async function readOwner(path: string): Promise<SubagentOwnerRecord | undefined>
     )
       return undefined;
     return value as SubagentOwnerRecord;
-    // eslint-disable-next-line no-restricted-syntax -- 记录不存在或损坏时没有可核对的属主，接管方会写入自己的记录
-  } catch {
+  } catch (error) {
+    // No record, or a damaged one, has no owner to check; the claimant writes its own.
+    if (!(error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")) throw error;
     return undefined;
   }
 }

@@ -23,6 +23,7 @@ import {
   type AgentDefinition,
   type AgentEntry
 } from "./agent-definitions.js";
+import { whenMissing } from "../platform/missing-file.js";
 
 /**
  * The backend's half of delegation.
@@ -545,9 +546,8 @@ export class SubagentDispatchService {
       throw new Error(`工作项 ${fromCallId} 没有可续接的独立需求现场`);
     const sessionCallId = sessionRoot(items, fromCallId);
     const sessionDirectory = join(taskWorkspace, "sessions", original.agentId, "pi", sessionCallId);
-    const files = await readdir(sessionDirectory)
-      // eslint-disable-next-line no-restricted-syntax -- 会话目录不存在就是没有可续接的记录，下面的报错是给调用方的结论
-      .catch(() => [] as string[]);
+    // No session folder means no record to continue; the error below says so.
+    const files = await readdir(sessionDirectory).catch(whenMissing([] as string[]));
     if (!files.some((file) => file.endsWith(".jsonl")))
       throw new Error(`工作项 ${fromCallId} 没有可续接的会话记录；不能新建 Agent 冒充原上下文`);
     return {

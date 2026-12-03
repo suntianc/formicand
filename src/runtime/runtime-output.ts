@@ -158,8 +158,12 @@ export class RuntimeOutputRecorder {
         if (!this.started) {
           this.started = true;
           this.next = runtimeLogEvents(
-            // eslint-disable-next-line no-restricted-syntax -- 新 Run 的日志还不存在，从位置 0 开始
-            await readFile(this.path, "utf8").catch(() => "")
+            // A new Run has no log yet and starts at position 0; a log that
+            // cannot be read must not restart the positions.
+            await readFile(this.path, "utf8").catch((error: NodeJS.ErrnoException) => {
+              if (error.code === "ENOENT") return "";
+              throw error;
+            })
           ).next;
           this.written = this.next - 1;
         }
