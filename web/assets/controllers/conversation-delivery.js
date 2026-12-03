@@ -220,13 +220,18 @@ export function createConversationDelivery({
 
   // Typing while a message is on its way starts the next one in an empty box
   // instead of editing the hidden text that is being sent.
-  $("#composer-input").addEventListener("beforeinput", (event) => {
-    if (!event.target.classList.contains("is-sent")) return;
+  function beginNextDraft() {
+    const input = $("#composer-input");
+    if (!input.classList.contains("is-sent")) return;
     const draft = currentSubmission()?.draft;
-    if (draft) draft.replaced = true;
-    event.target.value = "";
+    if (!draft) return;
+    draft.replaced = true;
+    input.value = "";
+    attachments.clear();
     showSentDraft(draft);
-  });
+    composerSession.save();
+  }
+  $("#composer-input").addEventListener("beforeinput", beginNextDraft);
 
   function rejectedDraftNotice(draft) {
     if (!draft.replaced || draft.accepted) return {};
@@ -750,6 +755,7 @@ export function createConversationDelivery({
 
   return {
     currentSubmission,
+    beginNextDraft,
     composerHasUnsentContent,
     draftReferences,
     updateSendButton,

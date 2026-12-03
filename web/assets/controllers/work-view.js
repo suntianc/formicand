@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { visibleDialog } from "../ui/modal.js";
 import { isPrimaryModifier } from "../ui/keyboard-shortcuts.js";
 import { animateLayout } from "../ui/motion.js";
 import { conversationTitle, truncate } from "./work-title.js";
@@ -160,7 +161,7 @@ export function bindWorkShortcuts({
       floatingPanelOpen() &&
       !artifactDrawerOpen() &&
       !event.target.closest(
-        '#agent-pane, #output-pane-toggle, #topbar-requirement, [role="dialog"], .modal-backdrop'
+        '#agent-pane, #output-pane-toggle, #topbar-requirement, dialog[open], [role="dialog"], .modal-backdrop'
       )
     )
       void toggleOutputPane();
@@ -180,18 +181,16 @@ export function bindWorkShortcuts({
       event.preventDefault();
       return;
     }
-    const modalOpen =
-      document.querySelector('[role="dialog"]') &&
-      [...document.querySelectorAll('[role="dialog"]')].some((node) => node.getClientRects().length);
-    if (modifier && event.key.toLowerCase() === "p" && !event.isComposing && !modalOpen) {
+    if (event.isComposing || (!modifier && event.key !== "Escape") || visibleDialog()) return;
+    if (modifier && event.key.toLowerCase() === "p") {
       event.preventDefault();
       openTaskSearch();
     }
-    if (modifier && event.key.toLowerCase() === "k" && !event.isComposing && !modalOpen) {
+    if (modifier && event.key.toLowerCase() === "k") {
       event.preventDefault();
       beginNewConversation();
     }
-    if (event.isComposing || modalOpen || event.key !== "Escape") return;
+    if (event.key !== "Escape") return;
     if (artifactDrawerOpen()) {
       event.preventDefault();
       closeArtifactDrawer(true);

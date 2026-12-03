@@ -102,17 +102,17 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
     };
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       handled();
-      if (!items.length) return true;
+      if (pending || !items.length) return true;
       active = (active + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
       syncActive();
       return true;
     }
     if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+      if (pending) {
+        handled();
+        return true;
+      }
       if (!items.length) {
-        if (pending) {
-          handled();
-          return true;
-        }
         if (event.key !== "Tab") close();
         return false;
       }
@@ -201,6 +201,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
     trigger = undefined;
     items = [];
     menu.hidden = true;
+    menu.removeAttribute("aria-busy");
     menu.innerHTML = "";
     setAria("aria-expanded", "false");
     setAria("aria-activedescendant", null);
@@ -366,6 +367,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
           });
       }
       pending = false;
+      menu.removeAttribute("aria-busy");
       active = Math.min(active, Math.max(items.length - 1, 0));
       render();
     } catch (error) {
@@ -386,7 +388,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
     if (!changed && trigger.query === next.query) return;
     generation += 1;
     pending = true;
-    items = [];
+    if (changed) items = [];
     active = 0;
     trigger = next;
     if (menu.hidden)
@@ -400,7 +402,8 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
               10
           )
         ) + "px";
-    render();
+    menu.setAttribute("aria-busy", "true");
+    if (changed) render();
     clearTimeout(fileTimer);
     // File search runs on the backend; a short pause keeps one request per word, not per letter.
     if (next.kind === "@" && !changed) fileTimer = setTimeout(() => void refresh(), 120);
@@ -410,7 +413,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
   function choose(index) {
     const item = items[index];
     const current = trigger;
-    if (!item || !current) return;
+    if (pending || !item || !current) return;
     const end = current.start + 1 + current.query.length;
     const text = editor.getValue();
     const after = text.slice(end);

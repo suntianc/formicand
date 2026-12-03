@@ -201,6 +201,7 @@ const composerAttachments = createComposerAttachments({
   upload: (file, options) => management.upload(file, options),
   mediaUrl: (path) => backendFiles.mediaUrl(path),
   session: () => composerSession,
+  beginNextDraft: () => delivery.beginNextDraft(),
   updateSendButton,
   showToast
 });
@@ -527,19 +528,6 @@ const sessionMenu = createConversationMenu({
   onAction: (action, taskId, task) => void sessionAction(action, taskId, task)
 });
 
-let menuPositionFrame;
-function repositionMenu() {
-  if (!sessionMenu.isOpen || menuPositionFrame !== undefined) return;
-  menuPositionFrame = requestAnimationFrame(() => {
-    menuPositionFrame = undefined;
-    sessionMenu.reposition();
-  });
-}
-window.addEventListener("resize", repositionMenu);
-($("[data-sidebar-scroll]") || $("#project-list")).addEventListener("scroll", repositionMenu, {
-  capture: true,
-  passive: true
-});
 window.addEventListener("storage", (event) => {
   if (event.key !== "formicand.conversations.unread.v1" && event.key !== null) return;
   conversationReadState.reload();

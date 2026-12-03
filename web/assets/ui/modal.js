@@ -1,6 +1,13 @@
 import { focusedControl } from "./focus.js";
 import { playMotion } from "./motion.js";
 
+/** A hidden backdrop also hides the ARIA dialog it contains. */
+export function visibleDialog() {
+  return [...document.querySelectorAll('dialog[open], [role="dialog"]')].find(
+    (node) => node.getClientRects().length
+  );
+}
+
 /** Keep focus inside a shell dialog and return it to the control that opened it. */
 const openPanels = [];
 

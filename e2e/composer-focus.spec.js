@@ -213,10 +213,23 @@ test("a rejected chip message restores both unsent drafts in their conversation"
   });
   const input = page.locator("#composer-input");
   try {
+    await page.locator("#file-input").setInputFiles({
+      name: "original.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("first")
+    });
+    await expect(page.locator(".attachment-name")).toHaveText("original.txt");
     await input.fill("@src/file.js ");
     await page.locator(".composer-rich").press("Enter");
     await expect(input).toBeFocused();
     await page.keyboard.type("下一句");
+    await expect(page.locator(".attachment-chip")).toHaveCount(0);
+    await page.locator("#file-input").setInputFiles({
+      name: "next.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("next")
+    });
+    await expect(page.locator(".attachment-name")).toHaveText("next.txt");
     await page.locator('.conversation-item[data-task="composer-focus-other"]').click();
     await input.fill("另一会话");
     gate.resolve();
@@ -224,7 +237,51 @@ test("a rejected chip message restores both unsent drafts in their conversation"
     await expect(input).toHaveValue("另一会话");
     await page.locator('.conversation-item[data-task="composer-focus-task"]').click();
     await expect(input).toHaveValue("@src/file.js \n\n下一句");
+    await expect(page.locator(".attachment-name")).toHaveText(["original.txt", "next.txt"]);
   } finally {
     gate.resolve();
   }
 });
+
+for (const addFile of [false, true])
+  test(`starting the next draft with ${addFile ? "a file" : "text"} keeps the previous upload out of its request`, async ({
+    page,
+    dashboard
+  }) => {
+    const run = await runningTask(page, dashboard, { held: true });
+    const input = page.locator("#composer-input");
+    try {
+      await page.locator("#file-input").setInputFiles({
+        name: "first.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("only once")
+      });
+      await expect(page.locator(".attachment-name")).toHaveText("first.txt");
+      await input.fill("first");
+      const first = page.waitForRequest("**/run");
+      await input.press("Enter");
+      const firstIds = (await first).postDataJSON().attachmentIds;
+      expect(firstIds).toHaveLength(1);
+      if (addFile) {
+        await page.locator("#file-input").setInputFiles({
+          name: "second.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from("second file")
+        });
+        await expect(page.locator(".attachment-name")).toHaveText("second.txt");
+        await expect(input).toHaveValue("");
+      }
+      await input.pressSequentially("second");
+      await expect(page.locator(".attachment-chip")).toHaveCount(addFile ? 1 : 0);
+      run.release();
+      await expect(page.locator("#send-button")).toBeEnabled();
+      const next = page.waitForRequest("**/interject");
+      await input.press("Enter");
+      const body = (await next).postDataJSON();
+      expect(body.message).toBe("second");
+      expect(body.attachmentIds).toHaveLength(addFile ? 1 : 0);
+      expect(body.attachmentIds).not.toContain(firstIds[0]);
+    } finally {
+      run.release();
+    }
+  });

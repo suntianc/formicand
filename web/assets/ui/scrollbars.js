@@ -94,9 +94,18 @@ export function revealScrollbarsWhileScrolling(doc = document) {
   for (const type of ["pointerup", "pointercancel"])
     doc.addEventListener(type, release, { capture: true, passive: true });
   view.addEventListener("blur", release);
-  // Overlay scrollbars may hit-test the content underneath. Cache the nearest
-  // scrolling ancestor and its edge while the pointer stays over that content.
-  let hitTarget, candidate, right;
+  // Overlay scrollbars may hit-test a syntax span inside the scroll area.
+  // Sibling spans share their nearest scroll container; its size can change while streaming.
+  let scrollParents = new WeakMap();
+  function scrollParent(node) {
+    if (!node) return null;
+    if (!scrollParents.has(node)) {
+      const scrollable = ["auto", "scroll", "overlay"].includes(view.getComputedStyle(node).overflowY);
+      scrollParents.set(node, scrollable ? node : scrollParent(node.parentElement));
+    }
+    return scrollParents.get(node);
+  }
+  let hoverFrame, hitTarget, pointerX;
   const hover = (area) => {
     if (area === hoverArea) return;
     const previous = hoverArea;
@@ -107,24 +116,23 @@ export function revealScrollbarsWhileScrolling(doc = document) {
       fade(area, 1);
     }
   };
+  function updateHover() {
+    hoverFrame = undefined;
+    let area = scrollParent(hitTarget);
+    while (area && area.scrollHeight <= area.clientHeight) area = scrollParent(area.parentElement);
+    const right = area?.getBoundingClientRect().right;
+    hover(area && pointerX >= right - 12 && pointerX <= right ? area : undefined);
+  }
+  function scheduleHover() {
+    if (hitTarget && hoverFrame === undefined) hoverFrame = view.requestAnimationFrame(updateHover);
+  }
   doc.addEventListener(
     "pointermove",
     (event) => {
       if (event.pointerType === "touch") return;
-      if (hitTarget !== event.target) {
-        hitTarget = event.target;
-        candidate = hitTarget;
-        while (candidate instanceof view.Element) {
-          if (
-            candidate.scrollHeight > candidate.clientHeight &&
-            ["auto", "scroll"].includes(view.getComputedStyle(candidate).overflowY)
-          )
-            break;
-          candidate = candidate.parentElement;
-        }
-        right = candidate?.getBoundingClientRect().right;
-      }
-      hover(candidate && event.clientX >= right - 12 && event.clientX <= right ? candidate : undefined);
+      hitTarget = event.target instanceof view.Element ? event.target : null;
+      pointerX = event.clientX;
+      scheduleHover();
     },
     { passive: true }
   );
@@ -132,20 +140,23 @@ export function revealScrollbarsWhileScrolling(doc = document) {
     "pointerout",
     (event) => {
       if (!event.relatedTarget) {
-        hitTarget = undefined;
+        hitTarget = null;
+        view.cancelAnimationFrame(hoverFrame);
+        hoverFrame = undefined;
+        scrollParents = new WeakMap();
         hover(undefined);
       }
     },
     { passive: true }
   );
   view.addEventListener("resize", () => {
-    hitTarget = undefined;
+    scrollParents = new WeakMap();
+    scheduleHover();
   });
 
   doc.addEventListener(
     "scroll",
     (event) => {
-      hitTarget = undefined;
       const area = event.target === doc ? doc.scrollingElement : event.target;
       if (!(area instanceof view.Element)) return;
       const byPerson = pressed || view.performance.now() - inputAt < INPUT_MS;

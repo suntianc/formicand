@@ -494,3 +494,48 @@ test("dismissing project trust leaves the next project able to answer", async ({
     await dashboard.stop();
   }
 });
+
+test("a deferred project trust prompt waits for search and an unfinished draft", async ({ page }) => {
+  const dashboard = await startDashboard();
+  const gate = Promise.withResolvers();
+  try {
+    await page.route("**/api/agents/trust-preview?*", async (route) => {
+      await gate.promise;
+      const projectId = new URL(route.request().url()).searchParams.get("projectId");
+      await route.fulfill({
+        json: {
+          project: { projectId, projectName: "测试项目", displayDirectory: "test" },
+          agents: [{ name: "test" }],
+          skills: []
+        }
+      });
+    });
+    const requested = page.waitForRequest("**/api/agents/trust-preview?*");
+    await page.goto(dashboard.base);
+    await requested;
+    const input = page.locator("#composer-input");
+    await input.fill("还在输入");
+    const preview = page.waitForResponse("**/api/agents/trust-preview?*");
+    gate.resolve();
+    await (await preview).finished();
+    await input.press("ControlOrMeta+p");
+    const search = page.locator("#task-search-input");
+    await search.pressSequentially("search");
+    await expect(search).toBeFocused();
+    await expect(page.locator(".trust-dialog")).toBeHidden();
+    await search.press("Escape");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("还在输入");
+    await page.locator("#user-menu-button").click();
+    const settings = page.locator("#settings-entry");
+    await expect(settings).toBeVisible();
+    await expect(settings.locator("[data-settings-section]").first()).toBeFocused();
+    await expect(page.locator(".trust-dialog")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+    await expect(page.locator(".trust-dialog")).toBeVisible();
+  } finally {
+    gate.resolve();
+    await dashboard.stop();
+  }
+});

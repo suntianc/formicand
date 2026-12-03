@@ -72,9 +72,8 @@ export function createConversationMenu({
     stop.disabled = !task || isTaskStopping(currentTaskId, task);
   }
 
-  function position() {
-    const { width, height } = panel.getBoundingClientRect(),
-      anchor = currentTrigger.getBoundingClientRect();
+  function position(anchor) {
+    const { width, height } = panel.getBoundingClientRect();
     // From the pointer the menu opens where the click was; from the keyboard
     // it opens beside the row, inside the window either way.
     const left = point
@@ -89,10 +88,18 @@ export function createConversationMenu({
     };
   }
 
+  let frame;
+  const scrollers = new Set();
   function reposition() {
     if (panel.hidden) return;
     if (getContext() !== context || !currentTrigger?.getClientRects().length) return close();
-    const { left, top } = position();
+    const anchor = currentTrigger.getBoundingClientRect();
+    for (const scroller of scrollers) {
+      const bounds =
+        scroller === document ? { top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
+      if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) return close();
+    }
+    const { left, top } = position(anchor);
     panel.style.right = "auto";
     panel.style.left = `${left}px`;
     panel.style.top = `${top}px`;
@@ -101,6 +108,9 @@ export function createConversationMenu({
   function close(restoreFocus = false) {
     if (panel.hidden) return;
     panel.hidden = true;
+    cancelAnimationFrame(frame);
+    frame = undefined;
+    scrollers.clear();
     currentTrigger?.closest(".conversation-row")?.classList.remove("has-menu");
     if (restoreFocus && currentTrigger?.isConnected) currentTrigger.focus();
     currentTrigger?.setAttribute("aria-expanded", "false");
@@ -176,19 +186,21 @@ export function createConversationMenu({
     if (button && !button.disabled && panel.contains(document.activeElement))
       button.focus({ preventScroll: true });
   });
-  document.addEventListener(
-    "scroll",
-    (event) => {
-      const scroller = event.target;
-      if (panel.hidden || !scroller.contains?.(currentTrigger)) return;
-      const anchor = currentTrigger.getBoundingClientRect();
-      const bounds =
-        scroller === document ? { top: 0, bottom: innerHeight } : scroller.getBoundingClientRect();
-      if (anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) close();
-      else reposition();
-    },
-    { capture: true, passive: true }
-  );
+  function schedulePosition(event) {
+    if (panel.hidden) return;
+    if (event.type === "scroll") {
+      if (!event.target.contains?.(currentTrigger)) return;
+      scrollers.add(event.target);
+    }
+    if (frame !== undefined) return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      reposition();
+      scrollers.clear();
+    });
+  }
+  document.addEventListener("scroll", schedulePosition, { capture: true, passive: true });
+  window.addEventListener("resize", schedulePosition, { passive: true });
   document.addEventListener("pointerdown", (event) => {
     if (!panel.hidden && !panel.contains(event.target)) close();
   });
@@ -196,7 +208,6 @@ export function createConversationMenu({
   return {
     open,
     close,
-    reposition,
     rebind,
     get taskId() {
       return currentTaskId;

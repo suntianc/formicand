@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
@@ -123,11 +125,18 @@ for (const scheme of ["dark", "light"])
           "| 审查 | 子 Agent 状态 | 需求记录 · reviews[] |"
         ].join("\n")
       );
-      await table.getByRole("button", { name: "放大" }).click();
+      await writeFile(join(local.workspaceRoot, "stages.json"), "{}");
+      await answer.locator("button.file-chip", { hasText: "stages.json" }).click();
+      const drawer = page.locator("#artifact-drawer");
+      await expect(drawer).toBeVisible();
+      await table.getByRole("button", { name: "放大" }).press("Enter");
       const zoom = page.locator("dialog.block-zoom");
       await expect(zoom.locator("table tbody tr")).toHaveCount(2);
       await page.keyboard.press("Escape");
       await expect(zoom).toHaveCount(0);
+      await expect(drawer).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(drawer).toBeHidden();
 
       // Code is coloured by language from the theme's tokens, and copies as written (#26).
       const code = answer.locator('.code-block:has(.code-block-language:text-is("typescript"))');

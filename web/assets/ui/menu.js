@@ -42,7 +42,11 @@ export function createMenu(
         const controls = [...panel.querySelectorAll('button:not(:disabled), [tabindex="0"]')].filter(
           (node) => node.getClientRects().length
         );
-        if (event.target !== (event.shiftKey ? controls[0] : controls.at(-1))) return;
+        if (event.target === (event.shiftKey ? controls[0] : controls.at(-1))) {
+          event.preventDefault();
+          (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+        }
+        return;
       }
       close(true);
     } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {

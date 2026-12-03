@@ -61,6 +61,18 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     await input.pressSequentially("/");
     for (const name of ["pg-migration", ...bundledSkills])
       await expect(menu.locator(".composer-menu-label", { hasText: new RegExp(`^${name}$`) })).toHaveCount(1);
+    // Inspect the menu during the input event, before even a cached Promise resumes.
+    await input.evaluate((field) =>
+      field.addEventListener(
+        "input",
+        () => {
+          window.slashRowsWhileTyping = document.querySelectorAll("#composer-menu [role=option]").length;
+        },
+        { once: true }
+      )
+    );
+    await input.pressSequentially("p");
+    expect(await page.evaluate(() => window.slashRowsWhileTyping)).toBeGreaterThan(0);
     await input.fill("");
 
     // `/` offers the skill, the prompt template and commands; a template becomes the draft's words.
@@ -97,9 +109,22 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     const activeBox = await menu.locator(".composer-menu-item.is-active").boundingBox();
     const keysBox = await menu.locator(".composer-menu-keys").boundingBox();
     expect(activeBox.y + activeBox.height).toBeLessThanOrEqual(keysBox.y + 1);
-    await rich.pressSequentially("0007");
-    await rich.press("Enter");
-    await expect(input).toHaveValue("/pg-migration 处理 @0007");
+    const oldRows = await menu.getByRole("option").allTextContents();
+    const fileQuery = Promise.withResolvers();
+    await page.route("**/api/composer/files?*q=0007", async (route) => {
+      await fileQuery.promise;
+      await route.continue();
+    });
+    try {
+      await rich.pressSequentially("0007");
+      expect(await menu.getByRole("option").allTextContents()).toEqual(oldRows);
+      await rich.press("Enter");
+      await rich.press("Tab");
+      await menu.getByRole("option").first().click();
+      await expect(input).toHaveValue("/pg-migration 处理 @0007");
+    } finally {
+      fileQuery.resolve();
+    }
     await expect(menu.locator(".composer-menu-group")).toHaveText(["文件"]);
     await expect(menu.locator(".composer-menu-item").first()).toContainText("0007_add_task_index.sql");
     await expect(menu.locator(".composer-menu-item").first()).toContainText("src/storage/migrations/");

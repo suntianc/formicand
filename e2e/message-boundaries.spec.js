@@ -97,7 +97,7 @@ for (const status of [200, 409])
       }
       await select(page, "task-a");
       await expect(page.locator("#composer-input")).toHaveValue("A 等待期间写的下一条");
-      await expect(page.locator("#attachment-strip")).toContainText("source.txt");
+      await expect(page.locator("#attachment-strip .attachment-chip")).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
       gate.resolve();

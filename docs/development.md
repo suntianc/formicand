@@ -75,7 +75,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 
 Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 [会话装配](../.pi/runtime/main-extension.ts) 连接 [提示词来源](../.pi/runtime/main-prompt-sources.ts)、[分支持久化](../.pi/runtime/main-session-persistence.ts)、[逐轮模型选择](../.pi/runtime/main-turn-model.ts) 与 [工具注册](../.pi/runtime/main-domain-tools.ts)。
 
-工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用，[发送控制器](../web/assets/controllers/conversation-delivery.js) 在请求期间保留已发送草稿并接收下一条输入。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
+工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用，[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送期间为下一条消息单独保存文字和附件。请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 
 工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。[文件抽屉](../web/assets/controllers/artifact-controller.js) 持有当前任务的预览状态，[内容渲染](../web/assets/controllers/artifact-preview-content.js) 和 [抽屉交互](../web/assets/controllers/artifact-drawer-interactions.js) 分别处理文件格式和用户操作。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 管理卡片和资源轮询，[配额](../web/assets/controllers/settings-capacity.js) 负责编辑与保存。
 

@@ -614,7 +614,7 @@ export function createProjectController({
           )
             projectMenu.close();
         },
-        true
+        { capture: true, passive: true }
       );
       menuPanel.addEventListener("click", (event) => {
         const action = event.target.closest("[data-project-action]")?.dataset.projectAction;

@@ -1,7 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { createModal } from "../ui/modal.js";
+import { createModal, visibleDialog } from "../ui/modal.js";
 
 /**
  * The trust question in the work view.
@@ -119,6 +119,18 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
       const present = () => {
         if (getProjectId() !== projectId || current) {
           asked.delete(projectId);
+          return;
+        }
+        const blocker = visibleDialog() || document.querySelector("#settings-entry:not([hidden])");
+        if (blocker) {
+          // Shell dialogs hide their backdrop; native dialogs can close or be removed.
+          const observer = new MutationObserver(() => {
+            if (blocker.getClientRects().length) return;
+            observer.disconnect();
+            present();
+          });
+          for (let node = blocker; node; node = node.parentElement)
+            observer.observe(node, { attributeFilter: ["hidden", "open"], childList: true });
           return;
         }
         const field = document.activeElement;

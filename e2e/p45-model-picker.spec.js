@@ -39,6 +39,10 @@ test("the reasoning rail follows each model's levels, keys move it, and a model 
     const menu = page.locator("#model-menu");
     const rail = menu.locator(".effort-rail");
     await expect(rail).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu.locator(".effort-model")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(rail).toBeFocused();
     // "Off" is not on the rail, and the rail carries no names under it.
     await expect(menu.locator(".effort-notch")).toHaveCount(5);
     await expect(menu.locator(".effort-labels")).toHaveCount(0);

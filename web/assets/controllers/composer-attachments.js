@@ -13,6 +13,7 @@ export function createComposerAttachments({
   upload,
   mediaUrl,
   session,
+  beginNextDraft,
   updateSendButton,
   showToast
 }) {
@@ -86,6 +87,8 @@ export function createComposerAttachments({
     }
   });
   async function addFiles(files) {
+    if (!files.length) return;
+    beginNextDraft();
     try {
       await fileUpload.add(Array.from(files));
     } catch (error) {
