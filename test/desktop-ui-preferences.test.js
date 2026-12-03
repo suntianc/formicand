@@ -52,7 +52,7 @@ test("a preference file that cannot be read stays in place instead of being set 
   await mkdir(join(root, "ui-preferences.json"));
   const store = createUiPreferenceStore(root);
   await store.load();
-  assert.deepEqual(store.snapshot(), { entries: {}, origin: undefined, persisted: false });
+  assert.deepEqual(store.snapshot(), { entries: {}, origin: undefined, persisted: false, blocked: true });
   assert.deepEqual(await readdir(root), ["ui-preferences.json"]);
 });
 

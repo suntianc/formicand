@@ -68,7 +68,7 @@ function createUiPreferenceStore(userData, { limit = maximumBytes } = {}) {
       }
     },
     snapshot() {
-      return { entries: { ...entries }, origin, persisted };
+      return { entries: { ...entries }, origin, persisted, ...(blocked ? { blocked: true } : {}) };
     },
     save(next, sourceOrigin) {
       let validated;

@@ -135,6 +135,8 @@ function preferenceSnapshot() {
 }
 let lastPreferences;
 function persistPreferences() {
+  // The host refuses every save while its preference file cannot be read.
+  if (initial?.preferences?.blocked) return;
   let entries, serialized;
   try {
     entries = preferenceSnapshot();

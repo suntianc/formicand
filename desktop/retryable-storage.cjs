@@ -40,7 +40,7 @@ function createRetryableStorage({ executable, args = [], env = process.env, time
     const data = await mkdtemp(join(tmpdir(), "formicand-keychain-"));
     if (closed) {
       await rm(data, { recursive: true, force: true });
-      throw storageError();
+      throw storageError(true);
     }
     const cleanEnv = Object.fromEntries(
       Object.entries(env).filter(
