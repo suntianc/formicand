@@ -213,13 +213,12 @@ pub fn act(
     // Background keyboard input does not reach Chromium content; once the window owns
     // the foreground, send keys through the system input queue instead.
     let hwnd = target.check().map_err(reject)?;
-    if matches!(action["type"].as_str(), Some("type" | "key"))
-        && crate::foreground_input::owns_foreground(hwnd)
-    {
-        if action["type"] == "type" {
+    let handled = match action["type"].as_str() {
+        Some("type") => {
             let text = action["text"].as_str().ok_or(reject("invalid_argument"))?;
-            crate::foreground_input::type_text(hwnd, text)?;
-        } else {
+            crate::foreground_input::type_text(hwnd, text)?
+        }
+        Some("key") if crate::foreground_input::owns_foreground(hwnd) => {
             let keys = action["keys"]
                 .as_array()
                 .ok_or(reject("invalid_argument"))?
@@ -227,7 +226,11 @@ pub fn act(
                 .map(|key| key.as_str().ok_or(reject("invalid_argument")))
                 .collect::<Result<Vec<_>, _>>()?;
             crate::foreground_input::press(hwnd, &keys)?;
+            true
         }
+        _ => false,
+    };
+    if handled {
         crate::takeover::action(session, None, cue(action));
         return Ok(json!({"effectVerified":false}));
     }

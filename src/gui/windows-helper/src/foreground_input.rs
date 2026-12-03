@@ -120,26 +120,34 @@ fn focused_rich_edit(hwnd: HWND) -> Option<HWND> {
         ..Default::default()
     };
     unsafe {
-        GetGUIThreadInfo(0, &mut info).ok()?;
+        let thread = GetWindowThreadProcessId(hwnd, None);
+        if thread == 0 {
+            return None;
+        }
+        // The selected window's thread can retain an edit focus while another app is active.
+        GetGUIThreadInfo(thread, &mut info).ok()?;
         let edit = info.hwndFocus;
-        (info.hwndActive == hwnd
-            && !edit.is_invalid()
+        (!edit.is_invalid()
             && GetAncestor(edit, GA_ROOT) == hwnd
+            && IsWindowEnabled(hwnd).as_bool()
+            && IsWindowVisible(edit).as_bool()
+            && IsWindowEnabled(edit).as_bool()
             && crate::target::class(edit) == "RichEditD2DPT"
             && GetWindowLongPtrW(edit, GWL_STYLE) & (ES_READONLY | ES_PASSWORD) as isize == 0)
             .then_some(edit)
     }
 }
 
-pub fn type_text(hwnd: HWND, text: &str) -> Result<(), NativeError> {
+/// Returns false when the target needs the driver's background keyboard delivery.
+pub fn type_text(hwnd: HWND, text: &str) -> Result<bool, NativeError> {
     if let Some(edit) = focused_rich_edit(hwnd) {
-        let text = text.replace('\r', "").replace('\n', "\r");
+        let text = text.replace("\r\n", "\r").replace('\n', "\r");
         if text.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         let wide = windows::core::HSTRING::from(text);
         if focused_rich_edit(hwnd) != Some(edit) {
-            return Err(reject("foreground_lost"));
+            return Err(reject("target_changed"));
         }
         let sent = unsafe {
             SendMessageTimeoutW(
@@ -153,10 +161,13 @@ pub fn type_text(hwnd: HWND, text: &str) -> Result<(), NativeError> {
             )
         };
         return if sent.0 != 0 {
-            Ok(())
+            Ok(true)
         } else {
             Err(("input_failed", "unknown"))
         };
+    }
+    if !owns_foreground(hwnd) {
+        return Ok(false);
     }
     let mut sent = false;
     let mut units = [0u16; 2];
@@ -192,7 +203,7 @@ pub fn type_text(hwnd: HWND, text: &str) -> Result<(), NativeError> {
         sent = true;
         thread::sleep(Duration::from_millis(2));
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
