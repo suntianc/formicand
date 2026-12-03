@@ -28,7 +28,6 @@ test("concurrent selection of blocked Windows terminals denies each target witho
 });
 test("returning to the current window cancels unfinished discovery and stale close events are ignored", async () => {
   const entered = Promise.withResolvers();
-  const release = Promise.withResolvers();
   const other = { ...target, windowId: 4 };
   let calls = 0;
   let closed;
@@ -39,8 +38,8 @@ test("returning to the current window cancels unfinished discovery and stale clo
     },
     async status(signal) {
       if (++calls === 2) {
-        entered.resolve();
-        await release.promise;
+        entered.resolve(signal);
+        await new Promise((done) => signal.addEventListener("abort", done, { once: true }));
         signal.throwIfAborted();
       }
       return { available: true, screenRecording: true, accessibility: true, windows: [target, other] };
@@ -49,17 +48,83 @@ test("returning to the current window cancels unfinished discovery and stale clo
   const computer = new ComputerUse(driver);
   computer.connect(true);
   const original = await computer.select("A", 2, 3, "control");
-  const first = computer.select("A", 2, 4, "control");
-  await entered.promise;
+  const first = assert.rejects(computer.select("A", 2, 4, "control"), { dispatchStatus: "not_sent" });
+  const slowSignal = await entered.promise;
   const second = computer.select("A", 2, 3, "control");
-  release.resolve();
-  await assert.rejects(first);
+  assert.equal(slowSignal.aborted, true, "the superseding selection immediately cancels the old status RPC");
+  await first;
   assert.equal((await second).sessionId, original.sessionId);
+  assert.equal(calls, 3, "only one replacement RPC after the initial select and abandoned read");
   assert.equal(computer.access("B").owner.target.title, "");
   closed(original.sessionId);
   const next = await computer.select("B", 2, 3, "control");
   closed(original.sessionId);
   assert.equal(computer.current("B").sessionId, next.sessionId);
+});
+test("concurrent blocked and allowed targets share discovery and bind only the newest selection", async () => {
+  const blocked = {
+    ...target,
+    windowId: 5,
+    application: "cmd.exe",
+    bundleId: "win:2:100:1:ConsoleWindowClass"
+  };
+  const latest = { ...target, windowId: 6 };
+  const bound = [];
+  let reads = 0;
+  const computer = new ComputerUse({
+    exclusiveDesktop: true,
+    status: async () => {
+      reads++;
+      return {
+        available: true,
+        screenRecording: true,
+        accessibility: true,
+        windows: [target, blocked, latest]
+      };
+    },
+    prepare: async (window) => {
+      bound.push(window.windowId);
+    }
+  });
+  computer.connect(true);
+  const [old, denied, selected] = await Promise.allSettled(
+    [target, blocked, latest].map((w) => computer.select("A", w.pid, w.windowId, "control"))
+  );
+  assert.equal(old.reason.dispatchStatus, "not_sent");
+  assert.equal(denied.reason.errorCode, "window_blocked");
+  assert.equal(denied.reason.dispatchStatus, "not_sent");
+  assert.equal(selected.value.target.windowId, latest.windowId);
+  assert.deepEqual(bound, [latest.windowId]);
+  assert.equal(reads, 1);
+});
+test("a selection authorized later discovers the target again", async () => {
+  const authorize = Promise.withResolvers();
+  const next = { ...target, windowId: 6 };
+  let authorized = 0;
+  let reads = 0;
+  const computer = new ComputerUse(
+    {
+      exclusiveDesktop: true,
+      status: async () => ({
+        available: true,
+        accessibility: true,
+        screenRecording: true,
+        windows: ++reads === 1 ? [target, next] : [target]
+      }),
+      prepare: () => assert.fail("a vanished window cannot bind")
+    },
+    Date.now,
+    async () => {
+      if (++authorized === 2) await authorize.promise;
+    }
+  );
+  computer.connect(true);
+  const first = assert.rejects(computer.select("A", 2, 3, "control"), { dispatchStatus: "not_sent" });
+  const second = assert.rejects(computer.select("A", 2, 6, "control"), { errorCode: "target_closed" });
+  await first;
+  authorize.resolve();
+  await second;
+  assert.equal(reads, 2);
 });
 test("a selection interrupted during discovery releases the request without binding", async () => {
   const entered = Promise.withResolvers();
