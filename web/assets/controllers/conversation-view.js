@@ -20,6 +20,17 @@ import { createStreamReveal } from "../ui/stream-reveal.js";
 import { contextWindowDividers } from "../ui/context-window.js";
 import { fingerprint } from "../ui/fingerprint.js";
 
+/** Two placeholder rounds in the shape of the conversation that is loading. */
+function conversationSkeleton() {
+  const round = (bubble, lines) =>
+    `<div class="conversation-skeleton-round"><span class="conversation-skeleton-bubble" style="--w:${bubble}"></span>${lines
+      .map((width) => `<span class="conversation-skeleton-line" style="--w:${width}"></span>`)
+      .join("")}</div>`;
+  return `<div class="conversation-skeleton" role="status" data-history-loading><span class="sr-only">${esc(
+    ui("正在加载对话…")
+  )}</span>${round("42%", ["100%", "94%", "97%", "58%"])}${round("28%", ["88%", "71%"])}</div>`;
+}
+
 function queryInRoots(roots, selector) {
   const results = [];
   for (const root of roots) {
@@ -555,7 +566,7 @@ export function createConversationView({
         const conversation = $("#conversation");
         if (!state.detail.loadError) {
           if (!conversation.querySelector("[data-history-loading]"))
-            conversation.innerHTML = ui('<p role="status" data-history-loading>正在加载对话…</p>');
+            conversation.innerHTML = conversationSkeleton();
         } else conversation.replaceChildren();
         if (state.detail.loadError) {
           const error = document.createElement("p");

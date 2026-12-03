@@ -269,6 +269,22 @@ html[data-theme] :is(.thinking-spinner, .workflow-progress-spinner).ant-mark {
   }
 }
 
+/* A quick load never flashes the placeholder; a slow one breathes until it lands. */
+.conversation-skeleton {
+  animation: motion-fade-in var(--motion-base) var(--ease-standard) 180ms both;
+}
+.conversation-skeleton-round {
+  animation: conversation-skeleton-breathe 1.6s var(--ease-in-out) infinite;
+}
+.conversation-skeleton-round + .conversation-skeleton-round {
+  animation-delay: 0.25s;
+}
+@keyframes conversation-skeleton-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
 /* Apply before scripts load. An explicit app preference overrides the OS. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion="off"]) {
