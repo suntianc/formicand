@@ -40,13 +40,13 @@ The standalone Docs toolchain is pinned by its own lockfile. It uses marked and 
 
 ## KaTeX
 
-Web/App 的数学排版使用锁定的 [KaTeX 0.19.0](https://github.com/KaTeX/KaTeX/tree/v0.19.0)，保留其 [MIT 许可证及版权全文](https://registry.npmjs.org/katex/-/katex-0.19.0.tgz)。构建从原始 npm 发行复制浏览器 ESM（仅将 `.mjs` 改名为 `.js`）、CSS、字体和许可证到本地静态资源，不修改上游实现，不依赖外部 CDN。
+App 的数学排版使用锁定的 [KaTeX 0.19.0](https://github.com/KaTeX/KaTeX/tree/v0.19.0)，保留其 [MIT 许可证及版权全文](https://registry.npmjs.org/katex/-/katex-0.19.0.tgz)。构建从原始 npm 发行复制浏览器 ESM（仅将 `.mjs` 改名为 `.js`）、CSS、字体和许可证到本地静态资源，不修改上游实现，不依赖外部 CDN。
 
-Web/App math uses pinned [KaTeX 0.19.0](https://github.com/KaTeX/KaTeX/tree/v0.19.0), retaining its [complete MIT license and copyright notice](https://registry.npmjs.org/katex/-/katex-0.19.0.tgz). Builds copy the original npm distribution's browser ESM (renaming only `.mjs` to `.js`), CSS, fonts and license into local static assets without modifying the implementation or requiring an external CDN.
+App math uses pinned [KaTeX 0.19.0](https://github.com/KaTeX/KaTeX/tree/v0.19.0), retaining its [complete MIT license and copyright notice](https://registry.npmjs.org/katex/-/katex-0.19.0.tgz). Builds copy the original npm distribution's browser ESM (renaming only `.mjs` to `.js`), CSS, fonts and license into local static assets without modifying the implementation or requiring an external CDN.
 
 ## Dependencies and external runtimes
 
-文件搜索与终端路径补全使用 FFF 0.11.0 的 Node 绑定和平台原生库，通过 ffi-rs 1.3.7 加载。两者均采用 MIT 许可证。File search and terminal path completion use the FFF 0.11.0 Node binding and platform library, loaded with ffi-rs 1.3.7. Both use the MIT license. [FFF](https://github.com/dmtrKovalenko/fff) · [ffi-rs](https://github.com/zhangyuang/node-ffi-rs)
+文件搜索使用 FFF 0.11.0 的 Node 绑定和平台原生库，通过 ffi-rs 1.3.7 加载。两者均采用 MIT 许可证。File search uses the FFF 0.11.0 Node binding and platform library, loaded with ffi-rs 1.3.7. Both use the MIT license. [FFF](https://github.com/dmtrKovalenko/fff) · [ffi-rs](https://github.com/zhangyuang/node-ffi-rs)
 
 HTTP 代理传输使用 `undici` 8.13.1（MIT）。[该版本的许可证](https://github.com/nodejs/undici/blob/v8.13.1/LICENSE)
 
@@ -90,9 +90,9 @@ The bundled grill-with-docs, grilling, domain-modeling, codebase-design, to-spec
 
 ## Markdown document preview
 
-Web/App 文档预览使用 Marked 18.1.1（MIT）和 DOMPurify 3.4.17（Apache-2.0 OR MPL-2.0）。构建将浏览器依赖打包到本地静态资源，并复制上游许可证；不依赖 CDN。完整许可见 [Marked](https://registry.npmjs.org/marked/-/marked-18.1.1.tgz) 与 [DOMPurify](https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz)。
+App 文档预览使用 Marked 18.1.1（MIT）和 DOMPurify 3.4.17（Apache-2.0 OR MPL-2.0）。构建将浏览器依赖打包到本地静态资源，并复制上游许可证；不依赖 CDN。完整许可见 [Marked](https://registry.npmjs.org/marked/-/marked-18.1.1.tgz) 与 [DOMPurify](https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz)。
 
-Web/App document previews bundle Marked 18.1.1 (MIT) and DOMPurify 3.4.17 (Apache-2.0 OR MPL-2.0) as local browser assets, with their upstream licenses and no CDN dependency.
+App document previews bundle Marked 18.1.1 (MIT) and DOMPurify 3.4.17 (Apache-2.0 OR MPL-2.0) as local browser assets, with their upstream licenses and no CDN dependency.
 
 ## Windows Computer Use helper
 

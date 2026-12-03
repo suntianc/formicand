@@ -459,7 +459,7 @@ Browser, window and script tools belong to Main alone; Subagents do not inherit 
 
 Desktop Computer Use is available on macOS 14+ and x64 Windows 10 version 2004 (build 19041) or later. On macOS and Windows 11, the browser extension automatically opens background copies of signed-in Chrome or Edge pages in a tab group for each conversation. See the [browser guide](docs/en/README.md#browser) for setup and language support.
 
-The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). Both installs carry that guide, and the bundled `computer-use` skill links it, so the browser and window detail is written there once.
+The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). The desktop install carries that guide, and the bundled `computer-use` skill links it, so the browser and window detail is written there once.
 
 </details>
 

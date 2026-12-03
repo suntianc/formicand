@@ -10,7 +10,7 @@
 
 | 要开发的 | 准备     | 启动              |
 | -------- | -------- | ----------------- |
-| Mac App  | `npm ci` | `npm run desktop` |
+| 桌面 App | `npm ci` | `npm run desktop` |
 
 ## 运行和调试
 
@@ -25,7 +25,7 @@
 
 ```text
 scripts/                构建、打包、开发启动、测试和文档检查
-src/cli/                可执行入口
+src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
 src/tools/              文件、命令、后台任务、联网等工具的实现
@@ -41,10 +41,10 @@ src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
 .pi/runtime/            Pi 生命周期装配、进程命名和按领域分的工具
 .pi/skills/             随产品附带的技能
-web/                    页面：原生 ES modules
+web/                    桌面渲染器页面：原生 ES modules
 desktop/                Electron 主进程、preload、凭据加密、退出保存
 test/                   Node 行为、协议和生命周期测试
-e2e/                    浏览器和 Electron 用户流程测试
+e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 ```
 
 构建产物在 `dist/`、`build/` 和 `.tmp/`，改源码后重新构建，不要直接改产物。
@@ -55,7 +55,7 @@ e2e/                    浏览器和 Electron 用户流程测试
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Main 的提示词和上下文      | [extension](../.pi/runtime/extension.ts)、`.pi/runtime/` 下的上下文模块                                                                                                                                                                                                                                  |
 | 新增一个 Main 工具         | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                         |
-| 文件搜索与终端 `@` 补全    | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)                                                                                                                                                               |
+| 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)                                                                                                                                                               |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                               |
 | 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                                   |
 | 模型连接和请求重试         | [model-connection](../src/runtime/model-connection.ts)、[model-profile](../src/runtime/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)                                                                                                                                     |
@@ -114,7 +114,7 @@ Windows 的窗口策略启用 `closeToTray`。主窗口和[系统托盘](../desk
 
 Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scripts/windows-development-runtime.mjs)将同一品牌图标嵌入缓存的 `Formicand.exe`。开发版与安装版使用各自的 AppUserModelID，任务栏可分别归组。
 
-**顶部栏布局按系统管理。** 新增或调整顶部控件时，将工作区和设置页中与系统窗口按钮有关的留白、对齐和拖动区域统一写入[桌面标题栏布局](../web/assets/styles/formicand/desktop-titlebar.css)，按 `data-title-bar` 选择规则。macOS 从左侧为系统按钮留位；Windows 以右侧系统按钮区的起点为标题栏的可用右边界。Windows 设置页使用同一个返回按钮，占据标题栏左侧，导航与内容从系统按钮下沿开始。Linux 使用原生标题栏，浏览器和桌面全屏模式沿用基础布局。Linux 会话凭据仅在系统密钥库可用时写入磁盘，使用基础文本后端时由宿主保存在内存。
+**顶部栏布局按系统管理。** 新增或调整顶部控件时，将工作区和设置页中与系统窗口按钮有关的留白、对齐和拖动区域统一写入[桌面标题栏布局](../web/assets/styles/formicand/desktop-titlebar.css)，按 `data-title-bar` 选择规则。macOS 从左侧为系统按钮留位；Windows 以右侧系统按钮区的起点为标题栏的可用右边界。Windows 设置页使用同一个返回按钮，占据标题栏左侧，导航与内容从系统按钮下沿开始。Linux 使用原生标题栏，全屏模式沿用基础布局。Linux 会话凭据仅在系统密钥库可用时写入磁盘，使用基础文本后端时由宿主保存在内存。
 
 宽屏工作区展开或收起右侧面板时，标题栏上的面板开关应保持原位。修改相关布局后，在受影响的系统上保持窗口大小不变，实际点击开关完成一次展开和收起，比较切换前后的按钮坐标，并确认点击区域与系统按钮区互不重叠。见[桌面标题栏回归测试](../e2e/p45-titlebar-desktop.spec.js)。
 
@@ -310,7 +310,7 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 ## Lint 规则
 
-[ESLint 配置](../eslint.config.mjs) 在常规规则之外，还检查吞掉错误的写法（不绑定错误也不抛出的 catch、空 catch、对应的 `.catch()` 回调）、多余的条件判断和多余的类型断言。TypeScript 还检查悬空 Promise、把异步回调用在同步位置、等待非 Promise 值，以及未使用的绑定。Web 和桌面脚本按各自的运行环境检查全局变量。`npm run check:js` 还对桌面外观、媒体缓存和 DOM 更新执行 JavaScript 类型检查，覆盖清单在 [TypeScript 配置](../tsconfig.checked-js.json)。
+[ESLint 配置](../eslint.config.mjs) 在常规规则之外，还检查吞掉错误的写法（不绑定错误也不抛出的 catch、空 catch、对应的 `.catch()` 回调）、多余的条件判断和多余的类型断言。TypeScript 还检查悬空 Promise、把异步回调用在同步位置、等待非 Promise 值，以及未使用的绑定。渲染器（`web/`）和桌面脚本按各自的运行环境检查全局变量。`npm run check:js` 还对桌面外观、媒体缓存和 DOM 更新执行 JavaScript 类型检查，覆盖清单在 [TypeScript 配置](../tsconfig.checked-js.json)。
 
 捕获错误时按错误本身分支：当作“没有”只认文件不存在（用 [`whenMissing`](../src/platform/missing-file.ts)，它只把 `ENOENT` 换成给定值）或专门的错误类，比如会话不存在、后台任务不存在；当作“损坏”只认解析失败（`SyntaxError`）。其他错误照常抛出：权限不足、路径是目录、磁盘读错都不能当成“没有”或“损坏”，否则会重新编号、覆盖或挪走用户数据。定时刷新、事件回调这类没有调用方接错误的后台路径写日志，同一错误反复出现只记一次。
 

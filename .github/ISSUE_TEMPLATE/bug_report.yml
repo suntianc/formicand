@@ -50,4 +50,4 @@ body:
     id: checks
     attributes:
       label: Checks run / 已执行检查
-      description: Contributors can include doctor, focused tests or verify results. Mark unexecuted checks explicitly.
+      description: Contributors can include focused tests or verify results. Mark unexecuted checks explicitly.

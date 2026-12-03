@@ -321,7 +321,7 @@
       "locked": false,
       "type": "rectangle",
       "x": 44,
-      "y": 126,
+      "y": 160,
       "width": 174,
       "height": 88,
       "strokeColor": "#1971c2",
@@ -350,7 +350,7 @@
       "locked": false,
       "type": "text",
       "x": 54,
-      "y": 138,
+      "y": 172,
       "width": 154,
       "height": 64,
       "strokeColor": "#1e1e1e",
@@ -386,7 +386,7 @@
       "locked": false,
       "type": "rectangle",
       "x": 44,
-      "y": 248,
+      "y": 302,
       "width": 174,
       "height": 88,
       "strokeColor": "#1971c2",
@@ -415,7 +415,7 @@
       "locked": false,
       "type": "text",
       "x": 54,
-      "y": 260,
+      "y": 314,
       "width": 154,
       "height": 64,
       "strokeColor": "#1e1e1e",
@@ -427,71 +427,6 @@
       "textAlign": "center",
       "verticalAlign": "middle",
       "originalText": "Desktop renderer\nweb/\nWork & Observe UI",
-      "lineHeight": 1.3
-    },
-    {
-      "id": "el_14",
-      "angle": 0,
-      "strokeWidth": 2,
-      "strokeStyle": "solid",
-      "roughness": 1,
-      "opacity": 100,
-      "groupIds": [],
-      "frameId": null,
-      "roundness": {
-        "type": 3
-      },
-      "seed": 20055,
-      "version": 1,
-      "versionNonce": 137805,
-      "isDeleted": false,
-      "boundElements": null,
-      "updated": 1732800000000,
-      "link": null,
-      "locked": false,
-      "type": "rectangle",
-      "x": 44,
-      "y": 370,
-      "width": 174,
-      "height": 88,
-      "strokeColor": "#1971c2",
-      "backgroundColor": "#e7f5ff",
-      "fillStyle": "solid"
-    },
-    {
-      "id": "el_15",
-      "angle": 0,
-      "strokeWidth": 2,
-      "strokeStyle": "solid",
-      "roughness": 1,
-      "opacity": 100,
-      "groupIds": [],
-      "frameId": null,
-      "roundness": {
-        "type": 3
-      },
-      "seed": 21392,
-      "version": 1,
-      "versionNonce": 146992,
-      "isDeleted": false,
-      "boundElements": null,
-      "updated": 1732800000000,
-      "link": null,
-      "locked": false,
-      "type": "text",
-      "x": 54,
-      "y": 382,
-      "width": 154,
-      "height": 64,
-      "strokeColor": "#1e1e1e",
-      "backgroundColor": "transparent",
-      "fillStyle": "solid",
-      "text": "Terminal CLI\n[object Object]\nChat · Doctor · Export",
-      "fontSize": 15,
-      "fontFamily": 1,
-      "textAlign": "center",
-      "verticalAlign": "middle",
-      "originalText": "Terminal CLI\n[object Object]\nChat · Doctor · Export",
       "lineHeight": 1.3
     },
     {
@@ -516,7 +451,7 @@
       "locked": false,
       "type": "rectangle",
       "x": 44,
-      "y": 486,
+      "y": 450,
       "width": 174,
       "height": 52,
       "strokeColor": "#495057",
@@ -545,18 +480,18 @@
       "locked": false,
       "type": "text",
       "x": 54,
-      "y": 498,
+      "y": 462,
       "width": 154,
       "height": 28,
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
       "fillStyle": "solid",
-      "text": "Selected Local Backend\nShared ~/.formicand/",
+      "text": "Selected Local Backend\nData in ~/.formicand/",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "middle",
-      "originalText": "Selected Local Backend\nShared ~/.formicand/",
+      "originalText": "Selected Local Backend\nData in ~/.formicand/",
       "lineHeight": 1.3
     },
     {
@@ -1166,9 +1101,9 @@
       "locked": false,
       "type": "arrow",
       "x": 218,
-      "y": 170,
+      "y": 204,
       "width": 110,
-      "height": 116,
+      "height": 82,
       "points": [
         [
           0,
@@ -1176,11 +1111,11 @@
         ],
         [
           54,
-          62
+          44
         ],
         [
           110,
-          116
+          82
         ]
       ],
       "strokeColor": "#343a40",
@@ -1211,7 +1146,7 @@
       "locked": false,
       "type": "text",
       "x": 212,
-      "y": 158,
+      "y": 186,
       "width": 120,
       "height": 20,
       "strokeColor": "#5c6470",
@@ -1247,9 +1182,9 @@
       "locked": false,
       "type": "arrow",
       "x": 218,
-      "y": 292,
+      "y": 346,
       "width": 110,
-      "height": 12,
+      "height": 42,
       "points": [
         [
           0,
@@ -1257,56 +1192,11 @@
         ],
         [
           54,
-          6
+          -21
         ],
         [
           110,
-          12
-        ]
-      ],
-      "strokeColor": "#343a40",
-      "backgroundColor": "transparent",
-      "fillStyle": "solid",
-      "startArrowhead": null,
-      "endArrowhead": "arrow"
-    },
-    {
-      "id": "el_39",
-      "angle": 0,
-      "strokeWidth": 2,
-      "strokeStyle": "solid",
-      "roughness": 1,
-      "opacity": 100,
-      "groupIds": [],
-      "frameId": null,
-      "roundness": {
-        "type": 3
-      },
-      "seed": 53480,
-      "version": 1,
-      "versionNonce": 367480,
-      "isDeleted": false,
-      "boundElements": null,
-      "updated": 1732800000000,
-      "link": null,
-      "locked": false,
-      "type": "arrow",
-      "x": 218,
-      "y": 414,
-      "width": 110,
-      "height": 88,
-      "points": [
-        [
-          0,
-          0
-        ],
-        [
-          60,
-          -54
-        ],
-        [
-          110,
-          -88
+          -42
         ]
       ],
       "strokeColor": "#343a40",
