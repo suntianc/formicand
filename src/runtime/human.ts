@@ -101,6 +101,8 @@ export interface McpRemovalProposal {
 /** What the backend did with a confirmed MCP server, recorded on the question for the waiting tool. */
 export interface McpOutcome {
   saved: boolean;
+  /** The same entry was in the configuration already, so it was neither tested nor written again. */
+  existing?: boolean;
   enabled: boolean;
   state: string;
   tools: string[];

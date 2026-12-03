@@ -60,10 +60,14 @@ export async function undoMcpAnswer(
   applied: AppliedMcpAnswer | undefined,
   recorded: () => Promise<boolean>
 ): Promise<void> {
-  if (!mcp || !applied?.written || (await recorded())) return;
-  await mcp.remove(applied.name).catch((error: unknown) => {
+  if (!mcp || !applied?.written) return;
+  try {
+    if (await recorded()) return;
+    await mcp.remove(applied.name);
+  } catch (error) {
+    // The caller rethrows the failure that brought it here; this one is only logged, and the server stays.
     console.error(
-      `[formicand] removing an MCP server whose confirmation was not recorded failed: ${error instanceof Error ? error.message : String(error)}`
+      `[formicand] taking back MCP server ${applied.name} after an unrecorded confirmation failed: ${error instanceof Error ? error.message : String(error)}`
     );
-  });
+  }
 }

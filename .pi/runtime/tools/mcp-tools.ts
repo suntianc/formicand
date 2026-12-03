@@ -100,14 +100,16 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         test: outcome.state,
         tools: outcome.tools,
         ...(outcome.error ? { error: outcome.error } : {}),
-        note: !outcome.saved
-          ? "连接测试失败，没有保存。"
-          : !outcome.enabled
-            ? "连接测试失败，已保存但停用；用户可以在「设置 → MCP」里修改后启用。"
-            : outcome.state === "needs-auth"
-              ? "已保存；用户要先在「设置 → MCP」里登录，下一轮起可用。"
-              : outcome.state === "unchecked"
-                ? "这个服务已经在配置里，没有重新测试；下一轮起可用。"
+        note: outcome.existing
+          ? outcome.enabled
+            ? "这个服务已经在配置里，没有重新测试；下一轮起可用。"
+            : "这个服务已经在配置里且是停用的，没有重新测试；用户可以在「设置 → MCP」里启用。"
+          : !outcome.saved
+            ? "连接测试失败，没有保存。"
+            : !outcome.enabled
+              ? "连接测试失败，已保存但停用；用户可以在「设置 → MCP」里修改后启用。"
+              : outcome.state === "needs-auth"
+                ? "已保存；用户要先在「设置 → MCP」里登录，下一轮起可用。"
                 : "已保存，下一轮起可用。"
       });
     }

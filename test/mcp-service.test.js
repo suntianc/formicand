@@ -183,7 +183,10 @@ test("a confirmed server that fails its test is reported with its secrets hidden
   assert.equal((await readMcpServers(home))[0].config.enabled, false);
   // An attempt whose answer was not recorded saved it already; trying again reports that entry.
   const again = await service.addTested("gh", config, "save_disabled", { TOKEN: secret });
-  assert.deepEqual([again.outcome.saved, again.outcome.enabled, again.written], [true, false, false]);
+  assert.deepEqual(
+    [again.outcome.saved, again.outcome.existing, again.outcome.enabled, again.written],
+    [true, true, false, false]
+  );
   await assert.rejects(service.addTested("gh", { command: "other" }, "save_disabled", {}), /已存在同名服务/);
   const discarded = await service.addTested("gl", config, "discard", { TOKEN: secret });
   assert.deepEqual(

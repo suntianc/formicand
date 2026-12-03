@@ -349,6 +349,7 @@ export function createMcpService(options: McpServiceOptions) {
         return {
           outcome: {
             saved: true,
+            existing: true,
             enabled: clash.config.enabled !== false,
             state: known.state,
             tools: known.tools

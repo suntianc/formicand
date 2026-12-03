@@ -68,6 +68,10 @@ test("a save is taken back only when this answer wrote it and the answer was not
   await undoMcpAnswer(mcp, applied(true), async () => true);
   await undoMcpAnswer(mcp, undefined, async () => false);
   assert.deepEqual(mcp.removed, [], "a server already there, or a recorded answer, stays");
+  await undoMcpAnswer(mcp, applied(true), async () => {
+    throw new Error("unreadable");
+  });
+  assert.deepEqual(mcp.removed, [], "a record that cannot be read keeps the server, without throwing");
   await undoMcpAnswer(mcp, applied(true), async () => false);
   assert.deepEqual(mcp.removed, ["gh"]);
 });
