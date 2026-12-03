@@ -34,6 +34,11 @@ interface SelectionRequest {
   mode: "observe" | "control";
   abort: AbortController;
   signal: AbortSignal;
+  authorized: boolean;
+  checkingTarget: boolean;
+  superseded: boolean;
+  enumeration?: AbortController;
+  snapshot?: ComputerStatus;
 }
 
 const disconnectedReason = "请连接执行主机的 Formicand 桌面版";
@@ -202,14 +207,47 @@ export class ComputerUse {
     if (version !== this.intentVersion) throw new ComputerUseError(403, "窗口发现已取消");
     return status;
   }
+  /** Only overlapping Windows selections share a list, up to the first request that could bind. */
+  private async selectionStatus(request: SelectionRequest) {
+    if (request.snapshot) return request.snapshot;
+    const enumeration = new AbortController();
+    request.enumeration = enumeration;
+    const signal = AbortSignal.any([request.signal, enumeration.signal]);
+    let status: ComputerStatus;
+    try {
+      status = await this.desktopStatus(signal, true);
+      signal.throwIfAborted();
+    } catch (error) {
+      request.signal.throwIfAborted();
+      if (!enumeration.signal.aborted) throw error;
+      // A newer target abandoned this RPC. One fresh enumeration serves the waiting selections.
+      status = await this.desktopStatus(request.signal, true);
+    } finally {
+      request.enumeration = undefined;
+    }
+    request.signal.throwIfAborted();
+    if (request.superseded) {
+      for (const next of this.pendingSelections) {
+        if (next === request || next.taskId !== request.taskId || next.signal.aborted) continue;
+        if (!next.checkingTarget) break;
+        if (next.authorized) next.snapshot = status;
+        if (!next.superseded) break;
+      }
+    }
+    return status;
+  }
   private async validateTarget(
     pid: number,
     windowId: number,
     mode: "observe" | "control",
     signal?: AbortSignal,
-    owner?: Session
+    owner?: Session,
+    selection?: SelectionRequest
   ) {
-    const status = await this.desktopStatus(signal, true);
+    const status =
+      selection && this.driver.exclusiveDesktop
+        ? await this.selectionStatus(selection)
+        : await this.desktopStatus(signal, true);
     signal?.throwIfAborted();
     if (!status.available || !status.screenRecording || (mode === "control" && !status.accessibility))
       throw new ComputerUseError(403, status.reason || "请先在系统设置中开启屏幕录制及辅助功能权限");
@@ -219,6 +257,14 @@ export class ComputerUse {
     )
       throw new ComputerUseError(403, status.reason || "当前没有可操作的前台桌面，请解锁屏幕后重试");
     const target = status.windows.find((window) => window.pid === pid && window.windowId === windowId);
+    if (target) {
+      const blocked = blockedWindowReason(target);
+      if (blocked) throw blockedError(target.application, blocked);
+    }
+    if (selection) {
+      selection.checkingTarget = false;
+      if (selection.superseded) throw new ComputerUseError(403, "窗口请求已暂停或取消");
+    }
     if (!target) {
       const error = new ComputerUseError(409, "目标窗口已关闭或不可见，请重新选择", "target_closed");
       if (
@@ -234,8 +280,6 @@ export class ComputerUse {
       }
       throw error;
     }
-    const blocked = blockedWindowReason(target);
-    if (blocked) throw blockedError(target.application, blocked);
     return target;
   }
   /** FIFO acquisition holds the desktop across the complete observe/action workflow. */
@@ -247,10 +291,11 @@ export class ComputerUse {
       taskId,
       mode,
       signal,
-      async (combined, check) => {
+      async (request, check) => {
+        const combined = request.signal;
         const owned =
           this.session?.taskId === taskId && this.session.state === "active" ? this.session : undefined;
-        const target = await this.validateTarget(pid, windowId, mode, combined, owned);
+        const target = await this.validateTarget(pid, windowId, mode, combined, owned, request);
         check();
         if (owned && this.session !== owned)
           throw new ComputerUseError(409, "控制会话已改变，请重新选择窗口");
@@ -312,7 +357,7 @@ export class ComputerUse {
       throw new ComputerUseError(400, "需要已安装应用的名称或 bundle ID，以及布尔值 activate");
     const named = blockedApplicationReason(app);
     if (named) throw blockedError(app.trim(), named);
-    return this.withDesktopOwner(taskId, "control", signal, async (combined) => {
+    return this.withDesktopOwner(taskId, "control", signal, async ({ signal: combined }) => {
       if (!this.driver.openApp) throw new ComputerUseError(503, "此主机不支持打开应用", "driver_unavailable");
       const opened = await this.driver.openApp(app.trim(), activate, combined);
       const blocked = blockedWindowReason(opened);
@@ -324,7 +369,7 @@ export class ComputerUse {
     taskId: string,
     mode: "observe" | "control",
     signal: AbortSignal | undefined,
-    perform: (combined: AbortSignal, check: () => void) => Promise<T>,
+    perform: (request: SelectionRequest, check: () => void) => Promise<T>,
     target?: Pick<ComputerWindow, "pid" | "windowId">
   ): Promise<T> {
     try {
@@ -335,14 +380,28 @@ export class ComputerUse {
           if (
             older.taskId === taskId &&
             (older.pid !== target?.pid || older.windowId !== target?.windowId || older.mode !== mode)
-          )
-            older.abort.abort();
+          ) {
+            // Finish the read-only identity check so a forbidden window gets its specific refusal.
+            if (older.checkingTarget) {
+              older.superseded = true;
+              older.enumeration?.abort();
+            } else older.abort.abort();
+          }
     } catch (error) {
       return Promise.reject(error);
     }
     const abort = new AbortController();
     const combined = AbortSignal.any([abort.signal, ...(signal ? [signal] : [])]);
-    const request = { taskId, ...target, mode, abort, signal: combined };
+    const request = {
+      taskId,
+      ...target,
+      mode,
+      abort,
+      signal: combined,
+      authorized: false,
+      checkingTarget: !!target,
+      superseded: false
+    };
     this.pendingSelections.add(request);
     const execute = async () => {
       const check = () => {
@@ -352,6 +411,7 @@ export class ComputerUse {
       check();
       await this.authorizeTask(taskId);
       check();
+      request.authorized = true;
       const eligible = () => {
         if (this.selecting) return false;
         const owner =
@@ -375,7 +435,7 @@ export class ComputerUse {
         check();
       }
       this.selecting = request;
-      return perform(combined, check);
+      return perform(request, check);
     };
     return execute().finally(() => {
       if (this.selecting === request) this.selecting = undefined;
