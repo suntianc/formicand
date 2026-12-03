@@ -34,6 +34,8 @@ interface SelectionRequest {
   mode: "observe" | "control";
   abort: AbortController;
   signal: AbortSignal;
+  checkingTarget: boolean;
+  superseded: boolean;
 }
 
 const disconnectedReason = "请连接执行主机的 Formicand 桌面版";
@@ -207,7 +209,8 @@ export class ComputerUse {
     windowId: number,
     mode: "observe" | "control",
     signal?: AbortSignal,
-    owner?: Session
+    owner?: Session,
+    afterLookup?: () => void
   ) {
     const status = await this.desktopStatus(signal, true);
     signal?.throwIfAborted();
@@ -219,6 +222,9 @@ export class ComputerUse {
     )
       throw new ComputerUseError(403, status.reason || "当前没有可操作的前台桌面，请解锁屏幕后重试");
     const target = status.windows.find((window) => window.pid === pid && window.windowId === windowId);
+    const blocked = target && blockedWindowReason(target);
+    if (target && blocked) throw blockedError(target.application, blocked);
+    afterLookup?.();
     if (!target) {
       const error = new ComputerUseError(409, "目标窗口已关闭或不可见，请重新选择", "target_closed");
       if (
@@ -234,8 +240,6 @@ export class ComputerUse {
       }
       throw error;
     }
-    const blocked = blockedWindowReason(target);
-    if (blocked) throw blockedError(target.application, blocked);
     return target;
   }
   /** FIFO acquisition holds the desktop across the complete observe/action workflow. */
@@ -250,7 +254,7 @@ export class ComputerUse {
       async (combined, check) => {
         const owned =
           this.session?.taskId === taskId && this.session.state === "active" ? this.session : undefined;
-        const target = await this.validateTarget(pid, windowId, mode, combined, owned);
+        const target = await this.validateTarget(pid, windowId, mode, combined, owned, check);
         check();
         if (owned && this.session !== owned)
           throw new ComputerUseError(409, "控制会话已改变，请重新选择窗口");
@@ -335,14 +339,25 @@ export class ComputerUse {
           if (
             older.taskId === taskId &&
             (older.pid !== target?.pid || older.windowId !== target?.windowId || older.mode !== mode)
-          )
-            older.abort.abort();
+          ) {
+            // Finish the read-only identity check so a forbidden window gets its specific refusal.
+            if (older.checkingTarget) older.superseded = true;
+            else older.abort.abort();
+          }
     } catch (error) {
       return Promise.reject(error);
     }
     const abort = new AbortController();
     const combined = AbortSignal.any([abort.signal, ...(signal ? [signal] : [])]);
-    const request = { taskId, ...target, mode, abort, signal: combined };
+    const request = {
+      taskId,
+      ...target,
+      mode,
+      abort,
+      signal: combined,
+      checkingTarget: !!target,
+      superseded: false
+    };
     this.pendingSelections.add(request);
     const execute = async () => {
       const check = () => {
@@ -375,7 +390,11 @@ export class ComputerUse {
         check();
       }
       this.selecting = request;
-      return perform(combined, check);
+      return perform(combined, () => {
+        request.checkingTarget = false;
+        if (request.superseded) abort.abort();
+        check();
+      });
     };
     return execute().finally(() => {
       if (this.selecting === request) this.selecting = undefined;

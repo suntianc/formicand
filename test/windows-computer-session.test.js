@@ -2,6 +2,30 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ComputerUse } from "../dist/src/gui/computer-use.js";
 const target = { pid: 2, windowId: 3, bundleId: "fixture:1", application: "Editor", title: "Local draft" };
+test("concurrent selection of blocked Windows terminals denies each target without dispatch", async () => {
+  const terminals = ["cmd.exe", "powershell.exe", "WindowsTerminal.exe"].map((application, i) => ({
+    pid: 10 + i,
+    windowId: 20 + i,
+    bundleId: `win:${10 + i}:100:1:ConsoleWindowClass`,
+    application,
+    title: ""
+  }));
+  const computer = new ComputerUse({
+    exclusiveDesktop: true,
+    status: async () => ({ available: true, accessibility: true, screenRecording: true, windows: terminals }),
+    prepare: () => assert.fail("a blocked target must never be bound"),
+    act: () => assert.fail("a blocked target must never receive input")
+  });
+  computer.connect(true);
+  const replies = await Promise.allSettled(
+    terminals.map(({ pid, windowId }) => computer.select("A", pid, windowId, "control"))
+  );
+  assert.deepEqual(
+    replies.map(({ reason }) => [reason.status, reason.errorCode, reason.dispatchStatus]),
+    terminals.map(() => [403, "window_blocked", "not_sent"])
+  );
+  assert.equal(computer.access().owner, null);
+});
 test("returning to the current window cancels unfinished discovery and stale close events are ignored", async () => {
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
