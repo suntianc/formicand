@@ -37,7 +37,7 @@ src/gui/、src/security/ 浏览器、窗口操作和执行权限
 scripts/browser-handoff/extension/  两个平台共用的浏览器扩展，_locales/ 保存界面翻译；browser-extension/ 保留 macOS 加载入口
 desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome 应用商店版和随包扩展的本机通信宿主
 scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项
-src/platform/computer-use.ts 执行后端装配窗口驱动和本机身份审批
+src/platform/computer-use.ts 执行后端按平台装配窗口驱动
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
 .pi/runtime/            Pi 生命周期装配、进程命名和按领域分的工具
@@ -150,7 +150,7 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 | 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts) |
 | 进程宿主   | 子进程组、防重复启动、限时关闭                 | [ProcessHost](../src/runtime/process-host.ts)                                                                                                     |
 | Pi 接入    | Pi hook、工具注册、上下文装配                  | [扩展入口](../.pi/extensions/formicand.ts)、[runtime](../.pi/runtime/extension.ts)、[tools](../.pi/runtime/tools/)                                |
-| 窗口与权限 | 窗口授权、观察和动作、串行队列、执行权限       | [ComputerUse](../src/gui/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/security/window-blocklist.ts)      |
+| 窗口与权限 | 窗口会话、观察和动作、串行队列、执行权限       | [ComputerUse](../src/gui/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/security/window-blocklist.ts)      |
 | 数据       | 任务数据、附件、产出物、事件、文件锁、项目数据 | [工作区](../src/workspace/)、[存储](../src/storage/)、[领域类型](../src/domain/)                                                                  |
 | 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存       | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                 |
 
@@ -271,10 +271,10 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 ## 信任边界
 
-- 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。常驻 Main 的窗口工具在发现和执行时读取所属后端发布的当前端口，沿用业务凭据。后端重启换端口后，同一个 Main 可继续读取窗口授权。
+- 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。常驻 Main 的窗口工具在发现和执行时读取所属后端发布的当前端口，沿用业务凭据。后端重启换端口后，同一个 Main 照常使用窗口工具。
 - 密钥不进页面状态、源码、日志和安装包。
-- macOS 窗口访问需要用户在 App 里开启并在本机确认身份，Agent 不能自己开启或恢复，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
-- 这个授权只管窗口操作，不是整个产品的系统沙箱：Agent 执行的命令不受操作系统隔离。
+- 窗口访问在桌面版连接执行后端时开放，macOS 另需屏幕录制和辅助功能两项系统权限；系统权限只能由桌面宿主申请，Agent 不能自己开启，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
+- 窗口访问只管窗口操作，不是整个产品的系统沙箱：Agent 执行的命令不受操作系统隔离。
 - 当前公开 Beta 面向 macOS 14+ Apple Silicon。Windows 11 x64 为下一交付目标，Windows 10 x64 为兼容验证目标，Linux x64 为实验性适配目标。
 
 ## 日常修改流程
@@ -313,6 +313,8 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 ## Lint 规则
 
 [ESLint 配置](../eslint.config.mjs) 在常规规则之外，还检查吞掉错误的写法（不绑定错误也不抛出的 catch、空 catch、对应的 `.catch()` 回调）、多余的条件判断和多余的类型断言。TypeScript 还检查悬空 Promise、把异步回调用在同步位置、等待非 Promise 值，以及未使用的绑定。Web 和桌面脚本按各自的运行环境检查全局变量。`npm run check:js` 还对桌面外观、媒体缓存和 DOM 更新执行 JavaScript 类型检查，覆盖清单在 [TypeScript 配置](../tsconfig.checked-js.json)。
+
+捕获错误时按错误本身分支：当作“没有”只认文件不存在（用 [`whenMissing`](../src/platform/missing-file.ts)，它只把 `ENOENT` 换成给定值）或专门的错误类，比如会话不存在、后台任务不存在；当作“损坏”只认解析失败（`SyntaxError`）。其他错误照常抛出：权限不足、路径是目录、磁盘读错都不能当成“没有”或“损坏”，否则会重新编号、覆盖或挪走用户数据。定时刷新、事件回调这类没有调用方接错误的后台路径写日志，同一错误反复出现只记一次。
 
 [存量基线](../eslint-suppressions.json) 已经清空，保持为空对象。确实需要例外的地方，逐处写 `// eslint-disable-next-line <规则> -- <依据>`，并接受审查。不要用扩充基线或换个写法吞错来绕过。改了相关代码后运行 `npm run lint -- --prune-suppressions`。
 

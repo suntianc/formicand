@@ -8,7 +8,7 @@
 
 ## Built-in capabilities
 
-`browser`, `computer` and `cua` are tool groups that start unloaded; Main opens them with `enable_tools` and Subagents do not inherit them. When a conversation resumes, selected groups are restored subject to its current permissions, installed tools and model capabilities. The `browser` group drives Formicand's own Chromium when the model takes images and Chromium is installed; `computer` operates this machine's application windows when the user turned window access on in the App; `cua` chains either group's steps in JavaScript. For browser and window observations, `visualFeedback.imageIncluded` records whether the tool response includes a screenshot. Read `dispatchStatus` for input dispatch and use the expected URL, page content or control state to check the effect. Every action builds on the latest observation, an observation or control ID expires after use, and a `not_sent` result may be corrected and retried while `sent` and `unknown` are never repeated before the target's real state is observed. A `condition_met` wait only proves the interface condition, not the result the user wanted.
+`browser`, `computer` and `cua` are tool groups that start unloaded; Main opens them with `enable_tools` and Subagents do not inherit them. When a conversation resumes, selected groups are restored subject to its current permissions, installed tools and model capabilities. The `browser` group drives Formicand's own Chromium when the model takes images and Chromium is installed; `computer` operates this machine's application windows when the desktop app is connected (on macOS, with Screen Recording and Accessibility on); `cua` chains either group's steps in JavaScript. For browser and window observations, `visualFeedback.imageIncluded` records whether the tool response includes a screenshot. Read `dispatchStatus` for input dispatch and use the expected URL, page content or control state to check the effect. Every action builds on the latest observation, an observation or control ID expires after use, and a `not_sent` result may be corrected and retried while `sent` and `unknown` are never repeated before the target's real state is observed. A `condition_met` wait only proves the interface condition, not the result the user wanted.
 
 ### Browser
 
@@ -65,7 +65,7 @@ The window tools are `computer_status`, `computer_discover`, `computer_select`, 
 
 Local terminals, password managers, the keychain, system authorization dialogs and Formicand's own windows are never observed or operated, even on request. Discovery leaves them out and names them in `blockedApplications`; selecting or opening one returns `window_blocked`. The agent runs commands with its own command tools; a web terminal in the browser is not affected. Terminals built into editors, Script Editor, Automator and Shortcuts are not on the list.
 
-This grant covers window operations only. It is not a system sandbox for the product: Agent commands still run under their own permissions.
+Window access covers window operations only. It is not a system sandbox for the product: Agent commands still run under their own permissions.
 
 ### CUA scripts
 

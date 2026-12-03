@@ -434,16 +434,16 @@ npm run data -- restore --from ~/backups/project-data.json
 
 ### 按需加载工具组（`enable_tools`）
 
-| 工具组             | 作用                                 | 条件                                                            |
-| ------------------ | ------------------------------------ | --------------------------------------------------------------- |
-| `attachments`      | 读用户上传的附件                     | 无                                                              |
-| `delivery`         | 把核对过的文件发布成可下载的产出物   | 无                                                              |
-| `jobs`             | 在后台运行长时间命令                 | 先用 `grant_capabilities` 记录长任务授权                        |
-| `attached_browser` | 在已登录的 Chrome 或 Edge 中操作网页 | Windows 桌面版及浏览器扩展                                      |
-| `chrome`           | 用现有登录态在后台操作网页           | macOS 桌面版和浏览器扩展，Agent 命名需 0.4.4 及以上             |
-| `browser`          | 操作 Formicand 自己开的 Chromium     | 模型支持图片输入；本机装有 Chromium                             |
-| `computer`         | 操作本机的应用窗口                   | 模型支持图片输入；用户在 App 里开启了窗口访问                   |
-| `cua`              | 用 JavaScript 串起浏览器或窗口操作   | 随 `chrome`、`browser` 或 `computer` 一起打开；模型支持图片输入 |
+| 工具组             | 作用                                 | 条件                                                                      |
+| ------------------ | ------------------------------------ | ------------------------------------------------------------------------- |
+| `attachments`      | 读用户上传的附件                     | 无                                                                        |
+| `delivery`         | 把核对过的文件发布成可下载的产出物   | 无                                                                        |
+| `jobs`             | 在后台运行长时间命令                 | 先用 `grant_capabilities` 记录长任务授权                                  |
+| `attached_browser` | 在已登录的 Chrome 或 Edge 中操作网页 | Windows 桌面版及浏览器扩展                                                |
+| `chrome`           | 用现有登录态在后台操作网页           | macOS 桌面版和浏览器扩展，Agent 命名需 0.4.4 及以上                       |
+| `browser`          | 操作 Formicand 自己开的 Chromium     | 模型支持图片输入；本机装有 Chromium                                       |
+| `computer`         | 操作本机的应用窗口                   | 模型支持图片输入；Windows 桌面版已连接，或 macOS 已开启屏幕录制和辅助功能 |
+| `cua`              | 用 JavaScript 串起浏览器或窗口操作   | 随 `chrome`、`browser` 或 `computer` 一起打开；模型支持图片输入           |
 
 浏览器、本机窗口与脚本工具仅归 Main 所有，子代理不继承。
 
@@ -526,7 +526,7 @@ macOS 14 及以上版本使用桌面版。在“设置 → 窗口访问”点 **
 
 本机终端、密码管理器、钥匙串、系统授权弹窗和 Formicand 自己的窗口，Agent 一律不观察也不操作，即使用户要求也不行：发现窗口时不会列出（`blockedApplications` 说明原因），选择或打开时返回 `window_blocked`。Agent 运行命令用自己的命令工具；浏览器里的网页终端不受限制。编辑器里的内置终端、脚本编辑器、自动操作和快捷指令不在名单里。
 
-该授权仅约束窗口操作，并非整机系统沙箱；Agent 命令行仍按自身权限执行。
+窗口访问只约束窗口操作，并非整机系统沙箱；Agent 命令行仍按自身权限执行。
 
 ### CUA 脚本
 

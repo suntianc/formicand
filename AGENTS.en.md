@@ -20,7 +20,7 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 | `src/cli/`                                      | Desktop backend and source Web entrypoints                  | [Code map](docs/development.md#代码地图)          |
 | `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration           | [Service](src/dashboard/AGENTS.md)                |
 | `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions      | [Runtime](src/runtime/AGENTS.md)                  |
-| `src/gui/`, `src/security/`                     | Native interaction, window grants and execution permissions | [Window access](docs/en/README.md#native-windows) |
+| `src/gui/`, `src/security/`                     | Native interaction, window access and execution permissions | [Window access](docs/en/README.md#native-windows) |
 | `src/domain/`, `src/storage/`, `src/workspace/` | Domain types, persistence, workspaces and artifacts         | [Data layout](docs/development.md#数据布局)       |
 | `.pi/`                                          | Product Pi composition, domain tools and skills             | [Pi](.pi/AGENTS.md)                               |
 | `web/`                                          | Shared Web/Desktop UI and controllers                       | [Frontend](web/AGENTS.md)                         |
@@ -37,7 +37,7 @@ Directory guides and process records are in Chinese and are authoritative for th
 - Routes validate, call services and map responses. Run/ProcessHost own processes. Importing a service must not bind ports, install signals or issue model requests.
 - Extend the owning service, controller or `.pi/runtime/tools/`. Keep entrypoints focused on composition; do not centralize new capabilities in `web/app.js`, Coordinator or the Pi extension.
 - Use strict TypeScript and ESM with `.js` suffixes in local TS imports; Desktop keeps `.cjs`. Validate external JSON, files, tool arguments, HTTP and IPC at their entrypoints. Errors must be actionable and must not reveal secrets.
-- Handle or propagate errors, and use type-guaranteed values directly. ESLint checks discarded errors and unnecessary conditions/assertions; existing findings live in `eslint-suppressions.json`, and new code adds none. Document justified exceptions at their site with `// eslint-disable-next-line <rule> -- <reason>`. See the [lint baseline](docs/development.md#lint-规则) for build prerequisites, rule coverage and pruning.
+- Handle or propagate errors, and use type-guaranteed values directly. A catch treats only the expected error (such as a missing file) as absent or damaged and rethrows the rest; background paths with no caller to receive an error log it. ESLint checks discarded errors and unnecessary conditions/assertions; the `eslint-suppressions.json` baseline is empty and stays empty. Document justified exceptions at their site with `// eslint-disable-next-line <rule> -- <reason>`. See the [lint rules](docs/development.md#lint-规则) for build prerequisites and rule coverage.
 - When changing persisted formats, events, HTTP or IPC interfaces, update producers and consumers together. Document migration and recovery for breaking changes; do not reinterpret existing fields in place.
 - Do not repair products by editing Pi in `node_modules` or generated files. Record origins, versions and local changes for vendored code.
 - Keep public entrypoints, licenses, example configuration and tool configuration at the root. Put maintained technical documentation in `docs/`, and build/launch scripts in `scripts/`. Do not commit generated outputs or machine-specific bindings as source.
@@ -70,13 +70,13 @@ Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong t
 
 When a change touches a path below, the program will not merge it on Main's own checks: it needs an independent Reviewer. One path per row (a file or a directory; `*` matches within one name), read as of the version the development started from.
 
-| Path                            | Reason                                         |
-| ------------------------------- | ---------------------------------------------- |
-| `src/storage`                   | persistent formats and migrations              |
-| `src/workspace/*-repository.ts` | project data reads and writes                  |
-| `src/dashboard/*-routes.ts`     | HTTP interfaces                                |
-| `desktop`                       | desktop host, IPC and backend lifecycle        |
-| `src/security`                  | execution permissions and window authorization |
+| Path                            | Reason                                                           |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `src/storage`                   | persistent formats and migrations                                |
+| `src/workspace/*-repository.ts` | project data reads and writes                                    |
+| `src/dashboard/*-routes.ts`     | HTTP interfaces                                                  |
+| `desktop`                       | desktop host, IPC and backend lifecycle                          |
+| `src/security`                  | execution permissions, host credentials and the window blocklist |
 
 ## Verification and delivery
 

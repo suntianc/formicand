@@ -438,15 +438,15 @@ Subagents have their own tools: `submit_report` and `submit_review` return concl
 
 ### On-demand tool groups (`enable_tools`)
 
-| Group         | Purpose                                         | Condition                                                                        |
-| ------------- | ----------------------------------------------- | -------------------------------------------------------------------------------- |
-| `attachments` | Read files the user uploaded                    | None                                                                             |
-| `delivery`    | Publish checked files as downloadable artifacts | None                                                                             |
-| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first                           |
-| `chrome`      | Operate signed-in websites in background tabs   | macOS desktop app and extension (0.4.4+ for Agent-named groups)                  |
-| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                                    |
-| `computer`    | Operate application windows on this machine     | The model takes images; Windows desktop connected or macOS window access enabled |
-| `cua`         | Chain browser or window steps in JavaScript     | Opens with `chrome`, `browser` or `computer`; the model takes images             |
+| Group         | Purpose                                         | Condition                                                                                         |
+| ------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `attachments` | Read files the user uploaded                    | None                                                                                              |
+| `delivery`    | Publish checked files as downloadable artifacts | None                                                                                              |
+| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first                                            |
+| `chrome`      | Operate signed-in websites in background tabs   | macOS desktop app and extension (0.4.4+ for Agent-named groups)                                   |
+| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                                                     |
+| `computer`    | Operate application windows on this machine     | The model takes images; Windows desktop connected, or macOS Screen Recording and Accessibility on |
+| `cua`         | Chain browser or window steps in JavaScript     | Opens with `chrome`, `browser` or `computer`; the model takes images                              |
 
 Browser, window and script tools belong to Main alone; Subagents do not inherit them.
 
