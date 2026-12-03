@@ -781,12 +781,18 @@ test(
   }
 );
 
-test("a resident computer_status follows its backend to a new port", { timeout: 90_000 }, async (t) => {
+test("a resident computer tool follows its backend to a new port", { timeout: 90_000 }, async (t) => {
+  // Without a desktop host, Windows gives the computer group only browser_handoff,
+  // so there the group's window status, read from the backend, shows the new port is reached.
+  const windows = process.platform === "win32";
   const f = await fixture(t, {
     env: { FORMICAND_SUPPORTS_IMAGES: "1" },
     handle: async ({ response, requests }) => {
       if (requests.length === 1) return toolCall(response, "enable_tools", { groups: ["computer"] });
-      if (requests.length === 3) return toolCall(response, "computer_status", {});
+      if (requests.length === 3)
+        return windows
+          ? toolCall(response, "enable_tools", { groups: ["computer"] })
+          : toolCall(response, "computer_status", {});
       complete(response, "done");
     }
   });
@@ -804,7 +810,7 @@ test("a resident computer_status follows its backend to a new port", { timeout: 
   assert.equal(f.requests.length, 4);
   const last = f.requests[3].messages.findLast((message) => message.role === "tool");
   assert.doesNotMatch(JSON.stringify(last?.content), /transport_failed/);
-  assert.match(JSON.stringify(last?.content), /nextStep/);
+  assert.match(JSON.stringify(last?.content), windows ? /请连接执行主机的 Formicand 桌面版/ : /nextStep/);
 });
 
 test(
