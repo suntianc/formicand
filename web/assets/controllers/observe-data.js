@@ -9,7 +9,7 @@ const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
  * What every request of this port carries: observation only watches nodes.
  *
  * The backend answers these reads from its stored records and leaves that
- * node's pending deliveries for its own work entry or periodic pass, so a
+ * node's pending deliveries for its own work entry or periodic pass.
  * Work uses the same session and omits this marker on its own reads.
  */
 const READ_ONLY_HEADERS = { "x-formicand-read-only": "1" };
