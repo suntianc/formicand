@@ -60,24 +60,22 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     // A bare `/` lists every skill, past what fits on screen.
     await input.pressSequentially("/");
     for (const name of ["pg-migration", ...bundledSkills])
-      await expect(menu.locator(".composer-menu-label", { hasText: new RegExp(`^/${name}$`) })).toHaveCount(
-        1
-      );
+      await expect(menu.locator(".composer-menu-label", { hasText: new RegExp(`^${name}$`) })).toHaveCount(1);
     await input.fill("");
 
     // `/` offers the skill, the prompt template and commands; a template becomes the draft's words.
     await input.pressSequentially("/pg");
     await expect(menu).toBeVisible();
     await expect(menu.locator(".composer-menu-group")).toHaveText(["技能", "指令模板"]);
-    await expect(menu.locator(".composer-menu-item.is-active")).toContainText("/pg-migration");
-    await expect(menu).toContainText("全局");
+    await expect(menu.locator(".composer-menu-item.is-active")).toContainText("pg-migration");
+    await expect(menu.locator(".composer-menu-badge", { hasText: "全局" })).toHaveCount(0);
     await expect(menu).toContainText("~/.formicand/prompts");
     await input.press("ArrowDown");
-    await expect(menu.locator(".composer-menu-item.is-active")).not.toContainText("/pg-migration");
+    await expect(menu.locator(".composer-menu-item.is-active")).not.toContainText("pg-migration");
     await input.press("ArrowUp");
-    await expect(menu.locator(".composer-menu-item.is-active")).toContainText("/pg-migration");
+    await expect(menu.locator(".composer-menu-item.is-active")).toContainText("pg-migration");
     // Skills in the user's own ~/.agents/skills may also match, so the template is picked by name.
-    await menu.locator(".composer-menu-item", { hasText: "/pg-review" }).click();
+    await menu.locator(".composer-menu-item", { hasText: "pg-review" }).click();
     await expect(menu).toBeHidden();
     await expect(input).toHaveValue("请按团队规范审查这次迁移。");
     await input.fill("");
@@ -204,7 +202,7 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     // Skills in the user's own ~/.agents/skills may also match, so the command is picked by name.
     await expect(menu.locator(".composer-menu-group").last()).toHaveText("命令");
     await input.press("ArrowUp");
-    await expect(menu.locator(".composer-menu-item.is-active")).toContainText("/model");
+    await expect(menu.locator(".composer-menu-item.is-active")).toHaveText(/^model/);
     await input.press("Enter");
     await expect(page.locator("#model-menu")).toBeVisible();
     await expect(input).toHaveValue("");
@@ -278,7 +276,7 @@ test("skill and file suggestion menus show a visible active highlight for ArrowD
       const backSlash = await activeHighlightState();
       expect(backSlash.activeLabel).toBe(initialSlash.activeLabel);
       await input.press("Enter");
-      await expect(input).toHaveValue(`${initialSlash.activeLabel} `);
+      await expect(input).toHaveValue(`/${initialSlash.activeLabel} `);
 
       // Now inside the rich editor (a skill chip is present), `@` file suggestions must also highlight and respond to ArrowDown/ArrowUp.
       await rich.pressSequentially("@0007");
@@ -300,7 +298,7 @@ test("skill and file suggestion menus show a visible active highlight for ArrowD
 
       await rich.press("Enter");
       await expect(input).toHaveValue(
-        `${initialSlash.activeLabel} @src/storage/migrations/${movedFile.activeLabel} `
+        `/${initialSlash.activeLabel} @src/storage/migrations/${movedFile.activeLabel} `
       );
       await input.evaluate((el) => {
         el.value = "";

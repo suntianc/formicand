@@ -21,13 +21,6 @@ import { createComposerRichEditor } from "./composer-rich.js";
  * turns the words back into what the message sends.
  */
 
-const SOURCE_LABELS = {
-  project: "项目",
-  "project-agents": ".agents",
-  global: "全局",
-  "global-agents": "通用",
-  bundled: "自带"
-};
 const PROMPT_SOURCES = { project: ".formicand/prompts", global: "~/.formicand/prompts" };
 const SLASH_TTL_MS = 10_000;
 const RESOURCE_TTL_MS = 60_000;
@@ -263,15 +256,14 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
       group: ui("技能"),
       iconHtml: skillIcon(),
       iconTone: "ref",
-      label: `/${skill.name}`,
+      label: skill.name,
       detail: skill.description,
-      badge: ui(SOURCE_LABELS[skill.source] ?? skill.source),
       insert: `/${skill.name} `
     }));
     const prompts = ranked(data.prompts, (prompt) => prompt.name, query).map((prompt) => ({
       group: ui("指令模板"),
       iconHtml: promptIcon(),
-      label: `/${prompt.name}`,
+      label: prompt.name,
       detail: prompt.description,
       badge: PROMPT_SOURCES[prompt.source],
       insert: prompt.body
@@ -279,7 +271,7 @@ export function createComposerMenu({ input, container, api, getProjectId, comman
     const actions = ranked(commands, (command) => command.name, query).map((command) => ({
       group: ui("命令"),
       iconHtml: command.icon ? icon(command.icon) : commandIcon(),
-      label: `/${command.name}`,
+      label: command.name,
       detail: command.description,
       run: command.run
     }));
