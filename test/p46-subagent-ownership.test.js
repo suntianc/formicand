@@ -210,7 +210,7 @@ test(
         "--input-type=module",
         "-e",
         `import { claimSubagentOwnership } from ${JSON.stringify(pathToFileURL(join(harness, "dist/src/runtime/subagent-owner.js")).href)};
-         await claimSubagentOwnership(process.argv[1], "dashboard");
+         await claimSubagentOwnership(process.argv[1]);
          console.log("claimed");
          setInterval(() => {}, 1_000);`,
         root
@@ -230,7 +230,7 @@ test(
     const savedPath = process.env.PATH;
     try {
       process.env.PATH = "";
-      const contender = await claimSubagentOwnership(root, "worker");
+      const contender = await claimSubagentOwnership(root);
       assert.equal(contender.owned, false, "an unavailable OS query must not replace the running Dashboard");
       assert.equal(contender.owner?.pid, owner.pid);
     } finally {
@@ -283,3 +283,37 @@ test(
     assert.ok(leftovers > 0);
   }
 );
+
+test("the dashboard takes over a live legacy worker record when upgrading", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-retired-worker-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  await once(holder, "spawn");
+  t.after(async () => {
+    const closed = once(holder, "close");
+    holder.kill();
+    await closed;
+  });
+  const { readProcessIdentity } = await import("../dist/src/runtime/process-identity.js");
+  const identity = await readProcessIdentity(holder.pid);
+  assert.ok(identity);
+  const directory = join(root, ".runtime");
+  await mkdir(directory);
+  const record = join(directory, "subagent-owner.json");
+  await writeFile(
+    record,
+    JSON.stringify({
+      version: 1,
+      kind: "worker",
+      pid: holder.pid,
+      host: hostname(),
+      startedAt: identity.startedAt,
+      claimedAt: new Date().toISOString()
+    })
+  );
+  assert.equal((await claimSubagentOwnership(root)).owned, true);
+  const owner = JSON.parse(await readFile(record, "utf8"));
+  assert.equal(owner.kind, "dashboard");
+  assert.equal(owner.pid, process.pid);
+  assert.equal(holder.exitCode, null);
+});

@@ -324,7 +324,7 @@ test(
 );
 
 test(
-  "a real CLI launch reads the same host Main role and its connection profile",
+  "a managed Main launch reads the same host Main role and its connection profile",
   { timeout: 120_000 },
   async (t) => {
     const a = await provider(t, "连接A");
@@ -389,6 +389,9 @@ test(
       FORMICAND_CONFIG: configPath,
       FORMICAND_HARNESS_ROOT: resolve("."),
       FORMICAND_WORKSPACE: join(root, "workspace"),
+      FORMICAND_TASK_ID: "role-task",
+      FORMICAND_RUN_ID: "role-run",
+      FORMICAND_AGENT_LAUNCH: "1",
       FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
       FORMICAND_PROJECT_DIR: projectDirectory,
       FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
@@ -408,7 +411,7 @@ test(
     const [code] = await once(child, "close");
     assert.equal(code, 0, output);
     assert.equal(b.requests.length, 1, output);
-    assert.equal(a.requests.length, 0, "the CLI did not fall back to the active connection");
+    assert.equal(a.requests.length, 0, "the launcher did not fall back to the active connection");
     assert.equal(b.requests[0].authorization, "Bearer {{SECRET_clikeyb2}}");
     assert.equal(b.requests[0].body.model, "model-b");
     assert.equal(b.requests[0].body.reasoning_effort, "high");
@@ -417,7 +420,7 @@ test(
 );
 
 test(
-  "the CLI reports a broken role reference instead of borrowing another account",
+  "the launcher reports a broken role reference instead of borrowing another account",
   { timeout: 60_000 },
   async (t) => {
     const a = await provider(t, "连接A");
@@ -455,6 +458,9 @@ test(
       FORMICAND_CONFIG: join(root, "config.json"),
       FORMICAND_HARNESS_ROOT: resolve("."),
       FORMICAND_WORKSPACE: join(root, "workspace"),
+      FORMICAND_TASK_ID: "role-task",
+      FORMICAND_RUN_ID: "role-run",
+      FORMICAND_AGENT_LAUNCH: "1",
       FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
       FORMICAND_PROJECT_DIR: join(root, "project"),
       FORMICAND_DISABLE_MAIN_GUARDIAN: "1",

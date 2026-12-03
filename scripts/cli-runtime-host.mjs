@@ -1,57 +1,34 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 
-// Own only the launched SDK process. The readiness handshake cannot start a
-// supervisor until the child has verified and loaded the reviewed UI target.
 export async function runCliProcess({
   executable,
   bootstrap,
   args,
   env,
   projectDirectory,
-  uiCompatibility = false,
-  onSdkReady,
-  onStop,
   compactStdoutLine
 }) {
-  const token = uiCompatibility ? randomUUID() : undefined;
   // A resident Main outlives the backend that started it. The backend's pipe
   // is therefore not this process's lifeline: the wrapper keeps Pi's stdin
   // open itself, and relays stdout/stderr while the backend is there, so a
   // backend restart neither ends the Main nor crashes it with a closed pipe.
-  const resident = !token && env.FORMICAND_MAIN_RESIDENT === "1";
+  const resident = env.FORMICAND_MAIN_RESIDENT === "1";
   const child = spawn(process.execPath, [...(bootstrap ? [bootstrap] : []), executable, ...args], {
     cwd: projectDirectory,
     windowsHide: true,
-    env: { ...env, ...(token ? { FORMICAND_CLI_UI_READY_TOKEN: token } : {}) },
+    env,
     stdio: resident
       ? ["pipe", "pipe", "pipe"]
-      : token
-        ? ["inherit", "inherit", "inherit", "ipc"]
-        : compactStdoutLine
-          ? ["inherit", "pipe", "inherit"]
-          : "inherit"
+      : compactStdoutLine
+        ? ["inherit", "pipe", "inherit"]
+        : "inherit"
   });
   // The wrapper and Pi share one process group, so this pipe never depends on
   // the backend: it only lets the wrapper decide what reaches the durable log.
-  const relayed =
-    !resident && !token && compactStdoutLine ? relayCompacted(child, compactStdoutLine) : undefined;
-  let ready = false;
-  let stopping = false;
-  const stop = () => {
-    stopping = true;
-    onStop?.();
-    child.kill("SIGTERM");
-  };
-  const acknowledge = (message) => {
-    if (!ready && !stopping && message?.type === "formicand.cli.uiReady" && message.token === token) {
-      ready = true;
-      onSdkReady?.();
-    }
-  };
+  const relayed = !resident && compactStdoutLine ? relayCompacted(child, compactStdoutLine) : undefined;
+  const stop = () => child.kill("SIGTERM");
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-  if (token) child.on("message", acknowledge);
   if (resident) relayResident(child);
   try {
     return await new Promise((resolve, reject) => {
@@ -64,7 +41,6 @@ export async function runCliProcess({
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
-    child.off("message", acknowledge);
   }
 }
 

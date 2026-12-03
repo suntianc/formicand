@@ -1,4 +1,5 @@
-import { endAgentProcesses } from "./dashboard-fixture.mjs";
+import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { endAgentProcesses, startDashboard } from "./dashboard-fixture.mjs";
 import { fixtureMainProcesses, fixtureSessionChildren, killFixtureMain } from "./fixtures/main-processes.mjs";
 import {
   processGroupIsAlive as groupAlive,
@@ -58,14 +59,19 @@ async function fixture(t) {
   await mkdir(workspace, { recursive: true });
   await mkdir(site, { recursive: true });
   await writeFile(join(site, "SITE_MARKER.txt"), "the delegated site\n");
+  const store = new LocalWorkspaceStore(workspace);
+  await store.createTask(TASK_ID, { goal: "delegated work", projectDirectory: site });
+  await store.createRun(TASK_ID, RUN_ID);
   const runRoot = join(workspace, TASK_ID, "runs", RUN_ID);
   const processes = [];
+  const dashboards = [];
   t.after(async () => {
+    for (const dashboard of dashboards) await dashboard.stop();
     for (const child of processes) await stopProcess(child);
     await endAgentProcesses(workspace);
     await rm(root, { recursive: true, force: true });
   });
-  return { root, workspace, site, runRoot, processes };
+  return { root, workspace, site, runRoot, processes, dashboards };
 }
 
 async function stopProcess(child) {
@@ -84,7 +90,7 @@ async function stopProcess(child) {
 }
 
 /** Start the real backend: the worker command owns delegated process execution. */
-function startBackend(f, provider) {
+async function startBackend(f, provider) {
   const env = isolatedPiEnvironment({
     HOME: f.root,
     TMPDIR: f.root,
@@ -103,30 +109,13 @@ function startBackend(f, provider) {
     PI_CODING_AGENT_DIR: join(f.root, "pi"),
     PI_OFFLINE: "1"
   });
-  const child = spawn(
-    process.execPath,
-    [
-      join(harness, "dist", "src", "cli", "formicand.js"),
-      "worker",
-      "--task",
-      TASK_ID,
-      "--run",
-      RUN_ID,
-      "--poll-ms",
-      "100",
-      "--lease-ms",
-      "5000"
-    ],
-    { cwd: f.root, env, stdio: ["ignore", "pipe", "pipe"] }
-  );
-  let output = "";
-  const record = (chunk) => {
-    output = `${output}${chunk}`.slice(-4_000);
-  };
-  child.stdout.on("data", record);
-  child.stderr.on("data", record);
-  f.processes.push(child);
-  return { child, getOutput: () => output };
+  const dashboard = await startDashboard({
+    workspace: f.workspace,
+    defaultProject: false,
+    env: { ...env, FORMICAND_SUBAGENT_POLL_MS: "100" }
+  });
+  f.dashboards.push(dashboard);
+  return dashboard;
 }
 
 async function queueCall(f, { callId, agentId, task, site }) {
@@ -211,7 +200,7 @@ test(
     );
     const callId = "call-p46-real-process";
     await queueCall(f, { callId, agentId: "subagent_1", task: "报告当前工作目录", site: f.site });
-    const backend = startBackend(f, provider);
+    const backend = await startBackend(f, provider);
 
     await waitFor(() => provider.requests.length === 1, "the delegated model request");
     const record = await waitForRecord(f, "subagent_1");
@@ -304,7 +293,7 @@ test(
     );
     const callId = "call-p46-restart";
     await queueCall(f, { callId, agentId: "subagent_2", task: "等待后端重启", site: f.site });
-    const first = startBackend(f, provider);
+    const first = await startBackend(f, provider);
     await waitFor(() => provider.requests.length === 1, "the first delegated request");
     const record = await waitForRecord(f, "subagent_2");
     const pid = record.pid;
@@ -312,7 +301,7 @@ test(
     await stopProcess(first.child);
     assert.equal(alive(pid), true, "the subagent outlives the backend that started it");
 
-    startBackend(f, provider);
+    await startBackend(f, provider);
     await waitFor(async () => {
       const current = await readJson(recordPath(f, "subagent_2"), undefined);
       return current?.pid === pid && current.launchedAt === record.launchedAt;
@@ -364,7 +353,7 @@ test(
     );
     const callId = "call-p46-offline";
     await queueCall(f, { callId, agentId: "subagent_3", task: "后端停机期间完成", site: f.site });
-    const first = startBackend(f, provider);
+    const first = await startBackend(f, provider);
     await waitFor(() => provider.requests.length === 1, "the delegated request");
     const record = await waitForRecord(f, "subagent_3");
     await stopProcess(first.child);
@@ -378,7 +367,7 @@ test(
     );
     assert.equal((await callbacks(f, callId)).length, 0, "no backend was running to write a callback");
 
-    startBackend(f, provider);
+    await startBackend(f, provider);
     const [callback] = await waitForCallback(f, callId);
     assert.equal(callback.payload.status, "succeeded", JSON.stringify(callback.payload));
     await waitFor(async () => {
@@ -423,7 +412,7 @@ test(
     // A; an abnormal exit before the extension writes a result record.
     const abnormal = "call-p46-abnormal";
     await queueCall(f, { callId: abnormal, agentId: "subagent_4", task: "异常退出", site: f.site });
-    const backend = startBackend(f, provider);
+    const backend = await startBackend(f, provider);
     await waitFor(() => provider.requests.length === 1, "the abnormal call request");
     const running = await waitForRecord(f, "subagent_4");
     await killFixtureMain(running);
@@ -535,7 +524,7 @@ test(
     );
     const callId = "call-p46-cancel";
     await queueCall(f, { callId, agentId: "subagent_6", task: "取消", site: f.site });
-    startBackend(f, provider);
+    await startBackend(f, provider);
     await waitFor(() => provider.requests.length === 1, "the cancelled call request");
     const record = await waitForRecord(f, "subagent_6");
     const pid = record.pid;
@@ -734,7 +723,7 @@ test(
       task: "launch without a work site",
       site: join(f.root, "missing-work-site")
     });
-    const backend = startBackend(f, provider);
+    const backend = await startBackend(f, provider);
     const [callback] = await waitForCallback(f, callId);
     assert.equal(callback.payload.status, "failed", JSON.stringify(callback.payload));
     assert.match(callback.payload.error, /did not start/i);
@@ -766,7 +755,7 @@ test("stopping a call that already finished reports its durable outcome", { time
   );
   const callId = "call-p46-already-succeeded";
   await queueCall(f, { callId, agentId: "subagent_10", task: "已完成的调用", site: f.site });
-  startBackend(f, provider);
+  await startBackend(f, provider);
   const [callback] = await waitForCallback(f, callId);
   assert.equal(callback.payload.status, "succeeded");
   await waitFor(
@@ -826,6 +815,7 @@ test(
           FORMICAND_CONFIG_ROOT: site,
           FORMICAND_HARNESS_ROOT: harness,
           FORMICAND_WORKSPACE: join(root, "workspace"),
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: "launcher-task",
           FORMICAND_RUN_ID: "launcher-run",
           FORMICAND_AGENT_ROLE: "executor",

@@ -71,27 +71,29 @@ async function fixture(t, { notes } = {}) {
   git(["tag", "--no-sign", tag]);
   const commit = git(["rev-parse", "HEAD"]);
   const dmg = "Formicand-" + version + "-mac-arm64.dmg";
-  const cli = "formicand-cli-" + version + ".tgz";
   async function checksum(name) {
     const bytes = await readFile(join(root, "release", name));
     await writeFile(join(root, "release", name + ".sha256"), hash(bytes) + "  " + name + "\n");
   }
-  async function pack(build = {}, manifest = {}) {
+  async function pack(build = {}) {
+    const sha256 = hash(await readFile(join(root, "release", dmg)));
     await writeFile(
-      join(root, "scratch", "package", "build-info.json"),
-      JSON.stringify({ version, commit, dirty: false, ...build })
+      join(root, "release", dmg + ".build.json"),
+      JSON.stringify({
+        name: dmg,
+        version,
+        tag,
+        commit,
+        repository,
+        sha256,
+        ...build
+      })
     );
-    await writeFile(
-      join(root, "scratch", "package", "package.json"),
-      JSON.stringify({ name: "formicand-cli", version, repository, ...manifest })
-    );
-    execFileSync("tar", ["-czf", join(root, "release", cli), "-C", join(root, "scratch"), "package"]);
-    await checksum(cli);
   }
   await writeFile(join(root, "release", dmg), "isolated fixture DMG payload");
   await checksum(dmg);
   await pack();
-  return { root, env, git, commit, dmg, cli, checksum, pack, options: { root, tag, repository } };
+  return { root, env, git, commit, dmg, checksum, pack, options: { root, tag, repository } };
 }
 
 test("multi-platform release verifies both target receipts and checksums on the selected tag", async (t) => {
@@ -176,25 +178,24 @@ async function addSigningReport(f, changes = {}) {
   return { report, name };
 }
 
-test("beta manifest fingerprints actual payloads and binds a clean tag and embedded CLI source", async (t) => {
+test("beta manifest fingerprints actual payloads and binds a clean tag and DMG provenance", async (t) => {
   const f = await fixture(t);
   const result = await writeReleaseArtifacts(f.options);
   assert.equal(result.version, version);
   assert.equal(result.prerelease, true);
   assert.deepEqual(result.source, { repository, commit: f.commit, tag });
-  assert.equal(result.artifacts.length, 4);
+  assert.equal(result.artifacts.length, 3);
   for (const artifact of result.artifacts) {
     const bytes = await readFile(join(f.root, "release", artifact.name));
     assert.equal(artifact.size, bytes.length);
     assert.equal(artifact.sha256, hash(bytes));
   }
   const verified = await verifyReleaseArtifacts(f.options);
-  assert.equal(verified.files.length, 6);
+  assert.equal(verified.files.length, 5);
   const notes = await readFile(result.notesPath, "utf8");
   assert.match(notes, /macOS 14/);
   assert.match(notes, /ad-hoc.*Developer ID/);
-  assert.match(notes, /Node.js >=22.19.0/);
-  assert.match(notes, /npm install --global/);
+  assert.doesNotMatch(notes, /npm install --global/);
   assert.ok(notes.includes(f.commit));
   assert.ok(notes.includes(releaseFiles(version).manifest));
   assert.doesNotMatch(notes, /\{\{[A-Z_]+\}\}/);
@@ -231,7 +232,7 @@ test("actual signing reports and their generated checksum are included in distri
   assert.ok(manifest.artifacts.some((artifact) => artifact.name === name + ".sha256"));
   const github = githubFixture();
   const result = await uploadReleaseDraft({ ...f.options, ...github, requireSigningReport: true });
-  assert.equal(result.uploaded, 8);
+  assert.equal(result.uploaded, 7);
   assert.ok(github.calls.at(-1).some((arg) => arg.endsWith(name)));
   const notes = await readFile(manifest.notesPath, "utf8");
   assert.match(notes, /实际模式：adhoc/);
@@ -255,18 +256,18 @@ test("invalid signing evidence cannot enter a release", async (t) => {
   }
 });
 
-test("dirty sources, foreign repositories and stale or dirty CLI provenance are rejected", async (t) => {
+test("dirty sources, foreign repositories and stale DMG provenance are rejected", async (t) => {
   const f = await fixture(t);
   await assert.rejects(
     inspectReleaseArtifacts({ ...f.options, repository: "other/formicand" }),
     /single-repository/
   );
-  for (const build of [{ dirty: true }, { commit: "a".repeat(40) }, { version: "0.1.1" }]) {
+  for (const build of [{ tag: "wrong" }, { commit: "a".repeat(40) }, { version: "0.1.1" }]) {
     await f.pack(build);
-    await assert.rejects(writeReleaseArtifacts(f.options), /CLI archive provenance/);
+    await assert.rejects(writeReleaseArtifacts(f.options), /DMG provenance/);
   }
-  await f.pack({}, { name: "wrong-cli" });
-  await assert.rejects(writeReleaseArtifacts(f.options), /CLI archive provenance/);
+  await f.pack({ name: "wrong.dmg" });
+  await assert.rejects(writeReleaseArtifacts(f.options), /DMG provenance/);
   await f.pack();
   await writeFile(join(f.root, "uncommitted-source.txt"), "changed source");
   await assert.rejects(writeReleaseArtifacts(f.options), /uncommitted changes/);
@@ -292,7 +293,7 @@ test("manifest verification detects replaced payloads or edited provenance befor
   await writeFile(join(f.root, "release", f.dmg), "replaced");
   await assert.rejects(verifyReleaseArtifacts(f.options), /checksum/);
   await f.checksum(f.dmg);
-  await assert.rejects(verifyReleaseArtifacts(f.options), /manifest differs/);
+  await assert.rejects(verifyReleaseArtifacts(f.options), /DMG provenance|manifest differs/);
 });
 
 function githubFixture({ initial, publishBeforeUpload = false, readError } = {}) {
@@ -323,7 +324,7 @@ test("new beta upload creates only a prerelease draft with reviewed notes and al
   const github = githubFixture();
   const result = await uploadReleaseDraft({ ...f.options, ...github });
   assert.equal(result.draft, true);
-  assert.equal(result.uploaded, 6);
+  assert.equal(result.uploaded, 5);
   assert.deepEqual(
     github.calls.map((args) => args[1]),
     ["view", "create", "view", "upload"]

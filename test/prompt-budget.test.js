@@ -68,7 +68,7 @@ test("each Main tool's text stays within its limit", async (t) => {
     setActiveTools() {},
     sendMessage: async () => {}
   };
-  const extensionPath = resolve(".pi/extensions/formicand.ts");
+  const extensionPath = resolve(".pi/runtime/extension.ts");
   const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
   const { createJiti } = requirePi("jiti");
   const extension = await createJiti(pathToFileURL(extensionPath).href, { interopDefault: true }).import(

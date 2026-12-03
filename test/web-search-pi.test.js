@@ -1,13 +1,11 @@
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { once } from "node:events";
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { startDashboard } from "./dashboard-fixture.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { waitForMarkedDelegations } from "./fixtures/delegation-wait.mjs";
 import { withoutMainState } from "./fixtures/main-state.mjs";
@@ -63,23 +61,13 @@ test(
   "real Pi Main discovers search first turn, reads sources, delegates and resumes the same anonymous config",
   { timeout: 90_000 },
   async (t) => {
-    const root = await mkdtemp(join(tmpdir(), "formicand-web-pi-"));
-    const project = join(root, "project"),
-      workspace = join(root, "workspace"),
-      sessions = join(root, "sessions");
-    await mkdir(project);
-    await writeFile(join(root, "config.json"), "{}");
-    const store = new LocalWorkspaceStore(workspace);
-    await store.createTask("search-task", { goal: "search", projectDirectory: project });
-    await store.createRun("search-task", "search-run");
     const exa = await searchFixture(t);
     const failures = [],
       mainRequests = [],
       delegateRequests = [];
     let mainStep = 0,
       delegateStep = 0,
-      phase = "first",
-      child;
+      phase = "first";
     const provider = await modelProtocolFixture(
       "openai-completions",
       waitForMarkedDelegations(
@@ -129,65 +117,43 @@ test(
         (body) => body.tools.some((tool) => tool.function.name === "call_subagent")
       )
     );
-    let output = "";
+    const dashboard = await startDashboard({
+      modelEndpoint: provider.baseUrl,
+      model: "protocol-fixture",
+      webSearchEndpoint: exa.endpoint
+    });
     t.after(async () => {
-      if (child && child.exitCode === null) {
-        child.kill("SIGKILL");
-        await once(child, "exit");
-      }
+      await dashboard.stop();
       await provider.close();
-      await rm(root, { recursive: true, force: true });
     });
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([name]) =>
-          !/^(?:FORMICAND_|PI_|FORMICAND_|EXA_|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|http_proxy|https_proxy|no_proxy)/.test(
-            name
-          )
-      )
-    );
-    Object.assign(env, {
-      FORMICAND_CONFIG: join(root, "config.json"),
-      FORMICAND_WORKSPACE: workspace,
-      FORMICAND_PROJECT_DIR: project,
-      FORMICAND_TASK_ID: "search-task",
-      FORMICAND_RUN_ID: "search-run",
-      FORMICAND_API_BASE: provider.baseUrl,
-      FORMICAND_API_KEY: "local-fixture",
-      FORMICAND_MODEL: "protocol-fixture",
-      FORMICAND_EXA_MCP_ENDPOINT: exa.endpoint,
-      FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-      FORMICAND_DISABLE_SESSION_TITLES: "1",
-      FORMICAND_REASONING_EFFORT: "off",
-      FORMICAND_SUPPORTS_REASONING_EFFORT: "0",
-      PI_CODING_AGENT_DIR: join(root, "pi"),
-      PI_OFFLINE: "1",
-      PI_TELEMETRY: "0"
-    });
-    const run = async (extra = []) => {
-      child = spawn(
-        process.execPath,
-        [
-          "scripts/formicand.mjs",
-          "--print",
-          "--mode",
-          "json",
-          "--session-dir",
-          sessions,
-          ...extra,
-          `${phase}: search paper, read source, delegate and cite links`
-        ],
-        { cwd: resolve("."), env, stdio: ["ignore", "pipe", "pipe"] }
+    const route = "/api/tasks/search-task";
+    const api = async (path, body) => {
+      const response = await fetch(
+        dashboard.base + path,
+        body
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body)
+            }
+          : {}
       );
-      child.stdout.on("data", (chunk) => {
-        output += chunk;
-      });
-      child.stderr.on("data", (chunk) => {
-        output += chunk;
-      });
-      const [code] = await once(child, "exit");
-      assert.equal(code, 0, output);
-      assert.deepEqual(failures, [], output);
+      const result = await response.json();
+      assert.ok(response.ok, JSON.stringify(result));
+      return result;
+    };
+    await api("/api/tasks", { taskId: "search-task", goal: "search", projectId: dashboard.projectId });
+    const sessions = join(dashboard.workspaceRoot, "search-task", "sessions/main/pi");
+    const run = async () => {
+      await api(route + "/run", { prompt: `${phase}: search paper, read source, delegate and cite links` });
+      const deadline = Date.now() + 45_000;
+      while (Date.now() < deadline) {
+        const detail = await api(route);
+        assert.deepEqual(failures, []);
+        if (!detail.runtime.active && detail.task.status === "completed") return;
+        await delay(80);
+      }
+      assert.fail("search task did not finish");
     };
     await run();
     assert.ok(mainRequests.length >= 4);
@@ -199,7 +165,8 @@ test(
     phase = "restart";
     mainStep = 0;
     delegateStep = 0;
-    await run(["--session", join(sessions, session)]);
+    await dashboard.restart();
+    await run();
     assert.equal(exa.calls.filter((call) => call.name === "web_search_exa").length, 4);
     assert.equal(exa.calls.filter((call) => call.name === "web_fetch_exa").length, 4);
     assert.ok(
@@ -208,6 +175,6 @@ test(
         .messages.some((message) => JSON.stringify(message).includes("Main and delegate verified source")),
       "Pi history survives restart"
     );
-    assert.match(output, /Main and delegate verified source/);
+    assert.match(await readFile(join(sessions, session), "utf8"), /Main and delegate verified source/);
   }
 );

@@ -1505,7 +1505,7 @@ test(
     // supervisor starts again.
     await killFixtureMain(original);
     await waitFor(() => !alive(original.pid), "the original Main to exit", 30_000);
-    const { spawnMainProcess } = await import("../dist/src/runtime/main-supervisor.js");
+    const { spawnMainProcess } = await import("./fixtures/recover-main.mjs");
     const recovered = await spawnMainProcess({
       taskId: "resident-supervisor",
       runId: run.runId,

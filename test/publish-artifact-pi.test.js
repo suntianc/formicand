@@ -134,6 +134,7 @@ test(
           FORMICAND_CONFIG: join(root, "config.json"),
           FORMICAND_WORKSPACE: workspace,
           FORMICAND_PROJECT_DIR: project,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: "publish-task",
           FORMICAND_RUN_ID: "publish-run",
           FORMICAND_API_BASE: `http://127.0.0.1:${server.address().port}/v1`,

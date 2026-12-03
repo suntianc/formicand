@@ -52,7 +52,7 @@
 
 #06 的真实 UI 流程发现：保存主机模型后项目视图丢失、label/select 选择器冲突、容量表单保存旧值、后台读取覆盖正在输入的值，以及页面需求 origin 错记。修复加入 [角色模型](../test/p3-role-models.test.js)、[容量](../test/p3-main-capacity.test.js) 与容量生命周期回归。
 
-全量包测试又发现新增的 `scripts/main-capacity-gate.mjs` 漏入 CLI 和 Electron 文件清单，已补齐并验证最终包。[CLI 包测试](../test/cli-packaging.test.js) 与 [桌面运行时依赖闭包](../test/desktop-runtime-packaging.test.js) 是后续相关改动的入口。交接应沿现有消费者清单覆盖页面输入、保存、重读，以及运行时导入到实际包的链路。
+全量包测试又发现新增的 `scripts/main-capacity-gate.mjs` 漏入 CLI 和 Electron 文件清单，已补齐并验证最终包。历史 CLI 包测试见 `60cd632b:test/cli-packaging.test.js`。当前桌面包覆盖见 [桌面运行时依赖闭包](../test/desktop-runtime-packaging.test.js)。交接应沿现有消费者清单覆盖页面输入、保存、重读，以及运行时导入到实际包的链路。
 
 ## 7. 环境与时序失败逐项归因
 

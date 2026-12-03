@@ -98,7 +98,6 @@ jobs:
           CSC_NAME: ${{ vars.CSC_NAME }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-      - run: npm run cli:pack
       - if: env.RELEASE_ALL_DESKTOP == '1'
         uses: actions/download-artifact@v4
         with:
@@ -121,10 +120,9 @@ jobs:
           path: |
             ${{ steps.release.outputs.dmg }}
             ${{ steps.release.outputs.checksum }}
+            release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.dmg.build.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json.sha256
-            release/formicand-cli-${{ steps.release.outputs.version }}.tgz
-            release/formicand-cli-${{ steps.release.outputs.version }}.tgz.sha256
             release/formicand-component-*
             release/formicand-release-${{ steps.release.outputs.version }}.json
             release/formicand-release-${{ steps.release.outputs.version }}.json.sha256

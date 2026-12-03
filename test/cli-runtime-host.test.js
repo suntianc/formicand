@@ -25,36 +25,3 @@ async function fixture(t, source) {
   await writeFile(executable, source);
   return { executable, projectDirectory: root, args: [], env: {} };
 }
-
-test("SDK readiness requires the current token, is consumed once and does not leak signal handlers", async (t) => {
-  const f = await fixture(
-    t,
-    `
-process.send({type:"formicand.cli.uiReady",token:"wrong"});
-process.send({type:"other",token:process.env.FORMICAND_CLI_UI_READY_TOKEN});
-process.send({type:"formicand.cli.uiReady",token:process.env.FORMICAND_CLI_UI_READY_TOKEN});
-process.send({type:"formicand.cli.uiReady",token:process.env.FORMICAND_CLI_UI_READY_TOKEN},()=>process.exit(7));
-`
-  );
-  const before = [process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")];
-  let acknowledgements = 0;
-  const code = await runCliProcess({ ...f, uiCompatibility: true, onSdkReady: () => acknowledgements++ });
-  assert.equal(code, 7);
-  assert.equal(acknowledgements, 1);
-  assert.deepEqual([process.listenerCount("SIGINT"), process.listenerCount("SIGTERM")], before);
-});
-
-test("a failed or ordinary child cannot acknowledge UI readiness and retains its exit status", async (t) => {
-  const f = await fixture(t, "process.exit(process.env.FORMICAND_CLI_UI_READY_TOKEN ? 2 : 3);");
-  let acknowledgements = 0;
-  for (const [uiCompatibility, expected] of [
-    [true, 2],
-    [false, 3]
-  ]) {
-    assert.equal(
-      await runCliProcess({ ...f, uiCompatibility, onSdkReady: () => acknowledgements++ }),
-      expected
-    );
-  }
-  assert.equal(acknowledgements, 0);
-});

@@ -11,7 +11,6 @@ import { findFiles, grepFiles, runDiskSearch, runFileSearch } from "../scripts/f
 import { installSearchToolAdapters, parseSearchToolArguments } from "../scripts/search-tool-adapter.mjs";
 
 const exec = promisify(execFile);
-const cli = resolve("scripts/formicand.mjs");
 const portable = ["darwin", "linux"].includes(process.platform);
 const initialPath = process.env.PATH ?? "";
 const adapterHead = /(?:search-tool-adapter\.mjs|Pi (?:fd|rg) adapter)/;
@@ -390,75 +389,6 @@ test(
     assert.equal(found.content[0].text, "nested/file.txt");
   }
 );
-
-test("doctor exercises offline search and reports missing or failing search modules", async (t) => {
-  const f = await fixture(t);
-  await f.put(
-    "user/config.json",
-    JSON.stringify({
-      baseUrl: "https://example.invalid/v1",
-      model: "fixture",
-      apiKey: "fixture-key",
-      workspaceRoot: join(f.root, "workspace")
-    })
-  );
-  const healthy = await exec(process.execPath, [cli, "doctor"], { cwd: f.root, env: f.env });
-  assert.match(healthy.stdout, /OK.*离线文件查找与内容搜索/);
-  assert.match(healthy.stdout, /无需安装 fd 或 rg/);
-  assert.match(healthy.stdout, /未发送模型请求/);
-  const packageRoot = join(f.root, "broken-package");
-  await mkdir(join(packageRoot, "scripts"), { recursive: true });
-  await writeFile(join(packageRoot, "scripts/formicand.mjs"), await readFile(cli));
-  await writeFile(
-    join(packageRoot, "scripts/cli-information.mjs"),
-    await readFile(resolve("scripts/cli-information.mjs"))
-  );
-  await writeFile(
-    join(packageRoot, "scripts/data-home.cjs"),
-    await readFile(resolve("scripts/data-home.cjs"))
-  );
-  await symlink(
-    resolve("dist"),
-    join(packageRoot, "dist"),
-    process.platform === "win32" ? "junction" : "dir"
-  );
-  await symlink(
-    resolve("node_modules"),
-    join(packageRoot, "node_modules"),
-    process.platform === "win32" ? "junction" : "dir"
-  );
-  const brokenCli = join(packageRoot, "scripts/formicand.mjs");
-  await assert.rejects(
-    exec(process.execPath, [brokenCli, "doctor"], { cwd: f.root, env: f.env }),
-    (error) => {
-      assert.match(error.stderr, /FAIL.*离线文件查找与内容搜索/);
-      assert.match(error.stdout, /OK.*模型配置/);
-      return true;
-    }
-  );
-  await writeFile(
-    join(packageRoot, "scripts/file-search.mjs"),
-    await readFile(resolve("scripts/file-search.mjs"))
-  );
-  await assert.rejects(
-    exec(process.execPath, [brokenCli, "doctor"], { cwd: f.root, env: f.env }),
-    (error) => {
-      assert.match(error.stderr, /FAIL.*离线文件查找与内容搜索.*search-tool-adapter/);
-      return true;
-    }
-  );
-  await writeFile(
-    join(packageRoot, "scripts/search-tool-adapter.mjs"),
-    await readFile(resolve("scripts/search-tool-adapter.mjs"))
-  );
-  await writeFile(
-    join(packageRoot, "scripts/file-search.mjs"),
-    "export const SEARCH_ADAPTER_MARKER = '# Formicand Pi search adapter v1';\nexport async function runFileSearch() { throw new Error('fixture search failed'); }\n"
-  );
-  await assert.rejects(exec(process.execPath, [brokenCli, "doctor"], { cwd: f.root, env: f.env }), (error) =>
-    /FAIL.*离线文件查找与内容搜索.*fixture search failed/.test(error.stderr)
-  );
-});
 
 test("an explicit relative glob anchors find and grep at the search root", async (t) => {
   const f = await fixture(t);

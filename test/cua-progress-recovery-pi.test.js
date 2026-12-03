@@ -252,6 +252,7 @@ ${state === "confirmed" ? `- confirmed: ${operation} saved; evidence ${download.
         FORMICAND_CONFIG: config,
         FORMICAND_PROJECT_DIR: project,
         FORMICAND_WORKSPACE: workspace,
+        FORMICAND_AGENT_LAUNCH: "1",
         FORMICAND_TASK_ID: taskId,
         FORMICAND_RUN_ID: runId,
         FORMICAND_API_BASE: `http://127.0.0.1:${modelPort}/v1`,

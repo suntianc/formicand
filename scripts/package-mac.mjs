@@ -5,7 +5,7 @@ import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { releaseMetadata } from "./release-metadata.mjs";
+import { releaseMetadata, validateRelease, releaseRepository } from "./release-metadata.mjs";
 import {
   macPackagingArguments,
   macPackagingEnvironment,
@@ -23,6 +23,7 @@ const tag = process.env.RELEASE_TAG ?? `v${version}`;
 releaseMetadata(version, lock.version, tag);
 if (lock.packages?.[""]?.version !== version)
   throw new Error("package-lock.json root version differs from package.json");
+const source = process.env.RELEASE_TAG ? await validateRelease(process.cwd(), tag) : undefined;
 const packaging = macPackagingEnvironment();
 const signingConfigured = packaging.mode === "developer-id";
 const appPath = resolve(".tmp/release/mac-arm64/Formicand.app");
@@ -74,7 +75,28 @@ try {
   await exec("/usr/bin/hdiutil", ["verify", output]);
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(output)) digest.update(chunk);
-  await writeFile(`${output}.sha256`, `${digest.digest("hex")}  ${output.split("/").at(-1)}\n`);
+  const sha256 = digest.digest("hex");
+  const name = output.split("/").at(-1);
+  await writeFile(`${output}.sha256`, `${sha256}  ${name}\n`);
+  if (source) {
+    const current = await validateRelease(process.cwd(), tag);
+    if (current.commit !== source.commit) throw new Error("Release source changed during packaging");
+    await writeFile(
+      `${output}.build.json`,
+      JSON.stringify(
+        {
+          tag,
+          version,
+          commit: source.commit,
+          repository: releaseRepository(pkg.repository),
+          name,
+          sha256
+        },
+        null,
+        2
+      ) + "\n"
+    );
+  } else await rm(`${output}.build.json`, { force: true });
   console.log(`Mac package ready: ${output}`);
 } finally {
   await rm(staging, { recursive: true, force: true });

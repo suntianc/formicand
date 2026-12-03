@@ -11,8 +11,6 @@ import { createSubagentClient } from "../../../dist/src/runtime/subagent-client.
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
 
-import { delegationRenderers } from "../cli-ui.ts";
-
 /** coordination tools depend only on explicit runtime ports. */
 export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandToolContext) {
   pi.registerTool({
@@ -246,7 +244,6 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       { additionalProperties: false }
     ),
     executionMode: "parallel",
-    ...delegationRenderers(() => context.cliDebugEnabled()),
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       if (!context.baseUrl || !context.apiKey)
         throw new Error("Formicand requires FORMICAND_API_BASE/FORMICAND_API_KEY or .formicand/config.json");

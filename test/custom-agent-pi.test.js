@@ -369,6 +369,7 @@ test("Main is told which Agents exist and can name one in call_subagent", { time
       FORMICAND_CONFIG: configPath,
       FORMICAND_PROJECT_DIR: project,
       FORMICAND_WORKSPACE: workspace,
+      FORMICAND_AGENT_LAUNCH: "1",
       FORMICAND_TASK_ID: "main-agents",
       FORMICAND_RUN_ID: "main-agents-run",
       PI_CODING_AGENT_DIR: join(root, "pi"),

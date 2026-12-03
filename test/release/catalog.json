@@ -6,16 +6,12 @@
       "name": "一 基础功能"
     },
     {
-      "id": "cli",
-      "name": "二 CLI 专门功能"
-    },
-    {
       "id": "app",
-      "name": "三 App 功能"
+      "name": "二 App 功能"
     },
     {
       "id": "cases",
-      "name": "四 用户 case"
+      "name": "三 用户 case"
     }
   ],
   "rules": [
@@ -23,11 +19,6 @@
       "stage": "cases",
       "node": "^(publish-artifact-pi|automation-pi|main-recovery-pi|input-files-pi|image-tools-pi|live-ui)\\.test\\.js$",
       "browser": "^(human-interactions|message-delivery|conversation-integrity|request-recovery)\\.spec\\.js$"
-    },
-    {
-      "stage": "cli",
-      "node": "^(cli-onboarding|cli-commands|reasoning-launcher|main-run-env)\\.test\\.js$",
-      "browser": "(?!)"
     },
     {
       "stage": "app",
@@ -41,17 +32,39 @@
   ],
   "nativeBrowserPattern": "-desktop\\.spec\\.js$",
   "nativePlatforms": {
-    "test/browser-handoff-macos-native.test.js": ["darwin"],
-    "test/browser-handoff-native.test.js": ["win32"],
-    "test/computer-native.test.js": ["darwin"],
-    "e2e/appearance-desktop.spec.js": ["darwin"],
-    "e2e/backdrop-desktop.spec.js": ["darwin"],
-    "e2e/computer-settings-desktop.spec.js": ["darwin"],
-    "e2e/keychain-retry-desktop.spec.js": ["darwin"],
-    "e2e/native-motion-desktop.spec.js": ["darwin"],
-    "e2e/p45-desktop-background.spec.js": ["darwin"],
-    "e2e/p46-artifact-open-desktop.spec.js": ["darwin"],
-    "e2e/windows-native-motion-desktop.spec.js": ["win32"]
+    "test/browser-handoff-macos-native.test.js": [
+      "darwin"
+    ],
+    "test/browser-handoff-native.test.js": [
+      "win32"
+    ],
+    "test/computer-native.test.js": [
+      "darwin"
+    ],
+    "e2e/appearance-desktop.spec.js": [
+      "darwin"
+    ],
+    "e2e/backdrop-desktop.spec.js": [
+      "darwin"
+    ],
+    "e2e/computer-settings-desktop.spec.js": [
+      "darwin"
+    ],
+    "e2e/keychain-retry-desktop.spec.js": [
+      "darwin"
+    ],
+    "e2e/native-motion-desktop.spec.js": [
+      "darwin"
+    ],
+    "e2e/p45-desktop-background.spec.js": [
+      "darwin"
+    ],
+    "e2e/p46-artifact-open-desktop.spec.js": [
+      "darwin"
+    ],
+    "e2e/windows-native-motion-desktop.spec.js": [
+      "win32"
+    ]
   },
   "nativeVariants": [
     {
@@ -64,7 +77,9 @@
       "kind": "node",
       "pattern": "Finder development entry|Mac launch gives",
       "enableEnv": "FORMICAND_NATIVE_DESKTOP_TEST",
-      "platforms": ["darwin"]
+      "platforms": [
+        "darwin"
+      ]
     }
   ],
   "anchors": [
@@ -84,21 +99,6 @@
         "test/conversation.test.js"
       ],
       "note": "已有补充/排队/晋升/取消及持久投递断言；新目录的全部竞态仍需逐项核对。"
-    },
-    {
-      "cases": [
-        "CLI-01",
-        "CLI-02",
-        "CLI-03",
-        "CLI-04",
-        "CLI-06",
-        "CLI-07"
-      ],
-      "files": [
-        "test/cli-onboarding.test.js",
-        "test/cli-commands.test.js"
-      ],
-      "note": "已有命令/初始化回归；最终 tgz 的独立安装和真实 PTY 仍单列。"
     },
     {
       "cases": [
@@ -169,12 +169,6 @@
     }
   ],
   "manual": [
-    {
-      "id": "release-cli-install",
-      "stage": "cli",
-      "document": "docs/testing.md",
-      "description": "最终 tgz 独立 prefix 安装、首次配置、PTY、停止与继续、支持平台。"
-    },
     {
       "id": "release-app-package",
       "stage": "app",

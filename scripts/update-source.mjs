@@ -141,8 +141,7 @@ async function inspect(options) {
     if (error.code === "ENOENT") return "";
     throw error;
   });
-  const rebuildRequired =
-    options.target === "desktop" && behind === 0 && cliBuiltCommit.trim() === currentCommit;
+  const rebuildRequired = behind === 0 && cliBuiltCommit.trim() === currentCommit;
   return {
     root,
     git,
@@ -187,10 +186,10 @@ async function copyDependencies(source, destination) {
 
 /** Build in isolation, then publish a fast-forward and reversible generated-output swaps. */
 export async function updateSource(options) {
-  const target = options.target ?? "cli";
-  if (!["cli", "desktop"].includes(target)) throw updateError("UPDATE_TARGET", "无效的源码更新目标。");
+  if (options.target !== undefined && options.target !== "desktop")
+    throw updateError("UPDATE_TARGET", "无效的源码更新目标。");
   if (options.check) return checkSourceUpdate(options);
-  const { root, git, run, result, cliMarker } = await inspect({ ...options, target });
+  const { root, git, run, result, cliMarker } = await inspect(options);
   if (!result.available) return result;
   const gitDirectory = resolve(root, await git("rev-parse", "--git-dir"));
   const lock = join(gitDirectory, "formicand-update.lock");
@@ -245,9 +244,9 @@ export async function updateSource(options) {
       options.onProgress?.("复用未改变的依赖，创建独立副本…");
       await copyDependencies(join(root, "node_modules"), join(candidate, "node_modules"));
     }
-    options.onProgress?.(target === "desktop" ? "构建新版 App…" : "构建新版 CLI…");
+    options.onProgress?.("构建新版 App…");
     try {
-      await run("npm", ["run", target === "desktop" ? "build" : "build:cli"], candidate);
+      await run("npm", ["run", "build"], candidate);
     } catch {
       throw updateError(
         "UPDATE_BUILD_FAILED",
@@ -255,7 +254,7 @@ export async function updateSource(options) {
       );
     }
     if (!(await exists(join(candidate, "dist/src/runtime/config.js"))))
-      throw updateError("UPDATE_BUILD_INCOMPLETE", "新版构建缺少 CLI 运行文件；当前版本未修改。");
+      throw updateError("UPDATE_BUILD_INCOMPLETE", "新版构建缺少运行时文件；当前版本未修改。");
     await cleanCheckout(root, git);
     if (
       (await git("rev-parse", "HEAD")) !== result.currentCommit ||
@@ -297,11 +296,7 @@ export async function updateSource(options) {
         result.remoteCommit
       );
     }
-    const managed = [
-      ...(dependenciesChanged ? ["node_modules"] : []),
-      ...outputs,
-      ...(target === "desktop" ? desktopOutputs : [])
-    ];
+    const managed = [...(dependenciesChanged ? ["node_modules"] : []), ...outputs, ...desktopOutputs];
     for (const relative of managed) {
       const prepared = join(candidate, relative);
       if (!(await exists(prepared))) continue;
@@ -319,12 +314,8 @@ export async function updateSource(options) {
       swap.published = true;
       options.onProgress?.(`更新构建产物：${relative}`);
     }
-    if (target === "cli") {
-      const preparedMarker = join(lock, "cli-build-commit");
-      await writeFile(preparedMarker, `${result.remoteCommit}\n`, { flag: "wx", mode: 0o600 });
-      await rename(preparedMarker, cliMarker);
-    } else await rm(cliMarker, { force: true });
-    return { ...result, updated: true, needsRelaunch: target === "desktop" };
+    await rm(cliMarker, { force: true });
+    return { ...result, updated: true, needsRelaunch: true };
   } catch (error) {
     for (const swap of [...swaps].reverse()) {
       try {
@@ -368,10 +359,10 @@ export async function updateSource(options) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [root, target = "cli", flag] = process.argv.slice(2);
+  const [root, target = "desktop", flag] = process.argv.slice(2);
   try {
     if (!root || ![undefined, "--check"].includes(flag))
-      throw new Error("Usage: node scripts/update-source.mjs ROOT [cli|desktop] [--check]");
+      throw new Error("Usage: node scripts/update-source.mjs ROOT [desktop] [--check]");
     const result = await updateSource({
       root,
       target,

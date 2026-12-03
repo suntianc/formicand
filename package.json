@@ -12,9 +12,6 @@
     "test": "npm run build:full && node scripts/test.mjs",
     "ui": "npm run build && node scripts/start-dashboard.mjs",
     "desktop": "npm run build && node scripts/build-desktop-motion.mjs && node scripts/desktop-dev.mjs",
-    "main-worker": "node scripts/formicand.mjs main-worker",
-    "cli": "node scripts/formicand.mjs",
-    "start": "node scripts/formicand.mjs start",
     "test:browser": "npm run build:full && playwright test",
     "test:perf": "playwright test --config playwright.perf.config.js",
     "check:js": "tsc -p tsconfig.checked-js.json",
@@ -27,13 +24,9 @@
     "format:check": "node scripts/format.mjs",
     "format:check:all": "node scripts/format.mjs --all",
     "check": "npm run build:full && npm run lint && npm run check:extensions && npm run check:js && npm run format:check && npm run check:docs && npm run check:source",
-    "check:ci": "npm run build:cli && npm run lint && npm run check:extensions && npm run check:js && npm run format:check && npm run check:docs && npm run check:source",
-    "build:cli": "node scripts/build-cli.mjs",
+    "check:ci": "npm run build:runtime && npm run lint && npm run check:extensions && npm run check:js && npm run format:check && npm run check:docs && npm run check:source",
     "build:web-assets": "node scripts/build-web-assets.mjs",
     "watch:web-assets": "node scripts/build-web-assets.mjs --watch",
-    "cli:pack": "npm run build:cli && node scripts/package-cli.mjs",
-    "doctor": "node scripts/formicand.mjs doctor",
-    "init": "node scripts/formicand.mjs init",
     "test:release": "node scripts/test-release.mjs",
     "test:release:runner": "node --test test/release/runner.test.mjs",
     "desktop:install-dev": "npm run build && node scripts/build-desktop-motion.mjs && node scripts/desktop-dev.mjs --install",
@@ -43,9 +36,11 @@
     "check:docs": "node scripts/check-docs.mjs",
     "check:source": "node scripts/check-source.mjs",
     "build:full": "npm run build:base",
-    "build:base": "npm run build:cli && npm run build:web-assets && node scripts/build-computer-use.mjs && node scripts/build-desktop-icon.mjs",
+    "build:base": "npm run build:runtime && npm run build:web-assets && node scripts/build-computer-use.mjs && node scripts/build-desktop-icon.mjs",
     "desktop:prepare": "node scripts/ensure-electron.mjs && npm run build:base && node scripts/build-desktop-motion.mjs --package",
-    "release:local": "node scripts/release-local.mjs"
+    "release:local": "node scripts/release-local.mjs",
+    "data": "node scripts/project-data.mjs",
+    "build:runtime": "node scripts/build-runtime.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -102,9 +97,6 @@
   },
   "homepage": "https://github.com/suntianc/formicand#readme",
   "author": "Formicand contributors",
-  "bin": {
-    "formicand": "scripts/formicand.mjs"
-  },
   "overrides": {
     "image-size": "2.0.4"
   },

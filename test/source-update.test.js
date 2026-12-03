@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { checkSourceUpdate, isSourceCheckout, updateSource } from "../scripts/update-source.mjs";
-import { parseUpdateOptions } from "../scripts/update.mjs";
 
 const execute = promisify(execFile);
 const environment = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
@@ -36,7 +35,7 @@ async function fixture(t, { name = "formicand" } = {}) {
     JSON.stringify({
       name,
       version: "0.1.1",
-      scripts: { build: "fixture", "build:cli": "fixture" }
+      scripts: { build: "fixture" }
     })
   );
   await writeFile(
@@ -71,7 +70,7 @@ if (args[0] === 'ci') {
   await mkdir('node_modules', {recursive:true});
   await writeFile('node_modules/dependency.txt', 'new dependencies\\n');
 } else {
-  if (args[0] !== 'run' || !['build:cli','build'].includes(args[1])) process.exit(4);
+  if (args[0] !== 'run' || args[1] !== 'build') process.exit(4);
   await mkdir('dist/src/runtime', {recursive:true});
   await writeFile('dist/src/runtime/config.js', await readFile('notes.md','utf8'));
   await mkdir('src/software/cad', {recursive:true});
@@ -138,13 +137,13 @@ test("source check follows the owning checkout's upstream and detects commits wi
   await assert.rejects(readFile(join(f.root, ".tmp/formicand-updates")), { code: "ENOENT" });
 });
 
-test("successful CLI source update builds before fast-forward and preserves ignored user data", async (t) => {
+test("successful desktop source update builds before fast-forward and preserves ignored user data", async (t) => {
   const f = await fixture(t);
   const next = await f.publish();
   const progress = [];
   const result = await updateSource({ ...f.options, onProgress: (message) => progress.push(message) });
   assert.equal(result.updated, true);
-  assert.equal(result.needsRelaunch, false);
+  assert.equal(result.needsRelaunch, true);
   assert.equal(await f.git(f.root, "rev-parse", "HEAD"), next);
   assert.equal(await readFile(join(f.root, "dist/src/runtime/config.js"), "utf8"), "new source\n");
   assert.equal(await readFile(join(f.root, "node_modules/dependency.txt"), "utf8"), "old dependencies\n");
@@ -201,6 +200,7 @@ test("a CLI-only source update makes the App rebuild the same commit before repo
   const f = await fixture(t);
   const next = await f.publish();
   await updateSource(f.options);
+  await writeFile(join(f.root, ".git/formicand-cli-build-commit"), next);
   const check = await checkSourceUpdate({ ...f.options, target: "desktop" });
   assert.equal(check.available, true);
   assert.equal(check.rebuildRequired, true);
@@ -230,6 +230,7 @@ test("failed same-commit App rebuild preserves its prior outputs and pending bui
   const f = await fixture(t);
   const next = await f.publish();
   await updateSource(f.options);
+  await writeFile(join(f.root, ".git/formicand-cli-build-commit"), next);
   await mkdir(join(f.root, "web/assets/math/generated"), { recursive: true });
   await writeFile(join(f.root, "web/assets/math/generated/bundle.js"), "old browser bundle\n");
   await assert.rejects(
@@ -490,38 +491,4 @@ test("a concurrent edit after publication begins prevents destructive source rol
   assert.equal(await f.git(f.root, "rev-parse", "HEAD"), next);
   assert.equal(await readFile(join(f.root, "notes.md"), "utf8"), "concurrent edit\n");
   assert.equal(await readFile(join(f.root, "dist/src/runtime/config.js"), "utf8"), "old build\n");
-});
-
-test("CLI update options reject typos", () => {
-  assert.deepEqual(parseUpdateOptions(["--check"]), { check: true, help: false });
-  assert.throws(() => parseUpdateOptions(["--channel", "preview"]), /Unknown update option/);
-  assert.throws(() => parseUpdateOptions(["--force"]), /Unknown update option/);
-});
-
-test("an installed CLI has no updater and says to install a newer package by hand", async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), "formicand-update-cli-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const scripts = join(directory, "scripts");
-  await mkdir(scripts);
-  await writeFile(join(directory, "package.json"), JSON.stringify({ type: "module", version: "0.1.2" }));
-  for (const file of [
-    "formicand.mjs",
-    "cli-information.mjs",
-    "data-home.cjs",
-    "update.mjs",
-    "update-source.mjs",
-    "npm-command.mjs"
-  ])
-    await writeFile(join(scripts, file), await readFile(new URL(`../scripts/${file}`, import.meta.url)));
-  const failed = await execute(process.execPath, [join(scripts, "formicand.mjs"), "update", "--check"], {
-    cwd: directory,
-    env: environment
-  }).catch((error) => error);
-  assert.equal(failed.code, 1);
-  assert.match(failed.stderr, /手动安装新版本/);
-  const help = await execute(process.execPath, [join(scripts, "formicand.mjs"), "update", "--help"], {
-    cwd: directory,
-    env: environment
-  });
-  assert.match(help.stdout, /Usage: formicand update/);
 });

@@ -213,7 +213,6 @@ export default [
     files: ["src/**/*.ts", ".pi/**/*.ts"],
     ignores: [
       "src/platform/**",
-      ".pi/runtime/cli-commands.ts",
       "src/gui/macos-driver.ts",
       "src/runtime/agent-wake.ts",
       "src/runtime/process-identity.ts",

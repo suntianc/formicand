@@ -13,19 +13,6 @@ export interface SubagentClient {
 const TASK_ID = /^[A-Za-z0-9._-]+$/;
 const TIMEOUT_MS = 30_000;
 
-/**
- * The address a Main process uses to reach the backend that serves its Run.
- *
- * A Dashboard passes its own origin and host credential. A CLI run is served by
- * the backend the CLI host assembles in its own process, which publishes these
- * two names instead so its unrelated Dashboard tools stay unconfigured.
- */
-function backendAddress(env: NodeJS.ProcessEnv): { url?: string; token?: string } {
-  if (env.FORMICAND_SUBAGENT_BACKEND_URL)
-    return { url: env.FORMICAND_SUBAGENT_BACKEND_URL, token: env.FORMICAND_SUBAGENT_BACKEND_TOKEN };
-  return { url: env.FORMICAND_DASHBOARD_URL, token: env.FORMICAND_API_TOKEN };
-}
-
 function loopback(dashboardUrl: string): string {
   let url: URL;
   try {
@@ -43,18 +30,13 @@ export function createSubagentClient(options: {
   taskId: string;
   token?: string;
 }): SubagentClient {
-  const address = backendAddress(process.env);
-  const dashboardUrl = options.dashboardUrl ?? address.url;
+  const dashboardUrl = options.dashboardUrl ?? process.env.FORMICAND_DASHBOARD_URL;
   if (!dashboardUrl) {
-    // The CLI host only yields the workspace to a live backend; without a
-    // route to that backend, the person needs to know where to run instead.
-    if (process.env.FORMICAND_SUBAGENT_UNAVAILABLE === "workspace_owned")
-      throw new Error("子代理派单不可用：工作区由正在运行的应用后端管理，请在应用中运行，或关闭应用后重试");
     throw new Error("子代理派单不可用：本次运行没有本地服务地址");
   }
   const origin = loopback(dashboardUrl);
   if (!TASK_ID.test(options.taskId)) throw new Error("子代理派单不可用：当前会话 ID 不合法");
-  const token = options.token ?? address.token;
+  const token = options.token ?? process.env.FORMICAND_API_TOKEN;
   if (!token) throw new Error("子代理派单不可用：本次运行没有本地服务凭据");
   const base = `${origin}/api/tasks/${encodeURIComponent(options.taskId)}/subagents`;
 

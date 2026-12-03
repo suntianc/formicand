@@ -86,6 +86,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
           FORMICAND_CONFIG: join(root, "config.json"),
           FORMICAND_WORKSPACE: workspace,
           FORMICAND_PROJECT_DIR: project,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: "cache-task",
           FORMICAND_RUN_ID: "cache-run",
           FORMICAND_GLOBAL_INDEX: join(root, "global.json"),

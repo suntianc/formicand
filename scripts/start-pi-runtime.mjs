@@ -1,9 +1,6 @@
 import { formicandProviderId } from "../dist/src/runtime/model-profile.js";
 import { parseMainRequestModel } from "../dist/src/storage/main-request-store.js";
-import { access, readFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { randomUUID } from "node:crypto";
+import { access } from "node:fs/promises";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,14 +17,12 @@ import { piShellEnvironment } from "../dist/src/platform/project-shell.js";
 import { resolveModelRole, roleConnectionEnv } from "../dist/src/runtime/role-models.js";
 import { modelConnections } from "../dist/src/runtime/model-providers.js";
 import { compactAgentOutputLine } from "../dist/src/runtime/agent-output-compaction.js";
-import { resolveCliSession } from "./cli-session.mjs";
-import { ensureCliBranding, ensureCliStartupSettings } from "./cli-branding.mjs";
 import { installSearchToolAdapters } from "./search-tool-adapter.mjs";
 import { formicandDataPaths } from "./data-home.cjs";
-import { scanCliArguments, isInteractiveCli } from "./cli-information.mjs";
+import { preflightCliShell } from "./cli-shell-compatibility.mjs";
 import { runCliProcess } from "./cli-runtime-host.mjs";
 
-export async function startPi({ uiCompatibility } = {}) {
+export async function startPi() {
   // Component release credentials are never model/Agent/tool credentials.
   delete process.env.FORMICAND_COMPONENTS_GITHUB_TOKEN;
   // A delegated agent uses the same launcher and extension as Main; only the
@@ -41,15 +36,12 @@ export async function startPi({ uiCompatibility } = {}) {
   // does any work. Registering the process itself closes the spawn→bind window:
   // a child whose reservation was already released refuses to run, so recovery
   // can never hand a second slot to a process it cannot count.
+  preflightCliShell();
   const capacityGrant = process.env.FORMICAND_MAIN_CAPACITY_GRANTED;
-  let capacityAlreadyGranted = false;
   if (capacityGrant) {
     try {
       const { openMainCapacityGate } = await import("./main-capacity-gate.mjs");
-      const capacity = await openMainCapacityGate({
-        taskId: process.env.FORMICAND_TASK_ID,
-        cwd: process.cwd()
-      });
+      const capacity = await openMainCapacityGate();
       if (!capacity) throw new Error("外部 Main 容量配置缺失，未启动");
       if (!(await capacity.bindProcess(capacityGrant, process.pid)))
         throw new Error("外部 Main 名额已释放，未启动");
@@ -58,7 +50,6 @@ export async function startPi({ uiCompatibility } = {}) {
       // The budget owns this Run for its whole life: an answer that arrives
       // between turns is resumed through the backend, which admits the turn.
       process.env.FORMICAND_MAIN_CAPACITY_MANAGED = "1";
-      capacityAlreadyGranted = true;
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exit(1);
@@ -66,64 +57,32 @@ export async function startPi({ uiCompatibility } = {}) {
   }
   let projectExecution;
   let projectExecutionTimer;
-  let capacityExecution;
-  /** The CLI host's delegated-process backend; absent when a Dashboard serves the Run. */
-  let subagentHost;
   try {
     const harnessRoot = resolve(process.env.FORMICAND_HARNESS_ROOT ?? process.cwd());
     const executable = await resolvePiEntry(harnessRoot);
     if (!executable) {
-      console.error("Formicand Agent 运行时未安装完整，请运行 npm ci 或重新安装 CLI。");
+      console.error("Formicand Agent 运行时未安装完整，请运行 npm ci 或重新安装 Formicand。");
       process.exit(1);
     }
 
     const userArgs = process.argv.slice(2);
     const optionBoundary = userArgs.indexOf("--");
     const optionArgs = optionBoundary < 0 ? userArgs : userArgs.slice(0, optionBoundary);
-    const userFlags = scanCliArguments(userArgs);
-    // Help and built-in catalog/version output do not need a Task, configuration,
-    // writable Pi profile or a background runtime. Let Pi handle them directly.
-    if (userFlags.has("--list-models")) {
-      const information = spawn(process.execPath, [executable, ...userArgs], {
-        stdio: "inherit",
-        cwd: process.cwd(),
-        env: process.env
-      });
-      process.once("SIGINT", () => information.kill("SIGINT"));
-      process.once("SIGTERM", () => information.kill("SIGTERM"));
-      try {
-        const [code, signal] = await once(information, "exit");
-        process.exit(code ?? (signal ? 1 : 0));
-      } catch (error) {
-        console.error(`启动 Formicand Agent 失败：${error.message}`);
-        process.exit(1);
-      }
-    }
-    const publicTui = isInteractiveCli(userArgs, process.stdin.isTTY, process.stdout.isTTY);
-    const cliLaunch = process.env.FORMICAND_CLI_SESSION === "1" || publicTui;
-    const hasExtension = userFlags.has("--extension") || userFlags.has("-e");
-    const hasModel = userFlags.has("--model");
+    const hasExtension = optionArgs.includes("--extension") || optionArgs.includes("-e");
+    const hasModel = optionArgs.includes("--model");
     const formicandPrompt = resolve(harnessRoot, ".pi", "prompts", "formicand-main.md");
-    const launchConfigPath = resolve(
-      process.env.FORMICAND_CONFIG ??
-        (existsSync(resolve(".formicand", "config.json"))
-          ? ".formicand/config.json"
-          : existsSync(resolve("config.json"))
-            ? "config.json"
-            : formicandDataPaths().configPath)
-    );
-    const { readHostFormicandConfig } = await import("../dist/src/runtime/config.js");
+    const { formicandConfigPath, readHostFormicandConfig } = await import("../dist/src/runtime/config.js");
+    const launchConfigPath = formicandConfigPath();
     let launchConfig;
     try {
-      // The host store holds the effective keys; without it `formicand start`
-      // would lose the model env.
+      // Host credentials supply the effective model keys.
       launchConfig = readHostFormicandConfig(process.cwd());
     } catch (error) {
       console.error(error.message);
       process.exit(1);
     }
     const runtimeEnv = runtimeSettingsEnv(launchConfig);
-    const thinkingIndex = userFlags.get("--thinking")?.index ?? -1;
+    const thinkingIndex = optionArgs.lastIndexOf("--thinking");
     let thinkingLevel;
     let supportsReasoningEffort;
     let thinkingFormat;
@@ -154,62 +113,30 @@ export async function startPi({ uiCompatibility } = {}) {
     // The extension independently selects and budgets the actual retained tail.
     await ensurePiRetryDefaults(agentDir, 1);
     await installSearchToolAdapters(agentDir);
-    const explicitTaskId = process.env.FORMICAND_TASK_ID;
+    const taskId = process.env.FORMICAND_TASK_ID;
     const { LocalWorkspaceStore } = await import("../dist/src/workspace/workspace-store.js");
-    const savedTask = explicitTaskId
-      ? await new LocalWorkspaceStore(workspaceRoot).readTask(explicitTaskId).catch((error) => {
-          if (error.message === `unknown task: ${explicitTaskId}`) return undefined;
-          throw error;
-        })
-      : undefined;
+    const savedTask = await new LocalWorkspaceStore(workspaceRoot).readTask(taskId).catch((error) => {
+      if (error.message === `unknown task: ${taskId}`) return undefined;
+      throw error;
+    });
     // Supervisor wakeups must honor a later project selection too. Durable task
     // storage and Pi history stay where they were; only the execution CWD changes.
     let projectDirectory = resolve(
       savedTask?.projectDirectory ?? process.env.FORMICAND_PROJECT_DIR ?? process.cwd()
     );
-    let selectedSession;
-    try {
-      selectedSession = cliLaunch
-        ? await resolveCliSession({
-            args: userArgs,
-            workspaceRoot,
-            projectDirectory,
-            agentDir,
-            explicitTaskId
-          })
-        : {};
-    } catch (error) {
-      console.error(error.message);
-      process.exit(1);
-    }
-    if (selectedSession.cancelled) process.exit(0);
-    const taskId = explicitTaskId ?? selectedSession.taskId ?? `task-${randomUUID()}`;
-    projectDirectory = selectedSession.projectDirectory ?? projectDirectory;
     let taskProjectId;
     try {
-      const task = await new LocalWorkspaceStore(workspaceRoot).readTask(taskId).catch((error) => {
-        if (error.message === `unknown task: ${taskId}`) return undefined;
-        throw error;
-      });
-      taskProjectId = task?.projectId;
-      if (task?.projectId) {
+      taskProjectId = savedTask?.projectId;
+      if (taskProjectId) {
         const { ProjectCatalog } = await import("../dist/src/workspace/project-catalog.js");
         const { beginProjectExecution } = await import("../dist/src/workspace/project-execution.js");
-        await new ProjectCatalog(workspaceRoot).withProjectLock(task.projectId, async (project) => {
+        await new ProjectCatalog(workspaceRoot).withProjectLock(taskProjectId, async (project) => {
           projectDirectory = project.projectDirectory;
           projectExecution = await beginProjectExecution(workspaceRoot, taskId);
         });
-        // eslint-disable-next-line no-restricted-syntax -- 定时刷新执行状态失败不影响 CLI 运行，下一个 10 秒周期会自动重试
+        // eslint-disable-next-line no-restricted-syntax -- 定时刷新执行状态失败不影响 Main 运行，下一个 10 秒周期会自动重试
         projectExecutionTimer = setInterval(() => void projectExecution.refresh().catch(() => {}), 10_000);
         projectExecutionTimer.unref();
-        if (selectedSession.sessionPath) {
-          const { alignSelectedTaskSession } = await import("./main-session.mjs");
-          selectedSession.sessionPath = await alignSelectedTaskSession(
-            selectedSession.sessionPath,
-            selectedSession.sessionDirectory,
-            projectDirectory
-          );
-        }
       }
     } catch (error) {
       // eslint-disable-next-line no-restricted-syntax -- 启动失败即将以退出码 1 结束，释放执行权失败不能覆盖原始错误
@@ -217,50 +144,12 @@ export async function startPi({ uiCompatibility } = {}) {
       console.error(error.message);
       process.exit(1);
     }
-    // A CLI-launched external Main spends the same budget as the Dashboard. The
-    // Dashboard and the worker hand down the slot they already reserved.
-    if (!capacityAlreadyGranted)
-      try {
-        const { openMainCapacityGate } = await import("./main-capacity-gate.mjs");
-        const capacity = await openMainCapacityGate({ taskId, cwd: process.cwd() });
-        if (capacity?.external) {
-          const decided = await capacity.admit({
-            projectId: capacity.external.projectId,
-            sessionId: capacity.external.sessionId,
-            taskId,
-            kind: capacity.external.kind,
-            runId: process.env.FORMICAND_RUN_ID ?? `main-${taskId}`,
-            resume: true,
-            prompt: "External Main started from the CLI.",
-            origin: "cli",
-            queueWhenFull: false
-          });
-          if (decided.state !== "running")
-            throw new Error(
-              decided.state === "queued"
-                ? `外部 Main 名额已满，已排队第 ${decided.position} 位；请等待当前 Main 完成后从界面继续`
-                : "外部 Main 名额已满，请等待当前 Main 完成后从界面继续"
-            );
-          await capacity.bindProcess(decided.requestId, process.pid);
-          capacityExecution = { capacity, requestId: decided.requestId };
-        }
-      } catch (error) {
-        // eslint-disable-next-line no-restricted-syntax -- 名额申请失败即将以退出码 1 结束，释放执行权失败不改变失败结论
-        await projectExecution?.release().catch(() => {});
-        console.error(error.message);
-        process.exit(1);
-      }
-    // The CLI reads the same execution-host role defaults as the Dashboard. An
-    // explicit --model or a model forced by the launch environment still wins;
-    // a role-selected connection supplies its key, endpoint and profile. This
-    // runs after admission, so a default changed while the host was full is the
-    // default this launch actually gets.
     const roleBinding =
       launchConfig.roleModels?.host?.main ??
       (taskProjectId ? launchConfig.roleModels?.projects?.[taskProjectId]?.main : undefined);
     let mainRole;
     if (roleBinding && !process.env.FORMICAND_API_BASE && !process.env.FORMICAND_MODEL) {
-      const modelIndex = userFlags.get("--model")?.index ?? -1;
+      const modelIndex = optionArgs.lastIndexOf("--model");
       const requestedModel = modelIndex >= 0 ? optionArgs[modelIndex + 1] : undefined;
       try {
         mainRole = resolveModelRole(launchConfig, {
@@ -269,8 +158,6 @@ export async function startPi({ uiCompatibility } = {}) {
           ...(thinkingIndex >= 0 ? { thinkingLevel } : {})
         });
       } catch (error) {
-        // eslint-disable-next-line no-restricted-syntax -- 模型角色解析失败即将以退出码 1 结束，释放名额失败不改变失败结论
-        await capacityExecution?.capacity.release(capacityExecution.requestId).catch(() => {});
         console.error(error.message);
         process.exit(1);
       }
@@ -283,8 +170,6 @@ export async function startPi({ uiCompatibility } = {}) {
 
     const sessionDirectoryArg = optionArgs.lastIndexOf("--session-dir");
     if (
-      !cliLaunch &&
-      explicitTaskId &&
       (optionArgs.includes("--continue") || optionArgs.includes("-c")) &&
       !optionArgs.some((arg) =>
         ["--no-session", "--session", "--session-id", "--resume", "-r", "--fork"].includes(arg)
@@ -296,7 +181,7 @@ export async function startPi({ uiCompatibility } = {}) {
       await restoreUnflushedTaskSession(
         userArgs[sessionDirectoryArg + 1],
         projectDirectory,
-        resolve(workspaceRoot, explicitTaskId, "agents/main/context/messages.json")
+        resolve(workspaceRoot, taskId, "agents/main/context/messages.json")
       );
       if (process.env.FORMICAND_MAIN_CONTINUATION) {
         const { restorePendingTaskInput } = await import("./main-session.mjs");
@@ -310,13 +195,7 @@ export async function startPi({ uiCompatibility } = {}) {
     // Dashboard message edits resume an explicitly selected version, never a
     // newer abandoned session discovered from the same Task directory.
     const dashboardSessionIndex = optionArgs.lastIndexOf("--session");
-    if (
-      !cliLaunch &&
-      explicitTaskId &&
-      process.env.FORMICAND_MAIN_CONTINUATION &&
-      dashboardSessionIndex >= 0 &&
-      sessionDirectoryArg >= 0
-    ) {
+    if (process.env.FORMICAND_MAIN_CONTINUATION && dashboardSessionIndex >= 0 && sessionDirectoryArg >= 0) {
       const { restorePendingTaskInput } = await import("./main-session.mjs");
       await restorePendingTaskInput(
         userArgs[sessionDirectoryArg + 1],
@@ -325,40 +204,10 @@ export async function startPi({ uiCompatibility } = {}) {
         userArgs[dashboardSessionIndex + 1]
       );
     }
-    // Freeze the chosen file: discovery and Pi must never race into two different sessions.
-    if (selectedSession.sessionPath) {
-      const boundary = userArgs.indexOf("--");
-      const options = boundary < 0 ? userArgs : userArgs.slice(0, boundary);
-      const forwarded = [];
-      for (let index = 0; index < options.length; index++) {
-        if (["--continue", "-c", "--resume", "-r"].includes(options[index])) continue;
-        if (["--session", "--session-id"].includes(options[index])) {
-          index++;
-          continue;
-        }
-        forwarded.push(options[index]);
-      }
-      userArgs.splice(
-        0,
-        userArgs.length,
-        ...forwarded,
-        "--session",
-        selectedSession.sessionPath,
-        ...(boundary < 0 ? [] : userArgs.slice(boundary))
-      );
-    }
-    if (selectedSession.sessionDirectory) {
-      const boundary = userArgs.indexOf("--");
-      const options = boundary < 0 ? userArgs : userArgs.slice(0, boundary);
-      const selectedDirectoryArg = options.lastIndexOf("--session-dir");
-      if (selectedDirectoryArg < 0) userArgs.unshift("--session-dir", selectedSession.sessionDirectory);
-      else userArgs[selectedDirectoryArg + 1] = selectedSession.sessionDirectory;
-    }
     const connections = modelConnections(launchConfig);
     const activeConnection = connections.profiles.find((profile) => profile.id === connections.activeId);
     const roleEnv = mainRole ? roleConnectionEnv(mainRole) : {};
-    // A Dashboard run already resolved its connection and passes its identity;
-    // a CLI launch without one falls back to the active connection as before.
+    // Use the host-selected connection when the run has no explicit override.
     const connectionId =
       roleEnv.FORMICAND_CONNECTION_ID ??
       process.env.FORMICAND_CONNECTION_ID ??
@@ -391,55 +240,12 @@ export async function startPi({ uiCompatibility } = {}) {
       ...(thinkingIndex >= 0 ? [] : ["--thinking", thinkingLevel]),
       "--append-system-prompt",
       formicandPrompt,
-      // Pi 1.0 runs the interactive TUI in fullscreen by default. The upgrade
-      // keeps the previous regular-scrollback default; an explicit
-      // `--tui-mode` (or a later launch flag) still chooses fullscreen.
-      ...(publicTui && !userArgs.some((arg) => arg === "--tui-mode" || arg.startsWith("--tui-mode="))
-        ? ["--tui-mode", "regular"]
-        : []),
       ...userArgs
     ];
-    if (
-      publicTui &&
-      ["1", "true"].includes(process.env.FORMICAND_DEBUG?.toLowerCase()) &&
-      !optionArgs.includes("--verbose")
-    )
-      args.unshift("--verbose");
-
-    // Keep Pi's mutable state inside the Formicand workspace. This makes the launcher
-    // portable on managed machines where ~/.pi may not exist or be writable.
-    const piPackageDir = resolve(
-      dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))),
-      ".."
-    );
-    let brandingEnv = {};
-    if (publicTui) await ensureCliStartupSettings({ agentDir, projectDirectory });
-    if (cliLaunch) {
-      brandingEnv = await ensureCliBranding({
-        agentDir,
-        piPackageDir,
-        version: JSON.parse(await readFile(resolve(harnessRoot, "package.json"), "utf8")).version
-      });
-    }
-    // A run with no Dashboard still delegates through a backend. This host is
-    // it: it owns the workspace's delegated processes and answers Main over a
-    // loopback route, so the same owner that launches a Subagent settles it.
-    const providesSubagentHost =
-      !process.env.FORMICAND_DASHBOARD_URL && !process.env.FORMICAND_SUBAGENT_BACKEND_URL;
-    if (providesSubagentHost) {
-      const { openSubagentHost } = await import("../dist/src/cli/subagent-host.js");
-      subagentHost = await openSubagentHost({
-        workspaceRoot,
-        projectRoot: harnessRoot,
-        configPath: launchConfigPath,
-        piAgentDir: agentDir
-      });
-    }
     const childEnv = {
       ...process.env,
       ...runtimeEnv,
       ...roleEnv,
-      ...brandingEnv,
       ...(process.env.FORMICAND_CONFIG || existsSync(launchConfigPath)
         ? { FORMICAND_CONFIG: launchConfigPath }
         : {}),
@@ -460,41 +266,22 @@ export async function startPi({ uiCompatibility } = {}) {
       FORMICAND_SUPPORTS_PROMPT_CACHE_KEY: supportsPromptCacheKey ? "1" : "0",
       FORMICAND_WORKSPACE: workspaceRoot,
       FORMICAND_TASK_ID: taskId,
-      FORMICAND_CLI_SESSION: cliLaunch ? "1" : "0",
       // A one-shot prompt is this process's initial turn. Callbacks already in
       // the Inbox must join that turn instead of opening their own before Pi
       // submits the prompt.
-      ...(userFlags.has("--print") || userFlags.has("-p") ? { FORMICAND_INITIAL_PROMPT: "1" } : {}),
-      FORMICAND_CLI_TASK_EXPLICIT: explicitTaskId ? "1" : "0",
-      PI_CODING_AGENT_DIR: agentDir,
-      PI_OFFLINE: "1",
-      // Application MCP servers are owned by the Dashboard, so the agent reaches
-      // their tools over HTTP. Absent for a run with no Dashboard, which simply
-      // means no application-specific tools.
-      ...(process.env.FORMICAND_DASHBOARD_URL
-        ? { FORMICAND_DASHBOARD_URL: process.env.FORMICAND_DASHBOARD_URL }
+      ...(optionArgs.includes("--print") || optionArgs.includes("-p")
+        ? { FORMICAND_INITIAL_PROMPT: "1" }
         : {}),
-      ...(subagentHost
-        ? {
-            FORMICAND_SUBAGENT_BACKEND_URL: subagentHost.url,
-            FORMICAND_SUBAGENT_BACKEND_TOKEN: subagentHost.token
-          }
-        : providesSubagentHost
-          ? { FORMICAND_SUBAGENT_UNAVAILABLE: "workspace_owned" }
-          : {})
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_OFFLINE: "1"
     };
     try {
       process.exitCode = await runCliProcess({
-        bootstrap: uiCompatibility
-          ? undefined
-          : fileURLToPath(new URL("./cli-shell-boot.mjs", import.meta.url)),
-        executable: uiCompatibility
-          ? fileURLToPath(new URL("./cli-ui-boot.mjs", import.meta.url))
-          : executable,
+        bootstrap: fileURLToPath(new URL("./cli-shell-boot.mjs", import.meta.url)),
+        executable,
         args,
         env: piShellEnvironment(childEnv),
-        projectDirectory,
-        uiCompatibility: Boolean(uiCompatibility)
+        projectDirectory
       });
     } finally {
       const { MainRequestStore, mainRequestPath } = await import("../dist/src/storage/main-request-store.js");
@@ -507,20 +294,9 @@ export async function startPi({ uiCompatibility } = {}) {
         });
     }
   } finally {
-    // The delegated processes outlive this host; only its observation does not.
-    await subagentHost?.close().catch((error) => {
-      // The delegated processes are independent of this host; report the
-      // cleanup failure instead of hiding it behind the launcher's exit code.
-      console.error(
-        `[formicand] subagent host shutdown failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-    });
     clearInterval(projectExecutionTimer);
-    // eslint-disable-next-line no-restricted-syntax -- CLI 退出的 finally 里释放执行权，失败时进程已结束、状态由下次启动校正
+    // eslint-disable-next-line no-restricted-syntax -- Main 退出的 finally 里释放执行权，失败时进程已结束、状态由下次启动校正
     await projectExecution?.release().catch(() => {});
-    if (capacityExecution)
-      // eslint-disable-next-line no-restricted-syntax -- finally 释放名额失败时进程正在退出，租约由执行主机超时回收
-      await capacityExecution.capacity.release(capacityExecution.requestId).catch(() => {});
   }
 }
 
@@ -582,7 +358,7 @@ async function startDelegatedAgent() {
   const harnessRoot = resolve(process.env.FORMICAND_HARNESS_ROOT ?? process.cwd());
   const executable = await resolvePiEntry(harnessRoot);
   if (!executable) {
-    console.error("Formicand Agent 运行时未安装完整，请运行 npm ci 或重新安装 CLI。");
+    console.error("Formicand Agent 运行时未安装完整，请运行 npm ci 或重新安装 Formicand。");
     process.exit(1);
   }
   const baseUrl = process.env.FORMICAND_API_BASE;

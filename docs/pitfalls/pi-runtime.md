@@ -11,7 +11,7 @@
 ## 升级后 CLI 策略哈希与深路径导入失效
 
 - **Trigger：** 升级 Pi 包后构建或运行 CLI 界面兼容检查。
-- **What happens：** `scripts/cli-ui-policy.json` 与 `scripts/cli-shell-policy.json` 锁定包内 `dist/bundle/` 文件的 SHA-256 和补丁锚点，新版 bundle 不匹配时检查失败；直接引用包内部文件的导入（例如 `pi-agent-core/harness/*`）可能已被移除，TypeBox 也不再由 `pi-ai` 重导出。
+- **What happens：** `scripts/cli-shell-policy.json` 锁定包内 `dist/bundle/` 文件的 SHA-256 和补丁锚点，新版 bundle 不匹配时检查失败；直接引用包内部文件的导入（例如 `pi-agent-core/harness/*`）可能已被移除，TypeBox 也不再由 `pi-ai` 重导出。
 - **Confirm：** `node scripts/test.mjs --skip-build --file test/cli-ui-compatibility.test.js`；`shasum -a 256` 对照策略文件中的 bundle 哈希；`rg "@earendil-works/pi-(ai|agent-core)/" src .pi scripts` 列出深路径导入，逐个确认新版仍存在。
 - **Avoid：** 升级时同步重新生成两份策略文件（由 `build-cli-ui.mjs` 的同一选择逻辑生成，逐处复核 UI 差异），`Type`/`Static`/`TSchema` 从与 Pi 同版本的直接依赖 `typebox` 导入。
 - **Sources：** 2026-11-13《P4.6 Pi 升级与回滚》。
@@ -21,7 +21,7 @@
 - **Trigger：** Pi 升级后出现问题，准备把三个包降回旧版本。
 - **What happens：** Pi 版本须与启动参数和两份 CLI 策略匹配。升级后若又添加了依赖，恢复整份旧清单会一起移除这些依赖，`npm ci` 仍可能成功，构建才报告缺包。
 - **Confirm：** 对照升级前后的策略版本，再用 `git diff <升级提交>..HEAD -- package.json package-lock.json` 检查后续修改。在临时工作树回滚后构建并运行一个依赖后续改动的入口。
-- **Avoid：** 在升级合并点按保留侧父提交回退。已有后续依赖变更时，从当前清单调整 Pi 版本，恢复对应策略，执行 `npm ci` 并验证 CLI、扩展和搜索。[回滚步骤](../development.md#终端界面适配)
+- **Avoid：** 在升级合并点按保留侧父提交回退。已有后续依赖变更时，从当前清单调整 Pi 版本，恢复对应策略，执行 `npm ci` 并验证运行时、扩展和搜索。[回滚步骤](../development.md#pi-命令执行适配)
 - **Sources：** 2026-11-26《Pi 运行时兼容与文件搜索》，2026-11-13《P4.6 Pi 升级与回滚》。
 
 ## 依赖文件事件送达消息或唤醒

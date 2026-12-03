@@ -23,7 +23,6 @@ test("local release builds once and uploads candidate archives without publishin
     [
       "node scripts/release-metadata.mjs",
       "npm run desktop:dist",
-      "npm run cli:pack",
       "node scripts/release-artifacts.mjs",
       "node scripts/release-draft.mjs upload"
     ]

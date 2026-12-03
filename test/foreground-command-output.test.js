@@ -80,6 +80,7 @@ test(
           FORMICAND_CONFIG_ROOT: root,
           FORMICAND_HARNESS_ROOT: harness,
           FORMICAND_WORKSPACE: workspace,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: TASK_ID,
           FORMICAND_RUN_ID: RUN_ID,
           FORMICAND_AGENT_ROLE: "executor",

@@ -8,7 +8,7 @@ import { agentDisplayName } from "../../dist/src/runtime/agent-identity.js";
 /**
  * A scripted subagent backend for tests that drive Main's delegation tools.
  *
- * It speaks the same one-endpoint protocol a Dashboard or CLI host serves: Main
+ * It speaks the same one-endpoint protocol a Dashboard serves: Main
  * dispatches a work item, the backend writes the durable queue row every status
  * and wait tool reads, and settling the call writes the callback Main claims.
  * No process is launched; the point of these tests is the Main-side contract.
@@ -56,6 +56,10 @@ export async function startSubagentBackend({
   };
 
   const server = createServer(async (request, response) => {
+    if (request.url !== `/api/tasks/${taskId}/subagents`) {
+      response.writeHead(404).end();
+      return;
+    }
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     if (request.headers["x-formicand-token"] !== token) {

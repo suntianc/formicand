@@ -84,6 +84,7 @@ for (const api of ["openai-completions", "openai-responses"])
             FORMICAND_CONFIG: configPath,
             FORMICAND_PROJECT_DIR: project,
             FORMICAND_WORKSPACE: workspace,
+            FORMICAND_AGENT_LAUNCH: "1",
             FORMICAND_TASK_ID: "image-task",
             FORMICAND_RUN_ID: "image-run",
             PI_CODING_AGENT_DIR: join(root, "pi"),

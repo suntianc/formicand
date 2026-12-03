@@ -10,9 +10,9 @@ import { parseOptions, loadPlan, parseTap, stepStatus, automationOutcome } from 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const help = `本地发布验收：npm run test:release -- [选项]
   --list                    查看分组和未自动执行项，不构建、不写报告
-  --stage basic,cli,app,cases  选择环节，默认全部
+  --stage basic,app,cases  选择环节，默认全部
   --native                  加入当前平台的原生 Electron 用例和可用的 Computer Use 测试，串行浏览器
-  --packages                构建 CLI tgz 及当前平台桌面安装包；最终安装仍需人工验收
+  --packages                构建 当前平台桌面安装包；最终安装仍需人工验收
   --skip-build              调试已有构建，报告记录跳过构建
   --timeout-seconds N        每一步超时，默认 1800 秒
   --strict                  未完成全部发布证据时返回 2
@@ -243,9 +243,7 @@ async function main() {
   )) {
     // eslint-disable-next-line no-restricted-syntax -- 打包步骤可能没有产出 release 目录，按空文件列表继续生成报告
     const files = await readdir(join(root, "release")).catch(() => []);
-    for (const file of files.filter((name) =>
-      step.id === "cli-package" ? name.endsWith(".tgz") : name.endsWith(".dmg")
-    )) {
+    for (const file of files.filter((name) => name.endsWith(".dmg"))) {
       const path = join(root, "release", file);
       if ((await stat(path)).mtimeMs < Date.parse(step.startedAt)) continue;
       report.artifacts.push({

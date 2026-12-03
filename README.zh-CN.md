@@ -47,11 +47,11 @@ Formicand 的底层是一套通用的多智能体协作底座，上层围绕**�
 
 ### 平台支持状态
 
-| 平台                          | 桌面客户端                   | 网页工作台 (`npm run ui`) | 终端命令 (`formicand`) | Computer Use                                       |
-| ----------------------------- | ---------------------------- | ------------------------- | ---------------------- | -------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 支持                      | 支持                   | 已可用（浏览器 + 桌面应用）                        |
-| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 支持                      | 源码构建               | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
-| **Linux x64**                 | 实验性源码构建（AppImage）   | 支持                      | 支持                   | 暂未支持（隔离浏览器可用）                         |
+| 平台                          | 桌面客户端                   | 网页工作台 (`npm run ui`) | Computer Use                                       |
+| ----------------------------- | ---------------------------- | ------------------------- | -------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 支持                      | 已可用（浏览器 + 桌面应用）                        |
+| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 支持                      | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
+| **Linux x64**                 | 实验性源码构建（AppImage）   | 支持                      | 暂未支持（隔离浏览器可用）                         |
 
 ---
 
@@ -118,7 +118,7 @@ Formicand 的底层是一套通用的多智能体协作底座，上层围绕**�
 
 ### 安装
 
-从源码构建需要 **Node.js ≥ 22.19.0**、**npm** 和 **Git**。CLI 可在 macOS 或 Linux 上运行；桌面安装版当前公开 Beta 面向 macOS 14+ Apple Silicon。Windows 与 Linux 的开发构建入口见 [打包和发布](docs/development.md#打包和发布)。
+从源码构建需要 **Node.js ≥ 22.19.0**、**npm** 和 **Git**。桌面安装版当前公开 Beta 面向 macOS 14+ Apple Silicon。Windows 与 Linux 的开发构建入口见 [打包和发布](docs/development.md#打包和发布)。
 
 ```sh
 git clone https://github.com/suntianc/formicand.git
@@ -127,11 +127,7 @@ npm ci
 
 npm run desktop   # 桌面客户端（开发模式）
 npm run ui        # 网页界面（默认 http://127.0.0.1:3880）
-npm run cli       # 终端命令行
 ```
-
-> [!TIP]
-> 只使用 CLI 时可用 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci` 跳过 Electron 二进制下载。
 
 > [!NOTE]
 >
@@ -158,51 +154,12 @@ npm run cli       # 终端命令行
 
 完成后，目录中会生成 `hello.txt`，内容为 `你好，Formicand。`。
 
-### 终端命令
-
-在源码目录构建并注册全局命令：
-
-```sh
-npm run build:cli
-npm link
-formicand --version
-```
-
-改过源码后重新执行 `npm run build:cli`。CLI 默认以当前工作目录作为项目目录：
-
-```sh
-mkdir -p "$HOME/formicand-quickstart"
-cd "$HOME/formicand-quickstart"
-formicand init
-formicand doctor --test-connection
-formicand
-```
-
-`init` 会依次提示输入 API 地址、模型 ID 和 API Key（密钥输入不回显），默认写入 `~/.formicand/config.json`；`--force` 仅补充缺失项，`--base-url`、`--model`、`--api-key-env` 等参数见 `formicand init --help`。`doctor --test-connection` 看到 `OK  流式模型连接与工具调用` 即代表连接就绪。运行中按 `Esc` 中断当前回复，清空输入框后按 `Ctrl+D` 退出。
-
-| 命令                            | 作用                      |
-| ------------------------------- | ------------------------- |
-| `formicand`                     | 开始新对话                |
-| `formicand --continue`          | 继续当前项目最近一次对话  |
-| `formicand --resume`            | 从历史对话中选择一条继续  |
-| `formicand session export <ID>` | 将对话导出为 JSON 或 HTML |
-| `formicand --help`              | 查看全部子命令与参数      |
-
-终端输入 `@` 加部分文件名即可补全项目路径。Main 和 Reviewer 使用 `find` 模糊定位文件或按 glob 查找，使用 `grep` 检索正文；核对刚写入的内容时，`grep` 的 `mode: "exact"` 会直接读盘（默认字面量且区分大小写）。离线安装缺少可选 FFF 索引库时，仍支持路径 glob 与精确正文搜索。
-
 <details>
 <summary><strong>更新、数据备份与常见问题排查</strong></summary>
 
 ### 更新
 
-退出正在运行的 App 和 CLI 后，在源码目录运行：
-
-```sh
-formicand update --check   # 只检查，不安装
-formicand update
-```
-
-`update` 会从 Git 上游拉取并重新构建。开发模式运行 App 更新后重新 `npm run desktop`；安装包用户重新打包 DMG 覆盖安装，原有数据不受影响。
+安装版直接用新版 DMG 覆盖安装。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
 
 ### 数据与备份
 
@@ -211,19 +168,14 @@ formicand update
 | 配置、密钥、任务、会话 | `~/.formicand/`，可用 `FORMICAND_HOME` 改位置 |
 | 项目文件               | 你选的项目文件夹，Formicand 直接在里面修改    |
 
-`formicand data paths` 显示实际路径。备份时请将数据目录与项目文件夹一并备份；项目台账另提供 `formicand data backup` 命令，见 [项目数据](#项目数据)。不要通过删除数据目录来排错。
+在源码目录先运行 `npm ci` 和 `npm run build:runtime`，随后用 `npm run data -- paths` 查看实际路径。备份时请将数据目录与项目文件夹一并备份；项目台账另提供 `npm run data -- backup` 命令，见 [项目数据](#项目数据)。不要通过删除数据目录来排错。
 
 ### 常见问题
 
-| 现象                                 | 处理                                                                                                   |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `node: command not found` 或版本过低 | 安装 Node.js 22.19.0 或更新版本，重新打开终端                                                          |
-| `formicand: command not found`       | 将 `$(npm prefix -g)/bin` 加入 `PATH`，重新打开终端                                                    |
-| `npm link` 提示权限错误              | 运行 `npm config set prefix "$HOME/.local"` 后重试，并将 `$HOME/.local/bin` 加入 `PATH`；不要用 `sudo` |
-| `配置已存在，未覆盖`                 | `init` 不覆盖已有配置。运行 `formicand doctor` 查看配置路径直接修改，或使用 `formicand init --force`   |
-| `FAIL 模型配置`                      | 按 `doctor` 打印的路径修正 JSON；尚未配置时运行 `formicand init`                                       |
-| `FAIL 流式模型连接与工具调用`        | 核对地址、模型 ID、密钥和额度；只支持 Chat Completions 的服务需修改 `api`，见 [连接失败](#连接失败)    |
-| App 保存连接一直停在“保存中”         | 处理系统钥匙串授权弹窗；若之前拒绝过，再次点击保存即可                                                 |
+| 现象                                 | 处理                                                   |
+| ------------------------------------ | ------------------------------------------------------ |
+| `node: command not found` 或版本过低 | 安装 Node.js 22.19.0 或更新版本，重新打开终端          |
+| App 保存连接一直停在“保存中”         | 处理系统钥匙串授权弹窗；若之前拒绝过，再次点击保存即可 |
 
 反馈问题时请附上版本、系统、安装方式、复现步骤和脱敏后的报错信息，切勿发送 API Key 或完整配置文件。
 
@@ -264,18 +216,18 @@ formicand update
 
 ### 配置文件
 
-CLI 与源码运行的 Web 按顺序读取**第一份存在的文件**（文件之间不合并）：
+源码运行的 Web 按顺序读取**第一份存在的文件**（文件之间不合并）：
 
 1. 环境变量 `FORMICAND_CONFIG` 指定的文件；
 2. 启动目录下的 `.formicand/config.json`；
 3. 启动目录下的 `config.json`；
 4. `~/.formicand/config.json`（设置了 `FORMICAND_HOME` 时为 `FORMICAND_HOME/config.json`）。
 
-环境变量覆盖文件同名字段，命令行参数覆盖环境变量。选中文件格式错误时直接报错，不回退到下一份；`formicand doctor` 可查看实际生效文件。App 配置写入同一份主机配置文件，供应商存于 `modelProviders` 下。
+环境变量覆盖文件同名字段。App 配置将供应商存于 `modelProviders`。在源码目录运行 `npm run data -- paths` 可查看选中的配置路径。
 
-单项目独立配置可在项目目录执行 `FORMICAND_CONFIG="$PWD/.formicand/config.json" formicand init`；源码开发也可复制根目录 [config.example.json](config.example.json) 到 `.formicand/config.json`。
+源码开发可复制 [config.example.json](config.example.json) 到 `.formicand/config.json`。
 
-CLI 单连接写法：
+单连接配置示例：
 
 ```json
 {
@@ -286,27 +238,19 @@ CLI 单连接写法：
 }
 ```
 
-脚本化初始化（从环境变量读取密钥）：
-
-```sh
-formicand init --base-url https://your-service.example/v1 --model your-model-id --api-key-env FORMICAND_API_KEY
-```
-
-可选参数：`--images`、`--reasoning`、`--thinking high`、`--max-tokens 8192`、`--force`。
-
 以下字段既可用于单连接顶层，也可配置在 `modelProviders` 里的每个模型条目上：
 
-| 字段                                  | 说明                                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------------- |
-| `api`                                 | 接口格式。缺省时是 `openai-completions`，`init` 新建的连接写 `openai-responses` |
-| `supportsImages`                      | 是否把图片发给模型。默认 `false`                                                |
-| `reasoningEffort`                     | `off`、`low`、`medium`、`high`、`xhigh`、`max`，服务须支持所选档位              |
-| `supportsReasoningEffort`             | 是否发送推理强度字段。默认 `false`                                              |
-| `thinkingFormat`                      | `auto`（默认）、`openai` 或 `zai`，只影响 Chat Completions。GLM 网关用 `zai`    |
-| `supportsPromptCacheKey`              | 是否向第三方服务发送 `prompt_cache_key`。默认 `false`                           |
-| `contextWindow`                       | 上下文预算，默认 `256000` token，仅用于自动压缩，不发给服务端                   |
-| `mainMaxTokens` / `subagentMaxTokens` | 单次输出上限，新连接默认 `8192`                                                 |
-| `workspaceRoot`                       | 任务数据目录，建议使用绝对路径                                                  |
+| 字段                                  | 说明                                                                         |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| `api`                                 | 接口格式。缺省时是 `openai-completions`                                      |
+| `supportsImages`                      | 是否把图片发给模型。默认 `false`                                             |
+| `reasoningEffort`                     | `off`、`low`、`medium`、`high`、`xhigh`、`max`，服务须支持所选档位           |
+| `supportsReasoningEffort`             | 是否发送推理强度字段。默认 `false`                                           |
+| `thinkingFormat`                      | `auto`（默认）、`openai` 或 `zai`，只影响 Chat Completions。GLM 网关用 `zai` |
+| `supportsPromptCacheKey`              | 是否向第三方服务发送 `prompt_cache_key`。默认 `false`                        |
+| `contextWindow`                       | 上下文预算，默认 `256000` token，仅用于自动压缩，不发给服务端                |
+| `mainMaxTokens` / `subagentMaxTokens` | 单次输出上限，新连接默认 `8192`                                              |
+| `workspaceRoot`                       | 任务数据目录，建议使用绝对路径                                               |
 
 不支持图片的连接上，读图工具会返回“当前模型不支持图片”，浏览器与窗口操作工具也不会提供。
 
@@ -387,8 +331,8 @@ formicand init --base-url https://your-service.example/v1 --model your-model-id 
 引擎在启动时固定，配置错误、连不上或鉴权失败均直接报错，不会静默切换引擎或以空库启动；切换引擎不会自动迁移已有数据。
 
 ```sh
-formicand data backup --to ~/backups/project-data.json
-formicand data restore --from ~/backups/project-data.json
+npm run data -- backup --to ~/backups/project-data.json
+npm run data -- restore --from ~/backups/project-data.json
 ```
 
 备份仅含项目数据库记录，不含会话历史和项目文件；恢复前请先停止写入该数据目录的后端，恢复后再启动。数据库版本不匹配时会拒绝打开并提示文件与版本。
@@ -465,7 +409,7 @@ formicand data restore --from ~/backups/project-data.json
 | 不支持接口格式或参数 | 切换为服务支持的接口格式；关闭服务不支持的图片、推理或缓存参数                                               |
 | 改了配置文件还是旧值 | 检查 `FORMICAND_API_BASE`、`FORMICAND_MODEL`、`FORMICAND_API_KEY`、`FORMICAND_MODEL_API`，环境变量优先于文件 |
 
-修改后请复检：App 在供应商详情点「检查」，CLI 运行 `formicand doctor --test-connection`。
+修改后在 App 的供应商详情点「检查」复检。
 
 </details>
 

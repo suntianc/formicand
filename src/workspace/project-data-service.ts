@@ -61,7 +61,7 @@ export type { MainSessionRecord } from "./project-main-session.js";
 
 /**
  * The authoritative project data service: shared identity, the requirement
- * ledger, and the backup/restore pair. HTTP, the Main tool and the CLI all use
+ * ledger, and the backup/restore pair. HTTP, the Main tool and source maintenance use
  * this one interface, so engine choice never changes business behaviour.
  */
 export class ProjectDataService implements ProjectDataGateway {

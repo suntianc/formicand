@@ -203,7 +203,7 @@ test("quick verify prepares real web assets from a clean checkout", async () => 
     const noop = 'node -e "process.exit(0)"';
     const scripts = Object.fromEntries(
       [
-        "build:cli",
+        "build:runtime",
         "lint",
         "check:extensions",
         "check:js",
@@ -265,7 +265,7 @@ test("verify defaults to builds, static checks and the release-runner gate witho
     calls.map((args) => args[1]),
     verificationScripts
   );
-  assert.equal(calls.filter((args) => args[1] === "build:cli").length, 1);
+  assert.equal(calls.filter((args) => args[1] === "build:runtime").length, 1);
   assert.equal(calls.filter((args) => args[1] === "build:web-assets").length, 1);
   assert.ok(calls.every((args) => args[0] === "run"));
   assert.ok(!calls.some((args) => args[1] === "build:full"));
@@ -303,7 +303,7 @@ test("both verification modes stop on the first nonzero check", async () => {
     );
     assert.deepEqual(
       stopped.map((args) => args[1]),
-      mode.length ? ["build:full", "lint"] : ["build:cli", "build:web-assets", "lint"]
+      mode.length ? ["build:full", "lint"] : ["build:runtime", "build:web-assets", "lint"]
     );
   }
   await assert.rejects(() => verify(["--skip-build"]), /accepts --full, --list or --help/);

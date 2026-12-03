@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { DurableScheduler, InboxStore } from "../dist/src/runtime/scheduler.js";
 import { readHeartbeat } from "../dist/src/runtime/main-heartbeat.js";
 import { readSleep } from "../dist/src/runtime/main-sleep.js";
-import { spawnMainProcess } from "../dist/src/runtime/main-supervisor.js";
+import { spawnMainProcess } from "./fixtures/recover-main.mjs";
 import { enqueueMainCallback } from "../dist/src/runtime/subagent-callback.js";
 import { SubagentProcessService } from "../dist/src/runtime/subagent-processes.js";
 import { SubagentQuestionStore } from "../dist/src/runtime/subagent-questions.js";

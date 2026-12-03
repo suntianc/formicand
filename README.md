@@ -47,11 +47,11 @@ Formicand pairs a general-purpose multi-agent runtime with **domain-specific wor
 
 ### Platform support
 
-| Platform                      | Desktop App                          | Web UI (`npm run ui`) | Terminal CLI (`formicand`) | Computer Use                                              |
-| ----------------------------- | ------------------------------------ | --------------------- | -------------------------- | --------------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Supported             | Supported                  | Available (browser + desktop)                             |
-| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | Supported             | From source                | In development (browser & tab handoff ready; desktop WIP) |
-| **Linux x64**                 | Experimental from source (AppImage)  | Supported             | Supported                  | Not yet (isolated browser available)                      |
+| Platform                      | Desktop App                          | Web UI (`npm run ui`) | Computer Use                                              |
+| ----------------------------- | ------------------------------------ | --------------------- | --------------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Supported             | Available (browser + desktop)                             |
+| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | Supported             | In development (browser & tab handoff ready; desktop WIP) |
+| **Linux x64**                 | Experimental from source (AppImage)  | Supported             | Not yet (isolated browser available)                      |
 
 ---
 
@@ -118,7 +118,7 @@ Connect clients to both your local machine (internal) and remote backends (exter
 
 ### Install
 
-Building from source requires **Node.js ≥ 22.19.0**, **npm** and **Git**. The CLI runs on macOS or Linux. The public desktop beta targets Apple Silicon Macs running macOS 14+. For Windows and Linux development builds, see the [desktop packaging guide](docs/development.md#打包和发布).
+Building from source requires **Node.js ≥ 22.19.0**, **npm** and **Git**. The public desktop beta targets Apple Silicon Macs running macOS 14+. For Windows and Linux development builds, see the [desktop packaging guide](docs/development.md#打包和发布).
 
 ```sh
 git clone https://github.com/suntianc/formicand.git
@@ -127,11 +127,7 @@ npm ci
 
 npm run desktop   # Desktop App (development mode)
 npm run ui        # Web UI (default http://127.0.0.1:3880)
-npm run cli       # Terminal CLI
 ```
-
-> [!TIP]
-> CLI-only setups can skip the Electron binary download with `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`.
 
 > [!NOTE]
 >
@@ -158,51 +154,12 @@ The service must support streaming and tool calls in the chosen format. Full opt
 
 When finished, the folder will contain `hello.txt`.
 
-### Terminal
-
-Build and register the command inside the source checkout:
-
-```sh
-npm run build:cli
-npm link
-formicand --version
-```
-
-Rerun `npm run build:cli` after editing source files. The CLI operates in the directory it starts from:
-
-```sh
-mkdir -p "$HOME/formicand-quickstart"
-cd "$HOME/formicand-quickstart"
-formicand init
-formicand doctor --test-connection
-formicand
-```
-
-`init` prompts for API address, model ID and API key (key input is hidden) and writes `~/.formicand/config.json`; `--force` fills only missing fields, and flags like `--base-url`, `--model` and `--api-key-env` are listed in `formicand init --help`. Once `doctor --test-connection` prints `OK  流式模型连接与工具调用`, you are ready. Press `Esc` to interrupt a reply, or `Ctrl+D` on an empty prompt to quit.
-
-| Command                         | Effect                                  |
-| ------------------------------- | --------------------------------------- |
-| `formicand`                     | Start a new conversation                |
-| `formicand --continue`          | Continue this project's most recent one |
-| `formicand --resume`            | Pick one from conversation history      |
-| `formicand session export <ID>` | Export a conversation as JSON or HTML   |
-| `formicand --help`              | List all commands and flags             |
-
-Type `@` and part of a filename to autocomplete project paths. Main and Reviewer use `find` for fuzzy filenames/globs and `grep` for content (`mode: "exact"` reads disk directly for case-sensitive literal verification). Offline installs without the optional FFF index still support globs and exact content search.
-
 <details>
 <summary><strong>Update, data &amp; backup, and troubleshooting</strong></summary>
 
 ### Update
 
-Quit the running App and CLI, then run inside the source checkout:
-
-```sh
-formicand update --check   # check only, install nothing
-formicand update
-```
-
-`update` pulls from Git upstream and rebuilds. Development-mode Apps restart with `npm run desktop`; DMG users build a new DMG and install over the old one while keeping data intact.
+Install a newer DMG over the existing App. For a source checkout, use `node scripts/update-source.mjs . desktop`.
 
 ### Data and backup
 
@@ -211,19 +168,14 @@ formicand update
 | Configuration, keys, tasks, sessions | `~/.formicand/`, moved with `FORMICAND_HOME`              |
 | Project files                        | The project folder you chose; Formicand edits it in place |
 
-`formicand data paths` prints the actual paths. Back up both the data directory and project folders; the project ledger also provides `formicand data backup`, see [Project data](#project-data). Do not delete the data directory to troubleshoot.
+From the source checkout, run `npm ci` and `npm run build:runtime` once, then `npm run data -- paths` to see the actual paths. Back up both the data directory and project folders; the project ledger also provides `npm run data -- backup`, see [Project data](#project-data). Do not delete the data directory to troubleshoot.
 
 ### Troubleshooting
 
-| Symptom                                     | Fix                                                                                                                                              |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `node: command not found` or an old version | Install Node.js 22.19.0 or newer and reopen the terminal                                                                                         |
-| `formicand: command not found`              | Add `$(npm prefix -g)/bin` to `PATH` and reopen the terminal                                                                                     |
-| `npm link` reports a permission error       | Run `npm config set prefix "$HOME/.local"` and retry, then add `$HOME/.local/bin` to `PATH`; do not use `sudo`                                   |
-| `配置已存在，未覆盖`                        | `init` never overwrites. Run `formicand doctor` to see the configuration path and edit that file, or use `formicand init --force`                |
-| `FAIL 模型配置`                             | Fix the JSON at the path `doctor` prints; run `formicand init` when nothing is configured yet                                                    |
-| `FAIL 流式模型连接与工具调用`               | Check the address, model ID, key and quota; a Chat Completions only service needs `api` changed, see [Connection failures](#connection-failures) |
-| The App's save stays on "Saving"            | Answer the system keychain prompt; if it was dismissed, click Save again                                                                         |
+| Symptom                                     | Fix                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------ |
+| `node: command not found` or an old version | Install Node.js 22.19.0 or newer and reopen the terminal                 |
+| The App's save stays on "Saving"            | Answer the system keychain prompt; if it was dismissed, click Save again |
 
 When reporting a problem include the version, OS, install method, reproduction steps and redacted error output. Never send an API key or a full configuration file.
 
@@ -264,18 +216,18 @@ A connection has four core parts:
 
 ### Configuration file
 
-The CLI and a source-run Web UI load the **first existing file** without merging:
+The source-run Web UI loads the **first existing file** without merging:
 
 1. The file named by `FORMICAND_CONFIG`;
 2. `.formicand/config.json` in the start directory;
 3. `config.json` in the start directory;
 4. `~/.formicand/config.json` (`FORMICAND_HOME/config.json` when `FORMICAND_HOME` is set).
 
-Environment variables override file values and CLI flags override environment variables. A broken selected file fails loudly instead of falling through (`formicand doctor` shows which file is active). App settings live in the same host file with providers under `modelProviders`.
+Environment variables override file values. App settings store providers under `modelProviders`. Run `npm run data -- paths` in the checkout to see the selected configuration file.
 
-For one project only, run `FORMICAND_CONFIG="$PWD/.formicand/config.json" formicand init`; for source development you can copy [config.example.json](config.example.json) to `.formicand/config.json`.
+For source development, copy [config.example.json](config.example.json) to `.formicand/config.json`.
 
-Single-connection CLI config:
+Single-connection configuration:
 
 ```json
 {
@@ -286,19 +238,11 @@ Single-connection CLI config:
 }
 ```
 
-Scripted initialization reading the key from an environment variable:
-
-```sh
-formicand init --base-url https://your-service.example/v1 --model your-model-id --api-key-env FORMICAND_API_KEY
-```
-
-Optional flags: `--images`, `--reasoning`, `--thinking high`, `--max-tokens 8192` and `--force`.
-
 These fields work at the top level of a single connection and on every model under `modelProviders`:
 
 | Field                                 | Meaning                                                                            |
 | ------------------------------------- | ---------------------------------------------------------------------------------- |
-| `api`                                 | Format. Defaults to `openai-completions`; `init` writes `openai-responses`         |
+| `api`                                 | Format. Defaults to `openai-completions`                                           |
 | `supportsImages`                      | Send images to the model. Default `false`                                          |
 | `reasoningEffort`                     | `off`, `low`, `medium`, `high`, `xhigh` or `max`, if supported by the service      |
 | `supportsReasoningEffort`             | Send the effort field. Default `false`                                             |
@@ -391,8 +335,8 @@ Another backend can share one dataset by pointing to the owning authority instea
 The engine is fixed at startup; bad config, unreachable servers or failed auth fail loudly instead of switching engines or continuing with an empty DB. Switching engines does not migrate existing data.
 
 ```sh
-formicand data backup --to ~/backups/project-data.json
-formicand data restore --from ~/backups/project-data.json
+npm run data -- backup --to ~/backups/project-data.json
+npm run data -- restore --from ~/backups/project-data.json
 ```
 
 Backups hold only project database records (not conversation history or project files). Stop all backends writing to that data directory before restoring. Mismatched schema versions refuse to open with file and version details.
@@ -469,7 +413,7 @@ Other `FORMICAND_` variables are internal inter-process values and do not need m
 | Unsupported format or parameter   | Switch to a format the service supports; turn off image, reasoning or cache parameters it does not accept                    |
 | The file changed but nothing else | Check `FORMICAND_API_BASE`, `FORMICAND_MODEL`, `FORMICAND_API_KEY` and `FORMICAND_MODEL_API`; environment wins over the file |
 
-Recheck afterward via **Check** on the provider in the App or `formicand doctor --test-connection`.
+Recheck the connection with **Check** in the provider settings.
 
 </details>
 

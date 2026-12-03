@@ -52,7 +52,7 @@ Before making the corresponding product/platform commitments, a formal/stable re
 
 A public beta still requires source, third-party license and package-content review, a reviewed commit/tag, an artifact manifest and SHA-256 checksums.
 
-The initial Mac beta is an ad-hoc signed DMG targeting macOS 14+ Apple Silicon, without Developer ID or notarization; first installation uses the DMG and normal Gatekeeper approval. There is no in-app update; new versions are installed manually from the DMG. CLI requires Node >=22.19.0; declare tested platforms from the candidate's actual evidence, without inferring other platforms from compilation.
+The initial Mac beta is an ad-hoc signed DMG targeting macOS 14+ Apple Silicon, without Developer ID or notarization; first installation uses the DMG and normal Gatekeeper approval. There is no in-app update; new versions are installed manually from the DMG. Declare tested platforms from the candidate's actual evidence, without inferring other platforms from compilation.
 
 Release notes separately record completed local verify, protocol/browser regressions, native/package checks and their versions/environments, alongside pending acceptance. Actual model connections and installation/upgrade on another machine without a development environment still require independent acceptance. Local fake models, packaging and minimum-OS configuration do not certify those results. Unexecuted, failed, skipped or older-candidate results must not be reported as passing this candidate.
 

@@ -34,7 +34,7 @@ import { isolatedPiEnvironment, startLocalProvider } from "./fixtures/pi-process
 
 const harness = resolve(".");
 const execFileAsync = promisify(execFile);
-const extensionPath = resolve(".pi/extensions/formicand.ts");
+const extensionPath = resolve(".pi/runtime/extension.ts");
 const requirePi = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
 const MODEL = "p46-subagent-model";
 const TASK_ID = "p46-subagent-task";

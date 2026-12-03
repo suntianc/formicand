@@ -1,5 +1,6 @@
+import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { fixtureSessionChildren } from "./fixtures/main-processes.mjs";
-import { endAgentProcesses } from "./dashboard-fixture.mjs";
+import { endAgentProcesses, startDashboard } from "./dashboard-fixture.mjs";
 import { processGroupIsAlive as groupAlive } from "../dist/src/runtime/process-identity.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -139,6 +140,9 @@ async function fixture(t, { handle, env = {} }) {
   await mkdir(workspace, { recursive: true });
   await mkdir(site, { recursive: true });
   await writeFile(join(site, "SITE_MARKER.txt"), "the delegated site\n");
+  const store = new LocalWorkspaceStore(workspace);
+  await store.createTask(TASK_ID, { goal: "delegated work", projectDirectory: site });
+  await store.createRun(TASK_ID, RUN_ID);
   const runRoot = join(workspace, TASK_ID, "runs", RUN_ID);
   const provider = await startLocalProvider({ model: MODEL, handle });
   await writeFile(
@@ -150,10 +154,10 @@ async function fixture(t, { handle, env = {} }) {
       model: MODEL
     })
   );
-  const f = { root, workspace, site, runRoot, provider, services: [], children: [], env };
+  const f = { root, workspace, site, runRoot, provider, services: [], dashboards: [], env };
   t.after(async () => {
     for (const service of f.services) service.close();
-    for (const child of f.children) await stopChild(child);
+    for (const dashboard of f.dashboards) await dashboard.stop();
     await endAgentProcesses(workspace);
     await provider.close();
     await rm(root, { recursive: true, force: true });
@@ -173,29 +177,14 @@ function serviceFor(f) {
   return service;
 }
 
-function startBackend(f) {
-  const child = spawn(
-    process.execPath,
-    [
-      join(harness, "dist", "src", "cli", "formicand.js"),
-      "worker",
-      "--task",
-      TASK_ID,
-      "--run",
-      RUN_ID,
-      "--poll-ms",
-      "100",
-      "--lease-ms",
-      "120000"
-    ],
-    {
-      cwd: f.root,
-      env: { ...childEnvironment(f), ...f.env },
-      stdio: ["ignore", "pipe", "pipe"]
-    }
-  );
-  f.children.push(child);
-  return child;
+async function startBackend(f) {
+  const dashboard = await startDashboard({
+    workspace: f.workspace,
+    defaultProject: false,
+    env: { ...{ ...childEnvironment(f), ...f.env }, FORMICAND_SUBAGENT_POLL_MS: "100" }
+  });
+  f.dashboards.push(dashboard);
+  return dashboard.child;
 }
 
 async function queueCall(f, { callId, agentId, task, role = "executor" }) {
@@ -245,7 +234,7 @@ test(
       }
     });
     await queueCall(f, { callId: "call-message-main", agentId: "subagent_1", task: "读取现场标记" });
-    startBackend(f);
+    await startBackend(f);
     await waitFor(() => f.provider.requests.length === 1, "the Executor's first model request");
 
     // The same runtime call Main's send_subagent_message tool makes.
@@ -327,7 +316,7 @@ test(
       }
     });
     await queueCall(f, { callId: "call-message-ask", agentId: "subagent_2", task: "确认配置来源" });
-    startBackend(f);
+    await startBackend(f);
 
     const firstQuestion = await waitFor(async () => {
       const messages = await mainInbox(f);
@@ -414,7 +403,7 @@ test(
       agentId: "subagent_4",
       task: "RECEIVER_TASK_MARKER: wait for the peer's finding"
     });
-    const firstBackend = startBackend(f);
+    const firstBackend = await startBackend(f);
     await waitFor(
       () =>
         requestsWith(f.provider, "SENDER_TASK_MARKER").length === 1 &&
@@ -467,7 +456,7 @@ test(
       "the sender's result record"
     );
 
-    startBackend(f);
+    await startBackend(f);
     const senderCallback = await waitForCallback(f, "call-message-sender");
     assert.equal(senderCallback.payload.status, "succeeded", JSON.stringify(senderCallback.payload));
 
@@ -541,7 +530,7 @@ test(
       await scheduler.claim("p46-boundary-peer", 120_000, "call-message-boundary-peer"),
       "the peer call is leased"
     );
-    startBackend(f);
+    await startBackend(f);
     await waitFor(
       () => requestsWith(f.provider, "BOUNDARY_RECEIVER_TASK").length === 1,
       "the receiver's first request"

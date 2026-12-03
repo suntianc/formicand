@@ -12,13 +12,9 @@ import { matchProcessIdentity, processIsAlive, readProcessIdentity } from "./pro
  * Delegated work has one owner: the backend that launches a process also
  * observes its exit and writes the callback. Two backends settling the same
  * workspace would duplicate that projection and each start what the other
- * queued. The serving Dashboard is the product backend and therefore takes the
- * record when it starts; the CLI worker does not take work while a live
- * Dashboard owns the root. A record left by a process that is gone is never
- * blocking: it is replaced by the first backend that can read the pid's own
- * start identity.
+ * queued. A Dashboard can take over ownership recorded by an older worker.
  */
-export type SubagentOwnerKind = "dashboard" | "worker";
+type SubagentOwnerKind = "dashboard" | "worker";
 
 export interface SubagentOwnerRecord {
   version: 1;
@@ -51,22 +47,19 @@ export async function readLiveSubagentOwner(workspaceRoot: string): Promise<Suba
 /**
  * Take the owner record for this process.
  *
- * The Dashboard replaces a worker's claim because it is the product backend for
- * the root; every other kind yields to a live record it does not own. Liveness
+ * A Dashboard may replace a legacy worker record. Concurrent Dashboards yield
+ * to an existing live owner. Liveness
  * is checked inside the lock, so two starting backends cannot both conclude the
  * record is stale and both replace it.
  */
-export async function claimSubagentOwnership(
-  workspaceRoot: string,
-  kind: SubagentOwnerKind
-): Promise<SubagentOwnership> {
+export async function claimSubagentOwnership(workspaceRoot: string): Promise<SubagentOwnership> {
   const path = subagentOwnerPath(workspaceRoot);
   const identity = await readProcessIdentity(process.pid)
     // eslint-disable-next-line no-restricted-syntax -- 读不到本机启动时间时用空串记录，下一次启动按 pid 复核；不能因此拒绝接管
     .catch(() => undefined);
   const record: SubagentOwnerRecord = {
     version: 1,
-    kind,
+    kind: "dashboard",
     pid: process.pid,
     host: hostname(),
     startedAt: identity?.startedAt ?? "",
@@ -79,7 +72,7 @@ export async function claimSubagentOwnership(
       if (current && !current.releasedAt && current.pid !== process.pid && (await ownerKeepsClaim(current))) {
         // The serving Dashboard is the product backend: it may replace a
         // worker's claim, but no second backend replaces a live Dashboard.
-        if (kind !== "dashboard" || current.kind === "dashboard") return { owned: false, owner: current };
+        if (current.kind === "dashboard") return { owned: false, owner: current };
       }
       await atomicWrite(path, `${JSON.stringify(record)}\n`);
       return { owned: true };

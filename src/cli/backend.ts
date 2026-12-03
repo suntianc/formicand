@@ -599,7 +599,7 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   process.stdout.write(`formicand backend listening on ${instance.url}\n`);
 }
 
-const HELP = `Usage: formicand backend <start|status|stop> [--help]
+const HELP = `Usage: node dist/src/cli/backend.js <start|status|stop> [--help]
   start    Start a detached backend for the current data root, or report the running one
   status   Report the backend instance for the current data root
   stop     Ask the backend to finish managed work and exit

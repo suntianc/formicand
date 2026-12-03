@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { startDashboard } from "./dashboard-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
@@ -42,13 +43,49 @@ const isSubagent = (body) => systemText(body).includes("You are a Formicand Suba
 const git = (cwd, args) =>
   run("git", ["-C", cwd, ...args], { maxBuffer: 8 * 1024 * 1024 }).then((result) => result.stdout.trim());
 
-/** A bare Main process; the caller owns its providers and configuration file. */
-function spawnMain({ root, project, workspace, taskId, runId, prompt, env = {} }) {
+const testDashboards = new WeakMap();
+
+/** A managed Main process; the caller owns its providers and configuration file. */
+async function spawnMain(t, { root, project, workspace, taskId, runId, prompt, env = {} }) {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) => !/^(FORMICAND_|FORMICAND_|PI_|OPENAI_|ANTHROPIC_)/.test(name) && name !== "NODE_OPTIONS"
     )
   );
+  const mainEnv = {
+    ...inherited,
+    FORMICAND_HOME: join(root, "formicand"),
+    FORMICAND_CONFIG: join(root, "config.json"),
+    FORMICAND_WORKSPACE: workspace,
+    FORMICAND_PROJECT_DIR: project,
+    FORMICAND_AGENT_LAUNCH: "1",
+    FORMICAND_TASK_ID: taskId,
+    FORMICAND_RUN_ID: runId,
+    FORMICAND_PROJECT_WRITE: "1",
+    FORMICAND_GLOBAL_INDEX: join(root, "index.json"),
+    FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
+    FORMICAND_DISABLE_SESSION_TITLES: "1",
+    FORMICAND_MODEL_API: "openai-completions",
+    FORMICAND_REASONING_EFFORT: "off",
+    FORMICAND_SUPPORTS_REASONING_EFFORT: "0",
+    FORMICAND_WEB_TOOLS: "0",
+    FORMICAND_MAX_ATTEMPTS: "1",
+    FORMICAND_SUBAGENT_TIMEOUT_MS: "60000",
+    PI_CODING_AGENT_DIR: join(root, "pi"),
+    PI_OFFLINE: "1",
+    ...env
+  };
+  let dashboard = testDashboards.get(t);
+  if (!dashboard) {
+    dashboard = await startDashboard({
+      workspace,
+      defaultProject: false,
+      env: mainEnv
+    });
+    testDashboards.set(t, dashboard);
+    deferCleanup(t, () => dashboard.stop());
+  }
+  const credential = (await readFile(join(root, "run-credential"), "utf8")).trim();
   const child = spawn(
     process.execPath,
     [
@@ -66,29 +103,7 @@ function spawnMain({ root, project, workspace, taskId, runId, prompt, env = {} }
       detached: process.platform !== "win32",
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...inherited,
-        FORMICAND_HOME: join(root, "formicand"),
-        FORMICAND_CONFIG: join(root, "config.json"),
-        FORMICAND_WORKSPACE: workspace,
-        FORMICAND_PROJECT_DIR: project,
-        FORMICAND_TASK_ID: taskId,
-        FORMICAND_RUN_ID: runId,
-        FORMICAND_PROJECT_WRITE: "1",
-        FORMICAND_GLOBAL_INDEX: join(root, "index.json"),
-        FORMICAND_DASHBOARD_URL: "",
-        FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-        FORMICAND_DISABLE_SESSION_TITLES: "1",
-        FORMICAND_MODEL_API: "openai-completions",
-        FORMICAND_REASONING_EFFORT: "off",
-        FORMICAND_SUPPORTS_REASONING_EFFORT: "0",
-        FORMICAND_WEB_TOOLS: "0",
-        FORMICAND_MAX_ATTEMPTS: "1",
-        FORMICAND_SUBAGENT_TIMEOUT_MS: "60000",
-        PI_CODING_AGENT_DIR: join(root, "pi"),
-        PI_OFFLINE: "1",
-        ...env
-      }
+      env: { ...mainEnv, FORMICAND_DASHBOARD_URL: dashboard.base, FORMICAND_API_TOKEN: credential }
     }
   );
   let output = "";
@@ -117,7 +132,7 @@ function spawnMain({ root, project, workspace, taskId, runId, prompt, env = {} }
 }
 
 /** The execution host's public configuration: connections plus role bindings. */
-async function writeHostConfig(root, { connections, host }) {
+async function writeHostConfig(t, root, { connections, host }) {
   await writeFile(
     join(root, "config.json"),
     `${JSON.stringify(
@@ -129,6 +144,7 @@ async function writeHostConfig(root, { connections, host }) {
       2
     )}\n`
   );
+  await testDashboards.get(t)?.restart();
 }
 
 /** The durable queue of one Main Run, read as the runtime writes it. */
@@ -313,12 +329,12 @@ test(
           return call("执行者工作项 F：失效的角色引用。");
         }
         if (step === 6) {
-          assert.match(lastToolText(entry.body), /gone/, "the failure names the missing connection");
+          assert.match(lastToolText(entry.body), /gone/, lastToolText(entry.body));
           assert.match(lastToolText(entry.body), /不存在/);
           return call("审查者工作项 G：未配置 Reviewer 时沿用 Main 的连接。", { role: "reviewer" });
         }
         if (step === 7) {
-          assert.match(lastToolText(entry.body), /审查者完成/, "the Reviewer's result reached Main");
+          assert.match(lastToolText(entry.body), /审查者完成/, lastToolText(entry.body));
           return { text: "角色模型接线完成。" };
         }
         return { text: "角色模型接线完成。" };
@@ -327,9 +343,13 @@ test(
         return { text: "角色模型夹具失败。" };
       }
     };
-    const mainProvider = await provider(t, "主连接", async (entry) =>
-      isSubagent(entry.body) ? { text: "审查者完成：结论已返回。" } : script(entry.body, entry)
-    );
+    const mainProvider = await provider(t, "主连接", async (entry) => {
+      if (!isSubagent(entry.body)) return script(entry.body, entry);
+      if (!entry.body.messages.some((message) => message.role === "tool")) {
+        return { name: "submit_review", arguments: { verdict: "pass", findings: [] } };
+      }
+      return { text: "审查者完成：结论已返回。" };
+    });
     const hostProvider = await provider(t, "主机执行", async () => ({ text: "执行者 A 完成。" }));
     const reboundProvider = await provider(t, "改绑执行", async (entry) => {
       // The binding changes while this request is already in flight; the next
@@ -357,6 +377,7 @@ test(
       const agents = agentsConfig();
       const roleModels = { version: 1, host: { executor: { profileId: ref(binding) } } };
       await writeFile(join(root, "config.json"), `${JSON.stringify({ ...agents, roleModels }, null, 2)}\n`);
+      await testDashboards.get(t)?.restart();
     };
     const call = (task, extra = {}) => ({
       name: "call_subagent",
@@ -364,7 +385,7 @@ test(
     });
     await writeConfig("exec-host");
 
-    const main = spawnMain({
+    const main = await spawnMain(t, {
       root,
       project,
       workspace,
@@ -379,6 +400,7 @@ test(
     });
     deferCleanup(t, async () => {
       await main.kill();
+      await testDashboards.get(t)?.stop();
       await endAgentProcesses(workspace);
       await rm(root, { recursive: true, force: true });
     });
@@ -420,7 +442,7 @@ test(
     for (const entry of [...hostProvider.requests, ...reboundProvider.requests, ...explicitProvider.requests])
       assert.equal(userText(entry.body).includes("工作项 F"), false);
     // G had no Reviewer binding and kept Main's own connection.
-    assert.equal(mainProvider.requests.filter((entry) => isSubagent(entry.body)).length, 1);
+    assert.equal(mainProvider.requests.filter((entry) => isSubagent(entry.body)).length, 2);
     const reviewer = mainProvider.requests.find((entry) => isSubagent(entry.body));
     assert.equal(reviewer.authorization, `Bearer ${keys.main}`);
     assert.equal(reviewer.model, "main-model");
@@ -587,12 +609,12 @@ test(
       connection("exec-new", "新执行", newProvider.baseUrl, "new-model", keys.next),
       connection("exec-review", "审查连接", reviewProvider.baseUrl, "review-model", keys.review)
     ];
-    await writeHostConfig(root, {
+    await writeHostConfig(t, root, {
       connections,
       host: { executor: { profileId: ref("exec-old") }, reviewer: { profileId: ref("exec-review") } }
     });
 
-    const main = spawnMain({
+    const main = await spawnMain(t, {
       root,
       project,
       workspace,
@@ -609,6 +631,7 @@ test(
       release();
       configEdited();
       await main.kill();
+      await testDashboards.get(t)?.stop();
       await endAgentProcesses(workspace);
       await rm(root, { recursive: true, force: true });
     });
@@ -620,7 +643,7 @@ test(
     }, "the four work items were not dispatched");
     // Change the executor binding and drop the reviewer connection while the
     // dependent items are still queued.
-    await writeHostConfig(root, {
+    await writeHostConfig(t, root, {
       connections: connections.filter((entry) => entry.id !== "exec-review"),
       host: { executor: { profileId: ref("exec-new") }, reviewer: { profileId: ref("exec-review") } }
     });
@@ -795,12 +818,12 @@ test(
       connection("exec-old", "旧执行", oldProvider.baseUrl, "old-model", keys.old),
       connection("exec-review", "审查连接", reviewProvider.baseUrl, "review-model", keys.review)
     ];
-    await writeHostConfig(root, {
+    await writeHostConfig(t, root, {
       connections,
       host: { executor: { profileId: ref("exec-old") }, reviewer: { profileId: ref("exec-review") } }
     });
 
-    const first = spawnMain({
+    const first = await spawnMain(t, {
       root,
       project,
       workspace,
@@ -816,6 +839,7 @@ test(
     deferCleanup(t, async () => {
       release();
       await first.kill();
+      await testDashboards.get(t)?.stop();
       await endAgentProcesses(workspace);
       await rm(root, { recursive: true, force: true });
     });
@@ -843,12 +867,12 @@ test(
     release();
     await clearLocks(root);
     await expireLeases(workspace, taskId, runId);
-    await writeHostConfig(root, {
+    await writeHostConfig(t, root, {
       connections: connections.filter((entry) => entry.id !== "exec-review"),
       host: { executor: { profileId: ref("exec-old") }, reviewer: { profileId: ref("exec-review") } }
     });
 
-    const second = spawnMain({
+    const second = await spawnMain(t, {
       root,
       project,
       workspace,
@@ -918,7 +942,7 @@ test(
       thirdTouched();
       return { text: "无需恢复。" };
     });
-    const third = spawnMain({
+    const third = await spawnMain(t, {
       root,
       project,
       workspace,
@@ -1018,11 +1042,11 @@ test(
         return { text: "拒绝路径夹具失败。" };
       }
     });
-    await writeHostConfig(root, {
+    await writeHostConfig(t, root, {
       connections: [connection("main-a", "主连接", mainProvider.baseUrl, "main-model", "refusal-main")],
       host: { executor: { profileId: ref("main-a") } }
     });
-    const main = spawnMain({
+    const main = await spawnMain(t, {
       root,
       project,
       workspace,
@@ -1037,6 +1061,7 @@ test(
     });
     deferCleanup(t, async () => {
       await main.kill();
+      await testDashboards.get(t)?.stop();
       await endAgentProcesses(workspace);
       await rm(root, { recursive: true, force: true });
     });

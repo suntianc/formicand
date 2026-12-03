@@ -129,6 +129,7 @@ test(
           FORMICAND_CONFIG: configPath,
           FORMICAND_PROJECT_DIR: project,
           FORMICAND_WORKSPACE: workspace,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: "script-browser",
           FORMICAND_RUN_ID: "script-browser-run",
           FORMICAND_BROWSER_EXECUTABLE: executable,

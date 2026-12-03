@@ -134,7 +134,7 @@ test("Pi package subpaths are rejected outside model configuration", async () =>
       ".pi/runtime/tools/browser-use.ts",
       'import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";'
     ],
-    ["scripts/cli-session.mjs", 'import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";']
+    ["scripts/main-session.mjs", 'import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";']
   ];
   for (const [file, source] of rejected) {
     const reports = await boundaryReports(file, source);

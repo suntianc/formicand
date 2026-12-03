@@ -217,6 +217,7 @@ test(
           FORMICAND_CONFIG: configPath,
           FORMICAND_PROJECT_DIR: project,
           FORMICAND_WORKSPACE: workspace,
+          FORMICAND_AGENT_LAUNCH: "1",
           FORMICAND_TASK_ID: "proxy-task",
           FORMICAND_RUN_ID: "proxy-run",
           PI_CODING_AGENT_DIR: join(root, "pi"),

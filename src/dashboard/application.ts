@@ -356,7 +356,7 @@ export function createDashboardApplication(
    *
    * Main requests work through its own Task; the backend registers the item in
    * that Run's durable queue, launches it, and settles it. It is one owner per
-   * root, so a CLI worker does not take the same work item at the same time.
+   * root, so concurrent hosts cannot take the same work item.
    */
   const subagents = createSubagentBackend({
     projectRoot,

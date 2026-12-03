@@ -1,30 +1,29 @@
-import {
-  classifyCliInformation,
-  printFormicandHelp,
-  printFormicandVersion,
-  isInteractiveCli,
-  scanCliArguments
-} from "./cli-information.mjs";
 import { reportCliStartupError } from "./cli-startup-error.mjs";
 
-// Version/help must work before loading dist, SDK, configuration or mutable state.
 try {
-  const information = classifyCliInformation(process.argv.slice(2));
-  if (information === "version") await printFormicandVersion();
-  else if (information === "help") printFormicandHelp();
-  else {
-    let uiCompatibility;
-    if (isInteractiveCli(process.argv.slice(2), process.stdin.isTTY, process.stdout.isTTY)) {
-      const { preflightCliUi } = await import("./cli-ui-compatibility.mjs");
-      uiCompatibility = preflightCliUi();
-    }
-    if (!scanCliArguments(process.argv.slice(2)).has("--list-models")) {
-      const { preflightCliShell } = await import("./cli-shell-compatibility.mjs");
-      preflightCliShell();
-    }
-    const { startPi } = await import("./start-pi-runtime.mjs");
-    await startPi({ uiCompatibility });
-  }
+  if (
+    process.env.FORMICAND_AGENT_LAUNCH !== "1" ||
+    !process.env.FORMICAND_TASK_ID ||
+    !process.env.FORMICAND_RUN_ID ||
+    !process.env.FORMICAND_WORKSPACE
+  )
+    throw new Error("Start an Agent from the Formicand desktop or Web backend.");
+  const args = process.argv.slice(2);
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+  if (
+    !options.some(
+      (arg, index) =>
+        arg === "--print" ||
+        arg === "-p" ||
+        (arg === "--mode" && ["rpc", "json"].includes(options[index + 1]))
+    )
+  )
+    throw new Error("The Agent launcher requires a backend RPC or one-shot run.");
+  delete process.env.FORMICAND_AGENT_LAUNCH;
+  process.env.FORMICAND_PI_LAUNCHER_PID = String(process.pid);
+  const { startPi } = await import("./start-pi-runtime.mjs");
+  await startPi();
 } catch (error) {
   reportCliStartupError(error);
   process.exitCode = 1;

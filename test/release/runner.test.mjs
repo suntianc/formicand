@@ -199,11 +199,11 @@ test("malformed options fail before running a build", () => {
 test("list is read-only and reports planned coverage and manual work", async () => {
   const directory = join(root, ".tmp/release-tests");
   const before = await readdir(directory).catch(() => []);
-  const output = execFileSync(process.execPath, ["scripts/test-release.mjs", "--list", "--stage", "cli"], {
+  const output = execFileSync(process.execPath, ["scripts/test-release.mjs", "--list", "--stage", "app"], {
     cwd: root,
     encoding: "utf8"
   });
-  assert.match(output, /二 CLI 专门功能/);
+  assert.match(output, /App 功能/);
   assert.match(output, /部分覆盖线索/);
   assert.match(output, /人工待验/);
   assert.doesNotMatch(output, /开始 build/);

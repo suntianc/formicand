@@ -1,7 +1,6 @@
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { preflightCliShell } from "./cli-shell-compatibility.mjs";
-import { installCliSourceHooks } from "./cli-ui-compatibility.mjs";
+import { installCliSourceHooks, preflightCliShell } from "./cli-shell-compatibility.mjs";
 import { reportCliStartupError } from "./cli-startup-error.mjs";
 
 // An ordinary entry keeps the hook local, without inheritable preload flags.
