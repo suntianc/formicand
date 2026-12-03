@@ -192,16 +192,13 @@ export async function startPi({ uiCompatibility } = {}) {
         throw error;
       });
       taskProjectId = task?.projectId;
-      if (task?.projectId && task.projectCatalogPath) {
-        const { GlobalProjectCatalog } = await import("../dist/src/workspace/project-catalog.js");
+      if (task?.projectId) {
+        const { ProjectCatalog } = await import("../dist/src/workspace/project-catalog.js");
         const { beginProjectExecution } = await import("../dist/src/workspace/project-execution.js");
-        await new GlobalProjectCatalog(task.projectCatalogPath).withProjectLock(
-          task.projectId,
-          async (project) => {
-            projectDirectory = project.projectDirectory;
-            projectExecution = await beginProjectExecution(workspaceRoot, taskId);
-          }
-        );
+        await new ProjectCatalog(workspaceRoot).withProjectLock(task.projectId, async (project) => {
+          projectDirectory = project.projectDirectory;
+          projectExecution = await beginProjectExecution(workspaceRoot, taskId);
+        });
         // eslint-disable-next-line no-restricted-syntax -- 定时刷新执行状态失败不影响 CLI 运行，下一个 10 秒周期会自动重试
         projectExecutionTimer = setInterval(() => void projectExecution.refresh().catch(() => {}), 10_000);
         projectExecutionTimer.unref();

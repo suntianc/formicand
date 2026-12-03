@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { createCatalogEvents } from "../dist/src/dashboard/catalog-events.js";
 import { EventLedger } from "../dist/src/dashboard/event-ledger.js";
 import { createWorkspaceDirectory } from "../dist/src/dashboard/workspace-directory.js";
-import { GlobalProjectCatalog } from "../dist/src/workspace/project-catalog.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { ACTIVITY_SLICE_MS, readTaskActivity } from "../dist/src/runtime/activity-metrics.js";
 import { createManagementEventClient } from "../web/assets/controllers/management-events.js";
@@ -42,12 +42,11 @@ async function runFixture(t, { startedMs, output }) {
   const storage = join(root, "workspace");
   const projectDirectory = join(root, "project");
   await mkdir(projectDirectory);
-  const catalog = new GlobalProjectCatalog(join(root, "projects.json"));
+  const catalog = new ProjectCatalog(storage);
   const project = await catalog.create({ projectName: "Activity bounds", projectDirectory });
   const store = new LocalWorkspaceStore(storage);
   await store.createTask("task", {
     projectId: project.projectId,
-    projectCatalogPath: catalog.filePath,
     projectDirectory
   });
   await store.createRun("task", "run");

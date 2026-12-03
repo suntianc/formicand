@@ -14,7 +14,7 @@ import {
   type TaskStatus
 } from "../domain/types.js";
 import { publishTaskArtifact, type Artifact } from "./artifact-store.js";
-import { createProjectAssignmentReader, readProjectAssignment } from "./project-assignment.js";
+import { readProject, readProjects, type ProjectRecord } from "./project-catalog.js";
 
 export type { Artifact } from "./artifact-store.js";
 
@@ -27,7 +27,6 @@ export type TaskMetadata = Pick<
   | "projectId"
   | "temporaryWorkspaceRoot"
   | "projectDirectory"
-  | "projectCatalogPath"
 > & {
   completion?: Partial<TaskCompletion>;
 };
@@ -42,7 +41,6 @@ export type TaskPatch = Partial<
     | "temporaryWorkspaceRoot"
     | "projectDirectory"
     | "projectId"
-    | "projectCatalogPath"
     | "constraints"
     | "successCriteria"
     | "capabilities"
@@ -58,7 +56,8 @@ export interface TaskUpdateOptions {
 }
 
 export interface TaskReadOptions {
-  readProjectAssignment?: typeof readProjectAssignment;
+  /** Projects already read for a batch of Tasks, so each read does not open the index. */
+  projects?: ProjectRecord[];
 }
 
 export interface WorkspaceStore {
@@ -92,7 +91,7 @@ function segment(value: string): string {
 }
 
 async function validateTemporaryRoot(
-  value: Pick<TaskRecord, "temporaryWorkspaceRoot" | "projectDirectory" | "projectId" | "projectCatalogPath">
+  value: Pick<TaskRecord, "temporaryWorkspaceRoot" | "projectDirectory" | "projectId">
 ) {
   if (value.temporaryWorkspaceRoot === undefined) return;
   if (
@@ -106,7 +105,6 @@ async function validateTemporaryRoot(
   if (
     typeof value.projectDirectory !== "string" ||
     value.projectId ||
-    value.projectCatalogPath ||
     resolve(value.projectDirectory) !== resolve(value.temporaryWorkspaceRoot)
   )
     throw new Error("temporary workspace cannot override project assignment");
@@ -181,7 +179,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
             version: 1,
             createdAt,
             updatedAt: createdAt,
-            ...metadata,
+            ...stored(metadata),
             completion: normalizeCompletion(metadata.completion, "created")
           },
           null,
@@ -209,12 +207,12 @@ export class LocalWorkspaceStore implements WorkspaceStore {
       const createdAt = value.createdAt ?? new Date(0).toISOString();
       await validateTemporaryRoot(value);
       const projectId = typeof value.projectId === "string" ? value.projectId : undefined;
-      const projectCatalogPath =
-        typeof value.projectCatalogPath === "string" ? value.projectCatalogPath : undefined;
-      const project =
-        projectId && projectCatalogPath
-          ? await (options.readProjectAssignment ?? readProjectAssignment)(projectCatalogPath, projectId)
-          : undefined;
+      // A project Task keeps only its project id; the folder lives in the local index.
+      const project = projectId
+        ? options.projects
+          ? options.projects.find((entry) => entry.projectId === projectId)
+          : await readProject(this.root, projectId)
+        : undefined;
       return {
         taskId,
         layoutVersion: value.layoutVersion ?? 2,
@@ -227,10 +225,11 @@ export class LocalWorkspaceStore implements WorkspaceStore {
         model: value.model,
         temporaryWorkspaceRoot: value.temporaryWorkspaceRoot,
         projectId,
-        projectCatalogPath,
-        projectDirectory:
-          project?.projectDirectory ??
-          (typeof value.projectDirectory === "string" ? value.projectDirectory : undefined),
+        projectDirectory: projectId
+          ? project?.projectDirectory
+          : typeof value.projectDirectory === "string"
+            ? value.projectDirectory
+            : undefined,
         constraints: value.constraints,
         successCriteria: value.successCriteria,
         capabilities: normalizeCapabilities(value.capabilities),
@@ -260,7 +259,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
       throw error;
     }
     const tasks: TaskRecord[] = [];
-    const readOptions = { readProjectAssignment: createProjectAssignmentReader() };
+    const readOptions = { projects: entries.length ? await readProjects(this.root) : [] };
     for (const entry of entries) {
       if (!entry.isDirectory() || !/^[a-zA-Z0-9._-]+$/.test(entry.name)) continue;
       try {
@@ -295,7 +294,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
           version: current.version + 1
         };
         await validateTemporaryRoot(next);
-        await atomicWrite(taskFile, `${JSON.stringify({ layoutVersion: 2, ...next }, null, 2)}\n`, {
+        await atomicWrite(taskFile, `${JSON.stringify({ layoutVersion: 2, ...stored(next) }, null, 2)}\n`, {
           createParent: false
         });
         await appendFile(
@@ -341,7 +340,7 @@ export class LocalWorkspaceStore implements WorkspaceStore {
       if (details.runId) next.activeRunId = details.runId;
       if (details.error) next.lastError = details.error;
       if (status === "running") next.completedAt = undefined;
-      await atomicWrite(taskFile, `${JSON.stringify({ layoutVersion: 2, ...next }, null, 2)}\n`, {
+      await atomicWrite(taskFile, `${JSON.stringify({ layoutVersion: 2, ...stored(next) }, null, 2)}\n`, {
         createParent: false
       });
       await appendFile(
@@ -431,6 +430,15 @@ export class LocalWorkspaceStore implements WorkspaceStore {
   private taskPath(taskId: string): string {
     return join(this.root, segment(taskId));
   }
+}
+
+/** A project Task's folder is read from the local index, never stored with the Task. */
+function stored<T extends Pick<TaskRecord, "projectId" | "projectDirectory">>(
+  task: T
+): Omit<T, "projectDirectory"> {
+  if (!task.projectId) return task;
+  const { projectDirectory: _directory, ...rest } = task;
+  return rest;
 }
 
 /**

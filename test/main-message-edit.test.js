@@ -23,7 +23,7 @@ import { test } from "node:test";
 import { readProcessIdentity } from "../dist/src/runtime/process-identity.js";
 import { createWorkspaceDirectory } from "../dist/src/dashboard/workspace-directory.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
-import { GlobalProjectCatalog } from "../dist/src/workspace/project-catalog.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { singleConnectionMainModel } from "./role-model-fixture.mjs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -73,11 +73,10 @@ async function fixture(t, first = false) {
   await store.createTask("task", { goal: "old input" });
   const projectDirectory = join(root, "project");
   await mkdir(projectDirectory);
-  const catalog = new GlobalProjectCatalog(join(root, "global", "projects.json"));
+  const catalog = new ProjectCatalog(root);
   const project = await catalog.create({ projectName: "Fixture", projectDirectory });
   await store.updateTask("task", {
     projectId: project.projectId,
-    projectCatalogPath: catalog.filePath,
     projectDirectory
   });
   const session = SessionManager.create(root, join(root, "task", "sessions", "main", "pi"));
@@ -335,8 +334,8 @@ test("scope changes reject stale editing without altering the original session",
   await mkdir(changed);
   const store = new LocalWorkspaceStore(f.root);
   const projectId = (await store.readTask("task")).projectId;
-  const catalog = new GlobalProjectCatalog(join(f.root, "global", "projects.json"));
-  await catalog.update(projectId, { projectDirectory: changed }, (_previous, _next, commit) => commit([]));
+  const catalog = new ProjectCatalog(f.root);
+  await catalog.update(projectId, { projectDirectory: changed }, (_previous, _next, commit) => commit());
   await assert.rejects(prepareMessageEdit(f.root, "task", f.request, "replacement", "new-run"), /会话版本/);
   assert.equal(await readMessageVersions(f.root, "task"), undefined);
 });

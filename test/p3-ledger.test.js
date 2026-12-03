@@ -16,6 +16,7 @@ import {
   startProjectDataDashboard
 } from "./p3-storage-fixture.mjs";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 
 /**
  * One contract, two real engines.
@@ -292,8 +293,8 @@ for (const engine of PROJECT_DATA_ENGINES) {
     });
     assert.equal(task.status, 201, JSON.stringify(task.body));
 
-    const catalogPath = join(f.root, "projects.json");
-    const catalogBefore = await readFile(catalogPath, "utf8");
+    const catalog = new ProjectCatalog(f.workspaceRoot);
+    const catalogBefore = await catalog.list();
     const taskFile = join(f.workspaceRoot, "history-task", "task.json");
     const taskBefore = await readFile(taskFile, "utf8");
 
@@ -305,7 +306,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.requirement.projectId, project.projectId);
     // Ledger writes never touch the catalog or the task snapshot.
-    assert.equal(await readFile(catalogPath, "utf8"), catalogBefore);
+    assert.deepEqual(await catalog.list(), catalogBefore);
     assert.equal(await readFile(taskFile, "utf8"), taskBefore);
 
     await f.restart();

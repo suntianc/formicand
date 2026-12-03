@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
-import { GlobalProjectCatalog } from "../dist/src/workspace/project-catalog.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { recordCliSessionBinding, resolveCliSession } from "../scripts/cli-session.mjs";
 import { alignSelectedTaskSession } from "../scripts/main-session.mjs";
 
@@ -180,11 +180,10 @@ test("an explicit existing Task cannot silently move into a different session pr
 
 test("a project folder edit retains exact CLI Task binding and forks history into the new CWD", async (t) => {
   const f = await fixture(t);
-  const catalog = new GlobalProjectCatalog(join(f.root, "projects.json"));
+  const catalog = new ProjectCatalog(f.workspaceRoot);
   const project = await catalog.create({ projectName: "Research", projectDirectory: f.project });
   await f.store.updateTask("original", {
     projectId: project.projectId,
-    projectCatalogPath: catalog.filePath,
     projectDirectory: f.project
   });
   await f.record();

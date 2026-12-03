@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { CoordinatorRuntime } from "../dist/src/runtime/coordinator-runtime.js";
 import { DurableScheduler } from "../dist/src/runtime/scheduler.js";
 import { providerConfig } from "./model-provider-fixture.mjs";
@@ -281,8 +282,9 @@ test(
     const runId = "role-models-run";
     await new LocalWorkspaceStore(workspace).createTask(taskId, {
       goal: "角色模型接线",
-      projectId: "proj-roles",
-      projectDirectory: project
+      projectId: (
+        await new ProjectCatalog(workspace).create({ projectName: "角色", projectDirectory: project })
+      ).projectId
     });
 
     const keys = {
@@ -467,8 +469,9 @@ test(
     const runId = "role-start-run";
     await new LocalWorkspaceStore(workspace).createTask(taskId, {
       goal: "角色在启动时解析",
-      projectId: "proj-roles",
-      projectDirectory: project
+      projectId: (
+        await new ProjectCatalog(workspace).create({ projectName: "角色", projectDirectory: project })
+      ).projectId
     });
 
     const failures = [];
@@ -683,8 +686,9 @@ test(
     const runId = "role-recovery-run";
     await new LocalWorkspaceStore(workspace).createTask(taskId, {
       goal: "重启恢复",
-      projectId: "proj-roles",
-      projectDirectory: project
+      projectId: (
+        await new ProjectCatalog(workspace).create({ projectName: "角色", projectDirectory: project })
+      ).projectId
     });
 
     const failures = [];
@@ -975,8 +979,9 @@ test(
     const runId = "role-refusal-run";
     await new LocalWorkspaceStore(workspace).createTask(taskId, {
       goal: "拒绝路径",
-      projectId: "proj-roles",
-      projectDirectory: project
+      projectId: (
+        await new ProjectCatalog(workspace).create({ projectName: "角色", projectDirectory: project })
+      ).projectId
     });
     const failures = [];
     let mainSteps = 0;

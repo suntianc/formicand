@@ -50,44 +50,37 @@ export interface TaskLocation {
 
 import { dirname, join, resolve } from "node:path";
 import { TemporaryWorkspaceStore } from "../workspace/temporary-workspaces.js";
-import { GlobalWorkspaceCatalog } from "../workspace/global-catalog.js";
 import { LocalWorkspaceStore, TaskNotFound } from "../workspace/workspace-store.js";
 import {
-  GlobalProjectCatalog,
+  ProjectCatalog,
   ProjectCatalogError,
-  type ProjectRecord,
-  type ProjectTaskReference
+  readProject,
+  type ProjectRecord
 } from "../workspace/project-catalog.js";
 import type { TaskMetadata } from "../workspace/workspace-store.js";
-import { readProjectAssignment } from "../workspace/project-assignment.js";
 
 /** Owns the workspace catalog and cross-workspace lookup, independently of HTTP/Run state. */
 export function createWorkspaceDirectory(
-  initialRoot: string,
+  workspaceRoot: string,
   globalIndexPath: string,
   runtimeValue: (name: "FORMICAND_MODEL") => string | undefined,
   ownsMainProcess?: (root: string, taskId: string, runId: string) => boolean
 ) {
-  let workspaceRoot = initialRoot;
   const temporaryWorkspaces = new TemporaryWorkspaceStore(dirname(globalIndexPath));
-  const globalCatalog = new GlobalWorkspaceCatalog(globalIndexPath);
-  const projectCatalog = new GlobalProjectCatalog(join(dirname(globalIndexPath), "projects.json"));
-  const catalogReady = Promise.all([globalCatalog.register(workspaceRoot), projectCatalog.recover()]);
+  // Projects live in the local index of the storage root that holds their conversations.
+  const projectCatalog = new ProjectCatalog(workspaceRoot);
+  const catalogReady = mkdir(workspaceRoot, { recursive: true });
 
+  /** One storage root holds every conversation of this backend. */
   async function knownWorkspaceRoots(): Promise<string[]> {
     await catalogReady;
-    const roots = await globalCatalog.list();
-    if (!roots.includes(workspaceRoot)) {
-      await globalCatalog.register(workspaceRoot);
-      roots.push(workspaceRoot);
-    }
-    return [...new Set(roots)];
+    return [workspaceRoot];
   }
 
   async function listGlobalProjects(): Promise<{ tasks: TaskListItem[]; projects: ProjectListItem[] }> {
     const roots = await knownWorkspaceRoots();
     const locations = await storedTasks(roots);
-    const records = await projectRecords(locations);
+    const records = await projectCatalog.list();
     const grouped = new Map(
       records.map((project) => [
         project.projectId,
@@ -110,7 +103,7 @@ export function createWorkspaceDirectory(
       locations
         .filter((location) => !location.task.temporaryWorkspaceRoot)
         .map(async (location) => {
-          const project = resolveProject(location.task, location.workspaceRoot, records);
+          const project = resolveProject(location.task, records);
           if (!project) return undefined;
           return {
             project,
@@ -156,62 +149,8 @@ export function createWorkspaceDirectory(
     }
     return locations;
   }
-  async function projectRecords(
-    locations: Array<{ workspaceRoot: string; task: TaskLocation["task"] }>
-  ): Promise<ProjectRecord[]> {
-    locations = locations.filter(({ task }) => !task.temporaryWorkspaceRoot);
-    let records = await projectCatalog.list();
-    const imported: ProjectRecord[] = [];
-    for (const { task } of locations) {
-      if (
-        !task.projectId ||
-        !task.projectCatalogPath ||
-        task.projectCatalogPath === projectCatalog.filePath ||
-        records.some((project) => project.projectId === task.projectId)
-      )
-        continue;
-      const project = await readProjectAssignment(task.projectCatalogPath, task.projectId);
-      if (project) imported.push(project);
-    }
-    if (imported.length) {
-      await projectCatalog.importRecords(imported);
-      records = await projectCatalog.list();
-    }
-    for (const { task, workspaceRoot: root } of locations) {
-      const project = resolveProject(task, root, records);
-      if (!project) continue;
-      if (task.projectId === project.projectId && task.projectCatalogPath === projectCatalog.filePath)
-        continue;
-      await projectCatalog.withProjectLock(project.projectId, async (currentProject) => {
-        const store = new LocalWorkspaceStore(root);
-        const current = await store.readTask(task.taskId);
-        if (
-          current.projectId === currentProject.projectId &&
-          current.projectCatalogPath === projectCatalog.filePath
-        )
-          return;
-        await store.updateTask(
-          task.taskId,
-          {
-            projectId: currentProject.projectId,
-            projectCatalogPath: projectCatalog.filePath,
-            projectDirectory: currentProject.projectDirectory
-          },
-          { preserveUpdatedAt: true, recoverDeadOwner: true }
-        );
-      });
-    }
-    return records;
-  }
-  function resolveProject(
-    task: TaskLocation["task"],
-    root: string,
-    records: ProjectRecord[]
-  ): ProjectRecord | undefined {
-    return (
-      records.find((record) => record.projectId === task.projectId) ??
-      records.find((record) => record.projectDirectory === (task.projectDirectory || root))
-    );
+  function resolveProject(task: TaskLocation["task"], records: ProjectRecord[]): ProjectRecord | undefined {
+    return records.find((record) => record.projectId === task.projectId);
   }
 
   async function globalTaskPayload(): Promise<{
@@ -245,15 +184,12 @@ export function createWorkspaceDirectory(
             projectName: "",
             projectDirectory: task.temporaryWorkspaceRoot
           };
-        const project = resolveProject(task, root, await projectRecords([{ task, workspaceRoot: root }]));
+        const project = task.projectId ? await readProject(root, task.projectId) : undefined;
         if (!project) throw new ProjectCatalogError("找不到会话所属项目", 404);
         return {
           workspaceRoot: root,
           store: taskStore,
-          task:
-            task.projectId === project.projectId && task.projectCatalogPath === projectCatalog.filePath
-              ? task
-              : await taskStore.readTask(taskId),
+          task,
           projectId: project.projectId,
           projectName: project.projectName,
           projectDirectory: project.projectDirectory
@@ -291,7 +227,7 @@ export function createWorkspaceDirectory(
   async function persistProjectTask(taskId: string, projectId: string, metadata: TaskMetadata) {
     await catalogReady;
     await withFileLock(join(dirname(globalIndexPath), "task-creation.lock"), () =>
-      projectCatalog.withProjectLock(projectId, async (project) => {
+      projectCatalog.withProjectLock(projectId, async () => {
         for (const root of await knownWorkspaceRoots()) {
           const existing = await new LocalWorkspaceStore(root).readTask(taskId).catch((error: Error) => {
             if (error.message === `unknown task: ${taskId}`) return undefined;
@@ -299,12 +235,7 @@ export function createWorkspaceDirectory(
           });
           if (existing) throw new ProjectCatalogError("会话 ID 已存在，请创建新的会话", 409);
         }
-        await new LocalWorkspaceStore(workspaceRoot).createNewTask(taskId, {
-          ...metadata,
-          projectId,
-          projectCatalogPath: projectCatalog.filePath,
-          projectDirectory: project.projectDirectory
-        });
+        await new LocalWorkspaceStore(workspaceRoot).createNewTask(taskId, { ...metadata, projectId });
       })
     );
   }
@@ -347,20 +278,13 @@ export function createWorkspaceDirectory(
         ? {
             projectId: project.projectId,
             projectName: project.projectName,
-            projectDirectory: project.projectDirectory,
-            projectCatalogPath: projectCatalog.filePath
+            projectDirectory: project.projectDirectory
           }
         : null;
     },
     async projectForId(projectId: string) {
       await catalogReady;
-      const project = (await projectCatalog.list()).find((entry) => entry.projectId === projectId);
-      return project ? { ...project, projectCatalogPath: projectCatalog.filePath } : null;
-    },
-    async register(root: string) {
-      // A fresh data home has no task directory until its first session.
-      if (root === workspaceRoot) await mkdir(root, { recursive: true });
-      await globalCatalog.register(root);
+      return (await projectCatalog.list()).find((entry) => entry.projectId === projectId) ?? null;
     },
     locateTask,
     taskListItem,
@@ -374,7 +298,6 @@ export function createWorkspaceDirectory(
     projectCatalog,
     async createProject(input: { projectName: unknown; projectDirectory: unknown; projectId?: unknown }) {
       await catalogReady;
-      await projectRecords(await storedTasks());
       const project = await projectCatalog.create(
         { projectName: input.projectName, projectDirectory: input.projectDirectory },
         input.projectId === undefined ? {} : { projectId: input.projectId }
@@ -391,16 +314,10 @@ export function createWorkspaceDirectory(
       guard: <T>(taskIds: string[], action: () => Promise<T>) => Promise<T>
     ) {
       await catalogReady;
-      await projectRecords(await storedTasks());
       let taskIds: string[] = [];
       const project = await projectCatalog.remove(projectId, async (previous, commit) => {
-        const records = await projectCatalog.list();
         taskIds = (await storedTasks())
-          .filter(
-            ({ task, workspaceRoot: root }) =>
-              !task.temporaryWorkspaceRoot &&
-              resolveProject(task, root, records)?.projectId === previous.projectId
-          )
+          .filter(({ task }) => !task.temporaryWorkspaceRoot && task.projectId === previous.projectId)
           .map(({ task }) => task.taskId);
         return guard(taskIds, commit);
       });
@@ -417,22 +334,11 @@ export function createWorkspaceDirectory(
       guard: <T>(taskIds: string[], action: () => Promise<T>) => Promise<T>
     ) {
       await catalogReady;
-      await projectRecords(await storedTasks());
       const project = await projectCatalog.update(projectId, input, async (previous, _next, commit) => {
-        const records = await projectCatalog.list();
-        const members = (await storedTasks()).filter(
-          ({ task, workspaceRoot: root }) =>
-            !task.temporaryWorkspaceRoot &&
-            resolveProject(task, root, records)?.projectId === previous.projectId
-        );
-        const references: ProjectTaskReference[] = members.map(({ task, workspaceRoot: storageRoot }) => ({
-          taskId: task.taskId,
-          storageRoot
-        }));
-        return guard(
-          references.map((member) => member.taskId),
-          () => commit(references)
-        );
+        const taskIds = (await storedTasks())
+          .filter(({ task }) => !task.temporaryWorkspaceRoot && task.projectId === previous.projectId)
+          .map(({ task }) => task.taskId);
+        return guard(taskIds, commit);
       });
       return {
         ...project,
@@ -449,10 +355,6 @@ export function createWorkspaceDirectory(
     },
     get root() {
       return workspaceRoot;
-    },
-    async switchRoot(root: string) {
-      await globalCatalog.register(root);
-      workspaceRoot = root;
     }
   };
 }

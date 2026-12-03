@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { GlobalProjectCatalog } from "../dist/src/workspace/project-catalog.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { createWorkspaceDirectory } from "../dist/src/dashboard/workspace-directory.js";
 
@@ -90,11 +90,10 @@ test("project edits inherit across conversations without moving their history or
     const task = await f.store.readTask(taskId);
     assert.equal(task.projectId, project.projectId);
     assert.equal(task.projectDirectory, f.second);
-    assert.equal(task.projectCatalogPath, f.catalog.filePath);
-    assert.equal(
-      JSON.parse(await readFile(join(f.storageRoot, taskId, "task.json"), "utf8")).projectDirectory,
-      f.second
-    );
+    // The folder lives only in the local index; the Task keeps its project id.
+    const stored = JSON.parse(await readFile(join(f.storageRoot, taskId, "task.json"), "utf8"));
+    assert.equal(stored.projectId, project.projectId);
+    assert.equal("projectDirectory" in stored, false);
   }
   assert.equal(await readFile(history, "utf8"), "Retained training history\n");
   assert.deepEqual(await f.directory.knownWorkspaceRoots(), [f.storageRoot]);
@@ -105,102 +104,24 @@ test("a failed directory preflight leaves every record untouched, while rename c
   const project = await f.directory.createProject({ projectName: "Original", projectDirectory: f.first });
   await f.directory.createProjectTask("one", project.projectId, { goal: "First" });
   await f.directory.createProjectTask("two", project.projectId, { goal: "Second" });
-  const before = await Promise.all(
-    [
-      f.catalog.filePath,
-      join(f.storageRoot, "one", "task.json"),
-      join(f.storageRoot, "two", "task.json")
-    ].map((file) => readFile(file, "utf8"))
-  );
+  const snapshot = async () => ({
+    projects: await f.catalog.list(),
+    tasks: await Promise.all(
+      ["one", "two"].map((taskId) => readFile(join(f.storageRoot, taskId, "task.json"), "utf8"))
+    )
+  });
+  const before = await snapshot();
   await assert.rejects(
     f.directory.updateProject(project.projectId, { projectDirectory: f.second }, async () => {
       throw new Error("active background work");
     }),
     /active background work/
   );
-  assert.deepEqual(
-    await Promise.all(
-      [
-        f.catalog.filePath,
-        join(f.storageRoot, "one", "task.json"),
-        join(f.storageRoot, "two", "task.json")
-      ].map((file) => readFile(file, "utf8"))
-    ),
-    before
-  );
+  assert.deepEqual(await snapshot(), before);
   const renamed = await f.directory.updateProject(project.projectId, { projectName: "Name changed" }, () =>
     assert.fail("rename must not inspect directory activity")
   );
   assert.equal(renamed.projectName, "Name changed");
-});
-
-test("an interrupted directory commit presents the old assignment until recovery finishes all task snapshots", async (t) => {
-  const f = await fixture(t);
-  const project = await f.directory.createProject({ projectName: "Original", projectDirectory: f.first });
-  await f.directory.createProjectTask("one", project.projectId, { goal: "First" });
-  await f.directory.createProjectTask("two", project.projectId, { goal: "Second" });
-  const document = JSON.parse(await readFile(f.catalog.filePath, "utf8"));
-  document.pending = {
-    projectId: project.projectId,
-    next: { ...project, projectDirectory: f.second },
-    tasks: ["one", "two"].map((taskId) => ({ taskId, storageRoot: f.storageRoot }))
-  };
-  await writeFile(f.catalog.filePath, JSON.stringify(document));
-  await f.store.updateTask("one", { projectDirectory: f.second });
-  const staged = await readFile(join(f.storageRoot, "one", "task.json"), "utf8");
-  assert.equal((await f.store.readTask("one")).projectDirectory, f.first);
-  assert.equal((await f.store.readTask("two")).projectDirectory, f.first);
-  await new GlobalProjectCatalog(f.catalog.filePath).recover();
-  assert.equal(
-    await readFile(join(f.storageRoot, "one", "task.json"), "utf8"),
-    staged,
-    "recovery must not increment metadata twice for an already staged task"
-  );
-  for (const taskId of ["one", "two"])
-    assert.equal((await f.store.readTask(taskId)).projectDirectory, f.second);
-  assert.equal(JSON.parse(await readFile(f.catalog.filePath, "utf8")).pending, undefined);
-  const recovered = await readFile(join(f.storageRoot, "one", "task.json"), "utf8");
-  await f.catalog.recover();
-  assert.equal(await readFile(join(f.storageRoot, "one", "task.json"), "utf8"), recovered);
-  const damaged = JSON.parse(await readFile(f.catalog.filePath, "utf8"));
-  damaged.pending = {
-    projectId: project.projectId,
-    next: { ...project, projectDirectory: f.third },
-    tasks: [{ storageRoot: f.storageRoot, taskId: "../one" }]
-  };
-  await writeFile(f.catalog.filePath, JSON.stringify(damaged));
-  await assert.rejects(f.catalog.recover(), { status: 409 });
-  assert.equal(await readFile(join(f.storageRoot, "one", "task.json"), "utf8"), recovered);
-});
-
-test("imported projects keep their names and stable ids while the local catalog owns the Task", async (t) => {
-  const f = await fixture(t);
-  const foreign = new GlobalProjectCatalog(join(f.root, "imported", "projects.json"));
-  const sameFolder = await f.directory.createProject({
-    projectName: "Existing local label",
-    projectDirectory: f.first
-  });
-  const imported = await foreign.create({ projectName: "My imported label", projectDirectory: f.first });
-  await f.store.createTask("imported", {
-    projectId: imported.projectId,
-    projectCatalogPath: foreign.filePath,
-    projectDirectory: f.first
-  });
-  const grouped = await f.directory.globalTaskPayload();
-  assert.equal(grouped.tasks.find((task) => task.taskId === "imported").projectId, imported.projectId);
-  assert.equal(grouped.tasks.find((task) => task.taskId === "imported").projectName, "My imported label");
-  assert.equal((await f.store.readTask("imported")).projectCatalogPath, f.catalog.filePath);
-  assert.ok(grouped.projects.some((project) => project.projectId === sameFolder.projectId));
-  const renamed = await f.directory.updateProject(
-    imported.projectId,
-    { projectName: "Recovered imported label", projectDirectory: f.first },
-    () => assert.fail("same-directory rename has no activity guard")
-  );
-  assert.equal(renamed.projectName, "Recovered imported label");
-  await assert.rejects(
-    f.directory.createProject({ projectName: "New duplicate", projectDirectory: f.first }),
-    { status: 409 }
-  );
 });
 
 test("project creation and folder changes use the same cross-instance lock as task launches", async (t) => {
@@ -213,13 +134,10 @@ test("project creation and folder changes use the same cross-instance lock as ta
   const ready = new Promise((done) => {
     entered = done;
   });
-  const operation = new GlobalProjectCatalog(f.catalog.filePath).withProjectLock(
-    project.projectId,
-    async () => {
-      entered();
-      await gate;
-    }
-  );
+  const operation = new ProjectCatalog(f.storageRoot).withProjectLock(project.projectId, async () => {
+    entered();
+    await gate;
+  });
   await ready;
   let created = false;
   const pending = f.directory

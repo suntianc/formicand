@@ -90,7 +90,7 @@ export function createDashboardApplication(
   // The host-owned credential store is overlaid here, so child processes and routes share it.
   const runtimeConfig = readHostFormicandConfig(projectRoot);
   const data = formicandDataPaths(process.env, runtimeConfig, projectRoot);
-  let workspaceRoot = data.workspaceRoot;
+  const workspaceRoot = data.workspaceRoot;
   const coordinator = new CoordinatorRuntime();
   const computerPlatform = createComputerPlatform(projectRoot);
   const computerDriver: ComputerDriver = options.computerDriver ?? computerPlatform.driver;
@@ -583,14 +583,6 @@ export function createDashboardApplication(
     }
   }
 
-  async function switchWorkspace(nextRoot: string): Promise<void> {
-    if (activeRuns.size > 0) throw new RequestInputError("请先等待运行中的任务结束，再切换工作空间");
-    const root = await resolveWorkspacePath(nextRoot);
-    computer.releaseSessions();
-    workspaceRoot = root;
-    await workspaces.switchRoot(workspaceRoot);
-  }
-
   const computerHostRequest = createComputerHostRequest(computer, () => computerDriver);
   const modelSettings = createModelSettings(projectRoot, runtimeConfig);
   const { taskDetails, forkConversation, messageVersion, toolCallDetail } = createTaskConversationService({
@@ -673,8 +665,6 @@ export function createDashboardApplication(
     availableModels,
     chooseLocalDirectory,
     resolveWorkspacePath,
-    registerWorkspace: workspaces.register,
-    switchWorkspace,
     createProject: workspaces.createProject,
     updateProject: (projectId, input) =>
       workspaces.updateProject(projectId, input, runs.withIdleProjectTasks),

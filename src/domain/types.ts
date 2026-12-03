@@ -168,8 +168,6 @@ export interface TaskRecord {
   temporaryWorkspaceRoot?: string;
   /** Stable project membership; storage and original history paths stay separate. */
   projectId?: string;
-  /** Catalog owning the assignment, so CLI/supervisors use the same directory and lock. */
-  projectCatalogPath?: string;
   constraints?: string[];
   successCriteria?: string[];
   /** Absent means the safe default: Agents write only their own directories. */

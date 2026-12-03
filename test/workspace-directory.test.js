@@ -6,7 +6,7 @@ import { join } from "node:path";
 const { createWorkspaceDirectory } = await import("../dist/src/dashboard/workspace-directory.js");
 const { LocalWorkspaceStore } = await import("../dist/src/workspace/workspace-store.js");
 
-test("empty storage roots are omitted and project edits keep conversations in their storage root", async (t) => {
+test("project edits keep conversations in their storage root", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-workspace-directory-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, "a");
@@ -14,7 +14,6 @@ test("empty storage roots are omitted and project edits keep conversations in th
   await mkdir(b);
   const index = join(root, "catalog.json");
   let directory = createWorkspaceDirectory(a, index, () => "fixture");
-  await directory.register(b);
   assert.deepEqual((await directory.globalTaskPayload()).projects, []);
   const project = await directory.createProject({ projectName: "保留我的历史", projectDirectory: b });
   await directory.createProjectTask("session", project.projectId, { goal: "保留我的历史" });
@@ -50,14 +49,14 @@ test("a Task without a project is left off the list and on disk, while explicit 
     projectName: "Explicit empty",
     projectDirectory: emptyRoot
   });
-  const indexBefore = await readFile(directory.projectCatalog.filePath, "utf8");
+  const indexBefore = await directory.projectCatalog.list();
   const payload = await directory.globalTaskPayload();
   assert.deepEqual(
     payload.projects.map((project) => project.projectId),
     [explicit.projectId]
   );
   // Reading the list neither rewrites nor prunes records or Task files.
-  assert.equal(await readFile(directory.projectCatalog.filePath, "utf8"), indexBefore);
+  assert.deepEqual(await directory.projectCatalog.list(), indexBefore);
   await access(join(storage, "unassigned", "task.json"));
 });
 

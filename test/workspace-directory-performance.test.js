@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createWorkspaceDirectory } from "../dist/src/dashboard/workspace-directory.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { SqliteDatabase } from "../dist/src/storage/project-data/sqlite-database.js";
 
 test("a catalog read shares project assignments and does not rescan known tasks for application evidence", async (t) => {
   const root = await fs.mkdtemp(join(tmpdir(), "formicand-catalog-performance-"));
@@ -21,8 +22,7 @@ test("a catalog read shares project assignments and does not rescan known tasks 
     await store.createTask(`task-${index}`, {
       goal: `Task ${index}`,
       projectId: project.projectId,
-      projectDirectory: projectRoot,
-      projectCatalogPath: directory.projectCatalog.filePath
+      projectDirectory: projectRoot
     });
   await directory.globalTaskPayload();
 
@@ -32,11 +32,11 @@ test("a catalog read shares project assignments and does not rescan known tasks 
     const name = String(path);
     if (name.startsWith(root)) {
       if (name.endsWith("/task.json")) counts.task++;
-      if (name === directory.projectCatalog.filePath) counts.project++;
     }
     return original(path, ...args);
   };
   syncBuiltinESMExports();
+  const open = t.mock.method(SqliteDatabase, "open");
   let payload;
   try {
     payload = await directory.globalTaskPayload();
@@ -44,17 +44,18 @@ test("a catalog read shares project assignments and does not rescan known tasks 
     fs.readFile = original;
     syncBuiltinESMExports();
   }
+  counts.project = open.mock.callCount();
+  open.mock.restore();
   assert.equal(payload.tasks.length, 57);
   t.diagnostic(JSON.stringify(counts));
   assert.ok(counts.task <= 57, `each Task should be read once, observed ${counts.task}`);
-  assert.ok(counts.project <= 3, `project assignments must share a snapshot, observed ${counts.project}`);
+  assert.ok(counts.project <= 3, `the project index must be read once per list, observed ${counts.project}`);
 
   await store.updateTask("task-0", { title: "Renamed outside the catalog read" });
   await store.createTask("later", {
     goal: "Fresh task",
     projectId: project.projectId,
-    projectDirectory: projectRoot,
-    projectCatalogPath: directory.projectCatalog.filePath
+    projectDirectory: projectRoot
   });
   const next = await directory.globalTaskPayload();
   assert.equal(next.tasks.length, 58);
@@ -79,8 +80,7 @@ test("a catalog read reloads a Task recovered by another process while waiting f
   await store.createTask("task", {
     goal: "Original task",
     projectId: project.projectId,
-    projectDirectory: projectRoot,
-    projectCatalogPath: directory.projectCatalog.filePath
+    projectDirectory: projectRoot
   });
   await store.transitionTask("task", "running", { runId: "old-run" });
   await store.transitionTask("task", "failed", { runId: "old-run" });
