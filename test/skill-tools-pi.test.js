@@ -1,7 +1,7 @@
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,9 +10,9 @@ import { startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
 import { withoutMainState } from "./fixtures/main-state.mjs";
 
 /**
- * Main installing a skill the user asked for. A real Main launched by the
- * backend calls install_skill; the question is answered through the backend
- * route the page uses, and the next turn's request shows the new skill.
+ * Main installing and removing a skill the user asked for. A real Main
+ * launched by the backend calls the tool; the question is answered through the
+ * backend route the page uses, and the next turn's request shows the change.
  */
 
 const MODEL = "skill-install-model";
@@ -63,7 +63,8 @@ async function turn(dashboard, prompt, answer) {
   }
 }
 
-async function installTurn(t, answer, calls) {
+/** One turn of scripted tool calls; `installed` puts the fixture skill in the global folder first. */
+async function skillTurn(t, answer, calls, { installed = false } = {}) {
   const results = [];
   let step = 0;
   const provider = await startLocalProvider({
@@ -94,15 +95,17 @@ async function installTurn(t, answer, calls) {
     "---\nname: fixture-skill\ndescription: Formats fixture reports.\n---\n\nFormat the report.\n"
   );
   await writeFile(join(source, "scripts", "format.sh"), "#!/bin/sh\necho formatted\n");
+  if (installed)
+    await cp(source, join(dashboard.root, "home", "skills", "fixture-skill"), { recursive: true });
   const projectDirectory = join(dashboard.root, "project");
   await mkdir(projectDirectory, { recursive: true });
   const { project } = await api(dashboard, "/api/projects", { projectName: "Skills", projectDirectory });
   await api(dashboard, "/api/tasks", {
     taskId: TASK_ID,
-    goal: "install a skill",
+    goal: "skills",
     projectId: project.projectId
   });
-  const questions = await turn(dashboard, "装这个技能", answer);
+  const questions = await turn(dashboard, "处理这个技能", answer);
   return { dashboard, provider, results, questions, installed: join(dashboard.root, "home", "skills") };
 }
 
@@ -111,12 +114,16 @@ const CALLS = [
   { name: "enable_tools", arguments: { groups: ["setup"] } },
   { name: "install_skill", arguments: { source: "../source/fixture-skill" } }
 ];
+const removeCalls = (args) => [
+  { name: "enable_tools", arguments: { groups: ["setup"] } },
+  { name: "remove_skill", arguments: { name: "fixture-skill", ...args } }
+];
 
 test(
   "a confirmed skill is installed after the user saw its scripts, and the next turn lists it",
   { timeout: 120_000 },
   async (t) => {
-    const { dashboard, provider, results, questions, installed } = await installTurn(
+    const { dashboard, provider, results, questions, installed } = await skillTurn(
       t,
       (request) => request.options[0],
       CALLS
@@ -155,8 +162,58 @@ test(
 );
 
 test("a rejected skill is not installed", { timeout: 120_000 }, async (t) => {
-  const { results, questions, installed } = await installTurn(t, (request) => request.options[1], CALLS);
+  const { results, questions, installed } = await skillTurn(t, (request) => request.options[1], CALLS);
   assert.equal(questions.length, 1);
   assert.equal(JSON.parse(results[1]).installed, false);
+  assert.equal(existsSync(join(installed, "fixture-skill")), false);
+});
+
+test(
+  "a confirmed removal takes the skill off the list and keeps its files, and the next turn follows",
+  { timeout: 120_000 },
+  async (t) => {
+    const { dashboard, provider, results, questions, installed } = await skillTurn(
+      t,
+      (request) => request.options[0],
+      removeCalls({}),
+      { installed: true }
+    );
+    assert.equal(questions.length, 1);
+    assert.equal(questions[0].question, "从索引移除技能：fixture-skill");
+    assert.deepEqual(questions[0].options, ["确认移除", "拒绝"]);
+    assert.deepEqual(questions[0].recommended, [1], "a timeout changes nothing");
+    assert.deepEqual(questions[0].proposal, {
+      kind: "skill_removal",
+      action: "remove",
+      scope: "global",
+      name: "fixture-skill",
+      description: "Formats fixture reports.",
+      displayPath: join(installed, "fixture-skill", "SKILL.md")
+    });
+    assert.equal(JSON.parse(results[1]).changed, true);
+    assert.equal(existsSync(join(installed, "fixture-skill", "SKILL.md")), true, "the files stay");
+    const listed = await api(dashboard, "/api/skills?scope=global");
+    assert.equal(listed.skills.find((skill) => skill.name === "fixture-skill").removed, true);
+    assert.match(messageText(provider.requests[0].messages[0]), /fixture-skill/, "it was listed before");
+    const before = provider.requests.length;
+    await turn(dashboard, "再看一下技能", () => assert.fail("no question on the next turn"));
+    const update = JSON.stringify(provider.requests[before].messages).match(
+      /<settings_update>.*?<\/settings_update>/
+    )?.[0];
+    assert.ok(update, "the next turn carries a settings update");
+    assert.doesNotMatch(update, /fixture-skill/);
+  }
+);
+
+test("a confirmed delete removes the folder Formicand installed", { timeout: 120_000 }, async (t) => {
+  const { results, questions, installed } = await skillTurn(
+    t,
+    (request) => request.options[0],
+    removeCalls({ delete: true }),
+    { installed: true }
+  );
+  assert.equal(questions[0].question, "删除技能：fixture-skill");
+  assert.equal(questions[0].proposal.action, "delete");
+  assert.equal(JSON.parse(results[1]).changed, true);
   assert.equal(existsSync(join(installed, "fixture-skill")), false);
 });

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { formicandHome } from "../../../scripts/data-home.cjs";
 import { displayPath } from "../../../dist/src/runtime/display-path.js";
-import type { SkillProposal } from "../../../dist/src/runtime/human.js";
+import type { SkillProposal, SkillRemovalProposal } from "../../../dist/src/runtime/human.js";
 import { requestMainPromptRefresh } from "../../../dist/src/runtime/main-prompt-snapshot.js";
 import { runBackendUrl } from "../../../dist/src/runtime/run-backend-endpoint.js";
 import { installedSkillRoot } from "../../../dist/src/runtime/skill-registry.js";
@@ -15,6 +15,19 @@ import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 import { askHumanAndWait } from "./coordination.ts";
 
 const CONFIRM = "确认安装";
+
+type SkillTarget = { scope: "global" } | { scope: "project"; projectId: string };
+
+/** A skill as the skill service lists it. */
+interface ListedSkill {
+  name: string;
+  description: string;
+  directory: string;
+  displayPath: string;
+  removed: boolean;
+  shadowedBy?: string;
+  deletable: boolean;
+}
 
 interface PreviewedSkill {
   name: string;
@@ -33,15 +46,16 @@ function result(payload: Record<string, unknown>, isError = false): RuntimeToolR
 }
 
 /**
- * Main installing skills the user asked for.
+ * Main installing and removing skills the user asked for.
  *
- * The backend's skill service reads the source, the user sees every skill with
- * the scripts it carries, and the backend copies them only after the user
- * confirms. The next turn reads the settings again, so the new skills join the
- * catalog without the user reloading. Returns the tool group it belongs to, or
+ * The backend's skill service does the work, as it does for the settings page,
+ * and only after the user confirms what they were shown: every skill with the
+ * scripts it carries before an install, the skill and its folder before a
+ * removal. The next turn reads the settings again, so the catalog follows
+ * without the user reloading. Returns the tool group these tools belong to, or
  * nothing when no backend launched this Main.
  */
-export function registerSkillInstallTool(
+export function registerSkillTools(
   pi: ExtensionAPI,
   context: FormicandToolContext
 ): Record<string, { description: string; tools: readonly string[] }> {
@@ -49,21 +63,29 @@ export function registerSkillInstallTool(
   if (!configured) return {};
   const launchUrl: string = configured;
 
+  /** A skill service call; a GET when there is no body. */
   async function backend(path: string, body: unknown, signal: AbortSignal | undefined) {
     const response = await fetch(new URL(path, await runBackendUrl(launchUrl)), {
-      method: "POST",
+      method: body === undefined ? "GET" : "POST",
       redirect: "error",
       ...(signal ? { signal } : {}),
       headers: {
         "content-type": "application/json",
         ...(process.env.FORMICAND_API_TOKEN ? { "x-formicand-token": process.env.FORMICAND_API_TOKEN } : {})
       },
-      body: JSON.stringify(body)
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
     });
     const payload = (await response.json()) as Record<string, unknown>;
     if (!response.ok)
       throw new Error(typeof payload.error === "string" ? payload.error : `HTTP ${response.status}`);
     return payload;
+  }
+
+  /** The skill service's scope for this conversation; a project scope needs a project. */
+  async function targetOf(scope: "global" | "project"): Promise<SkillTarget | undefined> {
+    if (scope === "global") return { scope: "global" };
+    const project = await projectForDirectory(context.workspaceRoot, context.projectDirectory);
+    return project ? { scope: "project", projectId: project.projectId } : undefined;
   }
 
   pi.registerTool({
@@ -88,13 +110,8 @@ export function registerSkillInstallTool(
     ),
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       const scope = params.scope ?? "global";
-      let target: { scope: "global" } | { scope: "project"; projectId: string } = { scope: "global" };
-      if (scope === "project") {
-        const project = await projectForDirectory(context.workspaceRoot, context.projectDirectory);
-        if (!project)
-          return result({ installed: false, error: "这个对话不属于任何项目，只能装到全局。" }, true);
-        target = { scope: "project", projectId: project.projectId };
-      }
+      const target = await targetOf(scope);
+      if (!target) return result({ installed: false, error: "这个对话不属于任何项目，只能装到全局。" }, true);
       const source = params.source.trim();
       const folder = source.startsWith("~/")
         ? join(homedir(), source.slice(2))
@@ -192,10 +209,110 @@ export function registerSkillInstallTool(
       });
     }
   });
+  pi.registerTool({
+    name: "remove_skill",
+    label: "Remove Skill",
+    description:
+      "Remove a skill for the user: take it off the skill list and keep its files, or with delete also delete its folder (only skills Formicand installed). Nothing changes unless the user confirms. The skill list follows from the next turn.",
+    parameters: Type.Object(
+      {
+        name: Type.String({ description: "The skill's name." }),
+        scope: Type.Optional(
+          Type.Union([Type.Literal("global"), Type.Literal("project")], {
+            description: "Where the skill is. Omit to look in both."
+          })
+        ),
+        delete: Type.Optional(Type.Boolean({ description: "Also delete its folder. Cannot be undone." }))
+      },
+      { additionalProperties: false }
+    ),
+    async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
+      const action = params.delete ? "delete" : "remove";
+      const matches: { scope: "global" | "project"; target: SkillTarget; skill: ListedSkill }[] = [];
+      try {
+        for (const scope of params.scope ? [params.scope] : (["global", "project"] as const)) {
+          const target = await targetOf(scope);
+          if (!target) continue;
+          const query =
+            target.scope === "global"
+              ? "scope=global"
+              : `scope=project&projectId=${encodeURIComponent(target.projectId)}`;
+          const listed = (await backend(`/api/skills?${query}`, undefined, signal)) as unknown as {
+            skills: ListedSkill[];
+          };
+          for (const skill of listed.skills)
+            if (
+              skill.name === params.name &&
+              (action === "delete" ? skill.deletable : !skill.removed && !skill.shadowedBy)
+            )
+              matches.push({ scope, target, skill });
+        }
+      } catch (error) {
+        return result({ changed: false, error: errorMessage(error) }, true);
+      }
+      if (matches.length !== 1)
+        return result(
+          {
+            changed: false,
+            error: matches.length
+              ? "全局和项目里都有这个技能，请用 scope 指定。"
+              : action === "delete"
+                ? `没有找到可删除的技能 ${params.name}；只能删除 Formicand 安装的技能，其他技能可以从索引移除。`
+                : `技能清单里没有 ${params.name}。`
+          },
+          true
+        );
+      const [{ scope, target, skill }] = matches;
+      const confirm = action === "delete" ? "确认删除" : "确认移除";
+      const proposal: SkillRemovalProposal = {
+        kind: "skill_removal",
+        action,
+        scope,
+        name: skill.name,
+        description: skill.description,
+        displayPath: skill.displayPath
+      };
+      const { settled } = await askHumanAndWait(
+        context,
+        {
+          question: `${action === "delete" ? "删除技能" : "从索引移除技能"}：${skill.name}`,
+          options: [confirm, "拒绝"],
+          // A timeout proceeds on the recommended option: changing nothing.
+          recommended: [1],
+          proposal
+        },
+        signal,
+        ctx
+      );
+      const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
+      if (!answer.startsWith(confirm))
+        return result({
+          changed: false,
+          status: settled.status,
+          ...(answer ? { answer } : {}),
+          instruction: "用户没有确认，什么也没改。"
+        });
+      try {
+        await backend(`/api/skills/${action}`, { target, directory: skill.directory }, signal);
+      } catch (error) {
+        return result({ changed: false, error: errorMessage(error) }, true);
+      }
+      await requestMainPromptRefresh(context.workspaceRoot, context.taskId);
+      return result({
+        changed: true,
+        action,
+        name: skill.name,
+        note:
+          action === "delete"
+            ? "文件夹已删除，下一轮起不在技能清单里。"
+            : "下一轮起不在技能清单里；文件还在，用户可以在设置里恢复。"
+      });
+    }
+  });
   return {
     setup: {
-      description: "Install skills the user asks for, after they confirm.",
-      tools: ["install_skill"]
+      description: "Install or remove skills the user asks for, after they confirm.",
+      tools: ["install_skill", "remove_skill"]
     }
   };
 }

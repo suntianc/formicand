@@ -160,6 +160,20 @@ function renderSkillProposal(request, draft, { busy, error, index, total }) {
     ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「只装第一个」")))}</form>`;
 }
 
+/**
+ * A skill Main asks to take off the skill list, or to delete: the skill and its
+ * folder, and for a delete that the folder goes for good.
+ */
+function renderSkillRemoval(request, draft, { busy, error, index, total }) {
+  const { proposal } = request;
+  const deleting = proposal.action === "delete";
+  return ui`<form class="human-question-form human-confirm skill-proposal" aria-labelledby="human-question-title">
+    ${confirmHead("file-text", ui(deleting ? "删除技能" : "从索引移除技能"), index, total)}
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.name)}</h3><span class="proposal-summary">${esc(proposal.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath)}">${esc(proposal.displayPath)}</span></div>
+    ${deleting ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>会删除这个文件夹及其中所有文件，无法撤销。</span></p>` : ""}</div>
+    ${confirmFooter(request, draft, { busy, error })}</form>`;
+}
+
 /** The order tickets can run in: each step after the ones it depends on. */
 export function ticketFlow(tickets) {
   const depth = new Map();
@@ -300,6 +314,8 @@ export function renderHumanQuestion(
     return renderTicketProposal(request, draft, { busy, error, index, total });
   if (request.proposal?.kind === "skill")
     return renderSkillProposal(request, draft, { busy, error, index, total });
+  if (request.proposal?.kind === "skill_removal")
+    return renderSkillRemoval(request, draft, { busy, error, index, total });
   return renderAsk(request, draft, { busy, error, index, total });
 }
 

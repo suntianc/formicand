@@ -142,6 +142,26 @@ test("a skill proposal shows each skill with its scripts and replacements, as pl
   assert.doesNotMatch(html, /<b>|<skills>/);
 });
 
+test("a skill delete warns that the folder goes for good, and a removal does not", () => {
+  const card = (action) =>
+    renderHumanQuestion({
+      question: "x",
+      options: ["确认", "拒绝"],
+      proposal: {
+        kind: "skill_removal",
+        action,
+        scope: "global",
+        name: "<a>",
+        description: "d",
+        displayPath: "~/.formicand/skills/a/SKILL.md"
+      }
+    });
+  assert.match(card("delete"), /删除技能[^]*无法撤销/);
+  assert.match(card("remove"), /从索引移除技能/);
+  assert.doesNotMatch(card("remove"), /无法撤销/);
+  assert.doesNotMatch(card("delete"), /<a>/);
+});
+
 test("a recommended option is offered, and is what an unanswered question falls back to", async (t) => {
   // askhuman blocks for a bounded time, so the recommended option is a
   // commitment rather than a hint: it is what Formicand proceeds on when nobody
