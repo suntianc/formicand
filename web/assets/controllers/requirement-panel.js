@@ -50,6 +50,7 @@ const baseName = (path) =>
  * records on screen until new ones arrive.
  */
 export function createRequirementPanel({
+  isWorkActive,
   state,
   $,
   api,
@@ -99,7 +100,7 @@ export function createRequirementPanel({
   };
 
   /** The records behind the selected conversation, or what is missing to show. */
-  async function readRecords(taskId, projectId) {
+  async function readRecords(taskId, projectId, active) {
     let sessions;
     try {
       sessions = await api(`/api/projects/${enc(projectId)}/main-sessions`, { cache: "no-store" });
@@ -109,12 +110,14 @@ export function createRequirementPanel({
       if (error?.status === 404) return {};
       throw error;
     }
+    if (!active()) return;
     const session = (sessions.sessions || []).find((entry) => entry.taskId === taskId);
     let requirementId = session?.currentRequirementId;
     if (!requirementId) {
       // A conversation that predates sessions still records its development.
       // The Task-scoped list is a project read, so the Task itself decides.
       const developments = await api(`/api/tasks/${enc(taskId)}/developments`, { cache: "no-store" });
+      if (!active()) return;
       requirementId = (developments.developments || []).find(
         (entry) => entry.taskId === taskId
       )?.requirementId;
@@ -135,6 +138,8 @@ export function createRequirementPanel({
   }
 
   async function ensure(taskId) {
+    // The hidden Work panel must not replay a pending delivery while Observe is reading it.
+    if (!isWorkActive()) return;
     const projectId = selectedProjectId();
     if (loading?.taskId === taskId && loading.projectId === projectId) return;
     const refreshing = loaded?.taskId === taskId && loaded.projectId === projectId;
@@ -147,11 +152,12 @@ export function createRequirementPanel({
     }
     const current = ++epoch;
     loading = { taskId, projectId };
+    const active = () => current === epoch && isWorkActive();
     try {
-      const records = await readRecords(taskId, projectId);
-      if (current === epoch) loaded = { taskId, projectId, at: Date.now(), ...records };
+      const records = await readRecords(taskId, projectId, active);
+      if (records && active()) loaded = { taskId, projectId, at: Date.now(), ...records };
     } catch (error) {
-      if (current !== epoch) return;
+      if (!active()) return;
       if (refreshing) loaded.at = Date.now();
       else loaded = { taskId, projectId, at: Date.now(), error: error.message };
     } finally {

@@ -8,11 +8,6 @@ test("window access keeps desktop-only controls behind its settings row and pres
   const dashboard = await startConfiguredDashboard();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // The host's real Screen Recording / Accessibility state must not decide this check:
-  // pin the execution host to one without a usable native driver.
-  await page.route("**/api/computer/status", (route) =>
-    route.fulfill({ json: { available: false, controlAvailable: false } })
-  );
   try {
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("尚未发送的测试草稿");
@@ -33,12 +28,13 @@ test("window access keeps desktop-only controls behind its settings row and pres
       await expect(access).toHaveJSProperty("open", false);
       await page.keyboard.press("Enter");
       await expect(access).toHaveJSProperty("open", true);
-      await expect(page.locator("[data-computer-state]")).toContainText("执行主机窗口访问不可用");
+      await expect(page.locator("[data-computer-state]")).toHaveText("已开启");
       await expect(settings.locator(".computer-setting button")).toHaveCount(3);
-      for (const button of await settings.locator(".computer-setting button").all()) {
+      for (const button of await settings.locator("[data-computer-permission]").all()) {
+        await expect(button).toBeVisible();
         await expect(button).toBeDisabled();
-        await expect(button).toBeHidden();
       }
+      await expect(settings.locator("[data-computer-share]")).toBeHidden();
       await expect(page.locator("[data-computer-request]")).toHaveCount(0);
       await expect(
         page.locator("#computer-access-dialog, [data-computer-window], [data-computer-mode]")

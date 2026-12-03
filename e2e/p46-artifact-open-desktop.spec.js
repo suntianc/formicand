@@ -1,10 +1,33 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { dismissModelSetup } from "./model-provider-ui.js";
+
+function pdfFixture() {
+  const stream = "BT /F1 18 Tf 72 720 Td (Fixture PDF) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+  ];
+  let content = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [index, value] of objects.entries()) {
+    offsets.push(Buffer.byteLength(content));
+    content += `${index + 1} 0 obj\n${value}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(content);
+  content += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) content += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  return Buffer.from(
+    `${content}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  );
+}
 
 test("桌面版用本机应用打开产物，并且只接受后端解析到的本地文件和列出的应用", async () => {
   test.skip(process.platform !== "darwin", "Native desktop acceptance requires macOS");
@@ -68,6 +91,12 @@ test("桌面版用本机应用打开产物，并且只接受后端解析到的�
     await mkdir(artifacts, { recursive: true });
     await writeFile(join(artifacts, "报告.md"), "# 桌面产物\n");
 
+    const pdf = pdfFixture();
+    await writeFile(join(artifacts, "document.pdf"), pdf);
+    await writeFile(
+      join(artifacts, "picture.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><script>localStorage.setItem("svg-preview-probe", "ran")</script><rect width="20" height="20" fill="red"/></svg>'
+    );
     // Record what the host hands to the system instead of launching an application.
     await native.evaluate(({ shell }) => {
       globalThis.openedPaths = [];
@@ -137,6 +166,40 @@ test("桌面版用本机应用打开产物，并且只接受后端解析到的�
     });
     for (const outcome of refused) expect(outcome).not.toBe("opened");
     expect(await native.evaluate(() => globalThis.openedPaths)).toHaveLength(1);
+
+    await drawer.locator("[data-close-drawer]").click();
+    await page.evaluate(() => localStorage.setItem("svg-preview-probe", "untouched"));
+    await panel.locator('[data-artifact="picture.svg"]').click();
+    const image = page.locator(".attachment-preview img");
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((element) => element.naturalWidth)).toBe(20);
+    expect(await page.evaluate(() => localStorage.getItem("svg-preview-probe"))).toBe("untouched");
+    await page.keyboard.press("Escape");
+    await expect(image).toBeHidden();
+
+    await panel.locator('[data-artifact="document.pdf"]').click();
+    await expect(
+      drawer.locator(".drawer-pdf-page img").or(drawer.getByText("点击“打开 ↗”查看 PDF。", { exact: true }))
+    ).toBeVisible();
+    const link = drawer.getByRole("link", { name: "下载", exact: true });
+    await expect(link).toHaveAttribute("href", /^blob:/);
+    const file = join(root, "downloaded.pdf");
+    await native.evaluate(({ BrowserWindow }, target) => {
+      const window = BrowserWindow.getAllWindows().find((win) =>
+        win.webContents.getURL().startsWith("http://127.0.0.1:")
+      );
+      window.webContents.session.once("will-download", (_event, item) => {
+        item.setSavePath(target);
+        item.once("done", (_event, state) => {
+          globalThis.fixturePdfDownload = { state, type: item.getMimeType() };
+        });
+      });
+    }, file);
+    await link.click();
+    await expect
+      .poll(() => native.evaluate(() => globalThis.fixturePdfDownload))
+      .toEqual({ state: "completed", type: "application/pdf" });
+    expect(await readFile(file)).toEqual(pdf);
   } finally {
     await native?.close();
     await stopNativeBackend(root);

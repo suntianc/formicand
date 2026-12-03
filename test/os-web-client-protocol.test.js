@@ -710,60 +710,19 @@ test("a backend without catalog-event capabilities is named instead of half-star
   assert.equal(snapshots, 0, "the client does not probe a capability it was told is missing");
 });
 
-test("another trusted local browser origin may manage this backend, and only when named", async (t) => {
-  const first = await createRoot("formicand-web-origin-page-");
-  const firstInstance = await startBackend(first);
-  const pageOrigin = new URL(firstInstance.url).origin;
-  const second = await createRoot("formicand-web-origin-trust-", {
-    FORMICAND_TRUSTED_CLIENT_ORIGINS: pageOrigin
-  });
-  const secondInstance = await startBackend(second);
-  t.after(() => stopQuietly(first));
-  t.after(() => stopQuietly(second));
-
-  const crossOrigin = (method, path, extraHeaders = {}) =>
-    fetch(`${secondInstance.url}${path}`, {
+test("an old trusted-origin setting does not grant another local origin access", async (t) => {
+  const origin = "http://127.0.0.1:59999";
+  const root = await createRoot("formicand-origin-", { FORMICAND_TRUSTED_CLIENT_ORIGINS: origin });
+  const instance = await startBackend(root);
+  t.after(() => stopQuietly(root));
+  for (const method of ["OPTIONS", "GET"]) {
+    const response = await fetch(instance.url + "/api/backend", {
       method,
-      headers: { origin: pageOrigin, ...extraHeaders },
-      signal: AbortSignal.timeout(10_000)
+      headers: { origin, "x-formicand-token": instance.token }
     });
-
-  const preflight = await crossOrigin("OPTIONS", "/api/session", {
-    "access-control-request-method": "POST",
-    "access-control-request-headers": "content-type,x-formicand-token,x-formicand-read-only"
-  });
-  assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get("access-control-allow-origin"), pageOrigin);
-  assert.match(preflight.headers.get("access-control-allow-headers"), /x-formicand-token/);
-  // The observation entry watches this backend from its own page and marks
-  // those reads; a browser needs the marker allowed through the preflight.
-  assert.match(preflight.headers.get("access-control-allow-headers"), /x-formicand-read-only/);
-
-  const allowed = await crossOrigin("GET", "/api/backend", { "x-formicand-token": secondInstance.token });
-  assert.equal(allowed.status, 200);
-  assert.equal(allowed.headers.get("access-control-allow-origin"), pageOrigin);
-  const info = await allowed.json();
-  assert.equal(info.backendId, secondInstance.backendId);
-
-  // An origin that was not named keeps the original same-origin rule.
-  const stranger = await fetch(`${secondInstance.url}/api/backend`, {
-    headers: { origin: "http://127.0.0.1:59999" },
-    signal: AbortSignal.timeout(10_000)
-  });
-  assert.equal(stranger.status, 403);
-
-  // A wildcard is not a trusted origin: it is ignored, never interpreted.
-  const wildcard = await createRoot("formicand-web-origin-wildcard-", {
-    FORMICAND_TRUSTED_CLIENT_ORIGINS: "*"
-  });
-  const wildcardInstance = await startBackend(wildcard);
-  t.after(() => stopQuietly(wildcard));
-  const refused = await fetch(`${wildcardInstance.url}/api/backend`, {
-    headers: { origin: pageOrigin, "x-formicand-token": wildcardInstance.token },
-    signal: AbortSignal.timeout(10_000)
-  });
-  assert.equal(refused.status, 403);
-  assert.equal(refused.headers.get("access-control-allow-origin"), null);
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("access-control-allow-origin"), null);
+  }
 });
 
 test("drafts stay with their backend and a preconnection draft migrates once", async (t) => {

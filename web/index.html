@@ -776,33 +776,25 @@
             <div class="observe-group" data-observe-scope-group>
               <div class="observe-group-head">
                 <span class="observe-group-title">范围</span>
-                <span class="observe-group-spacer"></span>
-                <button
-                  class="observe-group-add"
-                  type="button"
-                  data-observe-add-node
-                  aria-label="添加节点"
-                  title="添加节点"
-                >
-                  <svg class="ui-icon" aria-hidden="true"><use href="#i-plus" /></svg>
-                </button>
               </div>
               <div class="observe-list" data-observe-scope-list role="group" aria-label="观测范围"></div>
             </div>
           </nav>
           <div class="sidebar-bottom">
             <button class="account-row" id="recover-drafts" type="button" hidden>恢复草稿</button>
-            <button
-              class="sidebar-settings"
-              id="user-menu-button"
-              type="button"
-              aria-label="设置"
-              title="设置"
-              aria-controls="settings-entry"
-              aria-expanded="false"
-            >
-              <svg class="ui-icon" aria-hidden="true"><use href="#i-settings" /></svg>
-            </button>
+            <div class="sidebar-settings-actions">
+              <button
+                class="sidebar-settings"
+                id="user-menu-button"
+                type="button"
+                aria-label="设置"
+                title="设置"
+                aria-controls="settings-entry"
+                aria-expanded="false"
+              >
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-settings" /></svg>
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -1241,10 +1233,6 @@
               <div class="settings-group">
                 <div class="settings-group-head">
                   <h2 class="settings-group-title">节点</h2>
-                  <span class="settings-group-spacer"></span>
-                  <button class="settings-link" type="button" id="settings-node-add" hidden>
-                    <svg class="ui-icon" aria-hidden="true"><use href="#i-plus" /></svg><span>添加节点</span>
-                  </button>
                 </div>
                 <div class="node-cards" id="settings-node-cards"></div>
               </div>

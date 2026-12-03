@@ -370,37 +370,6 @@ html[data-theme] .observe-nav {
   color: var(--color-text-3);
   font: 400 12px/1.4 var(--ui-font);
 }
-.observe-group-spacer {
-  flex: 1 1 auto;
-}
-.observe-group-add {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-3);
-  cursor: pointer;
-}
-/* Keep the 14px mark from the design while the hit area stays reachable. */
-.observe-group-add::after {
-  position: absolute;
-  inset: -6px;
-  content: "";
-}
-.observe-group-add .ui-icon {
-  width: 14px;
-  height: 14px;
-}
-.observe-group-add:hover {
-  color: var(--color-text-2);
-}
-.observe-group-add[hidden] {
-  display: none;
-}
 .observe-item {
   display: flex;
   align-items: center;

@@ -464,13 +464,19 @@
   height: 5px;
   accent-color: var(--ui-accent);
 }
+.sidebar-settings-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
 .conversation-sidebar .desktop-update-notice {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 32px;
   height: 32px;
-  margin: 0 0 6px 2px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -653,73 +659,7 @@
   width: 16px;
   height: 16px;
 }
-.settings-node-menu {
-  position: fixed;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 200px;
-  padding: 6px;
-  border: 1px solid var(--popover-edge);
-  border-radius: 10px;
-  background: var(--popover-fill);
-  box-shadow: var(--popover-shadow);
-}
-.settings-node-menu[hidden] {
-  display: none;
-}
-.settings-node-menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--color-text);
-  font: 400 13px/1.4 var(--ui-font);
-  text-align: left;
-  cursor: pointer;
-}
-.settings-node-menu button:hover:not(:disabled) {
-  background: var(--color-surface-3);
-}
-.settings-node-menu button:disabled {
-  color: var(--color-text-3);
-  cursor: default;
-}
-.settings-node-menu button .ui-icon {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  color: var(--color-text-2);
-}
-.settings-node-menu button.is-danger,
-.settings-node-menu button.is-danger .ui-icon {
-  color: var(--ui-danger);
-}
-.node-dialog {
-  width: min(420px, calc(100vw - 32px));
-}
-.node-dialog [hidden] {
-  display: none;
-}
-.node-dialog .project-dialog-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.node-dialog .node-dialog-label {
-  margin-top: 6px;
-  color: var(--color-text-2);
-  font: 400 12px/1.4 var(--ui-font);
-}
-.node-dialog .settings-segmented {
-  align-self: flex-start;
-}
-
-/* A web phone-sized window stacks the navigation over one full-width column. */
+/* A narrow window stacks the navigation over one full-width column. */
 @media (max-width: 639px) {
   .settings-entry {
     grid-template-columns: minmax(0, 1fr);

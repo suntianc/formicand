@@ -208,7 +208,7 @@ test("providers are edited on the model page and the built-in Agents pick from t
 });
 
 test("node connections, tools and members show only the information each section owns", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await expect(page.locator("#composer-input")).toBeVisible();
@@ -226,10 +226,13 @@ test("node connections, tools and members show only the information each section
     await expect(page.locator("#settings-node-local [data-backend-open]")).toHaveCount(1);
     await page.locator("#settings-node-local [data-backend-open]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeVisible();
+    const address = page.getByRole("dialog", { name: "后端" }).getByRole("textbox");
+    await address.press("Enter");
+    await expect(page).toHaveURL(dashboard.base + "/");
+    await expect(address).toBeFocused();
     await page.locator("[data-backend-close]").click();
     await expect(page.getByRole("dialog", { name: "后端" })).toBeHidden();
-    // No remote node is stored yet: only this machine's card and the add action.
-    await expect(page.locator("#settings-node-add")).toBeVisible();
+    await expect(page.locator("#settings-node-add")).toHaveCount(0);
     await expect(page.locator("#settings-node-cards [data-node]")).toHaveCount(1);
 
     await navItem(page, "tools").click();
@@ -291,52 +294,48 @@ test("a refused role change reports the reason and keeps the saved model", async
   }
 });
 
-for (const desktop of [false, true]) {
-  test(`settings keep their rows legible at desktop and narrow widths and show the host update state in ${desktop ? "desktop" : "web"}`, async ({
-    page
-  }, info) => {
-    const dashboard = await startConfiguredDashboard();
-    try {
-      await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
-      if (desktop) {
-        await page.addInitScript(() => {
-          const update = {
-            mode: "source",
-            phase: "failed",
-            currentVersion: "fixture",
-            error: "更新暂不可用，请稍后重试"
-          };
-          window.formicandDesktop = {
-            onPrepareClose() {},
-            updateStatus: async () => update,
-            checkUpdates: async () => update,
-            applyUpdate: async () => update
-          };
-        });
+test("settings keep their rows legible at wide and narrow widths and show the desktop update state", async ({
+  page
+}, info) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
+    await page.addInitScript(() => {
+      const update = {
+        mode: "source",
+        phase: "failed",
+        currentVersion: "fixture",
+        error: "更新暂不可用，请稍后重试"
+      };
+      window.formicandDesktop = {
+        onPrepareClose() {},
+        updateStatus: async () => update,
+        checkUpdates: async () => update,
+        applyUpdate: async () => update
+      };
+    });
+    await page.goto(dashboard.base);
+    for (const width of [1440, 640]) {
+      await page.setViewportSize({ width, height: 760 });
+      const settings = await openSettings(page);
+      await expect(settings.getByRole("heading", { name: "通用", exact: true })).toBeVisible();
+      await expect(settings.locator("[data-update-error]")).toContainText("更新暂不可用");
+      await expectNoHorizontalOverflow(page, settings);
+      for (const row of await settings.locator(".settings-row-copy").all()) {
+        const bounds = await row.boundingBox();
+        if (bounds) expect(bounds.width).toBeGreaterThanOrEqual(100);
       }
-      await page.goto(dashboard.base);
-      for (const width of [1440, 640]) {
-        await page.setViewportSize({ width, height: 760 });
-        const settings = await openSettings(page);
-        await expect(settings.getByRole("heading", { name: "通用", exact: true })).toBeVisible();
-        if (desktop) await expect(settings.locator("[data-update-error]")).toContainText("更新暂不可用");
-        await expectNoHorizontalOverflow(page, settings);
-        for (const row of await settings.locator(".settings-row-copy").all()) {
-          const bounds = await row.boundingBox();
-          if (bounds) expect(bounds.width).toBeGreaterThanOrEqual(100);
-        }
-        await page.screenshot({ path: info.outputPath(`overview-${width}.png`) });
-        await page.locator('[data-settings-section="tools"]').click();
-        await expect(settings.locator("#profile-settings-tools")).toContainText("联网搜索");
-        await expect(settings.locator("#profile-settings-tools")).toContainText("窗口访问");
-        await page.locator("#settings-back").click();
-        await expect(settings).toBeHidden();
-      }
-    } finally {
-      await dashboard.stop();
+      await page.screenshot({ path: info.outputPath(`overview-${width}.png`) });
+      await page.locator('[data-settings-section="tools"]').click();
+      await expect(settings.locator("#profile-settings-tools")).toContainText("联网搜索");
+      await expect(settings.locator("#profile-settings-tools")).toContainText("窗口访问");
+      await page.locator("#settings-back").click();
+      await expect(settings).toBeHidden();
     }
-  });
-}
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 for (const theme of ["dark", "light"]) {
   test(`settings and their sub-pages stay contained and reachable in ${theme}`, async ({

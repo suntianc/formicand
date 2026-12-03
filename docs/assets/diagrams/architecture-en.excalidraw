@@ -551,12 +551,12 @@
       "strokeColor": "#1e1e1e",
       "backgroundColor": "transparent",
       "fillStyle": "solid",
-      "text": "Local / Remote Backend\nShared ~/.formicand/",
+      "text": "Selected Local Backend\nShared ~/.formicand/",
       "fontSize": 15,
       "fontFamily": 1,
       "textAlign": "center",
       "verticalAlign": "middle",
-      "originalText": "Local / Remote Backend\nShared ~/.formicand/",
+      "originalText": "Selected Local Backend\nShared ~/.formicand/",
       "lineHeight": 1.3
     },
     {

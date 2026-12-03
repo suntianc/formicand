@@ -93,7 +93,7 @@ test("desktop search consumes the repeated system search shortcut", async () => 
   }
 });
 
-test("Windows shows spaced Ctrl shortcuts and a flat add-node header", async () => {
+test("Windows shows spaced Ctrl shortcuts and the current node in settings", async () => {
   test.skip(process.platform !== "win32", "Requires the Windows desktop shell");
   const { native, page, root } = await bootDesktop();
   try {
@@ -114,11 +114,8 @@ test("Windows shows spaced Ctrl shortcuts and a flat add-node header", async () 
     await page.keyboard.press("Escape");
     await page.locator("#user-menu-button").click();
     await page.locator('[data-settings-section="nodes"]').click();
-    const add = page.locator("#settings-node-add");
-    await expect(add).toBeVisible();
-    await expect(add.locator("..")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await add.click();
-    await expect(page.locator("#node-address")).toBeVisible();
+    await expect(page.locator("#settings-node-cards [data-local-node]")).toBeVisible();
+    await expect(page.locator("#settings-node-cards [data-node]")).toHaveCount(1);
   } finally {
     await quitDesktop(native);
     await stopNativeBackend(root);

@@ -141,3 +141,145 @@ test("a refused source update leaves the draft editable and offers retry", async
     await dashboard.stop();
   }
 });
+
+test("a reloaded source App waits for backend recovery and then offers restart retry", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "source", "source");
+    await page.goto(dashboard.base);
+    await page.locator("#composer-input").fill("恢复服务后保留的草稿");
+    await page.locator("#user-menu-button").click();
+    await expect(page.locator("[data-update-apply]")).toBeVisible();
+    await page.evaluate(() => window.__updateStatus({ rebuildRequired: true }));
+    await expect(page.locator("[data-update-message]")).toContainText("重新构建 App");
+    await page.evaluate(() =>
+      window.__updateStatus({
+        phase: "error",
+        updated: true,
+        busy: true,
+        applying: true,
+        error: "无法启动重开助手，请重试"
+      })
+    );
+    await expect(page.locator("#settings-back")).toBeDisabled();
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
+    await page.evaluate(() => window.__updateStatus({ busy: false, applying: false }));
+    await expect(page.locator("#settings-back")).toBeEnabled();
+    await expect(page.locator("[data-update-apply]")).toBeEnabled();
+    await expect(page.locator("[data-update-error]")).toContainText("请重试");
+    await page.locator("#settings-back").click();
+    await expect(page.locator("#composer-input")).toHaveValue("恢复服务后保留的草稿");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("automatic update events show a circular reminder above settings with keyboard access", async ({
+  page
+}, testInfo) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "source", "source", { availableOnCheck: false });
+    await page.goto(dashboard.base);
+    const notice = page.locator("[data-update-notice]");
+    await expect(notice).toBeHidden();
+    await expect.poll(() => page.evaluate(() => window.__updateCalls)).toEqual([["check", {}]]);
+    await page.evaluate(() =>
+      window.__updateStatus({
+        phase: "available",
+        available: true,
+        version: "0.1.3"
+      })
+    );
+    await expect(notice).toBeVisible();
+    await expect(page.locator("#settings-entry")).toBeHidden();
+    await expect(notice).toHaveAccessibleName("发现更新，查看 Formicand 更新");
+    await expect(notice).toHaveCSS("border-radius", "50%");
+    // The reminder uses the theme text token; assert the resolved token, not a literal.
+    const reminderBackground = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.backgroundColor = "var(--ui-text)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    });
+    await expect(notice).toHaveCSS("background-color", reminderBackground);
+    const reminderBox = await notice.boundingBox();
+    const settingsBox = await page.locator("#user-menu-button").boundingBox();
+    expect(reminderBox.width).toBe(32);
+    expect(reminderBox.height).toBe(32);
+    expect(reminderBox.y + reminderBox.height).toBeLessThanOrEqual(settingsBox.y);
+    await page.screenshot({ path: testInfo.outputPath("sidebar-update-reminder.png") });
+    await notice.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#settings-entry")).toBeVisible();
+    await expect(page.getByRole("button", { name: "更新并重启", exact: true })).toBeFocused();
+    expect(await page.evaluate(() => window.__updateCalls)).toEqual([["check", {}]]);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#settings-entry")).toBeHidden();
+    await expect(notice).toBeFocused();
+    await page.evaluate(() => window.__updateStatus({ phase: "up-to-date", available: false }));
+    await expect(notice).toBeHidden();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("idle settings offer a single check action and check failures remain retryable", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "source", "source", { availableOnCheck: false });
+    await page.goto(dashboard.base);
+    await page.locator("#user-menu-button").click();
+    const check = page.getByRole("button", { name: "检查更新", exact: true });
+    await expect(check).toBeVisible();
+    await expect(page.locator(".desktop-updates button")).toHaveCount(1);
+    await page.evaluate(() => {
+      window.__checkError = "网络暂时不可用，请重试";
+    });
+    await check.click();
+    await expect(page.locator("[data-update-error]")).toContainText("网络暂时不可用");
+    await expect(check).toBeEnabled();
+    await expect(page.locator("[data-update-notice]")).toBeHidden();
+    await page.evaluate(() => {
+      window.__checkError = undefined;
+    });
+    await check.click();
+    await expect(page.locator("[data-update-error]")).toBeHidden();
+    await expect(page.locator("[data-update-message]")).toHaveText("已是最新版本。");
+    expect(await page.evaluate(() => window.__updateCalls)).toEqual([
+      ["check", {}],
+      ["check", {}],
+      ["check", {}]
+    ]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("update details stay reachable on narrow screens", async ({ page }, testInfo) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "source", "source");
+    await page.goto(dashboard.base);
+    for (const width of [640]) {
+      await page.setViewportSize({ width, height: 600 });
+      await page.locator("[data-update-notice]").click();
+      const dialog = page.locator("#settings-entry");
+      await expect(dialog).toBeVisible();
+      const action = page.getByRole("button", { name: "更新并重启", exact: true });
+      await expect(action).toBeInViewport();
+      expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(
+        await page.locator(".desktop-updates").evaluate((node) => node.scrollWidth <= node.clientWidth)
+      ).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`updates-${width}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(page.locator("[data-update-notice]")).toBeFocused();
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});

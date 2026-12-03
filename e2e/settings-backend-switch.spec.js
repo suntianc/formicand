@@ -4,17 +4,6 @@ import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { saveTestConnection } from "../test/model-provider-fixture.mjs";
 import { openModelSettings } from "./model-provider-ui.js";
 import { openWebSearchSettings } from "./settings-helper.js";
-import { createServer } from "node:net";
-import { once } from "node:events";
-
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 async function post(base, path, body) {
   const response = await fixtureFetch(`${base}${path}`, {
@@ -38,22 +27,10 @@ const request = (base) => async (path, body) => {
 test("desktop navigation drops unsaved settings without sending them to another backend", async ({
   page
 }) => {
-  const portA = await freePort();
-  let portB = await freePort();
-  while (portA === portB) portB = await freePort();
-  const origins = `http://127.0.0.1:${portA},http://127.0.0.1:${portB}`;
-  const a = await startDashboard({
-    defaultProject: false,
-    port: portA,
-    env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-  });
+  const a = await startDashboard({ defaultProject: false });
   let b;
   try {
-    b = await startDashboard({
-      defaultProject: false,
-      port: portB,
-      env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-    });
+    b = await startDashboard({ defaultProject: false });
     for (const [backend, name] of [
       [a, "a"],
       [b, "b"]

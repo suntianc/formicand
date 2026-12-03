@@ -93,11 +93,7 @@ export async function startDashboard({
   let base = `http://127.0.0.1:${port}`;
   const token = env.FORMICAND_API_TOKEN?.trim() || randomBytes(32).toString("hex");
   const launch = () => {
-    launchOptions.env.FORMICAND_API_TOKEN = registerFixtureBackend(
-      base,
-      token,
-      env.FORMICAND_TRUSTED_CLIENT_ORIGINS
-    );
+    launchOptions.env.FORMICAND_API_TOKEN = registerFixtureBackend(base, token);
     const dashboardProcess = spawn(process.execPath, ["dist/src/cli/backend.js", "serve"], launchOptions);
     dashboardProcess.stdout.on("data", record);
     dashboardProcess.stderr.on("data", record);

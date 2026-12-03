@@ -18,7 +18,7 @@
 
 <p align="center">
   <strong>A multi-agent workbench organized around domain workspaces.</strong><br>
-  Our long-term goal is dedicated workspaces for different kinds of work — coding, design, writing and more (with non-coding workspaces geared toward local-first personal workflows). Today we focus first on <b>Coding</b>: your personal coding agent team supporting both internal self-driven development and automated external delivery, with clients that connect to local or remote backends.<br>
+  Our long-term goal is dedicated workspaces for different kinds of work — coding, design, writing and more (with non-coding workspaces geared toward local-first personal workflows). Today we focus first on <b>Coding</b>: your personal coding agent team supporting both internal self-driven development and automated external delivery, with a desktop client connected to a local backend.<br>
   Your data and credentials stay under your control, and you connect your own model services.
 </p>
 
@@ -39,11 +39,11 @@
 
 Formicand pairs a general-purpose multi-agent runtime with **domain-specific workspaces**:
 
-| Layer                                           | Direction & Current State                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Ultimate Goal · Domain Workspaces**           | Dedicated workspaces tailored to different types of work — **coding, design, writing**, and beyond. Beyond coding, workspaces like design and writing will be **local-first**, collaborating closely around your local files, browser and desktop apps.                                                                                                                                                                                                                                             |
-| **First Scenario · Personal Coding Agent Team** | **Coding (Code) is the first end-to-end scenario implemented today**: supports both **internal self-driven development** and **automated external demand delivery**, featuring a requirement ledger & board, ticket freeze, isolated `git worktree` development, independent Reviewer verification & rework, and clients that connect to local or remote backends. _(External demand intake channels are still in development; external Main capacity slots and board hooks are already in place.)_ |
-| **Shared Multi-Agent Core**                     | Resident Main + isolated Subagent processes (with Q&A and peer messaging), durable queue & crash recovery, user/project memory, custom Agents & skills, MCP, web search, **Computer Use**, and open provider support using your own model services.                                                                                                                                                                                                                                                 |
+| Layer                                           | Direction & Current State                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Ultimate Goal · Domain Workspaces**           | Dedicated workspaces tailored to different types of work — **coding, design, writing**, and beyond. Beyond coding, workspaces like design and writing will be **local-first**, collaborating closely around your local files, browser and desktop apps.                                                                                                                                                                                                                                          |
+| **First Scenario · Personal Coding Agent Team** | **Coding (Code) is the first end-to-end scenario implemented today**: supports both **internal self-driven development** and **automated external demand delivery**, featuring a requirement ledger & board, ticket freeze, isolated `git worktree` development, independent Reviewer verification & rework, and a desktop client connected to a local backend. _(External demand intake channels are still in development; external Main capacity slots and board hooks are already in place.)_ |
+| **Shared Multi-Agent Core**                     | Resident Main + isolated Subagent processes (with Q&A and peer messaging), durable queue & crash recovery, user/project memory, custom Agents & skills, MCP, web search, **Computer Use**, and open provider support using your own model services.                                                                                                                                                                                                                                              |
 
 ### Platform support
 
@@ -65,22 +65,9 @@ Run your personal coding agent team in one view — converse with Main, monitor 
   <img src="docs/assets/screenshots/workspace-en.png" alt="Formicand coding workspace and right-hand requirement delivery panel" width="100%">
 </p>
 
-### Remote Backend Observation & Live Pulse Lanes
+### Observe the selected backend
 
-Connect clients to both your local machine (internal) and remote backends (external resident/continuation capacity slots) to observe delivery progress and live Main/Subagent activity:
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/assets/screenshots/observe-overview-en.png" alt="Observation overview with local and remote node cards and phase matrix" width="100%">
-      <p align="center"><sub><b>Observe · Overview</b> — Local &amp; remote node health, phase matrix &amp; pending actions</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/assets/screenshots/observe-pulse-en.png" alt="Live pulse lanes for Main and Subagents" width="100%">
-      <p align="center"><sub><b>Observe · Runs</b> — Live activity pulse lanes for Main, Executor &amp; Reviewer</sub></p>
-    </td>
-  </tr>
-</table>
+Observe shows delivery stages, pending work and live Main and Subagent activity across projects on the current local backend. Choosing another backend in desktop settings switches both Work and Observe.
 
 ---
 
@@ -376,21 +363,20 @@ All times are in milliseconds. When `mainIdleTimeoutMs` elapses with no turn or 
 
 ### Environment variables
 
-| Variable                                                            | Purpose                                                          |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `FORMICAND_CONFIG`                                                  | Configuration file                                               |
-| `FORMICAND_HOME`                                                    | Data directory, `~/.formicand` by default                        |
-| `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY`      | Override address, model and key                                  |
-| `FORMICAND_MODEL_API`                                               | Override the format; same values as `api`                        |
-| `FORMICAND_SUPPORTS_IMAGES`                                         | `1` enables, `0` disables image input                            |
-| `FORMICAND_REASONING_EFFORT`                                        | Reasoning effort                                                 |
-| `FORMICAND_WORKSPACE`                                               | Task data directory, `~/.formicand/workspace` by default         |
-| `FORMICAND_PROJECT_DIR`                                             | The project folder Main edits and runs commands in               |
-| `FORMICAND_UI_PORT`                                                 | Optional local backend port (automatically selected by default)  |
-| `FORMICAND_PROJECT_DATA_ENGINE`                                     | Project data engine: `sqlite` or `postgres`                      |
-| `FORMICAND_PROJECT_DATA_SQLITE` / `FORMICAND_PROJECT_DATA_URL`      | SQLite file path / PostgreSQL address                            |
-| `FORMICAND_PROJECT_DATA_AUTHORITY` / `FORMICAND_PROJECT_DATA_TOKEN` | Shared project data address / credential                         |
-| `FORMICAND_TRUSTED_CLIENT_ORIGINS`                                  | Local page origins allowed to reach the backend, comma separated |
+| Variable                                                            | Purpose                                                         |
+| ------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `FORMICAND_CONFIG`                                                  | Configuration file                                              |
+| `FORMICAND_HOME`                                                    | Data directory, `~/.formicand` by default                       |
+| `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY`      | Override address, model and key                                 |
+| `FORMICAND_MODEL_API`                                               | Override the format; same values as `api`                       |
+| `FORMICAND_SUPPORTS_IMAGES`                                         | `1` enables, `0` disables image input                           |
+| `FORMICAND_REASONING_EFFORT`                                        | Reasoning effort                                                |
+| `FORMICAND_WORKSPACE`                                               | Task data directory, `~/.formicand/workspace` by default        |
+| `FORMICAND_PROJECT_DIR`                                             | The project folder Main edits and runs commands in              |
+| `FORMICAND_UI_PORT`                                                 | Optional local backend port (automatically selected by default) |
+| `FORMICAND_PROJECT_DATA_ENGINE`                                     | Project data engine: `sqlite` or `postgres`                     |
+| `FORMICAND_PROJECT_DATA_SQLITE` / `FORMICAND_PROJECT_DATA_URL`      | SQLite file path / PostgreSQL address                           |
+| `FORMICAND_PROJECT_DATA_AUTHORITY` / `FORMICAND_PROJECT_DATA_TOKEN` | Shared project data address / credential                        |
 
 Other `FORMICAND_` variables are internal inter-process values and do not need manual setting.
 

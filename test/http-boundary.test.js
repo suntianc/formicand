@@ -2,22 +2,14 @@ import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { test } from "node:test";
-import { readJsonBody } from "../dist/src/dashboard/http.js";
+import { readJsonBody, localRequestUrl } from "../dist/src/dashboard/http.js";
 import { LocalAccess } from "../dist/src/dashboard/local-access.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDashboard } from "./dashboard-fixture.mjs";
 
-async function localAdmission(t) {
-  const root = await mkdtemp(join(tmpdir(), "formicand-http-admission-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const access = new LocalAccess(root, () => "native-test-session");
-  return (request, base) => access.admit(request, base).url;
-}
-
-test("the local boundary validates Host, Origin and browser site before routing", async (t) => {
-  const localRequestUrl = await localAdmission(t);
+test("the local boundary validates Host, Origin and browser site before routing", () => {
   const base = "http://127.0.0.1:3880";
   const request = (headers, url = "/api/tasks") => ({
     headers: { "x-formicand-token": "native-test-session", ...headers },
@@ -57,6 +49,7 @@ test("every Dashboard surface rejects cross-origin access and no longer exposes 
   for (const path of ["/", "/app.js", "/styles.css", "/assets/ui.css"])
     assert.equal((await globalThis.fetch(server.base + path)).status, 404, path);
   assert.equal((await globalThis.fetch(server.base + "/api/tasks")).status, 401);
+  assert.equal((await globalThis.fetch(server.base + "/api/tasks", { method: "OPTIONS" })).status, 204);
   for (const endpoint of ["/api/tasks", "/api/models"]) {
     const blocked = await fixtureFetch(`${server.base}${endpoint}`, {
       headers: { origin: "https://attacker.invalid" }
@@ -93,16 +86,27 @@ test("routes validate request shape and size", async (t) => {
   assert.equal(tooLarge.status, 413);
 });
 
-test("the backend authenticates header clients and session cookies", async (t) => {
-  const admit = await localAdmission(t);
-  const base = "http://127.0.0.1:3880";
-  const request = (headers) => ({ headers: { host: "127.0.0.1:3880", ...headers }, url: "/api/tasks" });
-  for (const headers of [{}, { "x-formicand-token": "wrong" }, { cookie: "formicand-session=wrong" }])
-    assert.throws(() => admit(request(headers), base), { status: 401 });
-  assert.doesNotThrow(() => admit(request({ "x-formicand-token": "native-test-session" }), base));
-  assert.doesNotThrow(() =>
-    admit(request({ cookie: "other=value; formicand-session=native-test-session" }), base)
-  );
+test("only a verified credential supplies a principal, including for direct callers", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-http-principal-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const access = new LocalAccess(root, () => "native-test-session");
+  const principal = (headers) => access.principalOf({ headers });
+  for (const headers of [
+    {},
+    { "x-formicand-token": "wrong" },
+    { cookie: "formicand-session=native-test-session" }
+  ])
+    assert.throws(() => principal(headers), { status: 401, code: "unauthorized" });
+  const host = principal({ authorization: "Bearer native-test-session" });
+  assert.equal(host.kind, "host");
+  const session = await access.authorize(host, { clientName: "fixture", protocolVersion: "1.0" });
+  assert.equal(principal({ "x-formicand-token": session.token }).sessionId, session.summary.sessionId);
+  assert.equal(principal({ "x-formicand-token": access.runCredential() }).kind, "session");
+  await access.revoke(host, session.summary.sessionId);
+  assert.throws(() => principal({ "x-formicand-token": session.token }), {
+    status: 401,
+    code: "session_revoked"
+  });
 });
 
 test("the task list and task detail exclude dynamic responses from the browser cache", async (t) => {

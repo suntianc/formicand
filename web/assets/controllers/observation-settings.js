@@ -14,8 +14,6 @@ export function createObservationSettings({
   $,
   api,
   management,
-  storage,
-  sessionStorage,
   isOnline,
   snapshot,
   visibleProjects,
@@ -24,16 +22,7 @@ export function createObservationSettings({
   beginNewConversation,
   showToast
 }) {
-  /**
-   * The observation entry's read-only port.
-   *
-   * The local node is the page's existing client; every remote node gets one of
-   * its own, stored per origin, so a token or failure never crosses nodes. The
-   * work entry keeps using only the local client above.
-   */
   const observeData = createObserveData({
-    storage,
-    sessionStorage,
     local: {
       origin: location.origin,
       name: ui("本机"),
@@ -57,15 +46,8 @@ export function createObservationSettings({
     root: $("#settings-entry"),
     app: $("#app-layout"),
     api,
-    showToast,
     nodes: () => observeData.nodes(),
-    members: () => [{ id: "self", name: ui("我"), owner: true }],
-    addNode: (input) => observeData.addNode(input),
-    renameNode: (origin, name) => observeData.renameNode(origin, name),
-    reauthorizeNode: (origin) => observeData.reauthorizeNode(origin),
-    reconnectNode: (origin) => observeData.reconnectNode(origin),
-    disconnectNode: (origin) => observeData.disconnectNode(origin),
-    removeNode: (origin) => observeData.removeNode(origin)
+    members: () => [{ id: "self", name: ui("我"), owner: true }]
   });
   const agentSettings = createAgentSettings({
     panel: $('[data-settings-panel="agents"]'),
@@ -114,12 +96,11 @@ export function createObservationSettings({
   const observeSidebar = createObserveSidebar({
     root: $(".observe-nav"),
     pane: $("#observe-entry"),
-    data: observeData,
-    addNode: () => settingsPages.addNodeDialog()
+    data: observeData
   });
   /**
    * The observation requirement view reads through the same port: the list, its
-   * phase tabs and the detail are one read-only view of every connected node.
+   * phase tabs and the detail are one read-only view of the selected backend.
    */
   const observeRequirements = createObserveRequirements({
     pane: $("#observe-entry"),

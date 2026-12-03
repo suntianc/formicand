@@ -96,6 +96,10 @@ export async function seedPulseLane(
       `${JSON.stringify(
         subagents.map((subagent) => ({
           stepId: `call-${subagent.agentId}`,
+          taskId,
+          runId,
+          importance: "normal",
+          attempts: 1,
           agentId: subagent.agentId,
           status: subagent.state,
           createdAt: new Date(clock.at(subagent.from)).toISOString(),

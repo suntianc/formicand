@@ -1,29 +1,11 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedRequirement } from "./p45-requirement-fixture.js";
 import { createProject, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
 
-/**
- * The observation requirement list aggregates every connected node.
- *
- * Two real backends hold different requirements in different phases; the list
- * must count them under the same phase tabs, narrow by node, project and text,
- * and read a delivered requirement as delivered instead of in progress.
- */
 test.setTimeout(180_000);
-
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const port = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 async function publishNeed(page, dashboard, projectId, { requestId, title }) {
   const response = await fixtureRequest(
@@ -45,34 +27,22 @@ async function publishNeed(page, dashboard, projectId, { requestId, title }) {
 
 const tabCount = (page, id) => page.locator(`[data-observe-tab="${id}"] .or-tab-count`);
 
-test("two nodes' requirements aggregate with phase counts and scope filters", async ({ page }) => {
-  const portA = await freePort();
-  let portB = await freePort();
-  while (portB === portA) portB = await freePort();
-  const origins = `http://127.0.0.1:${portA},http://127.0.0.1:${portB}`;
-  const node = await startConfiguredDashboard({
-    port: portA,
-    defaultProject: false,
-    env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-  });
-  let remote;
+test("two projects on the selected node share a list with phase counts and scope filters", async ({
+  page
+}) => {
+  const node = await startConfiguredDashboard({ defaultProject: false });
   try {
-    remote = await startDashboard({
-      port: portB,
-      defaultProject: false,
-      env: { FORMICAND_TRUSTED_CLIENT_ORIGINS: origins }
-    });
     const localProject = await createProject(page, node, "本机项目", `${node.root}/local-project`);
-    const remoteProject = await createProject(page, remote, "远程项目", `${remote.root}/remote-project`);
+    const secondProject = await createProject(page, node, "报表项目", `${node.root}/remote-project`);
     await configureMerge(page, node, localProject, `${node.root}/local-project`);
-    await configureMerge(page, remote, remoteProject, `${remote.root}/remote-project`);
+    await configureMerge(page, node, secondProject, `${node.root}/remote-project`);
 
     await seedRequirement(page, node, localProject, { phase: "delivered", title: "本机已交付" });
     await seedRequirement(page, node, localProject, { phase: "review", title: "本机审查中" });
-    await seedRequirement(page, remote, remoteProject, { phase: "merged", title: "远程已合入" });
-    await publishNeed(page, remote, remoteProject.projectId, {
+    await seedRequirement(page, node, secondProject, { phase: "merged", title: "报表已合入" });
+    await publishNeed(page, node, secondProject.projectId, {
       requestId: "remote-pending",
-      title: "远程待认领"
+      title: "报表待认领"
     });
     // A Main blocked on a person's answer is its own tab, not a phase.
     const waiting = await seedRequirement(page, node, localProject, {
@@ -87,23 +57,13 @@ test("two nodes' requirements aggregate with phase counts and scope filters", as
     });
 
     await page.goto(node.base);
-    // The second node joins from the settings page, as a person would.
-    await page.locator("#user-menu-button").click();
-    await page.locator('[data-settings-section="nodes"]').click();
-    await page.locator("#settings-node-add").click();
-    const dialog = page.getByRole("dialog", { name: "添加节点" });
-    await dialog.locator("#node-address").fill(remote.base);
-    await dialog.locator("#node-name").fill("远程节点");
-    await dialog.locator("#node-submit").click();
-    await expect(dialog).toBeHidden();
-    await page.locator("#settings-back").click();
     await page.getByRole("tab", { name: "观测", exact: true }).click();
     await page.locator('[data-observe-view="requirements"]').click();
 
     const rows = page.locator("[data-observe-requirement]");
     await expect(rows).toHaveCount(5);
-    // Both nodes contribute to one list.
-    for (const title of ["本机已交付", "本机审查中", "远程已合入", "远程待认领", "本机等待回复"])
+    // Both projects contribute to one list.
+    for (const title of ["本机已交付", "本机审查中", "报表已合入", "报表待认领", "本机等待回复"])
       await expect(rows.filter({ hasText: title })).toHaveCount(1);
 
     // Phase tabs count the same rows.
@@ -121,7 +81,7 @@ test("two nodes' requirements aggregate with phase counts and scope filters", as
     await page.locator('[data-observe-tab="active"]').click();
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: "本机已交付" })).toHaveCount(0);
-    await expect(rows.filter({ hasText: "远程已合入" })).toContainText("已合入");
+    await expect(rows.filter({ hasText: "报表已合入" })).toContainText("已合入");
     await expect(rows.filter({ hasText: "本机审查中" })).toContainText("审查中");
 
     await page.locator('[data-observe-tab="waiting"]').click();
@@ -131,12 +91,12 @@ test("two nodes' requirements aggregate with phase counts and scope filters", as
 
     await page.locator('[data-observe-tab="pending"]').click();
     await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText("远程待认领");
+    await expect(rows.first()).toContainText("报表待认领");
     await expect(rows.first()).toContainText("看板");
 
     // Searching narrows the list and the counts that belong to it.
     await page.locator('[data-observe-tab="all"]').click();
-    await page.locator("[data-observe-search]").fill("远程");
+    await page.locator("[data-observe-search]").fill("报表");
     await expect(rows).toHaveCount(2);
     await expect(tabCount(page, "all")).toHaveText("2");
     await page.locator("[data-observe-search]").fill("没有这个需求");
@@ -146,24 +106,20 @@ test("two nodes' requirements aggregate with phase counts and scope filters", as
     await expect(rows).toHaveCount(5);
 
     // Scoping by node keeps only that node's requirements and projects.
-    await page.locator(`button[data-observe-node="${remote.base}"]`).click();
-    await expect(page.locator(`button[data-observe-node="${remote.base}"]`)).toHaveAttribute(
+    await page.locator(`button[data-observe-node="${node.base}"]`).click();
+    await expect(page.locator(`button[data-observe-node="${node.base}"]`)).toHaveAttribute(
       "aria-current",
       "true"
     );
-    await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: "本机已交付" })).toHaveCount(0);
-    await expect(tabCount(page, "all")).toHaveText("2");
-    await expect(tabCount(page, "delivered")).toHaveText("0");
 
     // Scoping by project narrows further and titles the panel with the project.
-    await page.locator(`button[data-observe-project="${remoteProject.projectId}"]`).click();
+    await page.locator(`button[data-observe-project="${secondProject.projectId}"]`).click();
     await expect(page.locator("#observe-entry")).toHaveAttribute(
       "data-observe-project",
-      remoteProject.projectId
+      secondProject.projectId
     );
     await expect(rows).toHaveCount(2);
-    await expect(page.locator("#observe-title")).toHaveText("需求 · 远程项目");
+    await expect(page.locator("#observe-title")).toHaveText("需求 · 报表项目");
 
     // 全部 clears the scope and brings every row back.
     await page.locator("[data-observe-all]").click();
@@ -171,10 +127,10 @@ test("two nodes' requirements aggregate with phase counts and scope filters", as
     await expect(page.locator("#observe-title")).toHaveText("需求");
 
     // The handling session and the merge commit come from the records.
-    const merged = rows.filter({ hasText: "远程已合入" });
-    await expect(merged.locator(".or-col-session")).toHaveText("远程已合入");
+    const merged = rows.filter({ hasText: "报表已合入" });
+    await expect(merged.locator(".or-col-session")).toHaveText("报表已合入");
     await expect(merged.locator(".or-col-commit")).toHaveText(/^[0-9a-f]{8}$/);
-    await expect(rows.filter({ hasText: "远程待认领" }).locator(".or-col-session")).toHaveText("—");
+    await expect(rows.filter({ hasText: "报表待认领" }).locator(".or-col-session")).toHaveText("—");
 
     // Publishing from the list keeps the board's behaviour: one external need
     // that appears as 待认领 in the project it was published to.
@@ -191,13 +147,12 @@ test("two nodes' requirements aggregate with phase counts and scope filters", as
     await expect(published.locator(".or-pill")).toHaveText("待认领");
     await expect(tabCount(page, "pending")).toHaveText("2");
   } finally {
-    await remote?.stop();
     await node.stop();
   }
 });
 
 test("a long list reads each project's phases once and draws more rows as it scrolls", async ({ page }) => {
-  const node = await startDashboard({ defaultProject: false });
+  const node = await startConfiguredDashboard({ defaultProject: false });
   try {
     const project = await createProject(page, node, "长列表项目", `${node.root}/long-project`);
     const path = `/api/projects/${encodeURIComponent(project.projectId)}/ledger`;

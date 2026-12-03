@@ -14,7 +14,6 @@ const overlays = [
   "model-menu",
   "toast",
   "toast-card",
-  "settings-node-menu",
   "add-project-dialog",
   "artifact-drawer"
 ];

@@ -2,14 +2,7 @@ import { RequestInputError } from "../domain/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import type { ModelLevels } from "../runtime/model-levels.js";
-import {
-  applyTrustedClientCors,
-  HttpError,
-  readJsonBody,
-  responseSignal,
-  sendJson,
-  trustedClientOrigin
-} from "./http.js";
+import { HttpError, readJsonBody, localRequestUrl, responseSignal, sendJson } from "./http.js";
 import { protocolInfo } from "./backend-protocol.js";
 import type { CatalogEvents } from "./catalog-events.js";
 import type { LocalAccess } from "./local-access.js";
@@ -167,6 +160,7 @@ export function createDashboardHandler(
   const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
+      const url = localRequestUrl(request, dashboardUrl);
       if (request.url === "/api/host/computer" || request.url === "/api/host/computer/connect") {
         if (request.method !== "POST") throw new HttpError(405, "method not allowed");
         if (
@@ -177,7 +171,7 @@ export function createDashboardHandler(
           !request.headers["x-formicand-token"]
         )
           throw new HttpError(403, "需要本地连接凭据", "host_credential_required");
-        const { principal } = ports.access.admit(request, dashboardUrl);
+        const principal = ports.access.principalOf(request);
         if (!ports.computerHostRequest) throw new HttpError(404, "窗口访问不可用");
         const body = await readJsonBody(request, 16 * 1024);
         const identity = ports.backendInfo();
@@ -215,16 +209,16 @@ export function createDashboardHandler(
         if (!response.destroyed) sendJson(response, 200, { ...identity, result });
         return;
       }
-      const { url, principal } = ports.access.admit(request, dashboardUrl);
-      // A renderer attached to another trusted local backend reads this response
-      // through CORS. Same-origin requests get no extra headers.
-      const trustedOrigin = trustedClientOrigin(request);
-      if (trustedOrigin) applyTrustedClientCors(response, trustedOrigin);
-      if (request.method === "OPTIONS" && url.pathname.startsWith("/api/")) {
+      if (!url.pathname.startsWith("/api/")) {
+        sendJson(response, 404, { error: "not found" });
+        return;
+      }
+      if (request.method === "OPTIONS") {
         response.writeHead(204);
         response.end();
         return;
       }
+      const principal = ports.access.principalOf(request);
       // Identity read-only: a host uses it to confirm that the process it
       // recorded is the one answering here, never to learn configuration.
       if (request.method === "GET" && url.pathname === "/api/backend") {

@@ -25,17 +25,16 @@ export function createBackendConnection({ management, settingsHost, showToast, o
   const panel = document.createElement("div");
   panel.className = "modal-backdrop settings-backdrop";
   panel.hidden = true;
-  panel.innerHTML = ui`<section class="modal-card model-settings-card settings-card" role="dialog" aria-modal="true" aria-labelledby="backend-title"><header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div><h2 id="backend-title">后端</h2></div><button class="settings-nav-button" type="button" data-backend-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header><form class="settings-form"><div class="settings-scroll settings-form-content"><p class="settings-status" data-backend-state role="status"></p><label class="settings-field">后端地址<input name="baseUrl" type="url" readonly></label></div><div class="settings-feedback"><p data-backend-error role="alert"></p></div><footer class="modal-actions"><button type="button" class="app-button is-primary" data-backend-choose>选择本地后端</button></footer></form></section>`;
+  panel.innerHTML = ui`<section class="modal-card model-settings-card settings-card" role="dialog" aria-modal="true" aria-labelledby="backend-title"><header class="settings-heading"><button class="settings-nav-button" type="button" data-settings-back aria-label="返回设置" title="返回设置">${icon("chevron-left")}</button><div><h2 id="backend-title">后端</h2></div><button class="settings-nav-button" type="button" data-backend-close aria-label="关闭设置" title="关闭设置">${icon("close")}</button></header><div class="settings-form"><div class="settings-scroll settings-form-content"><p class="settings-status" data-backend-state role="status"></p><label class="settings-field">后端地址<input name="baseUrl" type="url" readonly></label></div><div class="settings-feedback"><p data-backend-error role="alert"></p></div><footer class="modal-actions"><button type="button" class="app-button is-primary" data-backend-choose>选择本地后端</button></footer></div></section>`;
   document.body.append(panel);
-  const form = panel.querySelector("form");
-  const input = form.querySelector('[name="baseUrl"]');
+  const input = panel.querySelector('[name="baseUrl"]');
   const stateLine = panel.querySelector("[data-backend-state]");
   const errorLine = panel.querySelector("[data-backend-error]");
   const dialog = createSettingsModal(panel, panel.querySelector("[data-backend-close]"), {
     host: settingsHost,
     returnFocus: () => row.querySelector("[data-backend-open]").focus()
   });
-  const desktopBackend = window.formicandDesktop?.backend;
+  const desktopBackend = window.formicandDesktop.backend;
   let current = management.state();
   let busy = false;
   let offline = false;
@@ -131,7 +130,7 @@ export function createBackendConnection({ management, settingsHost, showToast, o
 
   panel.querySelector("[data-backend-choose]").addEventListener("click", async () => {
     if (busy) return;
-    const choose = form.querySelector("[data-backend-choose]");
+    const choose = panel.querySelector("[data-backend-choose]");
     choose.disabled = true;
     choose.setAttribute("aria-busy", "true");
     busy = true;

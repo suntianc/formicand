@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 // Only origins belonging to a live fixture in this process may receive a credential.
 const backends = new Map();
 
-export function registerFixtureBackend(origin, token = randomBytes(32).toString("hex"), trustedOrigins = "") {
-  backends.set(origin, { token, trustedOrigins: trustedOrigins.split(",").filter(Boolean) });
+export function registerFixtureBackend(origin, token = randomBytes(32).toString("hex")) {
+  backends.set(origin, { token });
   return token;
 }
 

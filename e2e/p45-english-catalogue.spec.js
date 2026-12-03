@@ -144,12 +144,14 @@ test("the work entry, sidebar, new session and add-project dialog read English",
 });
 
 test("all six settings sections and their dialogs read English", async ({ page }) => {
-  const dashboard = await startDashboard({ config: MODEL_CONFIG });
+  const dashboard = await startConfiguredDashboard({ config: MODEL_CONFIG });
   // The host's real computer-use state (a locked screen, granted permissions)
   // carries its own native wording; this catalogue check pins a neutral one.
-  await page.route("**/api/computer/status", (route) =>
-    route.fulfill({ json: { available: false, controlAvailable: false } })
-  );
+  let status = { available: false, controlAvailable: false };
+  await page.exposeFunction("catalogueComputerStatus", () => status);
+  await page.addInitScript(() => {
+    window.formicandDesktop = { computerUse: () => window.catalogueComputerStatus() };
+  });
   try {
     await openEnglish(page, dashboard.base);
     await openSettings(page);
@@ -169,23 +171,12 @@ test("all six settings sections and their dialogs read English", async ({ page }
 
     // A host without the built native driver reports a Chinese reason; the panel
     // translates known reasons, so English never depends on what was built here.
-    await page.route("**/api/computer/status", (route) =>
-      route.fulfill({
-        json: {
-          available: false,
-          screenRecording: false,
-          accessibility: false,
-          windows: [],
-          reason: "未找到 Computer Use 原生驱动，请运行 npm run build:computer-use"
-        }
-      })
-    );
-    await page.locator('[data-settings-section="tools"]').click();
-    await expect(page.locator("[data-computer-permissions]")).toContainText(
+    status = { ...status, reason: "未找到 Computer Use 原生驱动，请运行 npm run build:computer-use" };
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("[data-computer-state]")).toContainText(
       "The Computer Use native driver is missing"
     );
     await expectEnglish(page, "a host reason for window access");
-    await page.unroute("**/api/computer/status");
 
     // The search status and its help text render after the dialog loads.
     await page.locator("[data-search-open]").click();
@@ -200,17 +191,8 @@ test("all six settings sections and their dialogs read English", async ({ page }
     await expect(search).toBeHidden();
 
     await page.locator('[data-settings-section="nodes"]').click();
-    await page.locator("#settings-node-add").click();
-    const node = page.getByRole("dialog", { name: "Add node", exact: true });
-    await expect(node.getByRole("textbox", { name: "Address", exact: true })).toBeVisible();
-    await expect(node.getByRole("textbox", { name: "Name", exact: true })).toBeVisible();
-    await expect(node.getByRole("radio", { name: "Internal", exact: true })).toBeVisible();
-    await expectEnglish(page, "the add-node dialog");
-    await node.locator("#node-address").fill("ftp://example.test");
-    await node.locator("#node-submit").click();
-    await expect(node.locator("#node-error")).toHaveText("Only http:// and https:// addresses are supported");
-    await expectEnglish(page, "a rejected node address");
-    await closeDialog(page, "Add node");
+    await expect(page.locator("[data-local-node]")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add node", exact: true })).toHaveCount(0);
 
     await page.locator('[data-settings-section="models"]').click();
     const models = page.locator('[data-settings-panel="models"]');

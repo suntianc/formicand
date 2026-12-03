@@ -45,6 +45,12 @@
         return { preference };
       }
     },
+    computerUse: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      requestablePermissions: ["screenRecording", "accessibility"]
+    }),
     artifactViewer: { onClosed() {} },
     onPrepareClose() {},
     ...host,

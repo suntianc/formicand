@@ -233,25 +233,8 @@ test("cancelling session verification rejects before releasing a credential", as
   await assert.rejects(businessCommandEnvironment(env, before.signal), { name: "AbortError" });
 });
 
-test("web settings show execution-host permissions without requesting the client device", async (t) => {
+test("desktop settings ignore stale host permission replies after a reset", async (t) => {
   let status = { available: true, screenRecording: false, accessibility: true, windows: [] };
-  let prompts = 0;
-  const fixture = await dashboardFixture(t, {
-    computerDriver: {
-      status: async () => status,
-      requestPermissions: async () => (++prompts, { requested: true }),
-      observe: async () => {
-        throw new Error("unexpected observation");
-      },
-      act: async () => {
-        throw new Error("unexpected action");
-      }
-    }
-  });
-  const session = await fixture.request("/api/session", {
-    body: { clientName: "web fixture", protocolVersion: "1.0" }
-  });
-  const token = session.body.session.token;
   const { window, document } = parseHTML(`
     <div id="settings-entry"><div id="profile-settings-tools"></div></div>
     <button id="user-menu-button"></button><main id="conversation"></main>`);
@@ -265,26 +248,22 @@ test("web settings show execution-host permissions without requesting the client
   });
   let heldStatus;
   let pendingStatus;
-  const controller = installComputerUse({
-    api: async (path) => {
-      const result = await fixture.request(path, { token });
-      assert.equal(result.status, 200);
-      if (path === "/api/computer/status" && heldStatus) {
-        const held = heldStatus;
-        heldStatus = undefined;
-        pendingStatus.resolve();
-        await held.promise;
-      }
-      return result.body;
+  const controller = installComputerUse(async ({ operation }) => {
+    assert.equal(operation, "status");
+    const snapshot = status;
+    if (heldStatus) {
+      const held = heldStatus;
+      heldStatus = undefined;
+      pendingStatus.resolve();
+      await held.promise;
     }
+    return snapshot;
   });
   const state = document.querySelector("[data-computer-state]");
   const section = document.querySelector(".computer-setting");
   await waitFor(() => !section.hidden);
-  assert.match(state.textContent, /执行主机的桌面版/);
-  for (const button of document.querySelectorAll("[data-computer-permission], [data-computer-share]"))
-    assert.equal(button.hidden, true);
-  assert.equal(prompts, 0);
+  assert.match(state.textContent, /请先开启屏幕录制和辅助功能/);
+  assert.equal(document.querySelector("[data-computer-share]").hidden, true);
   status = {
     available: true,
     screenRecording: true,
@@ -295,7 +274,6 @@ test("web settings show execution-host permissions without requesting the client
   };
   document.querySelector("#user-menu-button").click();
   await waitFor(() => state.textContent.includes("无图形桌面"));
-  assert.equal(prompts, 0);
   heldStatus = Promise.withResolvers();
   pendingStatus = Promise.withResolvers();
   const old = heldStatus;
@@ -304,10 +282,10 @@ test("web settings show execution-host permissions without requesting the client
   controller.reset();
   status = { available: true, screenRecording: true, accessibility: false, windows: [] };
   await controller.refresh();
-  assert.match(state.textContent, /执行主机的桌面版/);
+  assert.match(state.textContent, /请先开启屏幕录制和辅助功能/);
   old.resolve();
   await new Promise((done) => setTimeout(done, 20));
-  assert.match(state.textContent, /执行主机的桌面版/);
+  assert.match(state.textContent, /请先开启屏幕录制和辅助功能/);
   assert.doesNotMatch(state.textContent, /无图形桌面/);
   status = { ...status, requestablePermissions: [] };
   await controller.refresh();

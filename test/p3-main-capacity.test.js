@@ -2,14 +2,11 @@ import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { parseHTML } from "linkedom";
 import { startDashboard } from "./dashboard-fixture.mjs";
-import { createSettingsPages } from "../web/assets/controllers/settings-pages.js";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { observeModelRequests, protocolStream } from "./model-protocol-fixture.mjs";
 import {
@@ -434,75 +431,4 @@ test("concurrent external session saves never exceed the project limit", { timeo
   const reduced = await setCapacity(request, { resident: 1 });
   assert.equal(reduced.status, 409, JSON.stringify(reduced.body));
   assert.match(reduced.body.error, /已有 2 个外部常规会话/);
-});
-
-/**
- * The quota form loads asynchronously. A person who starts typing before that
- * read comes back must keep their numbers, and saving must write them.
- */
-test("the runtime capacity page keeps edited quotas across a background refresh and saves them", async (t) => {
-  const { window, document } = parseHTML(readFileSync("web/index.html", "utf8"));
-  let pages;
-  const previous = {
-    window: globalThis.window,
-    document: globalThis.document,
-    CSS: globalThis.CSS,
-    location: globalThis.location
-  };
-  Object.assign(globalThis, {
-    window,
-    document,
-    CSS: { escape: (value) => value },
-    location: { origin: "http://127.0.0.1:3880", host: "127.0.0.1:3880" }
-  });
-  t.after(() => {
-    pages?.close({ restoreFocus: false });
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete globalThis[key];
-      else globalThis[key] = value;
-    }
-  });
-  window.HTMLElement.prototype.getClientRects ??= () => [];
-  const sent = [];
-  let reads = 0;
-  const api = async (path, options) => {
-    if (path === "/api/node-resources") return undefined;
-    assert.equal(path, "/api/main-capacity");
-    if (options?.body) {
-      const body = JSON.parse(options.body);
-      sent.push(body);
-      return {
-        settings: { resident: body.resident, continuation: body.continuation },
-        running: [],
-        queued: [],
-        projects: []
-      };
-    }
-    reads += 1;
-    return { settings: { resident: 2, continuation: 0 }, running: [], queued: [], projects: [] };
-  };
-  pages = createSettingsPages({
-    root: document.querySelector("#settings-entry"),
-    app: document.querySelector("#app-layout"),
-    api,
-    nodes: () => [{ origin: "https://cloud.example.test", name: "云端", role: "external" }]
-  });
-  pages.open("nodes");
-  for (let index = 0; index < 8; index++) await new Promise((done) => setTimeout(done, 0));
-  const continuation = () => document.querySelector('[data-capacity-value="continuation"]');
-  assert.equal(document.querySelector('[data-capacity-value="regular"]').textContent, "2");
-  assert.equal(continuation().textContent, "0");
-
-  document.querySelector('[aria-label="增加接续 Main"]').click();
-  assert.equal(continuation().textContent, "1");
-  // A refresh reads the service again but keeps the number the person set.
-  pages.open("nodes");
-  for (let index = 0; index < 8; index++) await new Promise((done) => setTimeout(done, 0));
-  assert.equal(reads, 2);
-  assert.equal(continuation().textContent, "1", "a background refresh must not overwrite the edited quota");
-
-  document.querySelector("[data-capacity-save]").click();
-  for (let index = 0; index < 8; index++) await new Promise((done) => setTimeout(done, 0));
-  assert.deepEqual(sent, [{ resident: 2, continuation: 1 }]);
-  assert.equal(continuation().textContent, "1", "the saved value is shown after saving");
 });

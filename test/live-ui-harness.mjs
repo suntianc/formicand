@@ -329,6 +329,12 @@ export async function session() {
   const server = await startConfiguredDashboard();
   const view = createLiveBrowser(server.base);
   view.window.formicandDesktop = {
+    computerUse: async () => ({
+      available: true,
+      screenRecording: true,
+      accessibility: true,
+      requestablePermissions: ["screenRecording", "accessibility"]
+    }),
     transportNonce: "fixture-nonce",
     backend: {
       authorize: async (input) =>

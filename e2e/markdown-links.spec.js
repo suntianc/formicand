@@ -1,4 +1,4 @@
-import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { holdRendererAuthorization, fixtureRequest, test, expect } from "./renderer-test.js";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -270,17 +270,11 @@ test("a conversation link keeps typing that lands before the catalog", async ({ 
 test("a stale conversation link keeps early typing in the composer", async ({ page }) => {
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   let releaseCatalog;
-  let releaseSession;
+  const authorization = holdRendererAuthorization(page);
   const catalogHeld = new Promise((resolve) => (releaseCatalog = resolve));
-  const sessionHeld = new Promise((resolve) => (releaseSession = resolve));
   try {
     await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "other_task", goal: "the fallback conversation" }
-    });
-    await page.route(/\/api\/session$/, async (route) => {
-      const response = await route.fetch();
-      await sessionHeld;
-      await route.fulfill({ response });
     });
     await page.route(/\/api\/(tasks|events\/snapshot)$/, async (route) => {
       const response = await route.fetch();
@@ -288,16 +282,17 @@ test("a stale conversation link keeps early typing in the composer", async ({ pa
       await route.fulfill({ response });
     });
     await page.goto(`${dashboard.base}/?task=deleted_task`);
+    await authorization.entered;
     // Typed before the backend bind, exactly as when a page opens and someone
     // starts writing immediately.
     await page.locator("#composer-input").fill("过期链接下输入的草稿");
-    releaseSession();
+    authorization.release();
     releaseCatalog();
     await expect(page.locator('.conversation-item[data-task="other_task"]')).toHaveCount(1);
     await expect(page.locator(".conversation-item.active")).toHaveCount(0);
     await expect(page.locator("#composer-input")).toHaveValue("过期链接下输入的草稿");
   } finally {
-    releaseSession();
+    authorization.release();
     releaseCatalog();
     await dashboard.stop();
   }
