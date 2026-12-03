@@ -129,8 +129,11 @@ export function createTaskRunControl({
         )
           throw refuse("会话及后台工作");
         const privateAgents = join(location.workspaceRoot, taskId, "agents", "subagents");
-        // eslint-disable-next-line no-restricted-syntax -- 没有 subagents 目录表示该会话没有私有子代理，按空列表继续检查
-        for (const agent of await readdir(privateAgents).catch(() => [])) {
+        // Without a subagents folder the conversation has no private Subagents.
+        for (const agent of await readdir(privateAgents).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        })) {
           if (
             (await listJobs({ directory: join(privateAgents, agent, "logs", "jobs") })).some(
               (job) => job.state === "running"
@@ -156,8 +159,11 @@ export function createTaskRunControl({
           // stays in the Inbox and reaches Main when the conversation resumes.
           if (coordination.pending.length) throw refuse("后台协作");
           const agents = join(location.workspaceRoot, taskId, "runs", runId, "agents");
-          // eslint-disable-next-line no-restricted-syntax -- 该 Run 可能从未启动子代理，subagents 目录缺失按空列表继续
-          const subagents = await readdir(join(agents, "subagents")).catch(() => []);
+          // The Run may never have started a Subagent.
+          const subagents = await readdir(join(agents, "subagents")).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return [];
+            throw error;
+          });
           for (const agent of [
             join(agents, "main"),
             ...subagents.map((subagent) => join(agents, "subagents", subagent))

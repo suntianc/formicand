@@ -53,16 +53,14 @@ export async function handleDevelopmentRequest(
     const scopedTask = request.headers["x-formicand-task-id"];
     if (scopedTask !== undefined) {
       const task = typeof scopedTask === "string" ? scopedTask : "";
-      // eslint-disable-next-line no-restricted-syntax -- 请求头的任务可能在本机目录里查不到，绑定查询失败按不匹配处理，下面回 403 不越权读取别的项目
-      const bound = task ? await ports.taskProject(task).catch(() => undefined) : undefined;
+      const bound = task ? await ports.taskProject(task) : undefined;
       if (!bound || bound.projectId !== projectId)
         throw new HttpError(403, "开发记录只能访问当前会话所属项目", "project_scope_denied");
       scopedTaskId = task;
     }
   } else {
     taskId = decodeURIComponent(taskMatch![1]);
-    // eslint-disable-next-line no-restricted-syntax -- 任务目录被清理后绑定查询会失败，此时该任务不归属任何项目，下面按未绑定回 404
-    const bound = await ports.taskProject(taskId).catch(() => undefined);
+    const bound = await ports.taskProject(taskId);
     if (!bound) throw new HttpError(404, "会话不属于任何项目", "project_unbound");
     projectId = bound.projectId;
   }

@@ -61,7 +61,7 @@ import type { ComposerService } from "./composer-service.js";
 import { handleProjectCloneRequest } from "./project-clone-routes.js";
 import { handleSubagentRequest } from "./subagent-routes.js";
 import type { SubagentBackend } from "./subagent-backend.js";
-import type { createWorkspaceDirectory } from "./workspace-directory.js";
+import { isMissingTask, type createWorkspaceDirectory } from "./workspace-directory.js";
 
 type WorkspaceDirectory = ReturnType<typeof createWorkspaceDirectory>;
 type RunService = ReturnType<typeof createDashboardRunService>;
@@ -166,6 +166,12 @@ export function createDashboardHandler(
   ports: DashboardRoutePorts
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   const { dashboardUrl, uiRoot, globalTaskPayload, locateTask } = ports;
+  /** A Task that no longer exists belongs to no project; other lookup failures reach the request. */
+  const locateExistingTask = (taskId: string) =>
+    locateTask(taskId).catch((error: unknown) => {
+      if (isMissingTask(error)) return undefined;
+      throw error;
+    });
   const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
@@ -301,8 +307,8 @@ export function createDashboardHandler(
               : undefined;
           },
           taskProject: async (taskId) => {
-            const location = await ports.locateTask(taskId);
-            if (!location.projectId) return undefined;
+            const location = await locateExistingTask(taskId);
+            if (!location?.projectId) return undefined;
             const project = await ports.projectForId(location.projectId);
             return project
               ? {
@@ -326,8 +332,8 @@ export function createDashboardHandler(
           service: ports.developments,
           backendId: ports.backendInfo().backendId,
           taskProject: async (taskId) => {
-            const location = await ports.locateTask(taskId);
-            if (!location.projectId) return undefined;
+            const location = await locateExistingTask(taskId);
+            if (!location?.projectId) return undefined;
             const project = await ports.projectForId(location.projectId);
             return project
               ? {

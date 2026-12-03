@@ -232,8 +232,15 @@ export function createProjectCloneService(options: {
       let parsed: unknown;
       try {
         parsed = JSON.parse(await readFile(join(directory, name), "utf8"));
-        // eslint-disable-next-line no-restricted-syntax -- a half-written record from a crash cannot be trusted; its clone id still names the folder recovery must clean up
-      } catch {
+      } catch (error) {
+        // A record half-written by a crash cannot be trusted, and one removed
+        // since the listing is gone; the folder recovery cleans up is named by
+        // the clone id either way.
+        if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        // One record that cannot be read must not stop recovery of the others.
+        console.error(
+          `[formicand] 克隆记录 ${name} 无法读取，本次略过：${error instanceof Error ? error.message : String(error)}`
+        );
         continue;
       }
       const record = recordOf(parsed);
@@ -245,9 +252,12 @@ export function createProjectCloneService(options: {
   async function readRecord(value: string): Promise<ProjectCloneRecord | undefined> {
     try {
       return recordOf(JSON.parse(await readFile(recordPath(value), "utf8")));
-      // eslint-disable-next-line no-restricted-syntax -- a missing record is the 404 path; damaged JSON is treated the same way because the folder alone is not a clone identity
-    } catch {
-      return undefined;
+    } catch (error) {
+      // A missing record is the 404 path; damaged JSON is treated the same way
+      // because the folder alone is not a clone identity.
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
+        return undefined;
+      throw error;
     }
   }
 
@@ -490,6 +500,10 @@ export function createProjectCloneService(options: {
     }
   }
   const ready = recover();
+  // A clone request awaits `ready` and gets this failure; until then it is only reported.
+  void ready.catch((error: unknown) => {
+    console.error(`[formicand] 克隆恢复失败：${error instanceof Error ? error.message : String(error)}`);
+  });
 
   async function normalize(
     input: ProjectCloneInput

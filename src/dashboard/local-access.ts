@@ -144,10 +144,11 @@ export class LocalAccess {
     const path = join(this.directory, RUN_TOKEN_FILE);
     try {
       const existing = readFileSync(path, "utf8").trim();
+      // A record that exists but cannot be recognized is replaced below.
       if (/^run_[a-f0-9]{64}$/.test(existing)) return existing;
-      // eslint-disable-next-line no-restricted-syntax -- 记录存在但无法识别时按没有记录处理，下面原子地发布一个新的运行凭据
-    } catch {
+    } catch (error) {
       // No credential has been published for this data root yet.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     const token = `run_${randomBytes(32).toString("hex")}`;
     // Atomic and 0600: a tear here would make the next load regenerate the
