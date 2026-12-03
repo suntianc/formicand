@@ -175,15 +175,19 @@ test("a confirmed server that fails its test is reported with its secrets hidden
   });
   const secret = "s3cret/value+";
   const config = { command: "gh-mcp", env: { TOKEN: secret } };
-  const outcome = await service.addTested("gh", config, "save_disabled", { TOKEN: secret });
+  const { outcome, written } = await service.addTested("gh", config, "save_disabled", { TOKEN: secret });
+  assert.equal(written, true);
   assert.equal(outcome.saved, true);
   assert.equal(outcome.enabled, false);
   assert.equal(outcome.error, "rejected ***, ***, ***");
   assert.equal((await readMcpServers(home))[0].config.enabled, false);
   // An attempt whose answer was not recorded saved it already; trying again reports that entry.
   const again = await service.addTested("gh", config, "save_disabled", { TOKEN: secret });
-  assert.deepEqual([again.saved, again.enabled], [true, false]);
+  assert.deepEqual([again.outcome.saved, again.outcome.enabled, again.written], [true, false, false]);
   await assert.rejects(service.addTested("gh", { command: "other" }, "save_disabled", {}), /已存在同名服务/);
   const discarded = await service.addTested("gl", config, "discard", { TOKEN: secret });
-  assert.deepEqual([discarded.saved, (await readMcpServers(home)).length], [false, 1]);
+  assert.deepEqual(
+    [discarded.outcome.saved, discarded.written, (await readMcpServers(home)).length],
+    [false, false, 1]
+  );
 });

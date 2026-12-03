@@ -325,13 +325,15 @@ export function createMcpService(options: McpServiceOptions) {
      * save it as it is, or switched off, or not at all when the test fails, as
      * `onTestFailure` says. A server that waits for an OAuth sign-in counts as
      * working. `secrets` are hidden from the error the test reports.
+     * `written` says whether this call wrote the entry, which only a caller
+     * taking the save back needs; it is not part of the outcome Main sees.
      */
     async addTested(
       name: string,
       raw: unknown,
       onTestFailure: "discard" | "save_disabled",
       secrets: Readonly<Record<string, string>>
-    ): Promise<McpOutcome> {
+    ): Promise<{ outcome: McpOutcome; written: boolean }> {
       const config = validConfig(name, raw);
       const clash = (await readMcpServers(options.home)).find((record) =>
         sameMcpServerName(record.name, name)
@@ -345,10 +347,13 @@ export function createMcpService(options: McpServiceOptions) {
       ) {
         const known = statusOf(clash);
         return {
-          saved: true,
-          enabled: clash.config.enabled !== false,
-          state: known.state,
-          tools: known.tools
+          outcome: {
+            saved: true,
+            enabled: clash.config.enabled !== false,
+            state: known.state,
+            tools: known.tools
+          },
+          written: false
         };
       }
       if (clash) throw new HttpError(409, `已存在同名服务：${clash.name}`, "mcp_server_exists");
@@ -359,11 +364,12 @@ export function createMcpService(options: McpServiceOptions) {
         tools: status.tools,
         ...(status.error ? { error: withoutMcpSecrets(status.error, secrets) } : {})
       };
-      if (!works && onTestFailure === "discard") return { saved: false, enabled: false, ...outcome };
+      if (!works && onTestFailure === "discard")
+        return { outcome: { saved: false, enabled: false, ...outcome }, written: false };
       const saved: McpServerConfig = works ? config : { ...config, enabled: false };
       await this.save(name, saved);
       if (works) statuses.set(name, { signature: signature(saved), status });
-      return { saved: true, enabled: works, ...outcome };
+      return { outcome: { saved: true, enabled: works, ...outcome }, written: true };
     },
 
     async importJson(text: string, replace: boolean) {

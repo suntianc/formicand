@@ -21,7 +21,7 @@ import {
 import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
-import { applyMcpAnswer } from "./mcp-answer.js";
+import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";
 import { applyTicketAnswer } from "./ticket-answer.js";
 import { publishTask } from "./catalog-publication.js";
 
@@ -387,9 +387,9 @@ export async function handleTaskConversationRequest(
     if (typeof body.answer !== "string" || !body.answer.trim())
       throw new RequestInputError("请先选择选项或填写回答");
     // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
-    const mcpOutcome = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
+    const applied = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
     const submitted = human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
-      if (mcpOutcome) return { mcpOutcome };
+      if (applied) return { mcpOutcome: applied.outcome };
       if (record.proposal?.kind !== "tickets") return;
       if (!ports.developments) throw new HttpError(503, "开发票服务不可用");
       await applyTicketAnswer(ports.developments, record, decision);
@@ -398,17 +398,15 @@ export async function handleTaskConversationRequest(
     try {
       result = await submitted;
     } catch (error) {
-      // The server was saved for an answer that was not recorded: take it back, so the card can be answered again.
-      if (mcpOutcome?.saved && question.proposal?.kind === "mcp")
-        await ports.mcp?.remove(question.proposal.name).catch((cleanup: unknown) => {
-          console.error(
-            `[formicand] removing an MCP server whose confirmation was not recorded failed: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`
-          );
-        });
+      await undoMcpAnswer(
+        ports.mcp,
+        applied,
+        async () => (await human.read(taskId, requestId)).status === "answered"
+      );
       throw error;
     }
     // Main may have stopped waiting while the server was tested: its next turn still gets the server.
-    if (mcpOutcome?.saved) await requestMainPromptRefresh(location.workspaceRoot, taskId);
+    if (applied?.outcome.saved) await requestMainPromptRefresh(location.workspaceRoot, taskId);
     await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
       requestId
     });

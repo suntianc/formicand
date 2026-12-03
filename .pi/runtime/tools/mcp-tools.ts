@@ -106,7 +106,9 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
             ? "连接测试失败，已保存但停用；用户可以在「设置 → MCP」里修改后启用。"
             : outcome.state === "needs-auth"
               ? "已保存；用户要先在「设置 → MCP」里登录，下一轮起可用。"
-              : "已保存，下一轮起可用。"
+              : outcome.state === "unchecked"
+                ? "这个服务已经在配置里，没有重新测试；下一轮起可用。"
+                : "已保存，下一轮起可用。"
       });
     }
   });
@@ -130,12 +132,12 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         return result({ removed: false, error: errorMessage(error) }, true);
       }
       if (!server) return result({ removed: false, error: `没有名为 ${params.name} 的服务。` }, true);
-      // Only what identifies it: arguments, variables, headers and a query may hold secrets.
+      // Only what identifies it: arguments, variables, headers, a path and a query may hold secrets.
       const address = server.config?.url ? new URL(server.config.url) : undefined;
       const proposal: McpRemovalProposal = {
         kind: "mcp_removal",
         name: server.name,
-        target: address ? `${address.origin}${address.pathname}` : (server.config?.command ?? ""),
+        target: address ? address.origin : (server.config?.command ?? ""),
         enabled: server.enabled
       };
       const { settled } = await askHumanAndWait(

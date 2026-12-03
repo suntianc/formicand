@@ -93,7 +93,7 @@ export interface McpProposal {
 export interface McpRemovalProposal {
   kind: "mcp_removal";
   name: string;
-  /** The command it runs, or the address it calls without its query; never an argument, variable or header. */
+  /** The command it runs, or the origin it calls; never an argument, variable, header, path or query. */
   target: string;
   enabled: boolean;
 }

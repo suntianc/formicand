@@ -4,6 +4,13 @@ import { fillMcpSecrets, mcpSecretValues } from "../runtime/mcp-secrets.js";
 import { HttpError } from "./http.js";
 import type { McpService } from "./mcp-service.js";
 
+/** What confirming an MCP card did: the outcome Main is told, and whether this answer wrote the entry. */
+export interface AppliedMcpAnswer {
+  name: string;
+  outcome: McpOutcome;
+  written: boolean;
+}
+
 /**
  * Add the MCP server a card confirms, before the answer is recorded.
  *
@@ -18,7 +25,7 @@ export async function applyMcpAnswer(
   request: HumanRequest,
   answer: string,
   secrets: unknown
-): Promise<McpOutcome | undefined> {
+): Promise<AppliedMcpAnswer | undefined> {
   const card = request.proposal;
   const confirming = card?.kind === "mcp" && answer.trim() === request.options?.[0];
   if (!confirming) {
@@ -33,10 +40,30 @@ export async function applyMcpAnswer(
   if (!mcp) throw new HttpError(503, "MCP 服务不可用");
   const typed = mcpSecretValues(card.secrets, secrets);
   if ("error" in typed) throw new RequestInputError(typed.error);
-  return mcp.addTested(
+  const { outcome, written } = await mcp.addTested(
     card.name,
     fillMcpSecrets(card.config, typed.values),
     card.onTestFailure,
     typed.values
   );
+  return { name: card.name, outcome, written };
+}
+
+/**
+ * Take back the server a confirmation saved when its answer was not recorded,
+ * so the card can be answered again. A server this answer did not write, such
+ * as one already there, stays; so does one whose answer was recorded after all
+ * (a later step failed), since Main was told it is saved.
+ */
+export async function undoMcpAnswer(
+  mcp: McpService | undefined,
+  applied: AppliedMcpAnswer | undefined,
+  recorded: () => Promise<boolean>
+): Promise<void> {
+  if (!mcp || !applied?.written || (await recorded())) return;
+  await mcp.remove(applied.name).catch((error: unknown) => {
+    console.error(
+      `[formicand] removing an MCP server whose confirmation was not recorded failed: ${error instanceof Error ? error.message : String(error)}`
+    );
+  });
 }

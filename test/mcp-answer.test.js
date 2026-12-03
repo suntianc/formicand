@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyMcpAnswer } from "../dist/src/dashboard/mcp-answer.js";
+import { applyMcpAnswer, undoMcpAnswer } from "../dist/src/dashboard/mcp-answer.js";
 
 const card = {
   kind: "mcp",
@@ -11,13 +11,20 @@ const card = {
 };
 const request = (status = "pending") => ({ status, options: ["确认添加", "拒绝"], proposal: card });
 
+const OUTCOME = { saved: true, enabled: true, state: "connected", tools: [] };
+
 function fakeService() {
   const calls = [];
+  const removed = [];
   return {
     calls,
+    removed,
     async addTested(...args) {
       calls.push(args);
-      return { saved: true, enabled: true, state: "connected", tools: [] };
+      return { outcome: OUTCOME, written: true };
+    },
+    async remove(name) {
+      removed.push(name);
     }
   };
 }
@@ -25,10 +32,9 @@ function fakeService() {
 test("a confirmation adds the entry the card showed with the typed secret", async () => {
   const mcp = fakeService();
   assert.deepEqual(await applyMcpAnswer(mcp, request(), " 确认添加 ", { TOKEN: "t0ken" }), {
-    saved: true,
-    enabled: true,
-    state: "connected",
-    tools: []
+    name: "gh",
+    outcome: OUTCOME,
+    written: true
   });
   assert.deepEqual(mcp.calls, [
     ["gh", { command: "gh-mcp", env: { TOKEN: "t0ken" } }, "discard", { TOKEN: "t0ken" }]
@@ -53,4 +59,15 @@ test("secrets go only with a confirmation, and a confirmation needs every one", 
   await assert.rejects(applyMcpAnswer(mcp, request(), "确认添加", undefined), /请填写密钥/);
   await assert.rejects(applyMcpAnswer(mcp, request(), "确认添加", { TOKEN: "" }), /请填写 TOKEN/);
   assert.equal(mcp.calls.length, 0);
+});
+
+test("a save is taken back only when this answer wrote it and the answer was not recorded", async () => {
+  const mcp = fakeService();
+  const applied = (written) => ({ name: "gh", outcome: OUTCOME, written });
+  await undoMcpAnswer(mcp, applied(false), async () => false);
+  await undoMcpAnswer(mcp, applied(true), async () => true);
+  await undoMcpAnswer(mcp, undefined, async () => false);
+  assert.deepEqual(mcp.removed, [], "a server already there, or a recorded answer, stays");
+  await undoMcpAnswer(mcp, applied(true), async () => false);
+  assert.deepEqual(mcp.removed, ["gh"]);
 });
