@@ -411,8 +411,11 @@ export async function prepareDevelopmentWorkspace(input: {
   // Compare the checkout's own path, resolving the parent when it exists, so a
   // workspace can never be created inside the user's working copy.
   const parent = dirname(input.directory);
-  // eslint-disable-next-line no-restricted-syntax -- 目标父目录此时可能还不存在，realpath 失败时回退到未解析路径只用于越界比较
-  const resolvedParent = await realpath(parent).catch(() => resolve(parent));
+  // A parent that does not exist yet is compared by its literal path.
+  const resolvedParent = await realpath(parent).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return resolve(parent);
+    throw error;
+  });
   const target = resolve(resolvedParent, basename(input.directory));
   if (target === repository || target.startsWith(`${repository}${sep}`))
     throw invalid("需求现场不能放在用户仓库目录内");

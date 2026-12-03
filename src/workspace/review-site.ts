@@ -52,15 +52,20 @@ export async function prepareReviewSite(site: ReviewSite): Promise<void> {
   const repository = await realpath(site.repository);
   const commit = await resolveCommit(site.repository, site.commit);
   const parent = dirname(site.directory);
-  // eslint-disable-next-line no-restricted-syntax -- 目标父目录此时可能还不存在，realpath 失败时退回字面路径只用于越界比较
-  const resolvedParent = await realpath(parent).catch(() => resolve(parent));
+  // A parent that does not exist yet is compared by its literal path.
+  const resolvedParent = await realpath(parent).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return resolve(parent);
+    throw error;
+  });
   const target = resolve(resolvedParent, basename(site.directory));
   if (target === repository || target.startsWith(`${repository}${sep}`))
     throw invalid(`审查现场不能放在开发仓库内（${site.directory}）`);
   if (await reviewSiteIsIntact({ ...site, commit })) return;
 
-  // eslint-disable-next-line no-restricted-syntax -- 现场目录首次创建时还不存在，stat 的 ENOENT 表示没有需要保留的既有目录
-  const existing = await stat(site.directory).catch(() => undefined);
+  const existing = await stat(site.directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
   if (existing) {
     if (!existing.isDirectory()) throw invalid(`审查现场路径不是目录（${site.directory}）`);
     if ((await readdir(site.directory)).length > 0)
@@ -92,8 +97,10 @@ export async function prepareReviewSite(site: ReviewSite): Promise<void> {
  * already gone leaves a stale registration that `worktree prune` clears.
  */
 export async function releaseReviewSite(site: ReviewSite): Promise<void> {
-  // eslint-disable-next-line no-restricted-syntax -- 现场目录已不存在时只需要清理旧注册，stat 失败就是“已不存在”
-  const existing = await stat(site.directory).catch(() => undefined);
+  const existing = await stat(site.directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
   if (!existing) {
     await git(site.repository, ["worktree", "prune"]);
     return;

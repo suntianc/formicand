@@ -42,8 +42,11 @@ export async function prepareWorkItemSite(site: WorkItemSite): Promise<void> {
   await assertRepository(site.developmentDirectory);
   const development = await realpath(site.developmentDirectory);
   const parent = dirname(site.directory);
-  // eslint-disable-next-line no-restricted-syntax -- 父目录此时可能还没有创建，realpath 失败时退回字面路径只用于越界比较，下面的 mkdir 会创建它
-  const resolvedParent = await realpath(parent).catch(() => resolve(parent));
+  // A parent that does not exist yet is compared by its literal path.
+  const resolvedParent = await realpath(parent).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return resolve(parent);
+    throw error;
+  });
   const target = resolve(resolvedParent, basename(site.directory));
   if (target === development || target.startsWith(`${development}${sep}`))
     throw invalid(`工作项现场不能放在需求集成现场内（${site.directory}）`);
@@ -60,8 +63,10 @@ export async function prepareWorkItemSite(site: WorkItemSite): Promise<void> {
 
   // A directory that is not this item's checkout is somebody else's work: keep
   // it and report the conflict instead of deleting or reusing it.
-  // eslint-disable-next-line no-restricted-syntax -- 现场目录首次创建时还不存在，stat 的 ENOENT 表示没有需要保留的既有目录
-  const existing = await stat(site.directory).catch(() => undefined);
+  const existing = await stat(site.directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
   if (existing) {
     if (!existing.isDirectory()) throw invalid(`工作项现场路径不是目录（${site.directory}）`);
     if (!(await emptyDirectory(site.directory)))

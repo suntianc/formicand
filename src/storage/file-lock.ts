@@ -271,8 +271,20 @@ export async function withFileLock<T>(
               await utimes(lockPath, time, time);
             }
           })
-          // eslint-disable-next-line no-restricted-syntax -- 心跳在定时器回调里刷新锁目录时间戳；锁可能已被接管者删除或 owner.json 正在被替换，失败只丢失一次续期，不能变成未处理的拒绝终止进程
-          .catch(() => {});
+          .catch((error: unknown) => {
+            // A lock taken over meanwhile has no owner file, or one being
+            // replaced; any other failure leaves the lock to go stale while
+            // this holder still works, so it is reported.
+            if (
+              error instanceof SyntaxError ||
+              (error as NodeJS.ErrnoException).code === "ENOENT" ||
+              isWindowsSharingError(error)
+            )
+              return;
+            console.error(
+              `[formicand] 文件锁续期失败 ${lockPath}：${error instanceof Error ? error.message : String(error)}`
+            );
+          });
       }, options.heartbeatMs)
     : undefined;
   heartbeat?.unref();

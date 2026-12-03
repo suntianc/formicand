@@ -77,9 +77,10 @@ function intentOf(value: unknown, projectId: string): DeliveryIntent | undefined
         ? { attempts: Number(input.attempts) }
         : {})
     };
-    // eslint-disable-next-line no-restricted-syntax -- 单条 outbox 记录校验失败即视为无效，由返回值 undefined 过滤而不是让整个读取失败
-  } catch {
-    return undefined;
+  } catch (error) {
+    // One invalid entry is dropped; the rest of the file still syncs.
+    if (error instanceof ProjectDataInvalidError) return undefined;
+    throw error;
   }
 }
 
@@ -95,18 +96,24 @@ export class DeliveryOutbox {
     let files: string[];
     try {
       files = await readdir(this.root);
-      // eslint-disable-next-line no-restricted-syntax -- outbox 目录尚未创建（或不可读）时没有待同步项目，空列表由下一次写入自愈
-    } catch {
-      return [];
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
     }
     const projects = new Set<string>();
     for (const file of files.filter((name) => name.endsWith(".json"))) {
       try {
-        const parsed = JSON.parse(await readFile(join(this.root, file), "utf8")) as Partial<OutboxFile>;
-        if (typeof parsed.projectId === "string" && parsed.projectId) projects.add(parsed.projectId);
-        // eslint-disable-next-line no-restricted-syntax -- 单个损坏文件由 list() 改名保留并报告，发现项目不能因此失败
-      } catch {
-        // A damaged file is reported by list(); discovering projects must not fail.
+        const parsed = JSON.parse(await readFile(join(this.root, file), "utf8")) as unknown;
+        const projectId = (parsed as Partial<OutboxFile> | null)?.projectId;
+        if (typeof projectId === "string" && projectId) projects.add(projectId);
+      } catch (error) {
+        // A file removed meanwhile has nothing pending; a damaged one is
+        // preserved and reported by list(), which cannot be reached by project
+        // ID from here. Either way one file must not hold back every project.
+        if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        console.error(
+          `[formicand] 交付待同步记录无法读取，本轮跳过 ${join(this.root, file)}：${error instanceof Error ? error.message : String(error)}`
+        );
       }
     }
     return [...projects];
@@ -124,8 +131,8 @@ export class DeliveryOutbox {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
-      // eslint-disable-next-line no-restricted-syntax -- 无法解析的本地记录由 preserve() 改名保留，读取方按空列表继续同步
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       await this.preserve(projectId);
       return [];
     }
@@ -200,13 +207,21 @@ export class DeliveryOutbox {
     await rename(temporary, path);
   }
 
+  /** Set a damaged file aside so the next write starts clean, and say where it went. */
   private async preserve(projectId: string): Promise<void> {
     const path = this.pathFor(projectId);
+    const kept = `${path}.corrupt-${Date.now()}`;
     try {
-      await rename(path, `${path}.corrupt-${Date.now()}`);
-      // eslint-disable-next-line no-restricted-syntax -- 损坏文件改名失败不影响调用方：原读取错误已经报告并返回空列表
-    } catch {
-      /* the original read already reported the damage; cleanup is best effort */
+      await rename(path, kept);
+    } catch (error) {
+      // Another reader set the same file aside first.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      // The next write replaces the damaged file; say so, since its bytes go with it.
+      console.error(
+        `[formicand] 交付待同步记录已损坏，另存失败，下次写入会覆盖 ${path}：${error instanceof Error ? error.message : String(error)}`
+      );
+      return;
     }
+    console.error(`[formicand] 交付待同步记录已损坏，已另存为 ${kept}`);
   }
 }

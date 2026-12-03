@@ -105,6 +105,8 @@ test(
     const notices = [];
     const service = createProjectDevelopmentService(developmentPorts);
     const otherService = createProjectDevelopmentService(developmentPorts);
+    // The merge starts a background removal of the checkouts; let it finish before the folder goes.
+    deferCleanup(t, () => Promise.all([service.developmentSitesIdle(), otherService.developmentSitesIdle()]));
     await service.setMergeConfig(projectId, { repository: repo, targetBranch: "main" });
     const development = await service.create(projectId, {
       requirementId: requirement.requirementId,
