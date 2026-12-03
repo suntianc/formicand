@@ -202,6 +202,21 @@
         el.formAction
       ]);
     }
+    function normalizeBlankRows(text) {
+      return text.replace(/^[ \u00a0]+$/gm, "");
+    }
+    function terminalViewport(term) {
+      for (const selector of [".xterm-accessibility-tree", ".xterm-rows"]) {
+        const tree = term.querySelector(selector);
+        if (!tree || !visible(tree)) continue;
+        const lines = Array.from(tree.children)
+          .filter(visible)
+          .map((row) => row.innerText);
+        const viewport = normalizeBlankRows(lines.join("\n")).replace(/\n+$/, "");
+        if (viewport.trim()) return viewport;
+      }
+      return "";
+    }
     function observe() {
       elements = new Map();
       observedFrame = focusedFrame();
@@ -225,18 +240,32 @@
             : {})
         });
       }
-      const raw = document.body?.innerText || "";
-      // Canvas content such as a web terminal has no readable text or fillable control.
+      let raw = document.body?.innerText || "";
+      // Terminal viewports on a long page can fall outside the page text budget. Preserve
+      // the row boundaries and spacing supplied by xterm's screen reader or DOM renderer.
+      const missing = [];
+      const textLimit = 9000;
+      const pageExcerpt = normalizeBlankRows(raw.slice(0, textLimit));
+      for (const term of document.querySelectorAll(".xterm")) {
+        if (!visible(term)) continue;
+        const viewport = terminalViewport(term);
+        if (viewport && !pageExcerpt.includes(viewport)) {
+          // The newest output and prompt are at the bottom of a long terminal.
+          missing.push(viewport.slice(-textLimit).replace(/^[\uDC00-\uDFFF]/, ""));
+        }
+      }
+      if (missing.length) raw = missing.join("\n\n") + "\n\n" + raw;
+      // A canvas can still need native input even when the page exposes its terminal text.
       const canvas = [...document.querySelectorAll(".xterm, canvas")].some((el) => {
         const box = el.getBoundingClientRect();
         return visible(el) && box.width * box.height >= (innerWidth * innerHeight) / 4;
       });
       const snapshot = {
         title: document.title.slice(0, 160),
-        text: raw.slice(0, 9000),
+        text: raw.slice(0, textLimit),
         controls,
         ...(canvas ? { nativeInput: true } : {}),
-        truncated: raw.length > 9000 || controls.length === 100
+        truncated: raw.length > textLimit || controls.length === 100
       };
       while (JSON.stringify(snapshot).length > 29000 && controls.length) {
         elements.delete(controls.pop().id);

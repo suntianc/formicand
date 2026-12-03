@@ -549,7 +549,7 @@ Windows 11 x64 可以授权一个本机会话访问 Chrome 或 Edge 中的普通
 
 在 macOS 或 Windows 上切换到 Chrome 应用商店版时，先更新桌面端，再在同一浏览器个人资料中停用手动加载的 Formicand，避免重复连接。
 
-在 macOS 上手动安装时，在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。同一会话结束控制后再用网页，仍接着用原来的副本和页面 ID，不再复制原标签。长文本或多行文本用扩展的 `paste` 以粘贴事件送进网页，不读也不改系统剪贴板；不指定控件时送到页面里的网页终端或当前编辑器，`enter: true` 会接着按回车。网页终端这类画布内容扩展读不到，`observe` 会返回 `nativeInput`；Agent 先试 `paste`，页面不接收时再用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。扩展不会自行暂停或结束 Agent：用户在同一网页里点击或输入，只会让 Agent 下次动作前重新观察；遇到验证码时 Agent 在对话里请用户输入；要停下 Agent 就在 Formicand 里停止任务。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
+在 macOS 上手动安装时，在 Chrome 扩展程序页点「加载未打包的扩展程序」，选择随附的 `browser-extension` 文件夹。Mac 安装包里的路径是 `Contents/Resources/app/browser-extension`。启动桌面版后扩展会自动连接本机。让 Agent 打开个人收藏、访问已登录网站或操作现有网页时，它通过 `chrome` 工具组的 `browser_handoff` 在后台工作标签里操作。Agent 首次调用时用 `groupName` 给任务起名。扩展为每个新标签组随机选色，同组后续标签沿用原名和颜色。同一会话结束控制后再用网页，仍接着用原来的副本和页面 ID，不再复制原标签。长文本或多行文本用扩展的 `paste` 以粘贴事件送进网页，不读也不改系统剪贴板；不指定控件时送到页面里的网页终端或当前编辑器，`enter: true` 会接着按回车。xterm 网页终端启用读屏模式或使用 DOM 渲染时，扩展能读取当前显示的文本行。只绘制像素的终端仍需通过窗口截图读取。遇到较大的画布时，`observe` 会返回 `nativeInput`；Agent 先试 `paste`，页面不接收时再用 `show` 把该标签切到所在窗口的前台，再用窗口操作在同一个浏览器窗口里继续。扩展不会自行暂停或结束 Agent：用户在同一网页里点击或输入，只会让 Agent 下次动作前重新观察；遇到验证码时 Agent 在对话里请用户输入；要停下 Agent 就在 Formicand 里停止任务。指定使用独立浏览器时，`browser` 工具组仍然使用隔离 Chromium。
 
 ### 操作本机窗口
 
