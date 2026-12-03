@@ -594,6 +594,37 @@ for (const engine of PROJECT_DATA_ENGINES) {
     assert.equal(probe.status, 200, JSON.stringify(probe.body));
     assert.equal(probe.body.development.workspace, undefined, "no workspace means none, not the authority's");
 
+    // The requirement list reads every phase at once: each reader sees only its own checkout.
+    const phaseWorkspace = async (backendId) => {
+      const phases = await declaredRequest(
+        authority.base,
+        authorityInstance.value.token,
+        `/api/projects/${encodeURIComponent(projectId)}/deliveries`,
+        { action: "phases" },
+        backendId
+      );
+      assert.equal(phases.status, 200, JSON.stringify(phases.body));
+      return phases.body.phases[remoteRequirement.requirementId].development.workspace;
+    };
+    assert.equal((await phaseWorkspace(secondary.backendId)).directory, development.workspace.directory);
+    assert.equal(
+      (await phaseWorkspace(authorityInstance.value.backendId)).directory,
+      authorityWorkspace.directory
+    );
+    assert.equal(await phaseWorkspace("backend_without_workspace"), undefined);
+    const phaseReader = await RemoteProjectDataService.open({
+      url: authority.base,
+      token: authorityInstance.value.token,
+      backendId: secondary.backendId,
+      source: "p4-test"
+    });
+    deferCleanup(t, () => phaseReader.close());
+    const remotePhases = await phaseReader.phaseReads.remote(projectId, secondary.backendId);
+    assert.equal(
+      remotePhases[remoteRequirement.requirementId].development.workspace.directory,
+      development.workspace.directory
+    );
+
     // Task-scoped update from the secondary keeps the secondary's row; a local
     // authority update keeps the authority's row.
     const updatedBySecondary = await tool.execute({

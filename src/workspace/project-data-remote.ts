@@ -500,25 +500,7 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     });
     if (!result.phases || typeof result.phases !== "object" || Array.isArray(result.phases))
       throw new ProjectDataUnavailableError("共享服务返回了无效的交付阶段");
-    const phases = result.phases as Record<string, DeliveryPhase>;
-    if (result.workspaceBackendId === backendId || !Object.keys(phases).length) return phases;
-    // Older authorities project their own workspace into phases. Preserve the
-    // authoritative phase and patch only the requesting reader's checkout.
-    const listing = await this.request(projectPath(projectId, "/developments"), {
-      read: true,
-      reader: backendId
-    });
-    if (!Array.isArray(listing.developments))
-      throw new ProjectDataUnavailableError("共享服务返回了无效的开发记录列表");
-    const workspaces = new Map(
-      (listing.developments as DevelopmentRecord[]).map((row) => [row.developmentId, row.workspace])
-    );
-    for (const phase of Object.values(phases)) {
-      const workspace = workspaces.get(phase.development.developmentId);
-      if (workspace?.backendId === backendId) phase.development.workspace = workspace;
-      else delete phase.development.workspace;
-    }
-    return phases;
+    return result.phases as Record<string, DeliveryPhase>;
   }
 
   async ticketSummaries(projectId: unknown, ids: string[]) {
