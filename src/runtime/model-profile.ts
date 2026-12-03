@@ -1,6 +1,7 @@
 import { RequestInputError } from "../domain/request-input-error.js";
 import { createHash } from "node:crypto";
 import type { Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
 import {
   configuredModelApi,
   normalizeModelApi,
@@ -208,6 +209,21 @@ export function createFormicandModel(options: {
             supportsReasoningEffort: options.supportsReasoningEffort,
             ...(thinkingFormat === "auto" ? {} : { thinkingFormat })
           }
-        : { supportsDeveloperRole: false }
+        : { supportsDeveloperRole: false, ...anthropicToolChanges(base, api, model) }
   };
+}
+
+/**
+ * Anthropic's own endpoint can add tools in the middle of a conversation
+ * without losing the cached prefix, for the models Pi's catalog verified, so
+ * a tool that tool_search loads keeps the cache. Gateways and other providers are left as they are: their support is
+ * unknown, and later system messages stay folded into the first.
+ */
+function anthropicToolChanges(base: string, api: FormicandModelApi, model: string) {
+  if (api !== "anthropic-messages" || !URL.canParse(base) || new URL(base).hostname !== "api.anthropic.com")
+    return {};
+  const compat = (ANTHROPIC_MODELS as Partial<Record<string, Model<"anthropic-messages">>>)[model]?.compat;
+  return compat?.supportsMidConvoSystemMessages && compat.supportsMidConvoToolChanges
+    ? { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true }
+    : {};
 }
