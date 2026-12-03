@@ -4,15 +4,13 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { parseHTML } from "linkedom";
 
-test("observation retains an xterm viewport after lengthy page text", async () => {
+async function terminalPage(markup, pageText = "p".repeat(9500)) {
   const { document, window } = parseHTML(
-    '<html><body><p></p><div class="xterm"><canvas></canvas>' +
-      '<div class="xterm-accessibility-tree"><div>Output</div><div>Second line</div><div>$ </div></div>' +
-      "</div></body></html>"
+    '<html><body><p></p><div class="xterm"><canvas></canvas>' + markup + "</div></body></html>"
   );
-  document.querySelector("p").textContent = "p".repeat(9500);
+  document.querySelector("p").textContent = pageText;
   for (const el of document.querySelectorAll("*")) {
-    el.checkVisibility = () => true;
+    el.checkVisibility = () => !el.closest("[hidden]") && el.style.opacity !== "0";
     el.getClientRects = () => [{}];
     el.getBoundingClientRect = () => ({ width: 320, height: 160 });
   }
@@ -58,6 +56,13 @@ test("observation retains an xterm viewport after lengthy page text", async () =
     assert.equal(reply.result.ok, true, reply.result.text);
     return JSON.parse(reply.result.text);
   };
+  return { document, observe };
+}
+
+test("observation retains an xterm viewport after lengthy page text", async () => {
+  const { document, observe } = await terminalPage(
+    '<div class="xterm-accessibility-tree"><div>Output</div><div>Second line</div><div>$ </div></div>'
+  );
   const tree = document.querySelector(".xterm-accessibility-tree");
   for (const renderer of ["xterm-accessibility-tree", "xterm-rows"]) {
     tree.className = renderer;
@@ -69,4 +74,43 @@ test("observation retains an xterm viewport after lengthy page text", async () =
   }
   tree.remove();
   assert.equal(observe().text.includes("Output"), false);
+});
+
+test("an empty or invisible accessibility tree falls back to rendered xterm rows", async () => {
+  for (const [attributes, rows] of [
+    ["", ""],
+    ["", "<div>&nbsp;</div>"],
+    ["", "<div hidden>hidden</div>"],
+    ["hidden", "<div>Invisible history</div>"],
+    ['style="opacity:0"', "<div>Invisible history</div>"]
+  ]) {
+    const { observe } = await terminalPage(
+      `<div class="xterm-accessibility-tree" ${attributes}>${rows}</div>` +
+        '<div class="xterm-rows"><div>Latest output</div></div>'
+    );
+    assert.match(observe().text, /Latest output/);
+  }
+});
+
+test("blank accessibility rows do not duplicate a terminal that fits in the page excerpt", async () => {
+  const { document, observe } = await terminalPage(
+    '<div class="xterm-accessibility-tree"><div>start</div><div>&nbsp;</div><div>end</div></div>',
+    ""
+  );
+  // Model Chromium's rendered text including xterm's non-breaking-space placeholder.
+  const rendered = "p".repeat(8980) + "\nstart\n\u00a0\nend";
+  Object.defineProperty(document.body, "innerText", { value: rendered });
+  const snapshot = observe();
+  assert.equal(snapshot.text, rendered);
+  assert.equal(snapshot.truncated, false);
+});
+
+test("long terminal history retains the latest output and prompt within the text budget", async () => {
+  const { observe } = await terminalPage(
+    '<div class="xterm-rows"><div>' + "old ".repeat(2400) + "</div><div>Finished</div><div>$ </div></div>"
+  );
+  const snapshot = observe();
+  assert.ok(snapshot.text.includes("Finished\n$ "));
+  assert.ok(snapshot.text.length <= 9000);
+  assert.equal(snapshot.truncated, true);
 });
