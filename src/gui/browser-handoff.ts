@@ -34,17 +34,18 @@ export const handoffCommand = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("show"), pageId }).strict(),
   z.object({ operation: z.literal("click"), pageId, elementId }).strict(),
   z.object({ operation: z.literal("fill"), pageId, elementId, value: z.string().max(4000) }).strict(),
-  z.object({ operation: z.literal("select"), pageId, elementId, value: z.string().max(512) }).strict()
+  z.object({ operation: z.literal("select"), pageId, elementId, value: z.string().max(512) }).strict(),
+  z
+    .object({
+      operation: z.literal("paste"),
+      pageId,
+      text: z.string().min(1).max(65536),
+      elementId: elementId.optional(),
+      enter: z.boolean().optional()
+    })
+    .strict()
 ]);
 type Command = z.infer<typeof handoffCommand>;
-const stateMessage = z
-  .object({
-    type: z.literal("state"),
-    origin: z.string().url().max(2048),
-    title: z.string().max(256),
-    paused: z.boolean()
-  })
-  .strict();
 const replyMessage = z
   .object({
     type: z.literal("reply"),
@@ -61,26 +62,25 @@ const replyMessage = z
   .strict();
 type Reply = z.infer<typeof replyMessage>["result"];
 const version = z.string().regex(/^\d+(?:\.\d+){0,3}$/);
-const tabMetadata = stateMessage
-  .omit({ type: true })
-  .extend({ pageId, url: z.string().url().max(2048).optional() });
+const tabMetadata = z.object({
+  pageId,
+  origin: z.string().url().max(2048),
+  title: z.string().max(256),
+  url: z.string().url().max(2048).optional()
+});
 const browserMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("browser"), paused: z.boolean() }).strict(),
+  z.object({ type: z.literal("browser") }).strict(),
   tabMetadata.extend({ type: z.literal("tab") }).strict(),
   z.object({ type: z.literal("removed"), pageId }).strict(),
   z.object({ type: z.literal("heartbeat") }).strict()
 ]);
 type ListedTab = z.infer<typeof tabMetadata>;
 type Page = {
-  tabs?: Map<string, ListedTab>;
+  tabs: Map<string, ListedTab>;
   version?: string;
   browserName?: string;
   id: string;
   socket: Socket;
-  origin: string;
-  title: string;
-  // Older extensions can report a suspended grant. Keep honoring it until they reconnect.
-  paused: boolean;
   pending?: { id: string; finish: (reply: Reply) => void };
 };
 
@@ -214,28 +214,6 @@ export class BrowserHandoff {
     });
     receiveHandoffFrames(socket, (message) => {
       if (!authenticated) {
-        const control = z
-          .object({
-            key: z.literal(this.key),
-            operator: z.enum(["status", "end"]),
-            pageId: pageId.optional()
-          })
-          .strict()
-          .safeParse(message);
-        if (control.success) {
-          const { operator, pageId: target } = control.data;
-          const held = target ? this.peers.get(target) : undefined;
-          if (operator !== "status" && !held) {
-            socket.end(handoffFrame({ error: "此标签页交接已结束" }));
-            return;
-          }
-          if (held && operator === "end") {
-            this.disconnectPeer(held);
-            held.socket.end(handoffFrame({ type: "ended" }));
-          }
-          socket.end(handoffFrame({ pages: this.listPages() }));
-          return;
-        }
         const hello = z
           .object({ key: z.literal(this.key) })
           .strict()
@@ -265,73 +243,31 @@ export class BrowserHandoff {
         const data = browser.data;
         if (data.type === "browser") {
           if (!page) {
-            page = {
-              id: randomUUID(),
-              socket,
-              version: extensionVersion,
-              browserName,
-              origin: "",
-              title: "浏览器 · 会话标签组",
-              paused: data.paused,
-              tabs: new Map()
-            };
+            page = { id: randomUUID(), socket, version: extensionVersion, browserName, tabs: new Map() };
             this.peers.set(page.id, page);
             this.disconnected = false;
             socket.setTimeout(0);
             socket.write(handoffFrame({ type: "browser-ready" }));
           }
-          if (!page.tabs) {
-            socket.destroy();
-            return;
-          }
-          page.paused = data.paused;
-          if (page.paused) page.pending?.finish(uncertain);
-        } else if (data.type === "heartbeat") {
-          if (!page) socket.destroy();
-        } else if (!page?.tabs) {
+        } else if (!page) {
           socket.destroy();
         } else if (data.type === "removed") {
           page.tabs.delete(data.pageId);
-        } else {
-          const { pageId: id, paused, origin, title, url } = data;
+        } else if (data.type === "tab") {
+          const { pageId: id, origin, title, url } = data;
           const u = new URL(origin);
           if (
             !["http:", "https:"].includes(u.protocol) ||
             u.origin !== origin ||
             (page.tabs.has(id) && page.tabs.get(id)?.origin !== origin) ||
-            [...this.peers.values()].some((p) => p.id === id || (p !== page && p.tabs?.has(id)))
+            [...this.peers.values()].some((p) => p.id === id || (p !== page && p.tabs.has(id)))
           ) {
             socket.destroy();
             return;
           }
-          page.tabs.set(id, { pageId: id, paused, origin, title, ...(url ? { url } : {}) });
+          page.tabs.set(id, { pageId: id, origin, title, ...(url ? { url } : {}) });
           this.notifyReady();
         }
-        return;
-      }
-      const state = stateMessage.safeParse(message);
-      if (state.success) {
-        const { origin, title, paused } = state.data;
-        const target = new URL(origin);
-        if (
-          !["http:", "https:"].includes(target.protocol) ||
-          target.origin !== origin ||
-          (page && (page.tabs || page.origin !== origin))
-        ) {
-          socket.destroy();
-          return;
-        }
-        if (!page) {
-          page = { id: randomUUID(), socket, version: extensionVersion, origin, title, paused };
-          this.peers.set(page.id, page);
-          this.disconnected = false;
-          socket.setTimeout(0);
-        } else {
-          page.title = title;
-          page.paused = paused;
-          if (paused) page.pending?.finish(uncertain);
-        }
-        this.notifyReady();
         return;
       }
       const reply = replyMessage.safeParse(message);
@@ -350,29 +286,13 @@ export class BrowserHandoff {
       for (const wake of this.waiters) wake();
     }
   }
-  private listPages() {
-    return Array.from(this.peers.values(), (p) => ({
-      pageId: p.id,
-      origin: p.origin,
-      title: p.title,
-      paused: p.paused
-    }));
-  }
-  private modelPages(): ListedTab[] {
-    return [...this.peers.values()].flatMap((p) => {
-      const paused = p.paused;
-      return p.tabs
-        ? [...p.tabs.values()].map((t) => ({
-            ...t,
-            ...(p.browserName ? { browserId: p.id } : {}),
-            paused: paused || t.paused
-          }))
-        : [{ pageId: p.id, origin: p.origin, title: p.title, paused }];
-    });
+  private modelPages() {
+    return [...this.peers.values()].flatMap((p) =>
+      [...p.tabs.values()].map((t) => ({ ...t, ...(p.browserName ? { browserId: p.id } : {}) }))
+    );
   }
   private notifyReady() {
-    if (this.waiters.size && this.modelPages().some((p) => !p.paused))
-      for (const wake of this.waiters) wake();
+    if (this.waiters.size && this.modelPages().length) for (const wake of this.waiters) wake();
   }
   private async status() {
     const recent = await readFile(join(this.directory, "..", "extension-contact.json"), "utf8")
@@ -395,20 +315,17 @@ export class BrowserHandoff {
     const nativeHostInstalled =
       existsSync(join(this.directory, "..", "native-host.json")) ||
       existsSync(join(this.directory, "..", "FormicandBrowserHost.exe"));
-    const status = pages.some((p) => !p.paused)
+    const status = pages.length
       ? "ready"
-      : pages.length
-        ? "paused"
-        : extensionConnected
-          ? "no_web_tabs"
-          : this.disconnected
-            ? "disconnected"
-            : recent
-              ? "connecting"
-              : "no_extension_contact";
+      : extensionConnected
+        ? "no_web_tabs"
+        : this.disconnected
+          ? "disconnected"
+          : recent
+            ? "connecting"
+            : "no_extension_contact";
     const hints = {
       ready: "",
-      paused: "旧版浏览器扩展已暂停，请更新扩展或结束控制。",
       no_web_tabs: "浏览器已连接，可以用 open 在会话组内后台打开目标网址。",
       disconnected: "浏览器已断开。下次使用浏览器时，通过 list 重新连接并取得新的页面标识。",
       connecting: "请确认浏览器正在运行，且 Formicand 扩展已开启自动连接。",
@@ -417,8 +334,8 @@ export class BrowserHandoff {
     return {
       pages,
       browsers: [...this.peers.values()]
-        .filter((p) => p.browserName && p.tabs)
-        .map((p) => ({ browserId: p.id, name: p.browserName, paused: p.paused })),
+        .filter((p) => p.browserName)
+        .map((p) => ({ browserId: p.id, name: p.browserName })),
       receiver: this.label,
       status,
       nativeHostInstalled,
@@ -431,7 +348,7 @@ export class BrowserHandoff {
     };
   }
   private wait(timeout: number, signal?: AbortSignal) {
-    if (this.closed || this.modelPages().some((p) => !p.paused)) return;
+    if (this.closed || this.modelPages().length) return;
     return new Promise<void>((resolve, reject) => {
       const wake = () => {
         clearTimeout(timer);
@@ -473,7 +390,7 @@ export class BrowserHandoff {
     let page: Page | undefined;
     if (command.operation === "open") {
       const profiles = [...this.peers.values()].filter(
-        (p) => p.tabs && p.browserName && (!command.browserId || p.id === command.browserId)
+        (p) => p.browserName && (!command.browserId || p.id === command.browserId)
       );
       if (profiles.length !== 1)
         throw Error(
@@ -483,13 +400,9 @@ export class BrowserHandoff {
         );
       page = profiles[0];
     } else {
-      page = [...this.peers.values()].find((p) =>
-        p.tabs ? p.tabs.has(command.pageId) : p.id === command.pageId
-      );
+      page = [...this.peers.values()].find((p) => p.tabs.has(command.pageId));
     }
     if (!page || this.closed) throw new Error("标签页标识已失效，请重新 list 并 observe 后再操作");
-    if (page.paused || (command.operation !== "open" && page.tabs?.get(command.pageId)?.paused))
-      throw new Error("旧版浏览器扩展已暂停，请更新扩展或结束控制。");
     if (page.pending) throw new Error("此页仍有操作执行中");
     return new Promise<Reply>((resolve) => {
       const id = randomUUID();

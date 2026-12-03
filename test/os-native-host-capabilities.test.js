@@ -276,9 +276,7 @@ test("web settings show execution-host permissions without requesting the client
         await held.promise;
       }
       return result.body;
-    },
-    getSelectedTaskId: () => null,
-    showToast: () => {}
+    }
   });
   const state = document.querySelector("[data-computer-state]");
   const section = document.querySelector(".computer-setting");

@@ -14,12 +14,6 @@
   "popup_sessions": {
     "message": "Browser sessions"
   },
-  "popup_reconnect": {
-    "message": "Reconnect"
-  },
-  "popup_end": {
-    "message": "End control"
-  },
   "popup_connecting": {
     "message": "Connecting to the local app…"
   },
@@ -37,12 +31,6 @@
   },
   "host_disconnected": {
     "message": "The local browser connector disconnected."
-  },
-  "session_ended": {
-    "message": "The session has ended."
-  },
-  "session_unavailable": {
-    "message": "This session is unavailable."
   },
   "session_unresponsive": {
     "message": "The session didn't respond. Update Formicand and reopen the session."

@@ -27,25 +27,23 @@ for (const [locale, expected] of Object.entries({
     lang: "en",
     automatic: "Automatically connect to local sessions",
     sessions: "Browser sessions",
-    waiting: "Waiting for a session to use the browser",
-    controls: ["End control"]
+    waiting: "Waiting for a session to use the browser"
   },
   zh_CN: {
     lang: "zh-CN",
     automatic: "自动连接本机会话",
     sessions: "浏览器会话",
-    waiting: "等待会话使用浏览器",
-    controls: ["结束控制"]
+    waiting: "等待会话使用浏览器"
   }
 })) {
-  test(`the ${locale} popup labels the waiting state and controls`, async () => {
+  test(`the ${locale} popup labels the waiting state and lists sessions without controls`, async () => {
     const [html, script, messages] = await Promise.all([
       read("popup.html"),
       read("popup.js"),
       catalog(locale)
     ]);
     const { document } = parseHTML(html);
-    const state = { ok: true, automatic: true, live: true, taskControls: true, connections: [] };
+    const state = { ok: true, automatic: true, live: true, connections: [] };
     let onMessage;
     runInNewContext(script, {
       document,
@@ -75,16 +73,7 @@ for (const [locale, expected] of Object.entries({
     state.connections = [{ id: "fixture", label: "Fixture conversation", connected: true }];
     onMessage({ event: "handoff-changed" }, { id: "fixture-extension" });
     await setImmediate();
-    assert.equal(document.querySelector("#connections p").textContent, "Fixture conversation");
-    assert.deepEqual(
-      Array.from(document.querySelectorAll("button"), (button) => button.textContent),
-      expected.controls
-    );
-
-    // macOS offers no task controls: the Agent is stopped with its task in Formicand.
-    state.taskControls = false;
-    onMessage({ event: "handoff-changed" }, { id: "fixture-extension" });
-    await setImmediate();
+    // The popup never stops the Agent: its task is stopped in Formicand.
     assert.equal(document.querySelector("#connections p").textContent, "Fixture conversation");
     assert.equal(document.querySelectorAll("button").length, 0);
   });

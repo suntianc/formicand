@@ -129,7 +129,6 @@ export async function runPackagedSmoke() {
           .toBe(true);
         await expect(page.locator(".computer-setting")).toBeHidden();
         await expect(page.locator(".computer-window-bar")).toBeHidden();
-        await expect(page.locator(".browser-handoff-bar")).toBeHidden();
       }
       if (process.platform === "win32" && attempt === 1) {
         const computer = await page.evaluate(async () => {

@@ -35,7 +35,6 @@ import { MainRequestConflictError } from "../runtime/main-request-retry.js";
 import { MainRequestSnapshotError } from "../storage/main-request-store.js";
 import { InputStore } from "../workspace/input-store.js";
 import { handleUploadRequest } from "./upload-routes.js";
-import { handleBrowserHandoffRequest } from "./browser-handoff-routes.js";
 import { handleComputerRequest } from "./computer-routes.js";
 import type { ComputerUse } from "../gui/computer-use.js";
 
@@ -285,17 +284,6 @@ export function createDashboardHandler(
       }
       // Bind desktop request epochs before any awaited router can cross a
       // stop/revoke/resume boundary while this request is still being admitted.
-      if (
-        url.pathname.endsWith("/browser-handoff") &&
-        (await handleBrowserHandoffRequest(
-          request,
-          response,
-          url,
-          locateTask,
-          Boolean(ports.access?.isRunRequest(request))
-        ))
-      )
-        return;
       if (await handleComputerRequest(request, response, url, ports.computer, locateTask)) return;
       if (
         ports.projectData &&

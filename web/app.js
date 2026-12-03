@@ -277,18 +277,7 @@ const humanQuestions = createHumanQuestions($("#human-questions"), {
     $(".composer").hidden = visible;
   }
 });
-const computerUse = installComputerUse({
-  api,
-  showToast,
-  getSelectedTaskId: () => state.selected,
-  isSelectedTaskRunning: () => {
-    const task =
-      state.detail?.task?.taskId === state.selected
-        ? state.detail.task
-        : state.tasks.find((item) => item.taskId === state.selected);
-    return task?.status === "running";
-  }
-});
+const computerUse = installComputerUse({ api });
 const artifacts = createArtifactController({
   hasMedia: backendFiles.hasMedia,
   state,
@@ -586,7 +575,6 @@ function updateSendButton() {
 const workView = createWorkView({
   $,
   state,
-  computerUse,
   trustPrompt,
   humanQuestions,
   projectController,

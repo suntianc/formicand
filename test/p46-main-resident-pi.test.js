@@ -440,7 +440,7 @@ test(
 );
 
 test(
-  "a conversation reconnects on its next browser use after manual release and reuses the live receiver",
+  "a conversation reconnects on its next browser use after the browser disconnects",
   { skip: process.platform !== "win32", timeout: 120_000 },
   async (t) => {
     const local = await mkdtemp(join(tmpdir(), "formicand-main-disconnect-"));
@@ -488,29 +488,24 @@ test(
       const { key } = JSON.parse(await readFile(join(directory, registration), "utf8"));
       socket.write(handoffFrame({ key }));
       socket.write(handoffFrame({ type: "client", version: "0.4.0", browserName: "Chrome" }));
-      socket.write(handoffFrame({ type: "browser", paused: false }));
+      socket.write(handoffFrame({ type: "browser" }));
       socket.write(
         handoffFrame({
           type: "tab",
           pageId: "6ab0b650-190b-4bd6-bf5f-627133ff012a",
           title: "Fixture",
-          origin: "https://example.test",
-          paused: false
+          origin: "https://example.test"
         })
       );
-      return registration;
+      return { registration, socket };
     }
-    const registration = await connectBrowser();
+    const { registration, socket } = await connectBrowser();
     await writeFile(join(directory, "..", "native-host.json"), "{}");
     assert.equal((await f.settleTurn(taskId)).task.status, "completed");
-    const endpoint = route + "/browser-handoff";
-    const {
-      pages: [peer]
-    } = await f.api(endpoint);
-    await f.api(endpoint, { operation: "end", pageId: peer.pageId });
+    socket.destroy();
     const next = await f.api(route + "/run", { prompt: "Continue" });
     assert.equal(next.runId, first.runId);
-    const reconnected = await connectBrowser(registration);
+    const { registration: reconnected } = await connectBrowser(registration);
     const settled = await f.settleTurn(taskId);
     assert.equal(settled.task.status, "completed");
     assert.equal(f.requests.length, 6);
@@ -522,9 +517,6 @@ test(
       true,
       "the model used the reconnected browser and replied"
     );
-    const connected = (await f.api(endpoint)).pages;
-    assert.equal(connected.length, 1);
-    assert.notEqual(connected[0].pageId, peer.pageId);
   }
 );
 

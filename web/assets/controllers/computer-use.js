@@ -1,11 +1,9 @@
-import { installBrowserHandoff } from "./browser-handoff.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 
 /** The desktop host reaches windows once the system grants its permissions; settings show only those.
  * A browser connected to another host reads them without being able to request them. */
-export function installComputerUse({ api, getSelectedTaskId, isSelectedTaskRunning, showToast }) {
-  const handedTabs = installBrowserHandoff({ api, getSelectedTaskId, isSelectedTaskRunning, showToast });
+export function installComputerUse({ api }) {
   const settings = document.querySelector("#settings-entry");
   const section = document.createElement("details");
   section.className = "computer-setting";
@@ -173,7 +171,6 @@ export function installComputerUse({ api, getSelectedTaskId, isSelectedTaskRunni
   return {
     refresh,
     reset() {
-      handedTabs?.reset();
       generation++;
       permissions = undefined;
       pendingPermissions.clear();
@@ -181,9 +178,6 @@ export function installComputerUse({ api, getSelectedTaskId, isSelectedTaskRunni
       timer = undefined;
       error();
       paint();
-    },
-    syncTask() {
-      handedTabs?.syncTask();
     }
   };
 }

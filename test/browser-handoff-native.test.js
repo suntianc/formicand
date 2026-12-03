@@ -7,7 +7,6 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { controlHandedTabs } from "../dist/src/gui/browser-handoff-control.js";
 import { BrowserHandoff } from "../dist/src/gui/browser-handoff.js";
 
 async function until(read, accept, label) {
@@ -70,7 +69,6 @@ for (const vendor of ["Edge", "Chrome"])
         host;
       const workspace = join(root, "task-A");
       const receiver = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
-      const control = (command) => controlHandedTabs("task-A", async () => workspace, command, root);
       const fixture = createServer((req, res) => {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         if (req.url === "/login") {
@@ -234,10 +232,6 @@ for (const vendor of ["Edge", "Chrome"])
         )
       );
       await other.locator("#draft").fill("operator keeps typing");
-      assert.equal(
-        (await second.execute({ operation: "list" })).pages.find((p) => p.pageId === separate.pageId).paused,
-        false
-      );
       const secondCopy = ctx.pages().find((p) => p !== other && p.url() === other.url());
       await secondCopy.locator("#draft").fill("operator edits the working copy");
       const previousControl = JSON.parse(otherResult.text).controls.find((c) => c.role === "textarea");
@@ -368,25 +362,19 @@ for (const vendor of ["Edge", "Chrome"])
         "new tab shares login"
       );
       assert.ok(await other.evaluate(() => document.hasFocus()));
-      const [grant] = await control({ operation: "status" });
-      await control({ operation: "end", pageId: grant.pageId });
-      assert.equal((await list()).pages.length, 0);
-      assert.equal(
-        (await receiver.execute({ operation: "wait_for_handoff", timeoutMs: 20 })).extensionConnected,
-        false
-      );
+      const [grant] = (await list()).browsers;
+      // On the next browser request the tool publishes a new receiver for the same conversation.
+      await receiver.close();
       await until(
         groups,
         (ts) => ts.some((t) => t.url.endsWith("/console") && t.title === "Formicand · Operator tabs"),
         "original group is preserved throughout"
       );
-      // On the next browser request the tool publishes a new receiver for the same conversation.
-      await receiver.close();
       const resumed = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
       t.after(() => resumed.close());
       const restored = await resumed.execute({ operation: "wait_for_handoff", timeoutMs: 5000 });
       assert.equal(restored.extensionConnected, true);
-      assert.notEqual(restored.browsers[0].browserId, grant.pageId);
+      assert.notEqual(restored.browsers[0].browserId, grant.browserId);
       const restoredPage = restored.pages.find((p) => p.origin === origin);
       assert.ok(restoredPage);
       const resumedTabs = await resumed.execute({ operation: "list" });
@@ -411,8 +399,8 @@ for (const vendor of ["Edge", "Chrome"])
       assert.equal(await popup.locator("form,select").count(), 0);
       assert.ok(await popup.locator("h1 img").evaluate((img) => img.complete && img.naturalWidth > 0));
       const secondRow = popup.locator("#connections section").filter({ hasText: "Second conversation" });
-      await secondRow.getByRole("button", { name: "End control" }).waitFor();
-      assert.deepEqual(await secondRow.getByRole("button").allTextContents(), ["End control"]);
+      await secondRow.waitFor();
+      assert.equal(await popup.getByRole("button").count(), 0);
       await secondCopy.bringToFront();
       await secondCopy.evaluate(() => {
         const frame = document.createElement("iframe");
