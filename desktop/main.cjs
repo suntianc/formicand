@@ -122,11 +122,12 @@ const artifactViewers = new Set();
 function closeArtifactViewers() {
   for (const viewer of artifactViewers) if (!viewer.isDestroyed()) viewer.close();
 }
+const reportNavigationRelease = (error) => console.warn("释放窗口访问会话失败", error.message);
 const computerNavigation = createComputerNavigationGuard({
   closeViewers: closeArtifactViewers,
   release: () => {
-    // eslint-disable-next-line no-restricted-syntax -- this runs from a navigation event with no error channel; computerTargets.beginSwitch retries the release before the next switch
-    void computerTargets.releaseForNavigation().catch(() => {});
+    // A navigation event has no error channel; beginSwitch retries the release before the next switch.
+    void computerTargets.releaseForNavigation().catch(reportNavigationRelease);
   }
 });
 const { createRendererFlush } = require("./renderer-flush.cjs");
@@ -278,8 +279,8 @@ function createWindow() {
     }
   });
   const releaseComputerSessions = () => {
-    // eslint-disable-next-line no-restricted-syntax -- this runs from render-process-gone with no error channel; computerTargets.beginSwitch retries the release before the next switch
-    void computerTargets.releaseForNavigation().catch(() => {});
+    // render-process-gone has no error channel; beginSwitch retries the release before the next switch.
+    void computerTargets.releaseForNavigation().catch(reportNavigationRelease);
   };
   mainWindow.webContents.on("did-start-navigation", (event) => {
     computerNavigation.started(event, mainWindow.webContents.getURL());
@@ -482,6 +483,12 @@ const desktopNotifications = createDesktopNotifications({
 ipcMain.on("formicand:initial-state", (event) => {
   try {
     trust(event);
+    // eslint-disable-next-line no-restricted-syntax -- an untrusted or early renderer receives no session or profile data
+  } catch {
+    event.returnValue = null;
+    return;
+  }
+  try {
     event.returnValue = {
       drafts: composerDrafts.snapshot(),
       preferences: uiPreferences.snapshot(),
@@ -501,8 +508,9 @@ ipcMain.on("formicand:initial-state", (event) => {
         development: profile.development
       })
     };
-    // eslint-disable-next-line no-restricted-syntax -- an untrusted or early renderer receives no session or profile data
-  } catch {
+  } catch (error) {
+    // A synchronous IPC reply must be set, so the page starts without restored state and says so.
+    console.error("无法生成窗口初始状态", error.message);
     event.returnValue = null;
   }
 });
@@ -764,8 +772,10 @@ app.on("before-quit", (event) => {
     await startupPromise;
     await updates?.dispose();
     // The backend keeps serving, and with it every task it already accepted.
-    // eslint-disable-next-line no-restricted-syntax -- revoking the host approval cannot block quitting, and the approval dies with this process
-    await computerTargets.dispose().catch(() => {});
+    // Revoking the host approval cannot block quitting; the approval dies with this process.
+    await computerTargets
+      .dispose()
+      .catch((error) => console.warn("退出时撤销窗口访问授权失败", error.message));
     await credentialStorage.close?.();
     desktopTray?.dispose();
     quitting = true;

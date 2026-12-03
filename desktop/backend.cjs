@@ -47,9 +47,9 @@ async function readInstance(paths) {
   let value;
   try {
     value = validInstance(JSON.parse(raw));
-    // eslint-disable-next-line no-restricted-syntax -- the instance record is read from disk, so a partially written or corrupt file is not parseable JSON
-  } catch {
-    value = undefined;
+  } catch (error) {
+    // A partially written or corrupt record is not parseable JSON.
+    if (!(error instanceof SyntaxError)) throw error;
   }
   if (!value) throw new Error(`本地服务的实例记录无法解析：${instancePath(paths)}`);
   return value;

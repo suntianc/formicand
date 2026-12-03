@@ -24,7 +24,8 @@ async function prepareDesktopData(paths, version) {
   try {
     state = JSON.parse(await fs.readFile(marker, "utf8"));
   } catch (error) {
-    if (error.code !== "ENOENT") throw new Error("用户数据版本记录损坏，请从备份恢复");
+    if (error instanceof SyntaxError) throw new Error("用户数据版本记录损坏，请从备份恢复");
+    if (error.code !== "ENOENT") throw error;
   }
   if (state && state.formatVersion !== 1) throw new Error("该数据由不兼容的版本创建，请使用对应版本打开");
   const next = { formatVersion: 1, createdWith: state?.createdWith || version, lastOpenedWith: version };

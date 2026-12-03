@@ -128,6 +128,13 @@ function createComposerDraftStore(userData, { limit = maximumBytes } = {}) {
         persisted = true;
       } catch (error) {
         if (error.code === "ENOENT") return;
+        // A file that cannot be read is not damaged; it stays in place and saving is blocked until it can be read.
+        if (error.code) {
+          console.warn("本机草稿记录无法读取", error.message);
+          blocked = "本机草稿记录无法读取或备份，请保留当前窗口并检查用户数据目录";
+          warning = blocked;
+          return;
+        }
         try {
           const backup = `${path}.invalid-${randomUUID()}`;
           await fs.rename(path, backup);

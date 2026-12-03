@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 
 const require = createRequire(import.meta.url);
 const { createRetryableStorage } = require("../desktop/retryable-storage.cjs");
+const { createSessionCredentialStore } = require("../desktop/session-credentials.cjs");
 
 // A real pipe/process fixture models OSCrypt's process-local failure cache.
 // It does not claim to exercise macOS authorization.
@@ -56,7 +57,11 @@ test("an explicit retry starts a fresh keychain attempt instead of looping on a 
   assert.equal(await readFile(counter, "utf8"), "2", "a retry uses a fresh process");
   const encrypted = await storage.encryptString("private-synthetic-key");
   assert.equal(await storage.decryptString(encrypted), "private-synthetic-key");
-  await assert.rejects(storage.decryptString(Buffer.from("corrupt-ciphertext")), /存储访问失败/);
+  await assert.rejects(storage.decryptString(Buffer.from("corrupt-ciphertext")), (error) => {
+    assert.match(error.message, /存储访问失败/);
+    assert.equal(error.code, undefined, "a refused ciphertext is not a helper failure");
+    return true;
+  });
   assert.equal(
     await storage.decryptString(encrypted),
     "private-synthetic-key",
@@ -81,9 +86,31 @@ test("helper timeout and process errors are bounded and do not echo secrets", as
     await assert.rejects(storage.encryptString("private-synthetic-key"), (error) => {
       assert.match(error.message, /密钥存储访问失败/);
       assert.doesNotMatch(error.message, /private-synthetic-key/);
+      assert.equal(error.code, "keychain_helper_failed");
       return true;
     });
     await storage.retry();
     await assert.rejects(storage.isEncryptionAvailable(), /密钥存储访问失败/);
   }
+});
+
+test("a saved credential is replaced only when the keychain refuses it, not when the helper fails", async (t) => {
+  const userData = await mkdtemp(join(tmpdir(), "formicand-keychain-credentials-"));
+  t.after(() => rm(userData, { recursive: true, force: true }));
+  let failure;
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (text) => Buffer.from(text),
+    decryptString: () => Promise.reject(failure)
+  };
+  const store = createSessionCredentialStore({ userData, storage });
+  await store.write("backend", { sessionId: "a", token: "persisted-fixture" });
+  failure = Object.assign(new Error("helper"), { code: "keychain_helper_failed" });
+  await assert.rejects(store.read("backend"), (error) => {
+    assert.notEqual(error.code, "client_credential_unreadable");
+    assert.match(error.message, /系统密钥存储无法读取/);
+    return true;
+  });
+  failure = new Error("refused");
+  await assert.rejects(store.read("backend"), { code: "client_credential_unreadable" });
 });

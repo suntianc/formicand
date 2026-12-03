@@ -70,7 +70,9 @@ function createSessionCredentialStore({ userData, storage, linuxKeyring = false 
         let token;
         try {
           token = await storage.decryptString(Buffer.from(entry.ciphertext, "base64"));
-        } catch {
+        } catch (error) {
+          // A keychain helper that crashed or timed out says nothing about this ciphertext.
+          if (error.code === "keychain_helper_failed") throw unavailable();
           throw unreadable();
         }
         if (typeof token !== "string" || !token) throw unreadable();

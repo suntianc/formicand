@@ -25,8 +25,9 @@ function createDesktopTray({ Tray, Menu, nativeImage, icon, platform, language, 
     tray.on("click", show);
     setLanguage(language);
     return { supported: true, setLanguage, dispose: () => tray.destroy() };
-    // eslint-disable-next-line no-restricted-syntax -- a nativeImage/Tray construction failure leaves the app without a tray, which is exactly what the supported flag reports
-  } catch {
+  } catch (error) {
+    // The app runs without a tray, which the supported flag reports to the page.
+    console.warn("无法创建托盘图标", error.message);
     tray?.destroy();
     return { supported: false, setLanguage() {}, dispose() {} };
   }
