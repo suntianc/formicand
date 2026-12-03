@@ -195,7 +195,7 @@ A connection has four core parts:
 > [!NOTE]
 >
 > - **When changes apply**: Main's model and reasoning effort take effect on the next turn; skills, MCP, extra prompts, custom Agents, memory and web search are fixed when a conversation starts and refresh on a new conversation, after 5 minutes idle, after restart or via `/reload`; an existing conversation gets the changes appended at its end with its opening untouched, preserving prompt caching. Editing/retrying keeps original settings. Executor and Reviewer read settings on dispatch/start without affecting running items. Switching models preserves session history.
-> - **Skills installed by Main**: give Main a Git repository or a local folder in the conversation; it shows a card listing the skills and the scripts they carry and installs them only after you confirm (globally by default, or into a trusted project). They apply from the next turn without `/reload`.
+> - **Skills installed or removed by Main**: give Main a Git repository or a local folder in the conversation; it shows a card listing the skills and the scripts they carry and installs them only after you confirm (globally by default, or into a trusted project). They apply from the next turn without `/reload`. Main can also take a skill off the index, or delete one Formicand installed, again only after you confirm.
 > - **Utility model**: Under **Settings → General → Utility model**, pick a cheaper model for context-window handoff summaries and new conversation titles (never overwriting user-renamed titles). Falls back to the session's model if unset or on failure, with no restart needed.
 
 <details>

@@ -683,6 +683,10 @@ export default {
   确认要做的票: "Confirm the tickets",
   "写修改意见，比如「02 和 03 合成一张」": "Write a change, such as “merge 02 and 03”",
   安装技能: "Install skills",
+  删除技能: "Delete skill",
+  从索引移除技能: "Remove skill from the index",
+  "会删除这个文件夹及其中所有文件，无法撤销。":
+    "Deletes this folder and every file in it. This cannot be undone.",
   "写修改意见，比如「只装第一个」": "Write a change, such as “only the first one”",
   问题: "Questions",
   数字键勾选: "Numbers tick",

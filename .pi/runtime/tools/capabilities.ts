@@ -262,7 +262,7 @@ export function registerCapabilityTools(
     name: "enable_tools",
     label: "Load Task Tools",
     description:
-      "Discover and enable optional tool groups for the current task. Omit groups to list availability. Use chrome first for a signed-in site, an existing tab or personal favourites on macOS. On Windows use attached_browser for signed-in Chrome or Edge. browser uses isolated Chromium; computer operates native windows; setup installs skills for the user. chrome returns text and works without image input. Enabling is not authorization: job grants and desktop grants remain enforced. Scripts need their underlying browser/computer tools enabled. CLI and App share all non-host-specific groups.",
+      "Discover and enable optional tool groups for the current task. Omit groups to list availability. Use chrome first for a signed-in site, an existing tab or personal favourites on macOS. On Windows use attached_browser for signed-in Chrome or Edge. browser uses isolated Chromium; computer operates native windows; setup installs or removes skills for the user. chrome returns text and works without image input. Enabling is not authorization: job grants and desktop grants remain enforced. Scripts need their underlying browser/computer tools enabled. CLI and App share all non-host-specific groups.",
     parameters: Type.Object({
       groups: Type.Optional(Type.Array(Type.Union(Object.keys(groups).map((name) => Type.Literal(name)))))
     }),

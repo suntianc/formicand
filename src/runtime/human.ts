@@ -64,7 +64,19 @@ export interface SkillProposal {
   }[];
 }
 
-export type HumanProposal = AgentProposal | TicketsProposal | SkillProposal;
+/** A skill Main wants taken off the skill list, or deleted; see the remove_skill tool. */
+export interface SkillRemovalProposal {
+  kind: "skill_removal";
+  /** remove keeps the folder and can be undone in settings; delete removes the folder. */
+  action: "remove" | "delete";
+  scope: "global" | "project";
+  name: string;
+  description: string;
+  /** The skill's folder as shown to the user. */
+  displayPath: string;
+}
+
+export type HumanProposal = AgentProposal | TicketsProposal | SkillProposal | SkillRemovalProposal;
 
 /** One question with its choices. */
 export interface HumanQuestion {
