@@ -300,8 +300,8 @@
         );
         el.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      if (cmd.enter)
-        for (const type of ["keydown", "keypress", "keyup"])
+      if (cmd.enter) {
+        const sendEnter = (type) =>
           el.dispatchEvent(
             new KeyboardEvent(type, {
               key: "Enter",
@@ -313,6 +313,10 @@
               cancelable: true
             })
           );
+        // A cancelled keydown suppresses keypress in the browser (e.g. xterm handles Enter there).
+        if (sendEnter("keydown")) sendEnter("keypress");
+        sendEnter("keyup");
+      }
       return result(true, "粘贴已发出，请重新观察结果", "sent");
     }
     function execute(cmd) {

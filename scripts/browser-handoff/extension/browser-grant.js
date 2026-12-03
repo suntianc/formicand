@@ -175,6 +175,11 @@ export function createBrowserGrant({
       if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
       navigating = true;
       await chrome.tabs.update(tab.id, { url });
+      if (!source && !parent) {
+        // The receiver must know this page ID before open returns it to the next command.
+        const committed = await waitForDocument(tab.id, false);
+        if (sessions.get(tab.id) !== s || index(committed) !== s) throw Error("新标签页已变化");
+      }
       return s.id;
     } catch (error) {
       if (navigating)
@@ -192,11 +197,12 @@ export function createBrowserGrant({
       throw error;
     }
   }
-  async function waitForDocument(tabId) {
+  async function waitForDocument(tabId, requireComplete = true) {
     // The first observe must bind to the committed document, never the staging about:blank page.
     const loaded = Promise.withResolvers();
+    const ready = (tab) => site(tab.url) && (!requireComplete || tab.status === "complete");
     const check = (tab) => {
-      if (tab.status === "complete" && site(tab.url)) loaded.resolve();
+      if (ready(tab)) loaded.resolve();
     };
     const updated = (id, change, tab) => {
       if (id === tabId) check(tab);
@@ -211,7 +217,8 @@ export function createBrowserGrant({
       check(await chrome.tabs.get(tabId));
       await loaded.promise;
       const tab = await chrome.tabs.get(tabId);
-      if (!site(tab.url) || tab.status !== "complete") throw Error("副本正在加载，请重新观察");
+      if (!ready(tab)) throw Error("副本正在加载，请重新观察");
+      return tab;
     } finally {
       clearTimeout(timer);
       chrome.tabs.onUpdated.removeListener(updated);

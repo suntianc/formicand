@@ -69,7 +69,7 @@ for (const vendor of ["Edge", "Chrome"])
         host;
       const workspace = join(root, "task-A");
       const receiver = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
-      const fixture = createServer((req, res) => {
+      const fixture = createServer(async (req, res) => {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         if (req.url === "/login") {
           res.writeHead(302, {
@@ -88,6 +88,7 @@ for (const vendor of ["Edge", "Chrome"])
           res.end();
           return;
         }
+        if (req.url === "/console?new") await new Promise((done) => setTimeout(done, 150));
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.end(
           `<main data-doc="${randomUUID()}"><base target="_blank"><h1>Container console</h1><a href="/detail">Details</a><a href="http://localhost:${fixture.address().port}/work">Favorites</a><input aria-label="Filter"><select aria-label="Environment"><option>Production</option><option>Staging</option></select><textarea aria-label="Note"></textarea><button onclick="document.querySelector('output').textContent='pod-A: 3 restarts'">Query</button><output></output></main>`
@@ -196,6 +197,37 @@ for (const vendor of ["Edge", "Chrome"])
         .find((page) => !beforeFirstObserve.has(page) && page.url() === platform.url());
       assert.ok(workingCopy);
       assert.equal(await workingCopy.getByLabel("Note").inputValue(), "");
+      // Terminals consume Enter on keydown. Other fields can still use keypress.
+      await workingCopy.getByLabel("Note").evaluate((note) => {
+        note.dataset.enterEvents = "";
+        for (const type of ["keydown", "keypress", "keyup"]) {
+          note.addEventListener(type, (event) => {
+            if (event.key !== "Enter") return;
+            note.dataset.enterEvents += type + " ";
+            if (type === "keydown" && note.dataset.cancelEnter === "yes") event.preventDefault();
+          });
+        }
+      });
+      for (const cancel of [true, false]) {
+        const note = workingCopy.getByLabel("Note");
+        await note.evaluate((el, cancel) => {
+          el.dataset.enterEvents = "";
+          el.dataset.cancelEnter = cancel ? "yes" : "no";
+        }, cancel);
+        const field = (await inspect()).controls.find((control) => control.name === "Note");
+        const pasted = await receiver.execute({
+          operation: "paste",
+          pageId: target.pageId,
+          elementId: field.id,
+          text: "first\nsecond",
+          enter: true
+        });
+        assert.ok(pasted.ok, pasted.text);
+        assert.equal(
+          await note.getAttribute("data-enter-events"),
+          cancel ? "keydown keyup " : "keydown keypress keyup "
+        );
+      }
       assert.equal(await workingCopy.getByLabel("Environment").inputValue(), "Production");
       assert.equal(await platform.getByLabel("Environment").inputValue(), "Staging");
       assert.equal(await platform.locator("main").getAttribute("data-doc"), original);
@@ -347,19 +379,14 @@ for (const vendor of ["Edge", "Chrome"])
       await worker.evaluate((ids) => chrome.tabs.remove(ids), grouped.ids);
       const fresh = await receiver.execute({ operation: "open", url: origin + "/console?new" });
       assert.equal(fresh.ok, true, fresh.text);
+      const firstObservation = await receiver.execute({ operation: "observe", pageId: fresh.pageId });
+      assert.ok(firstObservation.ok, firstObservation.text);
+      assert.match(firstObservation.text, /Container console/);
       await until(
         groups,
         (ts) =>
           ts.some((t) => t.url.endsWith("?new") && t.title.includes("Fixture conversation") && !t.active),
         "new URL in conversation group"
-      );
-      await until(
-        async () => {
-          const found = (await list()).pages.some((p) => p.pageId === fresh.pageId);
-          return found ? (await receiver.execute({ operation: "observe", pageId: fresh.pageId })).text : "";
-        },
-        (t) => t.includes("Container console"),
-        "new tab shares login"
       );
       assert.ok(await other.evaluate(() => document.hasFocus()));
       const [grant] = (await list()).browsers;
