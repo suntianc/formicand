@@ -2,7 +2,12 @@ import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runFileSearch, SEARCH_ADAPTER_MARKER } from "./file-search.mjs";
+import {
+  findNativeTool,
+  isOwnedSearchAdapter,
+  runFileSearch,
+  SEARCH_ADAPTER_MARKER
+} from "./file-search.mjs";
 
 const MARKER = SEARCH_ADAPTER_MARKER;
 const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -111,7 +116,12 @@ export async function installSearchToolAdapters(
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    if (existing !== undefined && !existing.startsWith(`#!/bin/sh\n${MARKER}\n`)) continue;
+    if (existing !== undefined && !isOwnedSearchAdapter(existing)) continue;
+    // Pi puts this bin directory first in Bash as well as in its own tool lookup.
+    if (await findNativeTool(tool)) {
+      if (existing !== undefined) await rm(target, { force: true });
+      continue;
+    }
     const content = `#!/bin/sh\n${MARKER}\nexec ${shellQuote(node)} ${shellQuote(entry)} ${shellQuote(tool)} "$@"\n`;
     if (content === existing) {
       await chmod(target, 0o755);

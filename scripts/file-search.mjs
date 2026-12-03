@@ -19,6 +19,11 @@ const TIMEOUT_MESSAGE = "File search timed out; narrow the search path or patter
 
 /** Marks the shell wrappers installed by search-tool-adapter.mjs; never treat them as native tools. */
 export const SEARCH_ADAPTER_MARKER = "# Formicand Pi search adapter v1";
+const adapterMarkers = [SEARCH_ADAPTER_MARKER, "# CoworkOS Pi search adapter v1"];
+
+export function isOwnedSearchAdapter(source) {
+  return adapterMarkers.some((marker) => source.startsWith(`#!/bin/sh\n${marker}\n`));
+}
 
 const normalize = (path) => path.split(sep).join("/");
 
@@ -164,10 +169,9 @@ async function readFileHead(path) {
 }
 
 /** Locate a real fd/rg on PATH, skipping the shell adapters Formicand (and siblings) install. */
-async function findNativeTool(name) {
+export async function findNativeTool(name) {
   if (!["darwin", "linux"].includes(process.platform)) return undefined;
   const adapterPath = Buffer.from("search-tool-adapter.mjs");
-  const marker = Buffer.from(SEARCH_ADAPTER_MARKER);
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
     if (!directory) continue;
     const candidate = join(directory, name);
@@ -193,7 +197,7 @@ async function findNativeTool(name) {
       throw error;
     }
     if (
-      head.includes(marker) ||
+      adapterMarkers.some((marker) => head.includes(marker)) ||
       head.includes(adapterPath) ||
       /Pi (?:fd|rg) adapter/.test(head.toString("utf8"))
     )

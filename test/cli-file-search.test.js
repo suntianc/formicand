@@ -187,6 +187,7 @@ test("Pi search adapters expose only supported arguments and preserve user-insta
     installed: []
   });
   if (!portable) return;
+  setTestPath(t, join(f.root, "no-native-tools"));
   const agent = join(f.root, "agent's directory with spaces");
   await mkdir(join(agent, "bin"), { recursive: true });
   await writeFile(join(agent, "bin/fd"), "user-owned native fd sentinel");
@@ -212,9 +213,58 @@ test("Pi search adapters expose only supported arguments and preserve user-insta
   const migratedAgent = join(f.root, "migrated-agent");
   await mkdir(join(migratedAgent, "bin"), { recursive: true });
   await writeFile(join(migratedAgent, "bin/fd"), "#!/bin/sh\n# Formicand Pi search adapter v1\nold target\n");
+  await writeFile(join(migratedAgent, "bin/rg"), "#!/bin/sh\n# CoworkOS Pi search adapter v1\nold target\n");
   assert.deepEqual((await installSearchToolAdapters(migratedAgent)).installed, ["fd", "rg"]);
   assert.match((await exec(join(migratedAgent, "bin/fd"), ["--version"])).stdout, /Formicand Pi fd adapter/);
+  assert.match((await exec(join(migratedAgent, "bin/rg"), ["--version"])).stdout, /Formicand Pi rg adapter/);
 });
+
+test(
+  "Pi Bash uses native ripgrep for fresh installs and upgrades from either search adapter",
+  {
+    skip: !portable || !nativeTools.rg
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const agent = join(f.root, "agent");
+    const bin = join(agent, "bin");
+    const nativeBin = join(f.root, "native");
+    const project = join(f.root, "project");
+    await mkdir(bin, { recursive: true });
+    await mkdir(nativeBin);
+    await symlink(nativeTools.rg, join(nativeBin, "rg"));
+    await f.put("project/example.txt", "needle\n");
+    setTestPath(t, [bin, nativeBin, "/usr/bin", "/bin"].join(delimiter));
+    for (const product of ["CoworkOS", "Formicand", undefined]) {
+      if (product) {
+        await writeFile(
+          join(bin, "rg"),
+          `#!/bin/sh\n# ${product} Pi search adapter v1\nexec /missing-helper "$@"\n`,
+          {
+            mode: 0o755
+          }
+        );
+      }
+      await installSearchToolAdapters(agent);
+      const { stdout } = await exec(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `
+        import { createBashTool } from "@earendil-works/pi-coding-agent";
+        const tool = createBashTool(process.argv[1]);
+        const result = await tool.execute("search", { command: "rg -n needle example.txt && rg --files" });
+        console.log(JSON.stringify([result.structuredContent.exit_code, result.content[0].text]));
+      `,
+          project
+        ],
+        { env: { ...f.env, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent } }
+      );
+      assert.deepEqual(JSON.parse(stdout), [0, "1:needle\nexample.txt\n"], product);
+    }
+  }
+);
 
 test(
   "installed adapters support actual Pi file autocomplete and find/grep arguments while offline",
@@ -223,6 +273,7 @@ test(
     const f = await fixture(t);
     const agent = join(f.root, "agent");
     const project = join(f.root, "project");
+    setTestPath(t, join(f.root, "no-native-tools"));
     await f.put("project/hello.txt", "hello fixture\nsecond line\n");
     await f.put("project/nested/deep.txt", "deep fixture\n");
     await f.put("project/pkg/nested/other.txt", "other fixture\n");
