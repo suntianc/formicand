@@ -76,7 +76,7 @@ Node 依赖版本由根 `package-lock.json` 锁定。公开发布前，发布负
 
 Node dependencies are pinned by the root `package-lock.json`. Before public distribution, the release owner must generate and review notices for the desktop artifacts and retain required license files.
 
-## Formicand terminal UI compatibility adapter
+## Formicand shell identity and output-path adapter
 
 Formicand 在 Pi 1.6.1 子进程加载时适配三处 shell 身份和输出路径，见 [Pi 命令执行适配](docs/development.md#pi-命令执行适配)。
 

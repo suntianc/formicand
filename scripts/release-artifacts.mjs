@@ -48,6 +48,23 @@ async function checkChecksum(directory, artifact) {
 // Only native x64 candidates from the two experimental desktop builds join the desktop manifest.
 const installerSuffix = { win32: "win-x64.exe", linux: "linux-x64.AppImage" };
 
+/** Identify the installer written by a local desktop:dist step before release staging. */
+export async function localInstallerArtifact(root, platform, startedAt) {
+  const folder = platform === "darwin" ? "release" : ".tmp/release";
+  const suffix = platform === "darwin" ? "mac-arm64.dmg" : installerSuffix[platform];
+  if (!suffix) throw new Error("Unsupported desktop platform: " + platform);
+  const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+  const name = `Formicand-${version}-${suffix}`;
+  const directory = join(root, folder);
+  try {
+    if ((await lstat(join(directory, name))).mtimeMs < Date.parse(startedAt)) return;
+    const { sha256 } = await fingerprint(directory, name);
+    return { path: `${folder}/${name}`, sha256, validation: "built_not_install_verified" };
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
 async function authenticode(path) {
   const { stdout } = await execute(
     "powershell.exe",

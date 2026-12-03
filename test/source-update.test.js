@@ -137,6 +137,29 @@ test("source check follows the owning checkout's upstream and detects commits wi
   await assert.rejects(readFile(join(f.root, ".tmp/formicand-updates")), { code: "ENOENT" });
 });
 
+test("source updater accepts --check with or without desktop and rejects extra arguments before updating", async (t) => {
+  const f = await fixture(t);
+  const old = await f.git(f.root, "rev-parse", "HEAD");
+  const next = await f.publish();
+  const cli = (...args) =>
+    execute(process.execPath, ["scripts/update-source.mjs", ...args], { env: environment });
+  for (const args of [["--check"], ["desktop", "--check"]]) {
+    const { stdout } = await cli(f.root, ...args);
+    const { result } = JSON.parse(stdout.trim().split("\n").at(-1));
+    assert.equal(result.remoteCommit, next);
+    assert.equal(result.available, true);
+    assert.equal(result.updated, false);
+  }
+  for (const args of [
+    ["--check"],
+    [f.root, "--check", "desktop"],
+    [f.root, "desktop", "--check", "extra"],
+    [f.root, "--check", "--check"]
+  ])
+    await assert.rejects(cli(...args), (error) => error.code === 1 && /Usage:/.test(error.stderr));
+  await assertOldInstallation(f, old);
+});
+
 test("successful desktop source update builds before fast-forward and preserves ignored user data", async (t) => {
   const f = await fixture(t);
   const next = await f.publish();

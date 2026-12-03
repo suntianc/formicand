@@ -359,14 +359,16 @@ export async function updateSource(options) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [root, target = "desktop", flag] = process.argv.slice(2);
+  const [root, ...args] = process.argv.slice(2);
+  const check = args.at(-1) === "--check";
+  if (check) args.pop();
   try {
-    if (!root || ![undefined, "--check"].includes(flag))
+    if (!root || root.startsWith("-") || args.length > 1 || args[0]?.startsWith("-"))
       throw new Error("Usage: node scripts/update-source.mjs ROOT [desktop] [--check]");
     const result = await updateSource({
       root,
-      target,
-      check: flag === "--check",
+      target: args[0],
+      check,
       toolchain: process.env.FORMICAND_UPDATE_NPM_CLI
         ? { nodeExecutable: process.execPath, npmCli: process.env.FORMICAND_UPDATE_NPM_CLI }
         : undefined,

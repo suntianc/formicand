@@ -20,7 +20,7 @@
 - **系统权限。** 验收屏幕录制和辅助功能时，从 Finder 或 `npm run desktop` 打开 App，不要直接执行 `Contents/MacOS/` 里的程序，否则权限会记到终端名下。每次开发运行时的身份不同，需要在系统设置里给对应的 `Formicand Dev` 条目授权。在登录钥匙串里建一张名为 `Formicand Local` 的自签名代码签名证书（或用 `FORMICAND_DEV_SIGNING_IDENTITY` 指定其他证书）后，开发运行时改用它签名，同一检出目录重建后保留授权。
 - **只改页面。** 改了前端模块或样式后运行 `npm run build:web-assets` 再刷新；持续开发时另开终端运行 `npm run watch:web-assets`。改了 TypeScript 或 Swift 要重新构建并重启。
 - **独立后端。** `node dist/src/cli/backend.js start|status|stop` 单独管理后端。实例信息在 `~/.formicand/runtime/backend-instance.json`。同一个数据目录只会有一个后端，再启动会复用已有的那个。
-- **更新源码。** 在当前开发分支运行 `node scripts/update-source.mjs . desktop` 更新并构建桌面应用。
+- **更新源码。** 在当前开发分支运行 `node scripts/update-source.mjs . --check` 查看可用更新，运行 `node scripts/update-source.mjs . desktop` 更新并构建桌面应用。
 
 ## 代码地图
 

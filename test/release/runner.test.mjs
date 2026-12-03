@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import { readFile, readdir, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ import {
   automationOutcome
 } from "../../scripts/release-test-plan.mjs";
 import { createTestPlan, discoverNodeTests, parseTestOptions } from "../../scripts/test.mjs";
+import { localInstallerArtifact } from "../../scripts/release-artifacts.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -153,6 +155,35 @@ test("native and package selection follows the target desktop platform", async (
     assert.ok(native.steps.some((step) => step.id === "app-package"));
     assert.equal(native.groups.some((group) => group.node.includes("test/browser-handoff-native.test.js")), platform === "win32");
     assert.equal(native.deferredVariants.length, 1);
+  }
+});
+
+test("package reports record the current platform's new installer with its path and checksum", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "formicand-release-report-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const version = "0.2.0-beta.1";
+  await writeFile(join(directory, "package.json"), JSON.stringify({ version }));
+  await mkdir(join(directory, "release"));
+  await mkdir(join(directory, ".tmp/release"), { recursive: true });
+  const start = "2020-01-01T00:00:00.000Z";
+  for (const [platform, folder, suffix] of [
+    ["darwin", "release", "mac-arm64.dmg"],
+    ["win32", ".tmp/release", "win-x64.exe"],
+    ["linux", ".tmp/release", "linux-x64.AppImage"]
+  ]) {
+    const name = `Formicand-${version}-${suffix}`;
+    const otherFolder = folder === "release" ? ".tmp/release" : "release";
+    await writeFile(join(directory, otherFolder, name), "another build");
+    await writeFile(join(directory, folder, `Formicand-0.1.0-${suffix}`), "another version");
+    assert.equal(await localInstallerArtifact(directory, platform, start), undefined);
+    await writeFile(join(directory, folder, name), platform);
+    assert.deepEqual(await localInstallerArtifact(directory, platform, start), {
+      path: `${folder}/${name}`,
+      sha256: createHash("sha256").update(platform).digest("hex"),
+      validation: "built_not_install_verified"
+    });
+    const laterRun = new Date(Date.now() + 60_000).toISOString();
+    assert.equal(await localInstallerArtifact(directory, platform, laterRun), undefined);
   }
 });
 

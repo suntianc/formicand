@@ -95,14 +95,14 @@ Windows 远程验收状态框和虚拟光标时，在启动目录包前为当前
 
 ## 发版验收
 
-`npm run test:release` 按四个环节运行现有的自动测试，保存日志和报告。它不会调用收费模型，也不会申请系统权限。
+`npm run test:release` 按三个环节运行现有的自动测试，保存日志和报告。它不会调用收费模型，也不会申请系统权限。
 
 ```sh
 npm run test:release -- --list              # 只看计划，不构建不运行
 npm run test:release                        # 构建一次，跑全部环节
 npm run test:release -- --stage app         # 只跑一个环节
 npm run test:release -- --native            # 加上当前平台的原生窗口和 Electron 测试
-npm run test:release -- --native --packages # 同时打出 本机桌面安装包，之后人工安装验收
+npm run test:release -- --native --packages # 同时构建本机桌面安装包，之后人工安装验收
 npm run test:release:runner                 # 发版执行器自己的测试
 ```
 
@@ -112,7 +112,7 @@ npm run test:release:runner                 # 发版执行器自己的测试
 | App       | 桌面宿主、会话界面、输入和导航                 |
 | 用户 case | 一个完整的用户目标，多项能力组合后交付正确结果 |
 
-报告存在 `.tmp/release-tests/<时间和随机 ID>/`：`report.json` 记录源码提交、环境、命令、每步结果和用例映射；`summary.md` 是摘要和人工待验清单；每步一个日志。
+报告存在 `.tmp/release-tests/<时间和随机 ID>/`。`report.json` 记录源码提交、环境、命令、每步结果和用例映射。使用 `--packages` 完成 App 打包后，`artifacts` 记录本次安装包的相对路径和 SHA-256。macOS 的 DMG 位于 `release/`，Windows 的 EXE 和 Linux 的 AppImage 位于 `.tmp/release/`。`summary.md` 汇总结果和人工待验清单，每一步另存日志。
 
 结果分 `passed`、`passed_with_skips`、`failed`、`interrupted`、`incomplete`。退出码 0 是选中的步骤通过，1 是失败或不完整，130 是被中断；加 `--strict` 时证据不完整返回 2。发版验收目前总是显示 INCOMPLETE，因为真实模型、最终安装包和人工体验不会自动验证，要另外记录。
 
