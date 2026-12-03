@@ -225,8 +225,27 @@
             : {})
         });
       }
-      const raw = document.body?.innerText || "";
-      // Canvas content such as a web terminal has no readable text or fillable control.
+      let raw = document.body?.innerText || "";
+      // Terminal viewports on a long page can fall outside the page text budget. Preserve
+      // the row boundaries and spacing supplied by xterm's screen reader or DOM renderer.
+      const missing = [];
+      const pageExcerpt = raw.slice(0, 9000);
+      for (const term of document.querySelectorAll(".xterm")) {
+        if (!visible(term)) continue;
+        const tree = term.querySelector(".xterm-accessibility-tree") || term.querySelector(".xterm-rows");
+        if (!tree || !visible(tree)) continue;
+        const lines = Array.from(tree.children)
+          .filter(visible)
+          .map((row) => row.innerText);
+        // xterm uses a single non-breaking space for an empty accessibility row.
+        const viewport = lines
+          .map((line) => (line === "\u00a0" ? "" : line))
+          .join("\n")
+          .replace(/\n+$/, "");
+        if (viewport && !pageExcerpt.includes(viewport)) missing.push(viewport);
+      }
+      if (missing.length) raw = missing.join("\n\n") + "\n\n" + raw;
+      // A canvas can still need native input even when the page exposes its terminal text.
       const canvas = [...document.querySelectorAll(".xterm, canvas")].some((el) => {
         const box = el.getBoundingClientRect();
         return visible(el) && box.width * box.height >= (innerWidth * innerHeight) / 4;
