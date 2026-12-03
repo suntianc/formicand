@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { deliveryReceipt, type DeliveryReceipt } from "../domain/development-delivery.js";
 import { ProjectDataInvalidError } from "../domain/project-ledger.js";
@@ -173,6 +173,11 @@ export class DeliveryOutbox {
     const next = entries.filter((entry) => entry.mergeId !== mergeId);
     if (next.length === entries.length) return;
     await this.write(projectId, next);
+  }
+
+  /** Drop a deleted project's pending deliveries: there is no ledger left to write them to. */
+  async discard(projectId: string): Promise<void> {
+    await rm(this.pathFor(projectId), { force: true });
   }
 
   private async write(projectId: string, entries: DeliveryIntent[]): Promise<void> {

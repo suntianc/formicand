@@ -6,6 +6,7 @@ import { createComposerService } from "./composer-service.js";
 import { createProjectFileIndex } from "../workspace/project-file-index.js";
 import { createAgentService } from "./agent-service.js";
 import { createMemoryService } from "./memory-service.js";
+import { createProjectDeletion } from "./project-deletion.js";
 import { createHistoryService } from "./history-service.js";
 import { createLinkPreviewService } from "./link-preview-service.js";
 import { createNodeResources } from "./node-resources.js";
@@ -224,14 +225,16 @@ export function createDashboardApplication(
    * Requirement development records: the shared goal/baseline through the
    * ledger gateway, and an isolated `git worktree` under the data root.
    */
+  const developmentRoot = join(dirname(globalIndexPath), "development-workspaces");
+  const deliveryRoot = join(dirname(globalIndexPath), "delivery-sync");
   const developments = createProjectDevelopmentService({
     runtime: projectData,
     backendId: backendIdentity.backendId,
     startedAt: backendIdentity.startedAt,
-    developmentRoot: join(dirname(globalIndexPath), "development-workspaces"),
+    developmentRoot,
     // A published merge that the shared store has not accepted yet is kept on
     // this host until its ledger/board delivery is written.
-    deliveryRoot: join(dirname(globalIndexPath), "delivery-sync"),
+    deliveryRoot,
     // Test-only crash window: kill this process between the target update and
     // its record so recovery has to reconcile against real Git facts.
     ...(process.env.FORMICAND_MERGE_FAULT_INJECT
@@ -668,10 +671,20 @@ export function createDashboardApplication(
     createProject: workspaces.createProject,
     updateProject: (projectId, input) =>
       workspaces.updateProject(projectId, input, runs.withIdleProjectTasks),
-    removeProject: (projectId) =>
-      workspaces.removeProject(projectId, (taskIds, action) =>
-        runs.withIdleProjectTasks(taskIds, action, "移除项目")
+    archiveProject: (projectId) =>
+      workspaces.archiveProject(projectId, (taskIds, action) =>
+        runs.withIdleProjectTasks(taskIds, action, "归档项目")
       ),
+    deleteProject: createProjectDeletion({
+      workspaces,
+      runs,
+      projectData,
+      backendId: backendIdentity.backendId,
+      storageRoot: workspaceRoot,
+      home: data.home,
+      developmentRoot,
+      deliveryRoot
+    }),
     createProjectTask: workspaces.createProjectTask,
     createTemporaryTask: workspaces.createTemporaryTask,
     createTemporaryWorkspace: workspaces.createTemporaryWorkspace,

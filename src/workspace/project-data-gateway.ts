@@ -156,6 +156,8 @@ export interface ProjectDataRestore {
 export interface ProjectDataGateway {
   readonly description: ProjectDataDescription;
   ensureProject(input: Parameters<ProjectDataRepository["ensureProject"]>[0]): Promise<ProjectIdentity>;
+  /** This backend stops using the project; the last one to go deletes its records. */
+  releaseProject(projectId: unknown, backendId: string): Promise<{ deleted: boolean }>;
   projects(): Promise<SharedProject[]>;
   createRequirement(projectId: unknown, input: RequirementCreate): Promise<RequirementDetail>;
   updateRequirement(

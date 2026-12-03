@@ -7,7 +7,8 @@ import type { SqlDatabase } from "../storage/project-data/database.js";
 
 import type { ProjectDataDescription } from "./project-data-gateway.js";
 const SNAPSHOT_VERSION = 9;
-const TABLES = [
+/** Every project data table, parents first: a restore inserts in this order and deletes in reverse. */
+export const PROJECT_DATA_TABLES = [
   "project_data_projects",
   "project_data_bindings",
   "project_data_requirements",
@@ -28,7 +29,7 @@ const TABLES = [
   "project_data_deliveries",
   "project_data_merge_configs"
 ] as const;
-export type SnapshotTable = (typeof TABLES)[number];
+export type SnapshotTable = (typeof PROJECT_DATA_TABLES)[number];
 
 /** Restore accepts only these columns, so a snapshot cannot shape the INSERT. */
 const TABLE_COLUMNS: Record<SnapshotTable, readonly string[]> = {
@@ -293,7 +294,7 @@ export async function backupProjectData(
   const takenAt = now();
   const tables = await database.transaction(async (transaction) => {
     const result = {} as Record<SnapshotTable, Array<Record<string, unknown>>>;
-    for (const table of TABLES)
+    for (const table of PROJECT_DATA_TABLES)
       result[table] = await transaction.query<Record<string, unknown>>(`SELECT * FROM ${table}`);
     return result;
   });
@@ -313,7 +314,7 @@ export async function backupProjectData(
     engine: snapshot.engine,
     takenAt,
     schemaVersion: snapshot.schemaVersion,
-    counts: Object.fromEntries(TABLES.map((table) => [table, tables[table].length])) as Record<
+    counts: Object.fromEntries(PROJECT_DATA_TABLES.map((table) => [table, tables[table].length])) as Record<
       SnapshotTable,
       number
     >
@@ -336,8 +337,8 @@ export async function restoreProjectData(
       `备份 schema 版本为 ${snapshot.schemaVersion}，当前为 ${description.schemaVersion}；请用对应版本恢复`
     );
   await database.transaction(async (transaction) => {
-    for (const table of [...TABLES].reverse()) await transaction.execute(`DELETE FROM ${table}`);
-    for (const table of TABLES) {
+    for (const table of [...PROJECT_DATA_TABLES].reverse()) await transaction.execute(`DELETE FROM ${table}`);
+    for (const table of PROJECT_DATA_TABLES) {
       for (const row of snapshot.tables[table]) {
         const columns = Object.keys(row);
         await transaction.execute(
@@ -349,10 +350,9 @@ export async function restoreProjectData(
   });
   return {
     takenAt: snapshot.takenAt,
-    counts: Object.fromEntries(TABLES.map((table) => [table, snapshot.tables[table].length])) as Record<
-      SnapshotTable,
-      number
-    >
+    counts: Object.fromEntries(
+      PROJECT_DATA_TABLES.map((table) => [table, snapshot.tables[table].length])
+    ) as Record<SnapshotTable, number>
   };
 }
 
@@ -391,10 +391,10 @@ function parseSnapshot(raw: string): ProjectDataSnapshot {
     typeof snapshot.schemaVersion !== "number" ||
     !snapshot.tables ||
     typeof snapshot.tables !== "object" ||
-    TABLES.some((table) => !Array.isArray(snapshot.tables?.[table]))
+    PROJECT_DATA_TABLES.some((table) => !Array.isArray(snapshot.tables?.[table]))
   )
     throw new ProjectDataInvalidError("备份文件格式不完整，未恢复任何数据");
-  for (const table of TABLES) {
+  for (const table of PROJECT_DATA_TABLES) {
     const columns = TABLE_COLUMNS[table];
     for (const row of snapshot.tables[table]) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 记录来自备份 JSON，元素可能是 null、数组或标量，读字段前必须按损坏记录拒绝

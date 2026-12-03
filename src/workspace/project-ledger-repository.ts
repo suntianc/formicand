@@ -38,6 +38,7 @@ import type { SqlTransaction } from "../storage/project-data/database.js";
 import { insertMiscRequirement } from "../storage/project-data/migrations.js";
 
 import type { RequirementCreate, RequirementQuery, RequirementUpdate } from "./project-data-gateway.js";
+import { PROJECT_DATA_TABLES } from "./project-data-snapshot.js";
 export interface ProjectRow {
   project_id: string;
   project_name: string;
@@ -196,6 +197,32 @@ export class ProjectLedgerRepository {
         [projectDirectory, timestamp, input.backendId, projectId]
       );
     return { projectId, projectName, projectDirectory, createdAt, updatedAt: timestamp };
+  }
+
+  /**
+   * A backend stops using a project: its binding goes, and once no backend is
+   * bound the project's records go too, children before parents.
+   */
+  async releaseProject(projectIdValue: unknown, backendId: string): Promise<{ deleted: boolean }> {
+    const projectId = ledgerProjectId(projectIdValue);
+    // Two backends letting go at once take turns, so one of them sees no binding left.
+    if (this.lockRows)
+      await this.transaction.query(
+        "SELECT project_id FROM project_data_projects WHERE project_id = ? FOR UPDATE",
+        [projectId]
+      );
+    await this.transaction.execute(
+      "DELETE FROM project_data_bindings WHERE backend_id = ? AND project_id = ?",
+      [backendId, projectId]
+    );
+    const bound = await this.transaction.query(
+      "SELECT 1 FROM project_data_bindings WHERE project_id = ? LIMIT 1",
+      [projectId]
+    );
+    if (bound.length) return { deleted: false };
+    for (const table of [...PROJECT_DATA_TABLES].reverse())
+      await this.transaction.execute(`DELETE FROM ${table} WHERE project_id = ?`, [projectId]);
+    return { deleted: true };
   }
 
   async projects(): Promise<SharedProject[]> {

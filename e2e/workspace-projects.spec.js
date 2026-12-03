@@ -14,7 +14,7 @@ async function createProject(page, dashboard, projectName, projectDirectory) {
 }
 const groupFor = (page, projectId) => page.locator(`.project-group[data-project="${projectId}"]`);
 const settingsFor = (page, projectId) => page.locator(`[data-project-settings="${projectId}"]`);
-/** The project row's ⋯ menu holds 重命名项目 and 移除项目 (#33). */
+/** The project row's ⋯ menu holds 重命名项目, 归档项目 and 删除项目 (#33). */
 async function projectAction(page, projectId, name) {
   await settingsFor(page, projectId).locator("..").hover();
   await settingsFor(page, projectId).click();
@@ -240,26 +240,34 @@ test("two projects use isolated real Pi working directories and reject folder ch
     await expect.poll(async () => (await taskDetail(page, dashboard, ids[0])).runtime.active).toBe(true);
     const replacement = join(dashboard.root, "replacement");
     await mkdir(replacement);
-    // A running conversation keeps its project: neither moving nor removing it is allowed.
+    // A running conversation keeps its project: neither moving nor archiving it is allowed.
     const move = await page.request.patch(`${dashboard.base}/api/projects/${a.projectId}`, {
       data: { projectDirectory: replacement }
     });
     expect(move.status()).toBe(409);
     expect((await taskDetail(page, dashboard, ids[0])).projectDirectory).toBe(a.projectDirectory);
-    const dialog = await projectAction(page, a.projectId, "移除项目");
+    const dialog = await projectAction(page, a.projectId, "归档项目");
     const rejected = page.waitForResponse(
       (response) =>
-        response.request().method() === "DELETE" &&
-        new URL(response.url()).pathname === `/api/projects/${a.projectId}`
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `/api/projects/${a.projectId}/archive`
     );
-    await dialog.getByRole("button", { name: "移除项目", exact: true }).click();
+    await dialog.getByRole("button", { name: "归档", exact: true }).click();
     expect((await rejected).status()).toBe(409);
-    await expect(dialog.getByRole("alert")).toContainText("再移除项目");
+    await expect(dialog.getByRole("alert")).toContainText("再归档项目");
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(groupFor(page, a.projectId)).toBeVisible();
-    release();
-    await expect(page.locator("#conversation")).toContainText("长运行已结束", { timeout: 30_000 });
-    await expect(page.locator("#stop-button")).toBeHidden();
+    // Deleting names the running conversation, stops it, then removes the project.
+    const deletion = await projectAction(page, a.projectId, "删除项目");
+    await expect(deletion).toContainText("以下会话会先被停止");
+    await expect(deletion.getByRole("listitem")).toHaveCount(1);
+    await deletion.getByRole("textbox").fill("隔离项目 A");
+    await deletion.getByRole("button", { name: "删除项目", exact: true }).click();
+    await expect(deletion).toBeHidden({ timeout: 30_000 });
+    await expect(groupFor(page, a.projectId)).toHaveCount(0);
+    await expect(groupFor(page, b.projectId)).toBeVisible();
+    const remaining = await (await page.request.get(`${dashboard.base}/api/tasks`)).json();
+    expect(remaining.tasks.map((task) => task.taskId)).not.toContain(ids[0]);
   } finally {
     release();
     await dashboard.stop();

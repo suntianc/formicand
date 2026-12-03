@@ -166,12 +166,21 @@ export default {
   项目操作: "Project actions",
   "项目操作：": "Project actions: ",
   重命名项目: "Rename project",
-  移除项目: "Remove project",
-  项目已从列表移除: "Project removed from the list",
+  归档项目: "Archive project",
+  删除项目: "Delete project",
+  项目已归档: "Project archived",
+  项目已删除: "Project deleted",
+  "以下会话会先被停止：": "These conversations will be stopped first:",
+  "」和它的会话会从列表隐藏，文件和会话记录都保留；重新添加同一个文件夹即可恢复。":
+    "” and its conversations will be hidden from the list. Files and conversation history are kept; add the same folder again to restore them.",
+  "将永久删除「":
+    "This permanently deletes all conversations, requirement records, development checkouts and project memory of “",
+  "」的全部会话、需求记录、开发现场和项目记忆，无法恢复。工作文件夹里的文件不会被删除。":
+    "”. This cannot be undone. Files in the working folder are not deleted.",
+  "输入「": "Type “",
+  "」以确认": "” to confirm",
   请填写项目名称: "Enter a project name",
-  "将「": "“",
-  "」和它的会话从列表移除。工作文件夹里的文件不会被删除，会话记录保留在本机；以后重新添加同一个文件夹，项目和会话会一起回来。":
-    "” and its conversations will be removed from the list. Files in the working folder are not deleted and the conversation history stays on this computer; adding the same folder again brings the project and its conversations back.",
+  "「": "“",
   "会话已关闭，已保存的内容保留": "Session closed. Saved content is retained.",
   关闭会话: "Close session",
   个文件未添加: " files could not be added",

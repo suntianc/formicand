@@ -588,8 +588,8 @@ export function createProjectController({
     $("#project-name").focus();
   }
   /**
-   * The project row's ⋯ menu (#33): rename, and remove from the list. Folder
-   * changes have no entry here any more.
+   * The project row's ⋯ menu (#33): rename, archive (off the list, restorable)
+   * and delete. Folder changes have no entry here any more.
    */
   let projectMenu, menuPanel, menuProjectId;
   function openProjectMenu(trigger, id) {
@@ -598,7 +598,7 @@ export function createProjectController({
       menuPanel.className = "session-menu conversation-context-menu project-menu";
       menuPanel.setAttribute("role", "menu");
       menuPanel.hidden = true;
-      menuPanel.innerHTML = ui`<div class="session-menu-main"><button type="button" role="menuitem" data-project-action="rename">${icon("pencil")}<span data-menu-label>重命名项目</span></button><button type="button" role="menuitem" data-project-action="remove" class="is-danger">${icon("trash")}<span data-menu-label>移除项目</span></button></div>`;
+      menuPanel.innerHTML = ui`<div class="session-menu-main"><button type="button" role="menuitem" data-project-action="rename">${icon("pencil")}<span data-menu-label>重命名项目</span></button><button type="button" role="menuitem" data-project-action="archive">${icon("archive")}<span data-menu-label>归档项目</span></button><button type="button" role="menuitem" data-project-action="delete" class="is-danger">${icon("trash")}<span data-menu-label>删除项目</span></button></div>`;
       document.body.append(menuPanel);
       projectMenu = createMenu(trigger, menuPanel, { toggleOnClick: false });
       document.addEventListener(
@@ -621,7 +621,8 @@ export function createProjectController({
         const project = find(menuProjectId);
         if (!action || !project) return;
         if (action === "rename") renameProject(project);
-        else confirmRemove(project);
+        else if (action === "archive") confirmArchive(project);
+        else confirmDelete(project);
       });
     }
     if (!menuPanel.hidden && menuProjectId === id) return projectMenu.close(true);
@@ -636,8 +637,11 @@ export function createProjectController({
     menuPanel.style.top = `${Math.max(8, Math.min(anchor.bottom + 4, innerHeight - height - 8))}px`;
   }
 
-  /** A small dialog: title, body, then a cancel and a primary action. */
-  function projectDialog({ title, body, action, danger = false, submit }) {
+  /**
+   * A small dialog: title, body, then a cancel and a primary action. `ready`,
+   * when given, keeps the action disabled until the form satisfies it.
+   */
+  function projectDialog({ title, body, action, danger = false, submit, ready }) {
     const panel = document.createElement("div");
     panel.className = "modal-backdrop app-dialog-backdrop";
     panel.hidden = true;
@@ -645,9 +649,17 @@ export function createProjectController({
     document.body.append(panel);
     const modal = createModal(panel, panel.querySelector("[data-close]"), { onClose: () => panel.remove() });
     const error = panel.querySelector("[role=alert]");
+    const button = panel.querySelector("[type=submit]");
+    let busy = false;
+    const settle = () => {
+      if (ready && !busy) button.disabled = !ready(panel);
+    };
+    settle();
+    panel.querySelector("form").addEventListener("input", settle);
     panel.querySelector("form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const button = panel.querySelector("[type=submit]");
+      if (button.disabled) return;
+      busy = true;
       error.hidden = true;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
@@ -660,8 +672,10 @@ export function createProjectController({
           error.hidden = false;
         } else showToast(failure.message);
       } finally {
+        busy = false;
         button.disabled = false;
         button.removeAttribute("aria-busy");
+        settle();
       }
     });
     modal.open();
@@ -689,30 +703,58 @@ export function createProjectController({
     panel.querySelector("input").select();
   }
 
-  function confirmRemove(project) {
+  /** The project left this backend's list: forget it and its conversations here too. */
+  function forgetProject(project) {
+    const removedTasks = new Set((project.tasks || []).map((task) => task.taskId));
+    state.projects = projects().filter((entry) => entry.projectId !== project.projectId);
+    state.tasks = state.tasks.filter(
+      (task) => task.projectId !== project.projectId && !removedTasks.has(task.taskId)
+    );
+    localProjects.delete(project.projectId);
+    projectLimits.delete(project.projectId);
+    state.collapsedProjects.delete(project.projectId);
+    if (state.selectedProjectId === project.projectId) state.selectedProjectId = null;
+    const current = state.selected;
+    render();
+    if (current && removedTasks.has(current)) beginConversation();
+    onUpdated();
+  }
+
+  function confirmArchive(project) {
     projectDialog({
-      title: ui("移除项目"),
-      body: `<p class="dialog-description">${esc(ui`将「${project.projectName}」和它的会话从列表移除。工作文件夹里的文件不会被删除，会话记录保留在本机；以后重新添加同一个文件夹，项目和会话会一起回来。`)}</p>`,
-      action: ui("移除项目"),
-      danger: true,
+      title: ui("归档项目"),
+      body: `<p class="dialog-description">${esc(ui`「${project.projectName}」和它的会话会从列表隐藏，文件和会话记录都保留；重新添加同一个文件夹即可恢复。`)}</p>`,
+      action: ui("归档"),
       async submit() {
-        await command(`/api/projects/${encodeURIComponent(project.projectId)}`, { method: "DELETE" });
-        const removedTasks = new Set((project.tasks || []).map((task) => task.taskId));
-        state.projects = projects().filter((entry) => entry.projectId !== project.projectId);
-        state.tasks = state.tasks.filter(
-          (task) => task.projectId !== project.projectId && !removedTasks.has(task.taskId)
-        );
-        localProjects.delete(project.projectId);
-        projectLimits.delete(project.projectId);
-        state.collapsedProjects.delete(project.projectId);
-        if (state.selectedProjectId === project.projectId) state.selectedProjectId = null;
-        const current = state.selected;
-        render();
-        if (current && removedTasks.has(current)) beginConversation();
-        showToast(ui("项目已从列表移除"));
-        onUpdated();
+        await command(`/api/projects/${encodeURIComponent(project.projectId)}/archive`, { method: "POST" });
+        forgetProject(project);
+        showToast(ui("项目已归档"));
       }
     });
+  }
+
+  /** Conversations that may still be working; deleting the project stops them first. */
+  const WORKING = new Set(["running", "waiting", "paused"]);
+
+  function confirmDelete(project) {
+    const working = (project.tasks || []).filter((task) => WORKING.has(task.status));
+    const stopping = working.length
+      ? `<p class="dialog-description">${esc(ui("以下会话会先被停止："))}</p><ul class="dialog-list">${working.map((task) => `<li>${esc(conversationTitle(task))}</li>`).join("")}</ul>`
+      : "";
+    projectDialog({
+      title: ui("删除项目"),
+      body: `<p class="dialog-description">${esc(ui`将永久删除「${project.projectName}」的全部会话、需求记录、开发现场和项目记忆，无法恢复。工作文件夹里的文件不会被删除。`)}</p>${stopping}<label class="dialog-field">${esc(ui`输入「${project.projectName}」以确认`)}<input name="confirmName" autocomplete="off" spellcheck="false"></label>`,
+      action: ui("删除项目"),
+      danger: true,
+      ready: (panel) => panel.querySelector("[name=confirmName]").value.trim() === project.projectName,
+      async submit() {
+        await command(`/api/projects/${encodeURIComponent(project.projectId)}`, { method: "DELETE" });
+        forgetProject(project);
+        showToast(ui("项目已删除"));
+      }
+    })
+      .querySelector("[name=confirmName]")
+      .focus();
   }
 
   const openCreateDialog = () => (openAddProject ? openAddProject() : openSettings());

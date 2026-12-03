@@ -126,7 +126,9 @@ export interface DashboardRoutePorts {
     projectId: string,
     input: { projectName?: unknown; projectDirectory?: unknown }
   ): Promise<unknown>;
-  removeProject(projectId: string): Promise<{ projectId: string; removedAt: string; taskIds: string[] }>;
+  archiveProject(projectId: string): Promise<{ projectId: string; removedAt: string; taskIds: string[] }>;
+  /** Delete a project and everything the app keeps for it; its folder stays. */
+  deleteProject(projectId: string): Promise<{ projectId: string; taskIds: string[] }>;
   createProjectTask: WorkspaceDirectory["createProjectTask"];
   createTemporaryTask: WorkspaceDirectory["createTemporaryTask"];
   createTemporaryWorkspace: WorkspaceDirectory["createTemporaryWorkspace"];

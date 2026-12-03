@@ -12,7 +12,13 @@ export async function handleProjectCatalogRequest(
   url: URL,
   ports: Pick<
     DashboardRoutePorts,
-    "chooseLocalDirectory" | "commands" | "createProject" | "updateProject" | "removeProject" | "events"
+    | "chooseLocalDirectory"
+    | "commands"
+    | "createProject"
+    | "updateProject"
+    | "archiveProject"
+    | "deleteProject"
+    | "events"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
@@ -82,13 +88,21 @@ export async function handleProjectCatalogRequest(
     );
     return true;
   }
-  // Removing only takes the project off the list; its folder and conversations stay.
-  if (request.method === "DELETE" && projectMatch) {
-    const removed = await ports.removeProject(decodeURIComponent(projectMatch[1]));
+  // Archiving only takes the project off the list; its folder and conversations stay.
+  const archiveMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/archive$/);
+  if (request.method === "POST" && archiveMatch) {
+    const archived = await ports.archiveProject(decodeURIComponent(archiveMatch[1]));
     // The conversations leave the catalog with it; the project's own removal
     // reaches subscribers through the next reconciliation.
-    for (const taskId of removed.taskIds) await ports.events?.taskDeleted(taskId);
-    sendJson(response, 200, { projectId: removed.projectId, removed: true });
+    for (const taskId of archived.taskIds) await ports.events?.taskDeleted(taskId);
+    sendJson(response, 200, { projectId: archived.projectId, archived: true });
+    return true;
+  }
+  // Deleting removes the project's conversations and app data; its folder stays.
+  if (request.method === "DELETE" && projectMatch) {
+    const deleted = await ports.deleteProject(decodeURIComponent(projectMatch[1]));
+    for (const taskId of deleted.taskIds) await ports.events?.taskDeleted(taskId);
+    sendJson(response, 200, { projectId: deleted.projectId, deleted: true });
     return true;
   }
   return false;
