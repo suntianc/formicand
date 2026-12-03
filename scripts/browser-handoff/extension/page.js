@@ -36,8 +36,14 @@
         right = Math.min(innerWidth, box.right);
       const top = Math.max(0, box.top),
         bottom = Math.min(innerHeight, box.bottom);
+      const offscreen = right <= left || bottom <= top;
+      // A brief cursor marks one action, so it leaves with its control instead of jumping to a corner.
+      if (brief && (!anchor?.isConnected || offscreen)) {
+        resetCursor();
+        return;
+      }
       // Retain the last position while the page replaces or scrolls away from the control.
-      if (anchor?.isConnected && (right <= left || bottom <= top)) return;
+      if (anchor?.isConnected && offscreen) return;
       place(Math.round((left + right) / 2), Math.round((top + bottom) / 2));
     }
     // Where the last pointer stood, so the next one glides from there like the native one.
