@@ -68,8 +68,7 @@ export async function handleDeliveryRequest(
           scope.projectId,
           { readOnly: scope.readOnly },
           scope.declared ?? ports.backendId
-        ),
-        ...(scope.declared ? { workspaceBackendId: scope.declared } : {})
+        )
       });
     }
     case "diff": {

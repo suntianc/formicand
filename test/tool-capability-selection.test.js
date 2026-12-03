@@ -103,14 +103,12 @@ test("optional groups are discoverable, explicitly loadable, and durable across 
   assert.deepEqual(restarted.pi.getActiveTools().sort(), main.pi.getActiveTools().sort());
 });
 
-test("a new run restores legacy choices from this conversation and checks current permissions", async (t) => {
+test("a new run restores this conversation's choices and checks current permissions", async (t) => {
   const f = await fixture(t);
-  const legacy = async (runId, groups) => {
-    const run = await f.store.createRun("task", runId);
-    await writeFile(join(run, "tool-capabilities.json"), JSON.stringify({ version: 1, groups }));
-  };
-  await legacy("old-a", ["delivery", "removed_group"]);
-  await legacy("old-b", ["browser", "jobs"]);
+  const saved = join(f.root, "task", "sessions", "main");
+  await mkdir(saved, { recursive: true });
+  const groups = ["delivery", "removed_group", "browser", "jobs"];
+  await writeFile(join(saved, "tool-capabilities.json"), JSON.stringify({ version: 1, groups }));
   await f.store.createRun("task", "resumed");
   const main = f.start(false);
   const { details } = await main.enable(["cua"]);

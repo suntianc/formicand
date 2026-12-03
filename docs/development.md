@@ -229,7 +229,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 ```
 
 - 中间材料放 `work/`，子代理的候选文件放 `deliverables/`，Main 验收后用 `publish_artifact` 发布到 `artifacts/`。界面的产出物面板只显示 `artifacts/`。
-- `sessions/main/tool-capabilities.json` 记录本会话选过的工具组。Main 首次读取旧会话时会合并这个任务各 Run 的 `tool-capabilities.json`，并保留旧文件。恢复后的首个模型请求按当前安装的工具、模型能力和有效授权装配工具表。
+- `sessions/main/tool-capabilities.json` 记录本会话选过的工具组。恢复后的首个模型请求按当前安装的工具、模型能力和有效授权装配工具表。
 - `sessions/main/request-retry.json` 保存最近一次 Main 模型请求的原文，用于请求失败后原样重发。它含未脱敏的用户内容，权限 0600。
 - 开发版和正式版也共用，所以不能同时打开两个默认的桌面实例。测试时用 `FORMICAND_HOME` 或 `FORMICAND_DESKTOP_DATA` 换一个目录。
 
@@ -237,7 +237,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 
 项目、需求台账、看板、Main 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和各会话的状态、标题、所属项目记在存储目录的 `index.sqlite`（[本机索引](../src/storage/local-index.ts)），不进共享数据，共享数据连不上时仍能列出本机项目和会话；会话只记项目 ID，文件夹从项目清单读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
 
-交付阶段视图按所选开发记录批量读取审查计划和票。远端从项目数据服务的一次响应获取同一开发记录的阶段和票据。连接旧版服务时，客户端另查开发列表，按开发 ID 和所属后端补齐工作区。
+交付阶段视图按所选开发记录批量读取审查计划和票。远端从项目数据服务的一次响应获取同一开发记录的阶段和票据。
 
 ## 后端接口
 

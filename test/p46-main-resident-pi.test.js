@@ -1,7 +1,7 @@
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { killFixtureMain } from "./fixtures/main-processes.mjs";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { createConnection } from "node:net";
@@ -418,12 +418,6 @@ test(
     const first = await f.api(`/api/tasks/${taskId}/run`, { prompt: "SELECT_GROUPS_ONCE" });
     await f.settleTurn(taskId);
     await waitFor(async () => !(await f.detail(taskId)).runtime.mainRunning, "first Main to exit");
-    // Upgrade a real session whose tool selection was last written by the per-Run format.
-    const taskDir = join(f.dashboard.workspaceRoot, taskId);
-    await rename(
-      join(taskDir, "sessions", "main", "tool-capabilities.json"),
-      join(taskDir, "runs", first.runId, "tool-capabilities.json")
-    );
     const second = await f.api(`/api/tasks/${taskId}/run`, { prompt: "Continue" });
     assert.notEqual(second.runId, first.runId);
     await f.settleTurn(taskId);
