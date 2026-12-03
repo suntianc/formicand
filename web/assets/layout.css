@@ -633,6 +633,39 @@ body {
   width: 12px;
   height: 12px;
 }
+.proposal-tag.is-warn {
+  background: color-mix(in srgb, var(--ui-warning) 14%, transparent);
+  color: var(--ui-warning);
+}
+.proposal-skills {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.proposal-skill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.proposal-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0;
+  color: var(--ui-warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.proposal-warning .ui-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+}
 .proposal-prompt {
   margin: 4px 0 4px;
   padding: 8px 12px;

@@ -117,6 +117,31 @@ test("question, option, draft and error content remain plain text", () => {
   assert.match(html, /&lt;\/textarea&gt;/);
 });
 
+test("a skill proposal shows each skill with its scripts and replacements, as plain text", () => {
+  const html = renderHumanQuestion({
+    question: "安装技能：a、b",
+    options: ["确认安装", "拒绝"],
+    proposal: {
+      kind: "skill",
+      source: "https://example.test/<skills>.git",
+      scope: "global",
+      displayDestination: "~/.formicand/skills",
+      skills: [
+        { name: "a", description: "<b>first</b>", scripts: ["run.sh"], replaces: false },
+        { name: "b", description: "second", scripts: [], replaces: true }
+      ]
+    }
+  });
+  assert.match(html, /skill-proposal/);
+  assert.equal(html.match(/class="proposal-skill"/g).length, 2);
+  assert.match(html, /含 1 个脚本/);
+  assert.match(html, /title="scripts\/run\.sh"/);
+  assert.match(html, /将替换同名/);
+  assert.match(html, /只安装你信任的来源/, "scripts are called out before confirming");
+  assert.match(html, /确认安装/);
+  assert.doesNotMatch(html, /<b>|<skills>/);
+});
+
 test("a recommended option is offered, and is what an unanswered question falls back to", async (t) => {
   // askhuman blocks for a bounded time, so the recommended option is a
   // commitment rather than a hint: it is what Formicand proceeds on when nobody

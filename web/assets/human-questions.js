@@ -137,6 +137,29 @@ function renderAgentProposal(request, draft, { busy, error, index, total }) {
     ${confirmFooter(request, draft, { busy, error }, `${feedbackField(draft, busy, ui("写修改意见，比如「改成只读」"))}<button class="human-secondary" type="button" data-human-edit ${busy ? "disabled" : ""}>${ui("在设置里修改")}</button>`)}</form>`;
 }
 
+/**
+ * Skills Main asks to install: the source and where they go, each skill with
+ * its scripts and whether it replaces one, and why scripts deserve a look.
+ */
+function renderSkillProposal(request, draft, { busy, error, index, total }) {
+  const { proposal } = request;
+  const warn = (text, title = "") =>
+    `<span class="proposal-tag is-warn"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
+  const rows = proposal.skills
+    .map(
+      (skill) =>
+        `<li class="proposal-skill"><span class="proposal-chip">${esc(skill.name)}</span><span class="proposal-summary">${esc(skill.description)}</span>${skill.scripts.length ? warn(ui`含 ${skill.scripts.length} 个脚本`, skill.scripts.map((name) => `scripts/${name}`).join("\n")) : ""}${skill.replaces ? warn(ui("将替换同名")) : ""}</li>`
+    )
+    .join("");
+  const scripts = proposal.skills.some((skill) => skill.scripts.length);
+  return ui`<form class="human-question-form human-confirm skill-proposal" aria-labelledby="human-question-title">
+    ${confirmHead("file-text", ui("安装技能"), index, total)}
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.source)}</h3><span class="proposal-path" title="${esc(proposal.displayDestination)}">${esc(proposal.displayDestination)}</span></div>
+    <ul class="proposal-skills">${rows}</ul>
+    ${scripts ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>所选技能包含脚本，模型加载后可能运行它们。只安装你信任的来源。</span></p>` : ""}</div>
+    ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「只装第一个」")))}</form>`;
+}
+
 /** The order tickets can run in: each step after the ones it depends on. */
 export function ticketFlow(tickets) {
   const depth = new Map();
@@ -275,6 +298,8 @@ export function renderHumanQuestion(
     return renderAgentProposal(request, draft, { busy, error, index, total });
   if (request.proposal?.kind === "tickets")
     return renderTicketProposal(request, draft, { busy, error, index, total });
+  if (request.proposal?.kind === "skill")
+    return renderSkillProposal(request, draft, { busy, error, index, total });
   return renderAsk(request, draft, { busy, error, index, total });
 }
 

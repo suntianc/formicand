@@ -38,6 +38,9 @@ function fakePi() {
     getActiveTools() {
       return [...tools.keys()];
     },
+    getAllTools() {
+      return [...tools.values()];
+    },
     setActiveTools() {},
     sendMessage: async () => {},
     setModel: async () => true,
@@ -51,6 +54,9 @@ function fakePi() {
     handlers: events.handlers
   };
 }
+
+/** What a turn's hooks read from Pi: a session with no earlier entries. */
+const TURN_CONTEXT = { ui: { notify() {} }, sessionManager: { buildContextEntries: () => [] } };
 
 async function loadExtension() {
   const { createJiti } = requirePi("jiti");
@@ -240,7 +246,10 @@ test("call_subagent keeps task/mode required and dispatches one work item per ca
       "extension regression",
       "follow-ups must preserve the conversation title"
     );
-    const injected = await pi.handlers.get("before_agent_start")({ systemPrompt: "Original system rules" });
+    const injected = await pi.handlers.get("before_agent_start")(
+      { systemPrompt: "Original system rules" },
+      TURN_CONTEXT
+    );
     assert.ok(injected.systemPrompt.startsWith("Original system rules"));
     assert.ok(injected.systemPrompt.includes(join(root, taskId, "artifacts")));
     assert.ok(injected.systemPrompt.includes("Project directory"));
@@ -532,17 +541,23 @@ test("a turn takes the level of the message that opened it, not of a newer accep
     await loadExtension()
   )(pi);
   const start = pi.handlers.get("before_agent_start");
-  await start({
-    systemPrompt: "Baseline rules",
-    messageType: "user",
-    prompt: queuedUserTurn({ taskId, runId, messageId: "message-a", text: "A" })
-  });
+  await start(
+    {
+      systemPrompt: "Baseline rules",
+      messageType: "user",
+      prompt: queuedUserTurn({ taskId, runId, messageId: "message-a", text: "A" })
+    },
+    TURN_CONTEXT
+  );
   assert.deepEqual(pi.levels, ["low"], "message A opened the turn with its own level");
-  await start({
-    systemPrompt: "Baseline rules",
-    messageType: "user",
-    prompt: queuedUserTurn({ taskId, runId, messageId: "message-b", text: "B" })
-  });
+  await start(
+    {
+      systemPrompt: "Baseline rules",
+      messageType: "user",
+      prompt: queuedUserTurn({ taskId, runId, messageId: "message-b", text: "B" })
+    },
+    TURN_CONTEXT
+  );
   assert.deepEqual(pi.levels, ["low", "high"], "message B keeps its own level when its turn opens");
 });
 
