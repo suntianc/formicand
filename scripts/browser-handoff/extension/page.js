@@ -15,6 +15,7 @@
     // On Windows the cursor shows only while an action lands; on macOS it stays with the Agent's tab.
     let brief = false;
     let elements = new Map();
+    let observedFrame;
     let marker, anchor, timer, frame, resizeObserver, layoutObserver;
     function resetCursor() {
       clearTimeout(timer);
@@ -141,6 +142,9 @@
           invalidateObservation();
       }, 0);
     }
+    function focusedFrame() {
+      return document.activeElement instanceof HTMLIFrameElement ? document.activeElement : null;
+    }
     addEventListener("blur", frameFocus);
     function visibility() {
       if (document.hidden) resetCursor();
@@ -200,6 +204,7 @@
     }
     function observe() {
       elements = new Map();
+      observedFrame = focusedFrame();
       const prefix = crypto.getRandomValues(new Uint32Array(4)).join("-"),
         controls = [];
       for (const el of document.querySelectorAll(controlSelector)) {
@@ -320,6 +325,8 @@
       return result(true, "粘贴已发出，请重新观察结果", "sent");
     }
     function execute(cmd) {
+      // The blur timer can run after an incoming command when the user clicks into a frame.
+      if (!native && focusedFrame() !== observedFrame && elements.size) invalidateObservation();
       if (verificationPage()) {
         invalidateObservation();
         return result(false, "请用户输入验证码");

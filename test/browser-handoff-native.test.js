@@ -146,6 +146,7 @@ for (const vendor of ["Edge", "Chrome"])
         2,
         "observation opens a background copy"
       );
+      const workingCopy = ctx.pages().find((p) => p !== platform && p.url() === platform.url());
       const version = manifest.version.split(".").map(Number);
       version[version.length - 1]++;
       const nextVersion = version.join(".");
@@ -156,9 +157,8 @@ for (const vendor of ["Edge", "Chrome"])
         (state) =>
           state.extensionConnected &&
           state.extensionVersion === nextVersion &&
-          state.pages.some(
-            (p) => p.origin === origin && !beforeReload.pages.some((old) => old.pageId === p.pageId)
-          ),
+          state.browsers.some((browser) => browser.browserId !== oldPage.browserId) &&
+          state.pages.some((p) => p.origin === origin && p.pageId === oldPage.pageId),
         "updated extension reconnects to the existing receiver without opening its popup"
       );
       assert.ok(linked.lastHeartbeatAt);
@@ -185,16 +185,14 @@ for (const vendor of ["Edge", "Chrome"])
         globalThis.fixtureActivations = [];
         chrome.tabs.onActivated.addListener((event) => fixtureActivations.push(event.tabId));
       });
-      const beforeFirstObserve = new Set(ctx.pages());
+      const beforeObserve = ctx.pages().length;
       assert.match((await inspect()).text, /Container console/);
       assert.equal(
         await other.locator("#draft").evaluate((el) => document.hasFocus() && document.activeElement === el),
         true
       );
       assert.deepEqual(await bridge.evaluate(() => fixtureActivations), []);
-      const workingCopy = ctx
-        .pages()
-        .find((page) => !beforeFirstObserve.has(page) && page.url() === platform.url());
+      assert.equal(ctx.pages().length, beforeObserve, "observation after reload reuses the working tab");
       assert.ok(workingCopy);
       assert.equal(await workingCopy.getByLabel("Note").inputValue(), "");
       // Terminals consume Enter on keydown. Other fields can still use keypress.
@@ -411,10 +409,14 @@ for (const vendor of ["Edge", "Chrome"])
         (await resumed.execute({ operation: "observe", pageId: restoredPage.pageId })).text,
         /Container console/
       );
-      await assert.rejects(
-        resumed.execute({ operation: "click", pageId: target.pageId, elementId: button.id }),
-        /标识/
-      );
+      const staleClick = resumed.execute({ operation: "click", pageId: target.pageId, elementId: button.id });
+      if (resumedTabs.pages.some((page) => page.pageId === target.pageId)) {
+        const result = await staleClick;
+        assert.equal(result.ok, false);
+        assert.equal(result.dispatchStatus, "not_sent");
+      } else {
+        await assert.rejects(staleClick, /标识/);
+      }
       assert.equal(await platform.locator("output").textContent(), "");
       const popup = await ctx.newPage();
       await popup.goto("chrome-extension://" + id + "/popup.html");
