@@ -39,17 +39,23 @@ export function localIndexLockPath(storageRoot: string): string {
  * it. Node reports `node:sqlite` as experimental on load; that notice would
  * land in a CLI conversation's terminal, so only it is dropped.
  */
-async function loadSqlite() {
-  const emitWarning = process.emitWarning;
-  process.emitWarning = (warning: string | Error, ...rest: unknown[]) => {
-    if (String(warning).includes("SQLite is an experimental feature")) return;
-    Reflect.apply(emitWarning, process, [warning, ...rest]);
-  };
-  try {
-    return await import("./project-data/sqlite-database.js");
-  } finally {
-    process.emitWarning = emitWarning;
-  }
+let sqlite: Promise<typeof import("./project-data/sqlite-database.js")> | undefined;
+function loadSqlite() {
+  // One load per process: concurrent callers share it, so the warning hook is
+  // installed and restored exactly once.
+  sqlite ??= (async () => {
+    const emitWarning = process.emitWarning;
+    process.emitWarning = (warning: string | Error, ...rest: unknown[]) => {
+      if (String(warning).includes("SQLite is an experimental feature")) return;
+      Reflect.apply(emitWarning, process, [warning, ...rest]);
+    };
+    try {
+      return await import("./project-data/sqlite-database.js");
+    } finally {
+      process.emitWarning = emitWarning;
+    }
+  })();
+  return sqlite;
 }
 
 /**
