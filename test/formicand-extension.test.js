@@ -246,16 +246,19 @@ test("call_subagent keeps task/mode required and dispatches one work item per ca
       "extension regression",
       "follow-ups must preserve the conversation title"
     );
-    const injected = await pi.handlers.get("before_agent_start")(
-      { systemPrompt: "Original system rules" },
+    await pi.handlers.get("before_agent_start")({ systemPrompt: "" }, TURN_CONTEXT);
+    const sent = await pi.handlers.get("context_with_system")(
+      { messages: [{ role: "system", content: "", sections: { preamble: "BASE" }, timestamp: 0 }, request] },
       TURN_CONTEXT
     );
-    assert.ok(injected.systemPrompt.startsWith("Original system rules"));
-    assert.ok(injected.systemPrompt.includes(join(root, taskId, "artifacts")));
-    assert.ok(injected.systemPrompt.includes("Project directory"));
-    assert.ok(injected.systemPrompt.includes("read, edit, write and bash"));
-    assert.ok(injected.systemPrompt.includes(join(root, taskId, "agents", "main", "work")));
-    assert.ok(injected.systemPrompt.includes("outputFiles"));
+    const { sections } = sent.messages[0];
+    assert.equal(sections.preamble, "BASE", "Formicand's own prompt leads");
+    const workspaceSection = sections.current_workspace;
+    assert.ok(workspaceSection.includes(join(root, taskId, "artifacts")));
+    assert.ok(workspaceSection.includes("Project directory"));
+    assert.ok(workspaceSection.includes("read, edit, write and bash"));
+    assert.ok(workspaceSection.includes(join(root, taskId, "agents", "main", "work")));
+    assert.ok(workspaceSection.includes("outputFiles"));
     const tool = pi.tools.get("call_subagent");
     assert.ok(tool, "extension must register call_subagent");
     assert.deepEqual(Object.keys(tool.parameters.properties), [

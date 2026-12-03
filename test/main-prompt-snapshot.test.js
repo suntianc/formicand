@@ -4,7 +4,9 @@ import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  contextWindowId,
   MAIN_SETTINGS_UPDATE_TYPE,
+  mainPromptSections,
   promptSettings,
   readMainPromptSnapshot,
   requestMainPromptRefresh,
@@ -14,9 +16,12 @@ import {
   writeMainPromptSnapshot
 } from "../dist/src/runtime/main-prompt-snapshot.js";
 
+const WRITTEN = Date.parse("2026-12-01T00:00:00Z");
 const snapshot = {
-  version: 1,
+  version: 2,
   model: "provider/model",
+  window: "compaction-1",
+  writtenAt: WRITTEN,
   skills: [{ name: "a", description: "A", path: "/s/a/SKILL.md", directory: "/s/a" }],
   customAgents: "",
   memory: "MEMORY_INDEX",
@@ -45,7 +50,7 @@ test("a snapshot of another version is generated again rather than read", async 
   t.after(() => rm(root, { recursive: true, force: true }));
   const directory = join(root, "task", "agents", "main", "context");
   await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, "prompt-snapshot.json"), JSON.stringify({ ...snapshot, version: 2 }));
+  await writeFile(join(directory, "prompt-snapshot.json"), JSON.stringify({ ...snapshot, version: 1 }));
   assert.equal(await readMainPromptSnapshot(root, "task"), undefined);
 });
 
@@ -72,13 +77,14 @@ test("a settings update names only what changed and is what Main sees from then 
   assert.match(update.content, /<web_search>\nWeb search is off: search and visit fail/);
   assert.doesNotMatch(update.content, /<custom_agents>|<user_main_instructions>|<mcp_servers>/);
 
-  // The latest update in the context wins; without one, the prompt's own settings.
-  const entry = (details, customType = MAIN_SETTINGS_UPDATE_TYPE) => ({
+  // The latest update newer than the prompt wins; without one, the prompt's own settings.
+  const entry = (details, customType = MAIN_SETTINGS_UPDATE_TYPE, at = WRITTEN + 1000) => ({
     type: "custom_message",
     customType,
     content: "",
     display: false,
-    details
+    details,
+    timestamp: new Date(at).toISOString()
   });
   assert.deepEqual(settingsInContext([], snapshot), seen);
   assert.deepEqual(
@@ -97,4 +103,53 @@ test("a settings update names only what changed and is what Main sees from then 
   // A context window that left the update behind shows the prompt's own again,
   // so the next turn carries the update once more.
   assert.deepEqual(settingsUpdate(settingsInContext([], snapshot), target), update);
+  // An update from before the prompt was written is already part of it.
+  assert.deepEqual(
+    settingsInContext([entry(update.details, MAIN_SETTINGS_UPDATE_TYPE, WRITTEN - 1000)], snapshot),
+    seen
+  );
+});
+
+test("the prompt's sections run from what changes least to what changes most", () => {
+  const sections = mainPromptSections(promptSettings(snapshot), {
+    preamble: "BASE",
+    workspace: "PATHS",
+    projectContext: "<project_context>\nRULES\n</project_context>"
+  });
+  assert.deepEqual(Object.keys(sections), [
+    "preamble",
+    "user_main_instructions",
+    "current_workspace",
+    "project_context",
+    "custom_agents",
+    "web_search",
+    "skills",
+    "mcp_servers",
+    "memory"
+  ]);
+  assert.equal(sections.preamble, "BASE");
+  assert.equal(sections.current_workspace, "<current_workspace>\nPATHS\n</current_workspace>");
+  // Every settings section is there even when empty, so an update always has one to replace.
+  assert.equal(
+    sections.custom_agents,
+    "<custom_agents>\nNo custom Agents are available now.\n</custom_agents>"
+  );
+  assert.equal(sections.memory, "<memory>\nMEMORY_INDEX\n</memory>");
+  assert.equal(
+    "project_context" in
+      mainPromptSections(promptSettings(snapshot), { preamble: "BASE", workspace: "PATHS" }),
+    false
+  );
+});
+
+test("a context window is named by the compaction that opened it", () => {
+  assert.equal(contextWindowId([]), undefined);
+  assert.equal(contextWindowId([{ type: "message", id: "m1" }]), undefined);
+  assert.equal(
+    contextWindowId([
+      { type: "compaction", id: "c1" },
+      { type: "message", id: "m1" }
+    ]),
+    "c1"
+  );
 });

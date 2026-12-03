@@ -3,6 +3,7 @@ import { registerSearchTools } from "./tools/file-search.ts";
 import { registerSubagentAgent } from "./subagent-agent.ts";
 import { registerSessionHistoryTools } from "./tools/session-history.ts";
 import { registerMainExtension } from "./main-extension.ts";
+import { withToolGuidance } from "./tool-guidance.ts";
 export type { FormicandToolContext } from "./main-extension.ts";
 /**
  * One extension entry for Main and delegated agent processes.
@@ -11,7 +12,8 @@ export type { FormicandToolContext } from "./main-extension.ts";
  * launched it with; it loads the same file, tools and lifecycle hooks rather
  * than a second extension that would drift from Main's.
  */
-export default async function registerFormicandExtension(pi: ExtensionAPI) {
+export default async function registerFormicandExtension(piApi: ExtensionAPI) {
+  const pi = withToolGuidance(piApi);
   const role = process.env.FORMICAND_AGENT_ROLE;
   if (role === "executor" || role === "reviewer") {
     process.title = "Formicand Sub";

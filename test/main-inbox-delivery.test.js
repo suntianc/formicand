@@ -1111,6 +1111,7 @@ test("real extension context handler refuses to consume a receipt that exists on
     sessionManager: {
       getBranch: () => branchEntries,
       getEntries: () => branchEntries,
+      buildContextEntries: () => branchEntries,
       getSessionFile: () => join(root, "task/sessions/main/pi/nonexistent.jsonl")
     }
   };

@@ -8,7 +8,9 @@ import { builtinAgentSettings } from "../../dist/src/runtime/role-models.js";
 import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { processSkillLocations, resolveSkillCatalog } from "../../dist/src/runtime/skill-registry.js";
 import {
+  contextWindowId,
   MAIN_PROMPT_REUSE,
+  promptSettings,
   readMainPromptSnapshot,
   settingsInContext,
   settingsUpdate,
@@ -105,16 +107,52 @@ export async function createMainPromptSources(
       webSearch: Boolean(web)
     };
   };
+  /** Write the prompt for this model and context window from the settings read now. */
+  const writePrompt = async (
+    model: string,
+    window: string | undefined,
+    notify: (problem: string) => void
+  ): Promise<MainPromptSnapshot> => {
+    const settings = await readSettings(notify);
+    target = settings;
+    const prompt: MainPromptSnapshot = {
+      version: 2,
+      model,
+      ...(window ? { window } : {}),
+      writtenAt: Date.now(),
+      ...settings
+    };
+    head = prompt;
+    await writeMainPromptSnapshot(workspaceRoot, taskId, prompt).catch((error) => {
+      console.error(`[Formicand] Prompt snapshot write: ${errorMessage(error)}`);
+    });
+    return prompt;
+  };
+  /**
+   * The prompt for the request about to be sent: written again when the
+   * context window changed since it was written. The window's messages are all
+   * new, so only the cached prefix up to the first changed section is lost, and
+   * the settings saved meanwhile no longer need an update in the conversation.
+   * A retry sends its failed request again unchanged.
+   */
+  const promptForRequest = async (
+    notify: (problem: string) => void,
+    context: readonly SessionEntry[]
+  ): Promise<MainPromptSnapshot | undefined> => {
+    const window = contextWindowId(context);
+    if (!head || head.window === window || replaying()) return head;
+    return writePrompt(head.model, window, notify);
+  };
   /**
    * The system prompt for the turn that is starting, and the settings update
    * the turn carries when Main's context does not show the current settings.
    *
-   * The prompt is generated once per conversation and model and never
-   * rewritten, so the provider's cached prefix survives. Settings are read
-   * again in a process that did not replace a running Main (idle wake, app
-   * restart) and after a reload; what changed is appended to the conversation.
-   * A process that replaced one (edit, retry, next Run) keeps what Main saw.
-   * `context` is the compaction-aware session the turn continues.
+   * The prompt is written once per context window and model and never
+   * rewritten within it, so the provider's cached prefix survives. Settings
+   * are read again in a process that did not replace a running Main (idle
+   * wake, app restart) and after a reload; what changed is appended to the
+   * conversation. A process that replaced one (edit, retry, next Run) keeps
+   * what Main saw. `context` is the compaction-aware session the turn continues.
    */
   const currentPrompt = async (
     notify: (problem: string) => void,
@@ -130,18 +168,15 @@ export async function createMainPromptSources(
       if (prompt && !refresh && (replay || process.env[MAIN_PROMPT_REUSE] === "1"))
         await keep(prompt, context, notify);
     }
+    const window = contextWindowId(context);
     let settings = target;
-    if (!settings || refresh || prompt?.model !== model) {
-      settings = await readSettings(notify);
-      target = settings;
-      if (prompt?.model !== model) {
-        prompt = head = { version: 1, model, ...settings };
-        await writeMainPromptSnapshot(workspaceRoot, taskId, prompt).catch((error) => {
-          console.error(`[Formicand] Prompt snapshot write: ${errorMessage(error)}`);
-        });
-      }
+    if (prompt?.model !== model || (!replay && prompt.window !== window)) {
+      prompt = await writePrompt(model, window, notify);
+      settings = promptSettings(prompt);
+    } else if (!settings || refresh) {
+      settings = target = await readSettings(notify);
     }
-    // Checked every turn: a new context window can drop an update Main was given.
+    // Checked every turn: a settings update can sit in a part of the context an edit removed.
     return {
       head: prompt,
       update: replay ? undefined : settingsUpdate(settingsInContext(context, prompt), settings)
@@ -170,6 +205,11 @@ export async function createMainPromptSources(
 
   return {
     currentPrompt,
+    promptForRequest,
+    /** The system prompt the current context window was given. */
+    get head() {
+      return head;
+    },
     get web() {
       return web;
     },
