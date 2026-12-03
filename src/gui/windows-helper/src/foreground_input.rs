@@ -1,4 +1,4 @@
-//! Keyboard input for a selected window that owns the foreground.
+//! Text insertion in the selected window's focused RichEdit and keyboard input in the foreground.
 //!
 //! Cua Driver only posts background input, which Chromium web content ignores. Once the
 //! task has activated the window, the system input queue reaches whatever has focus in it.
@@ -112,9 +112,15 @@ pub fn press(hwnd: HWND, keys: &[&str]) -> Result<(), NativeError> {
     }
 }
 
-/// RichEdit in modern Notepad can repeat the last Unicode packet when several queue up.
-/// Insert at its selection as one undoable edit. Other controls keep their keyboard semantics.
-fn focused_rich_edit(hwnd: HWND) -> Option<HWND> {
+fn check_text_mode(flags: GUITHREADINFO_FLAGS) -> Result<(), NativeError> {
+    let menus = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
+    if (flags & menus).0 != 0 {
+        return Err(reject("menu_active"));
+    }
+    Ok(())
+}
+
+fn text_focus(hwnd: HWND) -> Result<HWND, NativeError> {
     let mut info = GUITHREADINFO {
         cbSize: size_of::<GUITHREADINFO>() as u32,
         ..Default::default()
@@ -122,11 +128,19 @@ fn focused_rich_edit(hwnd: HWND) -> Option<HWND> {
     unsafe {
         let thread = GetWindowThreadProcessId(hwnd, None);
         if thread == 0 {
-            return None;
+            return Err(reject("target_closed"));
         }
         // The selected window's thread can retain an edit focus while another app is active.
-        GetGUIThreadInfo(thread, &mut info).ok()?;
-        let edit = info.hwndFocus;
+        GetGUIThreadInfo(thread, &mut info).map_err(|_| reject("focus_changed"))?;
+        // A menu can own the input loop while hwndFocus still names the editor behind it.
+        check_text_mode(info.flags)?;
+        Ok(info.hwndFocus)
+    }
+}
+
+/// Modern Notepad's RichEdit accepts the whole selection replacement as one undoable edit.
+fn focused_rich_edit(hwnd: HWND, edit: HWND) -> Option<HWND> {
+    unsafe {
         (!edit.is_invalid()
             && GetAncestor(edit, GA_ROOT) == hwnd
             && IsWindowEnabled(hwnd).as_bool()
@@ -138,16 +152,28 @@ fn focused_rich_edit(hwnd: HWND) -> Option<HWND> {
     }
 }
 
+fn edit_newlines(text: &str) -> String {
+    text.replace("\r\n", "\r").replace('\n', "\r")
+}
+
 /// Returns false when the target needs the driver's background keyboard delivery.
 pub fn type_text(hwnd: HWND, text: &str) -> Result<bool, NativeError> {
-    if let Some(edit) = focused_rich_edit(hwnd) {
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    let foreground = owns_foreground(hwnd);
+    let edit = focused_rich_edit(hwnd, text_focus(hwnd)?);
+    if edit.is_none() && !foreground {
+        return Ok(false);
+    }
+    let text = edit_newlines(text);
+    if let Some(edit) = edit {
         if text.is_empty() {
             return Ok(true);
         }
         let wide = windows::core::HSTRING::from(text);
-        if focused_rich_edit(hwnd) != Some(edit) {
-            return Err(reject("target_changed"));
+        if foreground && !owns_foreground(hwnd) {
+            return Err(reject("foreground_lost"));
+        }
+        if focused_rich_edit(hwnd, text_focus(hwnd)?) != Some(edit) {
+            return Err(reject("focus_changed"));
         }
         let sent = unsafe {
             SendMessageTimeoutW(
@@ -166,9 +192,6 @@ pub fn type_text(hwnd: HWND, text: &str) -> Result<bool, NativeError> {
             Err(("input_failed", "unknown"))
         };
     }
-    if !owns_foreground(hwnd) {
-        return Ok(false);
-    }
     let mut sent = false;
     let mut units = [0u16; 2];
     for ch in text.chars() {
@@ -179,9 +202,10 @@ pub fn type_text(hwnd: HWND, text: &str) -> Result<bool, NativeError> {
                 reject("foreground_lost")
             });
         }
+        text_focus(hwnd)
+            .map_err(|(reason, status)| (reason, if sent { "sent" } else { status }))?;
         let inputs: Vec<INPUT> = match ch {
-            '\r' => continue,
-            '\n' => vec![
+            '\r' => vec![
                 stroke(VK_RETURN, false, false),
                 stroke(VK_RETURN, false, true),
             ],
@@ -209,6 +233,23 @@ pub fn type_text(hwnd: HWND, text: &str) -> Result<bool, NativeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_native_menu_mode_refuses_text_before_dispatch() {
+        for flag in [GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE] {
+            assert_eq!(
+                check_text_mode(flag | GUI_CARETBLINKING),
+                Err(("menu_active", "not_sent"))
+            );
+        }
+        assert_eq!(check_text_mode(GUI_CARETBLINKING), Ok(()));
+    }
+
+    #[test]
+    fn cr_lf_and_crlf_each_become_one_edit_or_return() {
+        assert_eq!(edit_newlines("A\r\nB\rC\n\n🙂\r"), "A\rB\rC\r\r🙂\r");
+        assert_eq!(edit_newlines(""), "");
+    }
 
     #[test]
     fn canonical_key_names_map_to_virtual_keys() {
