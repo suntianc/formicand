@@ -392,7 +392,7 @@ export default {
   // Settings → Archived conversations
   已归档会话: "Archived conversations",
   没有已归档的会话: "No archived conversations",
-  "恢复：": "Resume: ",
+  "取消归档：": "Unarchive: ",
   "删除：": "Delete: ",
   // Settings → Memory
   记忆: "Memory",

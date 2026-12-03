@@ -34,7 +34,7 @@ test("archived conversations open, restore and delete from settings", async ({ p
     await expect(page.locator('.conversation-row.is-archived [data-task="older"]')).toHaveCount(1);
     expect((await saved("older")).task.archived).toBe(true);
 
-    // Restore brings it back to the sidebar and off the list.
+    // Unarchiving brings it back to the sidebar and off the list.
     await openSettings(page, "archived");
     await settings.locator('[data-archived-task="older"] [data-archived-action="archive"]').click();
     await expect(settings.locator('[data-archived-task="older"]')).toHaveCount(0);

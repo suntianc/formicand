@@ -9,7 +9,7 @@ import { conversationTitle } from "./work-title.js";
  * Archiving hides a conversation from the sidebar; this page lists every
  * archived one of the connected backend, most recently archived first (an
  * archive write is the conversation's last update). Opening one does not
- * unarchive it; restoring and deleting go through the sidebar's own actions,
+ * unarchive it; unarchiving and deleting go through the sidebar's own actions,
  * so delete asks the same confirmation.
  */
 export function createArchivedConversations({ panel, tasks, projects, onSection, openConversation, act }) {
@@ -33,7 +33,7 @@ export function createArchivedConversations({ panel, tasks, projects, onSection,
         const meta = [names.get(task.projectId), formatStamp(task.updatedAt, format)]
           .filter(Boolean)
           .join(" · ");
-        return `<div class="settings-row" data-archived-task="${esc(task.taskId)}"><button type="button" class="archived-conversation-open settings-row-text" data-archived-open title="${esc(title)}"><span class="settings-row-name">${esc(title)}</span><span class="settings-row-meta">${esc(meta)}</span></button><button type="button" class="settings-outline-button" data-archived-action="archive" data-quick-task="${esc(task.taskId)}" data-quick-action="archive" aria-label="${esc(ui`恢复：${title}`)}">${esc(ui("恢复"))}</button><button type="button" class="settings-outline-button is-danger" data-archived-action="delete" aria-label="${esc(ui`删除：${title}`)}">${esc(ui("删除"))}</button></div>`;
+        return `<div class="settings-row" data-archived-task="${esc(task.taskId)}"><button type="button" class="archived-conversation-open settings-row-text" data-archived-open title="${esc(title)}"><span class="settings-row-name">${esc(title)}</span><span class="settings-row-meta">${esc(meta)}</span></button><button type="button" class="settings-outline-button" data-archived-action="archive" data-quick-task="${esc(task.taskId)}" data-quick-action="archive" aria-label="${esc(ui`取消归档：${title}`)}">${esc(ui("取消归档"))}</button><button type="button" class="settings-outline-button is-danger" data-archived-action="delete" aria-label="${esc(ui`删除：${title}`)}">${esc(ui("删除"))}</button></div>`;
       })
       .join("");
   }
