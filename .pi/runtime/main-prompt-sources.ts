@@ -19,7 +19,6 @@ import {
   type MainSettingsUpdate
 } from "../../dist/src/runtime/main-prompt-snapshot.js";
 import { errorMessage, loadConfig } from "./helpers.ts";
-import { registerWebSearchTools } from "./tools/web-search.ts";
 import { createMcpRegistration } from "./mcp.ts";
 
 export async function createMainPromptSources(
@@ -73,30 +72,21 @@ export async function createMainPromptSources(
   );
   await mcpServers.sync();
   /**
-   * Apply the saved search configuration when the prompt is generated.
+   * Apply the saved search configuration when the settings are read.
    *
-   * A changed provider replaces the two tool definitions, and turning search
-   * off removes them from the active loadout so the model is not offered a
-   * provider the user switched off. `enabled: false` keeps a reused prompt's
-   * choice to have no search.
+   * The tools stay declared either way (tools/web-search.ts); they use the
+   * provider set here and fail while it is off. `enabled: false` keeps a reused
+   * prompt's choice to have no search.
    */
   const syncWebToolLoadout = (enabled = true) => {
     const latest = enabled ? configuredWebTools(loadConfig()) : undefined;
     // These three are everything `configuredWebTools` derives a provider from, so
-    // an unchanged turn does not rebuild the tool definitions.
+    // an unchanged setting keeps the tools already built for it.
     const unchanged =
       latest?.provider === web?.provider &&
       latest?.exaApiKey === web?.exaApiKey &&
       latest?.exaEndpoint === web?.exaEndpoint;
-    if (unchanged) return;
-    web = latest;
-    const active = pi.getActiveTools();
-    if (!latest) {
-      pi.setActiveTools(active.filter((name) => name !== "search" && name !== "visit"));
-      return;
-    }
-    registerWebSearchTools(pi, latest);
-    pi.setActiveTools([...new Set([...active, "search", "visit"])]);
+    if (!unchanged) web = latest;
   };
   /** Read every setting the prompt names, and connect the tools they choose. */
   const readSettings = async (notify: (problem: string) => void): Promise<MainPromptSettings> => {

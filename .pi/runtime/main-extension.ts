@@ -565,7 +565,10 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     if (!baseUrl || !apiKey) ctx.ui.notify("请在 Formicand 的模型设置中配置连接。", "warning");
     else {
       const activeTools = shellTools(pi.getActiveTools());
-      const requiredTools = [...CORE_TOOLS, "find", "grep"];
+      // tool_search stays declared with no MCP server at all, so the first server
+      // added or the last removed does not change the tool list the prefix is cached under.
+      const toolSearch = pi.getAllTools().some((tool) => tool.name === "tool_search") ? ["tool_search"] : [];
+      const requiredTools = [...CORE_TOOLS, "find", "grep", ...toolSearch];
       const missingTools = requiredTools.filter((name) => !activeTools.includes(name));
       pi.setActiveTools([...activeTools, ...missingTools]);
       const taskStore = new LocalWorkspaceStore(workspaceRoot);

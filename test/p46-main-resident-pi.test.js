@@ -1615,7 +1615,7 @@ test(
 );
 
 test(
-  "a resident Main applies a search-settings change after a reload, and a turn in flight holds it",
+  "a resident Main keeps search declared across a reloaded settings change, and a turn in flight holds it",
   { timeout: 180_000 },
   async (t) => {
     let release;
@@ -1627,12 +1627,21 @@ test(
       requestSeen = done;
     });
     const f = await fixture(t, {
-      handle: async ({ response, requests }) => {
+      handle: async ({ body, response, requests }) => {
         if (requests.length === 1) {
           requestSeen();
           await held;
           return complete(response, "first turn done");
         }
+        // With search off, the third turn still calls it and reads the refusal.
+        // Its input is followed by the settings update, so look past the last message.
+        const text = JSON.stringify(body.messages ?? []);
+        if (
+          text.includes("WEB_THIRD_INPUT") &&
+          !text.includes("WEB_FOURTH_INPUT") &&
+          body.messages.at(-1).role !== "tool"
+        )
+          return toolCall(response, "search", { query: "resident search off" });
         return complete(response, `answer ${requests.length}`);
       }
     });
@@ -1675,13 +1684,17 @@ test(
     assert.equal(declared(f.requests.at(-1)).includes("search"), true, "a running conversation keeps search");
 
     // ...until a reload, which applies the change at the next turn in the same process.
+    // The tools stay declared, so the cached prefix survives; they refuse while search is off.
+    const tools = declared(f.requests.at(-1));
+    assert.ok(tools.includes("tool_search"), "tool_search is declared with no MCP server");
     await f.api("/api/tasks/resident-web-config/action", { action: "reload" });
     await f.api("/api/tasks/resident-web-config/run", { prompt: "WEB_THIRD_INPUT" });
     await f.settleTurn("resident-web-config");
     assert.equal((await f.mainRecord("resident-web-config")).pid, record.pid, "still the first process");
-    const off = declared(f.requests.at(-1));
-    assert.equal(off.includes("search"), false, "search off means the reloaded turn declares no search");
-    assert.equal(off.includes("visit"), false);
+    const refusal = f.requests.at(-1).messages.findLast((message) => message.role === "tool");
+    assert.match(JSON.stringify(refusal.content), /Web search is off/);
+    assert.deepEqual(declared(f.requests.at(-1)), tools, "search off keeps the tool list");
+    assert.match(JSON.stringify(f.requests.at(-1).messages), /Web search is off: search and visit fail/);
 
     // Switching it back on follows the same rule.
     assert.equal((await saveSearch({ provider: "exa" })).enabled, true);
@@ -1689,8 +1702,7 @@ test(
     await f.api("/api/tasks/resident-web-config/run", { prompt: "WEB_FOURTH_INPUT" });
     await f.settleTurn("resident-web-config");
     assert.equal((await f.mainRecord("resident-web-config")).pid, record.pid, "still the first process");
-    const on = declared(f.requests.at(-1));
-    assert.equal(on.includes("search"), true, "search on restores the tool after a reload");
-    assert.equal(on.includes("visit"), true);
+    assert.deepEqual(declared(f.requests.at(-1)), tools, "search on keeps the tool list");
+    assert.match(JSON.stringify(f.requests.at(-1).messages), /Web search is on: search and visit work/);
   }
 );
