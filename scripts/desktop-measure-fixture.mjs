@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { cp, lstat, readFile, readdir, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 async function files(root, dir = root) {
   const found = [];
@@ -26,7 +27,7 @@ export async function hashFixture(root) {
   return hash.digest("hex");
 }
 
-const PATH_FIELDS = new Set(["projectDirectory", "workspaceRoot", "projectCatalogPath"]);
+const PATH_FIELDS = new Set(["projectDirectory", "workspaceRoot"]);
 const inside = (base, target) => target === base || target.startsWith(`${base}${sep}`);
 
 function relocate(value, source, destination, field) {
@@ -61,6 +62,21 @@ export async function prepareMeasuredFixture(template, dataRoot) {
   }
   await cp(source, destination, { recursive: true, errorOnExist: true, force: false });
   for (const path of await files(destination)) {
+    // Project folders live in each storage root's local index.
+    if (basename(path) === "index.sqlite") {
+      const index = new DatabaseSync(path);
+      try {
+        for (const { project_id: id, project_directory: directory } of index
+          .prepare("SELECT project_id, project_directory FROM projects")
+          .all())
+          index
+            .prepare("UPDATE projects SET project_directory = ? WHERE project_id = ?")
+            .run(relocate(directory, source, destination, "projectDirectory"), id);
+      } finally {
+        index.close();
+      }
+      continue;
+    }
     if (!path.endsWith(".json") && !path.endsWith(".jsonl")) continue;
     const original = await readFile(path, "utf8");
     if (path.endsWith(".jsonl")) {

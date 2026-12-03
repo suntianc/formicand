@@ -206,7 +206,7 @@ export async function resolveCliSession({
     if (
       explicitTask?.projectDirectory &&
       (await canonical(explicitTask.projectDirectory)) !== selectedProject &&
-      !(explicitTask.projectId && explicitTask.projectCatalogPath && binding?.taskId === explicitTaskId)
+      !(explicitTask.projectId && binding?.taskId === explicitTaskId)
     )
       throw new Error(
         "显式任务的项目与所选会话不一致。请选择该任务的原会话，或使用另一个任务。Explicit Task project differs from the selected session; choose its original session or another Task."
@@ -219,7 +219,7 @@ export async function resolveCliSession({
     : undefined;
   return {
     taskId,
-    projectDirectory: task?.projectId && task.projectCatalogPath ? task.projectDirectory : selectedProject,
+    projectDirectory: task?.projectId ? task.projectDirectory : selectedProject,
     sessionPath,
     sessionId: session.getSessionId(),
     sessionDirectory: selectedDirectory

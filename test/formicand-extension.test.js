@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
+import { ProjectCatalog } from "../dist/src/workspace/project-catalog.js";
 import { DurableScheduler, InboxStore } from "../dist/src/runtime/scheduler.js";
 import { SubagentQuestionStore } from "../dist/src/runtime/subagent-questions.js";
 import { queuedUserTurn } from "../dist/src/runtime/queued-user-turn.js";
@@ -127,6 +128,65 @@ test("restored selections retain core discovery without exposing ungranted compu
   assert.equal(selected.includes("computer_observe"), false);
   assert.equal(selected.includes("computer_act"), false);
   assert.ok(selected.includes("read"));
+});
+
+test("a CLI conversation started in a project's folder joins that project", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-cli-project-"));
+  const previous = { ...process.env };
+  t.after(async () => {
+    for (const name of Object.keys(process.env)) if (!(name in previous)) delete process.env[name];
+    Object.assign(process.env, previous);
+    await rm(root, { recursive: true, force: true });
+  });
+  const storage = join(root, "workspace");
+  const inProject = join(root, "project");
+  const elsewhere = join(root, "elsewhere");
+  await Promise.all([mkdir(inProject), mkdir(elsewhere)]);
+  const project = await new ProjectCatalog(storage).create({
+    projectName: "CLI",
+    projectDirectory: inProject
+  });
+  await writeFile(join(root, "config.json"), "{}");
+  for (const [taskId, folder] of [
+    ["cli-in-project", inProject],
+    ["cli-elsewhere", elsewhere]
+  ]) {
+    Object.assign(process.env, {
+      FORMICAND_API_BASE: "https://example.test",
+      FORMICAND_API_KEY: "local-fixture",
+      FORMICAND_CONFIG: join(root, "config.json"),
+      FORMICAND_WORKSPACE: storage,
+      FORMICAND_PROJECT_DIR: folder,
+      FORMICAND_TASK_ID: taskId,
+      FORMICAND_RUN_ID: `main-${taskId}`,
+      FORMICAND_DASHBOARD_URL: "http://127.0.0.1:1"
+    });
+    const pi = fakePi();
+    await (
+      await loadExtension()
+    )(pi);
+    await assert.rejects(
+      pi.handlers.get("session_start")(
+        { reason: "startup" },
+        {
+          ui: { notify() {} },
+          sessionManager: Object.assign(SessionManager.inMemory(storage), {
+            getEntries() {
+              throw new Error("fixture activation complete");
+            }
+          })
+        }
+      ),
+      /fixture activation complete/
+    );
+  }
+  const store = new LocalWorkspaceStore(storage);
+  const joined = await store.readTask("cli-in-project");
+  assert.equal(joined.projectId, project.projectId);
+  assert.equal(joined.projectDirectory, inProject);
+  const outside = await store.readTask("cli-elsewhere");
+  assert.equal(outside.projectId, undefined);
+  assert.equal(outside.projectDirectory, elsewhere);
 });
 
 test("call_subagent keeps task/mode required and dispatches one work item per call", async (t) => {

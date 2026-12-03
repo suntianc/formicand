@@ -80,11 +80,6 @@ test("project API persists empty projects and conversation membership across res
     []
   );
   assert.equal(await readFile(history, "utf8"), "Retained conversation history\n");
-  const storageCatalog = JSON.parse(await readFile(join(f.root, "global.json"), "utf8"));
-  assert.deepEqual(
-    storageCatalog.workspaces.map((entry) => entry.workspaceRoot),
-    [f.workspaceRoot]
-  );
 });
 
 test("project API rejects conflicting paths, invalid membership and per-conversation folder edits without mutation", async (t) => {
@@ -130,9 +125,6 @@ test("project API rejects conflicting paths, invalid membership and per-conversa
       .status,
     400
   );
-  const before = await readFile(join(f.workspaceRoot, "one", "task.json"), "utf8");
-  assert.equal((await f.request("/api/workspace/choose", { taskId: "one", workspaceRoot: b })).status, 410);
-  assert.equal(await readFile(join(f.workspaceRoot, "one", "task.json"), "utf8"), before);
 });
 
 test("project folder edits reject running, parked and detached-command tasks while permitting an active project's rename", async (t) => {

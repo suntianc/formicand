@@ -127,9 +127,6 @@ test("window access follows connected desktop hosts without prompting", async (t
     f.app.routePorts.computer.finishTask(taskId);
     assert.equal((await select()).body.errorCode, "task_ended");
     f.app.runs.cancellations.delete(taskId);
-    const next = await mkdtemp(join(tmpdir(), "window-workspace-"));
-    t.after(() => rm(next, { recursive: true, force: true }));
-    await f.app.routePorts.switchWorkspace(next);
     assert.equal((await select()).status, 200);
     for (const operation of ["policy", "pause", "resume", "end", "authorize", "app-decision"])
       assert.equal((await f.host({ operation })).status, 400);

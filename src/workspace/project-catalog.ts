@@ -1,24 +1,21 @@
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { stat } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
 import { id, now } from "../domain/types.js";
 import { withFileLock } from "../storage/file-lock.js";
-import { LocalWorkspaceStore } from "./workspace-store.js";
-import type { ProjectRecord } from "./project-assignment.js";
+import { localIndexLockPath, withLocalIndex } from "../storage/local-index.js";
+import type { SqlTransaction } from "../storage/project-data/database.js";
 
-export type { ProjectRecord } from "./project-assignment.js";
-export interface ProjectTaskReference {
-  storageRoot: string;
-  taskId: string;
-}
-interface ProjectTransaction {
+export interface ProjectRecord {
   projectId: string;
-  next: ProjectRecord;
-  tasks: ProjectTaskReference[];
-}
-interface ProjectDocument {
-  version: 1;
-  projects: ProjectRecord[];
-  pending?: ProjectTransaction;
+  projectName: string;
+  projectDirectory: string;
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * Set when the person removed the project from the list. The record stays so
+   * its conversations keep their owner; adding the same folder again restores it.
+   */
+  removedAt?: string;
 }
 
 export class ProjectCatalogError extends Error {
@@ -56,43 +53,79 @@ function sharedId(value: unknown): string {
   return value;
 }
 
-function validRecord(value: unknown): value is ProjectRecord {
-  if (!value || typeof value !== "object") return false;
-  const record = value as ProjectRecord;
-  return (
-    typeof record.projectId === "string" &&
-    /^project_[a-f0-9-]+$/.test(record.projectId) &&
-    typeof record.projectName === "string" &&
-    Boolean(record.projectName.trim()) &&
-    typeof record.projectDirectory === "string" &&
-    isAbsolute(record.projectDirectory) &&
-    typeof record.createdAt === "string" &&
-    typeof record.updatedAt === "string" &&
-    (record.removedAt === undefined || typeof record.removedAt === "string")
-  );
+interface ProjectRow {
+  project_id: string;
+  project_name: string;
+  project_directory: string;
+  created_at: string;
+  updated_at: string;
+  removed_at: string | null;
 }
 
-/** Stable project identities, independently of task history locations and run state. */
-export class GlobalProjectCatalog {
-  readonly filePath: string;
-  constructor(filePath: string) {
-    this.filePath = resolve(filePath);
-  }
+function record(row: ProjectRow): ProjectRecord {
+  return {
+    projectId: row.project_id,
+    projectName: row.project_name,
+    projectDirectory: row.project_directory,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.removed_at ? { removedAt: row.removed_at } : {})
+  };
+}
 
-  async list(): Promise<ProjectRecord[]> {
-    return (await this.readDocument()).projects;
+const SELECT = `SELECT project_id, project_name, project_directory, created_at, updated_at, removed_at FROM projects`;
+
+async function listRows(index: SqlTransaction): Promise<ProjectRecord[]> {
+  return (await index.query<ProjectRow>(`${SELECT} ORDER BY created_at, rowid`)).map(record);
+}
+
+/** Read every project of a storage root once, for a batch of Task reads. */
+export function readProjects(storageRoot: string): Promise<ProjectRecord[]> {
+  return withLocalIndex(storageRoot, listRows);
+}
+
+/** Read one project's record; undefined when the index does not hold it. */
+export async function readProject(
+  storageRoot: string,
+  projectId: string
+): Promise<ProjectRecord | undefined> {
+  const rows = await withLocalIndex(storageRoot, (index) =>
+    index.query<ProjectRow>(`${SELECT} WHERE project_id = ?`, [projectId])
+  );
+  return rows.length ? record(rows[0]) : undefined;
+}
+
+/** The project whose folder is `directory`, for a conversation started there outside the App. */
+export async function projectForDirectory(
+  storageRoot: string,
+  directory: string
+): Promise<ProjectRecord | undefined> {
+  const folder = resolve(directory);
+  return (await readProjects(storageRoot)).find((project) => project.projectDirectory === folder);
+}
+
+/**
+ * This machine's projects, kept in the local index of the storage root that
+ * holds their conversations. A Task records only its project id; the folder is
+ * read from here, so changing it is one row.
+ */
+export class ProjectCatalog {
+  constructor(private readonly storageRoot: string) {}
+
+  list(): Promise<ProjectRecord[]> {
+    return readProjects(this.storageRoot);
   }
   async get(projectId: string): Promise<ProjectRecord> {
-    const record = (await this.list()).find((project) => project.projectId === projectId);
-    if (!record) throw new ProjectCatalogError("找不到项目，请刷新项目列表", 404);
-    return record;
+    const project = await readProject(this.storageRoot, projectId);
+    if (!project) throw new ProjectCatalogError("找不到项目，请刷新项目列表", 404);
+    return project;
   }
-  /** App, CLI and supervisor launches share this cross-process ordering boundary. */
+  /**
+   * App, CLI and Main launches share this cross-process ordering boundary: a
+   * folder change and the start of work in that folder never interleave.
+   */
   withProjectLock<T>(projectId: string, action: (project: ProjectRecord) => Promise<T>): Promise<T> {
     return this.withOperation(async () => action(await this.get(projectId)));
-  }
-  recover(): Promise<void> {
-    return this.withOperation(async () => {});
   }
 
   async create(
@@ -102,68 +135,55 @@ export class GlobalProjectCatalog {
     const name = projectName(input.projectName);
     const directory = await projectDirectory(input.projectDirectory);
     const sharedProjectId = requestedProjectId === undefined ? undefined : sharedId(requestedProjectId);
-    return this.withOperation(async () => {
-      const document = await this.readDocument();
-      if (sharedProjectId && document.projects.some((project) => project.projectId === sharedProjectId))
-        throw new ProjectCatalogError("该共享项目已在此后端映射，请刷新项目列表", 409);
-      const existing = document.projects.find((project) => project.projectDirectory === directory);
-      // A removed project comes back with its identity, so its conversations return with it.
-      if (existing?.removedAt && (!sharedProjectId || sharedProjectId === existing.projectId)) {
-        const restored: ProjectRecord = {
-          ...existing,
-          projectName: name,
-          updatedAt: now()
-        };
-        delete restored.removedAt;
-        document.projects = document.projects.map((project) =>
-          project.projectId === existing.projectId ? restored : project
-        );
-        await this.writeDocument(document);
-        return restored;
-      }
-      this.checkDuplicate(document, directory);
-      const timestamp = now();
-      const record: ProjectRecord = {
-        projectId: sharedProjectId ?? id("project"),
-        projectName: name,
-        projectDirectory: directory,
-        createdAt: timestamp,
-        updatedAt: timestamp
-      };
-      document.projects.push(record);
-      await this.writeDocument(document);
-      return record;
-    });
+    return this.withOperation(() =>
+      withLocalIndex(
+        this.storageRoot,
+        async (index) => {
+          const projects = await listRows(index);
+          if (sharedProjectId && projects.some((project) => project.projectId === sharedProjectId))
+            throw new ProjectCatalogError("该共享项目已在此后端映射，请刷新项目列表", 409);
+          const existing = projects.find((project) => project.projectDirectory === directory);
+          const timestamp = now();
+          // A removed project comes back with its identity, so its conversations return with it.
+          if (existing?.removedAt && (!sharedProjectId || sharedProjectId === existing.projectId)) {
+            await index.execute(
+              `UPDATE projects SET project_name = ?, updated_at = ?, removed_at = NULL WHERE project_id = ?`,
+              [name, timestamp, existing.projectId]
+            );
+            const { removedAt: _removed, ...restored } = existing;
+            return { ...restored, projectName: name, updatedAt: timestamp };
+          }
+          if (existing) throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+          const created: ProjectRecord = {
+            projectId: sharedProjectId ?? id("project"),
+            projectName: name,
+            projectDirectory: directory,
+            createdAt: timestamp,
+            updatedAt: timestamp
+          };
+          await index.execute(
+            `INSERT INTO projects (project_id, project_name, project_directory, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?)`,
+            [created.projectId, created.projectName, created.projectDirectory, timestamp, timestamp]
+          );
+          return created;
+        },
+        "write"
+      )
+    );
   }
 
-  /** Referenced imported histories retain their existing identity and label. */
-  async importRecords(records: ProjectRecord[]): Promise<void> {
-    if (!records.length) return;
-    await this.withOperation(async () => {
-      const document = await this.readDocument();
-      let changed = false;
-      for (const record of records) {
-        if (!validRecord(record)) throw new ProjectCatalogError("导入的项目记录损坏", 409);
-        const existing = document.projects.find((project) => project.projectId === record.projectId);
-        if (existing) {
-          if (existing.projectDirectory !== record.projectDirectory)
-            throw new ProjectCatalogError("导入项目身份与现有目录冲突，已保留原始目录", 409);
-          continue;
-        }
-        document.projects.push(record);
-        changed = true;
-      }
-      if (changed) await this.writeDocument(document);
-    });
-  }
-
+  /**
+   * Rename a project or move it to another folder. A folder change runs
+   * `prepare`, which checks the project is idle before `commit` writes it.
+   */
   async update(
     projectId: string,
     input: { projectName?: unknown; projectDirectory?: unknown },
     prepare: (
       previous: ProjectRecord,
       next: ProjectRecord,
-      commit: (tasks: ProjectTaskReference[]) => Promise<ProjectRecord>
+      commit: () => Promise<ProjectRecord>
     ) => Promise<ProjectRecord>
   ): Promise<ProjectRecord> {
     if (input.projectName === undefined && input.projectDirectory === undefined)
@@ -173,30 +193,39 @@ export class GlobalProjectCatalog {
       input.projectDirectory === undefined ? undefined : await projectDirectory(input.projectDirectory);
     return this.withProjectLock(projectId, async (previous) => {
       if (previous.removedAt) throw new ProjectCatalogError("找不到项目，请刷新项目列表", 404);
-      const document = await this.readDocument();
       const next: ProjectRecord = {
         ...previous,
         projectName: name ?? previous.projectName,
         projectDirectory: directory ?? previous.projectDirectory,
         updatedAt: now()
       };
-      if (next.projectDirectory === previous.projectDirectory) {
-        document.projects = document.projects.map((project) =>
-          project.projectId === projectId ? next : project
+      const commit = () =>
+        withLocalIndex(
+          this.storageRoot,
+          async (index) => {
+            const taken = await index.query<{ project_id: string }>(
+              `SELECT project_id FROM projects WHERE project_directory = ? AND project_id <> ?`,
+              [next.projectDirectory, projectId]
+            );
+            if (taken.length) throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+            await index.execute(
+              `UPDATE projects SET project_name = ?, project_directory = ?, updated_at = ? WHERE project_id = ?`,
+              [next.projectName, next.projectDirectory, next.updatedAt, projectId]
+            );
+            return next;
+          },
+          "write"
         );
-        await this.writeDocument(document);
-        return next;
-      }
-      this.checkDuplicate(document, next.projectDirectory, projectId);
-      return prepare(previous, next, async (tasks) => {
-        // Publish the intent first. Task readers keep seeing the committed old
-        // project record until every snapshot has been updated. A restart can
-        // finish this idempotently instead of silently keeping half a change.
-        document.pending = { projectId, next, tasks };
-        await this.writeDocument(document);
-        await this.finishPending(document);
-        return next;
-      });
+      if (next.projectDirectory === previous.projectDirectory) return commit();
+      // Refuse a taken folder before the idle check stops any of this project's work;
+      // commit checks again in its own transaction.
+      if (
+        (await this.list()).some(
+          (project) => project.projectId !== projectId && project.projectDirectory === next.projectDirectory
+        )
+      )
+        throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
+      return prepare(previous, next, commit);
     });
   }
 
@@ -210,119 +239,25 @@ export class GlobalProjectCatalog {
   ): Promise<ProjectRecord> {
     return this.withProjectLock(projectId, async (project) => {
       if (project.removedAt) throw new ProjectCatalogError("找不到项目，请刷新项目列表", 404);
-      return prepare(project, async () => {
-        const document = await this.readDocument();
-        const timestamp = now();
-        const removed = { ...project, removedAt: timestamp, updatedAt: timestamp };
-        document.projects = document.projects.map((entry) =>
-          entry.projectId === projectId ? removed : entry
-        );
-        await this.writeDocument(document);
-        return removed;
-      });
+      return prepare(project, () =>
+        withLocalIndex(
+          this.storageRoot,
+          async (index) => {
+            const timestamp = now();
+            await index.execute(`UPDATE projects SET removed_at = ?, updated_at = ? WHERE project_id = ?`, [
+              timestamp,
+              timestamp,
+              projectId
+            ]);
+            return { ...project, removedAt: timestamp, updatedAt: timestamp };
+          },
+          "write"
+        )
+      );
     });
   }
 
-  private checkDuplicate(document: ProjectDocument, directory: string, except?: string) {
-    if (
-      document.projects.some(
-        (project) => project.projectId !== except && project.projectDirectory === directory
-      )
-    )
-      throw new ProjectCatalogError("此文件夹已有项目，请使用现有项目", 409);
-  }
   private withOperation<T>(action: () => Promise<T>): Promise<T> {
-    return withFileLock(
-      `${this.filePath}.operation`,
-      async () => {
-        const document = await this.readDocument();
-        if (document.pending) await this.finishPending(document);
-        return action();
-      },
-      { recoverDeadOwner: true }
-    );
-  }
-  private async finishPending(document: ProjectDocument): Promise<void> {
-    const transaction = document.pending;
-    if (!transaction) return;
-    const previous = document.projects.find((project) => project.projectId === transaction.projectId)!;
-    for (const { storageRoot, taskId } of transaction.tasks) {
-      const store = new LocalWorkspaceStore(storageRoot);
-      const raw = JSON.parse(await readFile(resolve(storageRoot, taskId, "task.json"), "utf8")) as {
-        projectId?: string;
-        projectCatalogPath?: string;
-        projectDirectory?: string;
-      };
-      if (
-        raw.projectId
-          ? raw.projectId !== transaction.projectId || raw.projectCatalogPath !== this.filePath
-          : resolve(raw.projectDirectory || storageRoot) !== previous.projectDirectory
-      )
-        throw new ProjectCatalogError("待完成更新中的会话归属不匹配，已保留索引与原文件", 409);
-      if (
-        raw.projectId === transaction.projectId &&
-        raw.projectCatalogPath === this.filePath &&
-        raw.projectDirectory === transaction.next.projectDirectory
-      )
-        continue;
-      await store.updateTask(
-        taskId,
-        {
-          projectId: transaction.projectId,
-          projectCatalogPath: this.filePath,
-          projectDirectory: transaction.next.projectDirectory
-        },
-        { recoverDeadOwner: true }
-      );
-    }
-    document.projects = document.projects.map((project) =>
-      project.projectId === transaction.projectId ? transaction.next : project
-    );
-    delete document.pending;
-    await this.writeDocument(document);
-  }
-  private async readDocument(): Promise<ProjectDocument> {
-    try {
-      const value = JSON.parse(await readFile(this.filePath, "utf8")) as ProjectDocument;
-      if (
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 索引文件来自磁盘 JSON，旧文件或损坏文件的 version 可能不是 1
-        value.version !== 1 ||
-        !Array.isArray(value.projects) ||
-        !value.projects.every(validRecord) ||
-        new Set(value.projects.map((project) => project.projectId)).size !== value.projects.length
-      )
-        throw new Error("invalid projects");
-      if (value.pending) {
-        const pending = value.pending;
-        if (
-          !validRecord(pending.next) ||
-          pending.next.projectId !== pending.projectId ||
-          !value.projects.some((project) => project.projectId === pending.projectId) ||
-          !Array.isArray(pending.tasks) ||
-          !pending.tasks.every(
-            (task) =>
-              // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 待完成更新来自磁盘 JSON，tasks 数组元素可能是 null
-              task &&
-              typeof task.storageRoot === "string" &&
-              isAbsolute(task.storageRoot) &&
-              typeof task.taskId === "string" &&
-              /^[a-zA-Z0-9._-]+$/.test(task.taskId) &&
-              task.taskId !== "." &&
-              task.taskId !== ".."
-          )
-        )
-          throw new Error("invalid pending project update");
-      }
-      return value;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, projects: [] };
-      throw new ProjectCatalogError("项目索引或待完成更新已损坏，请保留文件后恢复备份", 409);
-    }
-  }
-  private async writeDocument(document: ProjectDocument): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true });
-    const temporary = `${this.filePath}.tmp-${id("write")}`;
-    await writeFile(temporary, `${JSON.stringify(document, null, 2)}\n`, { mode: 0o600 });
-    await rename(temporary, this.filePath);
+    return withFileLock(localIndexLockPath(this.storageRoot), action, { recoverDeadOwner: true });
   }
 }

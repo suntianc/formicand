@@ -290,15 +290,8 @@ test("a conversation in its own folder keeps its project visible while explicit 
       projectId,
       projectDirectory: folder,
       workspaceRoot: folder,
-      storageRoot: folder
+      storageRoot: dashboard.workspaceRoot
     });
-    expect(
-      (
-        await page.request.post(`${dashboard.base}/api/workspace/choose`, {
-          data: { taskId: "folder-task", workspaceRoot: empty.projectDirectory }
-        })
-      ).status()
-    ).toBe(410);
     await page.reload();
     await expect(page.locator("#composer-input")).toHaveValue("会话的未发送草稿");
     await expect(page.locator(".project-group.is-selected .project-row")).toHaveAttribute("title", folder);

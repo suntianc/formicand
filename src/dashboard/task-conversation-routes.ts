@@ -7,7 +7,6 @@ import { commandContent, runCommand, sendCommandOutcome } from "./management-com
 import { id } from "../domain/types.js";
 import { HumanRequestStore } from "../runtime/human.js";
 import { WatcherRuntime } from "../runtime/watcher.js";
-import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
 import { streamRunEvents } from "./event-stream.js";
 import { inputPrompt } from "../workspace/input-store.js";
 
@@ -51,13 +50,11 @@ export async function handleTaskConversationRequest(
     | "normalizeModel"
     | "startMainRun"
     | "resumeHumanAnswers"
-    | "taskListItem"
     | "appendRunEvent"
     | "commands"
     | "createTemporaryTask"
     | "createProjectTask"
     | "workspaceRoot"
-    | "registerWorkspace"
     | "projectForRoot"
     | "createProject"
     | "editMainMessage"
@@ -80,7 +77,6 @@ export async function handleTaskConversationRequest(
     normalizeModel,
     startMainRun,
     resumeHumanAnswers,
-    taskListItem,
     appendRunEvent
   } = ports;
   if (request.method === "POST" && url.pathname === "/api/tasks") {
@@ -141,20 +137,18 @@ export async function handleTaskConversationRequest(
             body.workspaceRoot === undefined
               ? ports.workspaceRoot()
               : await resolveWorkspacePath(body.workspaceRoot);
-          await ports.registerWorkspace(root);
           // A folder named by this request opens a project of its own; a
-          // Task always belongs to one.
+          // Task always belongs to one and is stored with the others.
           const project =
             (await ports.projectForRoot(root)) ??
             (await ports.createProject({ projectName: basename(root) || root, projectDirectory: root }));
-          const taskStore = new LocalWorkspaceStore(root);
-          await taskStore.createTask(requested, {
-            goal: goal.slice(0, 4_000),
-            projectId: project.projectId,
-            projectDirectory: project.projectDirectory
-          });
-          const location = await locateTask(requested);
-          return { status: 201, body: await publishTask(ports.events, await taskListItem(location)) };
+          return {
+            status: 201,
+            body: await publishTask(
+              ports.events,
+              await ports.createProjectTask(requested, project.projectId, { goal: goal.slice(0, 4_000) })
+            )
+          };
         }
       })
     );

@@ -121,8 +121,6 @@ export interface DashboardRoutePorts {
   availableModels(): Promise<Array<{ id: string } & ModelLevels>>;
   chooseLocalDirectory(): Promise<string | undefined>;
   resolveWorkspacePath(value: unknown): Promise<string>;
-  registerWorkspace(root: string): Promise<void>;
-  switchWorkspace(root: string): Promise<void>;
   createProject: WorkspaceDirectory["createProject"];
   updateProject(
     projectId: string,
@@ -165,8 +163,7 @@ export interface DashboardRoutePorts {
 export function createDashboardHandler(
   ports: DashboardRoutePorts
 ): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
-  const { dashboardUrl, uiRoot, globalTaskPayload, locateTask, chooseLocalDirectory, resolveWorkspacePath } =
-    ports;
+  const { dashboardUrl, uiRoot, globalTaskPayload, locateTask } = ports;
   const desktopConnections = new Set<ServerResponse>();
   return async (request, response) => {
     try {
@@ -414,20 +411,6 @@ export function createDashboardHandler(
       }
       if (await handleProjectCatalogRequest(request, response, url, ports, principal)) return;
       if (await handleModelSettingsRequest(request, response, url, ports)) return;
-      if (request.method === "POST" && url.pathname === "/api/workspace/choose") {
-        const body = await readJsonBody(request);
-        if (body.taskId !== undefined) {
-          sendJson(response, 410, { error: "会话级文件夹设置已移至项目，请在项目设置中更改文件夹。" });
-          return;
-        }
-        const root =
-          body.workspaceRoot === undefined
-            ? await chooseLocalDirectory()
-            : await resolveWorkspacePath(body.workspaceRoot);
-        if (root) await ports.switchWorkspace(root);
-        sendJson(response, 200, { cancelled: !root, ...(await globalTaskPayload()) });
-        return;
-      }
       if (await handleTaskConversationRequest(request, response, url, ports, principal)) return;
       if (await handleTaskFileRequest(request, response, url, ports)) return;
       await handleTaskLifecycleRequest(request, response, url, ports);
