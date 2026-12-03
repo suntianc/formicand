@@ -137,10 +137,10 @@ export function createTaskConversationService({
         }).catch(() => null)
       : null;
     const jobs = runId
-      ? await listJobs({
+      ? // A jobs folder that does not exist yet lists as empty.
+        await listJobs({
           directory: join(taskWorkspace, taskId, "runs", runId, "agents", "main", "jobs")
-          // eslint-disable-next-line no-restricted-syntax -- 作业目录要到第一个后台调用才创建，缺失时按空列表展示
-        }).catch(() => [])
+        })
       : [];
     const heartbeat = await readHeartbeat(taskWorkspace, taskId);
     const mainRunning = runs.mainProcessRunning(taskId) || mainIsAlive(heartbeat);

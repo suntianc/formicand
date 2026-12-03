@@ -59,6 +59,21 @@ import {
 } from "../workspace/project-catalog.js";
 import type { TaskMetadata } from "../workspace/workspace-store.js";
 
+/** No registered workspace holds this Task. */
+export class UnknownTaskError extends RequestInputError {}
+
+/** The Task's project record is gone, so the Task cannot be placed anywhere. */
+export class TaskProjectMissingError extends ProjectCatalogError {
+  constructor() {
+    super("找不到会话所属项目", 404);
+  }
+}
+
+/** A Task lookup failed because the Task, or the project it belongs to, no longer exists. */
+export function isMissingTask(error: unknown): boolean {
+  return error instanceof UnknownTaskError || error instanceof TaskProjectMissingError;
+}
+
 /** Owns the workspace catalog and cross-workspace lookup, independently of HTTP/Run state. */
 export function createWorkspaceDirectory(
   workspaceRoot: string,
@@ -148,8 +163,14 @@ export function createWorkspaceDirectory(
     }> = [];
     for (const root of roots ?? (await knownWorkspaceRoots())) {
       const store = new LocalWorkspaceStore(root);
-      // eslint-disable-next-line no-restricted-syntax -- 已注册的旧工作区根目录可能被删除，该根的列表读取失败按空处理，其它根仍要汇总
-      const tasks = await store.listTasks().catch(() => []);
+      // A root whose folder is gone lists nothing by itself; one whose index
+      // cannot be read is skipped and named, so the other roots still list.
+      const tasks = await store.listTasks().catch((error: unknown) => {
+        console.error(
+          `[formicand] 工作区 ${root} 的会话列表无法读取，本次略过：${error instanceof Error ? error.message : String(error)}`
+        );
+        return [];
+      });
       for (let task of tasks) {
         if (await recoverMessageEditTransaction(root, task.taskId, ownsMainProcess))
           task = await store.readTask(task.taskId);
@@ -199,7 +220,7 @@ export function createWorkspaceDirectory(
             projectDirectory: task.temporaryWorkspaceRoot
           };
         const project = task.projectId ? await readProject(root, task.projectId) : undefined;
-        if (!project) throw new ProjectCatalogError("找不到会话所属项目", 404);
+        if (!project) throw new TaskProjectMissingError();
         return {
           workspaceRoot: root,
           store: taskStore,
@@ -213,7 +234,7 @@ export function createWorkspaceDirectory(
         if (!(error instanceof TaskNotFound)) throw error;
       }
     }
-    throw new RequestInputError(`unknown task: ${taskId}`);
+    throw new UnknownTaskError(`unknown task: ${taskId}`);
   }
 
   async function taskListItem(location: TaskLocation): Promise<TaskListItem> {
@@ -244,8 +265,8 @@ export function createWorkspaceDirectory(
       projectCatalog.withProjectLock(projectId, async () => {
         refuseDeleting(projectId);
         for (const root of await knownWorkspaceRoots()) {
-          const existing = await new LocalWorkspaceStore(root).readTask(taskId).catch((error: Error) => {
-            if (error.message === `unknown task: ${taskId}`) return undefined;
+          const existing = await new LocalWorkspaceStore(root).readTask(taskId).catch((error: unknown) => {
+            if (error instanceof TaskNotFound) return undefined;
             throw error;
           });
           if (existing) throw new ProjectCatalogError("会话 ID 已存在，请创建新的会话", 409);
@@ -262,8 +283,8 @@ export function createWorkspaceDirectory(
       await catalogReady;
       return withFileLock(join(dirname(globalIndexPath), "task-creation.lock"), async () => {
         for (const root of await knownWorkspaceRoots()) {
-          const existing = await new LocalWorkspaceStore(root).readTask(taskId).catch((error: Error) => {
-            if (error.message === `unknown task: ${taskId}`) return undefined;
+          const existing = await new LocalWorkspaceStore(root).readTask(taskId).catch((error: unknown) => {
+            if (error instanceof TaskNotFound) return undefined;
             throw error;
           });
           if (existing) throw new ProjectCatalogError("会话 ID 已存在", 409);

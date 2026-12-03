@@ -537,10 +537,12 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
           const delivery = await syncDelivery(projectId, merge).catch(() => undefined);
           if (delivery?.state === "synced") resolved.set(merge.mergeId, merge);
         }
-        // eslint-disable-next-line no-restricted-syntax -- 共享存储不可达时 outbox 与 merged 行都保持原样，下一次读取或应用整体重试
-      } catch {
+      } catch (error) {
         // An unreachable shared store leaves the outbox and merged rows intact;
         // the next read or apply retries them.
+        console.error(
+          `[formicand] 项目 ${projectId} 的交付补投失败，下次读取或合入时重试：${error instanceof Error ? error.message : String(error)}`
+        );
       } finally {
         deliveryReplays.delete(projectId);
       }

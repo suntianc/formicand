@@ -9,9 +9,10 @@ import { liveRuntimeOutput, RuntimeLogPositions, type PositionedEvent } from "..
 export async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
   try {
     return JSON.parse(await readFile(path, "utf8")) as T;
-    // eslint-disable-next-line no-restricted-syntax -- 文件可能尚未创建或正在被重写，调用方传给的 fallback 就是缺失时的取值
-  } catch {
-    return fallback;
+  } catch (error) {
+    // Not created yet, or caught mid-rewrite: the caller's fallback is the value when absent.
+    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
   }
 }
 
@@ -77,9 +78,10 @@ export async function readJsonLines(path: string, limit: number): Promise<Array<
     } finally {
       await handle.close();
     }
-    // eslint-disable-next-line no-restricted-syntax -- 打开或读取失败（文件还不存在、任务目录已删）时按无历史返回，调用方继续轮询
-  } catch {
-    return [];
+  } catch (error) {
+    // The file does not exist yet, or its Task folder was removed: no history, and the caller keeps polling.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
 }
 
@@ -231,6 +233,8 @@ export function streamRunEvents(
   let runtimeBase = 0;
   let closed = false;
   let emitting = false;
+  // The last read failure reported for this connection, so a lasting one is logged once.
+  let reportedFailure: string | undefined;
   let ledgerReadAt = -Infinity;
   let interval = 40;
   let timer: NodeJS.Timeout;
@@ -287,9 +291,15 @@ export function streamRunEvents(
         const record = viewRuntimeEvent(runtimeEventRecord(taskId, runId, index, event));
         response.write(`id: ${record.eventId}\ndata: ${JSON.stringify(record)}\n\n`);
       }
-      // eslint-disable-next-line no-restricted-syntax -- 运行文件要到第一条事件落盘才存在，这一轮按无新事件处理，下一次 tick 重试
-    } catch {
-      // The run file may not exist until the first event is committed.
+    } catch (error) {
+      // The run file may not exist until the first event is committed; this
+      // tick has nothing new and the next one reads again. Anything else is
+      // reported once and retried the same way, so the stream stays open.
+      const failure = error instanceof Error ? error.message : String(error);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" && failure !== reportedFailure) {
+        reportedFailure = failure;
+        console.error(`[formicand] 运行事件流读取失败 ${taskId}/${runId}：${failure}`);
+      }
     } finally {
       emitting = false;
       interval =

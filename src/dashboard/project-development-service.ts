@@ -191,8 +191,11 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
   const sites = createDevelopmentSiteCleanup({ gateway, ports });
   /** Closing a development never fails on its cleanup; the next pass retries it. */
   const cleanSites = (projectId: string) => {
-    // eslint-disable-next-line no-restricted-syntax -- 清理失败的现场留到下一次清理（最迟下次启动）重试，不影响合入或撤回的结果
-    void sites.clean(projectId).catch(() => undefined);
+    void sites.clean(projectId).catch((error: unknown) => {
+      console.error(
+        `[formicand] 项目 ${projectId} 的开发现场清理失败，下次合入、撤回或启动时重试：${error instanceof Error ? error.message : String(error)}`
+      );
+    });
   };
 
   const mergeService = createDevelopmentMergeService({

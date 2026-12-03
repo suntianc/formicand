@@ -201,12 +201,19 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
    */
   async function discover(workspaceRoot: string): Promise<void> {
     if (isStopping() || !(await claim(workspaceRoot))) return;
-    // eslint-disable-next-line no-restricted-syntax -- 任务目录读不出来时这一轮没有可接管的 Run；下一次扫描会重试，不能中断其余工作区
-    const tasks = await new LocalWorkspaceStore(workspaceRoot).listTasks().catch(() => []);
+    // A root whose task list cannot be read fails this pass for that root only;
+    // the caller reports it and the next periodic pass tries again.
+    const tasks = await new LocalWorkspaceStore(workspaceRoot).listTasks();
     for (const task of tasks) {
-      const runs = await readdir(join(workspaceRoot, task.taskId, "runs"), { withFileTypes: true })
-        // eslint-disable-next-line no-restricted-syntax -- 没有 runs 目录的 Task 只是没有运行记录，扫描继续看下一个
-        .catch(() => []);
+      const runs = await readdir(join(workspaceRoot, task.taskId, "runs"), { withFileTypes: true }).catch(
+        (error: NodeJS.ErrnoException) => {
+          // A Task without a runs folder has never run.
+          if (error.code === "ENOENT") return [];
+          // One unreadable Task does not stop the scan of the others.
+          console.error(`[formicand] subagent discovery skipped ${task.taskId}: ${error.message}`);
+          return [];
+        }
+      );
       for (const entry of runs) {
         if (!entry.isDirectory()) continue;
         const run = { workspaceRoot, taskId: task.taskId, runId: entry.name };
@@ -245,28 +252,26 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
     return hasUnfinishedSubagentWork(run);
   }
 
+  const discoverReported = (root: string) =>
+    discover(root).catch((error: unknown) =>
+      console.error(
+        `[formicand] subagent discovery failed for ${root}: ${error instanceof Error ? error.message : String(error)}`
+      )
+    );
+
   return {
     async start() {
       if (!stopping) {
         // A startup scan that fails (a workspace root removed underneath it) is
         // reported and retried by the periodic pass; it must not surface as an
         // unhandled rejection in a fire-and-forget startup hook.
-        await Promise.all(
-          (
-            await ports
-              .workspaceRoots()
-              // eslint-disable-next-line no-restricted-syntax -- 工作区列表读不出来时这次启动跳过扫描，后续周期性扫描仍会接管
-              .catch(() => [])
-          ).map((root) =>
-            discover(root).catch((error) =>
-              console.error(
-                `[formicand] subagent discovery failed for ${root}: ${
-                  error instanceof Error ? error.message : String(error)
-                }`
-              )
-            )
-          )
-        );
+        const roots = await ports.workspaceRoots().catch((error: unknown) => {
+          console.error(
+            `[formicand] subagent discovery skipped at startup: ${error instanceof Error ? error.message : String(error)}`
+          );
+          return [];
+        });
+        await Promise.all(roots.map(discoverReported));
       }
       const interval = Math.max(100, ports.pollMs ?? 1_000);
       const sweepEvery = Math.max(1, Math.round((ports.sweepMs ?? 5_000) / interval));
@@ -277,12 +282,9 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
         void sweep();
         if (cycles % sweepEvery === 0)
           void (async () => {
-            for (const root of await ports
-              .workspaceRoots()
-              // eslint-disable-next-line no-restricted-syntax -- 这一轮扫描跳过即可，下一次周期性扫描会重新读取工作区列表
-              .catch(() => [])) {
+            for (const root of await ports.workspaceRoots()) {
               if (isStopping()) return;
-              await discover(root);
+              await discoverReported(root);
             }
           })().catch((error) =>
             console.error(

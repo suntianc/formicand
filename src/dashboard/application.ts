@@ -44,7 +44,7 @@ import { FileCommandRunner } from "./management-commands.js";
 import { createCatalogEvents } from "./catalog-events.js";
 import { createProjectCloneService } from "./project-clone-service.js";
 import { EventLedger } from "./event-ledger.js";
-import { createWorkspaceDirectory, type TaskLocation } from "./workspace-directory.js";
+import { createWorkspaceDirectory, isMissingTask, type TaskLocation } from "./workspace-directory.js";
 import { createMainSessionService } from "./main-session-service.js";
 import { createMainCapacityService } from "./main-capacity-service.js";
 import { hasUnfinishedSubagentWork } from "../runtime/subagent-work.js";
@@ -120,6 +120,12 @@ export function createDashboardApplication(
     runtimeValue,
     (root, taskId, runId): boolean => runs.ownsMainProcess(root, taskId, runId)
   );
+  /** A Task that no longer exists reads as absent; any other lookup failure reaches the caller. */
+  const locateExistingTask = (taskId: string): Promise<TaskLocation | undefined> =>
+    workspaces.locateTask(taskId).catch((error: unknown) => {
+      if (isMissingTask(error)) return undefined;
+      throw error;
+    });
   /**
    * The shared project ledger's one authority.
    *
@@ -191,8 +197,7 @@ export function createDashboardApplication(
       ? { retryBaseMs: Number(process.env.FORMICAND_MAIN_CAPACITY_RETRY_MS) }
       : {}),
     taskState: async (taskId) => {
-      // eslint-disable-next-line no-restricted-syntax -- 容量查询的 taskId 可能刚被删除，定位失败按没有活动 Run 处理
-      const location = await locateTask(taskId).catch(() => undefined);
+      const location = await locateExistingTask(taskId);
       if (!location) return undefined;
       return {
         status: location.task.status,
@@ -200,14 +205,12 @@ export function createDashboardApplication(
       };
     },
     unfinishedWork: async (taskId, runId) => {
-      // eslint-disable-next-line no-restricted-syntax -- 任务定位失败时没有可读的工作项，按没有未完成工作处理；名额清扫仍会看心跳与任务快照
-      const location = await locateTask(taskId).catch(() => undefined);
+      const location = await locateExistingTask(taskId);
       if (!location) return false;
       return hasUnfinishedSubagentWork({ workspaceRoot: location.workspaceRoot, taskId, runId });
     },
     heartbeat: async (taskId) => {
-      // eslint-disable-next-line no-restricted-syntax -- 心跳只在任务仍可定位时读取，定位失败视为没有心跳
-      const location = await locateTask(taskId).catch(() => undefined);
+      const location = await locateExistingTask(taskId);
       if (!location) return undefined;
       const beat = await readHeartbeat(location.workspaceRoot, taskId);
       return beat
@@ -253,8 +256,7 @@ export function createDashboardApplication(
     },
     // Review identity comes from this Task's own durable queue, never a body.
     call: async (taskId, callId) => {
-      // eslint-disable-next-line no-restricted-syntax -- 评审引用的任务可能已被删除，定位失败按调用不存在返回 undefined
-      const location = await workspaces.locateTask(taskId).catch(() => undefined);
+      const location = await locateExistingTask(taskId);
       if (!location) return undefined;
       return findSubagentCall({ workspaceRoot: location.workspaceRoot, taskId, callId });
     },
@@ -287,8 +289,7 @@ export function createDashboardApplication(
         : undefined;
     },
     taskProject: async (taskId) => {
-      // eslint-disable-next-line no-restricted-syntax -- 项目归属查询对已删除的任务返回 undefined，调用方按无项目处理
-      const location = await workspaces.locateTask(taskId).catch(() => undefined);
+      const location = await locateExistingTask(taskId);
       if (!location?.projectId) return undefined;
       const project = await workspaces.projectForId(location.projectId);
       return project
@@ -312,8 +313,12 @@ export function createDashboardApplication(
   void workspaces.projectCatalog
     .list()
     .then((projects) => developments.cleanDevelopmentSites(projects.map((project) => project.projectId)))
-    // eslint-disable-next-line no-restricted-syntax -- 启动时读不到项目列表只是这次不清理，下次启动或合入、撤回时再清
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      // Skipped this time; the next start, merge or withdrawal cleans again.
+      console.error(
+        `[formicand] 启动时清理开发现场失败，本次跳过：${error instanceof Error ? error.message : String(error)}`
+      );
+    });
   const { knownWorkspaceRoots, locateTask, taskListItem, globalTaskPayload } = workspaces;
   /**
    * The durable catalog event log, beside the sessions and receipts.

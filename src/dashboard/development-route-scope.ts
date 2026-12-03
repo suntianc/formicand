@@ -5,7 +5,10 @@ export interface ProjectDevelopmentRoutePorts {
   service: ProjectDevelopmentService;
   /** The serving backend: it owns the checkout it records. */
   backendId: string;
-  /** Resolve a project from the local catalog; a path from a request is never used. */
+  /**
+   * The project a Task belongs to, from the local catalog; a path from a request is never used.
+   * Undefined when the Task or its project no longer exists; a failed read rejects.
+   */
   taskProject(taskId: string): Promise<DevelopmentProject | undefined>;
 }
 /**
