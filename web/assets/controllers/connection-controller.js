@@ -109,6 +109,19 @@ export function createConnectionController({
         state.detail.task.activeRunId !== runId
       )
         return;
+      const refreshDetail = () => {
+        if (detailRefreshTimer) return;
+        detailRefreshTimer = setTimeout(() => {
+          detailRefreshTimer = undefined;
+          if (state.selected === taskId) void loadDetail(taskId);
+        }, 120);
+      };
+      // The end of a turn is written after the events that announce it, so
+      // the read those events start can still see the turn running.
+      if (record.type === "main.turn_state") {
+        if (record.runId === runId && record.active !== !!state.detail.runtime?.active) refreshDetail();
+        return;
+      }
       let parkChanged = false;
       const key = streamRecordKey(record);
       // Only durable event IDs can identify a replay across distinct tool turns.
@@ -134,13 +147,8 @@ export function createConnectionController({
         parkChanged ||
         record.type !== "runtime_event" ||
         (record.payload?.type === "tool_execution_end" && record.payload?.toolName === "askhuman")
-      ) {
-        if (detailRefreshTimer) return;
-        detailRefreshTimer = setTimeout(() => {
-          detailRefreshTimer = undefined;
-          if (state.selected === taskId) void loadDetail(taskId);
-        }, 120);
-      }
+      )
+        refreshDetail();
     };
     if (openStream) {
       const controller = (streamAbort = new AbortController());

@@ -11,6 +11,7 @@ import {
   settledRuntimeEvents,
   viewRuntimeEvent
 } from "../dist/src/runtime/conversation-history.js";
+import { writeHeartbeat } from "../dist/src/runtime/main-heartbeat.js";
 import { RuntimeOutputRecorder, runtimeLogEvents } from "../dist/src/runtime/runtime-output.js";
 
 const delta = (text) => ({
@@ -142,6 +143,8 @@ test("a turn's long agent_end line is recorded and streamed in time for the run'
     recorder.write(output.subarray(offset, offset + 64 * 1024));
   await recorder.finish();
   assert.ok(performance.now() - started < 4000, "recording the line must not grow with its square");
+  // The log keeps the event, not the conversation it repeats.
+  assert.ok((await fs.stat(path)).size < 1024, "the log must not keep agent_end's messages");
 
   const request = new EventEmitter();
   const response = new EventEmitter();
@@ -166,6 +169,43 @@ test("a turn's long agent_end line is recorded and streamed in time for the run'
     await delay(10);
   }
   assert.equal(records.find((record) => record.payload?.type === "agent_end").payload.messages, undefined);
+});
+
+test("the stream says when a turn ends, which is written after every event it carries", async (t) => {
+  const { root } = await fixture(t);
+  await writeHeartbeat(root, "task", "run", { turnActive: true, turnId: "turn-1" });
+  const request = new EventEmitter();
+  const response = new EventEmitter();
+  const states = [];
+  response.writeHead = () => {};
+  response.write = (chunk) => {
+    const data = String(chunk)
+      .split("\n")
+      .find((part) => part.startsWith("data: "));
+    const record = data && JSON.parse(data.slice(6));
+    if (record?.type === "main.turn_state") states.push(record.active);
+    return true;
+  };
+  response.end = () => response.emit("close");
+  t.after(() => {
+    request.emit("close");
+    response.emit("close");
+  });
+  streamRunEvents(request, response, "task", "run", root);
+  const until = async (count) => {
+    const started = performance.now();
+    while (states.length < count) {
+      assert.ok(performance.now() - started < 2000, "the turn state must arrive");
+      await delay(10);
+    }
+  };
+  await until(1);
+  // The same turn's heartbeat is rewritten while it runs; that is no change.
+  await writeHeartbeat(root, "task", "run", { turnActive: true, turnId: "turn-1" });
+  await delay(600);
+  await writeHeartbeat(root, "task", "run", { turnActive: false, turnId: "turn-1" });
+  await until(2);
+  assert.deepEqual(states, [true, false]);
 });
 
 test("a process that exits mid-message keeps its partial text, and a later process continues the positions", async (t) => {
