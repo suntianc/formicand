@@ -169,6 +169,7 @@
     addEventListener("blur", frameFocus);
     function visibility() {
       if (document.hidden) resetCursor();
+      else if (cursorAllowed && !brief && !marker) restoreCursor();
     }
     for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
     document.addEventListener("visibilitychange", visibility);
@@ -615,11 +616,6 @@
     }
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
-      if (message.type === "show-cursor") {
-        cursorAllowed = true;
-        if (!marker && !document.hidden) restoreCursor();
-        return;
-      }
       if (message.type === "clear-cursor") {
         cursorAllowed = false;
         resetCursor();

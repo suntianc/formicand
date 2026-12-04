@@ -10,16 +10,6 @@ import { chromium } from "playwright-core";
 import { BrowserHandoff, handoffInput } from "../dist/src/gui/macos-browser-handoff.js";
 import installer from "../desktop/browser-handoff.cjs";
 
-function processAlive(pid) {
-  try {
-    process.kill(Number(pid), 0);
-    return true;
-  } catch (error) {
-    if (error.code !== "ESRCH") throw error;
-    return false;
-  }
-}
-
 test(
   "the Mac desktop host admits the development and Chrome Web Store extensions",
   { skip: process.platform !== "darwin" },
@@ -112,15 +102,6 @@ test(
     });
     let context;
     try {
-      const cursorProbe = join(home, "cursor-probe");
-      execFileSync("/usr/bin/xcrun", [
-        "swiftc",
-        "-parse-as-library",
-        "src/gui/macos-cursor.swift",
-        "test/fixtures/computer-cursor.swift",
-        "-o",
-        cursorProbe
-      ]);
       web.listen(0, "127.0.0.1");
       await once(web, "listening");
       const url = "http://127.0.0.1:" + web.address().port;
@@ -180,14 +161,8 @@ test(
               row[3].endsWith("/formicand-computer-use --cursor-host")
           )
           .map((row) => row[1]);
-      const cursorPid = () => {
-        const candidates = cursorPids();
-        assert.equal(candidates.length, 1);
-        return candidates[0];
-      };
-      const pid = cursorPid();
-      const windowId = () => execFileSync(cursorProbe, ["--cursor-pid", pid], { encoding: "utf8" }).trim();
-      const initialCursor = windowId();
+      // The Agent's cursor stays inside its page; a background tab puts nothing on the desktop.
+      assert.deepEqual(cursorPids(), []);
       assert.equal(source.url(), url + "/original");
       assert.equal(await selected(), url + "/typing");
       const conflict = await task.run({ operation: "list", groupName: "另一个名称" });
@@ -212,8 +187,7 @@ test(
         task.run({ operation: "observe", pageId: opened.pageId })
       ]);
       assert.ok(observed.ok, JSON.stringify(observed));
-      assert.equal(cursorPid(), pid);
-      assert.equal(windowId(), initialCursor);
+      assert.deepEqual(cursorPids(), []);
       const link = JSON.parse(observed.text).controls.find((el) => el.name === "My favourites");
       assert.ok(link);
       const [clicked] = await Promise.all([
@@ -262,9 +236,7 @@ test(
       assert.ok(shown.ok, JSON.stringify(shown));
       assert.equal(JSON.parse(shown.text).windowTitle, "Test page");
       assert.equal(await selected(), url + "/terminal");
-      // Handing off to native input clears both the extension's native cursor and any DOM cursor.
-      for (let i = 0; i < 40 && cursorPids().length > 0; i++) await new Promise((r) => setTimeout(r, 25));
-      assert.deepEqual(cursorPids(), []);
+      // Handing off to native input clears the page cursor.
       const terminalMarker = terminalPage.locator("html > span[aria-hidden=true]");
       assert.equal(await terminalMarker.count(), 0);
       // Native input after show leaves the page usable without reviving the extension cursor.
@@ -283,8 +255,13 @@ test(
         await chrome.tabs.update(tab.id, { active: true });
       }, working.url());
       await working.bringToFront();
-      assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
+      // Observing alone puts no cursor in the page; it appears where the Agent acts.
+      const seen = await task.run({ operation: "observe", pageId: opened.pageId });
+      assert.ok(seen.ok);
       const marker = working.locator("html > span[aria-hidden=true]");
+      assert.equal(await marker.count(), 0);
+      const favourites = JSON.parse(seen.text).controls.find((el) => el.name === "My favourites");
+      assert.ok((await task.run({ operation: "hover", pageId: opened.pageId, elementId: favourites.id })).ok);
       await marker.waitFor({ state: "attached", timeout: 2500 });
       await new Promise((resolve) => setTimeout(resolve, 2200));
       assert.equal(await marker.count(), 1);
@@ -299,34 +276,6 @@ test(
       task.setCursorSuppressed(false);
       assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
       await marker.waitFor({ state: "attached", timeout: 2500 });
-      assert.deepEqual(cursorPids(), []);
-      // When the browser window loses focus while the tab remains visible (document.hidden === false),
-      // only the native background cursor shows — never a second DOM marker in the page.
-      await worker.evaluate(() => {
-        globalThis.__origWindowsGet = chrome.windows.get.bind(chrome.windows);
-        chrome.windows.get = async (...args) => ({
-          ...(await globalThis.__origWindowsGet(...args)),
-          focused: false
-        });
-      });
-      try {
-        assert.equal(await working.evaluate(() => document.hidden), false);
-        assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
-        await marker.waitFor({ state: "detached", timeout: 2500 });
-        for (let i = 0; i < 40 && cursorPids().length === 0; i++) await new Promise((r) => setTimeout(r, 25));
-        assert.equal(cursorPids().length, 1);
-        assert.equal(await marker.count(), 0);
-      } finally {
-        await worker.evaluate(() => {
-          if (globalThis.__origWindowsGet) {
-            chrome.windows.get = globalThis.__origWindowsGet;
-            delete globalThis.__origWindowsGet;
-          }
-        });
-      }
-      assert.ok((await task.run({ operation: "observe", pageId: opened.pageId })).ok);
-      await marker.waitFor({ state: "attached", timeout: 2500 });
-      for (let i = 0; i < 40 && cursorPids().length > 0; i++) await new Promise((r) => setTimeout(r, 25));
       assert.deepEqual(cursorPids(), []);
       // The user may click and type in the Agent's page; the Agent only observes again.
       await working.mouse.click(5, 5);
@@ -352,8 +301,6 @@ test(
       assert.ok(controls.task);
       await popup.close();
       await task.close();
-      for (let i = 0; i < 40 && processAlive(pid); i++) await new Promise((r) => setTimeout(r, 25));
-      assert.equal(processAlive(pid), false);
       const again = await task.run({ operation: "list", groupName: "继续整理" });
       assert.ok(again.ok, JSON.stringify(again));
       // A new request of the same Task keeps the page it copied before instead of copying it again.

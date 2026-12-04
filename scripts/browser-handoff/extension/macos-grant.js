@@ -1,12 +1,3 @@
-// A working tab may be hidden or its whole browser window may be in the background.
-export async function backgroundCursorBounds(tab) {
-  if ((await chrome.runtime.getPlatformInfo()).os !== "mac") return;
-  const win = await chrome.windows.get(tab.windowId);
-  if (tab.active && win.focused) return;
-  const { left, top, width, height } = win;
-  return { left, top, width, height };
-}
-
 // One native connection per browser grant. Only the tab targeted by a command gets a page script.
 export function createBrowserGrant({
   host,
@@ -45,42 +36,16 @@ export function createBrowserGrant({
   const changed = new Set();
   let discovering = false;
   let reportIndex = false;
+  // The Agent's cursor lives in the page it works on, so it shows only when the user looks there.
   let cursorPage,
-    cursorRevision = 0,
     cursorSuppressed = false;
   function clearCursor(s) {
-    ++cursorRevision;
     const target = s ?? cursorPage;
     if (!target) return;
     if (cursorPage === target) cursorPage = undefined;
     target.page?.postMessage({ type: "clear-cursor" });
-    if (active && connected)
-      native.postMessage({ type: "cursor-visibility", pageId: target.id, bounds: null });
-  }
-  async function refreshCursor() {
-    const s = cursorPage;
-    if (!s || !active || s.nativeInput || cursorSuppressed) return;
-    const rev = ++cursorRevision;
-    try {
-      const tab = await chrome.tabs.get(s.tabId);
-      const bounds = await backgroundCursorBounds(tab);
-      if (
-        rev !== cursorRevision ||
-        s !== cursorPage ||
-        !active ||
-        s.nativeInput ||
-        cursorSuppressed ||
-        ids.get(s.id) !== s
-      )
-        return;
-      native.postMessage({ type: "cursor-visibility", pageId: s.id, bounds: bounds ?? null });
-      s.page?.postMessage({ type: bounds ? "clear-cursor" : "show-cursor" });
-    } catch {
-      // A tab can close while its new window bounds are being read. onRemoved releases its cursor.
-    }
   }
   function moveCursorTo(s) {
-    ++cursorRevision;
     if (cursorPage === s) return;
     cursorPage?.page?.postMessage({ type: "clear-cursor" });
     cursorPage = s;
@@ -227,14 +192,7 @@ export function createBrowserGrant({
       if (!s) throw Error("详情页不可操作");
       await groupCopy(s, groupName);
       if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
-      if (!source && !parent && id && !cursorSuppressed) {
-        const bounds = await backgroundCursorBounds(tab).catch(() => undefined);
-        if (!current() || sessions.get(tab.id) !== s) throw Error("原页操作已中断");
-        if (!cursorSuppressed) {
-          moveCursorTo(s);
-          if (bounds) native.postMessage({ type: "cursor", id, pageId: s.id, bounds });
-        }
-      }
+      if (!source && !parent && id && !cursorSuppressed) moveCursorTo(s);
       navigating = true;
       await chrome.tabs.update(tab.id, { url });
       return s.id;
@@ -382,9 +340,6 @@ export function createBrowserGrant({
     if (!active) return;
     active = false;
     clearInterval(heartbeat);
-    chrome.tabs.onActivated.removeListener(refreshCursor);
-    chrome.windows.onFocusChanged.removeListener(refreshCursor);
-    chrome.windows.onBoundsChanged.removeListener(refreshCursor);
     chrome.permissions.onRemoved.removeListener(permissionsRemoved);
     for (const s of ids.values()) forget(s);
     ids.clear();
@@ -430,9 +385,6 @@ export function createBrowserGrant({
       } else if (message.type === "command") void command(message);
       else if (message.error) handshake.reject(Error(message.error));
     });
-    chrome.tabs.onActivated.addListener(refreshCursor);
-    chrome.windows.onFocusChanged.addListener(refreshCursor);
-    chrome.windows.onBoundsChanged.addListener(refreshCursor);
     chrome.permissions.onRemoved.addListener(permissionsRemoved);
     try {
       native.postMessage({ type: "connect", id: task, version });

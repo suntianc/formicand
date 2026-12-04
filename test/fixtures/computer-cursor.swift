@@ -4,18 +4,6 @@ import AppKit
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         guard let screen = NSScreen.screens.first else { exit(77) }
-        if let index = CommandLine.arguments.firstIndex(of: "--cursor-pid"),
-           CommandLine.arguments.count > index+1, let pid = pid_t(CommandLine.arguments[index+1]) {
-            for _ in 0..<40 {
-                let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-                if let window = windows.first(where: {
-                    $0[kCGWindowLayer as String] as? Int == NSWindow.Level.statusBar.rawValue &&
-                    $0[kCGWindowOwnerPID as String] as? pid_t == pid
-                }), let id = window[kCGWindowNumber as String] as? Int { print(id); return }
-                Thread.sleep(forTimeInterval: 0.02)
-            }
-            exit(1)
-        }
         let edge = CGPoint(x: screen.frame.maxX - 3, y: screen.frame.maxY - 3)
         guard let probe = showAgentCursor(at: edge, label: "Agent · Chrome 后台"), let arrow = probe.contentView as? AgentPointerView else {exit(1)}
         let actual = probe.convertPoint(toScreen: arrow.tip)

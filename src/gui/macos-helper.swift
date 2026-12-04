@@ -571,16 +571,6 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
     }
     static func execute(_ request: [String: Any]) async throws -> [String: Any] {
         if request["operation"] as? String == "open-app" { return try await openInstalledApp(request) }
-        // A running older browser receiver can still issue the original one-shot cue during an upgrade.
-        if request["operation"] as? String == "browser-cursor", let bounds = request["bounds"] as? [String: CGFloat],
-           let left = bounds["left"], let top = bounds["top"], let width = bounds["width"], let height = bounds["height"] {
-            NSApp.setActivationPolicy(.accessory)
-            let point = windowCursorPoint(CGRect(x:left, y:top, width:width, height:height))
-            let panel = showAgentCursor(at: point)
-            defer { panel?.orderOut(nil) }
-            try await Task.sleep(nanoseconds:1_500_000_000)
-            return ["shown":panel != nil]
-        }
         if request["operation"] as? String == "status" {
             let supported: Bool
             if #available(macOS 14.0, *) { supported = true } else { supported = false }
@@ -709,10 +699,6 @@ func ensureWindowTarget(_ request: [String: Any], _ windowID: UInt32, _ frame: C
                 let label: String
                 if message["target"] != nil, let (_, _, frame) = try? checkTarget(message) {
                     point = windowCursorPoint(frame)
-                    label = "Agent"
-                } else if let bounds = message["bounds"] as? [String:CGFloat], let left = bounds["left"], let top = bounds["top"],
-                          let width = bounds["width"], let height = bounds["height"] {
-                    point = windowCursorPoint(CGRect(x:left, y:top, width:width, height:height))
                     label = "Agent"
                 } else if let x = message["x"] as? CGFloat, let y = message["y"] as? CGFloat, let text = message["label"] as? String {
                     point = CGPoint(x:x,y:y)
