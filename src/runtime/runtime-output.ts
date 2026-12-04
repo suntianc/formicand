@@ -10,6 +10,7 @@ import { StringDecoder } from "node:string_decoder";
  * to drop. The log keeps every other line. Where deltas were left out it
  * notes how many, so an event keeps the position it always had: ids, the
  * page's resume marks and the stream's `after` count the deltas as before.
+ * `agent_end` is kept without the whole conversation it repeats.
  *
  * The deltas of the message still being written stay in memory, for the
  * stream and a detail read to show. A process that exits mid-message has
@@ -200,6 +201,12 @@ export class RuntimeOutputRecorder {
     this.written = index;
     // An ended message's snapshot carries what its deltas did.
     if (event.type === "message_end" || event.type === "turn_end") this.open = [];
+    if (event.type === "agent_end" && "messages" in event) {
+      // The whole conversation again, every turn: no reader uses it, and a
+      // long conversation made this one line tens of megabytes per turn.
+      const { messages: _messages, ...rest } = event;
+      return `${note}${JSON.stringify(rest)}\n`;
+    }
     return note + (line.endsWith("\n") ? line : `${line}\n`);
   }
 }

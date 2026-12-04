@@ -4,6 +4,7 @@ import { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { runtimeEventRecord, viewRuntimeEvent } from "../runtime/conversation-history.js";
+import { readHeartbeat } from "../runtime/main-heartbeat.js";
 import { liveRuntimeOutput, RuntimeLogPositions, type PositionedEvent } from "../runtime/runtime-output.js";
 
 export async function readJsonFile<T>(path: string, fallback: T): Promise<T> {
@@ -201,6 +202,15 @@ async function readRuntimeEventsSince(
   return parsed;
 }
 
+/**
+ * A stream record saying whether the Run's Main is in a turn.
+ *
+ * It is sent on connect and whenever the heartbeat's turn changes. The page
+ * re-reads the Task when it disagrees with what it shows: the end of a turn
+ * is written after every event this stream otherwise carries.
+ */
+export const TURN_STATE = "main.turn_state";
+
 export function streamRunEvents(
   request: IncomingMessage,
   response: ServerResponse,
@@ -245,6 +255,9 @@ export function streamRunEvents(
   // The last read failure reported for this connection, so a lasting one is logged once.
   let reportedFailure: string | undefined;
   let ledgerReadAt = -Infinity;
+  // The turn state last sent. Main records a turn's end in its heartbeat
+  // after the boundary events, so nothing else in this stream follows it.
+  let turnSent: string | undefined;
   let interval = 40;
   let timer: NodeJS.Timeout;
   const emit = async (): Promise<void> => {
@@ -280,6 +293,18 @@ export function streamRunEvents(
             if (sentEventKeys.size <= 6_000) break;
             sentEventKeys.delete(key);
           }
+        }
+        const beat = await readHeartbeat(taskWorkspace, taskId);
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the stream can close during the read
+        if (closed) return;
+        // Only this Run's Main has a turn to report.
+        const turn =
+          beat?.runId === runId ? `${beat.turnId ?? ""}:${String(beat.turnActive === true)}` : undefined;
+        if (beat && turn !== undefined && turn !== turnSent) {
+          turnSent = turn;
+          response.write(
+            `data: ${JSON.stringify({ type: TURN_STATE, runId, active: beat.turnActive === true })}\n\n`
+          );
         }
       }
       const runtimeEvents = await readRuntimeEventsSince(runtimePath, runtimeReadCursor, {
