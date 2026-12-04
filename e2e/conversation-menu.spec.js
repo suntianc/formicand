@@ -148,10 +148,9 @@ test("pinning and renaming the selected task update the UI without fetching its 
     await row.hover();
     await row.locator('[data-quick-action="pin"]').click();
     await expect(row.locator(".conversation-pin")).toHaveCount(1);
-    const catalogRead = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/tasks");
+    // The rename arrives as a catalog event.
     await fixtureRequest(page, "patch", dashboard.base + "/api/tasks/menu-a", { data: { title: "新名称" } });
     await expect(page.locator("#topbar-task")).toHaveText("新名称");
-    await catalogRead;
     await expect(page.locator("#composer-input")).toHaveValue("保留 A 的未发送草稿");
     expect(detailReads).toEqual([]);
   } finally {
@@ -174,8 +173,7 @@ test("the menu keeps keyboard focus through refresh and stays inside desktop and
       await expect(menu.locator('[data-session-action="pin"]')).toBeFocused();
       if (width === 1440) {
         await fixtureRequest(page, "patch", `${dashboard.base}/api/tasks/menu-b`, { data: { pinned: true } });
-        // The catalog poll re-renders the rows under the open menu.
-        await page.waitForResponse((response) => new URL(response.url()).pathname === "/api/tasks");
+        // The catalog event re-renders the rows under the open menu.
         await expect(
           page.locator('.conversation-row:has([data-task="menu-b"]) .conversation-pin')
         ).toHaveCount(1);
