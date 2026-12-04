@@ -233,6 +233,34 @@ test("a project another backend still uses keeps its ledger; only this backend l
       backendId
     });
   const requirement = await service.createRequirement(project.projectId, { title: "共享", summary: "留着" });
+  // Each backend has a conversation and a checkout of the same development.
+  const sessions = {};
+  for (const backendId of [BACKEND, "backend_other"])
+    sessions[backendId] = await service.createMainSession(project.projectId, {
+      backendId,
+      taskId: `task-${backendId}`,
+      requirementId: requirement.requirementId
+    });
+  await service.recordMainSessionRun(project.projectId, sessions[BACKEND].session.sessionId, {
+    runId: "run-local",
+    taskId: `task-${BACKEND}`
+  });
+  const development = await service.createDevelopment(project.projectId, {
+    requirementId: requirement.requirementId,
+    goal: "共享开发",
+    completionCriteria: ["测试通过"],
+    route: "quick",
+    baseline: { branch: "main", commit: git(f.repository, "rev-parse", "HEAD") }
+  });
+  for (const backendId of [BACKEND, "backend_other"])
+    await service.recordDevelopmentWorkspace(project.projectId, development.developmentId, {
+      workspaceId: `workspace_${backendId}`,
+      backendId,
+      directory: join(f.root, backendId),
+      branch: `formicand/development/${development.developmentId}`,
+      baseCommit: development.baseline.commit,
+      state: "ready"
+    });
 
   await f.deleteProject(project.projectId);
 
@@ -241,6 +269,20 @@ test("a project another backend still uses keeps its ledger; only this backend l
     [project.projectId]
   );
   assert.equal((await service.getRequirement(project.projectId, requirement.requirementId)).title, "共享");
+  // What named this backend's deleted conversation and checkout goes with it.
+  assert.deepEqual(
+    (await service.listMainSessions(project.projectId)).map((entry) => entry.session.sessionId),
+    [sessions.backend_other.session.sessionId]
+  );
+  assert.equal(
+    (await service.getDevelopment(project.projectId, development.developmentId, BACKEND)).workspace,
+    undefined
+  );
+  assert.equal(
+    (await service.getDevelopment(project.projectId, development.developmentId, "backend_other")).workspace
+      ?.workspaceId,
+    "workspace_backend_other"
+  );
   // The last backend to let go deletes it.
   assert.deepEqual(await service.releaseProject(project.projectId, "backend_other"), { deleted: true });
   assert.deepEqual(await service.projects(), []);
