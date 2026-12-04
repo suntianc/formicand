@@ -153,8 +153,17 @@ async function readRuntimeEventsSince(
     }
     cursor.identity = identity;
     const decode = (chunk: Buffer) => {
-      const lines = (cursor.pending + cursor.decoder.write(chunk)).split(/\r?\n/);
-      cursor.pending = lines.pop() || "";
+      // A long line arrives over many chunks; only the new text is searched,
+      // so its cost does not grow with the part already held.
+      const text = cursor.decoder.write(chunk);
+      const end = text.lastIndexOf("\n") + 1;
+      if (!end) {
+        cursor.pending += text;
+        return;
+      }
+      const lines = (cursor.pending + text.slice(0, end)).split(/\r?\n/);
+      lines.pop();
+      cursor.pending = text.slice(end);
       for (const line of lines) {
         if (cursor.positions) {
           parsed.push(...(cursor.positions.read(line) as unknown as Array<Record<string, unknown>>));

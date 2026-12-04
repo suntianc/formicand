@@ -117,8 +117,16 @@ export class RuntimeOutputRecorder {
 
   write(chunk: Buffer): void {
     this.enqueue(() => {
-      const lines = (this.pending + this.decoder.write(chunk)).split(/(?<=\n)/);
-      this.pending = lines.at(-1)?.endsWith("\n") ? "" : (lines.pop() ?? "");
+      // Only the new text is searched for a line end: rescanning what is held
+      // for every chunk made a 40 MB agent_end line cost 16 s of this thread.
+      const text = this.decoder.write(chunk);
+      const end = text.lastIndexOf("\n") + 1;
+      if (!end) {
+        this.pending += text;
+        return "";
+      }
+      const lines = (this.pending + text.slice(0, end)).split(/(?<=\n)/);
+      this.pending = text.slice(end);
       return lines.map((line) => this.record(line)).join("");
     });
   }

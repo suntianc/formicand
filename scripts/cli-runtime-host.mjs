@@ -66,8 +66,16 @@ async function relayCompacted(child, compact) {
       .join("");
   child.stdout.setEncoding("utf8");
   for await (const chunk of child.stdout) {
-    const lines = (pending + chunk).split("\n");
-    pending = lines.pop() ?? "";
+    // Only the new text is searched for a line end, so a long line (an
+    // agent_end with a whole transcript) costs no more than its length.
+    const end = chunk.lastIndexOf("\n") + 1;
+    if (!end) {
+      pending += chunk;
+      continue;
+    }
+    const lines = (pending + chunk.slice(0, end)).split("\n");
+    lines.pop();
+    pending = chunk.slice(end);
     await emit(kept(lines));
   }
   // A last line without a newline is what a killed child leaves; keep it as it is.
