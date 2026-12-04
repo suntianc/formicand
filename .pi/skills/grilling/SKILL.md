@@ -6,7 +6,7 @@ metadata:
   summary-en: Question a plan round by round until you agree on it
 ---
 
-<!-- Adapted from mattpocock/skills (MIT), skills/productivity/grilling at abeeaf9. Changes: questions go through askhuman; an unanswered round proceeds on the recommended answers. -->
+<!-- Adapted from mattpocock/skills (MIT), skills/productivity/grilling at abeeaf9. Changes: questions go through askhuman, which waits for the answers. -->
 
 Interview the user until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
@@ -28,6 +28,4 @@ Finding _facts_ is your job, never the user's. When a frontier question needs a 
 
 Scale the interview to what is missing. A request that already settles the goal, scope and acceptance needs no round at all.
 
-If a round goes unanswered (`askhuman` times out, or no one can answer in this conversation), take your recommended answers as the decisions, keep going, and list each one you took in the confirmation you ask for next or in your final reply, so the user can correct it.
-
-The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding, or, unanswered, until you have recorded the answers you took.
+The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.

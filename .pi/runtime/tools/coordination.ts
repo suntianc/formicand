@@ -3,8 +3,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { clearSleep, readSleep, writeSleep } from "../../../dist/src/runtime/main-sleep.js";
 import { isSteeredHumanMessage } from "../../../dist/src/runtime/main-inbox-delivery.js";
 import { readSubagentProgress } from "../../../dist/src/runtime/progress.js";
-import { configuredHumanAnswerTimeout } from "../../../dist/src/runtime/runtime-settings.js";
-import { recommendedAnswer } from "../../../dist/src/runtime/human.js";
 import { assessTaskCompletion } from "../../../dist/src/runtime/task-completion.js";
 import { LocalWorkspaceStore } from "../../../dist/src/workspace/workspace-store.js";
 import { createSubagentClient } from "../../../dist/src/runtime/subagent-client.js";
@@ -18,13 +16,12 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "askhuman",
     label: "Ask Human",
     description:
-      "Ask the user a question and wait for their answer, which comes back as this tool's result. The wait is bounded: if they do not answer in time you are told so and must proceed on your recommended option. The request is durable, so a UI or CLI can still answer it after a restart.",
+      "Ask the user a question and wait for their answer, which comes back as this tool's result. There is no time limit: you wait until they answer, and you never proceed on your own recommendation. The request is durable, so a UI or CLI can still answer it after a restart.",
     promptSnippet: "Ask the user for a decision or missing information",
     promptGuidelines: [
       "Use askhuman only when the answer changes the task or a safe autonomous choice is not possible.",
       "Ask the smallest useful questions, with enough context to decide and a short list of options when appropriate. Questions you need answered together go in one call; the user answers them one after another and sends them at once.",
-      "Mark the option you would choose as recommended (several when multiple). The wait is bounded, and on a timeout that is what you proceed on — so it has to be a choice you are willing to act on unattended.",
-      "On a timeout, act on the recommended options and say in your reply that you did so without an answer, so the user can correct it."
+      "Mark the option you would choose as recommended (several when multiple), so the user can accept the obvious answer quickly."
     ],
     parameters: Type.Object({
       questions: Type.Array(
@@ -45,7 +42,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           recommended: Type.Optional(
             Type.Array(Type.Number(), {
               description:
-                "Zero-based indexes into options: what you would choose yourself, one unless multiple, and what you proceed on if nobody answers in time."
+                "Zero-based indexes into options: what you would choose yourself, one unless multiple."
             })
           )
         }),
@@ -84,20 +81,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         };
         return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
       }
-      if (settled.status === "cancelled") {
-        const payload = { status: "cancelled", requestId: request.requestId, question: request.question };
-        return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
-      }
-      const fallback = asked.map((entry) => ({ question: entry.question, answer: recommendedAnswer(entry) }));
-      const proceed = fallback.filter((entry) => entry.answer);
-      const payload = {
-        status: "timeout",
-        requestId: request.requestId,
-        ...(proceed.length ? { recommended: proceed } : {}),
-        instruction: proceed.length
-          ? "用户没有及时回答。按你推荐的选项继续；没有推荐的问题选择最合理的做法。在最终回复里说明这是在没有确认的情况下做的选择。"
-          : "用户没有及时回答。选择最合理的做法继续，并在最终回复里说明这是在没有确认的情况下做的选择。"
-      };
+      const payload = { status: "cancelled", requestId: request.requestId, question: request.question };
       return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
     }
   });
@@ -663,8 +647,8 @@ type HumanInput = Parameters<FormicandToolContext["humanStore"]["create"]>[0];
  *
  * Returning immediately meant the answer had to re-enter as a fabricated user
  * turn, which showed up in the transcript as something the person had typed.
- * The wait is bounded: on a timeout the question is marked unanswered (a late
- * answer still reaches Main through the durable path) and the turn goes on.
+ * The wait has no deadline; if this process ends first, the question stays
+ * pending and the answer reaches Main through the durable path.
  */
 export async function askHumanAndWait(
   context: FormicandToolContext,
@@ -683,20 +667,12 @@ export async function askHumanAndWait(
     // that pending question becomes visible.
     if (ctx.sessionManager) await context.flushSessionContext({ sessionManager: ctx.sessionManager });
     await context.materializeRequestSnapshot();
-    const timeoutMs = configuredHumanAnswerTimeout(context.runtimeEnv);
     const request = await context.humanStore.create(
-      {
-        ...input,
-        taskId: context.taskId,
-        runId: context.mainRunId,
-        expiresAt: new Date(Date.now() + timeoutMs).toISOString()
-      },
+      { ...input, taskId: context.taskId, runId: context.mainRunId },
       requestId
     );
-    if (requestId && request.status !== "pending") {
-      const status = request.status === "unanswered" ? "timeout" : request.status;
-      return { request, settled: { status, request } } as const;
-    }
+    if (requestId && request.status !== "pending")
+      return { request, settled: { status: request.status, request } } as const;
     await new LocalWorkspaceStore(context.workspaceRoot).transitionTask(context.taskId, "waiting", {
       runId: context.mainRunId,
       reason: `waiting_for_human:${request.requestId}`
@@ -707,8 +683,6 @@ export async function askHumanAndWait(
     });
     ctx.ui.notify(`Waiting for human answer · ${request.requestId}`, "info");
     const settled = await context.humanStore.waitForAnswer(context.taskId, request.requestId, {
-      timeoutMs:
-        requestId && request.expiresAt ? Math.max(0, Date.parse(request.expiresAt) - Date.now()) : timeoutMs,
       isCancelled: async () => signal?.aborted === true
     });
     if (settled.status === "answered") {
@@ -731,17 +705,6 @@ export async function askHumanAndWait(
       });
       return { request, settled };
     }
-    if (settled.status === "cancelled") return { request, settled };
-    // eslint-disable-next-line no-restricted-syntax -- 超时分支必须把超时结果返回给模型；标记 unanswered 失败时请求仍是 pending，门禁和下一次等待会重新读到它，写盘异常不能中断这次返回
-    await context.humanStore.markUnanswered(context.taskId, request.requestId).catch(() => {});
-    await new LocalWorkspaceStore(context.workspaceRoot)
-      .transitionTask(context.taskId, "running", { runId: context.mainRunId, reason: "human_answer_timeout" })
-      // eslint-disable-next-line no-restricted-syntax -- 超时后回到 running 的持久迁移同样是尽力更新；runtime 事件已更新，写盘失败由后续生命周期钩子重算，不能阻断超时结果返回
-      .catch(() => {});
-    void context.updateRuntime({
-      runtimePhase: "active",
-      runtimeLastEvent: { type: "human_answer_timeout", summary: request.question.slice(0, 240) }
-    });
     return { request, settled };
   } finally {
     releaseAnswers();

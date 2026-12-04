@@ -390,9 +390,8 @@ test("a waiting question gets its answer only through the tool while callbacks s
   });
   assert.equal(sent.length, 1, "the tool already delivered this decision, so it must not also steer Main");
 
-  // A late answer after the question stopped waiting must remain deliverable.
+  // An answer nobody is waiting on (the asking process is gone) must remain deliverable.
   const late = await human.create({ taskId: "task", runId: "run", question: "语言？" });
-  await human.markUnanswered("task", late.requestId);
   await human.submitAnswer("task", late.requestId, "中文");
   await bridge.deliver((message) => {
     sent.push(message);

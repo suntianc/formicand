@@ -77,8 +77,6 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         {
           question: `添加 MCP 服务：${params.name}`,
           options: [CONFIRM, "拒绝"],
-          // A timeout proceeds on the recommended option: adding nothing.
-          recommended: [1],
           proposal
         },
         signal,
@@ -147,8 +145,6 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         {
           question: `删除 MCP 服务：${server.name}`,
           options: [REMOVE, "拒绝"],
-          // A timeout proceeds on the recommended option: keeping it.
-          recommended: [1],
           proposal
         },
         signal,

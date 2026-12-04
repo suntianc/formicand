@@ -328,7 +328,6 @@ body {
   gap: 8px;
   margin-left: auto;
 }
-.human-countdown:not(:empty),
 .proposal-waiting {
   display: inline-flex;
   flex: none;
@@ -340,7 +339,6 @@ body {
   color: var(--ui-warning);
   font-size: 12px;
   line-height: 18px;
-  font-variant-numeric: tabular-nums;
 }
 .proposal-waiting .ui-icon {
   width: 12px;

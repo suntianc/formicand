@@ -177,8 +177,8 @@ async function questionFixture(page, base) {
     window.formicandDesktop?.onPrepareClose(async () => controller.flushDrafts?.() ?? true);
     window.humanFixture = {
       submissions,
-      unanswered() {
-        detail = { ...detail, humanRequests: [{ ...request, status: "unanswered" }] };
+      refreshed() {
+        detail = { ...detail, humanRequests: [{ ...request, context: "轮询带回了新的说明" }] };
         controller.update(detail);
       },
       fail() {
@@ -230,7 +230,7 @@ async function questionFixture(page, base) {
   });
 }
 
-test("human drafts keep focus through timeout and failed submission without replaying an answer", async ({
+test("human drafts keep focus through a refresh and failed submission without replaying an answer", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -241,7 +241,7 @@ test("human drafts keep focus through timeout and failed submission without repl
     await page.getByRole("radio", { name: "PDF", exact: true }).check();
     await answer.fill("保留原回答和插入位置");
     await answer.evaluate((node) => node.setSelectionRange(2, 5));
-    await page.evaluate(() => window.humanFixture.unanswered());
+    await page.evaluate(() => window.humanFixture.refreshed());
     await expect(answer).toBeFocused();
     expect(await answer.evaluate((node) => [node.selectionStart, node.selectionEnd])).toEqual([2, 5]);
     await submit.click();
@@ -263,7 +263,7 @@ test("human drafts keep focus through timeout and failed submission without repl
   }
 });
 
-test("unanswered steps stay actionable and a radio answer can be replaced with free text", async ({
+test("unfinished steps stay actionable and a radio answer can be replaced with free text", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -284,19 +284,6 @@ test("unanswered steps stay actionable and a radio answer can be replaced with f
     await page.locator("#human-answer-text").press("Enter");
     await expect(page.locator(".human-error")).toContainText("请先选择");
     expect(await page.evaluate(() => window.humanFixture.submissions)).toHaveLength(0);
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("an untouched question closes once Main proceeds on the recommendation", async ({ page }) => {
-  const dashboard = await startConfiguredDashboard();
-  try {
-    await questionFixture(page, dashboard.base);
-    await expect(page.locator("#human-questions")).toBeVisible();
-    await page.evaluate(() => window.humanFixture.unanswered());
-    await expect(page.locator("#human-questions")).toBeHidden();
-    await expect(page.locator(".composer")).toBeVisible();
   } finally {
     await dashboard.stop();
   }

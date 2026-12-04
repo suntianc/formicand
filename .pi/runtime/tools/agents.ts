@@ -45,7 +45,7 @@ function result(payload: Record<string, unknown>, isError = false): RuntimeToolR
  * Main's way to list, create, change and switch off the user's Agents.
  *
  * Every write is shown to the user as the full definition first and happens
- * only after they confirm; a timeout or any other answer writes nothing. Main
+ * only after they confirm; any other answer writes nothing. Main
  * can name MCP servers the user configured but cannot add one.
  */
 export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolContext) {
@@ -125,7 +125,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
     name: "manage_agent",
     label: "Manage Agent",
     description:
-      "List the user's custom Agents, or propose creating, changing, switching off or on one. A proposal is shown to the user as the full definition and is written only after they confirm; any other answer writes nothing, and a timeout writes nothing. MCP servers must already be configured: you can name them, not add them.",
+      "List the user's custom Agents, or propose creating, changing, switching off or on one. A proposal is shown to the user as the full definition and is written only after they confirm; any other answer writes nothing. MCP servers must already be configured: you can name them, not add them.",
     promptSnippet: "List or propose changes to the user's custom Agents",
     promptGuidelines: [
       "Use manage_agent when the user asks for a reusable Agent or a change to one. Call action=list first to see what exists.",
@@ -219,8 +219,6 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
         {
           question: `${QUESTION[proposal.action]}：${proposal.definition.name}`,
           options: [confirm, "拒绝"],
-          // A timeout proceeds on the recommended option: not writing.
-          recommended: [1],
           proposal
         },
         signal,

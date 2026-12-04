@@ -1654,7 +1654,7 @@ test("a delegation row says who took the task and where it stands, without a clo
 test("an ended question and queued message use action-specific labels", () => {
   const { document, state, render } = fixture("action-status", "");
   for (const [index, name, data] of [
-    [1, "askhuman", { status: "timeout" }],
+    [1, "askhuman", { status: "cancelled" }],
     [2, "send_subagent_message", { status: "queued", messageId: "message" }]
   ])
     state.detail.runtimeEvents.push(
@@ -1667,7 +1667,7 @@ test("an ended question and queued message use action-specific labels", () => {
   expandHistory(document, render);
   assert.deepEqual(
     [...document.querySelectorAll(".activity-status")].map((node) => node.textContent),
-    ["未答复，已继续", "已入队"]
+    ["询问已取消", "已入队"]
   );
   assert.doesNotMatch(document.querySelector(".workflow-rail").textContent, /已完成|等待你的答复/);
 });

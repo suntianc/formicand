@@ -37,7 +37,7 @@ export function registerProjectDevelopmentTool(pi: ExtensionAPI, context: Formic
         ]);
         const requestId = "human_" + createHash("sha256").update(identity).digest("hex");
         // This card replaces any earlier open card for the same development's
-        // tickets; left open, a timed-out one would still offer a stale decision.
+        // tickets; one left by a Main that is gone would offer a stale decision.
         for (const open of await context.humanStore.list(context.taskId))
           if (
             open.requestId !== requestId &&
@@ -53,8 +53,6 @@ export function registerProjectDevelopmentTool(pi: ExtensionAPI, context: Formic
                 ? `确认需求的票：${proposal.requirementTitle}`
                 : `修改已确认的票 ${String(proposal.tickets[0]?.ticketId ?? "")}：${proposal.requirementTitle}`,
             options: [confirm, "拒绝"],
-            // A timeout proceeds on the recommended option: nothing is frozen or changed.
-            recommended: [1],
             proposal
           },
           signal,

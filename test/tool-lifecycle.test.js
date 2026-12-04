@@ -57,10 +57,9 @@ test("a returned business payload cannot change generic tool lifecycle", () => {
   assert.equal(presentToolCall({ ...call, failed: true }).statusLabel, "调用失败");
 });
 
-test("question result distinguishes answers, timeout fallback and cancellation", () => {
+test("question result distinguishes answers and cancellation", () => {
   for (const [status, label] of [
     ["answered", "已答复"],
-    ["timeout", "未答复，已继续"],
     ["cancelled", "询问已取消"]
   ]) {
     const row = presentToolCall({ name: "askhuman", completed: true, rawResult: { details: { status } } });

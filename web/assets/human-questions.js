@@ -69,26 +69,6 @@ const pagesFor = (index, total) =>
     ? ui`<span class="human-question-pages"><button type="button" data-human-page="-1" aria-label="上一个问题" ${index === 0 ? "disabled" : ""}>${icon("chevron-left")}</button><span>${index + 1} / ${total}</span><button type="button" data-human-page="1" aria-label="下一个问题" ${index === total - 1 ? "disabled" : ""}>${icon("chevron-right")}</button></span>`
     : "";
 
-/** How long until Main proceeds without an answer; the controller ticks it. */
-function countdown(request) {
-  if (!request.expiresAt) return "";
-  const recommended = questionsOf(request).some((question) => question.recommended?.length);
-  const settled = request.status === "unanswered";
-  return `<span class="human-countdown" data-expires="${esc(request.expiresAt)}" data-recommended="${recommended ? 1 : 0}" data-settled="${settled ? 1 : 0}"></span>`;
-}
-
-export function countdownText(expiresAt, recommended, settled, at = Date.now()) {
-  const left = Math.ceil((Date.parse(expiresAt) - at) / 1000);
-  if (settled || !(left > 0)) return recommended ? ui("已按推荐继续") : ui("Main 已自行决定");
-  const pad = (value) => String(value).padStart(2, "0");
-  const minutes = Math.floor(left / 60);
-  const time =
-    minutes >= 60
-      ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(left % 60)}`
-      : `${minutes}:${pad(left % 60)}`;
-  return recommended ? ui`${time} 后按推荐继续` : ui`${time} 后 Main 自行决定`;
-}
-
 const feedbackField = (draft, busy, placeholder) =>
   `<label class="sr-only" for="human-answer-text">${esc(ui("修改意见"))}</label><textarea id="human-answer-text" class="human-feedback" name="human-text" rows="1" placeholder="${esc(placeholder)}" ${busy ? "disabled" : ""}>${esc(draft.text || "")}</textarea>`;
 
@@ -351,7 +331,7 @@ function renderAsk(request, draft, { busy, error, index, total }) {
     : ui("Shift+回车换行");
   const forward = many && !last;
   return ui`<form class="human-question-form human-ask" aria-labelledby="human-question-title">${steps}
-    <div class="human-card-body"><div class="human-ask-title"><h3 id="human-question-title">${esc(question.question)}</h3>${question.multiple ? ui('<span class="proposal-tag">可多选</span>') : ""}<span class="human-ask-aside">${pagesFor(index, total)}${countdown(request)}</span></div>
+    <div class="human-card-body"><div class="human-ask-title"><h3 id="human-question-title">${esc(question.question)}</h3>${question.multiple ? ui('<span class="proposal-tag">可多选</span>') : ""}<span class="human-ask-aside">${pagesFor(index, total)}</span></div>
     ${question.context ? `<p class="human-question-context">${esc(question.context)}</p>` : ""}
     <fieldset ${busy ? "disabled" : ""}><legend class="sr-only">你的回答</legend><div class="human-options" role="${question.multiple ? "group" : "radiogroup"}" aria-labelledby="human-question-title">${options.map(option).join("")}
     <label class="human-option human-option-other">${options.length ? `<kbd aria-hidden="true">${options.length + 1}</kbd>` : ""}<textarea id="human-answer-text" name="human-text" rows="1" aria-label="${esc(options.length ? ui("其他回答或补充说明") : ui("你的回答"))}" placeholder="${esc(options.length ? ui("其他回答，或补充说明…") : ui("你的回答"))}">${esc(part.text || "")}</textarea></label></div></fieldset></div>
@@ -395,7 +375,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   let signature;
   let displayedKey;
   let displayedTaskId;
-  let saveTimer, countdownTimer;
+  let saveTimer;
   const flush = () => {
     clearTimeout(saveTimer);
     for (const [key, draft] of [...pendingStorage]) persist(key, draft);
@@ -404,7 +384,6 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   root.addEventListener("focusout", flush);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) flush();
-    syncCountdown();
   });
   const keyFor = (taskId, requestId) =>
     `formicand.human.v1:${encodeURIComponent(taskId)}:${encodeURIComponent(requestId)}`;
@@ -489,23 +468,10 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   }
   function render() {
     const taskId = detail?.task?.taskId;
-    // Once Main proceeds without an answer the card closes, unless the person
-    // already started answering it; that late answer still reaches Main.
-    const started = (request) => {
-      const key = keyFor(taskId, request.requestId);
-      const draft = draftFor(key);
-      return (
-        busy.has(key) ||
-        Boolean(String(draft.text || "").trim()) ||
-        Boolean(draft.parts?.some((part) => part.choices.length || part.text.trim()))
-      );
-    };
     const pending =
       detail?.task?.status === "cancelled"
         ? []
-        : (detail?.humanRequests || []).filter(
-            (request) => request.status === "pending" || (request.status === "unanswered" && started(request))
-          );
+        : (detail?.humanRequests || []).filter((request) => request.status === "pending");
     const resumeNeeded = Boolean(detail?.humanResumePending);
     const visible = pending.length > 0 || resumeNeeded;
     const index = Math.max(
@@ -541,10 +507,6 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     signature = next;
     displayedKey = key;
     displayedTaskId = taskId;
-    if (!visible || !request?.expiresAt) {
-      clearInterval(countdownTimer);
-      countdownTimer = undefined;
-    }
     if (!visible) {
       root.innerHTML = "";
       if (leavingQuestion) document.querySelector("#composer-input")?.focus({ preventScroll: true });
@@ -568,7 +530,6 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     root.querySelectorAll("details").forEach((node, i) => {
       if (i < disclosures.length) node.open = disclosures[i];
     });
-    syncCountdown();
     root.querySelectorAll("[data-human-page]").forEach((button) =>
       button.addEventListener("click", () => {
         selected.set(taskId, pending[index + Number(button.dataset.humanPage)].requestId);
@@ -700,7 +661,6 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       void send(taskId, key, request, ui("我会在设置里自己修改，这次不要保存"));
       onEditProposal?.(request.proposal);
     });
-    tick();
     restoreFocus(key, ownedFocus);
     if (takeFocus)
       (request.proposal
@@ -740,24 +700,6 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     } finally {
       busy.delete(key);
       render();
-    }
-  }
-  const tick = () => {
-    if (root.hidden) return;
-    for (const node of root.querySelectorAll("[data-expires]"))
-      node.textContent = countdownText(
-        node.dataset.expires,
-        node.dataset.recommended === "1",
-        node.dataset.settled === "1"
-      );
-  };
-  function syncCountdown() {
-    if (document.hidden || root.hidden || !root.querySelector("[data-expires]")) {
-      clearInterval(countdownTimer);
-      countdownTimer = undefined;
-    } else if (countdownTimer === undefined) {
-      tick();
-      countdownTimer = setInterval(tick, 1000);
     }
   }
   return {

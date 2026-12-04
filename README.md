@@ -358,7 +358,6 @@ Mains created via external entry points require explicit capacity (none are acce
 | `maxAttempts`               | `FORMICAND_MAX_ATTEMPTS`                 | 3 including the first dispatch; 1 never retries |
 | `subagentQuestionTimeoutMs` | `FORMICAND_SUBAGENT_QUESTION_TIMEOUT_MS` | 180000 (3 min); 0 disables Subagent questions   |
 | `subagentMaxQuestions`      | `FORMICAND_SUBAGENT_MAX_QUESTIONS`       | 3                                               |
-| `humanAnswerTimeoutMs`      | `FORMICAND_HUMAN_ANSWER_TIMEOUT_MS`      | 60000 (1 min)                                   |
 
 All times are in milliseconds. When `mainIdleTimeoutMs` elapses with no turn or Subagent in flight, the resident Main exits while preserving its session for the next message.
 

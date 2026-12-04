@@ -11,7 +11,7 @@ export type TicketProposal = TicketsProposal & { expectedRevision: number };
 export interface TicketConfirmation {
   confirmed: boolean;
   requestId?: string;
-  /** answered, unanswered (timed out) or cancelled. */
+  /** answered or cancelled. */
   status: string;
   answer?: string;
 }
@@ -701,7 +701,7 @@ function unconfirmed(answer: TicketConfirmation, tickets: TicketSetView, unchang
     instruction:
       answer.status === "answered"
         ? `${unchanged} If the answer asks for changes, apply them and call again; otherwise stop and tell the user.`
-        : `${unchanged} The user did not answer; work only on confirmed tickets as they stand.`
+        : `${unchanged} The card was cancelled; work only on confirmed tickets as they stand.`
   };
 }
 

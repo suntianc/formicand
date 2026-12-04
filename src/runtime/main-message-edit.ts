@@ -627,7 +627,7 @@ export async function prepareMessageEdit(
       (question) =>
         question.runId === request.runId &&
         Date.parse(question.createdAt) >= Date.parse(entry.timestamp) &&
-        (question.status === "pending" || question.status === "unanswered")
+        question.status === "pending"
     )
     .map((question) => question.requestId);
   await beginMessageEditTransaction(

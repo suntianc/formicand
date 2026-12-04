@@ -34,8 +34,8 @@ export async function applyMcpAnswer(
   }
   // An answer already recorded stands; the store returns it unchanged.
   if (request.status === "answered") return undefined;
-  // Main went on without this card: adding the server now would leave it believing nothing was added.
-  if (request.status === "unanswered" || request.status === "cancelled")
+  // Main stopped waiting on this card: adding the server now would leave it believing nothing was added.
+  if (request.status === "cancelled")
     throw new HttpError(409, "Main 已不再等待这张卡，请让它重新提出", "human_request_closed");
   if (!mcp) throw new HttpError(503, "MCP 服务不可用");
   const typed = mcpSecretValues(card.secrets, secrets);

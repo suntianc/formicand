@@ -153,8 +153,6 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
         {
           question: `安装技能：${names.join("、")}`,
           options: [CONFIRM, "拒绝"],
-          // A timeout proceeds on the recommended option: not installing.
-          recommended: [1],
           proposal
         },
         signal,
@@ -255,8 +253,6 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
         {
           question: `${action === "delete" ? "删除技能" : "从索引移除技能"}：${skill.name}`,
           options: [confirm, "拒绝"],
-          // A timeout proceeds on the recommended option: changing nothing.
-          recommended: [1],
           proposal
         },
         signal,

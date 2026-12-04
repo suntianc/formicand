@@ -282,51 +282,6 @@ test("askhuman waits for the answer and continues the same turn with it", { time
 });
 
 test(
-  "an unanswered question times out into the recommended option instead of stalling",
-  { timeout: 60_000 },
-  async (t) => {
-    // Nobody answers. The turn continues on the option the model said it would
-    // pick, so the person is never left with a conversation that has stopped —
-    // and the question stays open, so a late answer still reaches Main durably.
-    const requests = [];
-    const f = await fixture(
-      t,
-      (body, reply) => {
-        requests.push(body);
-        if (requests.length === 1) {
-          return reply({
-            calls: [
-              [
-                "askhuman",
-                { questions: [{ question: "要继续吗？", options: ["继续", "停下"], recommended: [0] }] }
-              ]
-            ]
-          });
-        }
-        reply({ text: "没有收到确认，我按推荐选项继续了。" });
-      },
-      20,
-      { FORMICAND_HUMAN_ANSWER_TIMEOUT_MS: "1200" }
-    );
-
-    await f.start();
-    const detail = await until(
-      f.detail,
-      (value) => !value.runtime.active && value.task.status === "completed",
-      "completion after timeout"
-    );
-    assert.equal(requests.length, 2, "the turn continued rather than ending at the question");
-    const second = JSON.stringify(requests[1].messages);
-    assert.match(second, /timeout/, "the tool result says the wait expired");
-    assert.match(second, /继续/, "and names the recommended option to proceed on");
-    // The question is not left pending — pending means someone is blocked on it,
-    // and the completion gate would never let the turn finish. It is marked
-    // unanswered, which still offers it to the person.
-    assert.equal(detail.humanRequests[0].status, "unanswered");
-  }
-);
-
-test(
   "two questions in one turn each wait, and a reply for another run is refused",
   { timeout: 60_000 },
   async (t) => {
@@ -384,9 +339,9 @@ test(
 
 test("an answer given after the process stopped still resumes the run", { timeout: 120_000 }, async (t) => {
   // The durable path, which askhuman blocking does not replace: a person may
-  // answer long after the waiting process is gone — the timeout expired, the
-  // dashboard restarted, the machine slept. The answer then arrives through the
-  // Inbox and resumes the run, which is what `humanResumePending` reports.
+  // answer after the waiting process is gone — it crashed, the machine
+  // restarted. The answer then arrives through the Inbox and resumes the run,
+  // which is what `humanResumePending` reports.
   let requests = 0;
   const f = await fixture(
     t,
@@ -403,25 +358,27 @@ test("an answer given after the process stopped still resumes the run", { timeou
         });
       reply({ text: "已根据回答继续并完成。" });
     },
-    20,
-    // A resident Main stays after its turn; the durable answer path is the one
-    // a person takes once that process is gone (an idle exit, a restart, a
-    // machine that slept), so the fixture lets the process idle out here.
-    { FORMICAND_HUMAN_ANSWER_TIMEOUT_MS: "800", FORMICAND_MAIN_IDLE_TIMEOUT_MS: "800" }
+    20
   );
   const run = await f.start();
 
-  // Let the wait expire and the turn settle, then let the idle process exit:
-  // from here on nothing is blocked on the question and nobody is reading the
-  // Inbox, exactly as after a restart.
+  // The question waits with no deadline; end the waiting process, so from here
+  // on nobody is reading the Inbox, exactly as after a crash or a restart.
   let detail = await until(
     f.detail,
-    (value) => !value.runtime.active && value.humanRequests?.length,
-    "the unanswered question to settle"
+    (value) => value.humanRequests?.[0]?.status === "pending",
+    "the question to be asked"
   );
-  await until(f.detail, (value) => !value.runtime.mainRunning, "the settled Main to exit when idle");
-  assert.equal(detail.humanRequests[0].status, "unanswered");
-  assert.equal(requests, 2, "the turn continued on the recommended option rather than stalling");
+  const record = JSON.parse(
+    await readFile(join(f.workspaceRoot, "task", "runs", run.runId, "agents", "main", "process.json"), "utf8")
+  );
+  // The whole group at once, as a crash or a reboot does: a graceful stop
+  // aborts the wait and cancels the question, like stopping the task.
+  process.kill(-record.pid, "SIGKILL");
+  await until(f.detail, (value) => !value.runtime.mainRunning, "the waiting Main to be gone");
+  detail = await f.detail();
+  assert.equal(detail.humanRequests[0].status, "pending", "nothing decided in the person's place");
+  assert.equal(requests, 1, "the turn did not go on without an answer");
 
   // Now the person answers. Nothing is waiting for it, so it travels durably.
   const human = new HumanRequestStore(f.workspaceRoot);
