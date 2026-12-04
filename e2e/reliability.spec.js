@@ -8,6 +8,7 @@ import { startDashboard } from "../test/dashboard-fixture.mjs";
 test("composer drafts and complete attachments survive conversations, refresh and rejection", async ({
   page
 }) => {
+  test.setTimeout(90_000);
   // A usable connection keeps the send action available; this test observes
   // draft and attachment recovery, not first-use setup.
   const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
@@ -52,12 +53,16 @@ test("composer drafts and complete attachments survive conversations, refresh an
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
     await page.reload();
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
-    await page.route("**/api/tasks", (route) => route.abort());
-    await expect(page.locator("#connection-state")).toContainText("连接中断", { timeout: 10_000 });
+    // The catalog arrives as a live stream, so only losing the backend itself is an outage.
+    const exited = once(dashboard.child, "exit");
+    dashboard.child.kill("SIGTERM");
+    await exited;
+    await expect(page.locator("#connection-state")).toContainText("连接中断", { timeout: 15_000 });
     await expect(page.locator("#send-button")).toBeDisabled();
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
-    await page.unroute("**/api/tasks");
-    await expect(page.locator("#connection-state")).toBeHidden({ timeout: 10_000 });
+    await dashboard.restart();
+    // The stream retries at most every ten seconds.
+    await expect(page.locator("#connection-state")).toBeHidden({ timeout: 20_000 });
     await expect(page.locator("#send-button")).toBeEnabled();
     expect(task.taskId).toBe("draft-task");
     expect(errors).toEqual([]);

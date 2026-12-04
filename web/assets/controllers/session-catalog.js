@@ -462,6 +462,7 @@ export function createSessionCatalog({
     resetBackendView,
     adoptCatalogSnapshot,
     applyCatalogEvent,
+    streamConnected: () => setOnlineState(true),
     get backendId() {
       return boundBackendId;
     },

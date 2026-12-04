@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createTask, markTaskRunning, writeHumanQuestion } from "./p45-work-helpers.js";
@@ -40,21 +41,22 @@ test("switching conversations stays quiet; a Main question and a node reconnect 
     await expect(question).toBeVisible({ timeout: 15_000 });
     await expect(question).toContainText("评分汇总验收");
 
-    await page.route("**/api/tasks", (route) => route.abort());
+    // The catalog arrives as a live stream, so only losing the backend itself is an outage.
+    const exited = once(dashboard.child, "exit");
+    dashboard.child.kill("SIGTERM");
+    await exited;
     const offline = toast(page, "本机节点连接中断");
     await expect(offline).toBeVisible({ timeout: 15_000 });
     await expect(offline).toContainText("正在重连");
     await page.screenshot({ path: testInfo.outputPath("run-notifications-1440.png") });
-    // A conversation created while the page cannot read the catalog appears
-    // only if the recovered read adopts the backend's current state.
+    await dashboard.restart();
+    // A conversation added as the backend returns reaches the recovered page.
     const added = await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "notice-offline", goal: "断线期间新增", projectId: dashboard.projectId }
     });
     expect(added.ok()).toBe(true);
-
-    await page.unroute("**/api/tasks");
     const online = toast(page, "本机节点已重新连接");
-    await expect(online).toBeVisible({ timeout: 15_000 });
+    await expect(online).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.conversation-item[data-task="notice-offline"]')).toBeVisible({
       timeout: 15_000
     });
