@@ -489,6 +489,8 @@ export function installModelProviders({
   let modelAuto = new Set();
   let modelLimits = {};
   let modelSource = "manual";
+  /** The levels the model follows when nothing is narrowed: the catalog's, else every level. */
+  let modelAutoLevels = LEVELS;
   const openModel = async (modelId) => {
     const provider = selected();
     const model = provider?.models.find((entry) => entry.id === modelId);
@@ -504,6 +506,7 @@ export function installModelProviders({
     );
     modelLimits = {};
     modelSource = "manual";
+    modelAutoLevels = LEVELS;
     const chosen = model.reasoningLevels?.length ? model.reasoningLevels : LEVELS;
     modelDialog.body.innerHTML = `
       <p class="provider-dialog-lead">${ui("标「自动」的值来自服务商接口或内置目录；手动修改后以填写的为准。")}</p>
@@ -543,10 +546,12 @@ export function installModelProviders({
       if (!current()) return;
       modelLimits = result.limits || {};
       modelSource = result.source;
+      if (result.source === "catalog") modelAutoLevels = result.levels;
+      // The provider's own list is final; the catalog's levels can be narrowed or widened by hand.
       if (result.source !== "manual")
         for (const box of modelDialog.body.querySelectorAll("[data-level-chips] input")) {
           box.checked = result.levels.includes(box.value);
-          box.disabled = true;
+          box.disabled = result.source === "endpoint";
         }
       const badge = modelDialog.body.querySelector("[data-levels-source]");
       badge.hidden = result.source === "manual";
@@ -612,7 +617,12 @@ export function installModelProviders({
       mainMaxTokens: number("mainMaxTokens"),
       subagentMaxTokens: number("subagentMaxTokens"),
       reasoningEffort: body.querySelector('[data-model-field="reasoningEffort"]').value,
-      reasoningLevels: modelSource !== "manual" || levels.length === LEVELS.length ? null : levels,
+      // Levels left as the model would follow anyway are not saved, so a catalog update still reaches it.
+      reasoningLevels:
+        modelSource === "endpoint" ||
+        (levels.length === modelAutoLevels.length && levels.every((level) => modelAutoLevels.includes(level)))
+          ? null
+          : levels,
       supportsReasoningEffort:
         body.querySelector('[data-model-switch="supportsReasoningEffort"]').getAttribute("aria-checked") ===
         "true",

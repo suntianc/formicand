@@ -23,6 +23,7 @@ import { formicandConfigPath, readFormicandConfig, readHostFormicandConfig } fro
 import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
 import { availableModels as catalogModels, selectionLimits } from "../runtime/model-catalog.js";
 import { modelLevels, type ModelLevels } from "../runtime/model-levels.js";
+import { connectionProfile } from "../runtime/model-profile.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 import { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
 import { findSubagentCall, subagentWorkItems } from "../runtime/progress.js";
@@ -534,9 +535,13 @@ export function createDashboardApplication(options: {
     return model;
   }
 
-  /** The connection's models, each with the reasoning levels it accepts (#27). */
+  /**
+   * The connection's models, each with the reasoning levels it accepts (#27):
+   * none but off when the connection sends no reasoning settings.
+   */
   async function availableModels(): Promise<Array<{ id: string } & ModelLevels>> {
     const baseUrl = runtimeValue("FORMICAND_API_BASE");
+    const sends = connectionProfile(runtimeConfig).supportsReasoningEffort;
     const catalog = await catalogModels({
       ...runtimeConfig,
       model: runtimeValue("FORMICAND_MODEL") ?? "glm-5.3",
@@ -546,12 +551,14 @@ export function createDashboardApplication(options: {
     return Promise.all(
       catalog.map(async (entry) => ({
         id: entry.id,
-        ...(await modelLevels({
-          baseUrl: baseUrl ?? "",
-          model: entry.id,
-          endpoint: entry.levels,
-          manual: runtimeConfig.reasoningLevels
-        }))
+        ...(sends
+          ? await modelLevels({
+              baseUrl: baseUrl ?? "",
+              model: entry.id,
+              endpoint: entry.levels,
+              manual: runtimeConfig.reasoningLevels
+            })
+          : { levels: ["off" as const], source: "manual" as const })
       }))
     );
   }

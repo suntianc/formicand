@@ -39,7 +39,7 @@ test("a /models entry names its levels in either shape, and Pi's unknown names a
   assert.equal(endpointLevels(null), undefined);
 });
 
-test("levels come from the endpoint, then models.dev, then the connection", async () => {
+test("levels come from the endpoint, then a narrowed choice, then models.dev, then every level", async () => {
   const endpoint = await modelLevels({
     baseUrl: "https://api.deepseek.com",
     model: "deepseek-v4-pro",
@@ -56,10 +56,18 @@ test("levels come from the endpoint, then models.dev, then the connection", asyn
         source: "catalog"
       }
     );
-    // A relay serving a model the catalog knows elsewhere takes its levels.
+    // A relay serving a model the catalog knows elsewhere takes its levels, unless narrowed by hand.
+    assert.deepEqual(await modelLevels({ baseUrl: "https://relay.example/v1", model: "deepseek-v4-pro" }), {
+      levels: ["off", "low", "high", "max"],
+      source: "catalog"
+    });
     assert.deepEqual(
-      await modelLevels({ baseUrl: "https://relay.example/v1", model: "deepseek-v4-pro", manual: ["off"] }),
-      { levels: ["off", "low", "high", "max"], source: "catalog" }
+      await modelLevels({
+        baseUrl: "https://relay.example/v1",
+        model: "deepseek-v4-pro",
+        manual: ["off", "high"]
+      }),
+      { levels: ["off", "high"], source: "manual" }
     );
   } finally {
     useModelsDevTable(undefined);
@@ -159,12 +167,15 @@ test("models.dev is trimmed to levels and limits, and looked up by address, then
       maxTokens: 393216,
       images: false
     });
-    // A switch alone is high; a budget alone leaves nothing to pick; one that does not reason is off.
+    // A switch alone is high; a budget alone names no level; one that does not reason is off.
     assert.deepEqual(
       modelsDevModel("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.6-27b")?.levels,
       ["off", "high"]
     );
-    assert.deepEqual(modelsDevModel("https://open.bigmodel.cn/api/paas/v4", "deepseek-r1")?.levels, ["off"]);
+    assert.deepEqual(modelsDevModel("https://open.bigmodel.cn/api/paas/v4", "deepseek-r1"), {
+      reasoning: true,
+      images: false
+    });
     assert.deepEqual(modelsDevModel("https://dashscope.aliyuncs.com/compatible-mode/v1", "QWEN-PLUS"), {
       reasoning: false,
       levels: ["off"],
@@ -241,7 +252,9 @@ test("the backend refreshes models.dev into the data home at most once a day", a
   await writeFile(cache, "{");
   await refreshModelsDev(env);
   assert.equal(asked, 3);
+  await writeFile(cache, "{");
   await refreshModelsDev({ ...env, FORMICAND_MODEL_CATALOG_URL: "" });
+  await refreshModelsDev({ ...env, PI_OFFLINE: "1" });
   assert.equal(asked, 3);
 });
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
@@ -26,7 +27,7 @@ export interface ModelsDevTable {
     /**
      * Model id to [levels, context window, largest output, reads images (0/1), name?].
      * Levels: "-" does not reason; "?" reasons at levels unknown; otherwise the
-     * levels it takes besides off, comma separated ("" reasons with no choice).
+     * levels it takes besides off, comma separated.
      */
     models: Record<string, [string, number, number, number, string?]>;
   }>;
@@ -88,7 +89,8 @@ export function trimModelsDev(source: unknown): ModelsDevTable {
 /**
  * The levels field for one models.dev model. Off is always offered, since
  * Formicand sends nothing at off; a model that only switches thinking on takes
- * high, as Pi sends it; one thinking on a token budget alone has no level to pick.
+ * high, as Pi sends it. One that thinks on a token budget alone names no
+ * level, so the person chooses its levels.
  */
 function levelsOf(model: Record<string, unknown>): string {
   if (model.reasoning !== true) return "-";
@@ -99,31 +101,37 @@ function levelsOf(model: Record<string, unknown>): string {
     if (levels.length) return levels.join(",");
   }
   if (options.some((option) => option.type === "toggle")) return "high";
-  if (options.some((option) => option.type === "budget_tokens")) return "";
   return "?";
 }
 
 let table: ModelsDevTable | undefined;
-let refreshing: Promise<void> | undefined;
+/** When the next refresh may start: a day after one, an hour after a failure. */
+let nextRefresh = 0;
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 /** The catalog in use: the refreshed copy once one was read, else the shipped one. */
 function current(): ModelsDevTable {
-  if (!refreshing)
-    refreshing = refreshModelsDev().catch((error: unknown) => console.warn("models.dev 刷新失败", error));
+  if (Date.now() >= nextRefresh) {
+    nextRefresh = Date.now() + DAY;
+    refreshModelsDev().catch((error: unknown) => {
+      nextRefresh = Date.now() + HOUR;
+      console.warn("models.dev 刷新失败", error);
+    });
+  }
   table ??= JSON.parse(MODELS_DEV_SNAPSHOT) as ModelsDevTable;
   return table;
 }
 
-const DAY = 24 * 60 * 60 * 1000;
-
 /**
  * Read the day's copy from the data home, or fetch a new one when it is older
- * than a day. `FORMICAND_MODEL_CATALOG_URL` names another address; empty turns
- * the refresh off (tests and offline hosts).
+ * than a day. `FORMICAND_MODEL_CATALOG_URL` names another address; empty, or
+ * `PI_OFFLINE=1` as tests and offline hosts set, turns the refresh off.
  */
 export async function refreshModelsDev(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const url = env.FORMICAND_MODEL_CATALOG_URL ?? "https://models.dev/api.json";
-  if (!url) return;
+  if (!url || env.PI_OFFLINE === "1") return;
   const file = join(formicandDataPaths(env).home, "cache", "models-dev.json");
   const saved = await stat(file).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
@@ -139,8 +147,10 @@ export async function refreshModelsDev(env: NodeJS.ProcessEnv = process.env): Pr
   if (!response.ok) throw new Error(`models.dev 返回 ${response.status}`);
   const next = trimModelsDev(await response.json());
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(`${file}.tmp`, JSON.stringify(next));
-  await rename(`${file}.tmp`, file);
+  // Two backends sharing a data home each write their own file and rename it over.
+  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(temporary, JSON.stringify(next));
+  await rename(temporary, file);
   table = next;
 }
 
@@ -157,7 +167,7 @@ function readTable(text: string): ModelsDevTable | undefined {
 /** For tests: use this table and skip the refresh. */
 export function useModelsDevTable(next: ModelsDevTable | undefined): void {
   table = next;
-  refreshing = next ? Promise.resolve() : undefined;
+  nextRefresh = next ? Infinity : 0;
 }
 
 /** The catalog's word on one model at one provider address, or undefined when it has none. */

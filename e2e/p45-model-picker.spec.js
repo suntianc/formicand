@@ -112,7 +112,7 @@ test("the reasoning rail follows each model's levels, keys move it, and a model 
   }
 });
 
-test("a model's supported levels are checked by hand for a relay and read from Pi for an official address", async ({
+test("a model's supported levels are checked by hand for a relay and read from models.dev for a known one", async ({
   page
 }) => {
   const provider = await modelProtocolFixture("openai-completions", () => ({ text: "档位已确认" }));
@@ -147,7 +147,7 @@ test("a model's supported levels are checked by hand for a relay and read from P
     await expect(page.locator("#model-menu .effort-notch")).toHaveCount(3);
     await page.keyboard.press("Escape");
 
-    // An official address is read from Pi's table and cannot be narrowed by hand.
+    // A model models.dev knows starts from its levels, which can still be changed by hand.
     await saveTestConnection(request, {
       profileName: "DeepSeek 官方",
       baseUrl: "https://api.deepseek.com",
@@ -158,11 +158,11 @@ test("a model's supported levels are checked by hand for a relay and read from P
     await page.reload();
     await selectProvider(page, "DeepSeek 官方");
     params = await openModelParams(page, "deepseek-v4-pro");
-    await expect(params.locator("[data-levels-source]")).toHaveText("官方 · 自动");
-    await expect(chips.and(page.locator(":checked"))).toHaveCount(3);
-    for (const level of ["off", "high", "max"]) {
+    await expect(params.locator("[data-levels-source]")).toHaveText("模型库 · 自动");
+    await expect(chips.and(page.locator(":checked"))).toHaveCount(4);
+    for (const level of ["off", "low", "high", "max"]) {
       await expect(params.locator(`[data-level-chips] input[value="${level}"]`)).toBeChecked();
-      await expect(params.locator(`[data-level-chips] input[value="${level}"]`)).toBeDisabled();
+      await expect(params.locator(`[data-level-chips] input[value="${level}"]`)).toBeEnabled();
     }
   } finally {
     await dashboard.stop();

@@ -63,8 +63,6 @@ export async function startDashboard({
       PI_CODING_AGENT_DIR: join(root, "pi"),
       PI_OFFLINE: "1",
       PI_TELEMETRY: "0",
-      // The backend reads the shipped models.dev copy and never refreshes it in tests.
-      FORMICAND_MODEL_CATALOG_URL: "",
       FORMICAND_WORKSPACE: workspaceRoot,
       FORMICAND_GLOBAL_INDEX: join(root, "global.json"),
       FORMICAND_CONFIG: join(root, "config.json"),

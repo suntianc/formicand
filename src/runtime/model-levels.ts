@@ -7,10 +7,11 @@ import type { PiThinkingLevel } from "./runtime-settings.js";
  *
  * 1. the provider's own `/models` entry, when it says (`reasoning_levels`,
  *    `supported_reasoning_levels`, `reasoning: false`);
- * 2. models.dev, at the provider with the connection's address or, when that
+ * 2. the levels chosen on the connection, when they were narrowed;
+ * 3. models.dev, at the provider with the connection's address or, when that
  *    one does not list the model, the same model at other providers
  *    (`models-dev.ts`);
- * 3. the levels chosen on the connection, all of them unless narrowed.
+ * 4. every level.
  *
  * Only levels Pi can send are kept; anything else a provider names is ignored.
  */
@@ -66,7 +67,8 @@ export async function modelLevels(input: {
   manual?: readonly PiThinkingLevel[];
 }): Promise<ModelLevels> {
   if (input.endpoint?.length) return { levels: [...input.endpoint], source: "endpoint" };
+  if (input.manual?.length) return { levels: [...input.manual], source: "manual" };
   const listed = modelsDevModel(input.baseUrl, input.model)?.levels;
   if (listed) return { levels: [...listed], source: "catalog" };
-  return { levels: [...(input.manual?.length ? input.manual : DEFAULT_LEVELS)], source: "manual" };
+  return { levels: [...DEFAULT_LEVELS], source: "manual" };
 }
