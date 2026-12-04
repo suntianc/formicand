@@ -1,3 +1,5 @@
+import { grantFiles } from "./grant-files.js";
+
 // One native connection per browser grant. Only the tab targeted by a command gets a page script.
 export function createBrowserGrant({
   host,
@@ -23,6 +25,7 @@ export function createBrowserGrant({
   updatePopup,
   ended
 }) {
+  const files = grantFiles(end);
   const native = chrome.runtime.connectNative(host);
   const sessions = new Map();
   const ids = new Map();
@@ -255,8 +258,16 @@ export function createBrowserGrant({
         return;
       }
       if (!s) throw Error("网页授权已结束");
+      // Even paste, select, show or same-document navigation expires earlier pixels.
+      if (!["observe", "screenshot", "click_at", "drag"].includes(message.command.operation)) s.shot = null;
       if (message.command.operation === "show") {
         await showPage(message.id, s);
+        return;
+      }
+      const answer = files.prepare(s.tabId, message);
+      if (answer) {
+        const result = await answer;
+        if (active) native.postMessage({ type: "reply", id: message.id, result });
         return;
       }
       const navigation = ["navigate", "back"].includes(message.command.operation);
@@ -296,6 +307,7 @@ export function createBrowserGrant({
       if (!s.ready || ids.get(message.command.pageId) !== s) throw Error("网页尚未就绪，请重新观察");
       await dispatch(s, message);
     } catch (error) {
+      files.discard(message.id);
       // A task tab that failed to load shows Chrome's error page, which no script can enter.
       let reason = error;
       if (s?.working && /error page/i.test(error.message)) {
@@ -338,7 +350,7 @@ export function createBrowserGrant({
       end(connected ? "disconnected" : "failed");
     });
     native.onMessage.addListener((message) => {
-      if (!active) return;
+      if (!active || files.receive(message)) return;
       if (message.type === "connected") {
         if (message.protocol !== 2) {
           handshake.reject(Error(chrome.i18n.getMessage("session_update_required")));

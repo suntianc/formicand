@@ -1,5 +1,24 @@
 import { z } from "zod";
 
+const size = z.int().min(1).max(100_000);
+export const handoffMedia = {
+  image: z.base64().max(10_000_000).optional(),
+  mimeType: z.literal("image/jpeg").optional(),
+  width: size.optional(),
+  height: size.optional(),
+  shotId: z.uuid().optional(),
+  download: z
+    .object({ downloadId: z.int().min(0), path: z.string().min(1).max(8192), filename: z.string().max(1024) })
+    .strict()
+    .optional()
+};
+const shotId = z.uuid().describe("From the latest screenshot; good for one action within 30 seconds");
+const pixel = z.int().min(0).max(100_000).describe("Screenshot pixel, the page's CSS pixel");
+export const expectDownload = z
+  .boolean()
+  .optional()
+  .describe("Wait for the file this click downloads and save it to the Task instead of the user's Downloads");
+
 // "Enter", "Shift+Tab", "Meta+A": modifiers, then one named key, letter or digit.
 const keys = z
   .string()
@@ -9,7 +28,7 @@ const keys = z
   )
   .describe('One key with optional modifiers, such as "Enter", "Shift+Tab" or "Meta+A"');
 
-/** Keyboard, scroll and navigation commands the extension sends as trusted input in a working tab. */
+/** Commands shared by both platforms, with each receiver's own page and control identifiers. */
 export function pageInput<E extends z.ZodType, P extends z.ZodType>(elementId: E, pageId: P) {
   const focus = elementId.optional().describe("Control to focus first; omit to use the focused element");
   return [
@@ -52,6 +71,52 @@ export function pageInput<E extends z.ZodType, P extends z.ZodType>(elementId: E
           }, "Expected a web URL without embedded credentials")
       })
       .strict(),
-    z.object({ operation: z.literal("back"), pageId }).strict()
+    z.object({ operation: z.literal("back"), pageId }).strict(),
+    z.object({ operation: z.literal("screenshot"), pageId }).strict(),
+    z
+      .object({
+        operation: z.literal("click_at"),
+        pageId,
+        shotId,
+        x: pixel,
+        y: pixel,
+        button: z.enum(["left", "right"]).optional(),
+        double: z.boolean().optional(),
+        expectDownload
+      })
+      .strict(),
+    z
+      .object({
+        operation: z.literal("drag"),
+        pageId,
+        shotId,
+        x: pixel,
+        y: pixel,
+        toX: pixel,
+        toY: pixel
+      })
+      .strict(),
+    z
+      .object({
+        operation: z.literal("upload"),
+        pageId,
+        elementId: elementId.describe("The file field or the button that opens the file chooser"),
+        paths: z
+          .array(z.string().min(1).max(4096))
+          .min(1)
+          .max(10)
+          .describe("Files in the project or Task folder")
+      })
+      .strict(),
+    z
+      .object({
+        operation: z.literal("dialog"),
+        pageId,
+        accept: z
+          .boolean()
+          .describe("OK or Cancel on the page's alert, confirm, prompt or leave-page dialog"),
+        text: z.string().max(4096).optional().describe("Answer to a prompt dialog")
+      })
+      .strict()
   ] as const;
 }

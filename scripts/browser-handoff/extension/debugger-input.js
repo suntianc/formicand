@@ -231,20 +231,38 @@ async function pressKey(tabId, press, mac) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function jpegWidth(base64) {
+function jpegSize(base64) {
   const bytes = Uint8Array.from(atob(base64.slice(0, 65536)), (c) => c.charCodeAt(0));
   for (let i = 2; i + 8 < bytes.length;) {
     const marker = bytes[i + 1];
     // Start-of-frame markers, the ones that carry the image size.
     if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
-      return (bytes[i + 7] << 8) | bytes[i + 8];
+      return { width: (bytes[i + 7] << 8) | bytes[i + 8], height: (bytes[i + 5] << 8) | bytes[i + 6] };
     i += 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
   }
   throw Error("截图格式无法识别");
 }
 
+// At fractional Windows display scales Chromium can round the two JPEG dimensions independently.
+async function resizeJpeg(data, width, height) {
+  const source = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + data)).blob());
+  const canvas = new OffscreenCanvas(width, height);
+  try {
+    canvas.getContext("2d").drawImage(source, 0, 0, width, height);
+  } finally {
+    source.close();
+  }
+  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+  const reader = new FileReader();
+  return new Promise((resolve, reject) => {
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** The visible part of the page as JPEG, one image pixel per CSS pixel, the unit input takes. */
-export async function captureViewport(tabId) {
+export async function captureViewport(tabId, exactSize) {
   const { cssVisualViewport: view } = await send(tabId, "Page.getLayoutMetrics");
   const width = Math.round(view.clientWidth),
     height = Math.round(view.clientHeight);
@@ -259,11 +277,14 @@ export async function captureViewport(tabId) {
   // A high-density display can return more pixels than CSS pixels; scale those back once per tab.
   const entry = tabs.get(tabId);
   let data = await shot(entry.shotScale ?? 1);
-  const actual = jpegWidth(data);
-  if (Math.abs(actual - width) > 1) {
-    entry.shotScale = ((entry.shotScale ?? 1) * width) / actual;
+  let actual = jpegSize(data);
+  if (Math.abs(actual.width - width) > 1) {
+    entry.shotScale = ((entry.shotScale ?? 1) * width) / actual.width;
     data = await shot(entry.shotScale);
+    if (exactSize) actual = jpegSize(data);
   }
+  if (exactSize && (actual.width !== width || actual.height !== height))
+    data = await resizeJpeg(data, width, height);
   return { data, width, height };
 }
 

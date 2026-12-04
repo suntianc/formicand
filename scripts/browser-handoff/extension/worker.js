@@ -146,11 +146,9 @@ function navigated(s, text) {
   );
 }
 // The page holds every command while its dialog waits, so the one in progress answers with it.
-// Only the Mac receiver has the dialog operation that answers it.
 onDialog((tabId, dialog) => {
   const s = owners.get(tabId);
-  if (macOS && s?.current)
-    reply(s, s.current, { ok: true, text: describeDialog(dialog), dispatchStatus: "sent" });
+  if (s?.current) reply(s, s.current, { ok: true, text: describeDialog(dialog), dispatchStatus: "sent" });
 });
 const inputDone = {
   upload: "文件已选择，请重新观察结果",
@@ -191,7 +189,7 @@ async function downloaded(s, id, url) {
 const shotMs = 30000;
 async function capture(s, id, epoch) {
   try {
-    const { data, width, height } = await captureViewport(s.tabId);
+    const { data, width, height } = await captureViewport(s.tabId, !macOS);
     if (s.epoch !== epoch) return reply(s, id, failure("页面已变化，请重新观察"));
     s.shot = { id: crypto.randomUUID(), epoch, at: Date.now() };
     reply(s, id, {
@@ -423,6 +421,7 @@ async function dispatch(s, message) {
     s.page.postMessage({
       ...message,
       trusted,
+      guardCoordinates: !macOS,
       cursor: !macOS ? "brief" : suppressed ? "none" : "hold"
     });
   } catch {

@@ -5,7 +5,14 @@ import { createServer, type Socket, type Server } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
 import { atomicWrite } from "../storage/atomic-file.js";
-import { pageInput } from "./browser-handoff-input.js";
+import { expectDownload, handoffMedia, pageInput } from "./browser-handoff-input.js";
+import {
+  readUploads,
+  saveHandoffDownload,
+  writeUploadParts,
+  type HandoffFiles
+} from "./browser-handoff-files.js";
+import { maxHandoffFrameBytes, writeMessage } from "./browser-handoff-wire.js";
 
 const pageId = z.string().uuid();
 const elementId = z.string().min(1).max(80);
@@ -39,7 +46,8 @@ export const handoffCommand = z.discriminatedUnion("operation", [
       pageId,
       elementId,
       button: z.enum(["left", "right"]).optional(),
-      double: z.boolean().optional()
+      double: z.boolean().optional(),
+      expectDownload
     })
     .strict(),
   z.object({ operation: z.literal("hover"), pageId, elementId }).strict(),
@@ -66,7 +74,8 @@ const replyMessage = z
         ok: z.boolean(),
         text: z.string().max(30000),
         dispatchStatus: z.enum(["sent", "not_sent", "unknown"]),
-        pageId: pageId.optional()
+        pageId: pageId.optional(),
+        ...handoffMedia
       })
       .strict()
   })
@@ -107,28 +116,42 @@ export function handoffFrame(value: unknown): Buffer {
   return Buffer.concat([size, data]);
 }
 export function receiveHandoffFrames(socket: Socket, receive: (value: unknown) => void) {
-  let buffer: Buffer = Buffer.alloc(0);
+  const header = Buffer.alloc(4);
+  let headerBytes = 0;
+  let frame: Buffer | undefined;
+  let received = 0;
   socket.on("data", (chunk: Buffer) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    while (buffer.length >= 4) {
-      const size = buffer.readUInt32LE();
-      if (!size || size > 256 * 1024) {
-        socket.destroy();
-        return;
+    let offset = 0;
+    while (offset < chunk.length && !socket.destroyed) {
+      if (!frame) {
+        const count = chunk.copy(header, headerBytes, offset, offset + 4 - headerBytes);
+        offset += count;
+        headerBytes += count;
+        if (headerBytes < 4) return;
+        const size = header.readUInt32LE();
+        if (!size || size > maxHandoffFrameBytes) {
+          socket.destroy();
+          return;
+        }
+        frame = Buffer.allocUnsafe(size);
+        headerBytes = 0;
       }
-      if (buffer.length < size + 4) return;
-      const frame = buffer.subarray(4, 4 + size);
-      buffer = buffer.subarray(4 + size);
+      const count = chunk.copy(frame, received, offset, offset + frame.length - received);
+      offset += count;
+      received += count;
+      if (received < frame.length) return;
       try {
         receive(JSON.parse(frame.toString("utf8")));
       } catch (error) {
         socket.destroy(error instanceof Error ? error : new Error("Invalid handoff frame"));
         return;
       }
-      if (socket.destroyed) return;
+      received = 0;
+      frame = undefined;
     }
   });
 }
+
 const uncertain = {
   ok: false,
   text: "连接或当前操作已中断。重新观察页面后再决定下一步。",
@@ -152,7 +175,8 @@ export class BrowserHandoff {
   constructor(
     private readonly directory: string,
     private label: string,
-    private readonly workspace?: string
+    private readonly workspace?: string,
+    private readonly files?: HandoffFiles
   ) {}
   get connectionLost(): boolean {
     return this.disconnected;
@@ -415,14 +439,19 @@ export class BrowserHandoff {
     }
     if (!page || this.closed) throw new Error("标签页标识已失效，请重新 list 并 observe 后再操作");
     if (page.pending) throw new Error("此页仍有操作执行中");
-    return new Promise<Reply>((resolve) => {
+    const uploads = command.operation === "upload" ? await readUploads(this.files, command.paths) : undefined;
+    signal?.throwIfAborted();
+    if (page.socket.destroyed) throw Error("浏览器连接中断，请重新观察");
+    const expectFile = "expectDownload" in command && command.expectDownload === true;
+    const startedAt = Date.now();
+    const result = await new Promise<Reply>((resolve) => {
       const id = randomUUID();
       // An outstanding write may have reached the page. End this grant on cancellation.
       const stop = () => {
         page.socket.destroy();
         finish(uncertain);
       };
-      const timer = setTimeout(stop, 12000);
+      const timer = setTimeout(stop, uploads || expectFile ? 45_000 : 12_000);
       const finish = (reply: Reply) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", stop);
@@ -431,8 +460,19 @@ export class BrowserHandoff {
       };
       page.pending = { id, finish };
       signal?.addEventListener("abort", stop, { once: true });
-      page.socket.write(handoffFrame({ type: "command", id, command }));
+      const input =
+        command.operation === "upload" && uploads
+          ? writeUploadParts(page.socket, id, command, uploads)
+          : command;
+      writeMessage(page.socket, { type: "command", id, command: input });
     });
+    if (result.ok && result.download) {
+      if (!expectFile)
+        return { ok: false, text: "此操作没有请求下载文件", dispatchStatus: "unknown" } as const;
+      const { download, ...reply } = result;
+      return saveHandoffDownload(this.files, page.socket, reply, download, startedAt, signal);
+    }
+    return result;
   }
   async close() {
     this.closed = true;

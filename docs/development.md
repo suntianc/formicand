@@ -78,7 +78,7 @@ Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 
 
 [项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询与票据写入逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/gui/computer-use.ts) 管理授权与操作队列，[观察](../src/gui/computer-observation.ts)、[等待](../src/gui/computer-wait.ts) 和 [动作投递](../src/gui/computer-dispatch.ts) 在该队列内执行。
 
-Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识；扩展和客户端都不提供结束控制，停 Agent 靠停任务。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
+两端的接收端共用[后台输入格式](../src/gui/browser-handoff-input.ts)及[上传和下载处理](../src/gui/browser-handoff-files.ts)。Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识；扩展和客户端都不提供结束控制，停 Agent 靠停任务。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
 
 macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩展和 Chrome 应用商店版的 Native Messaging 来源。macOS 的[通信宿主](../src/gui/browser-handoff-host.ts)也校验调用来源。
 
