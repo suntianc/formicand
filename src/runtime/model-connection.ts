@@ -132,7 +132,6 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
     const model = createFormicandModel({
       ...input,
       api: profile.api,
-      thinkingFormat: profile.thinkingFormat,
       baseUrl: url.href,
       maxTokens: profile.mainMaxTokens,
       contextWindow: profile.contextWindow,
@@ -264,7 +263,6 @@ export function roleCompletion(selection: ResolvedModelRole): SummaryCompletion 
       baseUrl: selection.baseUrl,
       connectionId: selection.connectionId,
       api: selection.profile.api,
-      thinkingFormat: selection.profile.thinkingFormat,
       model: selection.model,
       maxTokens: selection.profile.mainMaxTokens,
       contextWindow: selection.profile.contextWindow,

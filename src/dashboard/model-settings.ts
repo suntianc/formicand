@@ -35,7 +35,6 @@ const ENVIRONMENT_KEYS = [
   "FORMICAND_SUPPORTS_IMAGES",
   "FORMICAND_MODEL_API",
   "FORMICAND_SUPPORTS_PROMPT_CACHE_KEY",
-  "FORMICAND_THINKING_FORMAT",
   "FORMICAND_CONTEXT_WINDOW"
 ];
 
@@ -177,7 +176,6 @@ export function createModelSettings(
       return testModelConnection({
         ...(saved ?? NEW_CONNECTION_PROFILE),
         api: provider.api,
-        thinkingFormat: provider.thinkingFormat,
         supportsPromptCacheKey: provider.saved?.supportsPromptCacheKey ?? false,
         baseUrl: provider.baseUrl,
         model,

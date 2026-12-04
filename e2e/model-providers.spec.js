@@ -473,48 +473,6 @@ test("composer reasoning level is sent with the selected Main request", async ({
   }
 });
 
-test("thinking format belongs to its provider and a new provider starts on automatic detection", async ({
-  page
-}) => {
-  const dashboard = await startDashboard();
-  const request = pageRequest(page, dashboard.base);
-  try {
-    await saveTestConnection(request, {
-      profileName: "GLM gateway",
-      baseUrl: "https://gateway.example/v1",
-      model: "glm-fixture",
-      apiKey: "local-fixture-key"
-    });
-    await saveTestConnection(request, {
-      profileName: "Other gateway",
-      baseUrl: "https://other.example/v1",
-      model: "other-fixture",
-      apiKey: "local-fixture-key",
-      activate: false
-    });
-    await page.goto(dashboard.base);
-    const panel = await selectProvider(page, "GLM gateway");
-    await panel.locator(".provider-advanced > summary").click();
-    const format = panel.locator('[data-field="thinkingFormat"]');
-    await expect(format).toHaveValue("auto");
-    await format.selectOption("zai");
-    await saveProviderEdits(page);
-    await expect(page.locator("[data-provider-save]")).toBeHidden();
-    await page.reload();
-    await selectProvider(page, "Other gateway");
-    await panel.locator(".provider-advanced > summary").click();
-    await expect(format).toHaveValue("auto");
-    await selectProvider(page, "GLM gateway");
-    await panel.locator(".provider-advanced > summary").click();
-    await expect(format).toHaveValue("zai");
-    const status = (await request("/api/model-settings")).body;
-    expect(status.providers.find((entry) => entry.name === "GLM gateway").thinkingFormat).toBe("zai");
-    expect(status.providers.find((entry) => entry.name === "Other gateway").thinkingFormat).toBe("auto");
-  } finally {
-    await dashboard.stop();
-  }
-});
-
 for (const viewport of [
   { width: 1440, height: 900 },
   { width: 320, height: 568 }

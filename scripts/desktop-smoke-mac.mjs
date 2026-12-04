@@ -539,7 +539,6 @@ async function runSmoke() {
         baseUrl: endpoint,
         configured: true,
         supportsPromptCacheKey: false,
-        thinkingFormat: "auto",
         models: [
           {
             id: "desktop-fixture",

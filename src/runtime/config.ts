@@ -9,7 +9,6 @@ import { validateRoleModelConfig, type RoleModelConfig } from "./role-models.js"
 import { parseUtilityModel, type UtilityModelSettings } from "./utility-model.js";
 import {
   normalizeModelApi,
-  normalizeThinkingFormat,
   normalizeContextWindow,
   type RuntimeSettingsConfig
 } from "./runtime-settings.js";
@@ -82,7 +81,6 @@ export function readFormicandConfig(
   const config = value as FormicandConfig;
   validateWebSearchConfig(config);
   normalizeModelApi(config.api);
-  normalizeThinkingFormat(config.thinkingFormat);
   normalizeContextWindow(config.contextWindow);
   proxyEnvironment(config, {});
   if (config.modelProviders) modelProviders(config);

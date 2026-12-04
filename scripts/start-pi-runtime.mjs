@@ -6,7 +6,6 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   configuredReasoningEffort,
-  configuredThinkingFormat,
   configuredSupportsReasoningEffort,
   configuredSupportsPromptCacheKey,
   normalizeReasoningEffort,
@@ -85,7 +84,6 @@ export async function startPi() {
     const thinkingIndex = optionArgs.lastIndexOf("--thinking");
     let thinkingLevel;
     let supportsReasoningEffort;
-    let thinkingFormat;
     let supportsPromptCacheKey;
     try {
       if (thinkingIndex >= 0) {
@@ -98,7 +96,6 @@ export async function startPi() {
         thinkingLevel = configuredReasoningEffort(runtimeEnv);
       }
       supportsReasoningEffort = configuredSupportsReasoningEffort(runtimeEnv);
-      thinkingFormat = configuredThinkingFormat(runtimeEnv);
       supportsPromptCacheKey = configuredSupportsPromptCacheKey(runtimeEnv);
     } catch (error) {
       console.error(`Invalid Formicand reasoning configuration: ${error.message}`);
@@ -176,7 +173,6 @@ export async function startPi() {
       configuredModel = mainRole.model;
       if (thinkingIndex < 0) thinkingLevel = mainRole.thinkingLevel;
       supportsReasoningEffort = mainRole.profile.supportsReasoningEffort;
-      thinkingFormat = mainRole.profile.thinkingFormat ?? "auto";
       supportsPromptCacheKey = mainRole.profile.supportsPromptCacheKey;
     }
 
@@ -275,7 +271,6 @@ export async function startPi() {
       FORMICAND_MODEL: configuredModel,
       FORMICAND_CONNECTION_ID: roleEnv.FORMICAND_CONNECTION_ID ?? connectionId,
       FORMICAND_REASONING_EFFORT: thinkingLevel,
-      FORMICAND_THINKING_FORMAT: roleEnv.FORMICAND_THINKING_FORMAT ?? thinkingFormat,
       FORMICAND_SUPPORTS_REASONING_EFFORT: supportsReasoningEffort ? "1" : "0",
       FORMICAND_SUPPORTS_PROMPT_CACHE_KEY: supportsPromptCacheKey ? "1" : "0",
       FORMICAND_WORKSPACE: workspaceRoot,

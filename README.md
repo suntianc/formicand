@@ -182,7 +182,7 @@ A connection has four core parts:
 | API key     | The key for that service                                                          |
 | Format      | `openai-responses`, `openai-completions` or `anthropic-messages`                  |
 
-- **Settings → Models** manages providers and per-model parameters (context window, output limit, reasoning effort, image input). Reasoning levels come from the provider's model list, then the open [models.dev](https://models.dev) catalog, else you pick them. A bare domain appends `/v1` automatically (`anthropic-messages` never appends a path). Click **Save** after editing provider details.
+- **Settings → Models** manages providers and per-model parameters (context window, output limit, reasoning effort, image input). Reasoning levels come from the provider's model list, then the open [models.dev](https://models.dev) catalog, else you pick them. How reasoning is asked for follows the address and model, as in Pi's built-in provider tables, plus `enable_thinking` for Alibaba Model Studio and SiliconFlow and `thinking` for Volcengine Ark; others get `reasoning_effort`. A bare domain appends `/v1` automatically (`anthropic-messages` never appends a path). Click **Save** after editing provider details.
 - A model or provider actively used by an Agent or as the utility model cannot be deleted or disabled until reassigned under **Settings → Agents** or **Settings → General**.
 - **Settings → Agents** includes three built-in Agents whose core duties, permissions and tools are fixed, while models, reasoning effort, skills, MCP servers and extra prompts can be customized globally or per project:
 
@@ -228,17 +228,16 @@ Single-connection configuration:
 
 These fields work at the top level of a single connection and on every model under `modelProviders`:
 
-| Field                                 | Meaning                                                                                                                                                                                                                                        |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api`                                 | Format. Defaults to `openai-completions`                                                                                                                                                                                                       |
-| `supportsImages`                      | Send images to the model. Default `false`                                                                                                                                                                                                      |
-| `reasoningEffort`                     | `off`, `low`, `medium`, `high`, `xhigh` or `max`; a level the model lacks becomes the next one up, else down                                                                                                                                   |
-| `supportsReasoningEffort`             | Send the effort field. Default `false`                                                                                                                                                                                                         |
-| `thinkingFormat`                      | `auto` (default), `openai`, `zai`, `qwen` or `deepseek`; Chat Completions only. `auto` picks by address and model: Kimi, Xiaomi, Alibaba Model Studio, SiliconFlow and Volcengine Ark get their own thinking switch, others `reasoning_effort` |
-| `supportsPromptCacheKey`              | Send `prompt_cache_key` to third-party services. Default `false`                                                                                                                                                                               |
-| `contextWindow`                       | Context budget, `256000` tokens by default, used for compaction and never sent                                                                                                                                                                 |
-| `mainMaxTokens` / `subagentMaxTokens` | Output limit per turn; `8192` on new connections                                                                                                                                                                                               |
-| `workspaceRoot`                       | Task data directory; an absolute path is recommended                                                                                                                                                                                           |
+| Field                                 | Meaning                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `api`                                 | Format. Defaults to `openai-completions`                                                                     |
+| `supportsImages`                      | Send images to the model. Default `false`                                                                    |
+| `reasoningEffort`                     | `off`, `low`, `medium`, `high`, `xhigh` or `max`; a level the model lacks becomes the next one up, else down |
+| `supportsReasoningEffort`             | Send the effort field. Default `false`                                                                       |
+| `supportsPromptCacheKey`              | Send `prompt_cache_key` to third-party services. Default `false`                                             |
+| `contextWindow`                       | Context budget, `256000` tokens by default, used for compaction and never sent                               |
+| `mainMaxTokens` / `subagentMaxTokens` | Output limit per turn; `8192` on new connections                                                             |
+| `workspaceRoot`                       | Task data directory; an absolute path is recommended                                                         |
 
 On connections without image support, image tools report "the current model does not support images", and browser/computer tool groups are not offered.
 

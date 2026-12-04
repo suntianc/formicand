@@ -407,8 +407,7 @@ test("an automatic thinking format follows Pi's entry, else the address's switch
     const ark = compat("https://ark.cn-beijing.volces.com/api/v3", "glm-5.3-flash-260828");
     assert.equal(ark.thinkingFormat, "deepseek");
     assert.equal(ark.supportsReasoningEffort, true);
-    // The connection's own choice, another protocol or an unknown address are left alone.
-    assert.equal(compat(dashscope, "qwen3.6-27b", { thinkingFormat: "openai" }).thinkingFormat, "openai");
+    // Another protocol or an unknown address are left alone.
     assert.equal(compat(dashscope, "qwen3.6-27b", { api: "openai-responses" }).thinkingFormat, undefined);
     assert.equal(compat("https://gateway.example/v1", "qwen3.6-27b").thinkingFormat, undefined);
     // The switch never sends reasoning_effort where the connection turned it off.

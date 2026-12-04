@@ -32,7 +32,6 @@ const connection = (id, name, model, apiKey, extra = {}) => ({
   model,
   apiKey,
   api: "openai-completions",
-  thinkingFormat: "auto",
   reasoningEffort: "low",
   supportsReasoningEffort: true,
   supportsPromptCacheKey: false,

@@ -5,7 +5,6 @@
   "model": "your-model-id",
   "supportsImages": false,
   "reasoningEffort": "off",
-  "thinkingFormat": "auto",
   "supportsReasoningEffort": false,
   "supportsPromptCacheKey": false,
   "workspaceRoot": ".tmp",
