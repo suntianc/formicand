@@ -315,7 +315,7 @@ export function createDevelopmentReviewStartService({
       const reason = await selfCheckRefusal(projectId, record, current.commit);
       if (reason)
         throw conflict(
-          `这次改动须独立审查，不能只靠自查：${reason}。改用 review_plan channel=independent，再 freeze_candidate`,
+          `这次改动须独立审查，不能只靠自查：${reason}。改用 freeze_candidate 送独立审查`,
           "independent_review_required"
         );
     }

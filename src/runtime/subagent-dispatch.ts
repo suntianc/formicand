@@ -293,7 +293,7 @@ export class SubagentDispatchService {
     const developmentId = continued?.developmentId ?? requestedDevelopment;
     const development = developmentId ? await this.ports.development?.({ taskId, developmentId }) : undefined;
     if (developmentId && !development?.directory)
-      throw new Error(`需求 ${developmentId} 没有本机就绪的现场；先 ensure_workspace 再派单`);
+      throw new Error(`需求 ${developmentId} 没有本机就绪的现场；先用同一需求的 create 接上它再派单`);
     const requestedTicket = request.ticketId?.trim() || undefined;
     if (continued && requestedTicket && continued.ticketId !== requestedTicket)
       throw new Error(`工作项 ${request.continueCallId} 不是票 ${requestedTicket} 的 Executor`);

@@ -200,25 +200,21 @@ test(
       const checkout = development.workspace.directory;
       await writeFile(join(checkout, "list.txt"), change);
       await git(checkout, ["commit", "-am", title]);
-      await tool.execute({
-        action: "review_plan",
-        developmentId: development.developmentId,
-        channel: "self",
-        basis: "小改动自检",
-        checks: [{ name: "list", command: "cat list.txt", exitCode: 0, output: change }]
-      });
-      return { developmentId: development.developmentId, checkout };
+      // Main's own checks go with its first merge request.
+      const checks = [{ name: "list", command: "cat list.txt", exitCode: 0, output: change }];
+      return { developmentId: development.developmentId, checkout, checks };
     };
     const mergeChecks = [{ name: "list", command: "test -f list.txt" }];
     // Main's merge request returns while the checks run; the outcome is read back once they end.
     const settled = async (requested) => {
       assert.equal(requested.pending, true, JSON.stringify(requested));
       for (;;) {
-        const { merges } = await tool.execute({
-          action: "merge_status",
-          developmentId: requested.merge.developmentId
+        const { view } = await tool.execute({
+          action: "get",
+          developmentId: requested.merge.developmentId,
+          full: true
         });
-        const merge = merges.find((entry) => entry.mergeId === requested.merge.mergeId);
+        const merge = view.merges.find((entry) => entry.mergeId === requested.merge.mergeId);
         if (!["waiting", "applying"].includes(merge.state)) return { merge };
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
@@ -230,6 +226,8 @@ test(
       await tool.execute({
         action: "request_merge",
         developmentId: quiet.developmentId,
+        checks: quiet.checks,
+        basis: "小改动自检",
         ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
         mergeChecks
       })
@@ -246,6 +244,7 @@ test(
       await tool.execute({
         action: "request_merge",
         developmentId: noisy.developmentId,
+        checks: noisy.checks,
         ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
         mergeChecks: [{ name: "fails", command: "false" }]
       })
@@ -306,7 +305,7 @@ test(
     assert.equal(merged.merge.acceptance.retro.signals.failedMerges, 1);
     assert.notEqual(merged.merge.acceptance.approvedCommit, merged.merge.candidate.commit);
     assert.match(await git(directory, ["show", `main:${PITFALLS_INDEX}`]).then((r) => r.stdout), /Pitfalls/);
-    const { view } = await tool.execute({ action: "delivery_status", developmentId: noisy.developmentId });
+    const { view } = await tool.execute({ action: "get", developmentId: noisy.developmentId, full: true });
     assert.equal(view.retro.outcome, "pitfalls", "the delivery shows the retro");
 
     // The retro's environment improvement is a new requirement, and the next step after the merge.
@@ -340,17 +339,11 @@ test(
     });
     await writeFile(join(nested.workspace.directory, "list.txt"), "precheck\n");
     await git(nested.workspace.directory, ["commit", "-am", "precheck"]);
-    await tool.execute({
-      action: "review_plan",
-      developmentId: nested.developmentId,
-      channel: "self",
-      basis: "小改动自检",
-      checks: [{ name: "list", command: "cat list.txt", exitCode: 0, output: "precheck" }]
-    });
     await assert.rejects(
       tool.execute({
         action: "request_merge",
         developmentId: nested.developmentId,
+        checks: [{ name: "list", command: "cat list.txt", exitCode: 0, output: "precheck" }],
         ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
         mergeChecks,
         retro: { nothing: "没有坑", improvements: [{ title: "再改", content: "再改" }] }
@@ -360,6 +353,16 @@ test(
 
     // Anything outside the pitfalls after approval still voids it.
     const third = await selfChecked("第三项", "1\n2\n3\n4\n");
+    // The checks are recorded with the request even when it is refused for its missing ledger.
+    await assert.rejects(
+      tool.execute({
+        action: "request_merge",
+        developmentId: third.developmentId,
+        checks: third.checks,
+        mergeChecks
+      }),
+      /合入前更新这条需求的台账/
+    );
     await writeFile(join(third.checkout, "list.txt"), "changed after the self-check\n");
     await git(third.checkout, ["commit", "-am", "late change"]);
     await assert.rejects(

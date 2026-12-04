@@ -414,11 +414,12 @@ for (const engine of PROJECT_DATA_ENGINES) {
         token: instance.value.token
       });
       const status = await tool.execute({
-        action: "merge_status",
-        developmentId: mainDevelopment.developmentId
+        action: "get",
+        developmentId: mainDevelopment.developmentId,
+        full: true
       });
-      assert.equal(status.merges[0].mergeId, mainMerged.mergeId);
-      assert.equal(status.merges[0].receipt.mergedCommit, mainMerged.mergeCommit);
+      assert.equal(status.view.merges[0].mergeId, mainMerged.mergeId);
+      assert.equal(status.view.merges[0].receipt.mergedCommit, mainMerged.mergeCommit);
       const toolRetry = await tool.execute({
         action: "request_merge",
         developmentId: mainDevelopment.developmentId,

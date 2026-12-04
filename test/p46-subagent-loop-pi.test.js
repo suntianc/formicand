@@ -318,18 +318,7 @@ test(
             }
             if (step === 3) {
               assert.match(lastToolText(body), /COLLECTED_A/);
-              return {
-                name: "project_development",
-                arguments: {
-                  action: "review_plan",
-                  developmentId,
-                  channel: "independent",
-                  basis: "实现结果需要独立核验",
-                  checks: [
-                    { name: "自检：文件存在", command: "cat impl.txt", exitCode: 0, output: "impl v1" }
-                  ]
-                }
-              };
+              return { name: "project_development", arguments: { action: "get", developmentId } };
             }
             if (step === 4)
               return {
@@ -338,13 +327,14 @@ test(
                   action: "freeze_candidate",
                   developmentId,
                   kind: "independent",
+                  basis: "实现结果需要独立核验",
                   authorCallId: calls.a.callId
                 }
               };
             if (step === 5) {
               const review = toolJson(body).review;
               reviewIds.first = review.reviewId;
-              candidate1 = review.candidate.commit;
+              candidate1 = review.commit;
               // The Executor checkout advances after the freeze. The Reviewer
               // must still examine the frozen candidate, not this newer commit.
               return {

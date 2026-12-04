@@ -36,7 +36,7 @@ The registry is a table under a `## 文档` heading in the project's root `AGENT
 
 ## When a final review refuses for the registry
 
-On the full route the program checks the registry before the final review, as Workloop does; fix it with a fix ticket, then freeze the final review again. A quick change is not checked: hold it to these rules yourself before `review_plan`.
+On the full route the program checks the registry before the final review, as Workloop does; fix it with a fix ticket, then freeze the final review again. A quick change is not checked: hold it to these rules yourself before `request_merge`.
 
 - **No registry yet**: build it. Register every document in the repository; classify each by its path and first lines, and mark what you cannot place `unsorted`. Change and delete nothing else.
 - **Unregistered**: for each document the requirement added, delete it if it is a process document, else add a row.

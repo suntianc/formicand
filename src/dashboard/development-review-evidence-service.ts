@@ -311,7 +311,10 @@ export function createDevelopmentReviewEvidenceService({
     if (!fact.workspace) throw conflict("审查工作项没有独立现场", "review_site_missing");
     const development = await service.getDevelopment(projectId, review.developmentId, ports.backendId);
     if (!development.workspace)
-      throw conflict("开发记录没有就绪的本机现场；先 ensure_workspace", "review_workspace_not_ready");
+      throw conflict(
+        "开发记录没有就绪的本机现场；先用同一需求的 create 接上这条开发记录",
+        "review_workspace_not_ready"
+      );
     // The Coordinator derives a work item's site beside its integration
     // checkout; any other directory is not that item's own site.
     const derived = join(dirname(development.workspace.directory), "work-items", fact.callId);

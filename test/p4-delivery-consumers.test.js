@@ -427,8 +427,9 @@ test(
       token: instance.token
     });
     const toolView = await tool.execute({
-      action: "delivery_status",
-      developmentId: reviewed.developmentId
+      action: "get",
+      developmentId: reviewed.developmentId,
+      full: true
     });
     assert.equal(toolView.view.delivery.mergedCommit, reviewedMerge.mergeCommit);
     assert.equal(toolView.view.roles[1].callId, "call-reviewer");
@@ -436,8 +437,9 @@ test(
     assert.equal(toolView.view.diff.candidateCommit, reviewedCandidate);
     assert.deepEqual(toolView.view.diff.files, [{ path: "report.txt", additions: 1, deletions: 0 }]);
     const toolByRequirement = await tool.execute({
-      action: "delivery_status",
-      requirementId: internalRequirementId
+      action: "get",
+      developmentId: quick.developmentId,
+      full: true
     });
     assert.equal(toolByRequirement.view.delivery.mergedCommit, quickMerge.mergeCommit);
   }
