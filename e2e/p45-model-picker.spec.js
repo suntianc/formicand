@@ -133,7 +133,13 @@ test("a model's supported levels are checked by hand for a relay and read from m
     let params = await openModelParams(page, "relay-model");
     const chips = params.locator("[data-level-chips] input");
     await expect(chips).toHaveCount(6);
-    await expect(params.locator("[data-levels-source]")).toBeHidden();
+    // A service sent no reasoning parameter has no levels to choose.
+    const sends = params.locator('[data-model-switch="supportsReasoningEffort"]');
+    await sends.click();
+    await expect(chips.first()).toBeDisabled();
+    await expect(params.locator('[data-model-field="reasoningEffort"]')).toBeDisabled();
+    await sends.click();
+    await expect(chips.first()).toBeEnabled();
 
     // A relay names no levels: the person narrows them by hand.
     await params.locator('.level-chip:has([value="xhigh"])').click();
@@ -163,7 +169,6 @@ test("a model's supported levels are checked by hand for a relay and read from m
     await page.reload();
     await selectProvider(page, "DeepSeek 官方");
     params = await openModelParams(page, "deepseek-v4-pro");
-    await expect(params.locator("[data-levels-source]")).toHaveText("模型库 · 自动");
     await expect(chips.and(page.locator(":checked"))).toHaveCount(4);
     for (const level of ["off", "low", "high", "max"]) {
       await expect(params.locator(`[data-level-chips] input[value="${level}"]`)).toBeChecked();

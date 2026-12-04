@@ -135192,6 +135192,3197 @@
               "fontWeight": "normal"
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "osizS",
+          "x": 12340,
+          "y": 7313,
+          "name": "设置 · 模型 · 模型参数（重设计）",
+          "theme": {
+            "mode": "light"
+          },
+          "fill": "#E9EAF0",
+          "gap": 60,
+          "padding": 60,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Ir7ow",
+              "name": "Dialog 模型参数",
+              "clip": true,
+              "width": 520,
+              "fill": "$v2-overlay",
+              "cornerRadius": 14,
+              "stroke": "$v2-overlay-edge",
+              "strokeWidth": 1,
+              "effect": {
+                "type": "shadow",
+                "shadowType": "outer",
+                "color": "$v2-overlay-shadow",
+                "offset": {
+                  "x": 0,
+                  "y": 16
+                },
+                "blur": 48
+              },
+              "layout": "vertical",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "WxjkF",
+                  "name": "Head",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "padding": [
+                    20,
+                    20,
+                    16,
+                    24
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "goIOo",
+                      "name": "HeadText",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 2,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "zdVcl",
+                          "name": "Title",
+                          "fill": "$v2-text",
+                          "content": "gpt-6.1-terra",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 17,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "P8o08",
+                          "name": "Provider",
+                          "fill": "$v2-text-3",
+                          "content": "OpenAI",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "gQJNh",
+                      "name": "Close",
+                      "width": 28,
+                      "height": 28,
+                      "cornerRadius": 7,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "e5IsG8",
+                          "name": "i-x",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "x",
+                          "library": "lucide",
+                          "fill": "$v2-text-3"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "gsbOq",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 22,
+                  "padding": [
+                    4,
+                    24,
+                    20,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "TISCj",
+                      "name": "Section 上下文",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "z99c5",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "tbKI1",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "上下文与输出",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "KMksj",
+                              "name": "i-info",
+                              "width": 13,
+                              "height": 13,
+                              "icon": "info",
+                              "library": "lucide",
+                              "fill": "$v2-text-3"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "r7I3yo",
+                          "name": "Field 上下文窗口",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Y32ZC5",
+                              "name": "Label",
+                              "fill": "$v2-text",
+                              "content": "上下文窗口",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "hWdTb",
+                              "name": "Input",
+                              "width": "fill_container",
+                              "height": 36,
+                              "fill": "$v2-track",
+                              "cornerRadius": 8,
+                              "stroke": "$v2-line",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10,
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "wacaH",
+                                  "name": "Value",
+                                  "fill": "$v2-text",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "1,050,000",
+                                  "fontFamily": "JetBrains Mono",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Z9Qpo",
+                                  "name": "Suffix",
+                                  "fill": "$v2-text-3",
+                                  "content": "tokens",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "dIwTS",
+                                  "name": "AutoTag",
+                                  "fill": "$v2-chip",
+                                  "cornerRadius": 5,
+                                  "gap": 3,
+                                  "padding": [
+                                    2,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "ZXfir",
+                                      "name": "i-sparkles",
+                                      "width": 11,
+                                      "height": 11,
+                                      "icon": "sparkles",
+                                      "library": "lucide",
+                                      "fill": "$v2-text-3"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "l58y3m",
+                                      "name": "AutoLabel",
+                                      "fill": "$v2-text-3",
+                                      "content": "自动",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ga6dz",
+                          "name": "OutputRow",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "mmZSq",
+                              "name": "Field Main 每次输出上限",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 6,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "UBqgF",
+                                  "name": "Label",
+                                  "fill": "$v2-text",
+                                  "content": "Main 每次输出上限",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "kUJcQ",
+                                  "name": "Input",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "fill": "$v2-track",
+                                  "cornerRadius": 8,
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": 1,
+                                  "gap": 8,
+                                  "padding": [
+                                    0,
+                                    10,
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "B3MMch",
+                                      "name": "Value",
+                                      "fill": "$v2-text",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "65,536",
+                                      "fontFamily": "JetBrains Mono",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "TTyC6",
+                                      "name": "AutoTag",
+                                      "fill": "$v2-chip",
+                                      "cornerRadius": 5,
+                                      "gap": 3,
+                                      "padding": [
+                                        2,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "B0biG",
+                                          "name": "i-sparkles",
+                                          "width": 11,
+                                          "height": 11,
+                                          "icon": "sparkles",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "N3gdHh",
+                                          "name": "AutoLabel",
+                                          "fill": "$v2-text-3",
+                                          "content": "自动",
+                                          "fontFamily": "Noto Sans SC",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "j8MSw",
+                              "name": "Field 子 Agent 每次输出上限",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 6,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "eb9Ua",
+                                  "name": "Label",
+                                  "fill": "$v2-text",
+                                  "content": "子 Agent 每次输出上限",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "DRTTw",
+                                  "name": "Input",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "fill": "$v2-track",
+                                  "cornerRadius": 8,
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": 1,
+                                  "gap": 8,
+                                  "padding": [
+                                    0,
+                                    10,
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "v4sge",
+                                      "name": "Value",
+                                      "fill": "$v2-text",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "32,000",
+                                      "fontFamily": "JetBrains Mono",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "QUALn",
+                                      "name": "ResetField",
+                                      "width": 22,
+                                      "height": 22,
+                                      "cornerRadius": 5,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "EsAiB",
+                                          "name": "i-rotate-ccw",
+                                          "width": 13,
+                                          "height": 13,
+                                          "icon": "rotate-ccw",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "kJh39",
+                      "name": "Section 推理",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Pgy8Z",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Lb5Wg",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "推理",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "cQeV9",
+                          "name": "Switch 发送推理强度参数",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            2,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "RDr22",
+                              "name": "SwitchText",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "WwxfJ",
+                                  "name": "LabelRow",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "d6r8qM",
+                                      "name": "Label",
+                                      "fill": "$v2-text",
+                                      "content": "发送推理强度参数",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "icon",
+                                      "id": "jXsJf",
+                                      "name": "i-info",
+                                      "width": 13,
+                                      "height": 13,
+                                      "icon": "info",
+                                      "library": "lucide",
+                                      "fill": "$v2-text-3"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "fkvTU",
+                              "name": "Toggle",
+                              "width": 36,
+                              "height": 20,
+                              "fill": "$v2-primary",
+                              "cornerRadius": 10,
+                              "stroke": "$v2-line",
+                              "padding": 2,
+                              "justifyContent": "end",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "ellipse",
+                                  "id": "M93umw",
+                                  "name": "Knob",
+                                  "fill": "$v2-on-primary",
+                                  "width": 16,
+                                  "height": 16
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "AYhtl",
+                          "name": "Levels",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "fg0nZ",
+                              "name": "LevelSegments",
+                              "width": "fill_container",
+                              "fill": "$v2-track",
+                              "cornerRadius": 9,
+                              "gap": 3,
+                              "padding": 3,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "sHtVE",
+                                  "name": "Level 关闭",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "Hw3Bc",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "关闭",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "R7V1Rx",
+                                  "name": "Level 低",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "t0Dem",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "低",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "C5neIi",
+                                  "name": "Level 中",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "g3gLK",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "中",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "mRK8V",
+                                  "name": "Level 高",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "Kymi2",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "高",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "B576BY",
+                                  "name": "Level 极高",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "ehOaw",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "极高",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Her7s",
+                                  "name": "Level 最大",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "cornerRadius": 7,
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "Ppn04",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text-3",
+                                      "content": "最大",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "WqPfR",
+                          "name": "DefaultRow",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "zvH9W",
+                              "name": "Label",
+                              "fill": "$v2-text",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "默认强度",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "E7Gsqi",
+                              "name": "Select",
+                              "width": 132,
+                              "height": 32,
+                              "fill": "$v2-track",
+                              "cornerRadius": 8,
+                              "stroke": "$v2-line",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10,
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "e8tqk",
+                                  "name": "SelectValue",
+                                  "fill": "$v2-text",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "中",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "eiqV1",
+                                  "name": "i-chevron-down",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$v2-text-3"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "n7H3vD",
+                      "name": "Section 能力",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "t2xB37",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "hmzf4",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "能力",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "K5wjhc",
+                          "name": "Switch 图片输入",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            2,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Ro9UZ",
+                              "name": "SwitchText",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "ZiJlN",
+                                  "name": "LabelRow",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "mcgTu",
+                                      "name": "Label",
+                                      "fill": "$v2-text",
+                                      "content": "图片输入",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "PyoiH",
+                                      "name": "AutoTag",
+                                      "fill": "$v2-chip",
+                                      "cornerRadius": 5,
+                                      "gap": 3,
+                                      "padding": [
+                                        1,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "L7giT",
+                                          "name": "i-sparkles",
+                                          "width": 11,
+                                          "height": 11,
+                                          "icon": "sparkles",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "ERi4B",
+                                          "name": "AutoLabel",
+                                          "fill": "$v2-text-3",
+                                          "content": "自动",
+                                          "fontFamily": "Noto Sans SC",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ZpLtM",
+                              "name": "Toggle",
+                              "width": 36,
+                              "height": 20,
+                              "fill": "$v2-primary",
+                              "cornerRadius": 10,
+                              "stroke": "$v2-line",
+                              "padding": 2,
+                              "justifyContent": "end",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "ellipse",
+                                  "id": "Fo4q1",
+                                  "name": "Knob",
+                                  "fill": "$v2-on-primary",
+                                  "width": 16,
+                                  "height": 16
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "WbW1G",
+                  "name": "Footer",
+                  "width": "fill_container",
+                  "stroke": "$v2-line",
+                  "strokeWidth": {
+                    "top": 1
+                  },
+                  "gap": 10,
+                  "padding": [
+                    14,
+                    20,
+                    14,
+                    16
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "lPOsl",
+                      "name": "ResetAll",
+                      "cornerRadius": 8,
+                      "gap": 6,
+                      "padding": [
+                        7,
+                        10
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "hhE6m",
+                          "name": "i-rotate-ccw",
+                          "width": 14,
+                          "height": 14,
+                          "icon": "rotate-ccw",
+                          "library": "lucide",
+                          "fill": "$v2-text-2"
+                        },
+                        {
+                          "type": "text",
+                          "id": "wjZLk",
+                          "name": "ResetLabel",
+                          "fill": "$v2-text-2",
+                          "content": "全部恢复自动",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "LBmUP",
+                      "name": "Spacer",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fNx2y",
+                      "name": "Cancel",
+                      "fill": "$v2-secondary",
+                      "cornerRadius": 8,
+                      "padding": [
+                        8,
+                        16
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "tYPI0",
+                          "name": "CancelLabel",
+                          "fill": "$v2-text",
+                          "content": "取消",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "JrxNu",
+                      "name": "Save",
+                      "fill": "$v2-primary",
+                      "cornerRadius": 8,
+                      "padding": [
+                        8,
+                        18
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "tNub7",
+                          "name": "SaveLabel",
+                          "fill": "$v2-on-primary",
+                          "content": "保存",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "YNFIY",
+              "name": "Dialog 模型参数 · 不发送推理参数",
+              "clip": true,
+              "width": 520,
+              "fill": "$v2-overlay",
+              "cornerRadius": 14,
+              "stroke": "$v2-overlay-edge",
+              "strokeWidth": 1,
+              "effect": {
+                "type": "shadow",
+                "shadowType": "outer",
+                "color": "$v2-overlay-shadow",
+                "offset": {
+                  "x": 0,
+                  "y": 16
+                },
+                "blur": 48
+              },
+              "layout": "vertical",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "R00UDj",
+                  "name": "Head",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "padding": [
+                    20,
+                    20,
+                    16,
+                    24
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "hH8yc",
+                      "name": "HeadText",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 2,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "y6gDHU",
+                          "name": "Title",
+                          "fill": "$v2-text",
+                          "content": "gpt-6.1-terra",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 17,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "TohIk",
+                          "name": "Provider",
+                          "fill": "$v2-text-3",
+                          "content": "OpenAI",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "A5xuAK",
+                      "name": "Close",
+                      "width": 28,
+                      "height": 28,
+                      "cornerRadius": 7,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "ufBw5",
+                          "name": "i-x",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "x",
+                          "library": "lucide",
+                          "fill": "$v2-text-3"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "DL5ST",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 22,
+                  "padding": [
+                    4,
+                    24,
+                    20,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Q7zWjH",
+                      "name": "Section 上下文",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "F3IrG",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "YPkCf",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "上下文与输出",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "TUvqX",
+                              "name": "i-info",
+                              "width": 13,
+                              "height": 13,
+                              "icon": "info",
+                              "library": "lucide",
+                              "fill": "$v2-text-3"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Ydhoz",
+                          "name": "Field 上下文窗口",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "zSCYq",
+                              "name": "Label",
+                              "fill": "$v2-text",
+                              "content": "上下文窗口",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "S4VYrS",
+                              "name": "Input",
+                              "width": "fill_container",
+                              "height": 36,
+                              "fill": "$v2-track",
+                              "cornerRadius": 8,
+                              "stroke": "$v2-line",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10,
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "lqAQr",
+                                  "name": "Value",
+                                  "fill": "$v2-text",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "1,050,000",
+                                  "fontFamily": "JetBrains Mono",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "tfyws",
+                                  "name": "Suffix",
+                                  "fill": "$v2-text-3",
+                                  "content": "tokens",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "RhSxG",
+                                  "name": "AutoTag",
+                                  "fill": "$v2-chip",
+                                  "cornerRadius": 5,
+                                  "gap": 3,
+                                  "padding": [
+                                    2,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "Bjrea",
+                                      "name": "i-sparkles",
+                                      "width": 11,
+                                      "height": 11,
+                                      "icon": "sparkles",
+                                      "library": "lucide",
+                                      "fill": "$v2-text-3"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "nEjWk",
+                                      "name": "AutoLabel",
+                                      "fill": "$v2-text-3",
+                                      "content": "自动",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "LM5sy",
+                          "name": "OutputRow",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "IQ2JB",
+                              "name": "Field Main 每次输出上限",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 6,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "l2aF78",
+                                  "name": "Label",
+                                  "fill": "$v2-text",
+                                  "content": "Main 每次输出上限",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "HWHMq",
+                                  "name": "Input",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "fill": "$v2-track",
+                                  "cornerRadius": 8,
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": 1,
+                                  "gap": 8,
+                                  "padding": [
+                                    0,
+                                    10,
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "n8J6k",
+                                      "name": "Value",
+                                      "fill": "$v2-text",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "65,536",
+                                      "fontFamily": "JetBrains Mono",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "io9t8",
+                                      "name": "AutoTag",
+                                      "fill": "$v2-chip",
+                                      "cornerRadius": 5,
+                                      "gap": 3,
+                                      "padding": [
+                                        2,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "Mji1i",
+                                          "name": "i-sparkles",
+                                          "width": 11,
+                                          "height": 11,
+                                          "icon": "sparkles",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "n7K8w5",
+                                          "name": "AutoLabel",
+                                          "fill": "$v2-text-3",
+                                          "content": "自动",
+                                          "fontFamily": "Noto Sans SC",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "X52Myd",
+                              "name": "Field 子 Agent 每次输出上限",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 6,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "EuQPW",
+                                  "name": "Label",
+                                  "fill": "$v2-text",
+                                  "content": "子 Agent 每次输出上限",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "F2AUws",
+                                  "name": "Input",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "fill": "$v2-track",
+                                  "cornerRadius": 8,
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": 1,
+                                  "gap": 8,
+                                  "padding": [
+                                    0,
+                                    10,
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "aI1Zd",
+                                      "name": "Value",
+                                      "fill": "$v2-text",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "32,000",
+                                      "fontFamily": "JetBrains Mono",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "gZhwV",
+                                      "name": "ResetField",
+                                      "width": 22,
+                                      "height": 22,
+                                      "cornerRadius": 5,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "h1K5P",
+                                          "name": "i-rotate-ccw",
+                                          "width": 13,
+                                          "height": 13,
+                                          "icon": "rotate-ccw",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fbXm3",
+                      "name": "Section 推理",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "v7Q2b",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "fnY34",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "推理",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "leiMM",
+                          "name": "Switch 发送推理强度参数",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            2,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "oEf6y",
+                              "name": "SwitchText",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "YG9Uo",
+                                  "name": "LabelRow",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "OAji9",
+                                      "name": "Label",
+                                      "fill": "$v2-text",
+                                      "content": "发送推理强度参数",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "icon",
+                                      "id": "UOZke",
+                                      "name": "i-info",
+                                      "width": 13,
+                                      "height": 13,
+                                      "icon": "info",
+                                      "library": "lucide",
+                                      "fill": "$v2-text-3"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "oGBh6",
+                              "name": "Toggle",
+                              "width": 36,
+                              "height": 20,
+                              "fill": "$v2-line-strong",
+                              "cornerRadius": 10,
+                              "stroke": "$v2-line",
+                              "padding": 2,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "ellipse",
+                                  "id": "ZzVxD",
+                                  "name": "Knob",
+                                  "fill": "#FFFFFF",
+                                  "width": 16,
+                                  "height": 16
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zC3hW",
+                          "x": 0,
+                          "y": 61,
+                          "name": "Levels",
+                          "enabled": false,
+                          "width": "fill_container(472)",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "UR0Um",
+                              "name": "LevelSegments",
+                              "width": "fill_container",
+                              "fill": "$v2-track",
+                              "cornerRadius": 9,
+                              "gap": 3,
+                              "padding": 3,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "g8rN4",
+                                  "name": "Level 关闭",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "H7GI10",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "关闭",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "tiIRz",
+                                  "name": "Level 低",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "E1UIb",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "低",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "FhYTk",
+                                  "name": "Level 中",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "QGlbt",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "中",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "v8j0F",
+                                  "name": "Level 高",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "yfxWK",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "高",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "T9WiZF",
+                                  "name": "Level 极高",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "ZqGFO",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "极高",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "NxyAp",
+                                  "name": "Level 最大",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "cornerRadius": 7,
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "PqxBV",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text-3",
+                                      "content": "最大",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "C989B3",
+                          "x": 0,
+                          "y": 138,
+                          "name": "DefaultRow",
+                          "enabled": false,
+                          "width": "fill_container(472)",
+                          "gap": 12,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "U8gJvt",
+                              "name": "Label",
+                              "fill": "$v2-text",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "默认强度",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "g04VZ0",
+                              "name": "Select",
+                              "width": 132,
+                              "height": 32,
+                              "fill": "$v2-track",
+                              "cornerRadius": 8,
+                              "stroke": "$v2-line",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10,
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "lyMCc",
+                                  "name": "SelectValue",
+                                  "fill": "$v2-text",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "中",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "n9aeV",
+                                  "name": "i-chevron-down",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$v2-text-3"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "LWFcR",
+                      "name": "Section 能力",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "IyYqT",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "zkFFV",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "能力",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "UfDF6",
+                          "name": "Switch 图片输入",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            2,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "JHLf5",
+                              "name": "SwitchText",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "J8mMI",
+                                  "name": "LabelRow",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "aR9UC",
+                                      "name": "Label",
+                                      "fill": "$v2-text",
+                                      "content": "图片输入",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "ZWf3B",
+                                      "name": "AutoTag",
+                                      "fill": "$v2-chip",
+                                      "cornerRadius": 5,
+                                      "gap": 3,
+                                      "padding": [
+                                        1,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "ZQvfS",
+                                          "name": "i-sparkles",
+                                          "width": 11,
+                                          "height": 11,
+                                          "icon": "sparkles",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "DjwZM",
+                                          "name": "AutoLabel",
+                                          "fill": "$v2-text-3",
+                                          "content": "自动",
+                                          "fontFamily": "Noto Sans SC",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "ACkMi",
+                              "name": "Toggle",
+                              "width": 36,
+                              "height": 20,
+                              "fill": "$v2-primary",
+                              "cornerRadius": 10,
+                              "stroke": "$v2-line",
+                              "padding": 2,
+                              "justifyContent": "end",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "ellipse",
+                                  "id": "r9lJg",
+                                  "name": "Knob",
+                                  "fill": "$v2-on-primary",
+                                  "width": 16,
+                                  "height": 16
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Ff0HL",
+                  "name": "Footer",
+                  "width": "fill_container",
+                  "stroke": "$v2-line",
+                  "strokeWidth": {
+                    "top": 1
+                  },
+                  "gap": 10,
+                  "padding": [
+                    14,
+                    20,
+                    14,
+                    16
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "E8soy",
+                      "name": "ResetAll",
+                      "cornerRadius": 8,
+                      "gap": 6,
+                      "padding": [
+                        7,
+                        10
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "HHzxG",
+                          "name": "i-rotate-ccw",
+                          "width": 14,
+                          "height": 14,
+                          "icon": "rotate-ccw",
+                          "library": "lucide",
+                          "fill": "$v2-text-2"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Tufsn",
+                          "name": "ResetLabel",
+                          "fill": "$v2-text-2",
+                          "content": "全部恢复自动",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "b0u4sm",
+                      "name": "Spacer",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "VSD8V",
+                      "name": "Cancel",
+                      "fill": "$v2-secondary",
+                      "cornerRadius": 8,
+                      "padding": [
+                        8,
+                        16
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "vKhdh",
+                          "name": "CancelLabel",
+                          "fill": "$v2-text",
+                          "content": "取消",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "O8HJIp",
+                      "name": "Save",
+                      "fill": "$v2-primary",
+                      "cornerRadius": 8,
+                      "padding": [
+                        8,
+                        18
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "QfDR6",
+                          "name": "SaveLabel",
+                          "fill": "$v2-on-primary",
+                          "content": "保存",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "k1wzY",
+          "x": 12340,
+          "y": 8104,
+          "name": "设置 · 模型 · 模型参数（重设计 · 深色）",
+          "theme": {
+            "mode": "dark"
+          },
+          "fill": "#0E0E18",
+          "gap": 60,
+          "padding": 60,
+          "children": [
+            {
+              "type": "frame",
+              "id": "BlN6z",
+              "name": "Dialog 模型参数 · 深色",
+              "clip": true,
+              "width": 520,
+              "fill": "$v2-overlay",
+              "cornerRadius": 14,
+              "stroke": "$v2-overlay-edge",
+              "strokeWidth": 1,
+              "effect": {
+                "type": "shadow",
+                "shadowType": "outer",
+                "color": "$v2-overlay-shadow",
+                "offset": {
+                  "x": 0,
+                  "y": 16
+                },
+                "blur": 48
+              },
+              "layout": "vertical",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "rkdyM",
+                  "name": "Head",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "padding": [
+                    20,
+                    20,
+                    16,
+                    24
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "a0Htj",
+                      "name": "HeadText",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 2,
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "G3Hd43",
+                          "name": "Title",
+                          "fill": "$v2-text",
+                          "content": "gpt-6.1-terra",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 17,
+                          "fontWeight": "600"
+                        },
+                        {
+                          "type": "text",
+                          "id": "uONZo",
+                          "name": "Provider",
+                          "fill": "$v2-text-3",
+                          "content": "OpenAI",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 12,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "bhVGq",
+                      "name": "Close",
+                      "width": 28,
+                      "height": 28,
+                      "cornerRadius": 7,
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "IVN5c",
+                          "name": "i-x",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "x",
+                          "library": "lucide",
+                          "fill": "$v2-text-3"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "wBtwj",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 22,
+                  "padding": [
+                    4,
+                    24,
+                    20,
+                    24
+                  ],
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "qPvfS",
+                      "name": "Section 上下文",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "HAfzs",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "m4Qih",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "上下文与输出",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "icon",
+                              "id": "CYAPE",
+                              "name": "i-info",
+                              "width": 13,
+                              "height": 13,
+                              "icon": "info",
+                              "library": "lucide",
+                              "fill": "$v2-text-3"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "mxQiU",
+                          "name": "Field 上下文窗口",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 6,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Q5kRnZ",
+                              "name": "Label",
+                              "fill": "$v2-text",
+                              "content": "上下文窗口",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "G6zTZM",
+                              "name": "Input",
+                              "width": "fill_container",
+                              "height": 36,
+                              "fill": "$v2-track",
+                              "cornerRadius": 8,
+                              "stroke": "$v2-line",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10,
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "g02ZY",
+                                  "name": "Value",
+                                  "fill": "$v2-text",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "1,050,000",
+                                  "fontFamily": "JetBrains Mono",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "U9TYt",
+                                  "name": "Suffix",
+                                  "fill": "$v2-text-3",
+                                  "content": "tokens",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 12,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "CZdca",
+                                  "name": "AutoTag",
+                                  "fill": "$v2-chip",
+                                  "cornerRadius": 5,
+                                  "gap": 3,
+                                  "padding": [
+                                    2,
+                                    6
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "n7eMc",
+                                      "name": "i-sparkles",
+                                      "width": 11,
+                                      "height": 11,
+                                      "icon": "sparkles",
+                                      "library": "lucide",
+                                      "fill": "$v2-text-3"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "eSujy",
+                                      "name": "AutoLabel",
+                                      "fill": "$v2-text-3",
+                                      "content": "自动",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "taHZ7",
+                          "name": "OutputRow",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "QyIBz",
+                              "name": "Field Main 每次输出上限",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 6,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "YxOKd",
+                                  "name": "Label",
+                                  "fill": "$v2-text",
+                                  "content": "Main 每次输出上限",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "HlOn2",
+                                  "name": "Input",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "fill": "$v2-track",
+                                  "cornerRadius": 8,
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": 1,
+                                  "gap": 8,
+                                  "padding": [
+                                    0,
+                                    10,
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "G7FQCz",
+                                      "name": "Value",
+                                      "fill": "$v2-text",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "65,536",
+                                      "fontFamily": "JetBrains Mono",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "eUbaD",
+                                      "name": "AutoTag",
+                                      "fill": "$v2-chip",
+                                      "cornerRadius": 5,
+                                      "gap": 3,
+                                      "padding": [
+                                        2,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "b7J66",
+                                          "name": "i-sparkles",
+                                          "width": 11,
+                                          "height": 11,
+                                          "icon": "sparkles",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "OPQfE",
+                                          "name": "AutoLabel",
+                                          "fill": "$v2-text-3",
+                                          "content": "自动",
+                                          "fontFamily": "Noto Sans SC",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "rDl3l",
+                              "name": "Field 子 Agent 每次输出上限",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 6,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "vGmPu",
+                                  "name": "Label",
+                                  "fill": "$v2-text",
+                                  "content": "子 Agent 每次输出上限",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "LiHoj",
+                                  "name": "Input",
+                                  "width": "fill_container",
+                                  "height": 36,
+                                  "fill": "$v2-track",
+                                  "cornerRadius": 8,
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": 1,
+                                  "gap": 8,
+                                  "padding": [
+                                    0,
+                                    10,
+                                    0,
+                                    12
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "UWBGn",
+                                      "name": "Value",
+                                      "fill": "$v2-text",
+                                      "textGrowth": "fixed-width",
+                                      "width": "fill_container",
+                                      "content": "32,000",
+                                      "fontFamily": "JetBrains Mono",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "iU6ts",
+                                      "name": "ResetField",
+                                      "width": 22,
+                                      "height": 22,
+                                      "cornerRadius": 5,
+                                      "justifyContent": "center",
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "rMIcK",
+                                          "name": "i-rotate-ccw",
+                                          "width": 13,
+                                          "height": 13,
+                                          "icon": "rotate-ccw",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "vWx3U",
+                      "name": "Section 推理",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "gA0We",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "MQMwb",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "推理",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "frUUF",
+                          "name": "Switch 发送推理强度参数",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            2,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "eVjYm",
+                              "name": "SwitchText",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "UpSbN",
+                                  "name": "LabelRow",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "P2Q7t",
+                                      "name": "Label",
+                                      "fill": "$v2-text",
+                                      "content": "发送推理强度参数",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "icon",
+                                      "id": "QirDT",
+                                      "name": "i-info",
+                                      "width": 13,
+                                      "height": 13,
+                                      "icon": "info",
+                                      "library": "lucide",
+                                      "fill": "$v2-text-3"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "xzEm0",
+                              "name": "Toggle",
+                              "width": 36,
+                              "height": 20,
+                              "fill": "$v2-primary",
+                              "cornerRadius": 10,
+                              "stroke": "$v2-line",
+                              "padding": 2,
+                              "justifyContent": "end",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "ellipse",
+                                  "id": "GQNev",
+                                  "name": "Knob",
+                                  "fill": "$v2-on-primary",
+                                  "width": 16,
+                                  "height": 16
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "UuMeE",
+                          "name": "Levels",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "gMVb5",
+                              "name": "LevelSegments",
+                              "width": "fill_container",
+                              "fill": "$v2-track",
+                              "cornerRadius": 9,
+                              "gap": 3,
+                              "padding": 3,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "pe3w0",
+                                  "name": "Level 关闭",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "OCWIw",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "关闭",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "QGW30",
+                                  "name": "Level 低",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "Lbgkb",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "低",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "rEewR",
+                                  "name": "Level 中",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "opW5s",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "中",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "T7OW4",
+                                  "name": "Level 高",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "LXOdC",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "高",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "ILL8Q",
+                                  "name": "Level 极高",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "fill": "$v2-selected",
+                                  "cornerRadius": 7,
+                                  "stroke": "$v2-selected-edge",
+                                  "strokeWidth": 1,
+                                  "effect": {
+                                    "type": "shadow",
+                                    "shadowType": "outer",
+                                    "color": "$v2-selected-shadow",
+                                    "offset": {
+                                      "x": 0,
+                                      "y": 1
+                                    },
+                                    "blur": 2
+                                  },
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "Yd68s",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text",
+                                      "content": "极高",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "t8wwu",
+                                  "name": "Level 最大",
+                                  "width": "fill_container",
+                                  "height": 34,
+                                  "cornerRadius": 7,
+                                  "gap": 4,
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "I4nzXm",
+                                      "name": "LevelLabel",
+                                      "fill": "$v2-text-3",
+                                      "content": "最大",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "normal"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "WAKIQ",
+                          "name": "DefaultRow",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "wI74w",
+                              "name": "Label",
+                              "fill": "$v2-text",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "默认强度",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 13,
+                              "fontWeight": "500"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "aIjOG",
+                              "name": "Select",
+                              "width": 132,
+                              "height": 32,
+                              "fill": "$v2-track",
+                              "cornerRadius": 8,
+                              "stroke": "$v2-line",
+                              "strokeWidth": 1,
+                              "gap": 8,
+                              "padding": [
+                                0,
+                                10,
+                                0,
+                                12
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "ofJSd",
+                                  "name": "SelectValue",
+                                  "fill": "$v2-text",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "中",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 13,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "icon",
+                                  "id": "OBlCH",
+                                  "name": "i-chevron-down",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "chevron-down",
+                                  "library": "lucide",
+                                  "fill": "$v2-text-3"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "vDhJe",
+                      "name": "Section 能力",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": 10,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ccTGl",
+                          "name": "SectionHead",
+                          "width": "fill_container",
+                          "gap": 6,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Xu6z0",
+                              "name": "SectionTitle",
+                              "fill": "$v2-text-3",
+                              "content": "能力",
+                              "fontFamily": "Noto Sans SC",
+                              "fontSize": 12,
+                              "fontWeight": "500"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "tcvWc",
+                          "name": "Switch 图片输入",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "padding": [
+                            2,
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "W8iQH",
+                              "name": "SwitchText",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 2,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "fC2zE",
+                                  "name": "LabelRow",
+                                  "gap": 6,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "cBneJ",
+                                      "name": "Label",
+                                      "fill": "$v2-text",
+                                      "content": "图片输入",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 13,
+                                      "fontWeight": "500"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "njwwb",
+                                      "name": "AutoTag",
+                                      "fill": "$v2-chip",
+                                      "cornerRadius": 5,
+                                      "gap": 3,
+                                      "padding": [
+                                        1,
+                                        6
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "kiZbH",
+                                          "name": "i-sparkles",
+                                          "width": 11,
+                                          "height": 11,
+                                          "icon": "sparkles",
+                                          "library": "lucide",
+                                          "fill": "$v2-text-3"
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Rpfm3",
+                                          "name": "AutoLabel",
+                                          "fill": "$v2-text-3",
+                                          "content": "自动",
+                                          "fontFamily": "Noto Sans SC",
+                                          "fontSize": 11,
+                                          "fontWeight": "normal"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "XxfGi",
+                              "name": "Toggle",
+                              "width": 36,
+                              "height": 20,
+                              "fill": "$v2-primary",
+                              "cornerRadius": 10,
+                              "stroke": "$v2-line",
+                              "padding": 2,
+                              "justifyContent": "end",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "ellipse",
+                                  "id": "eA9Hj",
+                                  "name": "Knob",
+                                  "fill": "$v2-on-primary",
+                                  "width": 16,
+                                  "height": 16
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "qLiCq",
+                  "name": "Footer",
+                  "width": "fill_container",
+                  "stroke": "$v2-line",
+                  "strokeWidth": {
+                    "top": 1
+                  },
+                  "gap": 10,
+                  "padding": [
+                    14,
+                    20,
+                    14,
+                    16
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "rSwi0",
+                      "name": "ResetAll",
+                      "cornerRadius": 8,
+                      "gap": 6,
+                      "padding": [
+                        7,
+                        10
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "SAjSY",
+                          "name": "i-rotate-ccw",
+                          "width": 14,
+                          "height": 14,
+                          "icon": "rotate-ccw",
+                          "library": "lucide",
+                          "fill": "$v2-text-2"
+                        },
+                        {
+                          "type": "text",
+                          "id": "e2DbyL",
+                          "name": "ResetLabel",
+                          "fill": "$v2-text-2",
+                          "content": "全部恢复自动",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "normal"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "v95U1x",
+                      "name": "Spacer",
+                      "width": "fill_container",
+                      "height": 1
+                    },
+                    {
+                      "type": "frame",
+                      "id": "M8ty24",
+                      "name": "Cancel",
+                      "fill": "$v2-secondary",
+                      "cornerRadius": 8,
+                      "padding": [
+                        8,
+                        16
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "lTsz7",
+                          "name": "CancelLabel",
+                          "fill": "$v2-text",
+                          "content": "取消",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SALrv",
+                      "name": "Save",
+                      "fill": "$v2-primary",
+                      "cornerRadius": 8,
+                      "padding": [
+                        8,
+                        18
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "rwZ4R",
+                          "name": "SaveLabel",
+                          "fill": "$v2-on-primary",
+                          "content": "保存",
+                          "fontFamily": "Noto Sans SC",
+                          "fontSize": 13,
+                          "fontWeight": "500"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     }

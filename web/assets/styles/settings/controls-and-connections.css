@@ -40,11 +40,6 @@
   min-width: 0;
   flex: 0 1 260px;
 }
-.settings-select.is-effort {
-  width: 84px;
-  min-width: 0;
-  flex: 0 0 84px;
-}
 
 /* Tool rows are created by the search and window-access controllers; the
    design reads search first, then window access. */
