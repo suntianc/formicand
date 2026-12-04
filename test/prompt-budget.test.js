@@ -17,7 +17,8 @@ import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
  */
 const BASE = 4 * 1024;
 const STATE = 1.5 * 1024;
-const SKILL = 8 * 1024;
+// requirement-delivery carries the project_development reference that no longer rides in every request.
+const SKILL = 12 * 1024;
 const TOOL = 1.5 * 1024;
 
 const bytes = (text) => Buffer.byteLength(text ?? "");

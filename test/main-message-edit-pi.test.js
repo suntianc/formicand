@@ -394,8 +394,9 @@ test(
 
       const edit = await f.edit(restored, "accepted");
       assert.equal(edit.status, 202, JSON.stringify(edit));
+      // The edit route looks the Task up before answering (to take it out of the archive); that
+      // lookup sees the live edited child, keeps the edit accepted and retries the failed archival.
       const mainDir = join(f.dashboard.workspaceRoot, "edit-task", "sessions", "main");
-      assert.equal(JSON.parse(await readFile(join(mainDir, "edit-transaction.json"))).phase, "launch_ready");
       const detail = await f.detail();
       assert.equal(detail.task.status, "running");
       assert.equal(detail.task.activeRunId, edit.payload.runId);

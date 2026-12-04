@@ -492,7 +492,10 @@ async function* walk(directory) {
 async function productSources() {
   const sources = new Map();
   for (const root of PRODUCT_ROOTS)
-    for await (const path of walk(root)) sources.set(path, await readFile(path, "utf8"));
+    for await (const path of walk(root))
+      // The bundled models.dev catalog is third-party data; its model names are not Formicand identifiers.
+      if (displayPath(path) !== "src/runtime/models-dev-snapshot.ts")
+        sources.set(path, await readFile(path, "utf8"));
   return sources;
 }
 

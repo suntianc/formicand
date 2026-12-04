@@ -1,5 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Loaded before each test worker: changing defaults must never read or write a real user's home.
@@ -12,6 +12,31 @@ for (const key of Object.keys(process.env))
     !["FORMICAND_TEST_CLI_ENTRY", "FORMICAND_PYTHON", "FORMICAND_TEST_ENGINES"].includes(key)
   )
     delete process.env[key];
+// The person's own home stays out of reach too (skills under ~/.agents, git's global config). Caches that
+// only hold downloads keep their real place, so browsers and packages are not fetched again.
+const realHome = homedir();
+process.env.PLAYWRIGHT_BROWSERS_PATH ||= join(
+  realHome,
+  process.platform === "darwin"
+    ? "Library/Caches/ms-playwright"
+    : process.platform === "win32"
+      ? "AppData/Local/ms-playwright"
+      : ".cache/ms-playwright"
+);
+process.env.npm_config_cache ||= join(
+  realHome,
+  process.platform === "win32" ? "AppData/Local/npm-cache" : ".npm"
+);
+const user = join(home, "user");
+mkdirSync(user);
+process.env.HOME = user;
+process.env.USERPROFILE = user;
+delete process.env.XDG_CONFIG_HOME;
+delete process.env.GIT_CONFIG_GLOBAL;
+writeFileSync(
+  join(user, ".gitconfig"),
+  "[user]\n\tname = Formicand Test\n\temail = test@formicand.invalid\n[init]\n\tdefaultBranch = main\n"
+);
 process.env.FORMICAND_HOME = home;
 process.env.FORMICAND_CONFIG = join(home, "config.json");
 process.env.PI_OFFLINE = "1";
