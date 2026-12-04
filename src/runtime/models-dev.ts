@@ -44,7 +44,8 @@ export interface ModelsDevModel {
   images?: boolean;
 }
 
-const LEVELS: readonly PiThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+/** The levels the catalog offers; `minimal` is left out, as the settings never offer it. */
+const LEVELS: readonly PiThinkingLevel[] = ["low", "medium", "high", "xhigh", "max"];
 
 /** The SDKs' own addresses for providers models.dev lists without one. */
 const DEFAULT_API: Record<string, string> = {
@@ -250,7 +251,8 @@ function undated(id: string): string {
 function reasoningOf(fields: string[]): ModelsDevModel {
   const reasons = fields.filter((field) => field !== "-");
   if (reasons.length * 2 < fields.length) return { reasoning: false, levels: ["off"] };
-  const named = mostCommon(reasons.filter((field) => field !== "?"));
+  // "" is how an older copy wrote a model thinking on a budget alone: no level named either.
+  const named = mostCommon(reasons.filter((field) => field !== "?" && field !== ""));
   return {
     reasoning: true,
     ...(named === undefined

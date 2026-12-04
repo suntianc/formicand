@@ -213,6 +213,8 @@ export function createModelSettings(
           endpoint: listed?.levels,
           manual: saved?.reasoningLevels
         })),
+        // What the model follows once a narrowed choice is cleared.
+        ...(known?.levels ? { catalogLevels: known.levels } : {}),
         limits: {
           ...(known?.contextWindow ? { contextWindow: known.contextWindow } : {}),
           ...(known?.maxTokens ? { maxOutputTokens: known.maxTokens } : {}),

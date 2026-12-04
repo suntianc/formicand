@@ -138,7 +138,15 @@ const source = {
       "deepseek-r1": { reasoning: true, reasoning_options: [{ type: "budget_tokens" }] }
     }
   },
-  openai: { models: { "gpt-4o": { reasoning: false, modalities: { input: ["text", "image"] } } } },
+  openai: {
+    models: {
+      "gpt-4o": { reasoning: false, modalities: { input: ["text", "image"] } },
+      "gpt-5": {
+        reasoning: true,
+        reasoning_options: [{ type: "effort", values: ["minimal", "low", "medium", "high"] }]
+      }
+    }
+  },
   broken: { api: "not an address", models: { x: { reasoning: true } } }
 };
 const table = trimModelsDev(source);
@@ -200,7 +208,24 @@ test("models.dev is trimmed to levels and limits, and looked up by address, then
       "max"
     ]);
     assert.equal(modelsDevModel("https://api.openai.com/v1", "gpt-4o")?.images, true);
+    // The settings never offer minimal, so the catalog leaves it out.
+    assert.deepEqual(modelsDevModel("https://api.openai.com/v1", "gpt-5")?.levels, [
+      "off",
+      "low",
+      "medium",
+      "high"
+    ]);
     assert.equal(modelsDevModel("https://relay.example/v1", "relay-private-model"), undefined);
+  } finally {
+    useModelsDevTable(undefined);
+  }
+  // An older copy wrote a budget-only model as "": it names no levels either.
+  useModelsDevTable({
+    version: 1,
+    providers: [{ api: "https://old.example/v1", models: { r1: ["", 0, 0, 0] } }]
+  });
+  try {
+    assert.deepEqual(modelsDevModel("https://old.example/v1", "r1"), { reasoning: true, images: false });
   } finally {
     useModelsDevTable(undefined);
   }

@@ -546,7 +546,8 @@ export function installModelProviders({
       if (!current()) return;
       modelLimits = result.limits || {};
       modelSource = result.source;
-      if (result.source === "catalog") modelAutoLevels = result.levels;
+      if (result.catalogLevels)
+        modelAutoLevels = result.catalogLevels.filter((level) => LEVELS.includes(level));
       // The provider's own list is final; the catalog's levels can be narrowed or widened by hand.
       if (result.source !== "manual")
         for (const box of modelDialog.body.querySelectorAll("[data-level-chips] input")) {

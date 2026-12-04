@@ -146,6 +146,10 @@ test("a new model sends reasoning settings unless models.dev says it does not re
   });
   const after = Object.fromEntries(narrowed.providers[0].models.map((model) => [model.id, model]));
   assert.deepEqual(after["qwen3.8-flash"].levels, ["off", "low"]);
+  // The dialog still learns the catalog's levels, to tell a narrowed choice from the automatic one.
+  const levels = await f.settings.levels({ id, model: "qwen3.8-flash" });
+  assert.equal(levels.source, "manual");
+  assert.deepEqual(levels.catalogLevels, byId["qwen3.8-flash"].levels);
   assert.equal(after["qwen-max"].supportsReasoningEffort, false);
 });
 
