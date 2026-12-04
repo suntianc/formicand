@@ -94,9 +94,7 @@ export async function handleModelSettingsRequest(
             ...(model.name ? { name: model.name } : {}),
             profileId: model.profileId,
             reasoningEffort: model.reasoningEffort,
-            levels: model.supportsReasoningEffort
-              ? (model.reasoningLevels ?? ["off", "low", "medium", "high", "xhigh", "max"])
-              : ["off"]
+            levels: model.levels
           }))
         })),
       models: models.map((model) => model.id),

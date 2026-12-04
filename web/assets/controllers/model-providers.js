@@ -436,7 +436,7 @@ export function installModelProviders({
               subagentMaxTokens: Math.max(1, Math.min(model.maxTokens, 65536))
             }
           : {}),
-        ...(model.reasoning ? { supportsReasoningEffort: true } : {}),
+        supportsReasoningEffort: model.reasoning !== false,
         autoLimits: ["contextWindow", "maxTokens", "images"]
       }));
     const ok = await run(
@@ -550,7 +550,7 @@ export function installModelProviders({
         }
       const badge = modelDialog.body.querySelector("[data-levels-source]");
       badge.hidden = result.source === "manual";
-      badge.textContent = result.source === "endpoint" ? ui("来自 /models 接口") : ui("官方 · 自动");
+      badge.textContent = result.source === "endpoint" ? ui("来自 /models 接口") : ui("模型库 · 自动");
       showAuto();
     } catch (error) {
       console.warn("model level detection failed", error);

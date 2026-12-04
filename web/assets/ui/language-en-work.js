@@ -582,9 +582,7 @@ export default {
   支持的推理档位: "Supported reasoning levels",
   按模型识别: "Per model",
   "来自 /models 接口": "From the /models endpoint",
-  "官方 · 自动": "Official · automatic",
-  "这是模型厂商的官方地址，档位按模型自动识别，不能修改。":
-    "This is the provider's official address. Levels are detected per model and cannot be changed.",
+  "模型库 · 自动": "Model catalog · automatic",
   "服务商的模型列表给出了这个模型支持的档位，按模型自动识别。":
     "The provider's model list names the levels this model supports, detected per model.",
   "无法自动识别这个服务的档位，请按服务商文档勾选；没勾的档位不会出现在输入框里。":

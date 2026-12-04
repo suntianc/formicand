@@ -7,12 +7,15 @@ import {
   parseConnectionProfile,
   type ConnectionProfile
 } from "./model-profile.js";
+import { DEFAULT_LEVELS } from "./model-levels.js";
+import { modelsDevModel } from "./models-dev.js";
 import {
   normalizeContextWindow,
   normalizeModelApi,
   normalizeThinkingFormat,
   type FormicandModelApi,
-  type FormicandThinkingFormat
+  type FormicandThinkingFormat,
+  type PiThinkingLevel
 } from "./runtime-settings.js";
 
 /**
@@ -367,10 +370,15 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
       throw new RequestInputError("图像能力设置必须为布尔值");
     const index = models.findIndex((model) => model.id === id);
     const previous = index >= 0 ? models[index] : undefined;
+    // A new model sends reasoning settings unless models.dev says it does not reason.
+    const reasoning =
+      previous || entry.supportsReasoningEffort !== undefined
+        ? {}
+        : { supportsReasoningEffort: modelsDevModel(provider.baseUrl, id)?.reasoning !== false };
     const name =
       entry.name === undefined ? previous?.name : typeof entry.name === "string" ? entry.name.trim() : "";
     const next: ProviderModel = {
-      ...parseModelSettings(provider, entry, previous),
+      ...parseModelSettings(provider, { ...entry, ...reasoning }, previous),
       id,
       ...(name ? { name: name.slice(0, 120) } : {}),
       supportsImages: entry.supportsImages ?? previous?.supportsImages ?? false
@@ -384,6 +392,15 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
     config,
     registry.providers.map((entry) => (entry.id === provider.id ? next : entry))
   );
+}
+
+/**
+ * The levels the composer offers for a model: none but off when it sends no
+ * reasoning settings, else its narrowed choice, else what models.dev says.
+ */
+function offeredLevels(provider: ModelProvider, model: ProviderModel): PiThinkingLevel[] {
+  if (!model.supportsReasoningEffort) return ["off"];
+  return [...(model.reasoningLevels ?? modelsDevModel(provider.baseUrl, model.id)?.levels ?? DEFAULT_LEVELS)];
 }
 
 /** Redacted view for the settings API; never includes a key. */
@@ -404,7 +421,8 @@ export function publicProviders(config: FormicandConfig) {
       configured: Boolean(provider.apiKey),
       models: provider.models.map((model) => ({
         ...model,
-        profileId: connectionIdOf(provider.id, model.id)
+        profileId: connectionIdOf(provider.id, model.id),
+        levels: offeredLevels(provider, model)
       }))
     }))
   };

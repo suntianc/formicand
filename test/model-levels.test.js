@@ -1,13 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { availableModels } from "../dist/src/runtime/model-catalog.js";
-import { endpointLevels, isOfficialAddress, modelLevels } from "../dist/src/runtime/model-levels.js";
+import { endpointLevels, modelLevels } from "../dist/src/runtime/model-levels.js";
+import {
+  modelsDevModel,
+  refreshModelsDev,
+  trimModelsDev,
+  useModelsDevTable
+} from "../dist/src/runtime/models-dev.js";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseConnectionProfile, parseReasoningLevels } from "../dist/src/runtime/model-profile.js";
 
 /**
  * Each model's reasoning levels (#27): what the provider's `/models` entry
- * says first, then Pi's table for a known provider address, then the
- * connection's own choice. Only levels Pi can send survive.
+ * says first, then models.dev (the shipped copy; tests never refresh it), then
+ * the connection's own choice. Only levels Pi can send survive.
  */
 
 test("a /models entry names its levels in either shape, and Pi's unknown names are ignored", () => {
@@ -29,7 +39,7 @@ test("a /models entry names its levels in either shape, and Pi's unknown names a
   assert.equal(endpointLevels(null), undefined);
 });
 
-test("levels come from the endpoint, then Pi's table for an official address, then the connection", async () => {
+test("levels come from the endpoint, then models.dev, then the connection", async () => {
   const endpoint = await modelLevels({
     baseUrl: "https://api.deepseek.com",
     model: "deepseek-v4-pro",
@@ -37,17 +47,29 @@ test("levels come from the endpoint, then Pi's table for an official address, th
   });
   assert.deepEqual(endpoint, { levels: ["low", "high"], source: "endpoint" });
 
-  const official = await modelLevels({ baseUrl: "https://api.deepseek.com/v1", model: "deepseek-v4-pro" });
-  assert.equal(official.source, "official");
-  assert.deepEqual(official.levels, ["off", "high", "max"]);
-  assert.equal(await isOfficialAddress("https://open.bigmodel.cn/api/paas/v4"), true);
-  assert.equal(await isOfficialAddress("https://relay.example/v1"), false);
+  useModelsDevTable(table);
+  try {
+    assert.deepEqual(
+      await modelLevels({ baseUrl: "https://api.deepseek.com/v1", model: "deepseek-v4-pro" }),
+      {
+        levels: ["off", "low", "high", "max"],
+        source: "catalog"
+      }
+    );
+    // A relay serving a model the catalog knows elsewhere takes its levels.
+    assert.deepEqual(
+      await modelLevels({ baseUrl: "https://relay.example/v1", model: "deepseek-v4-pro", manual: ["off"] }),
+      { levels: ["off", "low", "high", "max"], source: "catalog" }
+    );
+  } finally {
+    useModelsDevTable(undefined);
+  }
 
-  // An unknown address uses the connection's choice, or every level.
+  // A model the catalog does not know uses the connection's choice, or every level.
   assert.deepEqual(
     await modelLevels({
       baseUrl: "https://relay.example/v1",
-      model: "deepseek-v4-pro",
+      model: "relay-private-model",
       manual: ["off", "high"]
     }),
     { levels: ["off", "high"], source: "manual" }
@@ -60,6 +82,181 @@ test("levels come from the endpoint, then Pi's table for an official address, th
     "xhigh",
     "max"
   ]);
+});
+
+/** A models.dev `api.json` cut down to the shapes the catalog reads. */
+const source = {
+  deepseek: {
+    api: "https://api.deepseek.com",
+    models: {
+      "deepseek-v4-pro": {
+        name: "DeepSeek V4 Pro",
+        reasoning: true,
+        reasoning_options: [{ type: "toggle" }, { type: "effort", values: ["low", "high", "max"] }],
+        limit: { context: 1048576, output: 393216 },
+        modalities: { input: ["text"] }
+      }
+    }
+  },
+  "alibaba-cn": {
+    api: "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+    models: {
+      "qwen3.6-27b": {
+        reasoning: true,
+        reasoning_options: [{ type: "toggle" }, { type: "budget_tokens" }],
+        limit: { context: 262144, output: 65536 },
+        modalities: { input: ["text", "image"] }
+      },
+      "qwen-plus": { reasoning: false, limit: { context: 131072, output: 8192 } }
+    }
+  },
+  volcengine: {
+    api: "https://ark.cn-beijing.volces.com/api/v3",
+    models: {
+      "glm-5.3-flash-260828": {
+        reasoning: true,
+        reasoning_options: [{ type: "effort", values: ["low", "high", "max"] }]
+      }
+    }
+  },
+  zhipuai: {
+    api: "https://open.bigmodel.cn/api/paas/v4",
+    models: {
+      "glm-5.3-flash": {
+        reasoning: true,
+        reasoning_options: [{ type: "effort", values: ["low", "high", "max"] }]
+      },
+      "glm-5.4": { reasoning: true },
+      "deepseek-r1": { reasoning: true, reasoning_options: [{ type: "budget_tokens" }] }
+    }
+  },
+  openai: { models: { "gpt-4o": { reasoning: false, modalities: { input: ["text", "image"] } } } },
+  broken: { api: "not an address", models: { x: { reasoning: true } } }
+};
+const table = trimModelsDev(source);
+
+test("models.dev is trimmed to levels and limits, and looked up by address, then by the same model elsewhere", () => {
+  assert.deepEqual(
+    table.providers.map((provider) => provider.api),
+    [
+      "https://api.deepseek.com",
+      "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "https://ark.cn-beijing.volces.com/api/v3",
+      "https://open.bigmodel.cn/api/paas/v4",
+      "https://api.openai.com/v1"
+    ],
+    "a provider without an address takes its SDK's; one with no usable address is left out"
+  );
+  assert.throws(() => trimModelsDev([]), /不是对象/);
+  assert.throws(() => trimModelsDev({}), /没有服务商/);
+  useModelsDevTable(table);
+  try {
+    assert.deepEqual(modelsDevModel("https://api.deepseek.com/v1", "deepseek-v4-pro"), {
+      reasoning: true,
+      levels: ["off", "low", "high", "max"],
+      name: "DeepSeek V4 Pro",
+      contextWindow: 1048576,
+      maxTokens: 393216,
+      images: false
+    });
+    // A switch alone is high; a budget alone leaves nothing to pick; one that does not reason is off.
+    assert.deepEqual(
+      modelsDevModel("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.6-27b")?.levels,
+      ["off", "high"]
+    );
+    assert.deepEqual(modelsDevModel("https://open.bigmodel.cn/api/paas/v4", "deepseek-r1")?.levels, ["off"]);
+    assert.deepEqual(modelsDevModel("https://dashscope.aliyuncs.com/compatible-mode/v1", "QWEN-PLUS"), {
+      reasoning: false,
+      levels: ["off"],
+      contextWindow: 131072,
+      maxTokens: 8192,
+      images: false
+    });
+    // Saying it reasons without levels leaves the levels open.
+    assert.deepEqual(modelsDevModel("https://open.bigmodel.cn/api/paas/v4", "glm-5.4"), {
+      reasoning: true,
+      images: false
+    });
+    // Another provider's model: its levels, under an owner prefix or a snapshot suffix, without limits.
+    assert.deepEqual(modelsDevModel("https://relay.example/v1", "zai-org/GLM-5.3-Flash"), {
+      reasoning: true,
+      levels: ["off", "low", "high", "max"]
+    });
+    assert.deepEqual(modelsDevModel("https://relay.example/v1", "deepseek-v4-pro-0528")?.levels, [
+      "off",
+      "low",
+      "high",
+      "max"
+    ]);
+    assert.equal(modelsDevModel("https://api.openai.com/v1", "gpt-4o")?.images, true);
+    assert.equal(modelsDevModel("https://relay.example/v1", "relay-private-model"), undefined);
+  } finally {
+    useModelsDevTable(undefined);
+  }
+});
+
+test("the backend refreshes models.dev into the data home at most once a day", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "formicand-models-dev-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let asked = 0;
+  let status = 200;
+  const server = createServer((request, response) => {
+    asked += 1;
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(status === 200 ? source : { error: "down" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const env = {
+    FORMICAND_HOME: home,
+    FORMICAND_MODEL_CATALOG_URL: `http://127.0.0.1:${server.address().port}/api.json`
+  };
+  const cache = join(home, "cache", "models-dev.json");
+  useModelsDevTable(
+    trimModelsDev({ other: { api: "https://other.example/v1", models: { x: { reasoning: false } } } })
+  );
+  t.after(() => useModelsDevTable(undefined));
+
+  await refreshModelsDev(env);
+  assert.equal(asked, 1);
+  assert.deepEqual(JSON.parse(await readFile(cache, "utf8")), table, "the trimmed copy is kept");
+  assert.equal(modelsDevModel("https://api.deepseek.com", "deepseek-v4-pro")?.name, "DeepSeek V4 Pro");
+
+  // Within a day the saved copy answers; a day later it is fetched again.
+  await refreshModelsDev(env);
+  assert.equal(asked, 1);
+  const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  await utimes(cache, old, old);
+  status = 500;
+  await assert.rejects(refreshModelsDev(env), /500/);
+  assert.equal(asked, 2);
+  assert.equal(
+    modelsDevModel("https://api.deepseek.com", "deepseek-v4-pro")?.name,
+    "DeepSeek V4 Pro",
+    "a failed refresh keeps the copy"
+  );
+
+  // A saved copy that no longer reads is fetched again; an empty address turns the refresh off.
+  status = 200;
+  await writeFile(cache, "{");
+  await refreshModelsDev(env);
+  assert.equal(asked, 3);
+  await refreshModelsDev({ ...env, FORMICAND_MODEL_CATALOG_URL: "" });
+  assert.equal(asked, 3);
+});
+
+test("the shipped copy answers for the providers people add", () => {
+  for (const [baseUrl, model] of [
+    ["https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-flash"],
+    ["https://ark.cn-beijing.volces.com/api/v3", "doubao-seed-2-1-pro-260628"],
+    ["https://api.siliconflow.cn/v1", "deepseek-ai/DeepSeek-V3.1-Terminus"],
+    ["https://tokenhub.tencentmaas.com/v1", "glm-5.3-flash"],
+    ["https://api.xiaomimimo.com/v1", "mimo-v2.6-pro"]
+  ])
+    assert.ok(
+      modelsDevModel(baseUrl, model)?.levels?.some((level) => level !== "off"),
+      `${model} at ${baseUrl}`
+    );
 });
 
 test("the catalog carries each model's endpoint levels", async (t) => {

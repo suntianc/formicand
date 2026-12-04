@@ -32,6 +32,7 @@ export function desktopSmokeEnvironment({ data, source = process.env, platform =
     FORMICAND_DESKTOP_DATA: data,
     PI_CODING_AGENT_DIR: (platform === "win32" ? win32 : posix).join(data, "pi"),
     FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
+    FORMICAND_MODEL_CATALOG_URL: "",
     PI_OFFLINE: "1",
     PI_TELEMETRY: "0"
   };

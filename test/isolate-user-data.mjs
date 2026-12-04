@@ -14,6 +14,8 @@ for (const key of Object.keys(process.env))
     delete process.env[key];
 process.env.FORMICAND_HOME = home;
 process.env.FORMICAND_CONFIG = join(home, "config.json");
+// The backend's daily models.dev refresh stays off; tests read the shipped copy.
+process.env.FORMICAND_MODEL_CATALOG_URL = "";
 process.env.PI_OFFLINE = "1";
 process.env.PI_TELEMETRY = "0";
 writeFileSync(process.env.FORMICAND_CONFIG, "{}\n", { mode: 0o600 });

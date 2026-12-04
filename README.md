@@ -182,7 +182,7 @@ A connection has four core parts:
 | API key     | The key for that service                                                          |
 | Format      | `openai-responses`, `openai-completions` or `anthropic-messages`                  |
 
-- **Settings → Models** manages providers and per-model parameters (context window, output limit, reasoning effort, image input). A bare domain appends `/v1` automatically (`anthropic-messages` never appends a path). Click **Save** after editing provider details.
+- **Settings → Models** manages providers and per-model parameters (context window, output limit, reasoning effort, image input). Reasoning levels come from the provider's model list, then the open [models.dev](https://models.dev) catalog, else you pick them. A bare domain appends `/v1` automatically (`anthropic-messages` never appends a path). Click **Save** after editing provider details.
 - A model or provider actively used by an Agent or as the utility model cannot be deleted or disabled until reassigned under **Settings → Agents** or **Settings → General**.
 - **Settings → Agents** includes three built-in Agents whose core duties, permissions and tools are fixed, while models, reasoning effort, skills, MCP servers and extra prompts can be customized globally or per project:
 
