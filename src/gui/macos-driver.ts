@@ -39,7 +39,7 @@ export class MacComputerDriver implements ComputerDriver {
       },
       { once: true }
     );
-    display.show({ target });
+    // The cursor first appears where the first action lands, not at a default spot in the window.
   }
   constructor(
     private readonly executable = process.env.FORMICAND_COMPUTER_USE_EXECUTABLE ||

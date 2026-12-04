@@ -19,15 +19,16 @@ private final class HoverView: NSView {
     override func mouseExited(with event: NSEvent) { hover?(false) }
 }
 
-/// Where the human last left a mini screen: its bottom-right corner, in screen points.
-private let cornerKey = "projectionCorner"
+/// Where the human last left a mini screen: its top-right corner, in screen points.
+private let cornerKey = "projectionTopRight"
 /// Whether the person last left a mini screen collapsed; new ones open the same way.
 private let collapsedKey = "projectionCollapsed"
 
 // All ScreenCaptureKit operations for this backend share one ReplayKit client lifetime.
 /// A free-standing mini screen. Expanded, it shows the window's live picture and,
-/// on hover, a bar to collapse it; collapsed, a small chip names the app. Either can
-/// be dragged; both keep the bottom-right corner, which is remembered for next time.
+/// on hover, a bar to collapse it; collapsed, a small chip names the app. The picture
+/// rolls up into the chip and down out of it, so both keep the top-right corner, which
+/// is remembered for next time. Either can be dragged.
 @available(macOS 15.2, *)
 private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
     private let display = AVSampleBufferDisplayLayer()
@@ -97,27 +98,30 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         }
         panel.contentView = root
         self.panel = panel
-        panel.setFrame(NSRect(origin: origin(near: near, slot: slot), size: expandedSize), display: true)
-        if UserDefaults.standard.bool(forKey: collapsedKey) { show(collapsed: true) }
+        collapsed = UserDefaults.standard.bool(forKey: collapsedKey)
+        screen.isHidden = collapsed
+        chip.isHidden = !collapsed
+        let opening = collapsed ? chip.frame.size : expandedSize
+        panel.setFrame(NSRect(origin: origin(near: near, slot: slot, size: opening), size: opening), display: true)
         panel.orderFrontRegardless()
         NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSWindow.didMoveNotification, object: panel)
     }
     @MainActor @objc private func moved() {
         guard !placing, let frame = panel?.frame else { return }
-        UserDefaults.standard.set([frame.maxX, frame.minY], forKey: cornerKey)
+        UserDefaults.standard.set([frame.maxX, frame.maxY], forKey: cornerKey)
     }
-    /// The remembered corner when it is still on a screen; else the bottom-right of the window's screen.
-    @MainActor private func origin(near: CGRect?, slot: Int) -> NSPoint {
-        let lift = (expandedSize.height + 10) * CGFloat(slot)
+    /// The remembered top-right corner when it is still on a screen, later slots stacking below it;
+    /// else the bottom-right of the window's screen, later slots stacking above.
+    @MainActor private func origin(near: CGRect?, slot: Int, size: NSSize) -> NSPoint {
+        let lift = (size.height + 10) * CGFloat(slot)
         if let saved = UserDefaults.standard.array(forKey: cornerKey) as? [Double], saved.count == 2 {
-            let corner = NSPoint(x: saved[0], y: saved[1] + lift)
-            let rect = NSRect(x: corner.x - expandedSize.width, y: corner.y, width: expandedSize.width, height: expandedSize.height)
+            let rect = NSRect(x: saved[0] - size.width, y: saved[1] - size.height - lift, width: size.width, height: size.height)
             if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect.insetBy(dx: 20, dy: 20)) }) { return rect.origin }
         }
         let primary = NSScreen.screens.first
         let center = near.map { NSPoint(x: $0.midX, y: (primary?.frame.maxY ?? 0) - $0.midY) }
         let area = (center.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main ?? primary)?.visibleFrame ?? .zero
-        return NSPoint(x: area.maxX - 16 - expandedSize.width, y: area.minY + 16 + lift)
+        return NSPoint(x: area.maxX - 16 - size.width, y: area.minY + 16 + lift)
     }
     @MainActor private func toggleButton(_ symbol: String, _ label: String) -> NSButton {
         let button = ChipButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
@@ -192,16 +196,18 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         show(collapsed: !collapsed)
         UserDefaults.standard.set(collapsed, forKey: collapsedKey)
     }
-    /// Swaps picture and chip in place, keeping the bottom-right corner.
+    /// Swaps picture and chip in place, keeping the top-right corner. A picture that would
+    /// unroll past the bottom of the screen is lifted onto it.
     @MainActor private func show(collapsed: Bool) {
         guard let panel else { return }
         self.collapsed = collapsed
         let size = collapsed ? chip.frame.size : expandedSize
-        let corner = NSPoint(x: panel.frame.maxX, y: panel.frame.minY)
+        var frame = NSRect(x: panel.frame.maxX - size.width, y: panel.frame.maxY - size.height, width: size.width, height: size.height)
+        if let floor = (panel.screen ?? NSScreen.main)?.visibleFrame.minY, frame.minY < floor { frame.origin.y = floor }
         screen.isHidden = collapsed
         chip.isHidden = !collapsed
         placing = true
-        panel.setFrame(NSRect(x: corner.x - size.width, y: corner.y, width: size.width, height: size.height), display: true)
+        panel.setFrame(frame, display: true)
         placing = false
         // Expanding under the pointer shows the bar at once; no enter event follows.
         bar.isHidden = collapsed || !root.bounds.contains(root.convert(panel.mouseLocationOutsideOfEventStream, from: nil))
