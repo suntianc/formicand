@@ -2,6 +2,8 @@
 // own input. A tab stays attached only while the Agent acts on it, so Chrome's "started debugging
 // this browser" bar disappears a few seconds after the last action.
 const idleMs = 5000;
+// A command the page never acknowledges fails instead of holding the Agent.
+const commandMs = 4000;
 // Chrome shows its bar on the first attach, which can push page content down.
 const settleMs = 300;
 const tabs = new Map();
@@ -16,9 +18,32 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   if (reason === "canceled_by_user") declined.add(tabId);
 });
 chrome.tabs.onRemoved.addListener((tabId) => declined.delete(tabId));
+// Acknowledged frames keep the screencast, and with it the tab's rendering, going.
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (method === "Page.screencastFrame" && tabs.has(source.tabId))
+    chrome.debugger
+      .sendCommand(source, "Page.screencastFrameAck", { sessionId: params.sessionId })
+      .catch(() => {
+        /* The session ended with the tab or the debugger. */
+      });
+});
+
+// A background tab draws no frames, and Chrome holds mouse and key events until the next one.
+// A tiny screencast keeps it rendering; focus emulation lets keys take their default actions.
+async function keepRendering(tabId) {
+  await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  await chrome.debugger.sendCommand({ tabId }, "Page.startScreencast", {
+    format: "jpeg",
+    quality: 1,
+    maxWidth: 32,
+    maxHeight: 32,
+    everyNthFrame: 30
+  });
+}
 
 function keepAlive(tabId, entry) {
   clearTimeout(entry.timer);
+  if (entry.busy) return;
   entry.timer = setTimeout(() => {
     if (tabs.get(tabId) !== entry) return;
     tabs.delete(tabId);
@@ -34,8 +59,10 @@ export async function attachInput(tabId) {
   let entry = tabs.get(tabId);
   if (!entry) {
     entry = {
+      busy: 0,
       ready: chrome.debugger
         .attach({ tabId }, "1.3")
+        .then(() => keepRendering(tabId))
         .then(() => new Promise((resolve) => setTimeout(resolve, settleMs)))
         .then(
           () => true,
@@ -60,8 +87,21 @@ export function inputDeclined(tabId) {
 async function send(tabId, method, params) {
   const entry = tabs.get(tabId);
   if (!entry || !(await entry.ready)) throw Error("调试连接已断开");
-  keepAlive(tabId, entry);
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+  entry.busy++;
+  clearTimeout(entry.timer);
+  let timer;
+  try {
+    return await Promise.race([
+      chrome.debugger.sendCommand({ tabId }, method, params),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error("页面没有响应输入")), commandMs);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+    entry.busy--;
+    keepAlive(tabId, entry);
+  }
 }
 
 const modifierBits = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
