@@ -46,7 +46,8 @@ for (const api of ["openai-completions", "openai-responses"]) {
         apiKey: "local-test-key"
       });
       const params = await openModelParams(page, "protocol-fixture");
-      await params.locator('[data-model-switch="supportsReasoningEffort"]').click();
+      const supports = params.locator('[data-model-switch="supportsReasoningEffort"]');
+      if ((await supports.getAttribute("aria-checked")) !== "true") await supports.click();
       await params.locator('[data-model-field="reasoningEffort"]').selectOption("max");
       await params.locator("[data-model-save]").click();
       await expect(params).toBeHidden();

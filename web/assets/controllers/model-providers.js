@@ -182,7 +182,7 @@ export function installModelProviders({
     backdrop.className = "modal-backdrop provider-dialog-backdrop";
     backdrop.hidden = true;
     backdrop.innerHTML = `<section class="modal-card provider-dialog ${className}" role="dialog" aria-modal="true" aria-label="${esc(label)}">
-      <header class="provider-dialog-head"><h2>${esc(label)}</h2><button type="button" class="settings-icon-button" data-dialog-close aria-label="${esc(ui("关闭"))}">${icon("close")}</button></header>
+      <header class="provider-dialog-head"><div class="provider-dialog-heading"><h2>${esc(label)}</h2><p class="provider-dialog-sub" data-dialog-sub hidden></p></div><button type="button" class="settings-icon-button" data-dialog-close aria-label="${esc(ui("关闭"))}">${icon("close")}</button></header>
       <div class="provider-dialog-body" data-dialog-body></div>
       <footer class="provider-dialog-foot" data-dialog-foot></footer>
     </section>`;
@@ -206,7 +206,12 @@ export function installModelProviders({
         return () => owner === current && current?.();
       },
       close: modal.close,
-      title: (text) => (backdrop.querySelector(".provider-dialog-head h2").textContent = text)
+      title: (text) => (backdrop.querySelector(".provider-dialog-head h2").textContent = text),
+      subtitle(text) {
+        const sub = backdrop.querySelector("[data-dialog-sub]");
+        sub.textContent = text;
+        sub.hidden = !text;
+      }
     };
     dialogs.push(dialog);
     return dialog;
@@ -508,40 +513,53 @@ export function installModelProviders({
     modelSource = "manual";
     modelAutoLevels = LEVELS;
     const chosen = model.reasoningLevels?.length ? model.reasoningLevels : LEVELS;
+    modelDialog.subtitle(provider.name);
+    const autoTag = (field) =>
+      `<small class="model-auto" data-auto-tag="${field}" hidden>${icon("sparkles")}${ui("自动")}</small>`;
+    const info = (text) =>
+      `<span class="model-info" role="img" aria-label="${esc(text)}" title="${esc(text)}">${icon("info")}</span>`;
+    const numberField = (name, label, current, auto, suffix = "") =>
+      `<div class="model-field"><label class="model-field-label" for="model-${name}">${esc(label)}</label>
+        <span class="provider-input model-input"><input id="model-${name}" type="number" min="1" step="1" data-model-field="${name}" data-auto="${auto}" value="${esc(current)}">${suffix ? `<small class="model-input-suffix">${esc(suffix)}</small>` : ""}${autoTag(auto)}
+        <button type="button" class="model-field-reset" data-model-reset-field="${auto}" aria-label="${esc(ui("恢复自动值"))}" title="${esc(ui("恢复自动值"))}" hidden>${icon("rotate-ccw")}</button></span></div>`;
+    const switchRow = (field, label, checked, extra, auto = "") =>
+      `<div class="model-switch-row"><span class="model-field-label">${esc(label)}${extra}</span><button type="button" class="ui-switch" role="switch" aria-label="${esc(label)}" data-model-switch="${field}"${auto ? ` data-auto="${auto}"` : ""} aria-checked="${checked}"></button></div>`;
     modelDialog.body.innerHTML = `
-      <p class="provider-dialog-lead">${ui("标「自动」的值来自服务商接口或内置目录；手动修改后以填写的为准。")}</p>
-      ${[
-        ["contextWindow", ui("上下文窗口（token）"), model.contextWindow, "contextWindow"],
-        ["mainMaxTokens", ui("Main 每次输出上限"), model.mainMaxTokens, "maxTokens"],
-        ["subagentMaxTokens", ui("子 Agent 每次输出上限"), model.subagentMaxTokens, "maxTokens"]
-      ]
-        .map(
-          ([
-            name,
-            label,
-            current,
-            auto
-          ]) => `<label class="provider-field is-inline"><span>${esc(label)}<small class="model-auto" data-auto-tag="${auto}" hidden>${ui("自动")}</small></span>
-          <span class="provider-input is-number"><input type="number" min="1" step="1" data-model-field="${name}" data-auto="${auto}" value="${esc(current)}"></span></label>`
-        )
-        .join("")}
-      <div class="provider-field"><span class="provider-field-label">${ui("推理档位")}<small class="model-auto" data-levels-source hidden></small></span>
-        <div class="level-chips" data-level-chips>${LEVELS.map(
+      <section class="model-section">
+        <h3 class="model-section-title">${ui("上下文与输出")}${info(ui("标「自动」的值来自服务商接口或内置目录；手动修改后以填写的为准。"))}</h3>
+        ${numberField("contextWindow", ui("上下文窗口"), model.contextWindow, "contextWindow", "tokens")}
+        <div class="model-field-pair">
+          ${numberField("mainMaxTokens", ui("Main 每次输出上限"), model.mainMaxTokens, "maxTokens")}
+          ${numberField("subagentMaxTokens", ui("子 Agent 每次输出上限"), model.subagentMaxTokens, "maxTokens")}
+        </div>
+      </section>
+      <section class="model-section">
+        <h3 class="model-section-title">${ui("推理")}</h3>
+        ${switchRow(
+          "supportsReasoningEffort",
+          ui("发送推理强度参数"),
+          model.supportsReasoningEffort === true,
+          info(ui("按所选强度发送 reasoning_effort 或 thinking 参数；服务不认这些参数时关闭。"))
+        )}
+        <div class="level-segments" role="group" aria-label="${esc(ui("可选档位"))}" data-level-chips>${LEVELS.map(
           (level) =>
             `<label class="level-chip"><input type="checkbox" value="${level}"${chosen.includes(level) ? " checked" : ""}><span>${esc(LEVEL_LABELS[level] || level)}</span></label>`
-        ).join("")}</div></div>
-      <label class="provider-field is-inline"><span>${ui("默认推理强度")}</span><select class="settings-select is-effort" data-model-field="reasoningEffort">${LEVELS.map(
-        (level) =>
-          `<option value="${level}"${level === model.reasoningEffort ? " selected" : ""}>${esc(LEVEL_LABELS[level] || level)}</option>`
-      ).join("")}</select></label>
-      <div class="provider-field is-inline"><span>${ui("服务支持推理强度参数")}<small>reasoning_effort / thinking</small></span><button type="button" class="ui-switch" role="switch" aria-label="${esc(ui("服务支持推理强度参数"))}" data-model-switch="supportsReasoningEffort" aria-checked="${model.supportsReasoningEffort === true}"></button></div>
-      <div class="provider-field is-inline"><span>${ui("图片输入")}<small class="model-auto" data-auto-tag="images" hidden>${ui("自动")}</small></span><button type="button" class="ui-switch" role="switch" aria-label="${esc(ui("图片输入"))}" data-model-switch="supportsImages" data-auto="images" aria-checked="${model.supportsImages === true}"></button></div>`;
-    modelDialog.foot.innerHTML = `<button type="button" class="settings-link" data-model-reset>${ui("恢复自动值")}</button><span class="provider-dialog-error" data-model-error role="alert"></span><span class="settings-row-spacer"></span>
+        ).join("")}</div>
+        <div class="model-default-row"><label class="model-field-label" for="model-reasoningEffort">${ui("默认强度")}</label><select id="model-reasoningEffort" class="settings-select model-select" data-model-field="reasoningEffort">${LEVELS.map(
+          (level) =>
+            `<option value="${level}"${level === model.reasoningEffort ? " selected" : ""}>${esc(LEVEL_LABELS[level] || level)}</option>`
+        ).join("")}</select></div>
+      </section>
+      <section class="model-section">
+        <h3 class="model-section-title">${ui("能力")}</h3>
+        ${switchRow("supportsImages", ui("图片输入"), model.supportsImages === true, autoTag("images"), "images")}
+      </section>`;
+    modelDialog.foot.innerHTML = `<button type="button" class="model-reset-all" data-model-reset>${icon("rotate-ccw")}<span>${ui("全部恢复自动")}</span></button><span class="provider-dialog-error" data-model-error role="alert"></span><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-model-cancel>${ui("取消")}</button>
       <button type="button" class="app-button is-primary" data-model-save>${ui("保存")}</button>`;
     const current = modelDialog.open();
     showAuto();
-    fitEffort();
+    fitReasoning();
     try {
       const result = await post("/api/model-settings/levels", { id: provider.id, model: model.id });
       if (!current()) return;
@@ -549,17 +567,11 @@ export function installModelProviders({
       modelSource = result.source;
       if (result.catalogLevels)
         modelAutoLevels = result.catalogLevels.filter((level) => LEVELS.includes(level));
-      // The provider's own list is final; the catalog's levels can be narrowed or widened by hand.
       if (result.source !== "manual")
-        for (const box of modelDialog.body.querySelectorAll("[data-level-chips] input")) {
+        for (const box of modelDialog.body.querySelectorAll("[data-level-chips] input"))
           box.checked = result.levels.includes(box.value);
-          box.disabled = result.source === "endpoint";
-        }
-      const badge = modelDialog.body.querySelector("[data-levels-source]");
-      badge.hidden = result.source === "manual";
-      badge.textContent = result.source === "endpoint" ? ui("来自 /models 接口") : ui("模型库 · 自动");
       showAuto();
-      fitEffort();
+      fitReasoning();
     } catch (error) {
       console.warn("model level detection failed", error);
     }
@@ -583,7 +595,25 @@ export function installModelProviders({
         .find((level) => checked.includes(level)) ??
       checked[0];
   };
-  /** Fields that still follow the endpoint show its value and an "auto" tag. */
+  /**
+   * Levels mean nothing to a service that is sent no reasoning parameter, and
+   * the provider's own list is final; the catalog's can be changed by hand.
+   */
+  const fitReasoning = () => {
+    const sends =
+      modelDialog.body
+        .querySelector('[data-model-switch="supportsReasoningEffort"]')
+        .getAttribute("aria-checked") === "true";
+    modelDialog.body.querySelector("[data-level-chips]").classList.toggle("is-off", !sends);
+    for (const box of modelDialog.body.querySelectorAll("[data-level-chips] input"))
+      box.disabled = !sends || modelSource === "endpoint";
+    modelDialog.body.querySelector('[data-model-field="reasoningEffort"]').disabled = !sends;
+    fitEffort();
+  };
+  /**
+   * Fields that still follow the endpoint show its value and an "auto" tag;
+   * an edited one offers to follow it again.
+   */
   const showAuto = () => {
     const values = {
       contextWindow: modelLimits.contextWindow,
@@ -598,6 +628,9 @@ export function installModelProviders({
     }
     for (const tag of modelDialog.body.querySelectorAll("[data-auto-tag]"))
       tag.hidden = !(modelAuto.has(tag.dataset.autoTag) && values[tag.dataset.autoTag] !== undefined);
+    for (const reset of modelDialog.body.querySelectorAll("[data-model-reset-field]"))
+      reset.hidden =
+        modelAuto.has(reset.dataset.modelResetField) || values[reset.dataset.modelResetField] === undefined;
   };
   modelDialog.backdrop.addEventListener("input", (event) => {
     const field = event.target.dataset?.auto;
@@ -620,6 +653,12 @@ export function installModelProviders({
         modelAuto.delete(toggle.dataset.auto);
         showAuto();
       }
+      fitReasoning();
+    }
+    const resetField = event.target.closest("[data-model-reset-field]");
+    if (resetField) {
+      modelAuto.add(resetField.dataset.modelResetField);
+      showAuto();
     }
     if (event.target.closest("[data-model-reset]")) {
       modelAuto = new Set(["contextWindow", "maxTokens", "images"]);

@@ -302,9 +302,6 @@
 .provider-input:focus-within {
   border-color: var(--color-accent);
 }
-.provider-input.is-number {
-  flex: 0 0 140px;
-}
 .provider-input input {
   flex: 1 1 auto;
   min-width: 0;
