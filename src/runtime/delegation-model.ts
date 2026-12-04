@@ -7,7 +7,7 @@ import {
   type ModelRoleSnapshot,
   type ResolvedModelRole
 } from "./role-models.js";
-import type { FormicandModelApi, FormicandThinkingFormat, PiThinkingLevel } from "./runtime-settings.js";
+import type { FormicandModelApi, PiThinkingLevel } from "./runtime-settings.js";
 
 /**
  * The role model one delegated work item actually runs with.
@@ -30,7 +30,6 @@ export interface WorkItemModel {
   model?: string;
   thinkingLevel: PiThinkingLevel;
   api: FormicandModelApi;
-  thinkingFormat: FormicandThinkingFormat;
   supportsReasoningEffort: boolean;
   supportsPromptCacheKey: boolean;
   supportsImages: boolean;
@@ -75,7 +74,6 @@ export function resolveWorkItemModel(input: {
     model: delegated?.selection.model ?? caller.model,
     thinkingLevel: delegated?.selection.thinkingLevel ?? caller.thinkingLevel,
     api: profile?.api ?? caller.api,
-    thinkingFormat: profile?.thinkingFormat ?? caller.thinkingFormat,
     supportsReasoningEffort: profile?.supportsReasoningEffort ?? caller.supportsReasoningEffort,
     supportsPromptCacheKey: profile?.supportsPromptCacheKey ?? caller.supportsPromptCacheKey,
     supportsImages: delegated ? delegated.selection.supportsImages : caller.supportsImages,

@@ -39,7 +39,6 @@ export async function savedTurnModel(
     baseUrl: turn.baseUrl,
     ...(turn.connectionId ? { connectionId: turn.connectionId } : {}),
     api: turn.profile.api,
-    thinkingFormat: turn.profile.thinkingFormat,
     model: turn.model,
     maxTokens: turn.profile.mainMaxTokens,
     contextWindow: turn.profile.contextWindow,

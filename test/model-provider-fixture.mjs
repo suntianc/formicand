@@ -33,7 +33,6 @@ export function provider(entry) {
     name: entry.name ?? entry.id,
     baseUrl: entry.baseUrl,
     api: entry.api ?? "openai-completions",
-    ...(entry.thinkingFormat ? { thinkingFormat: entry.thinkingFormat } : {}),
     supportsPromptCacheKey: entry.supportsPromptCacheKey === true,
     enabled: entry.enabled ?? true,
     ...(entry.apiKey ? { apiKey: entry.apiKey } : {}),
@@ -93,7 +92,6 @@ export async function saveTestConnection(request, value) {
     baseUrl,
     api,
     apiKey,
-    thinkingFormat,
     supportsPromptCacheKey,
     model,
     activate,
@@ -111,7 +109,6 @@ export async function saveTestConnection(request, value) {
       baseUrl,
       ...(api ? { api } : {}),
       ...(apiKey ? { apiKey } : {}),
-      ...(thinkingFormat ? { thinkingFormat } : {}),
       ...(supportsPromptCacheKey === undefined ? {} : { supportsPromptCacheKey })
     })
   );

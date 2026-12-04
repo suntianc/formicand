@@ -1,25 +1,12 @@
 import { RequestInputError } from "../domain/request-input-error.js";
 import { createHash } from "node:crypto";
-import type { Model, OpenAICompletionsCompat, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Api, Model, OpenAICompletionsCompat, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
-import { KIMI_CODING_MODELS } from "@earendil-works/pi-ai/providers/kimi-coding.models";
-import { MOONSHOTAI_MODELS } from "@earendil-works/pi-ai/providers/moonshotai.models";
-import { MOONSHOTAI_CN_MODELS } from "@earendil-works/pi-ai/providers/moonshotai-cn.models";
-import { QWEN_TOKEN_PLAN_MODELS } from "@earendil-works/pi-ai/providers/qwen-token-plan.models";
-import { QWEN_TOKEN_PLAN_CN_MODELS } from "@earendil-works/pi-ai/providers/qwen-token-plan-cn.models";
-import { QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS } from "@earendil-works/pi-ai/providers/qwen-token-plan-individual.models";
-import { QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS } from "@earendil-works/pi-ai/providers/qwen-token-plan-individual-cn.models";
-import { XIAOMI_MODELS } from "@earendil-works/pi-ai/providers/xiaomi.models";
-import { XIAOMI_TOKEN_PLAN_AMS_MODELS } from "@earendil-works/pi-ai/providers/xiaomi-token-plan-ams.models";
-import { XIAOMI_TOKEN_PLAN_CN_MODELS } from "@earendil-works/pi-ai/providers/xiaomi-token-plan-cn.models";
-import { XIAOMI_TOKEN_PLAN_SGP_MODELS } from "@earendil-works/pi-ai/providers/xiaomi-token-plan-sgp.models";
+import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import {
   configuredModelApi,
   normalizeModelApi,
   type FormicandModelApi,
-  configuredThinkingFormat,
-  normalizeThinkingFormat,
-  type FormicandThinkingFormat,
   configuredMainMaxTokens,
   configuredSubagentMaxTokens,
   configuredContextWindow,
@@ -71,7 +58,6 @@ export function modelSamplingOptions(
 
 export interface ConnectionProfile {
   api: FormicandModelApi;
-  thinkingFormat?: FormicandThinkingFormat;
   reasoningEffort: PiThinkingLevel;
   /** Absent means every level; narrowed only for models nothing else describes (#27). */
   reasoningLevels?: PiThinkingLevel[];
@@ -91,7 +77,6 @@ export function connectionProfile(
   const env = runtimeSettingsEnv(existing ? config : { ...NEW_CONNECTION_PROFILE, ...config });
   return {
     api: configuredModelApi(env),
-    thinkingFormat: configuredThinkingFormat(env),
     reasoningEffort: configuredReasoningEffort(env),
     supportsReasoningEffort: configuredSupportsReasoningEffort(env),
     supportsPromptCacheKey: configuredSupportsPromptCacheKey(env),
@@ -140,9 +125,6 @@ export function parseConnectionProfile(
     throw new RequestInputError("连接默认的推理强度须是支持的档位之一");
   return {
     api: normalizeModelApi(value.api === undefined ? fallback.api : value.api),
-    thinkingFormat: normalizeThinkingFormat(
-      value.thinkingFormat === undefined ? fallback.thinkingFormat : value.thinkingFormat
-    ),
     reasoningEffort,
     ...(reasoningLevels ? { reasoningLevels } : {}),
     supportsReasoningEffort,
@@ -189,7 +171,6 @@ export function createFormicandModel(options: {
   baseUrl: string;
   connectionId?: string;
   api?: FormicandModelApi;
-  thinkingFormat?: FormicandThinkingFormat;
   model?: string;
   maxTokens?: number;
   contextWindow?: number;
@@ -199,7 +180,6 @@ export function createFormicandModel(options: {
   const base = options.baseUrl.replace(/\/+$/, "");
   const model = options.model ?? "glm-5.3";
   const api = normalizeModelApi(options.api);
-  const thinkingFormat = normalizeThinkingFormat(options.thinkingFormat);
   const contextWindow = normalizeContextWindow(options.contextWindow ?? configuredContextWindow());
   return {
     id: model,
@@ -219,7 +199,7 @@ export function createFormicandModel(options: {
         ? {
             supportsDeveloperRole: false,
             supportsReasoningEffort: options.supportsReasoningEffort,
-            ...(thinkingFormat === "auto" ? thinkingWire(base, model) : { thinkingFormat })
+            ...thinkingWire(base, model)
           }
         : { supportsDeveloperRole: false, ...anthropicToolChanges(base, api, model) }
   };
@@ -227,34 +207,18 @@ export function createFormicandModel(options: {
 
 type ThinkingWire = Pick<
   OpenAICompletionsCompat,
-  "thinkingFormat" | "supportsReasoningEffort" | "requiresReasoningContentOnAssistantMessages"
+  | "thinkingFormat"
+  | "supportsReasoningEffort"
+  | "requiresReasoningContentOnAssistantMessages"
+  | "chatTemplateKwargs"
+  | "chatTemplateArgs"
 >;
 
 /**
- * Pi's tables for services whose models ask for reasoning in different ways
- * at one address, which Pi does not tell from the address: Kimi's older
- * models switch thinking with DeepSeek's thinking object and take no level,
- * its newer ones take reasoning_effort; Alibaba's switch it with
- * enable_thinking, some with a level as well.
- */
-const PI_TABLES = [
-  KIMI_CODING_MODELS,
-  MOONSHOTAI_MODELS,
-  MOONSHOTAI_CN_MODELS,
-  QWEN_TOKEN_PLAN_MODELS,
-  QWEN_TOKEN_PLAN_CN_MODELS,
-  QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS,
-  QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS,
-  XIAOMI_MODELS,
-  XIAOMI_TOKEN_PLAN_AMS_MODELS,
-  XIAOMI_TOKEN_PLAN_CN_MODELS,
-  XIAOMI_TOKEN_PLAN_SGP_MODELS
-];
-
-/**
- * Services Pi has no table for, by address, and the field their models that
- * can think or not switch it with: Alibaba Model Studio and SiliconFlow take
- * enable_thinking, Volcengine Ark and BytePlus DeepSeek's thinking object.
+ * Services Pi neither lists nor tells from the address, and the field their
+ * models that can think or not switch it with: Alibaba Model Studio and
+ * SiliconFlow take enable_thinking, Volcengine Ark and BytePlus DeepSeek's
+ * thinking object.
  */
 const HOST_FORMATS: Array<[RegExp, NonNullable<OpenAICompletionsCompat["thinkingFormat"]>]> = [
   [/^(?:coding(?:-intl)?\.)?dashscope(?:-intl|-us)?\.aliyuncs\.com$/, "qwen"],
@@ -265,32 +229,44 @@ const HOST_FORMATS: Array<[RegExp, NonNullable<OpenAICompletionsCompat["thinking
 
 let piWire: Map<string, ThinkingWire> | undefined;
 
+const isCompletions = (model: Model<Api>): model is Model<"openai-completions"> =>
+  model.api === "openai-completions";
+
+/** Pi's built-in Chat Completions models, by address host and model id (any case), with how each asks for reasoning. */
+function builtinWire(): Map<string, ThinkingWire> {
+  if (piWire) return piWire;
+  piWire = new Map();
+  for (const provider of getBuiltinProviders())
+    for (const listed of getBuiltinModels(provider)) {
+      const entry: Model<Api> = listed;
+      if (!isCompletions(entry) || !URL.canParse(entry.baseUrl)) continue;
+      const compat = entry.compat;
+      piWire.set(`${new URL(entry.baseUrl).host.toLowerCase()} ${entry.id.toLowerCase()}`, {
+        ...(compat?.thinkingFormat ? { thinkingFormat: compat.thinkingFormat } : {}),
+        ...(compat?.supportsReasoningEffort === false ? { supportsReasoningEffort: false } : {}),
+        ...(compat?.requiresReasoningContentOnAssistantMessages
+          ? { requiresReasoningContentOnAssistantMessages: true }
+          : {}),
+        ...(compat?.chatTemplateKwargs ? { chatTemplateKwargs: compat.chatTemplateKwargs } : {}),
+        ...(compat?.chatTemplateArgs ? { chatTemplateArgs: compat.chatTemplateArgs } : {})
+      });
+    }
+  return piWire;
+}
+
 /**
- * How a Chat Completions request to this model asks for reasoning, when the
- * connection leaves it automatic: Pi's entry for the model at this address,
- * else the address's field for a model models.dev names levels for. A model
- * that always thinks (models.dev names no levels) or one not known is left to
- * Pi, which reads the address and otherwise sends reasoning_effort.
+ * How a Chat Completions request to this model asks for reasoning, as Pi
+ * would for its own providers: Pi's entry for the model at this address
+ * (Kimi's older models switch thinking with DeepSeek's thinking object and
+ * take no level, its newer ones take reasoning_effort), else the address's
+ * field for a model models.dev names levels for. A model that always thinks
+ * (models.dev names no levels) or one not known is left to Pi, which reads
+ * the address and otherwise sends reasoning_effort.
  */
 function thinkingWire(base: string, model: string): ThinkingWire {
   if (!URL.canParse(base)) return {};
   const host = new URL(base).host.toLowerCase();
-  if (!piWire) {
-    piWire = new Map();
-    for (const table of PI_TABLES)
-      for (const entry of Object.values(table)) {
-        if (entry.api !== "openai-completions" || !URL.canParse(entry.baseUrl)) continue;
-        const compat: OpenAICompletionsCompat = entry.compat ?? {};
-        piWire.set(`${new URL(entry.baseUrl).host.toLowerCase()} ${entry.id.toLowerCase()}`, {
-          ...(compat.thinkingFormat ? { thinkingFormat: compat.thinkingFormat } : {}),
-          ...(compat.supportsReasoningEffort === false ? { supportsReasoningEffort: false } : {}),
-          ...(compat.requiresReasoningContentOnAssistantMessages
-            ? { requiresReasoningContentOnAssistantMessages: true }
-            : {})
-        });
-      }
-  }
-  const listed = piWire.get(`${host} ${model.toLowerCase()}`);
+  const listed = builtinWire().get(`${host} ${model.toLowerCase()}`);
   if (listed) return listed;
   const format = HOST_FORMATS.find(([pattern]) => pattern.test(host))?.[1];
   const levels = format ? modelsDevModel(base, model)?.levels?.filter((level) => level !== "off") : undefined;

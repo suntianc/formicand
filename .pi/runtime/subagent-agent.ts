@@ -34,7 +34,6 @@ import {
   configuredSupportsImages,
   configuredSupportsPromptCacheKey,
   configuredSupportsReasoningEffort,
-  configuredThinkingFormat,
   runtimeSettingsEnv
 } from "../../dist/src/runtime/runtime-settings.js";
 import { loadConfig } from "./helpers.ts";
@@ -156,7 +155,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   const model = createFormicandModel({
     baseUrl,
     api: configuredModelApi(runtimeEnv),
-    thinkingFormat: configuredThinkingFormat(runtimeEnv),
     model: process.env.FORMICAND_MODEL ?? config.model ?? "glm-5.3",
     maxTokens: configuredSubagentMaxTokens(runtimeEnv),
     contextWindow: configuredContextWindow(runtimeEnv),

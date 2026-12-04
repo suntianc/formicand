@@ -41,7 +41,6 @@ console.log(JSON.stringify({
   dataHome: process.env.FORMICAND_HOME,
   globalIndex: process.env.FORMICAND_GLOBAL_INDEX,
   thinkingLevel: process.env.FORMICAND_REASONING_EFFORT,
-  thinkingFormat: process.env.FORMICAND_THINKING_FORMAT,
   supportsReasoningEffort: process.env.FORMICAND_SUPPORTS_REASONING_EFFORT
 }));
 `
@@ -109,17 +108,6 @@ test("Pi launch reasoning settings honor CLI, environment, then local config", a
     args: ["--thinking", " high "]
   });
   assert.equal(thinkingArg(canonical), "high", "the normalized value must reach Pi's strict native parser");
-});
-
-test("Pi launcher preserves explicit thinking format and its environment override", async () => {
-  assert.equal((await launch()).thinkingFormat, "auto");
-  assert.equal((await launch({ config: { thinkingFormat: "zai" } })).thinkingFormat, "zai");
-  assert.equal(
-    (await launch({ config: { thinkingFormat: "zai" }, env: { FORMICAND_THINKING_FORMAT: "openai" } }))
-      .thinkingFormat,
-    "openai"
-  );
-  await assert.rejects(launch({ config: { thinkingFormat: "invalid" } }), /thinkingFormat/);
 });
 
 test("Pi launcher rejects misspelled or missing effort before starting the model", async () => {

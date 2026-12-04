@@ -130,7 +130,6 @@ function modelFixture(t, intercept) {
     name: `Provider ${id}`,
     baseUrl: `https://${id}.invalid/v1`,
     api: "openai-completions",
-    thinkingFormat: "auto",
     supportsPromptCacheKey: false,
     enabled: true,
     configured: true,

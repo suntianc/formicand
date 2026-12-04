@@ -26,7 +26,6 @@ import {
   configuredMainMaxTokens,
   configuredContextWindow,
   configuredModelApi,
-  configuredThinkingFormat,
   configuredReasoningEffort,
   configuredSupportsReasoningEffort,
   configuredSupportsPromptCacheKey,
@@ -368,7 +367,6 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       : createFormicandModel({
           baseUrl,
           api: configuredModelApi(runtimeEnv),
-          thinkingFormat: configuredThinkingFormat(runtimeEnv),
           model: modelId,
           maxTokens: configuredMainMaxTokens(runtimeEnv),
           contextWindow: configuredContextWindow(runtimeEnv),

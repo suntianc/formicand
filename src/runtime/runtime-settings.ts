@@ -64,27 +64,6 @@ const REASONING_LEVELS: readonly PiThinkingLevel[] = [
 ];
 
 export type FormicandModelApi = "openai-completions" | "openai-responses" | "anthropic-messages";
-/**
- * How a Chat Completions request asks for reasoning: `openai` sends
- * reasoning_effort, `zai` GLM's thinking object, `qwen` enable_thinking, and
- * `deepseek` DeepSeek's thinking object. `auto` reads it from the address and
- * model (`model-profile.ts`).
- */
-export type FormicandThinkingFormat = "auto" | "openai" | "zai" | "qwen" | "deepseek";
-const THINKING_FORMATS: readonly FormicandThinkingFormat[] = ["auto", "openai", "zai", "qwen", "deepseek"];
-
-/** Preserve SDK detection unless a connection explicitly selects a wire format. */
-export function normalizeThinkingFormat(value: unknown): FormicandThinkingFormat {
-  if (value === undefined) return "auto";
-  const format = THINKING_FORMATS.find((known) => known === value);
-  if (format) return format;
-  throw new RequestInputError("thinkingFormat must be auto, openai, zai, qwen, or deepseek");
-}
-
-export function configuredThinkingFormat(env: NodeJS.ProcessEnv = process.env): FormicandThinkingFormat {
-  return normalizeThinkingFormat(env.FORMICAND_THINKING_FORMAT);
-}
-
 /** Missing legacy runtime settings keep their original protocol; new connections use NEW_CONNECTION_PROFILE. */
 export function normalizeModelApi(value: unknown): FormicandModelApi {
   if (value === undefined) return "openai-completions";
@@ -99,7 +78,6 @@ export function configuredModelApi(env: NodeJS.ProcessEnv = process.env): Formic
 
 export interface RuntimeSettingsConfig extends HttpProxyConfig {
   api?: FormicandModelApi;
-  thinkingFormat?: FormicandThinkingFormat;
   reasoningEffort?: PiThinkingLevel;
   /** Levels chosen for a connection whose models the provider and Pi do not describe (#27). */
   reasoningLevels?: PiThinkingLevel[];
@@ -138,7 +116,6 @@ export function runtimeSettingsEnv(config: RuntimeSettingsConfig = {}): NodeJS.P
   const env: NodeJS.ProcessEnv = { ...process.env };
   const values: Array<[keyof RuntimeSettingsConfig, string]> = [
     ["api", "FORMICAND_MODEL_API"],
-    ["thinkingFormat", "FORMICAND_THINKING_FORMAT"],
     ["reasoningEffort", "FORMICAND_REASONING_EFFORT"],
     ["supportsReasoningEffort", "FORMICAND_SUPPORTS_REASONING_EFFORT"],
     ["supportsImages", "FORMICAND_SUPPORTS_IMAGES"],

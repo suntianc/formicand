@@ -9,13 +9,7 @@ import {
 } from "./model-profile.js";
 import { offeredLevels } from "./model-levels.js";
 import { modelsDevModel } from "./models-dev.js";
-import {
-  normalizeContextWindow,
-  normalizeModelApi,
-  normalizeThinkingFormat,
-  type FormicandModelApi,
-  type FormicandThinkingFormat
-} from "./runtime-settings.js";
+import { normalizeContextWindow, normalizeModelApi, type FormicandModelApi } from "./runtime-settings.js";
 
 /**
  * Model providers on the execution host.
@@ -28,7 +22,7 @@ import {
  */
 
 /** Settings that belong to one model rather than to the account. */
-type ModelSettings = Omit<ConnectionProfile, "api" | "thinkingFormat" | "supportsPromptCacheKey">;
+type ModelSettings = Omit<ConnectionProfile, "api" | "supportsPromptCacheKey">;
 
 export interface ProviderModel extends ModelSettings {
   /** The id sent to the service. */
@@ -45,7 +39,6 @@ export interface ModelProvider {
   preset?: string;
   baseUrl: string;
   api: FormicandModelApi;
-  thinkingFormat?: FormicandThinkingFormat;
   supportsPromptCacheKey: boolean;
   enabled: boolean;
   /** Present in memory only; persisted in the host credential store. */
@@ -118,7 +111,6 @@ function modelProfile(provider: ModelProvider, model: ModelSettings): Connection
     {
       ...model,
       api: provider.api,
-      thinkingFormat: provider.thinkingFormat,
       supportsPromptCacheKey: provider.supportsPromptCacheKey
     },
     connectionProfile({ ...NEW_CONNECTION_PROFILE, api: provider.api })
@@ -136,7 +128,6 @@ function parseModelSettings(
     {
       ...input,
       api: provider.api,
-      thinkingFormat: provider.thinkingFormat,
       supportsPromptCacheKey: provider.supportsPromptCacheKey
     },
     {
@@ -145,7 +136,7 @@ function parseModelSettings(
       supportsPromptCacheKey: provider.supportsPromptCacheKey
     }
   );
-  const { api: _api, thinkingFormat: _format, supportsPromptCacheKey: _cache, ...settings } = profile;
+  const { api: _api, supportsPromptCacheKey: _cache, ...settings } = profile;
   return settings;
 }
 
@@ -185,7 +176,6 @@ export function modelProviders(config: FormicandConfig): ModelProviders {
       ...(typeof entry.preset === "string" ? { preset: entry.preset } : {}),
       baseUrl: parseBaseUrl(entry.baseUrl),
       api: normalizeModelApi(entry.api),
-      thinkingFormat: normalizeThinkingFormat(entry.thinkingFormat),
       supportsPromptCacheKey: entry.supportsPromptCacheKey,
       enabled: entry.enabled,
       ...(typeof entry.apiKey === "string" && entry.apiKey ? { apiKey: entry.apiKey } : {}),
@@ -315,7 +305,6 @@ export function saveProvider(config: FormicandConfig, input: Record<string, unkn
     ...((input.preset ?? previous?.preset) ? { preset: input.preset ?? previous?.preset } : {}),
     baseUrl: parseBaseUrl(input.baseUrl ?? previous?.baseUrl),
     api,
-    thinkingFormat: normalizeThinkingFormat(input.thinkingFormat ?? previous?.thinkingFormat),
     supportsPromptCacheKey:
       api === "anthropic-messages"
         ? false
@@ -405,7 +394,6 @@ export function publicProviders(config: FormicandConfig) {
       ...(provider.preset ? { preset: provider.preset } : {}),
       baseUrl: provider.baseUrl,
       api: provider.api,
-      thinkingFormat: provider.thinkingFormat ?? "auto",
       supportsPromptCacheKey: provider.supportsPromptCacheKey,
       enabled: provider.enabled,
       configured: Boolean(provider.apiKey),
@@ -428,7 +416,6 @@ export function providerDraft(config: FormicandConfig, input: Record<string, unk
     saved,
     baseUrl: parseBaseUrl(input.baseUrl ?? saved?.baseUrl),
     api,
-    thinkingFormat: normalizeThinkingFormat(input.thinkingFormat ?? saved?.thinkingFormat),
     apiKey: supplied || saved?.apiKey || ""
   };
 }

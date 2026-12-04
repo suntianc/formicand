@@ -253,12 +253,6 @@ export default {
   "所选图片将发送到此服务；仅保存用途，不切换聊天模型。":
     "Selected images will be sent to this service. This does not change your chat model.",
   高级连接参数: "Advanced connection settings",
-  思考模式格式: "Thinking format",
-  自动识别: "Auto-detect",
-  标准格式: "Standard format",
-  "GLM 格式": "GLM format",
-  千问格式: "Qwen format",
-  "DeepSeek 格式": "DeepSeek format",
   "服务支持推理强度参数（reasoning_effort / reasoning.effort）":
     "Provider supports reasoning effort (reasoning_effort / reasoning.effort)",
   "服务支持会话缓存键（prompt_cache_key）": "Provider supports conversation cache keys (prompt_cache_key)",
