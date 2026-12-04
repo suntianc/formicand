@@ -196,9 +196,10 @@ test("providers are edited on the model page and the built-in Agents pick from t
     const agents = await openBuiltinAgent(page, "executor");
     await expect(agents.locator("[data-agent-model]")).toContainText("acceptance-model");
 
-    // Effort is the Agent's own and offers only what the model accepts: this one takes no effort.
+    // Effort is the Agent's own and offers what the model accepts: a model models.dev does
+    // not list is not known to lack reasoning, so it offers every level.
     const effort = agents.locator("[data-agent-effort] option");
-    await expect(effort).toHaveText(["默认", "关闭"]);
+    await expect(effort).toHaveText(["默认", "关闭", "低", "中", "高", "极高", "最大"]);
     await agents.locator("[data-agent-effort]").selectOption("off");
     const saving = page.waitForResponse(
       (response) =>

@@ -142,10 +142,14 @@ test("real Pi receives a complete attachment and steering; stop aborts inference
       });
       return;
     }
-    if (requests.length === 1) {
-      const content = requests[0].messages.findLast((message) => message.role === "user").content;
-      const text = typeof content === "string" ? content : content.map((part) => part.text || "").join("");
-      const file = splitUploadedFiles(text).files[0];
+    // The turn that carries the attachment reads it first; other requests (a
+    // title, the follow-up after the read) just answer.
+    const request = requests.at(-1);
+    const content = request.messages.findLast((message) => message.role === "user")?.content ?? "";
+    // The runtime adds its own context as a later part of the same message.
+    const parts = typeof content === "string" ? [content] : content.map((part) => part.text || "");
+    const file = parts.flatMap((text) => splitUploadedFiles(text).files)[0];
+    if (file && !request.messages.some((message) => message.role === "tool")) {
       send({
         tool_calls: [
           {
