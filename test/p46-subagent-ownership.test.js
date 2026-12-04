@@ -2,7 +2,7 @@ import { assertPrivateFile } from "./fixtures/private-file.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -261,6 +261,62 @@ test(
     owner.kill("SIGKILL");
     await once(owner, "exit");
     await waitFor(() => backend.ownership(root)?.owned === true, "the dead owner's root to be re-claimed");
+  }
+);
+
+test(
+  "discovery does not take the queue lock of a Run whose work has not changed",
+  { timeout: 30_000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "p46-idle-discovery-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const store = new LocalWorkspaceStore(root);
+    await store.createTask("task");
+    await store.createRun("task", "run");
+    const runRoot = join(root, "task", "runs", "run");
+    const scheduler = new DurableScheduler(join(runRoot, "queue.json"));
+    await scheduler.enqueue({
+      stepId: "call-done",
+      taskId: "task",
+      runId: "run",
+      agentId: "subagent_1",
+      importance: "normal",
+      payload: { task: "done" },
+      maxAttempts: 1
+    });
+    const claimed = await scheduler.claim("owner", 60_000, "call-done");
+    await scheduler.complete("call-done", claimed.lease.token);
+
+    const backend = createSubagentBackend({
+      projectRoot: harness,
+      dashboardUrl: "http://127.0.0.1:1",
+      locateTask: async () => {
+        throw new Error("not used");
+      },
+      workspaceRoots: async () => [root],
+      config: () => ({}),
+      resolveMainModel: () => {
+        throw new Error("not used");
+      },
+      development: async () => undefined,
+      frozenCandidate: async () => undefined,
+      grants: async () => [],
+      pollMs: 100,
+      sweepMs: 100
+    });
+    t.after(() => backend.stop());
+    await backend.start();
+    // The first pass reads the queue; later passes see the same file.
+    let locks = 0;
+    const watcher = watch(runRoot, (_event, name) => {
+      if (name === "queue.json.lock") locks += 1;
+    });
+    t.after(() => watcher.close());
+    // macOS can report the first pass's lock a moment after the watch starts.
+    await delay(500);
+    locks = 0;
+    await delay(1_500);
+    assert.equal(locks, 0, "an unchanged idle Run must not be read under its lock every pass");
   }
 );
 
