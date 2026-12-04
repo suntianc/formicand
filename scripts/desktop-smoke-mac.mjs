@@ -545,7 +545,8 @@ async function runSmoke() {
             profileId: modelStatus.activeProfileId,
             supportsImages: true,
             reasoningEffort: "off",
-            supportsReasoningEffort: false,
+            // A model models.dev does not list is not known to lack reasoning.
+            supportsReasoningEffort: true,
             contextWindow: 256000,
             mainMaxTokens: 8192,
             subagentMaxTokens: 8192
@@ -737,7 +738,8 @@ async function runSmoke() {
   await page.getByRole("button", { name: "发送", exact: true }).click();
   const humanResponse = await humanSubmission;
   expect(humanResponse.ok()).toBe(true);
-  expect((await humanResponse.json()).resume.status).toBe("running");
+  // A resident Main takes the answer from its Inbox itself; otherwise a turn is started for it.
+  expect(["delivered", "running"]).toContain((await humanResponse.json()).resume.status);
   await expect
     .poll(async () => (await humanStore.read(humanTask, humanRequest.requestId)).status)
     .toBe("answered");
