@@ -12,6 +12,7 @@ export function createVisualFeedback(taskDirectory?: string) {
     imageUnchanged = false
   ): Promise<RuntimeToolResult> {
     const { image, ...metadata } = result;
+    const mimeType = result.mimeType === "image/jpeg" ? "image/jpeg" : "image/png";
     // A screenshot identical to the previous one adds nothing; it is still archived.
     const imageIncluded = supportsImages && typeof image === "string" && !imageUnchanged;
     let history: Record<string, unknown> = {};
@@ -20,7 +21,7 @@ export function createVisualFeedback(taskDirectory?: string) {
       try {
         const record = await archive.put({
           data: Buffer.from(image, "base64"),
-          mimeType: "image/png",
+          mimeType,
           source,
           signal
         });
@@ -50,7 +51,7 @@ export function createVisualFeedback(taskDirectory?: string) {
     return {
       content: [
         { type: "text", text: JSON.stringify(details) },
-        ...(imageIncluded ? [{ type: "image" as const, mimeType: "image/png", data: image }] : [])
+        ...(imageIncluded ? [{ type: "image" as const, mimeType, data: image }] : [])
       ],
       details
     };

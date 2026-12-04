@@ -18,8 +18,11 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   if (reason === "canceled_by_user") declined.add(tabId);
 });
 chrome.tabs.onRemoved.addListener((tabId) => declined.delete(tabId));
-// Acknowledged frames keep the screencast, and with it the tab's rendering, going.
+// What a page put on an HTML drag the debugger intercepted, by tab, until it is dropped.
+const dragData = new Map();
 chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (method === "Input.dragIntercepted" && tabs.has(source.tabId)) dragData.set(source.tabId, params.data);
+  // Acknowledged frames keep the screencast, and with it the tab's rendering, going.
   if (method === "Page.screencastFrame" && tabs.has(source.tabId))
     chrome.debugger
       .sendCommand(source, "Page.screencastFrameAck", { sessionId: params.sessionId })
@@ -172,6 +175,69 @@ async function pressKey(tabId, press, mac) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function jpegWidth(base64) {
+  const bytes = Uint8Array.from(atob(base64.slice(0, 65536)), (c) => c.charCodeAt(0));
+  for (let i = 2; i + 8 < bytes.length;) {
+    const marker = bytes[i + 1];
+    // Start-of-frame markers, the ones that carry the image size.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+      return (bytes[i + 7] << 8) | bytes[i + 8];
+    i += 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
+  }
+  throw Error("截图格式无法识别");
+}
+
+/** The visible part of the page as JPEG, one image pixel per CSS pixel, the unit input takes. */
+export async function captureViewport(tabId) {
+  const { cssVisualViewport: view } = await send(tabId, "Page.getLayoutMetrics");
+  const width = Math.round(view.clientWidth),
+    height = Math.round(view.clientHeight);
+  const shot = async (scale) =>
+    (
+      await send(tabId, "Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 80,
+        clip: { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale }
+      })
+    ).data;
+  // A high-density display can return more pixels than CSS pixels; scale those back once per tab.
+  const entry = tabs.get(tabId);
+  let data = await shot(entry.shotScale ?? 1);
+  const actual = jpegWidth(data);
+  if (Math.abs(actual - width) > 1) {
+    entry.shotScale = ((entry.shotScale ?? 1) * width) / actual;
+    data = await shot(entry.shotScale);
+  }
+  return { data, width, height };
+}
+
+// Moves the pressed mouse in steps. An HTML drag the page starts is intercepted and dropped at the end.
+async function drag(tabId, input) {
+  const at = (type, x, y, extra) =>
+    send(tabId, "Input.dispatchMouseEvent", { type, x, y, button: "left", ...extra });
+  dragData.delete(tabId);
+  await send(tabId, "Input.setInterceptDrags", { enabled: true });
+  try {
+    await at("mouseMoved", input.x, input.y, { button: "none" });
+    await at("mousePressed", input.x, input.y, { buttons: 1, clickCount: 1 });
+    const steps = 12;
+    for (let n = 1; n <= steps && !dragData.has(tabId); n++) {
+      const x = input.x + ((input.toX - input.x) * n) / steps,
+        y = input.y + ((input.toY - input.y) * n) / steps;
+      await at("mouseMoved", x, y, { buttons: 1 });
+      await pause(16);
+    }
+    const data = dragData.get(tabId);
+    if (data)
+      for (const type of ["dragEnter", "dragOver", "drop"])
+        await send(tabId, "Input.dispatchDragEvent", { type, x: input.toX, y: input.toY, data });
+    await at("mouseReleased", input.toX, input.toY, { buttons: 0, clickCount: 1 });
+  } finally {
+    dragData.delete(tabId);
+    await send(tabId, "Input.setInterceptDrags", { enabled: false });
+  }
+}
+
 /** Performs one input that the page script resolved to viewport coordinates or the focused element. */
 export async function performInput(tabId, input, mac) {
   const mouse = (type, extra) =>
@@ -189,6 +255,9 @@ export async function performInput(tabId, input, mac) {
     }
     case "hover":
       await mouse("mouseMoved", { button: "none" });
+      return;
+    case "drag":
+      await drag(tabId, input);
       return;
     case "scroll": {
       const step = 100 * input.amount;

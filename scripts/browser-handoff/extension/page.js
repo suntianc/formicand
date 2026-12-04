@@ -35,6 +35,11 @@
     }
     function position() {
       if (!marker || document.hidden) return;
+      // A screenshot point stays where it was in the viewport.
+      if (anchor && !(anchor instanceof Element)) {
+        place(anchor.x, anchor.y);
+        return;
+      }
       const box = anchor?.isConnected
         ? anchor.getBoundingClientRect()
         : { left: 24, right: 24, top: 24, bottom: 24 };
@@ -78,9 +83,11 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(position);
     }
+    // el is a control, a viewport point {x, y}, or nothing for the corner.
     function showCursor(el, click) {
       resetCursor();
-      el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      if (el instanceof Element)
+        el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       if (document.hidden || !cursorAllowed) return;
       marker = document.createElement("span");
       marker.setAttribute("aria-hidden", "true");
@@ -127,7 +134,7 @@
       addEventListener("scroll", schedule, { capture: true, passive: true });
       addEventListener("resize", schedule, { passive: true });
       resizeObserver = new ResizeObserver(schedule);
-      if (el) resizeObserver.observe(el);
+      if (el instanceof Element) resizeObserver.observe(el);
       layoutObserver = new PerformanceObserver(schedule);
       layoutObserver.observe({ type: "layout-shift" });
       if (brief) timer = setTimeout(resetCursor, 850 + glideMs);
@@ -451,6 +458,58 @@
       }
       return input({ kind: "scroll", ...point, direction: cmd.direction, amount: cmd.amount ?? 3 });
     }
+    // A left click that would download, leave http(s), submit elsewhere or open another window is
+    // the user's; a new tab opens in the background instead. Returns nothing when the click may go.
+    function leftClick(el) {
+      const baseTarget = document.querySelector("base[target]")?.target || "_self";
+      const link = el.closest("a[href]");
+      if (link) {
+        const url = new URL(link.href, location.href);
+        if (link.hasAttribute("download") || !["http:", "https:"].includes(url.protocol))
+          return result(false, "此链接需要人工处理");
+        const target = (link.target || baseTarget).toLowerCase();
+        if (target !== "_self") {
+          if (target !== "_blank") return result(false, "目标窗口需要人工处理");
+          return { detail: url.href };
+        }
+      }
+      const control = el.closest("button, input") ?? el;
+      if (
+        control.form &&
+        ((control.formTarget || control.form.target || baseTarget).toLowerCase() !== "_self" ||
+          new URL(control.getAttribute("formaction") || control.form.action, location.href).origin !==
+            location.origin)
+      )
+        return result(false, "此表单需要人工处理");
+    }
+    // A page without its own menu would open Chrome's native one over the user's screen.
+    function quietContextMenu() {
+      const quiet = (event) => {
+        if (!event.defaultPrevented) event.preventDefault();
+      };
+      addEventListener("contextmenu", quiet);
+      setTimeout(() => removeEventListener("contextmenu", quiet), 2000);
+    }
+    // Clicks and drags at screenshot pixels, which are the viewport's CSS pixels.
+    function pointer(cmd) {
+      const inside = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+      if (!inside(cmd.x, cmd.y) || (cmd.operation === "drag" && !inside(cmd.toX, cmd.toY)))
+        return result(false, "坐标超出页面可见区域，请重新截图");
+      const hit = document.elementFromPoint(cmd.x, cmd.y);
+      if (!hit) return result(false, "坐标处没有页面内容，请重新截图");
+      if (cmd.operation === "drag") {
+        showCursor({ x: cmd.toX, y: cmd.toY }, true);
+        return input({ kind: "drag", x: cmd.x, y: cmd.y, toX: cmd.toX, toY: cmd.toY });
+      }
+      if (cmd.button === "right") quietContextMenu();
+      else {
+        const guarded = leftClick(hit);
+        if (guarded?.detail) showCursor({ x: cmd.x, y: cmd.y }, true);
+        if (guarded) return guarded;
+      }
+      showCursor({ x: cmd.x, y: cmd.y }, true);
+      return input({ kind: "click", x: cmd.x, y: cmd.y, button: cmd.button, double: cmd.double });
+    }
     function execute(cmd, trusted) {
       // The blur timer can run after an incoming command when the user clicks into a frame.
       if (!native && focusedFrame() !== observedFrame && elements.size) invalidateObservation();
@@ -464,9 +523,17 @@
       }
       if (cmd.operation === "paste") return paste(cmd);
       const trustedOnly =
-        ["hover", "press", "type", "scroll"].includes(cmd.operation) || cmd.button || cmd.double;
+        ["hover", "press", "type", "scroll", "screenshot", "click_at", "drag"].includes(cmd.operation) ||
+        cmd.button ||
+        cmd.double;
       if (!trusted && trustedOnly)
         return result(false, "这一步需要浏览器调试连接，请 show 后用 computer 操作");
+      if (cmd.operation === "screenshot") {
+        // The Agent's own cursor would cover what it is about to look at.
+        marker?.style.setProperty("visibility", "hidden", "important");
+        return { capture: true };
+      }
+      if (cmd.operation === "click_at" || cmd.operation === "drag") return pointer(cmd);
       if (cmd.operation === "press" || cmd.operation === "type") return keyboard(cmd);
       if (cmd.operation === "scroll") return scroll(cmd);
       const entry = elements.get(cmd.elementId);
@@ -482,37 +549,15 @@
         return result(false, "页面已变化，请重新观察");
       const el = entry.el;
       if (cmd.operation === "click") {
-        const baseTarget = document.querySelector("base[target]")?.target || "_self";
-        const link = el.closest("a[href]");
-        if (link) {
-          const url = new URL(link.href, location.href);
-          if (link.hasAttribute("download") || !["http:", "https:"].includes(url.protocol))
-            return result(false, "此链接需要人工处理");
-          const target = (link.target || baseTarget).toLowerCase();
-          if (target !== "_self") {
-            if (target !== "_blank") return result(false, "目标窗口需要人工处理");
-            showCursor(el, true);
-            return { detail: url.href };
-          }
+        if (cmd.button !== "right") {
+          const guarded = leftClick(el);
+          if (guarded?.detail) showCursor(el, true);
+          if (guarded) return guarded;
         }
-        if (
-          el.form &&
-          ((el.formTarget || el.form.target || baseTarget).toLowerCase() !== "_self" ||
-            new URL(el.getAttribute("formaction") || el.form.action, location.href).origin !==
-              location.origin)
-        )
-          return result(false, "此表单需要人工处理");
         if (trusted) {
           const point = pointOf(el);
           if (point.error) return result(false, point.error);
-          if (cmd.button === "right") {
-            // A page without its own menu would open Chrome's native one over the user's screen.
-            const quiet = (event) => {
-              if (!event.defaultPrevented) event.preventDefault();
-            };
-            addEventListener("contextmenu", quiet);
-            setTimeout(() => removeEventListener("contextmenu", quiet), 2000);
-          }
+          if (cmd.button === "right") quietContextMenu();
           showCursor(el, true);
           return input({ kind: "click", ...point, button: cmd.button, double: cmd.double });
         }
@@ -575,6 +620,10 @@
         native = message.on;
         return;
       }
+      if (message.type === "capture-done") {
+        marker?.style.removeProperty("visibility");
+        return;
+      }
       if (message.type === "input-done") {
         // Events the input caused can still arrive just after the worker's last command.
         agentInputUntil = performance.now() + 300;
@@ -599,7 +648,9 @@
           ? { detail: reply.detail }
           : reply.input
             ? { input: reply.input }
-            : { result: reply })
+            : reply.capture
+              ? { capture: true }
+              : { result: reply })
       });
     });
   });

@@ -16,6 +16,11 @@ const probe = `<title>Probe</title>
 <div role="button" aria-label="Menu area" style="padding:8px">Menu area</div>
 <div contenteditable="true" aria-label="Editor" style="min-height:20px;border:1px solid"></div>
 <a href="#" aria-label="Hover me" id="hover">Hover me</a>
+<div style="height:600px"></div>
+<div id="red" aria-label="Red" style="width:80px;height:80px;background:rgb(255,0,0)"></div>
+<p id="words">alpha bravo charlie delta</p>
+<div id="card" draggable="true" style="width:60px;height:30px;background:#ccc">Card</div>
+<div id="drop" style="width:160px;height:60px;border:1px solid">Drop</div>
 <div style="height:4000px"></div>
 <script>
   window.events = [];
@@ -23,6 +28,9 @@ const probe = `<title>Probe</title>
   for (const type of ["click", "dblclick", "contextmenu", "mouseover", "beforeinput", "keydown"])
     addEventListener(type, note, true);
   document.querySelector("[aria-label='Menu area']").addEventListener("contextmenu", (e) => e.preventDefault());
+  card.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", "card"));
+  drop.addEventListener("dragover", (e) => e.preventDefault());
+  drop.addEventListener("drop", (e) => events.push("drop:" + e.isTrusted + ":" + e.dataTransfer.getData("text/plain")));
 </script>`;
 
 test(
@@ -113,6 +121,68 @@ test(
       for (let i = 0; i < 20 && (await tab.evaluate(() => scrollY)) === 0; i++)
         await new Promise((r) => setTimeout(r, 50));
       assert.ok((await tab.evaluate(() => scrollY)) > 0);
+
+      // The Agent sees the background tab's viewport and acts at its pixels.
+      await tab.evaluate(() => document.querySelector("#red").scrollIntoView({ block: "center" }));
+      const center = (selector) =>
+        tab.evaluate((s) => {
+          const r = document.querySelector(s).getBoundingClientRect();
+          return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];
+        }, selector);
+      const shot = await run({ operation: "screenshot" });
+      const view = await tab.evaluate(() => [innerWidth, innerHeight, scrollY]);
+      assert.deepEqual([shot.width, shot.height], view.slice(0, 2));
+      assert.ok(view[2] > 0);
+      const [redX, redY] = await center("#red");
+      const decoded = await front.evaluate(
+        async ([data, x, y]) => {
+          const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + data)).blob());
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return [image.width, [...context.getImageData(x, y, 1, 1).data]];
+        },
+        [shot.image, redX, redY]
+      );
+      assert.equal(decoded[0], shot.width);
+      assert.ok(decoded[1][0] > 200 && decoded[1][1] < 60 && decoded[1][2] < 60, JSON.stringify(decoded));
+      await run({ operation: "click_at", shotId: shot.shotId, x: redX, y: redY });
+      assert.ok((await events()).includes("click:true:Red"));
+      const reused = await task.run(
+        handoffInput.parse({ pageId, operation: "click_at", shotId: shot.shotId, x: redX, y: redY })
+      );
+      assert.equal(reused.ok, false);
+
+      const [from, to] = await tab.evaluate(() => {
+        const text = document.querySelector("#words").firstChild;
+        const range = document.createRange();
+        range.setStart(text, 0);
+        range.setEnd(text, 1);
+        const first = range.getBoundingClientRect();
+        range.setStart(text, text.length - 1);
+        range.setEnd(text, text.length);
+        const last = range.getBoundingClientRect();
+        const y = (r) => Math.round((r.top + r.bottom) / 2);
+        return [
+          [Math.ceil(first.left), y(first)],
+          [Math.floor(last.right), y(last)]
+        ];
+      });
+      const selecting = await run({ operation: "screenshot" });
+      await run({
+        operation: "drag",
+        shotId: selecting.shotId,
+        x: from[0],
+        y: from[1],
+        toX: to[0],
+        toY: to[1]
+      });
+      assert.match(await tab.evaluate(() => getSelection().toString()), /bravo charlie/);
+      const [cardX, cardY] = await center("#card");
+      const [dropX, dropY] = await center("#drop");
+      const dragging = await run({ operation: "screenshot" });
+      await run({ operation: "drag", shotId: dragging.shotId, x: cardX, y: cardY, toX: dropX, toY: dropY });
+      assert.ok((await events()).includes("drop:true:card"));
 
       // A key that submits a form has done its job once the page starts to leave.
       await run({ operation: "fill", elementId: (await controls()).Search, value: "ants" });

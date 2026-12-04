@@ -10,7 +10,7 @@ The Formicand Chrome extension connects the current Chrome profile to the Formic
 
 - When a session uses the browser, the extension uses the URLs and titles of eligible open tabs to find pages. It follows navigation in a session’s working tabs so that observations refer to the current page.
 - When the session observes a working tab, the extension reads visible page text and supported controls. Results reflect the content displayed by the website. The extension filters recognized password, one-time-code, and payment-card input fields from its browser controls.
-- To click, type, press keys and scroll in a working tab, the extension connects Chrome’s debugger to that tab only while it acts and disconnects a few seconds later. It sends input events and nothing else through this connection. Chrome shows a bar saying the extension is debugging the browser; cancelling it stops this input for that tab.
+- To click, type, press keys and scroll in a working tab, the extension connects Chrome’s debugger to that tab only while it acts and disconnects a few seconds later. It sends input events through this connection, and when the session asks for one, takes a screenshot of that tab’s visible area. Chrome shows a bar saying the extension is debugging the browser; cancelling it stops this input for that tab.
 - The extension stores the automatic connection setting, session connection state, and working tab and group identifiers in Chrome’s local extension storage.
 
 ### Where the data goes
@@ -39,7 +39,7 @@ Formicand Chrome 扩展把当前浏览器配置连接到同一台电脑上的 Fo
 
 - 会话使用浏览器时，扩展根据可访问的已打开标签页的网址和标题查找网页，并根据工作标签页的导航状态判断页面是否已变化。
 - 会话查看工作标签页时，扩展读取网页可见文字和受支持的控件。观察结果取决于网站当前显示的内容。扩展从可操作控件中排除能够识别的密码、一次性验证码和银行卡输入框。
-- 在工作标签页中点击、输入、按键和滚动时，扩展只在操作期间把 Chrome 调试接口连到该标签页，操作结束几秒后断开，这个连接只用来发送输入事件。连接期间 Chrome 会显示扩展正在调试浏览器的提示条，点击取消后扩展不再向该标签页发送这类输入。
+- 在工作标签页中点击、输入、按键和滚动时，扩展只在操作期间把 Chrome 调试接口连到该标签页，操作结束几秒后断开，这个连接只用来发送输入事件，以及在会话请求时截取该标签页的可见区域。连接期间 Chrome 会显示扩展正在调试浏览器的提示条，点击取消后扩展不再向该标签页发送这类输入。
 - 扩展在 Chrome 本机扩展存储中保留自动连接设置、会话连接状态，以及每个会话的标签组、工作标签页及其页面 ID 和来源标签页的标识。
 
 ### 数据去向
