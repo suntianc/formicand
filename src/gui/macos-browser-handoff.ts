@@ -22,15 +22,25 @@ const resultSchema = z.object({
   ok: z.boolean(),
   text: z.string().max(100_000),
   dispatchStatus: z.enum(["not_sent", "sent", "unknown"]).optional(),
-  pageId: z.uuid().optional()
+  pageId: z.uuid().optional(),
+  image: z.base64().max(10_000_000).optional(),
+  mimeType: z.literal("image/jpeg").optional(),
+  width: size.optional(),
+  height: size.optional(),
+  shotId: z.uuid().optional()
 });
+const shotId = z.uuid().describe("From the latest screenshot; good for one action within 30 seconds");
+const pixel = z.int().min(0).max(100_000).describe("Screenshot pixel, the page's CSS pixel");
 const groupName = z
   .string()
   .trim()
   .min(1)
   .max(64)
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
-  .optional();
+  .optional()
+  .describe(
+    "Tab group title: short, descriptive, in the user's language (e.g. 收藏夹整理); later tabs reuse it"
+  );
 export const handoffInput = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("list"), groupName }).strict(),
   z.object({ operation: z.literal("release") }).strict(),
@@ -63,6 +73,29 @@ export const handoffInput = z.discriminatedUnion("operation", [
     })
     .strict(),
   z.object({ operation: z.literal("hover"), pageId: z.uuid(), elementId: token }).strict(),
+  z.object({ operation: z.literal("screenshot"), pageId: z.uuid() }).strict(),
+  z
+    .object({
+      operation: z.literal("click_at"),
+      pageId: z.uuid(),
+      shotId,
+      x: pixel,
+      y: pixel,
+      button: z.enum(["left", "right"]).optional(),
+      double: z.boolean().optional()
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("drag"),
+      pageId: z.uuid(),
+      shotId,
+      x: pixel,
+      y: pixel,
+      toX: pixel,
+      toY: pixel
+    })
+    .strict(),
   ...(["fill", "select"] as const).map((operation) =>
     z
       .object({

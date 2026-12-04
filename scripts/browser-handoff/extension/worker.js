@@ -1,7 +1,7 @@
 import { createBrowserGrant } from "./browser-grant.js";
 import { backgroundCursorBounds, createBrowserGrant as createMacGrant } from "./macos-grant.js";
 import { connectConversations } from "./browser-connection.js";
-import { attachInput, performInput } from "./debugger-input.js";
+import { attachInput, captureViewport, performInput } from "./debugger-input.js";
 const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
 const owners = new Map();
@@ -144,6 +144,8 @@ function navigated(s, text) {
 }
 const inputDone = {
   click: "点击已发出，请重新观察结果",
+  click_at: "点击已发出，请重新观察结果",
+  drag: "拖拽已发出，请重新观察结果",
   hover: "已悬停，请重新观察结果",
   fill: "填写已发出，请重新观察结果",
   type: "文字已输入，请重新观察结果",
@@ -158,6 +160,29 @@ async function trustedInput(s, id, input, epoch) {
     reply(s, id, failure("输入可能只发出了一部分（" + errorText(error) + "），请重新观察", "unknown"));
   } finally {
     s.page?.postMessage({ type: "input-done" });
+  }
+}
+// A screenshot's pixels are good for one coordinate action on the same document for a short while.
+const shotMs = 30000;
+async function capture(s, id, epoch) {
+  try {
+    const { data, width, height } = await captureViewport(s.tabId);
+    if (s.epoch !== epoch) return reply(s, id, failure("页面已变化，请重新观察"));
+    s.shot = { id: crypto.randomUUID(), epoch, at: Date.now() };
+    reply(s, id, {
+      ok: true,
+      text: "已截图",
+      dispatchStatus: "not_sent",
+      image: data,
+      mimeType: "image/jpeg",
+      width,
+      height,
+      shotId: s.shot.id
+    });
+  } catch (error) {
+    reply(s, id, failure("截图失败（" + errorText(error) + "），请重新观察"));
+  } finally {
+    s.page?.postMessage({ type: "capture-done" });
   }
 }
 // Loads another address in the working tab itself, or goes back one page.
@@ -286,6 +311,10 @@ async function bind(s) {
       void trustedInput(s, message.id, message.input, s.epoch);
       return;
     }
+    if (message.capture === true) {
+      void capture(s, message.id, s.epoch);
+      return;
+    }
     if (typeof message.detail === "string") {
       void openDetail(s, message.id, message.detail).catch((error) =>
         reply(s, message.id, failure(errorText(error), "unknown"))
@@ -336,8 +365,18 @@ async function dispatch(s, message) {
       return;
     }
     const { operation } = message.command;
+    // Input moves the page on, so coordinates read before it no longer hold.
+    const shot = s.shot;
+    if (operation in inputDone) s.shot = null;
+    if (
+      (operation === "click_at" || operation === "drag") &&
+      (shot?.id !== message.command.shotId || shot.epoch !== epoch || Date.now() - shot.at > shotMs)
+    ) {
+      reply(s, message.id, failure("坐标要用 30 秒内最新一张截图的 shotId，请重新 screenshot"));
+      return;
+    }
     // Trusted input needs the debugger before the page measures where the control sits.
-    const trusted = operation in inputDone && (await attachInput(s.tabId));
+    const trusted = (operation in inputDone || operation === "screenshot") && (await attachInput(s.tabId));
     if (s.registry.get(s.tabId) !== s || s.current !== message.id || epoch !== s.epoch || !s.ready) {
       reply(s, message.id, failure("页面已变化，请重新观察"));
       return;
@@ -345,7 +384,7 @@ async function dispatch(s, message) {
     if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
     s.operation = operation;
     s.navigating =
-      operation === "click"
+      operation === "click" || operation === "click_at"
         ? "已点击，页面随即跳转。请观察新页面。"
         : operation === "press"
           ? "按键后页面跳转，请观察新页面。"

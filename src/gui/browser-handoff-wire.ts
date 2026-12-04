@@ -6,7 +6,8 @@ export const extensionOrigins = [
   "chrome-extension://ehfbjpbijognohneppdfbplkcmceimif/"
 ];
 export const messageObject = z.record(z.string(), z.unknown());
-const maxBytes = 256 * 1024;
+// A viewport screenshot fits. Chrome itself refuses more than 1 MB toward the extension.
+const maxBytes = 8 * 1024 * 1024;
 
 export function writeMessage(output: Writable, value: Record<string, unknown>) {
   const payload = Buffer.from(JSON.stringify(value));
