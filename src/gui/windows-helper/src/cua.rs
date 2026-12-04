@@ -63,6 +63,10 @@ impl Driver {
         // The session helper owns the activity bar and cursor in direct mode.
         let mut child = Command::new(path)
             .args(["mcp", "--direct", "--no-overlay"])
+            // Cua Driver reports usage and checks GitHub for updates unless told not to.
+            .env("DO_NOT_TRACK", "1")
+            .env("CUA_DRIVER_RS_TELEMETRY_ENABLED", "0")
+            .env("CUA_DRIVER_RS_UPDATE_CHECK", "0")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

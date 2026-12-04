@@ -118,8 +118,9 @@ export async function dispatchComputerAction(
       "not_sent",
       true
     );
+  const pointing = "x" in action;
   if (
-    (action.type === "click" && observed.coordinateClick === false) ||
+    (pointing && observed.coordinateClick === false) ||
     (action.type === "type" && observed.textInput === false)
   )
     throw new ComputerUseError(409, "当前窗口观察不支持此动作，请检查 actionTypes", "unsupported_action");
@@ -130,8 +131,13 @@ export async function dispatchComputerAction(
     (pressed.length !== 1 || !observed.supportedKeys.includes(pressed[0]))
   )
     throw new ComputerUseError(409, "请使用当前观察 supportedKeys 中的单个按键", "unsupported_key");
-  if (action.type === "click" && (action.x >= observed.width || action.y >= observed.height))
-    throw new ComputerUseError(400, "点击坐标超出观察图像");
+  if (
+    pointing &&
+    (action.x >= observed.width ||
+      action.y >= observed.height ||
+      (action.type === "drag" && (action.toX >= observed.width || action.toY >= observed.height)))
+  )
+    throw new ComputerUseError(400, "坐标超出观察图像");
   let nativeAction = action;
   let dispatchFrame: ComputerFrame = observed;
   if ("elementId" in action) {

@@ -28,11 +28,21 @@ export async function runPackagedSmoke() {
     name.startsWith("formicand-computer-use")
   );
   const expectedHelpers = {
-    darwin: ["formicand-computer-use"],
+    darwin: ["formicand-computer-use", "formicand-computer-use-cua"],
     win32: ["formicand-computer-use.exe", "formicand-computer-use-cua"],
     linux: []
   };
   assert.deepEqual(helpers.sort(), expectedHelpers[process.platform].sort());
+  if (process.platform === "darwin") {
+    const cuaRoot = join(appRoot, "dist/src/gui/formicand-computer-use-cua");
+    assert.deepEqual(await readdir(cuaRoot), ["cua-driver"]);
+    assert.match(
+      (await promisify(execFile)(join(cuaRoot, "cua-driver"), ["--version"], { timeout: 5000 })).stdout,
+      /0\.69\.0/
+    );
+    for (const notice of ["LICENSE.md", "THIRD_PARTY_NOTICES.md"])
+      assert.match(await readFile(join(appRoot, "../licenses/cua-driver", notice), "utf8"), /MIT License/);
+  }
   if (process.platform === "win32") {
     await access(join(appRoot, "dist/desktop/motion.node"));
     const cuaRoot = join(appRoot, "dist/src/gui/formicand-computer-use-cua");

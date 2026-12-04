@@ -79,15 +79,14 @@ export function registerComputerTools(
   });
   const NEXT_STEPS: Record<string, string> = {
     background_unavailable:
-      "这个窗口不接收后台键盘输入（浏览器网页常见）。先 activate 切到前台，再发同一个 type/key。",
+      "这个窗口拒收后台输入（Electron 或浏览器网页常见），这次没有发出。浏览器标签页改用 browser_handoff；其他窗口 activate 后再发同一个动作，事后在回复里告诉用户。",
     activate_failed:
       "系统没让窗口切到前台，常见原因是开始菜单或搜索面板占着前台。再 activate 一次；仍失败时请用户点一下目标窗口。",
     activate_unconfirmed: "切换后前台不是目标窗口。观察确认后再 activate 一次。",
     foreground_lost: "输入途中前台被切走，可能只发出了一部分。先观察核对，再 activate 并补发缺的部分。",
     focus_changed: "重新观察并确认目标编辑框和插入点，再按实际内容继续。",
     menu_active: "先观察当前菜单。需要输入正文时先关闭菜单，核对编辑框内容后再继续。",
-    unsupported_action:
-      "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions，或 activate 后用 click/type/key。"
+    unsupported_action: "当前窗口不支持该动作。查看本次观察的 actionTypes 和控件 actions。"
   };
   function recovery(error: ComputerRequestError) {
     if (error.status === 403) return { nextStep: "读取 computer_status 检查执行主机与当前窗口会话。" };
@@ -250,7 +249,7 @@ export function registerComputerTools(
     name: "computer_select",
     label: "选择任务窗口",
     promptGuidelines: [
-      "On Windows, operate the selected window in the background with its advertised actions. If background input does not reach the window, bring it to the foreground with the activate action, finish the step, return focus to the previous window and mention the switch in your reply. Restore a minimized window when the task needs it."
+      "Operate the selected window in the background. When an action comes back background_unavailable, bring the window to the foreground with the activate action, finish the step, return focus to the previous window and mention the switch in your reply. On Windows, use the advertised actions and restore a minimized window when the task needs it."
     ],
     description:
       "选择当前任务的目标窗口，后续操作使用会话和观察列出的 actionTypes 及控件 actions。Windows 遇到 desktop_busy 时等待用户释放后重选。macOS 选中时自动共享窗口，其他任务排队。换窗后重新观察。",
@@ -355,7 +354,7 @@ export function registerComputerTools(
     name: "computer_act",
     label: "操作目标窗口",
     description:
-      "执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。Windows Cua Driver 向所选窗口后台投递，按观察的 actionTypes 操作；浏览器网页不收后台键盘，先 activate，窗口在前台时 type/key 走系统键盘。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click 使用截图像素；观察没有列出控件或目标（部分 Electron、画布应用）时，直接按截图像素 click；后台点击可触发控件动作或定位插入点，key/type 需要目标窗口接收。后台输入不生效时可 activate，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。",
+      '执行一次动作并返回新观察。dispatchStatus 记录派发状态，observation.visualFeedback.imageIncluded 表示附带截图。按预期 URL、正文或控件核对结果；浮层遮挡或结果不明时只读 observe/wait，sent 或 unknown 不重复输入。动作由 Cua Driver 在后台投递到所选窗口，不切前台；Windows 按观察的 actionTypes 操作。AX press/set_value/confirm 用最近观察支持的 elementId；set_value 不设置键盘焦点。click、double_click、scroll、drag 使用截图像素；观察没有列出控件或目标（部分 Electron、画布应用）时，直接按截图像素操作。scroll 在 (x,y) 处按 direction 滚 amount 格（默认 3）；drag 从 (x,y) 拖到 (toX,toY)；menu 按 path 逐级调用应用菜单，例如 ["文件", "另存为…"]；key 可带修饰键组成组合键。返回 background_unavailable 表示窗口拒收后台输入且没有发出：浏览器标签页改用 browser_handoff，其他窗口 activate 后重发，之后该窗口的输入走前台，事后在回复里告诉用户。macOS 最多采样约 7 秒；renderStability=verified 表示连续两帧相同，网页还须读到 AX 正文。pageLoadState=loading/empty 时用 computer_wait 等正文。每个观察可操作一次，act 返回的新观察可直接用于下一步；requiresObservation=true 时重新 observe。输入命令可用 type 加 keys（如 Enter）一次完成。点击打开同一应用的一个新窗口时，工具自动选中并观察它，followedWindow 给出新的 sessionId。',
     parameters: Type.Object({
       sessionId: Type.String(),
       observationId: Type.Optional(
@@ -376,6 +375,30 @@ export function registerComputerTools(
           x: Type.Number(),
           y: Type.Number(),
           button: Type.Union([Type.Literal("left"), Type.Literal("right")])
+        }),
+        Type.Object({ type: Type.Literal("double_click"), x: Type.Number(), y: Type.Number() }),
+        Type.Object({
+          type: Type.Literal("scroll"),
+          x: Type.Number(),
+          y: Type.Number(),
+          direction: Type.Union([
+            Type.Literal("up"),
+            Type.Literal("down"),
+            Type.Literal("left"),
+            Type.Literal("right")
+          ]),
+          amount: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 }))
+        }),
+        Type.Object({
+          type: Type.Literal("drag"),
+          x: Type.Number(),
+          y: Type.Number(),
+          toX: Type.Number(),
+          toY: Type.Number()
+        }),
+        Type.Object({
+          type: Type.Literal("menu"),
+          path: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), { minItems: 1, maxItems: 16 })
         }),
         Type.Object({
           type: Type.Literal("type"),
@@ -405,8 +428,8 @@ export function registerComputerTools(
     }),
     async execute(_id, params, signal, _update, ctx) {
       try {
-        if (params.action.type === "click" && !ctx.model?.input.includes("image"))
-          throw new Error("当前模型不支持图像输入，不能使用截图坐标点击");
+        if ("x" in params.action && !ctx.model?.input.includes("image"))
+          throw new Error("当前模型不支持图像输入，不能使用截图坐标");
         const result = await request("/act", { ...params, observeAfter: true }, signal);
         const opened = Array.isArray(result.openedWindows) ? (result.openedWindows as WindowRef[]) : [];
         // A click that opens one new window of the same application continues there.

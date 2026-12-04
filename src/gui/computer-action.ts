@@ -89,6 +89,17 @@ function computerKeys(value: unknown): string[] | undefined {
   return keys;
 }
 
+function point(x: unknown, y: unknown) {
+  return typeof x === "number" &&
+    typeof y === "number" &&
+    Number.isFinite(x) &&
+    Number.isFinite(y) &&
+    x >= 0 &&
+    y >= 0
+    ? { x, y }
+    : undefined;
+}
+
 export function computerAction(value: unknown): GuiAction {
   if (!value || typeof value !== "object") throw new ComputerUseError(400, "操作必须是对象");
   const action = value as Record<string, unknown>;
@@ -115,6 +126,47 @@ export function computerAction(value: unknown): GuiAction {
       )
         break;
       return { type: "click", x: action.x, y: action.y, button: action.button as "left" | "right" };
+    case "double_click": {
+      const at = point(action.x, action.y);
+      if (!at) break;
+      return { type: "double_click", ...at };
+    }
+    case "scroll": {
+      const at = point(action.x, action.y);
+      const amount = action.amount ?? 3;
+      if (
+        !at ||
+        !["up", "down", "left", "right"].includes(String(action.direction)) ||
+        typeof amount !== "number" ||
+        !Number.isInteger(amount) ||
+        amount < 1 ||
+        amount > 50
+      )
+        break;
+      return {
+        type: "scroll",
+        ...at,
+        direction: action.direction as "up" | "down" | "left" | "right",
+        amount
+      };
+    }
+    case "drag": {
+      const from = point(action.x, action.y);
+      const to = point(action.toX, action.toY);
+      if (!from || !to) break;
+      return { type: "drag", ...from, toX: to.x, toY: to.y };
+    }
+    case "menu":
+      if (
+        !Array.isArray(action.path) ||
+        action.path.length < 1 ||
+        action.path.length > 16 ||
+        !action.path.every(
+          (label) => typeof label === "string" && label.trim() && label.length <= 256 && !label.includes("\0")
+        )
+      )
+        break;
+      return { type: "menu", path: action.path as string[] };
     case "type":
       if (
         typeof action.text !== "string" ||
@@ -157,6 +209,6 @@ export function computerAction(value: unknown): GuiAction {
   }
   throw new ComputerUseError(
     400,
-    "不支持的操作或参数；使用 restore/activate/click/type/key/press/confirm/set_value"
+    "不支持的操作或参数；使用 restore/activate/click/double_click/scroll/drag/menu/type/key/press/confirm/set_value"
   );
 }
