@@ -98,6 +98,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         panel.contentView = root
         self.panel = panel
         collapsed = UserDefaults.standard.bool(forKey: collapsedKey)
+        panel.hasShadow = !collapsed
         screen.isHidden = collapsed
         chip.isHidden = !collapsed
         let opening = collapsed ? chip.frame.size : expandedSize
@@ -207,6 +208,15 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         let size = collapsed ? chip.frame.size : expandedSize
         var frame = NSRect(x: panel.frame.maxX - size.width, y: panel.frame.maxY - size.height, width: size.width, height: size.height)
         if let floor = (panel.screen ?? NSScreen.main)?.visibleFrame.minY, frame.minY < floor { frame.origin.y = floor }
+        // `screen` hosts `display` directly (no CALayer delegate), so hiding/showing it outside a
+        // non-animated transaction triggers Core Animation's 0.25s implicit crossfade (`transition`),
+        // leaving the rectangular video layer visible behind the rounded chip for a moment.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if collapsed {
+            bar.isHidden = true
+            panel.hasShadow = false
+        }
         screen.isHidden = collapsed
         chip.isHidden = !collapsed
         placing = true
@@ -215,6 +225,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         // Expanding under the pointer shows the bar at once; no enter event follows.
         bar.isHidden = collapsed || !root.bounds.contains(root.convert(panel.mouseLocationOutsideOfEventStream, from: nil))
         reshadow()
+        CATransaction.commit()
     }
     /// The chip goes without a window shadow: one computed before the swap is drawn keeps the
     /// picture's rectangle around it. The picture's is recomputed once its frame is on screen.
