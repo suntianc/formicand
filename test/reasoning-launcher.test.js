@@ -161,6 +161,9 @@ function fakePi(initialThinkingLevel = "off") {
     getActiveTools() {
       return [...tools.keys()];
     },
+    getAllTools() {
+      return [...tools.values()];
+    },
     setActiveTools() {},
     sendMessage: async () => {},
     getThinkingLevel() {

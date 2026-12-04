@@ -33,6 +33,9 @@ function fakePi() {
     getActiveTools() {
       return [...tools.keys()];
     },
+    getAllTools() {
+      return [...tools.values()];
+    },
     setActiveTools() {},
     sendMessage(message, options) {
       sent.push({ ...message, options });

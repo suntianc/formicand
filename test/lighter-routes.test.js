@@ -128,7 +128,7 @@ test("a quick change on a listed path cannot rest on Main's own checks", { timeo
   await commit(checkout, { "src/storage/db.js": "db\n" }, "storage");
   await assert.rejects(self(), {
     code: "independent_review_required",
-    message: /须独立审查[^]*src\/storage（持久格式）：src\/storage\/db\.js[^]*channel=independent/
+    message: /须独立审查[^]*src\/storage（持久格式）：src\/storage\/db\.js[^]*freeze_candidate/
   });
   // The rules are read at the baseline: the change cannot drop its own.
   await commit(
