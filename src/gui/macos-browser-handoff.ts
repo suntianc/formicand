@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { readMessages, writeMessage } from "./browser-handoff-wire.js";
+import { pageInput } from "./browser-handoff-input.js";
 
 const token = z.string().min(1).max(180);
 const coordinate = z.int().min(-100_000).max(100_000);
@@ -52,16 +53,27 @@ export const handoffInput = z.discriminatedUnion("operation", [
       enter: z.boolean().optional()
     })
     .strict(),
-  ...(["click", "fill", "select"] as const).map((operation) =>
+  z
+    .object({
+      operation: z.literal("click"),
+      pageId: z.uuid(),
+      elementId: token,
+      button: z.enum(["left", "right"]).optional(),
+      double: z.boolean().optional()
+    })
+    .strict(),
+  z.object({ operation: z.literal("hover"), pageId: z.uuid(), elementId: token }).strict(),
+  ...(["fill", "select"] as const).map((operation) =>
     z
       .object({
         operation: z.literal(operation),
         pageId: z.uuid(),
         elementId: token,
-        ...(operation === "click" ? {} : { value: z.string().max(16384) })
+        value: z.string().max(16384)
       })
       .strict()
-  )
+  ),
+  ...pageInput(token, z.uuid())
 ]);
 type Peer = {
   socket: Socket;

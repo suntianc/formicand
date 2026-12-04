@@ -1,6 +1,7 @@
 import { createBrowserGrant } from "./browser-grant.js";
 import { backgroundCursorBounds, createBrowserGrant as createMacGrant } from "./macos-grant.js";
 import { connectConversations } from "./browser-connection.js";
+import { attachInput, performInput } from "./debugger-input.js";
 const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
 const owners = new Map();
@@ -89,6 +90,7 @@ const connections = connectConversations({
       site,
       bind,
       dispatch,
+      navigatePage,
       forget,
       postState,
       reply,
@@ -126,18 +128,64 @@ function postState(s) {
 function reply(s, id, result) {
   if (s.current !== id) return;
   s.current = null;
-  s.clicking = false;
+  s.navigating = null;
   s.native.postMessage({ type: "reply", id, result });
 }
-// A click that starts a navigation has done its job; only the old document is gone.
+// A click, key or address that starts a navigation has done its job; only the old document is gone.
 function navigated(s, text) {
   if (!s.current) return;
   reply(
     s,
     s.current,
-    s.clicking
-      ? { ok: true, text: "已点击，页面随即跳转。请观察新页面。", dispatchStatus: "sent", pageId: s.id }
+    s.navigating
+      ? { ok: true, text: s.navigating, dispatchStatus: "sent", pageId: s.id }
       : failure(text, "unknown")
+  );
+}
+const inputDone = {
+  click: "点击已发出，请重新观察结果",
+  hover: "已悬停，请重新观察结果",
+  fill: "填写已发出，请重新观察结果",
+  type: "文字已输入，请重新观察结果",
+  press: "按键已发出，请重新观察结果",
+  scroll: "已滚动，请重新观察结果"
+};
+async function trustedInput(s, id, input, epoch) {
+  try {
+    await performInput(s.tabId, input, macOS);
+    if (s.epoch === epoch) reply(s, id, { ok: true, text: inputDone[s.operation], dispatchStatus: "sent" });
+  } catch (error) {
+    reply(s, id, failure("输入可能只发出了一部分（" + errorText(error) + "），请重新观察", "unknown"));
+  } finally {
+    s.page?.postMessage({ type: "input-done" });
+  }
+}
+// Loads another address in the working tab itself, or goes back one page.
+async function navigate(s, id, command) {
+  if (command.operation === "navigate") {
+    const origin = site(command.url);
+    if (!origin || new URL(command.url).username || new URL(command.url).password)
+      return reply(s, id, failure("只支持普通网页地址"));
+    if (
+      !(await chrome.permissions.contains({
+        origins: [new URL(origin).protocol + "//" + new URL(origin).hostname + "/*"]
+      }))
+    )
+      return reply(s, id, failure("扩展无法访问此网站"));
+  }
+  if (s.current !== id) return;
+  s.navigating = "已跳转，请观察新页面。";
+  try {
+    if (command.operation === "back") await chrome.tabs.goBack(s.tabId);
+    else await chrome.tabs.update(s.tabId, { url: command.url });
+  } catch (error) {
+    reply(s, id, failure(command.operation === "back" ? "没有可以返回的上一页" : errorText(error)));
+    return;
+  }
+  // A change of only the fragment keeps the document, so nothing else answers.
+  setTimeout(
+    () => reply(s, id, { ok: true, text: s.navigating ?? "", dispatchStatus: "sent", pageId: s.id }),
+    4000
   );
 }
 function forget(s) {
@@ -234,6 +282,10 @@ async function bind(s) {
       return;
     }
     if (message.type !== "reply" || s.current !== message.id) return;
+    if (message.input) {
+      void trustedInput(s, message.id, message.input, s.epoch);
+      return;
+    }
     if (typeof message.detail === "string") {
       void openDetail(s, message.id, message.detail).catch((error) =>
         reply(s, message.id, failure(errorText(error), "unknown"))
@@ -251,6 +303,15 @@ async function bind(s) {
     navigated(s, "页面已发生导航，请重新观察");
     postState(s);
   });
+}
+// Navigation needs no page script, so it also works while the old document is gone.
+async function navigatePage(s, message) {
+  if (s.current) {
+    s.native.postMessage({ type: "reply", id: message.id, result: failure("页面暂不可操作") });
+    return;
+  }
+  s.current = message.id;
+  await navigate(s, message.id, message.command);
 }
 async function dispatch(s, message) {
   if (!s.ready || s.current) {
@@ -274,9 +335,26 @@ async function dispatch(s, message) {
       reply(s, message.id, failure("页面已变化，请重新观察"));
       return;
     }
+    const { operation } = message.command;
+    // Trusted input needs the debugger before the page measures where the control sits.
+    const trusted = operation in inputDone && (await attachInput(s.tabId));
+    if (s.registry.get(s.tabId) !== s || s.current !== message.id || epoch !== s.epoch || !s.ready) {
+      reply(s, message.id, failure("页面已变化，请重新观察"));
+      return;
+    }
     if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
-    s.clicking = message.command.operation === "click";
-    s.page.postMessage({ ...message, cursor: !macOS ? "brief" : suppressed || bounds ? "none" : "hold" });
+    s.operation = operation;
+    s.navigating =
+      operation === "click"
+        ? "已点击，页面随即跳转。请观察新页面。"
+        : operation === "press"
+          ? "按键后页面跳转，请观察新页面。"
+          : null;
+    s.page.postMessage({
+      ...message,
+      trusted,
+      cursor: !macOS ? "brief" : suppressed || bounds ? "none" : "hold"
+    });
   } catch {
     if (s.registry.get(s.tabId) === s) {
       reply(s, message.id, failure("页面已变化，请重新观察", "unknown"));

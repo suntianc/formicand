@@ -5,6 +5,7 @@ import { createServer, type Socket, type Server } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
 import { atomicWrite } from "../storage/atomic-file.js";
+import { pageInput } from "./browser-handoff-input.js";
 
 const pageId = z.string().uuid();
 const elementId = z.string().min(1).max(80);
@@ -32,7 +33,17 @@ export const handoffCommand = z.discriminatedUnion("operation", [
     .strict(),
   z.object({ operation: z.literal("observe"), pageId }).strict(),
   z.object({ operation: z.literal("show"), pageId }).strict(),
-  z.object({ operation: z.literal("click"), pageId, elementId }).strict(),
+  z
+    .object({
+      operation: z.literal("click"),
+      pageId,
+      elementId,
+      button: z.enum(["left", "right"]).optional(),
+      double: z.boolean().optional()
+    })
+    .strict(),
+  z.object({ operation: z.literal("hover"), pageId, elementId }).strict(),
+  ...pageInput(elementId, pageId),
   z.object({ operation: z.literal("fill"), pageId, elementId, value: z.string().max(4000) }).strict(),
   z.object({ operation: z.literal("select"), pageId, elementId, value: z.string().max(512) }).strict(),
   z
