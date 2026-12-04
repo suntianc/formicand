@@ -1,0 +1,159 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, cp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { chromium } from "playwright-core";
+import { BrowserHandoff, handoffInput } from "../dist/src/gui/macos-browser-handoff.js";
+import installer from "../desktop/browser-handoff.cjs";
+
+// Records what reached the page and whether the browser marked it as the user's own input.
+const probe = `<title>Probe</title>
+<form action="/done"><input aria-label="Search" name="q"></form>
+<button>Plain</button>
+<div role="button" aria-label="Menu area" style="padding:8px">Menu area</div>
+<div contenteditable="true" aria-label="Editor" style="min-height:20px;border:1px solid"></div>
+<a href="#" aria-label="Hover me" id="hover">Hover me</a>
+<div style="height:4000px"></div>
+<script>
+  window.events = [];
+  const note = (e) => events.push(e.type + ":" + e.isTrusted + ":" + (e.target.getAttribute?.("aria-label") || e.target.tagName));
+  for (const type of ["click", "dblclick", "contextmenu", "mouseover", "beforeinput", "keydown"])
+    addEventListener(type, note, true);
+  document.querySelector("[aria-label='Menu area']").addEventListener("contextmenu", (e) => e.preventDefault());
+</script>`;
+
+test(
+  "the extension sends the Agent's input to a background tab as trusted input",
+  { timeout: 60000, skip: process.platform !== "darwin" },
+  async () => {
+    const home = await mkdtemp(join(tmpdir(), "formicand-trusted-input-"));
+    const data = join(home, "profile"),
+      support = join(home, "Library", "Application Support");
+    const task = new BrowserHandoff(join(support, "Formicand", "BrowserHandoff", "receivers"), "Test");
+    // No native cursor window on the desktop running the test.
+    task.setCursorSuppressed(true);
+    const web = createServer((req, res) => {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      res.end(
+        req.url.startsWith("/done")
+          ? "<title>Done</title><p>Submitted " + new URL(req.url, "http://x").search + "</p>"
+          : req.url === "/other"
+            ? "<title>Other</title><p>Other page</p>"
+            : probe
+      );
+    });
+    let context;
+    try {
+      web.listen(0, "127.0.0.1");
+      await once(web, "listening");
+      const url = "http://127.0.0.1:" + web.address().port;
+      await installer.installBrowserHandoff({
+        home,
+        appRoot: resolve("."),
+        executable: process.execPath,
+        brands: ["Chromium", "Google/Chrome", "Google/Chrome for Testing"]
+      });
+      await mkdir(join(data, "NativeMessagingHosts"), { recursive: true });
+      await cp(join(support, "Chromium/NativeMessagingHosts"), join(data, "NativeMessagingHosts"), {
+        recursive: true
+      });
+      const ext = resolve("browser-extension");
+      context = await chromium.launchPersistentContext(data, {
+        headless: true,
+        executablePath: chromium.executablePath(),
+        env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home },
+        args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext]
+      });
+      const front = await context.newPage();
+      await front.goto(url + "/other");
+      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+      assert.ok((await task.run({ operation: "list", groupName: "输入测试" })).ok);
+      const opened = await task.run(handoffInput.parse({ operation: "open", url: url + "/probe" }));
+      assert.ok(opened.ok, JSON.stringify(opened));
+      const pageId = opened.pageId;
+      let tab;
+      for (let i = 0; i < 40 && !tab; i++) {
+        tab = context.pages().find((page) => page.url() === url + "/probe");
+        if (!tab) await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(tab);
+      const controls = async () => {
+        const observed = await task.run({ operation: "observe", pageId });
+        assert.ok(observed.ok, JSON.stringify(observed));
+        return Object.fromEntries(JSON.parse(observed.text).controls.map((c) => [c.name, c.id]));
+      };
+      const run = async (command) => {
+        const result = await task.run(handoffInput.parse({ pageId, ...command }));
+        assert.ok(result.ok, JSON.stringify({ command, result }));
+        return result;
+      };
+      const events = () => tab.evaluate(() => events.splice(0));
+
+      await run({ operation: "click", elementId: (await controls()).Plain });
+      assert.ok((await events()).includes("click:true:BUTTON"));
+      await run({ operation: "click", elementId: (await controls()).Plain, double: true });
+      assert.ok((await events()).includes("dblclick:true:BUTTON"));
+      await run({ operation: "click", elementId: (await controls())["Menu area"], button: "right" });
+      assert.ok((await events()).includes("contextmenu:true:Menu area"));
+      await run({ operation: "hover", elementId: (await controls())["Hover me"] });
+      assert.ok((await events()).includes("mouseover:true:Hover me"));
+
+      await run({ operation: "fill", elementId: (await controls()).Editor, value: "你好" });
+      await run({ operation: "type", text: " world" });
+      assert.equal(await tab.locator("[contenteditable]").innerText(), "你好 world");
+      await run({ operation: "press", keys: "Meta+A" });
+      await run({ operation: "type", text: "replaced" });
+      assert.equal(await tab.locator("[contenteditable]").innerText(), "replaced");
+      assert.ok((await events()).includes("beforeinput:true:Editor"));
+
+      await run({ operation: "scroll", direction: "down", amount: 5 });
+      for (let i = 0; i < 20 && (await tab.evaluate(() => scrollY)) === 0; i++)
+        await new Promise((r) => setTimeout(r, 50));
+      assert.ok((await tab.evaluate(() => scrollY)) > 0);
+
+      // A key that submits a form has done its job once the page starts to leave.
+      await run({ operation: "fill", elementId: (await controls()).Search, value: "ants" });
+      const submitted = await run({ operation: "press", keys: "Enter" });
+      assert.equal(submitted.dispatchStatus, "sent");
+      await tab.waitForURL(url + "/done?q=ants");
+      await run({ operation: "back" });
+      await tab.waitForURL(url + "/probe");
+      await run({ operation: "navigate", url: url + "/other" });
+      await tab.waitForURL(url + "/other");
+      // The user's tab stayed in front the whole time.
+      assert.equal(
+        await worker.evaluate(
+          async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url
+        ),
+        url + "/other"
+      );
+      assert.equal(front.url(), url + "/other");
+      // The debugger lets go of the tab a few seconds after the last input: the extension can then
+      // attach to it again, which it cannot while its own session is still open.
+      const reattach = () =>
+        worker.evaluate(async () => {
+          const working = (await chrome.tabs.query({})).find((t) => t.groupId >= 0);
+          const target = { tabId: working.id };
+          try {
+            await chrome.debugger.attach(target, "1.3");
+          } catch {
+            return false;
+          }
+          await chrome.debugger.detach(target);
+          return true;
+        });
+      assert.equal(await reattach(), false);
+      await new Promise((r) => setTimeout(r, 5500));
+      assert.equal(await reattach(), true);
+    } finally {
+      await task.close();
+      await context?.close();
+      web.closeAllConnections();
+      await new Promise((resolve) => web.close(resolve));
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+);

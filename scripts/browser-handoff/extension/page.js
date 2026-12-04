@@ -2,7 +2,10 @@
 (() => {
   if (globalThis.formicandHandoffInstalled) return;
   globalThis.formicandHandoffInstalled = true;
-  const controlSelector = "button, a[href], input, textarea, select, [role=button]";
+  const controlSelector =
+    "button, a[href], input, textarea, select, summary, [contenteditable=''], [contenteditable=true], " +
+    "[role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], " +
+    "[role=radio], [role=switch], [role=textbox], [role=combobox]";
   const blockedTypes = new Set(["password", "file", "hidden", "image"]);
   let channel;
   chrome.runtime.onConnect.addListener((port) => {
@@ -11,6 +14,8 @@
     channel = port;
     // After show, the Agent drives this tab with native input, which is trusted too.
     let native = false;
+    // The Agent's own debugger input is trusted as well; it must not count as the user's.
+    let agentInputUntil = 0;
     let cursorAllowed = true;
     // On Windows the cursor shows only while an action lands; on macOS it stays with the Agent's tab.
     let brief = false;
@@ -133,7 +138,7 @@
     }
     // The user may work in the same page; their input only outdates the Agent's control ids.
     function human(event) {
-      if (event.isTrusted && !native) invalidateObservation();
+      if (event.isTrusted && !native && performance.now() > agentInputUntil) invalidateObservation();
     }
     function frameFocus() {
       // Input in an embedded document does not bubble into this one.
@@ -353,7 +358,100 @@
       }
       return result(true, "粘贴已发出，请重新观察结果", "sent");
     }
-    function execute(cmd) {
+    function editable(el) {
+      return (
+        el instanceof HTMLTextAreaElement ||
+        (el instanceof HTMLInputElement && textTypes.includes(el.type)) ||
+        (el instanceof HTMLElement && el.isContentEditable)
+      );
+    }
+    // The viewport point where trusted input reaches the control, or why it cannot.
+    function pointOf(el) {
+      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const box = el.getBoundingClientRect();
+      const left = Math.max(0, box.left),
+        right = Math.min(innerWidth, box.right);
+      const top = Math.max(0, box.top),
+        bottom = Math.min(innerHeight, box.bottom);
+      if (right <= left || bottom <= top) return { error: "控件不在可见区域，请重新观察" };
+      const x = (left + right) / 2,
+        y = (top + bottom) / 2;
+      const hit = document.elementFromPoint(x, y);
+      if (hit && hit !== el && !el.contains(hit) && !(el.control && el.control === hit))
+        return { error: "控件被其他内容遮挡（" + name(hit).slice(0, 40) + "），请先关闭遮挡或重新观察" };
+      return { x, y };
+    }
+    // Hands one trusted input to the extension worker, which sends it through the debugger.
+    function input(details) {
+      agentInputUntil = performance.now() + 3000;
+      return { input: details };
+    }
+    // Puts the caret at the end of a field, or selects everything in it to be replaced.
+    function focusField(el, selectAll) {
+      el.focus({ preventScroll: true });
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        if (selectAll) el.select();
+        else el.setSelectionRange(el.value.length, el.value.length);
+        return;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      if (!selectAll) range.collapse(false);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
+    // Keys and typed text go to the observed control, or to the element that already has focus.
+    function keyboardTarget(cmd) {
+      if (!cmd.elementId) {
+        const el = document.activeElement;
+        if (el && sensitive(el)) return { error: "当前焦点在密码或验证码框，请交给用户输入" };
+        return { el };
+      }
+      const entry = elements.get(cmd.elementId);
+      elements.clear();
+      if (
+        !entry ||
+        !entry.el.isConnected ||
+        !visible(entry.el) ||
+        entry.fingerprint !== fingerprint(entry.el)
+      )
+        return { error: "页面已变化，请重新观察" };
+      if (sensitive(entry.el)) return { error: "密码或验证码框请交给用户输入" };
+      return { el: entry.el };
+    }
+    function keyboard(cmd) {
+      const target = keyboardTarget(cmd);
+      if (target.error) return result(false, target.error);
+      if (cmd.elementId) {
+        showCursor(target.el, false);
+        if (cmd.operation === "type" && editable(target.el)) focusField(target.el, false);
+        else target.el.focus({ preventScroll: true });
+      }
+      return cmd.operation === "type"
+        ? input({ kind: "type", text: cmd.text })
+        : input({ kind: "press", keys: cmd.keys, repeat: cmd.repeat });
+    }
+    function scroll(cmd) {
+      let point = { x: innerWidth / 2, y: innerHeight / 2 };
+      if (cmd.elementId) {
+        const entry = elements.get(cmd.elementId);
+        elements.clear();
+        if (
+          !entry ||
+          !entry.el.isConnected ||
+          !visible(entry.el) ||
+          entry.fingerprint !== fingerprint(entry.el)
+        )
+          return result(false, "页面已变化，请重新观察");
+        const box = entry.el.getBoundingClientRect();
+        point = {
+          x: Math.min(Math.max(box.left + box.width / 2, 1), innerWidth - 1),
+          y: Math.min(Math.max(box.top + box.height / 2, 1), innerHeight - 1)
+        };
+      }
+      return input({ kind: "scroll", ...point, direction: cmd.direction, amount: cmd.amount ?? 3 });
+    }
+    function execute(cmd, trusted) {
       // The blur timer can run after an incoming command when the user clicks into a frame.
       if (!native && focusedFrame() !== observedFrame && elements.size) invalidateObservation();
       if (verificationPage()) {
@@ -365,6 +463,12 @@
         return result(true, observe());
       }
       if (cmd.operation === "paste") return paste(cmd);
+      const trustedOnly =
+        ["hover", "press", "type", "scroll"].includes(cmd.operation) || cmd.button || cmd.double;
+      if (!trusted && trustedOnly)
+        return result(false, "这一步需要浏览器调试连接，请 show 后用 computer 操作");
+      if (cmd.operation === "press" || cmd.operation === "type") return keyboard(cmd);
+      if (cmd.operation === "scroll") return scroll(cmd);
       const entry = elements.get(cmd.elementId);
       elements.clear();
       if (
@@ -398,9 +502,35 @@
               location.origin)
         )
           return result(false, "此表单需要人工处理");
+        if (trusted) {
+          const point = pointOf(el);
+          if (point.error) return result(false, point.error);
+          if (cmd.button === "right") {
+            // A page without its own menu would open Chrome's native one over the user's screen.
+            const quiet = (event) => {
+              if (!event.defaultPrevented) event.preventDefault();
+            };
+            addEventListener("contextmenu", quiet);
+            setTimeout(() => removeEventListener("contextmenu", quiet), 2000);
+          }
+          showCursor(el, true);
+          return input({ kind: "click", ...point, button: cmd.button, double: cmd.double });
+        }
         showCursor(el, true);
         el.click();
         return result(true, "点击已发出，请重新观察结果", "sent");
+      }
+      if (cmd.operation === "hover") {
+        const point = pointOf(el);
+        if (point.error) return result(false, point.error);
+        showCursor(el, false);
+        return input({ kind: "hover", ...point });
+      }
+      if (cmd.operation === "fill" && trusted) {
+        if (!editable(el) || el.readOnly) return result(false, "字段不支持填写");
+        showCursor(el, false);
+        focusField(el, true);
+        return input({ kind: "type", text: cmd.value });
       }
       if (cmd.operation === "fill") {
         const proto =
@@ -445,6 +575,11 @@
         native = message.on;
         return;
       }
+      if (message.type === "input-done") {
+        // Events the input caused can still arrive just after the worker's last command.
+        agentInputUntil = performance.now() + 300;
+        return;
+      }
       if (message.type !== "command") return;
       if (["hold", "brief", "none"].includes(message.cursor)) {
         cursorAllowed = message.cursor !== "none";
@@ -453,14 +588,18 @@
       }
       let reply;
       try {
-        reply = execute(message.command);
+        reply = execute(message.command, message.trusted === true);
       } catch {
         reply = result(false, "无法确认页面操作结果", "unknown");
       }
       port.postMessage({
         type: "reply",
         id: message.id,
-        ...(reply.detail ? { detail: reply.detail } : { result: reply })
+        ...(reply.detail
+          ? { detail: reply.detail }
+          : reply.input
+            ? { input: reply.input }
+            : { result: reply })
       });
     });
   });

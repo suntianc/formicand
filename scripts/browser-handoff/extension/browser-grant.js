@@ -14,6 +14,7 @@ export function createBrowserGrant({
   site,
   bind,
   dispatch,
+  navigatePage,
   forget,
   postState,
   reply,
@@ -258,7 +259,9 @@ export function createBrowserGrant({
         await showPage(message.id, s);
         return;
       }
-      if (!s.ready && message.command.operation !== "observe") throw Error("页面已变化，请重新观察");
+      const navigation = ["navigate", "back"].includes(message.command.operation);
+      if (!s.ready && message.command.operation !== "observe" && !navigation)
+        throw Error("页面已变化，请重新观察");
       if (!s.working) {
         const original = await chrome.tabs.get(s.tabId);
         if (
@@ -270,6 +273,10 @@ export function createBrowserGrant({
         )
           throw Error("原标签页已变化，请重新观察");
         await addDetail(original.url, undefined, undefined, s);
+      }
+      if (navigation) {
+        await navigatePage(s, message);
+        return;
       }
       if (!s.ready) await waitForDocument(s.tabId);
       if (!active || ids.get(message.command.pageId) !== s) throw Error("页面已变化，请重新观察");
