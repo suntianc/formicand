@@ -7,6 +7,8 @@ import {
   parseConnectionProfile,
   type ConnectionProfile
 } from "./model-profile.js";
+import { offeredLevels } from "./model-levels.js";
+import { modelsDevModel } from "./models-dev.js";
 import {
   normalizeContextWindow,
   normalizeModelApi,
@@ -367,10 +369,15 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
       throw new RequestInputError("图像能力设置必须为布尔值");
     const index = models.findIndex((model) => model.id === id);
     const previous = index >= 0 ? models[index] : undefined;
+    // A new model sends reasoning settings unless models.dev says it does not reason.
+    const reasoning =
+      previous || entry.supportsReasoningEffort !== undefined
+        ? {}
+        : { supportsReasoningEffort: modelsDevModel(provider.baseUrl, id)?.reasoning !== false };
     const name =
       entry.name === undefined ? previous?.name : typeof entry.name === "string" ? entry.name.trim() : "";
     const next: ProviderModel = {
-      ...parseModelSettings(provider, entry, previous),
+      ...parseModelSettings(provider, { ...entry, ...reasoning }, previous),
       id,
       ...(name ? { name: name.slice(0, 120) } : {}),
       supportsImages: entry.supportsImages ?? previous?.supportsImages ?? false
@@ -404,7 +411,8 @@ export function publicProviders(config: FormicandConfig) {
       configured: Boolean(provider.apiKey),
       models: provider.models.map((model) => ({
         ...model,
-        profileId: connectionIdOf(provider.id, model.id)
+        profileId: connectionIdOf(provider.id, model.id),
+        levels: offeredLevels(provider.baseUrl, model.id, model)
       }))
     }))
   };

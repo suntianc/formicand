@@ -64,13 +64,21 @@ const REASONING_LEVELS: readonly PiThinkingLevel[] = [
 ];
 
 export type FormicandModelApi = "openai-completions" | "openai-responses" | "anthropic-messages";
-export type FormicandThinkingFormat = "auto" | "openai" | "zai";
+/**
+ * How a Chat Completions request asks for reasoning: `openai` sends
+ * reasoning_effort, `zai` GLM's thinking object, `qwen` enable_thinking, and
+ * `deepseek` DeepSeek's thinking object. `auto` reads it from the address and
+ * model (`model-profile.ts`).
+ */
+export type FormicandThinkingFormat = "auto" | "openai" | "zai" | "qwen" | "deepseek";
+const THINKING_FORMATS: readonly FormicandThinkingFormat[] = ["auto", "openai", "zai", "qwen", "deepseek"];
 
 /** Preserve SDK detection unless a connection explicitly selects a wire format. */
 export function normalizeThinkingFormat(value: unknown): FormicandThinkingFormat {
   if (value === undefined) return "auto";
-  if (value === "auto" || value === "openai" || value === "zai") return value;
-  throw new RequestInputError("thinkingFormat must be auto, openai, or zai");
+  const format = THINKING_FORMATS.find((known) => known === value);
+  if (format) return format;
+  throw new RequestInputError("thinkingFormat must be auto, openai, zai, qwen, or deepseek");
 }
 
 export function configuredThinkingFormat(env: NodeJS.ProcessEnv = process.env): FormicandThinkingFormat {

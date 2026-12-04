@@ -108,6 +108,51 @@ test("providers keep keys on the host, validate input and refuse changes during 
   await assert.rejects(f.settings.saveProvider({ id: provider.id, name: "环境" }), /启动环境/);
 });
 
+test("a new model sends reasoning settings unless models.dev says it does not reason", async (t) => {
+  const f = await fixture(t);
+  const created = await f.settings.saveProvider({
+    name: "百炼",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    apiKey: "bailian-key"
+  });
+  const id = created.providers[0].id;
+  // The shipped models.dev copy: qwen3.8-flash takes levels, qwen-max does not reason,
+  // and a model it has never heard of is left to the person.
+  const status = await f.settings.saveModels({
+    providerId: id,
+    models: [
+      { id: "qwen3.8-flash" },
+      { id: "qwen-max" },
+      { id: "private-finetune" },
+      { id: "qwen3.6-27b", supportsReasoningEffort: false }
+    ]
+  });
+  const byId = Object.fromEntries(status.providers[0].models.map((model) => [model.id, model]));
+  assert.equal(byId["qwen3.8-flash"].supportsReasoningEffort, true);
+  assert.ok(byId["qwen3.8-flash"].levels.length > 1, "the catalog's levels, past off");
+  assert.equal(byId["qwen-max"].supportsReasoningEffort, false);
+  assert.deepEqual(byId["qwen-max"].levels, ["off"]);
+  assert.equal(byId["private-finetune"].supportsReasoningEffort, true);
+  assert.deepEqual(byId["private-finetune"].levels, ["off", "low", "medium", "high", "xhigh", "max"]);
+  assert.equal(byId["qwen3.6-27b"].supportsReasoningEffort, false, "an explicit choice wins");
+
+  // A narrowed choice wins over the catalog; a saved model keeps its switch.
+  const narrowed = await f.settings.saveModels({
+    providerId: id,
+    models: [
+      { id: "qwen3.8-flash", reasoningLevels: ["off", "low"] },
+      { id: "qwen-max", reasoningEffort: "off" }
+    ]
+  });
+  const after = Object.fromEntries(narrowed.providers[0].models.map((model) => [model.id, model]));
+  assert.deepEqual(after["qwen3.8-flash"].levels, ["off", "low"]);
+  // The dialog still learns the catalog's levels, to tell a narrowed choice from the automatic one.
+  const levels = await f.settings.levels({ id, model: "qwen3.8-flash" });
+  assert.equal(levels.source, "manual");
+  assert.deepEqual(levels.catalogLevels, byId["qwen3.8-flash"].levels);
+  assert.equal(after["qwen-max"].supportsReasoningEffort, false);
+});
+
 test("models keep their own settings, and what a role uses cannot disappear", async (t) => {
   const f = await fixture(t);
   const created = await f.settings.saveProvider({

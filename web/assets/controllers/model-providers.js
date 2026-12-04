@@ -436,7 +436,7 @@ export function installModelProviders({
               subagentMaxTokens: Math.max(1, Math.min(model.maxTokens, 65536))
             }
           : {}),
-        ...(model.reasoning ? { supportsReasoningEffort: true } : {}),
+        supportsReasoningEffort: model.reasoning !== false,
         autoLimits: ["contextWindow", "maxTokens", "images"]
       }));
     const ok = await run(
@@ -489,6 +489,8 @@ export function installModelProviders({
   let modelAuto = new Set();
   let modelLimits = {};
   let modelSource = "manual";
+  /** The levels the model follows when nothing is narrowed: the catalog's, else every level. */
+  let modelAutoLevels = LEVELS;
   const openModel = async (modelId) => {
     const provider = selected();
     const model = provider?.models.find((entry) => entry.id === modelId);
@@ -504,6 +506,7 @@ export function installModelProviders({
     );
     modelLimits = {};
     modelSource = "manual";
+    modelAutoLevels = LEVELS;
     const chosen = model.reasoningLevels?.length ? model.reasoningLevels : LEVELS;
     modelDialog.body.innerHTML = `
       <p class="provider-dialog-lead">${ui("标「自动」的值来自服务商接口或内置目录；手动修改后以填写的为准。")}</p>
@@ -538,23 +541,47 @@ export function installModelProviders({
       <button type="button" class="app-button is-primary" data-model-save>${ui("保存")}</button>`;
     const current = modelDialog.open();
     showAuto();
+    fitEffort();
     try {
       const result = await post("/api/model-settings/levels", { id: provider.id, model: model.id });
       if (!current()) return;
       modelLimits = result.limits || {};
       modelSource = result.source;
+      if (result.catalogLevels)
+        modelAutoLevels = result.catalogLevels.filter((level) => LEVELS.includes(level));
+      // The provider's own list is final; the catalog's levels can be narrowed or widened by hand.
       if (result.source !== "manual")
         for (const box of modelDialog.body.querySelectorAll("[data-level-chips] input")) {
           box.checked = result.levels.includes(box.value);
-          box.disabled = true;
+          box.disabled = result.source === "endpoint";
         }
       const badge = modelDialog.body.querySelector("[data-levels-source]");
       badge.hidden = result.source === "manual";
-      badge.textContent = result.source === "endpoint" ? ui("来自 /models 接口") : ui("官方 · 自动");
+      badge.textContent = result.source === "endpoint" ? ui("来自 /models 接口") : ui("模型库 · 自动");
       showAuto();
+      fitEffort();
     } catch (error) {
       console.warn("model level detection failed", error);
     }
+  };
+  /**
+   * The default level is one of the checked levels: the others are disabled,
+   * and an unchecked default moves to the next checked level up, else down.
+   */
+  const fitEffort = () => {
+    const checked = [...modelDialog.body.querySelectorAll("[data-level-chips] input")]
+      .filter((box) => box.checked)
+      .map((box) => box.value);
+    const select = modelDialog.body.querySelector('[data-model-field="reasoningEffort"]');
+    for (const option of select.options) option.disabled = !checked.includes(option.value);
+    if (checked.includes(select.value)) return;
+    const at = LEVELS.indexOf(select.value);
+    select.value =
+      LEVELS.slice(at + 1).find((level) => checked.includes(level)) ??
+      LEVELS.slice(0, Math.max(at, 0))
+        .reverse()
+        .find((level) => checked.includes(level)) ??
+      checked[0];
   };
   /** Fields that still follow the endpoint show its value and an "auto" tag. */
   const showAuto = () => {
@@ -583,6 +610,7 @@ export function installModelProviders({
     if (!event.target.closest("[data-level-chips]")) return;
     const boxes = [...modelDialog.body.querySelectorAll("[data-level-chips] input")];
     if (!boxes.some((box) => box.checked)) event.target.checked = true;
+    fitEffort();
   });
   modelDialog.backdrop.addEventListener("click", async (event) => {
     const toggle = event.target.closest("[data-model-switch]");
@@ -612,7 +640,12 @@ export function installModelProviders({
       mainMaxTokens: number("mainMaxTokens"),
       subagentMaxTokens: number("subagentMaxTokens"),
       reasoningEffort: body.querySelector('[data-model-field="reasoningEffort"]').value,
-      reasoningLevels: modelSource !== "manual" || levels.length === LEVELS.length ? null : levels,
+      // Levels left as the model would follow anyway are not saved, so a catalog update still reaches it.
+      reasoningLevels:
+        modelSource === "endpoint" ||
+        (levels.length === modelAutoLevels.length && levels.every((level) => modelAutoLevels.includes(level)))
+          ? null
+          : levels,
       supportsReasoningEffort:
         body.querySelector('[data-model-switch="supportsReasoningEffort"]').getAttribute("aria-checked") ===
         "true",

@@ -71,6 +71,29 @@ test("the connection probe uses the selected GLM format without affecting other 
   assert.equal(fixture.requests[0].body.reasoning_effort, "max");
 });
 
+test("the Qwen and DeepSeek formats switch thinking on the wire", async (t) => {
+  const fixture = await modelProtocolFixture("openai-completions");
+  t.after(() => fixture.close());
+  const options = {
+    baseUrl: fixture.baseUrl,
+    apiKey: "local-fixture",
+    model: "hybrid-fixture",
+    supportsReasoningEffort: true
+  };
+  for (const [thinkingFormat, reasoningEffort, field, expected] of [
+    ["qwen", "high", "enable_thinking", true],
+    ["qwen", "off", "enable_thinking", false],
+    ["deepseek", "high", "thinking", { type: "enabled" }],
+    // Off sends nothing, as for every format but GLM's and Qwen's.
+    ["deepseek", "off", "thinking", undefined]
+  ]) {
+    assert.equal((await testModelConnection({ ...options, thinkingFormat, reasoningEffort })).ok, true);
+    const body = fixture.requests.at(-1).body;
+    assert.deepEqual(body[field], expected, `${thinkingFormat} ${reasoningEffort}`);
+    assert.equal(body.reasoning_effort, reasoningEffort === "off" ? undefined : "high");
+  }
+});
+
 test("real Main launcher sends the connection's GLM format", { timeout: 45000 }, async (t) => {
   const fixture = await modelProtocolFixture("openai-completions", () => ({ text: "GLM format confirmed." }));
   t.after(() => fixture.close());

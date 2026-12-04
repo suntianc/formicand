@@ -182,7 +182,7 @@ npm run desktop   # 桌面客户端（开发模式）
 | API Key  | 当前服务的访问密钥                                                             |
 | 接口格式 | `openai-responses`、`openai-completions` 或 `anthropic-messages`               |
 
-- 「设置 → 模型」管理供应商与模型参数（上下文窗口、输出上限、推理档位、图片输入）；只填域名会自动补 `/v1`（`anthropic-messages` 不补路径）；修改基本信息后点击「保存」。
+- 「设置 → 模型」管理供应商与模型参数（上下文窗口、输出上限、推理档位、图片输入）；推理档位先看服务商模型列表，再查公开模型库 [models.dev](https://models.dev)，都没有时可手动选；只填域名会自动补 `/v1`（`anthropic-messages` 不补路径）；修改基本信息后点击「保存」。
 - 正被 Agent 或辅助模型使用的模型或供应商不能直接删除或停用，需先在「设置 → Agent」或「设置 → 通用」替换。
 - 「设置 → Agent」内置三个角色（职责与基础权限固定，模型、推理强度、技能、MCP 和附加提示词均可按全局或单项目覆盖）：
 
@@ -228,17 +228,17 @@ npm run desktop   # 桌面客户端（开发模式）
 
 以下字段既可用于单连接顶层，也可配置在 `modelProviders` 里的每个模型条目上：
 
-| 字段                                  | 说明                                                                         |
-| ------------------------------------- | ---------------------------------------------------------------------------- |
-| `api`                                 | 接口格式。缺省时是 `openai-completions`                                      |
-| `supportsImages`                      | 是否把图片发给模型。默认 `false`                                             |
-| `reasoningEffort`                     | `off`、`low`、`medium`、`high`、`xhigh`、`max`，服务须支持所选档位           |
-| `supportsReasoningEffort`             | 是否发送推理强度字段。默认 `false`                                           |
-| `thinkingFormat`                      | `auto`（默认）、`openai` 或 `zai`，只影响 Chat Completions。GLM 网关用 `zai` |
-| `supportsPromptCacheKey`              | 是否向第三方服务发送 `prompt_cache_key`。默认 `false`                        |
-| `contextWindow`                       | 上下文预算，默认 `256000` token，仅用于自动压缩，不发给服务端                |
-| `mainMaxTokens` / `subagentMaxTokens` | 单次输出上限，新连接默认 `8192`                                              |
-| `workspaceRoot`                       | 任务数据目录，建议使用绝对路径                                               |
+| 字段                                  | 说明                                                                                                                                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`                                 | 接口格式。缺省时是 `openai-completions`                                                                                                                                                        |
+| `supportsImages`                      | 是否把图片发给模型。默认 `false`                                                                                                                                                               |
+| `reasoningEffort`                     | `off`、`low`、`medium`、`high`、`xhigh`、`max`；模型没有这一档时改用相邻档位，先往高再往低                                                                                                     |
+| `supportsReasoningEffort`             | 是否发送推理强度字段。默认 `false`                                                                                                                                                             |
+| `thinkingFormat`                      | `auto`（默认）、`openai`、`zai`、`qwen` 或 `deepseek`，只影响 Chat Completions。`auto` 按地址和模型选：Kimi、小米、阿里云百炼、硅基流动、火山方舟各用自己的思考开关，其余发 `reasoning_effort` |
+| `supportsPromptCacheKey`              | 是否向第三方服务发送 `prompt_cache_key`。默认 `false`                                                                                                                                          |
+| `contextWindow`                       | 上下文预算，默认 `256000` token，仅用于自动压缩，不发给服务端                                                                                                                                  |
+| `mainMaxTokens` / `subagentMaxTokens` | 单次输出上限，新连接默认 `8192`                                                                                                                                                                |
+| `workspaceRoot`                       | 任务数据目录，建议使用绝对路径                                                                                                                                                                 |
 
 不支持图片的连接上，读图工具会返回“当前模型不支持图片”，浏览器与窗口操作工具也不会提供。
 

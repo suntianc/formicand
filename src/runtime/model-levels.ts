@@ -1,3 +1,4 @@
+import { modelsDevModel } from "./models-dev.js";
 import type { PiThinkingLevel } from "./runtime-settings.js";
 
 /**
@@ -6,9 +7,11 @@ import type { PiThinkingLevel } from "./runtime-settings.js";
  *
  * 1. the provider's own `/models` entry, when it says (`reasoning_levels`,
  *    `supported_reasoning_levels`, `reasoning: false`);
- * 2. Pi's built-in model table, when the connection's address is the host of
- *    a provider Pi knows and that provider lists the model;
- * 3. the levels chosen on the connection, all of them unless narrowed.
+ * 2. the levels chosen on the connection, when they were narrowed;
+ * 3. models.dev, at the provider with the connection's address or, when that
+ *    one does not list the model, the same model at other providers
+ *    (`models-dev.ts`);
+ * 4. every level.
  *
  * Only levels Pi can send are kept; anything else a provider names is ignored.
  */
@@ -24,7 +27,7 @@ export const ALL_LEVELS: readonly PiThinkingLevel[] = [
 /** The levels offered when nothing narrows them; `minimal` is kept only for old settings. */
 export const DEFAULT_LEVELS: readonly PiThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
 
-export type LevelSource = "endpoint" | "official" | "manual";
+export type LevelSource = "endpoint" | "catalog" | "manual";
 export interface ModelLevels {
   levels: PiThinkingLevel[];
   source: LevelSource;
@@ -54,74 +57,6 @@ export function endpointLevels(entry: unknown): PiThinkingLevel[] | undefined {
   return value.reasoning === false ? ["off"] : undefined;
 }
 
-/** What Pi's built-in catalog says about one model. */
-export interface OfficialModel {
-  levels?: PiThinkingLevel[];
-  name: string;
-  contextWindow: number;
-  maxTokens: number;
-  images: boolean;
-  reasoning: boolean;
-}
-
-let officialTable: Promise<Map<string, Map<string, OfficialModel>>> | undefined;
-/** Host to model ID to catalog entry, built once from Pi's built-in providers. */
-function official() {
-  officialTable ??= import("@earendil-works/pi-ai/providers/all").then(
-    async ({ getBuiltinProviders, getBuiltinModels }) => {
-      const { getSupportedThinkingLevels } = await import("@earendil-works/pi-ai");
-      const table = new Map<string, Map<string, OfficialModel>>();
-      for (const provider of getBuiltinProviders())
-        for (const model of getBuiltinModels(provider)) {
-          let host: string;
-          try {
-            host = new URL(model.baseUrl).host;
-          } catch (error) {
-            // A provider whose address is a template (a region or account slot) has no fixed host.
-            if (error instanceof TypeError) continue;
-            throw error;
-          }
-          const models = table.get(host) ?? new Map<string, OfficialModel>();
-          table.set(host, models);
-          // Several providers can share a host; the first that lists the model answers.
-          if (models.has(model.id)) continue;
-          const levels = orderedLevels(getSupportedThinkingLevels(model));
-          models.set(model.id, {
-            ...(levels ? { levels } : {}),
-            name: model.name,
-            contextWindow: model.contextWindow,
-            maxTokens: model.maxTokens,
-            images: model.input.includes("image"),
-            reasoning: model.reasoning
-          });
-        }
-      return table;
-    }
-  );
-  return officialTable;
-}
-
-/** Pi's catalog entry for a model at a provider address it knows. */
-export async function officialModel(baseUrl: string, model: string): Promise<OfficialModel | undefined> {
-  const host = hostOf(baseUrl);
-  return host ? (await official()).get(host)?.get(model) : undefined;
-}
-
-/** Whether `baseUrl` is the address of a provider Pi knows. */
-export async function isOfficialAddress(baseUrl: string): Promise<boolean> {
-  const host = hostOf(baseUrl);
-  return Boolean(host && (await official()).has(host));
-}
-
-const hostOf = (baseUrl: string) => {
-  try {
-    return new URL(baseUrl).host;
-  } catch (error) {
-    if (error instanceof TypeError) return undefined;
-    throw error;
-  }
-};
-
 /** The levels for one model on one connection. */
 export async function modelLevels(input: {
   baseUrl: string;
@@ -132,7 +67,36 @@ export async function modelLevels(input: {
   manual?: readonly PiThinkingLevel[];
 }): Promise<ModelLevels> {
   if (input.endpoint?.length) return { levels: [...input.endpoint], source: "endpoint" };
-  const listed = (await officialModel(input.baseUrl, input.model))?.levels;
-  if (listed) return { levels: [...listed], source: "official" };
-  return { levels: [...(input.manual?.length ? input.manual : DEFAULT_LEVELS)], source: "manual" };
+  if (input.manual?.length) return { levels: [...input.manual], source: "manual" };
+  const listed = modelsDevModel(input.baseUrl, input.model)?.levels;
+  if (listed) return { levels: [...listed], source: "catalog" };
+  return { levels: [...DEFAULT_LEVELS], source: "manual" };
+}
+
+/**
+ * The levels a saved model offers: none but off when its service takes no
+ * reasoning settings, else the levels chosen on the connection, else what
+ * models.dev says, else every level. The composer offers these, and a level
+ * chosen elsewhere (a role's or the connection's default) is fitted to them.
+ */
+export function offeredLevels(
+  baseUrl: string,
+  model: string,
+  settings: { supportsReasoningEffort: boolean; reasoningLevels?: readonly PiThinkingLevel[] }
+): PiThinkingLevel[] {
+  if (!settings.supportsReasoningEffort) return ["off"];
+  return [...(settings.reasoningLevels ?? modelsDevModel(baseUrl, model)?.levels ?? DEFAULT_LEVELS)];
+}
+
+/** The level itself when offered, else the next one up, else the next one down, as Pi clamps. */
+export function fitLevel(level: PiThinkingLevel, levels: readonly PiThinkingLevel[]): PiThinkingLevel {
+  if (levels.includes(level)) return level;
+  const at = ALL_LEVELS.indexOf(level);
+  return (
+    ALL_LEVELS.slice(at + 1).find((next) => levels.includes(next)) ??
+    ALL_LEVELS.slice(0, at)
+      .reverse()
+      .find((next) => levels.includes(next)) ??
+    "off"
+  );
 }

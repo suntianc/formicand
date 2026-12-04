@@ -100,7 +100,9 @@ export function providerDetailMarkup(provider, draft, locked) {
               ${[
                 ["auto", ui("自动识别")],
                 ["openai", ui("标准格式")],
-                ["zai", ui("GLM 格式")]
+                ["zai", ui("GLM 格式")],
+                ["qwen", ui("千问格式")],
+                ["deepseek", ui("DeepSeek 格式")]
               ]
                 .map(
                   ([id, label]) =>

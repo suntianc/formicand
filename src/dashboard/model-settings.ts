@@ -14,7 +14,8 @@ import {
 } from "../runtime/model-providers.js";
 import { NEW_CONNECTION_PROFILE } from "../runtime/model-profile.js";
 import { availableModels as catalogModels } from "../runtime/model-catalog.js";
-import { isOfficialAddress, modelLevels, officialModel } from "../runtime/model-levels.js";
+import { modelLevels } from "../runtime/model-levels.js";
+import { modelsDevModel } from "../runtime/models-dev.js";
 import { publicModelRoles, saveRoleSettings } from "../runtime/role-models.js";
 import { saveUtilityModel } from "../runtime/utility-model.js";
 import {
@@ -130,7 +131,7 @@ export function createModelSettings(
       return status();
     },
     /**
-     * The models a provider offers, with what its listing and Pi's catalog say
+     * The models a provider offers, with what its listing and models.dev say
      * about each, for the "fetch model list" dialog. Nothing is saved.
      */
     async listModels(value: Record<string, unknown>) {
@@ -149,14 +150,13 @@ export function createModelSettings(
       return {
         models: await Promise.all(
           listed.map(async (entry) => {
-            const known = await officialModel(provider.baseUrl, entry.id);
+            const known = modelsDevModel(provider.baseUrl, entry.id);
             const name = entry.name ?? known?.name;
             const facts = {
               contextWindow: entry.limits?.contextWindow ?? known?.contextWindow,
               maxTokens: entry.limits?.maxOutputTokens ?? known?.maxTokens,
               images: entry.limits?.images ?? known?.images,
-              reasoning:
-                known?.reasoning ?? (entry.levels ? entry.levels.some((level) => level !== "off") : undefined)
+              reasoning: entry.levels ? entry.levels.some((level) => level !== "off") : known?.reasoning
             };
             return {
               id: entry.id,
@@ -188,8 +188,7 @@ export function createModelSettings(
     /**
      * The reasoning levels a provider's model accepts and where they come
      * from (#27), plus the model's own limits for the advanced settings: the
-     * provider's `/models` entry, then Pi's table for a known provider address,
-     * else the model's saved choice.
+     * provider's `/models` entry, then models.dev, else the model's saved choice.
      */
     async levels(value: Record<string, unknown>) {
       const provider = draft(value);
@@ -206,7 +205,7 @@ export function createModelSettings(
             })
           : [];
       const listed = catalog.find((entry) => entry.id === model);
-      const known = await officialModel(provider.baseUrl, model);
+      const known = modelsDevModel(provider.baseUrl, model);
       return {
         ...(await modelLevels({
           baseUrl: provider.baseUrl,
@@ -214,13 +213,14 @@ export function createModelSettings(
           endpoint: listed?.levels,
           manual: saved?.reasoningLevels
         })),
+        // What the model follows once a narrowed choice is cleared.
+        ...(known?.levels ? { catalogLevels: known.levels } : {}),
         limits: {
-          ...(known
-            ? { contextWindow: known.contextWindow, maxOutputTokens: known.maxTokens, images: known.images }
-            : {}),
+          ...(known?.contextWindow ? { contextWindow: known.contextWindow } : {}),
+          ...(known?.maxTokens ? { maxOutputTokens: known.maxTokens } : {}),
+          ...(known?.images === undefined ? {} : { images: known.images }),
           ...listed?.limits
-        },
-        official: await isOfficialAddress(provider.baseUrl)
+        }
       };
     },
     /**
