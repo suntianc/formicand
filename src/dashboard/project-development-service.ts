@@ -1,3 +1,4 @@
+import { briefReview } from "../runtime/project-development-tool.js";
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
 import { createDevelopmentAuthorityService } from "./development-authority-service.js";
 import { conflict } from "./development-errors.js";
@@ -325,6 +326,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return {
         repository: directory,
         commit: named.candidate.commit,
+        reviewId: named.reviewId,
         brief: reviewBrief({
           goal: record.goal,
           criteria: record.completionCriteria,
@@ -528,6 +530,27 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     async attachReviewerForTask(taskId: string, input: Record<string, unknown>) {
       const found = await taskProject(taskId);
       return attachReviewer(found.projectId, taskId, input);
+    },
+
+    /**
+     * Bind a finished Reviewer to the review it examined and import its
+     * conclusion, as attach_reviewer would; the text tells Main what came in.
+     */
+    async importReviewerForTask(
+      taskId: string,
+      input: { reviewId: string; callId: string; review: ReviewConclusion }
+    ) {
+      const found = await taskProject(taskId);
+      const review = await attachReviewer(
+        found.projectId,
+        taskId,
+        { reviewId: input.reviewId, callId: input.callId },
+        input.review
+      );
+      const next = await nextStep(found.projectId, review.developmentId);
+      return `[Formicand] The program imported this Reviewer's conclusion into review ${review.reviewId}; do not attach it again.\n${JSON.stringify(
+        { review: briefReview(review as unknown as Record<string, unknown>), next }
+      )}`;
     },
 
     recordFinding,

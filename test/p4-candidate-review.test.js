@@ -325,6 +325,13 @@ test(
             return waitForCall(calls.b.callId);
           }
           if (step === 9) {
+            // The program binds the finished Reviewer and imports its findings
+            // before it calls Main back.
+            await waitFor(
+              async () => (await reviewRecord(reviewId1)).reviewer?.callId === calls.b.callId,
+              "the finished Reviewer was not imported"
+            );
+            // Binding it again is harmless.
             return {
               name: "project_development",
               arguments: { action: "attach_reviewer", reviewId: reviewId1, callId: calls.b.callId }
@@ -600,41 +607,32 @@ test(
             return waitForCall(calls.d.callId);
           }
           if (step === 32) {
-            return {
-              name: "bash",
-              arguments: {
-                command: `cd "${calls.d.workspace}" && printf "tampered\\n" >> export.txt && echo TAMPERED`
-              }
-            };
-          }
-          if (step === 33) {
-            assert.match(lastToolText(body), /TAMPERED/);
-            return {
-              name: "project_development",
-              arguments: { action: "attach_reviewer", reviewId: reviewId3, callId: calls.d.callId }
-            };
-          }
-          if (step === 34) {
-            assert.match(lastToolText(body), /审查现场/, `drift was not reported: ${lastToolText(body)}`);
+            // The Reviewer changed a tracked file in its checkout before it
+            // concluded: the program's import finds the drift and binds nothing.
+            await waitFor(
+              async () => (await reviewRecord(reviewId3)).state === "drifted",
+              "the drifted Reviewer was not caught when its conclusion was imported"
+            );
             return {
               name: "project_development",
               arguments: { action: "get", developmentId, full: true }
             };
           }
-          if (step === 35) {
+          if (step === 33) {
             const view = fullView(body);
             const review = reviewIn(view, reviewId3);
             assert.equal(review.state, "drifted");
             assert.match(review.drift, /受控文件改动/);
-            return {
-              name: "project_development",
-              arguments: { action: "get", developmentId, full: true }
-            };
-          }
-          if (step === 36) {
-            const qualification = fullView(body).qualification;
-            assert.equal(qualification.eligible, false);
-            assert.ok(qualification.reasons.includes("review_drifted"), JSON.stringify(qualification));
+            assert.equal(review.reviewer, undefined, "a drifted Reviewer is never bound");
+            // Reviewer B's callback told Main what the program imported, with its finding.
+            const seen = JSON.stringify(body.messages);
+            assert.match(seen, new RegExp(`imported this Reviewer's conclusion into review ${reviewId1}`));
+            assert.match(seen, /export\.txt:3/);
+            assert.equal(view.qualification.eligible, false);
+            assert.ok(
+              view.qualification.reasons.includes("review_drifted"),
+              JSON.stringify(view.qualification)
+            );
             return { text: "候选审查、原上下文返修与复审已完成；组合版本漂移未被记为有效审查。" };
           }
           return { text: "候选审查流程已完成。" };
@@ -727,8 +725,13 @@ test(
             };
           return { text: "复审通过：export.txt 末行为 total，原发现已修复。" };
         }
-        // Reviewer D examines the combined version; it writes nothing.
-        if (step === 0) return { name: "submit_review", arguments: { verdict: "pass", findings: [] } };
+        // Reviewer D changes the combined version it should only examine.
+        if (step === 0)
+          return {
+            name: "bash",
+            arguments: { command: 'printf "tampered\\n" >> export.txt && echo TAMPERED' }
+          };
+        if (step === 1) return { name: "submit_review", arguments: { verdict: "pass", findings: [] } };
         return { text: "组合版本核对通过。" };
       } catch (error) {
         failures.push(error.stack ?? error.message);

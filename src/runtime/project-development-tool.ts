@@ -615,7 +615,7 @@ function briefFinding(value: Row): Row {
   };
 }
 
-function briefReview(value: Row): Row {
+export function briefReview(value: Row): Row {
   const candidate = value.candidate as Row | undefined;
   const reviewer = value.reviewer as Row | undefined;
   const verdict = value.verdict as Row | undefined;

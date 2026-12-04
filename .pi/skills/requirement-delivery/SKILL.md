@@ -34,7 +34,7 @@ When the target branch moves on, merge it in and check again (`sync_target` on `
 
 ## Review findings
 
-Once the Reviewer has finished, `attach_reviewer` binds it and imports its findings. Only a finding that cites a criterion, a regression, data loss, security or a project rule blocks; the rest are suggestions.
+When the Reviewer finishes, the program binds it to the review, imports its findings and lists them in its callback. Only a finding that cites a criterion, a regression, data loss, security or a project rule blocks; the rest are suggestions.
 
 - Rule them all in one `rule_findings` call.
 - Fix a right blocking finding yourself, in the checkout that holds the change; when an Executor wrote the ticket, through that Executor (`continueCallId` and `reviewId`). When it sits in code nobody asked for, remove that code.
@@ -71,7 +71,7 @@ Tickets (`full` route):
 Review:
 
 - `freeze_candidate`: `developmentId`; `ticketId` to review that ticket's checkout, or none once every ticket is in, for the final review; `previousReviewId` for a re-review of that review's findings and the new changes; `authorCallId` when an Executor wrote the candidate (its identity must differ from the Reviewer's); `kind` (`independent`, or `combined` for a final version); `mapping` on the final review, every round: one `{requirement, evidence}` row per completion criterion or plan requirement, evidence being the test, command or file on this checkout that shows it holds; rows are numbered M1, M2… and a blocking finding may cite one. `basis` says why it goes to a Reviewer when that is not obvious. Then delegate the Reviewer with `role=reviewer` and the `reviewId`.
-- `attach_reviewer`: `reviewId`, `callId` (the finished Reviewer work item). A running Reviewer is refused; a conclusion that breaks the review's rules is refused and leaves the review free for another Reviewer. Retrying the same call is safe.
+- `attach_reviewer`: `reviewId`, `callId` (the finished Reviewer work item), only when the Reviewer's callback says the program could not import it. A running Reviewer is refused; a conclusion that breaks the review's rules is refused and leaves the review free for another Reviewer. Retrying the same call is safe.
 - `record_finding`: only for a custom Reviewer that answers in prose: `reviewId`, `title`, `detail`, `location`, `blocking`, `findingBasis` (for a blocking one: the criterion id, or `regression`, `data_loss`, `security`, `project_rule`), `checks`, `rawFailure` (its verbatim failing output).
 - `rule_findings`: `reviewId`, `rulings`: one `{findingId, decision, basis, category}` per finding. `decision` is `fix` (basis: how it is or will be fixed) or `dismiss` (basis: why it does not stand; `category` `false_positive`, `out_of_scope`, `deferred` when left for later and reported as not done, or `other`). A suggestion can only be picked up to fix. Findings of failed or drifted reviews stay rulable; a passed review is closed.
 - `record_rework`: `reviewId`, `findingIds` (the findings this continuation fixed), `fromCallId` (the original Executor call), `continuationCallId` (the call `call_subagent` returned for `continueCallId`).

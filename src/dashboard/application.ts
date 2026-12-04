@@ -387,6 +387,8 @@ export function createDashboardApplication(options: {
     },
     frozenCandidate: async ({ taskId, developmentId, reviewId }) =>
       await developments.frozenCandidateForTask(taskId, developmentId, reviewId),
+    importReview: async ({ taskId, reviewId, callId, review }) =>
+      await developments.importReviewerForTask(taskId, { reviewId, callId, review }),
     ticket: async ({ taskId, developmentId, ticketId, continuation }) =>
       await developments.ticketForDispatch(taskId, developmentId, ticketId, continuation),
     ticketStarted: async ({ taskId, developmentId, ticketId, work }) =>

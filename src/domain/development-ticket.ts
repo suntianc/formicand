@@ -859,7 +859,7 @@ function retroStep(retro: NextStepFacts["retro"]): string {
 function reviewStep(review: { reviewId: string; reviewer: boolean }): string {
   return review.reviewer
     ? `Review ${review.reviewId} has its Reviewer's findings: rule the blocking ones in one rule_findings call (fix, or dismiss with a basis), then complete_review.`
-    : `Review ${review.reviewId} is frozen: delegate the Reviewer with role=reviewer and this reviewId; once it has finished, attach_reviewer binds it and imports its findings.`;
+    : `Review ${review.reviewId} is frozen: delegate the Reviewer with role=reviewer and this reviewId. When it finishes, the program imports its findings into the review and its callback lists them; attach_reviewer only when that callback says the import failed.`;
 }
 
 /** One sentence per group of tickets that has something to do, in the order the work goes. */

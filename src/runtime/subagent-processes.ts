@@ -18,6 +18,7 @@ import { enqueueMainCallback, formatSubagentSummary } from "./subagent-callback.
 import { SubagentSettlement, settledResult, type SubagentProcessResult } from "./subagent-settlement.js";
 import { pitfallsHint } from "./project-pitfalls.js";
 import { whenMissing } from "../platform/missing-file.js";
+import type { ReviewConclusion } from "./subagent-review.js";
 
 export type { SubagentProcessResult } from "./subagent-settlement.js";
 
@@ -49,6 +50,13 @@ export interface SubagentProcessServiceOptions {
   leaseMs?: number;
   graceMs?: number;
   onSettled?: (result: SubagentProcessResult) => void | Promise<void>;
+  /** Import a finished Reviewer's conclusion into its review before Main is called back. */
+  importReview?: (input: {
+    taskId: string;
+    reviewId: string;
+    callId: string;
+    review: ReviewConclusion;
+  }) => Promise<string>;
 }
 /** The roles this service launches and settles; Main belongs to the run service. */
 const DELEGATED_ROLES = ["executor", "reviewer"] as const;
@@ -75,7 +83,8 @@ export class SubagentProcessService {
       this.workspaceRoot,
       this.host,
       (run) => this.armQueueRetry(run),
-      (result) => options.onSettled?.(result)
+      (result) => options.onSettled?.(result),
+      options.importReview
     );
   }
 

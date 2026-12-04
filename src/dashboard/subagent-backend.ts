@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import type { AgentDefinition, AgentEntry } from "../runtime/agent-definitions.js";
+import type { ReviewConclusion } from "../runtime/subagent-review.js";
 import { dirname, join } from "node:path";
 import type { FormicandConfig } from "../runtime/config.js";
 import type { CapabilityGrant } from "../runtime/capability-provider.js";
@@ -65,7 +66,14 @@ export interface SubagentBackendPorts {
     taskId: string;
     developmentId: string;
     reviewId?: string;
-  }): Promise<{ repository: string; commit: string; brief?: string } | undefined>;
+  }): Promise<{ repository: string; commit: string; reviewId?: string; brief?: string } | undefined>;
+  /** Import a finished Reviewer's conclusion into the review it examined, before Main is called back. */
+  importReview?(input: {
+    taskId: string;
+    reviewId: string;
+    callId: string;
+    review: ReviewConclusion;
+  }): Promise<string>;
   /** The custom Agent a delegation names, resolved for the Task's project. */
   agent?(input: { taskId: string; name: string }): Promise<AgentEntry & { definition: AgentDefinition }>;
   /** Grants for the upload IDs Main named. */
@@ -128,6 +136,7 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       ...(ports.leaseMs === undefined ? {} : { leaseMs: ports.leaseMs }),
       development: (input) => ports.development(input),
       frozenCandidate: (input) => ports.frozenCandidate(input),
+      ...(ports.importReview ? { importReview: ports.importReview } : {}),
       ...(ports.ticket ? { ticket: ports.ticket } : {}),
       ...(ports.ticketStarted ? { ticketStarted: ports.ticketStarted } : {}),
       grants: (input) => ports.grants(input),

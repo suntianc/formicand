@@ -1,5 +1,5 @@
 import { RequestInputError } from "../domain/request-input-error.js";
-import type { ReviewScope } from "./subagent-review.js";
+import type { ReviewConclusion, ReviewScope } from "./subagent-review.js";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -122,7 +122,9 @@ export interface SubagentDispatchPorts {
     /** The review to examine; required when several are frozen at once. */
     reviewId?: string;
     /** What the Reviewer examines, written from the records: a ticket, the whole requirement or a quick change. */
-  }): Promise<{ repository: string; commit: string; brief?: string; scope?: ReviewScope } | undefined>;
+  }): Promise<
+    { repository: string; commit: string; reviewId?: string; brief?: string; scope?: ReviewScope } | undefined
+  >;
   /** The ticket a delegation implements; refused when it is not ready to start. */
   ticket?(input: TicketDispatchInput): Promise<TicketDispatch>;
   ticketStarted?(input: TicketStartInput): Promise<void>;
@@ -151,6 +153,16 @@ export interface SubagentDispatchPorts {
     | { env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot }
     | Promise<{ env: NodeJS.ProcessEnv; snapshot?: ModelRoleSnapshot }>;
   onSettled?(result: SubagentProcessResult): void | Promise<void>;
+  /**
+   * Bring a finished Reviewer's conclusion into the review it examined, before
+   * Main is called back; the text it returns goes into that callback.
+   */
+  importReview?(input: {
+    taskId: string;
+    reviewId: string;
+    callId: string;
+    review: ReviewConclusion;
+  }): Promise<string>;
 }
 
 export interface SubagentCancelRequest {
@@ -210,7 +222,8 @@ export class SubagentDispatchService {
       ...(ports.pollMs === undefined ? {} : { pollMs: ports.pollMs }),
       ...(ports.leaseMs === undefined ? {} : { leaseMs: ports.leaseMs }),
       envFor: async (item) => await this.envFor(item),
-      onSettled: (result) => this.ports.onSettled?.(result)
+      onSettled: (result) => this.ports.onSettled?.(result),
+      ...(ports.importReview ? { importReview: ports.importReview } : {})
     });
   }
 
@@ -396,6 +409,7 @@ export class SubagentDispatchService {
         projectDirectory,
         ...(workItemSite ? { workItemSite } : {}),
         ...(reviewSite ? { reviewSite } : {}),
+        ...(reviewed?.reviewId ? { reviewId: reviewed.reviewId } : {}),
         ...(developmentId ? { developmentId } : {}),
         ...(ticketId ? { ticketId } : {}),
         ...(ticket ? { ticketCriteria: ticket.criteria } : {}),
@@ -581,6 +595,7 @@ export class SubagentDispatchService {
     repository: string;
     commit: string;
     directory: string;
+    reviewId?: string;
     brief?: string;
     scope?: ReviewScope;
   }> {
@@ -596,6 +611,7 @@ export class SubagentDispatchService {
       return {
         repository: resolve(frozen?.repository ?? input.development.directory),
         commit: frozen?.commit ?? (await headCommit(input.development.directory)),
+        ...(frozen?.reviewId ? { reviewId: frozen.reviewId } : {}),
         ...(frozen?.brief ? { brief: frozen.brief } : {}),
         ...(frozen?.scope ? { scope: frozen.scope } : {}),
         directory: input.workItemSite
