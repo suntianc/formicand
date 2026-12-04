@@ -42,6 +42,8 @@ const probe = `<title>Probe</title>
     events.push("files:" + e.target.id + ":" + (await Promise.all(files.map(async (f) => f.name + "=" + f.type + "=" + (await f.text())))).join(","));
   });
   ask.addEventListener("click", () => events.push("confirm:" + confirm("Sure?")));
+  // Unsaved input makes the page ask before it is left, as many editors do.
+  document.querySelector("[name=q]").addEventListener("input", () => (onbeforeunload = (e) => e.preventDefault()));
 </script>`;
 
 test(
@@ -270,7 +272,8 @@ test(
       }
       assert.equal(await worker.evaluate(async () => (await chrome.downloads.search({})).length), 0);
 
-      // A key that submits a form has done its job once the page starts to leave.
+      // A key that submits a form has done its job once the page starts to leave. The page's
+      // leave-page question would bring Chrome to the front, so the working copy never asks it.
       await run({ operation: "fill", elementId: (await controls()).Search, value: "ants" });
       const submitted = await run({ operation: "press", keys: "Enter" });
       assert.equal(submitted.dispatchStatus, "sent");
