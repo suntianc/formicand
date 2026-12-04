@@ -227,6 +227,11 @@ export class ProjectLedgerRepository {
         "DELETE FROM project_data_references WHERE project_id = ? AND ((kind = 'session' AND value = ?) OR (kind = 'task' AND value = ?))",
         [projectId, session.session_id, session.task_id]
       );
+      // A development stays shared; it only stops naming the deleted conversation.
+      await this.transaction.execute(
+        "UPDATE project_data_developments SET session_id = NULL, task_id = NULL WHERE project_id = ? AND session_id = ?",
+        [projectId, session.session_id]
+      );
       await this.transaction.execute(
         "DELETE FROM project_data_main_session_runs WHERE project_id = ? AND session_id = ?",
         [projectId, session.session_id]

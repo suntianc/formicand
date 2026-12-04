@@ -250,8 +250,11 @@ test("a project another backend still uses keeps its ledger; only this backend l
     goal: "共享开发",
     completionCriteria: ["测试通过"],
     route: "quick",
-    baseline: { branch: "main", commit: git(f.repository, "rev-parse", "HEAD") }
+    baseline: { branch: "main", commit: git(f.repository, "rev-parse", "HEAD") },
+    sessionId: sessions[BACKEND].session.sessionId,
+    taskId: `task-${BACKEND}`
   });
+  assert.equal(development.sessionId, sessions[BACKEND].session.sessionId);
   for (const backendId of [BACKEND, "backend_other"])
     await service.recordDevelopmentWorkspace(project.projectId, development.developmentId, {
       workspaceId: `workspace_${backendId}`,
@@ -274,10 +277,9 @@ test("a project another backend still uses keeps its ledger; only this backend l
     (await service.listMainSessions(project.projectId)).map((entry) => entry.session.sessionId),
     [sessions.backend_other.session.sessionId]
   );
-  assert.equal(
-    (await service.getDevelopment(project.projectId, development.developmentId, BACKEND)).workspace,
-    undefined
-  );
+  const kept = await service.getDevelopment(project.projectId, development.developmentId, BACKEND);
+  assert.equal(kept.workspace, undefined);
+  assert.equal(kept.sessionId, undefined, "the development no longer names the deleted conversation");
   assert.equal(
     (await service.getDevelopment(project.projectId, development.developmentId, "backend_other")).workspace
       ?.workspaceId,
