@@ -1,3 +1,5 @@
+import { fetchRunBackend } from "./run-backend-endpoint.js";
+
 /**
  * The Main-side client for the project ledger.
  *
@@ -50,26 +52,30 @@ export function createProjectLedgerClient(options: {
   label?: string;
 }): ProjectLedgerClient {
   const label = options.label ?? "项目台账工具";
-  const origin = loopback(options.dashboardUrl, label);
+  const launchUrl = loopback(options.dashboardUrl, label);
   if (!TASK_ID.test(options.taskId)) throw new Error(`${label}不可用：当前会话 ID 不合法`);
   const token = options.token ?? process.env.FORMICAND_API_TOKEN;
   if (!token) throw new Error(`${label}不可用：本次运行没有本地服务凭据`);
   const taskPath = `/api/tasks/${encodeURIComponent(options.taskId)}`;
   const send = async (
-    endpoint: string,
+    path: string,
     input: Record<string, unknown> | undefined,
     method: "GET" | "POST"
   ): Promise<Record<string, unknown>> => {
-    const response = await fetch(endpoint, {
-      method,
-      redirect: "error",
-      headers: {
-        ...(input === undefined ? {} : { "content-type": "application/json" }),
-        "x-formicand-token": token
+    const response = await fetchRunBackend(
+      launchUrl,
+      path,
+      {
+        method,
+        redirect: "error",
+        headers: {
+          ...(input === undefined ? {} : { "content-type": "application/json" }),
+          "x-formicand-token": token
+        },
+        ...(input === undefined ? {} : { body: JSON.stringify(input) })
       },
-      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-      signal: AbortSignal.timeout(TIMEOUT_MS)
-    });
+      { timeoutMs: TIMEOUT_MS }
+    );
     // eslint-disable-next-line no-restricted-syntax -- 失败响应可能不是 JSON（代理或网关返回 HTML），解析失败用空对象兜底，错误文案退回 HTTP 状态码
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {
@@ -86,9 +92,9 @@ export function createProjectLedgerClient(options: {
     return body;
   };
   return {
-    request: (input) => send(`${origin}${taskPath}/ledger`, input, "POST"),
-    board: (input, method = "POST") => send(`${origin}${taskPath}/board`, input, method),
-    memory: (input, method = "POST") => send(`${origin}${taskPath}/memory`, input, method),
-    history: (input) => send(`${origin}${taskPath}/history`, input, "POST")
+    request: (input) => send(`${taskPath}/ledger`, input, "POST"),
+    board: (input, method = "POST") => send(`${taskPath}/board`, input, method),
+    memory: (input, method = "POST") => send(`${taskPath}/memory`, input, method),
+    history: (input) => send(`${taskPath}/history`, input, "POST")
   };
 }

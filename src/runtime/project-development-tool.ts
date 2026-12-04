@@ -1,6 +1,7 @@
 import {
   createProjectDevelopmentClient,
-  type ProjectDevelopmentClient
+  type ProjectDevelopmentClient,
+  type ProjectDevelopmentClientError
 } from "./project-development-client.js";
 import { pitfallsHint } from "./project-pitfalls.js";
 
@@ -24,76 +25,60 @@ export interface ProjectDevelopmentToolOptions {
 /** Shows the proposal to the user and waits; absent where no one can be asked. */
 export type ConfirmTickets = (proposal: TicketProposal) => Promise<TicketConfirmation>;
 
-const ID = { type: "string", minLength: 1, maxLength: 300 };
 const CHECK = {
   type: "object",
   properties: {
-    name: { type: "string", minLength: 1, maxLength: 200 },
-    command: { type: "string", maxLength: 4000 },
-    exitCode: { type: "integer", minimum: 0, maximum: 255 },
-    output: { type: "string", maxLength: 8000 }
+    name: { type: "string" },
+    command: { type: "string" },
+    exitCode: { type: "integer" },
+    output: { type: "string" }
   },
-  required: ["name", "exitCode"],
-  additionalProperties: false
+  required: ["name", "exitCode"]
 } as const;
-
-const CRITERION = {
-  type: "object",
-  properties: {
-    text: { type: "string", minLength: 1, maxLength: 1000 },
-    command: { type: "string", minLength: 1, maxLength: 4000, description: "A command that checks it." },
-    manual: {
-      type: "string",
-      minLength: 1,
-      maxLength: 1000,
-      description: "Instead of command: why no command can check it."
-    }
-  },
-  required: ["text"],
-  additionalProperties: false
-} as const;
-
-const PATHS = (description: string) =>
-  ({
-    type: "array",
-    maxItems: 50,
-    items: { type: "string", minLength: 1, maxLength: 300 },
-    description
-  }) as const;
 
 const TICKET_FIELDS = {
-  title: { type: "string", minLength: 1, maxLength: 200 },
-  scope: PATHS(
-    "Relative paths or directories the ticket is meant to change; the Reviewer judges any file changed outside them."
-  ),
+  title: { type: "string" },
+  scope: { type: "array", items: { type: "string" } },
   criteria: {
     type: "array",
-    minItems: 1,
-    maxItems: 20,
-    items: CRITERION,
-    description:
-      "Acceptance criteria: what to observe, under which condition, each with a command or a manual reason."
+    items: {
+      type: "object",
+      properties: { text: { type: "string" }, command: { type: "string" }, manual: { type: "string" } },
+      required: ["text"]
+    }
   },
-  preserve: PATHS("Nearby behaviour that must keep working."),
-  outOfScope: PATHS("Related changes the user did not ask for."),
-  dependsOn: PATHS("Ticket ids that must be merged first.")
+  preserve: { type: "array", items: { type: "string" } },
+  outOfScope: { type: "array", items: { type: "string" } },
+  dependsOn: { type: "array", items: { type: "string" } }
 } as const;
 
-const MERGE_ACTIONS = ["request_merge", "apply_merge", "merge_status"] as const;
-
-const REVIEW_ACTIONS = [
-  "review_plan",
+const ACTIONS = [
+  "create",
+  "get",
+  "query",
+  "update",
+  "pause",
+  "resume",
+  "withdraw",
+  "propose_tickets",
+  "revise_ticket",
+  "start_ticket",
+  "integrate_ticket",
+  "sync_target",
   "freeze_candidate",
   "attach_reviewer",
   "record_finding",
-  "rule_finding",
+  "rule_findings",
   "record_rework",
   "change_approach",
   "complete_review",
-  "delivery_check",
-  "query_reviews",
-  "get_review"
+  "request_merge",
+  "apply_merge"
 ] as const;
+
+/** The parameters each action takes are described in the requirement-delivery skill, not here. */
+const STRING = { type: "string" } as const;
+const STRINGS = { type: "array", items: STRING } as const;
 
 /**
  * The Main tool over requirement development records and their reviews.
@@ -101,6 +86,10 @@ const REVIEW_ACTIONS = [
  * Kept out of the Pi extension so the production path — this executor and its
  * real HTTP bridge — can be exercised without a model. The extension only
  * registers it.
+ *
+ * Its schema stays short because every request carries it: what each action
+ * takes lives in the requirement-delivery skill, which Main loads only when it
+ * develops a requirement, and the program checks every argument itself.
  */
 export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOptions) {
   // The bridge is built on first call. Registration must not depend on this
@@ -113,283 +102,107 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     name: "project_development",
     label: "Project Development",
     description:
-      "The current project's requirement development records: create one with its isolated Git checkout, read and revise it, propose its tickets for the user to confirm, review a fixed candidate (the Reviewer's findings are imported by the program; a review chain has two rework rounds before Main must change approach), merge an accepted candidate through the project's shared entry, and read delivery status. Load the requirement-delivery skill for the order of these steps. A requirement is a long-lived feature with one development per piece of work and at most one open (active or paused): find_by_requirement returns the open one (or the latest), so continue it, not a new one. When the user stops, pause work they may come back to, withdraw work they drop (a feature that never merged is then retired); ask if unsure. update, pause, resume and withdraw carry the revision you last read. Each result's next field says what to do next. The project and Task come from this conversation, so no project id or path is accepted.",
+      "The current project's requirement development records: create or continue one with its isolated Git checkout, propose tickets for the user to confirm, review a fixed candidate, merge it through the project's shared entry. Load the requirement-delivery skill before the first call: it says which parameters each action takes. Results are brief; get with full=true returns the whole record with its tickets, reviews, merges and delivery. Each result's next field is the step the program expects. The project and Task come from this conversation.",
     parameters: {
       type: "object",
       properties: {
-        action: {
-          type: "string",
-          enum: [
-            "create",
-            "get",
-            "query",
-            "find_by_requirement",
-            "update",
-            "pause",
-            "resume",
-            "withdraw",
-            "ensure_workspace",
-            "tickets",
-            "propose_tickets",
-            "revise_ticket",
-            "start_ticket",
-            "integrate_ticket",
-            "sync_target",
-            ...REVIEW_ACTIONS,
-            ...MERGE_ACTIONS,
-            "delivery_status"
-          ]
-        },
-        requirementId: {
-          ...ID,
-          description: "create/find_by_requirement/delivery_status target requirement."
-        },
-        developmentId: {
-          ...ID,
-          description:
-            "get/update/ensure_workspace/sync_target/review/merge/delivery_status target. sync_target merges the target branch's new commits into a full route's requirement checkout, with no ticket of its own."
-        },
-        request: {
-          type: "string",
-          maxLength: 100,
-          description:
-            "create: the user's own words naming this feature, as they said it; kept as an alias when lookup would not have found the requirement by them."
-        },
-        goal: {
-          type: "string",
-          maxLength: 20000,
-          description: "create/update: what this development must achieve; on the full route, its spec."
-        },
-        completionCriteria: {
-          type: "array",
-          minItems: 1,
-          maxItems: 20,
-          items: { type: "string", minLength: 1, maxLength: 1000 },
-          description: "create/update: observable conditions that make the requirement done."
-        },
-        route: {
-          type: "string",
-          enum: ["quick", "full"],
-          description:
-            "quick (the default when omitted, also for work in several parts: you write and check the change yourself; the program may require an independent review) or full (work too large to check as one change, or that the user wants to accept part by part: tickets the user confirms, which you write one at a time with start_ticket, each reviewed, then a final review)."
-        },
+        action: { type: "string", enum: [...ACTIONS] },
+        requirementId: STRING,
+        developmentId: STRING,
+        full: { type: "boolean" },
+        request: STRING,
+        goal: STRING,
+        completionCriteria: STRINGS,
+        route: { type: "string", enum: ["quick", "full"] },
+        continues: STRING,
+        expectedRevision: { type: "integer" },
+        reason: STRING,
         tickets: {
           type: "array",
-          minItems: 1,
-          maxItems: 30,
           items: {
             type: "object",
-            properties: { ticketId: { type: "string", minLength: 1, maxLength: 20 }, ...TICKET_FIELDS },
-            required: ["ticketId", "title", "criteria"],
-            additionalProperties: false
-          },
-          description:
-            "propose_tickets: the drafts, ids like 01, 02. They replace earlier unconfirmed drafts; confirmed tickets stay. The user confirms them on a card."
+            properties: { ticketId: STRING, ...TICKET_FIELDS },
+            required: ["ticketId", "title", "criteria"]
+          }
         },
-        ticketId: {
-          type: "string",
-          minLength: 1,
-          maxLength: 20,
-          description:
-            "revise_ticket/start_ticket/integrate_ticket target. start_ticket opens the ticket's own checkout for you to write it yourself. freeze_candidate: review this ticket's own checkout; without it once every ticket is in, the final review of the whole requirement."
-        },
-        changes: {
-          type: "object",
-          properties: TICKET_FIELDS,
-          additionalProperties: false,
-          description: "revise_ticket: only the fields that change. The user confirms the change on a card."
-        },
-        reason: {
-          type: "string",
-          maxLength: 2000,
-          description:
-            "revise_ticket: why the confirmed ticket must change. pause/withdraw: why the user stopped the work, in their terms; shown to the user and when the feature comes up again."
-        },
-        continues: {
-          ...ID,
-          description:
-            "create: a withdrawn development of this requirement that the user wants back; a retired requirement becomes active again. Use it when lookup finds the feature retired or find_by_requirement returns a withdrawn development, after the user confirms it is the same work."
-        },
-        expectedRevision: {
-          type: "integer",
-          minimum: 1,
-          description:
-            "update/pause/resume/withdraw: the revision returned by the last read; a stale value is refused."
-        },
-        channel: {
-          type: "string",
-          enum: ["self", "independent", "combined"],
-          description:
-            "review_plan: self (Main checked the change itself), independent, or combined for a final version. self checks bind to the current commit/tree; record them again after the checkout moves. When the program refuses self it says why; use independent then."
-        },
-        basis: {
-          type: "string",
-          maxLength: 2000,
-          description:
-            "review_plan: why this channel is justified. rule_finding: required for fix and dismiss alike. change_approach: why this approach, and for deliver_partial what is left undone."
-        },
-        checks: {
-          type: "array",
-          maxItems: 20,
-          items: CHECK,
-          description: "review_plan/record_finding/complete_review: command, exit code and captured output."
-        },
-        approach: {
-          type: "string",
-          enum: ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"],
-          description:
-            "change_approach, on the latest failed review once its chain used its two rework rounds: fresh_executor (a ticket restarts with a new Executor), revised_ticket (revise_ticket, then a new round), new_plan (the whole requirement's review: new fix tickets), or deliver_partial (accept the failed review as it is; first dismiss what stays unfixed with category=deferred). Each of the first three is used once per chain."
-        },
-        kind: {
-          type: "string",
-          enum: ["independent", "combined"],
-          description:
-            "freeze_candidate: independent review, or combined (which requires a combined plan) for the final version."
-        },
-        previousReviewId: {
-          ...ID,
-          description: "freeze_candidate: the review whose findings and new changes this re-review covers."
-        },
-        authorCallId: {
-          ...ID,
-          description:
-            "freeze_candidate: the Executor work item that produced the candidate, when an Executor wrote it; its identity must differ from the Reviewer's."
-        },
+        ticketId: STRING,
+        changes: { type: "object", properties: TICKET_FIELDS },
+        kind: { type: "string", enum: ["independent", "combined"] },
+        basis: STRING,
+        checks: { type: "array", items: CHECK },
+        previousReviewId: STRING,
+        authorCallId: STRING,
         mapping: {
           type: "array",
-          maxItems: 50,
-          description:
-            "freeze_candidate, the final review only (required there, every round): the acceptance mapping the final Reviewer verifies, written for this requirement checkout. One row per completion criterion or plan requirement; rows are numbered M1, M2… and a blocking finding may cite one.",
           items: {
             type: "object",
-            properties: {
-              requirement: { type: "string", description: "The completion criterion or plan requirement." },
-              evidence: {
-                type: "string",
-                description: "The test, command or file on this checkout that shows it holds."
-              }
-            },
+            properties: { requirement: STRING, evidence: STRING },
             required: ["requirement", "evidence"]
           }
         },
-        reviewId: {
-          ...ID,
-          description: "attach_reviewer/record/rule/change_approach/complete/get_review target."
-        },
-        callId: {
-          ...ID,
-          description:
-            "attach_reviewer, once the Reviewer work item returned by call_subagent has finished: binds it to the review and imports its submitted findings. A running Reviewer is refused; a conclusion that breaks the review's rules is refused and leaves the review free for another Reviewer. The bound Reviewer owns the review; retrying the same call is safe."
-        },
-        title: {
-          type: "string",
-          maxLength: 300,
-          description:
-            "record_finding (only for a custom Reviewer that answers in prose): short finding title."
-        },
-        detail: { type: "string", maxLength: 4000, description: "record_finding: what is wrong and why." },
-        location: { type: "string", maxLength: 1000, description: "record_finding: file or symbol." },
-        blocking: { type: "boolean", description: "record_finding: whether it blocks acceptance." },
-        findingBasis: {
-          type: "string",
-          maxLength: 40,
-          description:
-            "record_finding with blocking=true: the criterion id it violates, or regression, data_loss, security, project_rule."
-        },
-        rawFailure: {
-          type: "string",
-          maxLength: 8000,
-          description: "record_finding: the Reviewer's verbatim failing output, kept for later reading."
-        },
-        findingId: { ...ID, description: "rule_finding: the finding to rule on." },
-        decision: {
-          type: "string",
-          enum: ["fix", "dismiss"],
-          description:
-            "rule_finding: fix it or dismiss it; every ruling needs basis — for fix, how it is or will be fixed; for dismiss, why it does not stand. A suggestion blocks nothing and can only be picked up to fix. A claimed fix on a failed review can still be dismissed. Findings of failed or drifted reviews stay rulable; a passed review is closed."
-        },
-        category: {
-          type: "string",
-          enum: ["false_positive", "out_of_scope", "deferred", "other"],
-          description:
-            "rule_finding with dismiss: why the finding does not stand — or deferred, when it is left for later and reported as not done."
-        },
-        findingIds: {
+        reviewId: STRING,
+        callId: STRING,
+        title: STRING,
+        detail: STRING,
+        location: STRING,
+        blocking: { type: "boolean" },
+        findingBasis: STRING,
+        rawFailure: STRING,
+        rulings: {
           type: "array",
-          minItems: 1,
-          maxItems: 50,
-          items: { type: "string", minLength: 1, maxLength: 300 },
-          description: "record_rework: findings this continuation fixed."
-        },
-        fromCallId: {
-          ...ID,
-          description: "record_rework: the original Executor call whose session and checkout continued."
-        },
-        continuationCallId: {
-          ...ID,
-          description: "record_rework: the continuation call returned by call_subagent continueCallId."
-        },
-        mergeChecks: {
-          type: "array",
-          maxItems: 20,
           items: {
             type: "object",
             properties: {
-              name: { type: "string", minLength: 1, maxLength: 200 },
-              command: { type: "string", minLength: 1, maxLength: 4000 }
+              findingId: STRING,
+              decision: { type: "string", enum: ["fix", "dismiss"] },
+              category: { type: "string", enum: ["false_positive", "out_of_scope", "deferred", "other"] },
+              basis: STRING
             },
-            required: ["name", "command"],
-            additionalProperties: false
-          },
-          description:
-            "request_merge: commands to run on the target-plus-candidate version; omit to reuse the recorded checks. integrate_ticket: the tests of the modules this ticket changes, run with its acceptance commands; the whole suite only when it changes something all modules depend on, such as shared models, migrations, dependency locks or build configuration."
+            required: ["findingId", "decision", "basis"]
+          }
+        },
+        findingIds: STRINGS,
+        fromCallId: STRING,
+        continuationCallId: STRING,
+        approach: {
+          type: "string",
+          enum: ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"]
+        },
+        verdict: { type: "string", enum: ["passed", "failed"] },
+        summary: STRING,
+        mergeChecks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { name: STRING, command: STRING },
+            required: ["name", "command"]
+          }
         },
         retro: {
           type: "object",
           properties: {
-            pitfalls: { type: "string", minLength: 1, maxLength: 2000 },
-            nothing: { type: "string", minLength: 1, maxLength: 2000 },
+            pitfalls: STRING,
+            nothing: STRING,
             improvements: {
               type: "array",
-              maxItems: 5,
               items: {
                 type: "object",
-                properties: {
-                  title: { type: "string", minLength: 1, maxLength: 200 },
-                  content: { type: "string", minLength: 1, maxLength: 4000 }
-                },
-                required: ["title", "content"],
-                additionalProperties: false
+                properties: { title: STRING, content: STRING },
+                required: ["title", "content"]
               }
             }
-          },
-          additionalProperties: false,
-          description:
-            "request_merge: the requirement's retro, once before its last merge. pitfalls: which entries in docs/pitfalls/ were added, merged or removed (committed on top of the approved version, touching only that directory); nothing: why there is nothing to keep. improvements: changes to the agents' environment (code structure, checks, tests, instructions, tools) that would stop a trap better than a pitfall; each becomes a ledger requirement to develop after this merge. Omit retro when next does not ask for one."
+          }
         },
         ledger: {
           type: "object",
           properties: {
-            summary: { type: "string", minLength: 1, maxLength: 20000 },
-            summaryUnchanged: { type: "string", minLength: 1, maxLength: 1000 },
-            history: { type: "string", minLength: 1, maxLength: 1000 },
-            description: { type: "string", minLength: 1, maxLength: 200 },
-            descriptionUnchanged: { type: "boolean", enum: [true] }
+            summary: STRING,
+            summaryUnchanged: STRING,
+            history: STRING,
+            description: STRING,
+            descriptionUnchanged: { type: "boolean" }
           },
-          required: ["history"],
-          additionalProperties: false,
-          description:
-            "request_merge: the requirement's ledger once this development lands, written only when it is delivered. summary: the whole summary rewritten as the feature now is and its rules; summaryUnchanged: why it stays. history: one line on what this development changed. description: the new description when what the feature does, whom it serves or its scope changed; descriptionUnchanged: true otherwise. A retry reuses the earlier request's ledger."
-        },
-        verdict: {
-          type: "string",
-          enum: ["passed", "failed"],
-          description: "complete_review: whether the fixed candidate satisfies the completion criteria."
-        },
-        summary: {
-          type: "string",
-          maxLength: 2000,
-          description: "complete_review: the Reviewer's conclusion."
+          required: ["history"]
         }
       },
       required: ["action"],
@@ -400,15 +213,19 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       confirm?: ConfirmTickets
     ): Promise<Record<string, unknown>> {
       const request = bridge();
-      const result = await run(request, input, confirm);
+      const raw = await run(request, input, confirm);
+      // A full read is the whole record by request; everything else is the
+      // part that changed, so the conversation does not carry each record
+      // again with every step.
+      const result = input.action === "get" && input.full === true ? raw : brief(raw);
       // The checks outlive this call. Their outcome, with the next step, comes
       // back as an Inbox event; the next step worked out now would be stale.
-      if (result.pending === true)
+      if (raw.pending === true)
         return {
           ...result,
           note: "The checks are running in the background. Their result, with the next step, arrives as a message that wakes you, so do not repeat this call: do other work or park with sleep_until."
         };
-      const developmentId = developmentOf(input, result);
+      const developmentId = developmentOf(input, raw);
       if (!developmentId) return result;
       try {
         const { next } = await request({ action: "next", developmentId });
@@ -505,36 +322,12 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     confirm?: ConfirmTickets
   ): Promise<Record<string, unknown>> {
     const action = typeof input.action === "string" ? input.action : "";
-    if (action === "create") {
-      // The user's words are required so the program can learn them as an alias.
-      if (typeof input.request !== "string" || !input.request.trim())
-        throw new Error("create 需要 request：用户对这个功能的原话");
-      const created = await request({
-        action,
-        requirementId: input.requirementId,
-        request: input.request,
-        goal: input.goal,
-        completionCriteria: input.completionCriteria,
-        route: input.route ?? "quick",
-        ...(input.continues === undefined ? {} : { continues: input.continues })
-      });
-      // Main is told once, when the requirement's checkout opens, to read its pitfalls.
-      const directory = (created.development as { workspace?: { directory?: string } } | undefined)?.workspace
-        ?.directory;
-      const pitfalls = directory ? await pitfallsHint(directory) : undefined;
-      // The development already exists; a failed read only loses the branch hint.
-      const picked =
-        typeof input.continues === "string"
-          ? await pickedUp(request, input.continues).catch((error: unknown) => ({
-              developmentId: input.continues,
-              note: `Could not read the withdrawn development (${error instanceof Error ? error.message : String(error)}); start from the target branch.`
-            }))
-          : undefined;
-      return { ...created, ...(pitfalls ? { pitfalls } : {}), ...(picked ? { continues: picked } : {}) };
-    }
-    if (action === "get") return request({ action, developmentId: input.developmentId });
+    if (action === "create") return create(request, input);
+    if (action === "get")
+      return input.full === true
+        ? request.deliveries({ action: "view", developmentId: input.developmentId })
+        : request({ action, developmentId: input.developmentId });
     if (action === "query") return request({ action });
-    if (action === "find_by_requirement") return request({ action, requirementId: input.requirementId });
     if (action === "update")
       return request({
         action,
@@ -560,12 +353,10 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         status: "active"
       });
       return {
-        ...resumed,
+        ...(await withWorkspace(request, resumed)),
         note: "The target branch may have moved while this was paused: merge its new commits into the checkout (sync_target on the full route) and rerun the checks before continuing."
       };
     }
-    if (action === "ensure_workspace") return request({ action, developmentId: input.developmentId });
-    if (action === "tickets") return request({ action, developmentId: input.developmentId });
     if (action === "propose_tickets") return proposeTickets(request, input, confirm);
     if (action === "revise_ticket") return reviseTicket(request, input, confirm);
     if (action === "sync_target") return request({ action, developmentId: input.developmentId });
@@ -580,24 +371,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       });
 
     const review = request.reviews;
-    if (action === "review_plan")
-      return review({
-        action: "plan",
-        developmentId: input.developmentId,
-        channel: input.channel,
-        basis: input.basis,
-        checks: input.checks
-      });
-    if (action === "freeze_candidate")
-      return review({
-        action: "start",
-        developmentId: input.developmentId,
-        ...(input.kind === undefined ? {} : { kind: input.kind }),
-        ...(input.ticketId === undefined ? {} : { ticketId: input.ticketId }),
-        ...(input.previousReviewId === undefined ? {} : { previousReviewId: input.previousReviewId }),
-        ...(input.authorCallId === undefined ? {} : { authorCallId: input.authorCallId }),
-        ...(input.mapping === undefined ? {} : { mapping: input.mapping })
-      });
+    if (action === "freeze_candidate") return freezeCandidate(review, input);
     if (action === "attach_reviewer")
       return review({ action: "attach_reviewer", reviewId: input.reviewId, callId: input.callId });
     if (action === "record_finding")
@@ -612,15 +386,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         ...(input.checks === undefined ? {} : { checks: input.checks }),
         ...(input.rawFailure === undefined ? {} : { rawFailure: input.rawFailure })
       });
-    if (action === "rule_finding")
-      return review({
-        action: "rule_finding",
-        reviewId: input.reviewId,
-        findingId: input.findingId,
-        decision: input.decision,
-        ...(input.category === undefined ? {} : { category: input.category }),
-        basis: input.basis
-      });
+    if (action === "rule_findings") return ruleFindings(review, input);
     if (action === "record_rework")
       return review({
         action: "record_rework",
@@ -644,17 +410,20 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         summary: input.summary,
         checks: input.checks
       });
-    if (action === "delivery_check")
-      return review({ action: "delivery", developmentId: input.developmentId });
-    if (action === "query_reviews")
-      return review({
-        action: "query",
-        ...(input.developmentId === undefined ? {} : { developmentId: input.developmentId })
-      });
-    if (action === "get_review") return review({ action: "get", reviewId: input.reviewId });
 
     const merges = request.merges;
-    if (action === "request_merge")
+    if (action === "request_merge") {
+      // Main's own checks go with the request: on the quick route they are
+      // the review, recorded first so the program can refuse them when the
+      // project's rules ask for an independent Reviewer.
+      if (input.checks !== undefined)
+        await review({
+          action: "plan",
+          developmentId: input.developmentId,
+          channel: "self",
+          basis: input.basis ?? "Main ran these checks on the committed candidate.",
+          checks: input.checks
+        });
       return merges({
         action: "request",
         developmentId: input.developmentId,
@@ -662,20 +431,254 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         ...(input.retro === undefined ? {} : { retro: input.retro }),
         ...(input.ledger === undefined ? {} : { ledger: input.ledger })
       });
+    }
     if (action === "apply_merge") return merges({ action: "apply" });
-    if (action === "merge_status")
-      return merges({
-        action: "query",
-        ...(input.developmentId === undefined ? {} : { developmentId: input.developmentId })
-      });
-    if (action === "delivery_status")
-      return request.deliveries({
-        action: "view",
-        ...(input.developmentId === undefined ? {} : { developmentId: input.developmentId }),
-        ...(input.requirementId === undefined ? {} : { requirementId: input.requirementId })
-      });
     throw new Error(`未知的开发记录操作：${String(action)}`);
   }
+}
+
+/** A requirement keeps at most one open development: an existing one is continued, not duplicated. */
+async function create(request: ProjectDevelopmentClient, input: Record<string, unknown>) {
+  if (typeof input.requirementId === "string" && input.continues === undefined) {
+    const found = await latestDevelopment(request, input.requirementId);
+    const status = found?.status;
+    if (found && (status === "active" || status === "paused"))
+      return {
+        ...(await withWorkspace(request, { development: found })),
+        continued: true,
+        note:
+          status === "paused"
+            ? "This requirement already has a paused development: resume it (with its revision) when the user wants it continued."
+            : "This requirement already has an open development: continue it."
+      };
+    if (found && status === "withdrawn")
+      return {
+        development: found,
+        note: "The latest development of this requirement was withdrawn. Tell the user why it was dropped; once they confirm this is the same work, create again with continues set to its developmentId."
+      };
+  }
+  // The user's words are required so the program can learn them as an alias.
+  if (typeof input.request !== "string" || !input.request.trim())
+    throw new Error("create 需要 request：用户对这个功能的原话");
+  let created: Record<string, unknown>;
+  try {
+    created = await request({
+      action: "create",
+      requirementId: input.requirementId,
+      request: input.request,
+      goal: input.goal,
+      completionCriteria: input.completionCriteria,
+      route: input.route ?? "quick",
+      ...(input.continues === undefined ? {} : { continues: input.continues })
+    });
+  } catch (error) {
+    // Another call opened it first; continue that one.
+    const existing = (error as ProjectDevelopmentClientError).developmentId;
+    if ((error as ProjectDevelopmentClientError).code !== "development_exists" || !existing) throw error;
+    return {
+      ...(await withWorkspace(request, await request({ action: "get", developmentId: existing }))),
+      continued: true,
+      note: "This requirement already has an open development: continue it."
+    };
+  }
+  // Main is told once, when the requirement's checkout opens, to read its pitfalls.
+  const directory = (created.development as { workspace?: { directory?: string } } | undefined)?.workspace
+    ?.directory;
+  const pitfalls = directory ? await pitfallsHint(directory) : undefined;
+  // The development already exists; a failed read only loses the branch hint.
+  const picked =
+    typeof input.continues === "string"
+      ? await pickedUp(request, input.continues).catch((error: unknown) => ({
+          developmentId: input.continues,
+          note: `Could not read the withdrawn development (${error instanceof Error ? error.message : String(error)}); start from the target branch.`
+        }))
+      : undefined;
+  return { ...created, ...(pitfalls ? { pitfalls } : {}), ...(picked ? { continues: picked } : {}) };
+}
+
+/** The requirement's open development, or its latest one; none before its first. */
+async function latestDevelopment(request: ProjectDevelopmentClient, requirementId: string) {
+  try {
+    const { development } = await request({ action: "find_by_requirement", requirementId });
+    return development as { developmentId: string; status: string } & Record<string, unknown>;
+  } catch (error) {
+    if ((error as ProjectDevelopmentClientError).code === "not_found") return undefined;
+    throw error;
+  }
+}
+
+/** A development Main continues here gets its checkout on this machine first. */
+async function withWorkspace(request: ProjectDevelopmentClient, result: Record<string, unknown>) {
+  const development = result.development as
+    { developmentId: string; status: string; workspace?: { state?: string } } | undefined;
+  if (!development || development.workspace?.state === "ready") return result;
+  if (development.status !== "active" && development.status !== "paused") return result;
+  return request({ action: "ensure_workspace", developmentId: development.developmentId });
+}
+
+/**
+ * Freeze a candidate for an independent Reviewer. On the quick route the
+ * review starts by recording that channel; Main no longer records it as a
+ * separate step.
+ */
+async function freezeCandidate(review: ProjectDevelopmentClient["reviews"], input: Record<string, unknown>) {
+  const start = () =>
+    review({
+      action: "start",
+      developmentId: input.developmentId,
+      ...(input.kind === undefined ? {} : { kind: input.kind }),
+      ...(input.ticketId === undefined ? {} : { ticketId: input.ticketId }),
+      ...(input.previousReviewId === undefined ? {} : { previousReviewId: input.previousReviewId }),
+      ...(input.authorCallId === undefined ? {} : { authorCallId: input.authorCallId }),
+      ...(input.mapping === undefined ? {} : { mapping: input.mapping })
+    });
+  try {
+    return await start();
+  } catch (error) {
+    const code = (error as ProjectDevelopmentClientError).code;
+    if (code !== "review_plan_missing" && code !== "review_channel_mismatch") throw error;
+  }
+  await review({
+    action: "plan",
+    developmentId: input.developmentId,
+    channel: input.kind ?? "independent",
+    basis: input.basis ?? "An independent Reviewer checks this candidate.",
+    checks: input.checks ?? []
+  });
+  return start();
+}
+
+/** All of a review's rulings in one call; one that is refused stops the rest and says which stood. */
+async function ruleFindings(review: ProjectDevelopmentClient["reviews"], input: Record<string, unknown>) {
+  if (!Array.isArray(input.rulings) || !input.rulings.length)
+    throw new Error("rule_findings 需要 rulings：每条发现一项 findingId、decision、basis");
+  const rulings = input.rulings as Record<string, unknown>[];
+  let result: Record<string, unknown> = {};
+  for (const [index, ruling] of rulings.entries()) {
+    try {
+      result = await review({
+        action: "rule_finding",
+        reviewId: input.reviewId,
+        findingId: ruling.findingId,
+        decision: ruling.decision,
+        ...(ruling.category === undefined ? {} : { category: ruling.category }),
+        basis: ruling.basis
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const done = rulings.slice(0, index).map((item) => String(item.findingId));
+      throw new Error(
+        `${String(ruling.findingId)}：${message}${done.length ? `（之前的 ${done.join("、")} 已判，不要重复）` : ""}`,
+        { cause: error }
+      );
+    }
+  }
+  return result;
+}
+
+/** The longest finding text a brief result carries; get with full=true has the rest. */
+const DETAIL_LIMIT = 1500;
+
+type Row = Record<string, unknown>;
+
+function pick(value: Row, keys: string[]): Row {
+  return Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]));
+}
+
+function briefDevelopment(value: Row): Row {
+  const workspace = value.workspace as Row | undefined;
+  return {
+    ...pick(value, [
+      "developmentId",
+      "requirementId",
+      "requirementTitle",
+      "route",
+      "status",
+      "revision",
+      "reason"
+    ]),
+    ...(workspace ? { workspace: pick(workspace, ["state", "directory", "branch"]) } : {})
+  };
+}
+
+function briefFinding(value: Row): Row {
+  const ruling = value.ruling as Row | undefined;
+  const detail = typeof value.detail === "string" ? value.detail : "";
+  return {
+    ...pick(value, ["findingId", "title", "blocking", "basis", "location", "state"]),
+    // Main reads a finding to rule it; once ruled, its text is in the conversation already.
+    ...(ruling
+      ? { ruling: pick(ruling, ["decision", "category"]) }
+      : detail
+        ? { detail: detail.length > DETAIL_LIMIT ? `${detail.slice(0, DETAIL_LIMIT)}…` : detail }
+        : {})
+  };
+}
+
+export function briefReview(value: Row): Row {
+  const candidate = value.candidate as Row | undefined;
+  const reviewer = value.reviewer as Row | undefined;
+  const verdict = value.verdict as Row | undefined;
+  const conclusion = reviewer?.conclusion as Row | undefined;
+  return {
+    ...pick(value, ["reviewId", "developmentId", "kind", "state", "previousReviewId", "drift"]),
+    ...(candidate ? { commit: candidate.commit } : {}),
+    ...(reviewer
+      ? { reviewer: { callId: reviewer.callId, ...(conclusion ? { verdict: conclusion.verdict } : {}) } }
+      : {}),
+    ...(verdict ? { verdict: pick(verdict, ["summary", "approach"]) } : {}),
+    findings: ((value.findings as Row[] | undefined) ?? []).map(briefFinding)
+  };
+}
+
+function briefMerge(value: Row): Row {
+  const checks = (value.checks as Row[] | undefined) ?? [];
+  const failed = checks.filter((check) => typeof check.exitCode === "number" && check.exitCode !== 0);
+  return {
+    ...pick(value, ["mergeId", "developmentId", "state", "targetBranch", "mergeCommit", "detail"]),
+    ...((value.reasons as unknown[] | undefined)?.length ? { reasons: value.reasons } : {}),
+    ...(failed.length ? { failedChecks: failed.map((check) => check.name) } : {})
+  };
+}
+
+function briefTickets(value: Row): Row {
+  return {
+    ...pick(value, ["developmentId", "revision"]),
+    tickets: ((value.tickets as Row[] | undefined) ?? []).map((ticket) =>
+      pick(ticket, ["ticketId", "title", "state", "dependsOn", "reviewId"])
+    )
+  };
+}
+
+function briefPlan(value: Row): Row {
+  return {
+    ...pick(value, ["developmentId", "channel"]),
+    checks: ((value.checks as Row[] | undefined) ?? []).length
+  };
+}
+
+/**
+ * What a call changed, without the record around it: a step does not need the
+ * goal, criteria, baseline and every check echoed back again.
+ */
+function brief(result: Row): Row {
+  const shapes: Record<string, (value: Row) => Row> = {
+    development: briefDevelopment,
+    review: briefReview,
+    merge: briefMerge,
+    tickets: briefTickets,
+    plan: briefPlan
+  };
+  return Object.fromEntries(
+    Object.entries(result).map(([key, value]) => {
+      if (key === "developments" && Array.isArray(value))
+        return [key, (value as Row[]).map(briefDevelopment)];
+      const shape = shapes[key] as ((value: Row) => Row) | undefined;
+      return shape && value && typeof value === "object" && !Array.isArray(value)
+        ? [key, shape(value as Row)]
+        : [key, value];
+    })
+  );
 }
 
 interface TicketSetView {

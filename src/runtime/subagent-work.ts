@@ -70,6 +70,8 @@ export interface SubagentWorkPayload {
   workItemSite?: WorkItemSite;
   /** The frozen candidate a Reviewer examines, when the dispatcher knows it. */
   reviewSite?: unknown;
+  /** The review that froze it; the Reviewer's conclusion is imported into it when the item finishes. */
+  reviewId?: string;
   delegation?: { role?: string };
   dependsOn?: string[];
   /** The Executor session this item appends to; absent for a fresh call. */

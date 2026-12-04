@@ -181,6 +181,11 @@ test(
     let findingId = "";
     let failedReview = "";
     let failTest;
+    // Tool results are brief; the full records are read from the backend.
+    const reviewRecord = async (reviewId) =>
+      (await request(`/api/tasks/${taskId}/reviews`, { action: "get", reviewId })).body.review;
+    const fullView = (body) => toolJson(body).view;
+    const reviewIn = (view, reviewId) => view.reviews.find((review) => review.reviewId === reviewId);
     const scriptFailure = new Promise((_, reject) => {
       failTest = reject;
     });
@@ -275,32 +280,22 @@ test(
           }
           if (step === 5) {
             assert.match(lastToolText(body), /SELF_OK/);
-            return {
-              name: "project_development",
-              arguments: {
-                action: "review_plan",
-                developmentId,
-                channel: "independent",
-                basis: "导出格式属于完成标准，需要独立核验",
-                checks: [
-                  {
-                    name: "自检：导出首行",
-                    command: "head -1 export.txt",
-                    exitCode: 0,
-                    output: "SELF_OK"
-                  }
-                ]
-              }
-            };
+            return { name: "project_development", arguments: { action: "get", developmentId } };
           }
           if (step === 6) {
-            assert.equal(toolJson(body).plan.channel, "independent");
+            // A brief read names the record and its checkout, not the goal Main wrote.
+            const development = toolJson(body).development;
+            assert.equal(development.developmentId, developmentId);
+            assert.equal(development.workspace.directory, integration);
+            assert.equal(development.goal, undefined);
+            // The independent channel is recorded with the freeze; Main does not record it first.
             return {
               name: "project_development",
               arguments: {
                 action: "freeze_candidate",
                 developmentId,
                 kind: "independent",
+                basis: "导出格式属于完成标准，需要独立核验",
                 authorCallId: calls.a.callId
               }
             };
@@ -309,8 +304,10 @@ test(
             const review = toolJson(body).review;
             reviewId1 = review.reviewId;
             assert.equal(review.state, "in_review");
-            assert.equal(review.candidate.commit, candidate1);
-            assert.equal(review.author.callId, calls.a.callId);
+            assert.equal(review.commit, candidate1);
+            const record = await reviewRecord(reviewId1);
+            assert.equal(record.candidate.commit, candidate1);
+            assert.equal(record.author.callId, calls.a.callId);
             return {
               name: "call_subagent",
               arguments: {
@@ -328,6 +325,13 @@ test(
             return waitForCall(calls.b.callId);
           }
           if (step === 9) {
+            // The program binds the finished Reviewer and imports its findings
+            // before it calls Main back.
+            await waitFor(
+              async () => (await reviewRecord(reviewId1)).reviewer?.callId === calls.b.callId,
+              "the finished Reviewer was not imported"
+            );
+            // Binding it again is harmless.
             return {
               name: "project_development",
               arguments: { action: "attach_reviewer", reviewId: reviewId1, callId: calls.b.callId }
@@ -336,14 +340,16 @@ test(
           if (step === 10) {
             const review = toolJson(body).review;
             assert.equal(review.reviewer.callId, calls.b.callId);
-            assert.equal(review.reviewer.agentId, calls.b.agentId);
-            assert.equal(review.reviewer.workspace, calls.b.workspace);
             // The program imported the Reviewer's submitted finding; Main copies nothing.
-            assert.equal(review.reviewer.conclusion.verdict, "changes_requested");
+            assert.equal(review.reviewer.verdict, "changes_requested");
             assert.equal(review.findings.length, 1);
             assert.equal(review.findings[0].state, "open");
             assert.equal(review.findings[0].basis, "CC2");
             assert.equal(review.findings[0].location, "export.txt:3");
+            assert.ok(review.findings[0].detail, "an unruled finding carries its text");
+            const record = await reviewRecord(reviewId1);
+            assert.equal(record.reviewer.agentId, calls.b.agentId);
+            assert.equal(record.reviewer.workspace, calls.b.workspace);
             return {
               name: "bash",
               arguments: { command: `cat "${calls.b.workspace}/evidence/failure.log"` }
@@ -353,21 +359,19 @@ test(
             assert.match(lastToolText(body), /expected: total/);
             return {
               name: "project_development",
-              arguments: { action: "get_review", reviewId: reviewId1 }
+              arguments: { action: "get", developmentId, full: true }
             };
           }
           if (step === 12) {
-            const review = toolJson(body).review;
+            const review = reviewIn(fullView(body), reviewId1);
             findingId = review.findings[0].findingId;
             assert.ok(findingId);
             return {
               name: "project_development",
               arguments: {
-                action: "rule_finding",
+                action: "rule_findings",
                 reviewId: reviewId1,
-                findingId,
-                decision: "fix",
-                basis: "违反已确认的完成标准：导出须有合计行"
+                rulings: [{ findingId, decision: "fix", basis: "违反已确认的完成标准：导出须有合计行" }]
               }
             };
           }
@@ -419,7 +423,8 @@ test(
             };
           }
           if (step === 17) {
-            const review = toolJson(body).review;
+            assert.equal(toolJson(body).review.reviewId, reviewId1);
+            const review = await reviewRecord(reviewId1);
             assert.equal(review.reworks.length, 1);
             assert.deepEqual(review.reworks[0].findingIds, [findingId]);
             assert.equal(review.reworks[0].agentId, calls.a.agentId);
@@ -452,9 +457,9 @@ test(
             };
           }
           if (step === 19) {
-            const review = toolJson(body).review;
-            reviewId2 = review.reviewId;
-            assert.equal(review.previousReviewId, reviewId1);
+            reviewId2 = toolJson(body).review.reviewId;
+            assert.equal(toolJson(body).review.previousReviewId, reviewId1);
+            const review = await reviewRecord(reviewId2);
             assert.equal(review.previousCandidateCommit, candidate1);
             assert.deepEqual(review.changedPaths, ["export.txt"]);
             assert.equal(review.candidate.commit, candidate2);
@@ -480,7 +485,8 @@ test(
             };
           }
           if (step === 22) {
-            assert.equal(toolJson(body).review.reviewer.agentId, calls.c.agentId);
+            assert.equal(toolJson(body).review.reviewer.callId, calls.c.callId);
+            assert.equal((await reviewRecord(reviewId2)).reviewer.agentId, calls.c.agentId);
             return {
               name: "bash",
               arguments: {
@@ -512,11 +518,11 @@ test(
             assert.equal(toolJson(body).review.state, "passed");
             return {
               name: "project_development",
-              arguments: { action: "get_review", reviewId: reviewId1 }
+              arguments: { action: "get", developmentId, full: true }
             };
           }
           if (step === 25) {
-            const review = toolJson(body).review;
+            const review = reviewIn(fullView(body), reviewId1);
             const finding = review.findings.find((entry) => entry.findingId === findingId);
             assert.equal(finding.state, "fixed");
             assert.equal(finding.fixedCommit, candidate2);
@@ -527,11 +533,11 @@ test(
             assert.match(finding.ruling.basis, /完成标准/);
             return {
               name: "project_development",
-              arguments: { action: "delivery_check", developmentId }
+              arguments: { action: "get", developmentId, full: true }
             };
           }
           if (step === 26) {
-            const qualification = toolJson(body).qualification;
+            const qualification = fullView(body).qualification;
             assert.equal(qualification.eligible, true, JSON.stringify(qualification));
             assert.equal(qualification.reviewId, reviewId2);
             assert.equal(qualification.independentReview, true);
@@ -554,20 +560,21 @@ test(
             assert.match(lastToolText(body), /LATER/);
             return {
               name: "project_development",
-              arguments: { action: "delivery_check", developmentId }
+              arguments: { action: "get", developmentId, full: true }
             };
           }
           if (step === 28) {
-            const qualification = toolJson(body).qualification;
+            const qualification = fullView(body).qualification;
             assert.equal(qualification.eligible, false);
             assert.ok(qualification.reasons.includes("candidate_changed"), JSON.stringify(qualification));
             assert.equal(qualification.approved.commit, candidate2);
+            // A combined freeze switches the recorded channel itself.
             return {
               name: "project_development",
               arguments: {
-                action: "review_plan",
+                action: "freeze_candidate",
                 developmentId,
-                channel: "combined",
+                kind: "combined",
                 basis: "对当前集成版本做组合终审",
                 checks: [
                   { name: "自检：导出首行", command: "head -1 export.txt", exitCode: 0, output: "header" }
@@ -576,16 +583,16 @@ test(
             };
           }
           if (step === 29) {
-            assert.equal(toolJson(body).plan.channel, "combined");
-            return {
-              name: "project_development",
-              arguments: { action: "freeze_candidate", developmentId, kind: "combined" }
-            };
-          }
-          if (step === 30) {
             const review = toolJson(body).review;
             reviewId3 = review.reviewId;
             assert.equal(review.kind, "combined");
+            return {
+              name: "project_development",
+              arguments: { action: "get", developmentId, full: true }
+            };
+          }
+          if (step === 30) {
+            assert.equal(fullView(body).plan.channel, "combined");
             return {
               name: "call_subagent",
               arguments: {
@@ -600,40 +607,32 @@ test(
             return waitForCall(calls.d.callId);
           }
           if (step === 32) {
+            // The Reviewer changed a tracked file in its checkout before it
+            // concluded: the program's import finds the drift and binds nothing.
+            await waitFor(
+              async () => (await reviewRecord(reviewId3)).state === "drifted",
+              "the drifted Reviewer was not caught when its conclusion was imported"
+            );
             return {
-              name: "bash",
-              arguments: {
-                command: `cd "${calls.d.workspace}" && printf "tampered\\n" >> export.txt && echo TAMPERED`
-              }
+              name: "project_development",
+              arguments: { action: "get", developmentId, full: true }
             };
           }
           if (step === 33) {
-            assert.match(lastToolText(body), /TAMPERED/);
-            return {
-              name: "project_development",
-              arguments: { action: "attach_reviewer", reviewId: reviewId3, callId: calls.d.callId }
-            };
-          }
-          if (step === 34) {
-            assert.match(lastToolText(body), /审查现场/, `drift was not reported: ${lastToolText(body)}`);
-            return {
-              name: "project_development",
-              arguments: { action: "get_review", reviewId: reviewId3 }
-            };
-          }
-          if (step === 35) {
-            const review = toolJson(body).review;
+            const view = fullView(body);
+            const review = reviewIn(view, reviewId3);
             assert.equal(review.state, "drifted");
             assert.match(review.drift, /受控文件改动/);
-            return {
-              name: "project_development",
-              arguments: { action: "delivery_check", developmentId }
-            };
-          }
-          if (step === 36) {
-            const qualification = toolJson(body).qualification;
-            assert.equal(qualification.eligible, false);
-            assert.ok(qualification.reasons.includes("review_drifted"), JSON.stringify(qualification));
+            assert.equal(review.reviewer, undefined, "a drifted Reviewer is never bound");
+            // Reviewer B's callback told Main what the program imported, with its finding.
+            const seen = JSON.stringify(body.messages);
+            assert.match(seen, new RegExp(`imported this Reviewer's conclusion into review ${reviewId1}`));
+            assert.match(seen, /export\.txt:3/);
+            assert.equal(view.qualification.eligible, false);
+            assert.ok(
+              view.qualification.reasons.includes("review_drifted"),
+              JSON.stringify(view.qualification)
+            );
             return { text: "候选审查、原上下文返修与复审已完成；组合版本漂移未被记为有效审查。" };
           }
           return { text: "候选审查流程已完成。" };
@@ -726,8 +725,13 @@ test(
             };
           return { text: "复审通过：export.txt 末行为 total，原发现已修复。" };
         }
-        // Reviewer D examines the combined version; it writes nothing.
-        if (step === 0) return { name: "submit_review", arguments: { verdict: "pass", findings: [] } };
+        // Reviewer D changes the combined version it should only examine.
+        if (step === 0)
+          return {
+            name: "bash",
+            arguments: { command: 'printf "tampered\\n" >> export.txt && echo TAMPERED' }
+          };
+        if (step === 1) return { name: "submit_review", arguments: { verdict: "pass", findings: [] } };
         return { text: "组合版本核对通过。" };
       } catch (error) {
         failures.push(error.stack ?? error.message);

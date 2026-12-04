@@ -178,7 +178,10 @@ test("the ticket rules hold for every route, dependency and revision", () => {
 
 test("the next step follows the records", () => {
   const base = { route: "full", workspaceReady: true, tickets: [] };
-  assert.match(developmentNext({ ...base, workspaceReady: false }), /ensure_workspace/);
+  assert.match(
+    developmentNext({ ...base, workspaceReady: false }),
+    /create with this requirementId continues/
+  );
   assert.match(developmentNext(base), /Propose the tickets with propose_tickets/);
   assert.match(developmentNext({ ...base, tickets: [{ ticketId: "01", state: "draft" }] }), /01 are drafts/);
   const at = (state, extra = {}) => ({ ticketId: "01", state, dependsOn: [], reviewIds: [], ...extra });
@@ -261,7 +264,7 @@ test("the next step follows the records", () => {
       tickets: [],
       qualification: { eligible: false, reasons: ["review_plan_missing"] }
     }),
-    /channel=self/
+    /request_merge with checks[^]*needs an independent review, freeze_candidate instead[^]*Give request_merge the ledger/
   );
 });
 
@@ -396,7 +399,19 @@ test(
       revise,
       answer({ confirmed: true, status: "answered", answer: "确认修改" })
     );
-    const stored = revised.tickets.tickets[0];
+    // The result is brief; the stored ticket is read in full.
+    const ticketSet = async () =>
+      (
+        await (
+          await fixtureFetch(`${dashboard.base}/api/tasks/${taskId}/developments`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "tickets", developmentId })
+          })
+        ).json()
+      ).tickets;
+    assert.equal(revised.tickets.tickets[0].ticketId, "01");
+    const stored = (await ticketSet()).tickets[0];
     assert.equal(stored.revision, 2);
     assert.deepEqual(stored.changes[0].previous, { outOfScope: [] });
     assert.equal(stored.changes[0].decision, "确认修改");
@@ -420,10 +435,11 @@ test(
       taskId,
       token: await servingToken(dashboard.root)
     });
-    const read = await restartedTool.execute({ action: "tickets", developmentId });
-    assert.equal(read.tickets.revision, revised.tickets.revision);
-    assert.deepEqual(read.tickets.tickets[0].outOfScope, ["不改 add 命令"]);
-    assert.equal(read.tickets.projectId, projectId);
+    const read = await restartedTool.execute({ action: "get", developmentId, full: true });
+    const reread = read.view.tickets.find((entry) => entry.ticketId === "01");
+    assert.equal(reread.revision, 2);
+    assert.deepEqual(reread.outOfScope, ["不改 add 命令"]);
+    assert.equal(read.view.projectId, projectId);
   }
 );
 

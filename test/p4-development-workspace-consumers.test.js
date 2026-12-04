@@ -154,15 +154,21 @@ test("the Main tool records and reads developments only for its own project", as
     })
   );
   const development = created.development;
-  assert.equal(development.projectId, f.a.projectId);
   assert.equal(development.requirementId, f.requirementA.requirementId);
   assert.equal(development.requirementTitle, "登录记住设备");
-  assert.equal(development.taskId, f.taskA);
-  assert.equal(development.sessionId, f.sessionA.sessionId);
   assert.equal(development.workspace.state, "ready");
   assert.equal(development.workspace.directory.startsWith(f.root), true);
-  assert.equal(development.baseline.branch, "main");
-  assert.equal(development.baseline.commit, await git(f.repository, ["rev-parse", "refs/heads/main"]));
+  // A brief result leaves out what Main wrote itself; a full read has the record.
+  assert.equal(development.goal, undefined);
+  const fullRecord = async (agentTool, developmentId) =>
+    (await agentTool.execute({ action: "get", developmentId, full: true })).view.development;
+  const record = await fullRecord(tool, development.developmentId);
+  assert.equal(record.projectId, f.a.projectId);
+  assert.equal(record.taskId, f.taskA);
+  assert.equal(record.sessionId, f.sessionA.sessionId);
+  assert.equal(record.goal, "同一设备 30 天内免验证");
+  assert.equal(record.baseline.branch, "main");
+  assert.equal(record.baseline.commit, await git(f.repository, ["rev-parse", "refs/heads/main"]));
 
   const read = remember(await tool.execute({ action: "get", developmentId: development.developmentId }));
   assert.equal(read.development.developmentId, development.developmentId);
@@ -172,12 +178,14 @@ test("the Main tool records and reads developments only for its own project", as
     listed.developments.map((entry) => entry.developmentId),
     [development.developmentId]
   );
+  // Creating again for the same requirement continues its open development.
   const found = remember(
     await tool.execute({
-      action: "find_by_requirement",
+      action: "create",
       requirementId: f.requirementA.requirementId
     })
   );
+  assert.equal(found.continued, true);
   assert.equal(found.development.developmentId, development.developmentId);
 
   // A second Main session on the same project keeps its own record ownership.
@@ -207,23 +215,22 @@ test("the Main tool records and reads developments only for its own project", as
     route: "quick"
   });
   assert.notEqual(secondCreated.development.developmentId, development.developmentId);
-  assert.equal(secondCreated.development.sessionId, secondSession.body.session.sessionId);
-  assert.equal(secondCreated.development.taskId, secondSession.body.session.taskId);
-  const firstAgain = await tool.execute({
-    action: "get",
-    developmentId: development.developmentId
-  });
-  assert.equal(firstAgain.development.sessionId, f.sessionA.sessionId);
-  assert.equal(firstAgain.development.taskId, f.taskA);
-  // The record is shared project data, but reading it from another session
+  const secondRecord = await fullRecord(secondTool, secondCreated.development.developmentId);
+  assert.equal(secondRecord.sessionId, secondSession.body.session.sessionId);
+  assert.equal(secondRecord.taskId, secondSession.body.session.taskId);
+  const firstAgain = await fullRecord(tool, development.developmentId);
+  assert.equal(firstAgain.sessionId, f.sessionA.sessionId);
+  assert.equal(firstAgain.taskId, f.taskA);
+  // The record is shared project data, but continuing it from another session
   // never re-attributes it to that session.
   const sharedRead = await secondTool.execute({
-    action: "find_by_requirement",
+    action: "create",
     requirementId: f.requirementA.requirementId
   });
   assert.equal(sharedRead.development.developmentId, development.developmentId);
-  assert.equal(sharedRead.development.sessionId, f.sessionA.sessionId);
-  assert.equal(sharedRead.development.taskId, f.taskA);
+  const sharedRecord = await fullRecord(secondTool, development.developmentId);
+  assert.equal(sharedRecord.sessionId, f.sessionA.sessionId);
+  assert.equal(sharedRecord.taskId, f.taskA);
 
   // An update carries the revision it read; a stale one is refused.
   const updated = remember(

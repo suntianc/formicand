@@ -283,10 +283,17 @@ export function createDevelopmentReviewEvidenceService({
     }
   }
 
+  /**
+   * Bind a finished Reviewer to the review and import its conclusion. The
+   * conclusion is the one its process recorded; `settled` is that same record,
+   * handed over by the backend's own settlement while the process record
+   * still waits to be written.
+   */
   async function attachReviewer(
     projectId: string,
     taskId: string | undefined,
-    input: Record<string, unknown>
+    input: Record<string, unknown>,
+    settled?: ReviewConclusion
   ): Promise<DevelopmentReview> {
     const service = await gateway();
     const reviewId = developmentIdentifier(input.reviewId, "审查 ID");
@@ -311,7 +318,10 @@ export function createDevelopmentReviewEvidenceService({
     if (!fact.workspace) throw conflict("审查工作项没有独立现场", "review_site_missing");
     const development = await service.getDevelopment(projectId, review.developmentId, ports.backendId);
     if (!development.workspace)
-      throw conflict("开发记录没有就绪的本机现场；先 ensure_workspace", "review_workspace_not_ready");
+      throw conflict(
+        "开发记录没有就绪的本机现场；先用同一需求的 create 接上这条开发记录",
+        "review_workspace_not_ready"
+      );
     // The Coordinator derives a work item's site beside its integration
     // checkout; any other directory is not that item's own site.
     const derived = join(dirname(development.workspace.directory), "work-items", fact.callId);
@@ -339,7 +349,8 @@ export function createDevelopmentReviewEvidenceService({
       await releaseSite(review, derived);
       throw conflict(reason, "review_drifted");
     }
-    if (fact.review) await checkedConclusion(projectId, review, fact.review);
+    const conclusion = fact.review ?? settled;
+    if (conclusion) await checkedConclusion(projectId, review, conclusion);
     const bound = await service.updateReview(projectId, reviewId, {
       expectedRevision: review.revision,
       reviewer: {
@@ -350,7 +361,7 @@ export function createDevelopmentReviewEvidenceService({
         workspace: derived
       }
     });
-    return fact.review ? importConclusion(projectId, bound, fact.review) : bound;
+    return conclusion ? importConclusion(projectId, bound, conclusion) : bound;
   }
 
   async function recordFinding(

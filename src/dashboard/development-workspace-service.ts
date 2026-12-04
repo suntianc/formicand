@@ -282,7 +282,10 @@ export function createDevelopmentWorkspaceService({
       // A merged or withdrawn development's checkout is deleted, not missing.
       if (record.status === "merged" || record.status === "withdrawn")
         throw conflict(developmentNotActive(record.status), "development_closed");
-      throw conflict("开发记录没有就绪的本机现场；先 ensure_workspace", "review_workspace_not_ready");
+      throw conflict(
+        "开发记录没有就绪的本机现场；先用同一需求的 create 接上这条开发记录",
+        "review_workspace_not_ready"
+      );
     }
     return record;
   }

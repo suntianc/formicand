@@ -147,6 +147,11 @@ test(
     let candidate1 = "";
     let candidate2 = "";
     const findings = {};
+    // Tool results are brief; the full records are read from the backend.
+    const reviewRecord = async (reviewId) =>
+      (await request(`/api/tasks/${taskId}/reviews`, { action: "get", reviewId })).body.review;
+    const fullView = (body) => toolJson(body).view;
+    const reviewIn = (view, reviewId) => view.reviews.find((review) => review.reviewId === reviewId);
     let failTest;
     const scriptFailure = new Promise((_, reject) => {
       failTest = reject;
@@ -223,16 +228,7 @@ test(
           }
           if (step === 5) {
             assert.match(lastToolText(body), /header/);
-            return {
-              name: "project_development",
-              arguments: {
-                action: "review_plan",
-                developmentId,
-                channel: "independent",
-                basis: "完成标准涉及导出内容，需要独立核验",
-                checks: [{ name: "自检：首行", command: "head -1 export.txt", exitCode: 0, output: "header" }]
-              }
-            };
+            return { name: "project_development", arguments: { action: "get", developmentId } };
           }
           if (step === 6)
             return {
@@ -241,13 +237,14 @@ test(
                 action: "freeze_candidate",
                 developmentId,
                 kind: "independent",
+                basis: "完成标准涉及导出内容，需要独立核验",
                 authorCallId: calls.a.callId
               }
             };
           if (step === 7) {
             const review = toolJson(body).review;
             reviewId1 = review.reviewId;
-            assert.equal(review.candidate.commit, candidate1);
+            assert.equal(review.commit, candidate1);
             return {
               name: "call_subagent",
               arguments: {
@@ -276,7 +273,8 @@ test(
           }
           if (step === 10) {
             const review = toolJson(body).review;
-            assert.equal(review.reviewer.agentId, calls.b.agentId);
+            assert.equal(review.reviewer.callId, calls.b.callId);
+            assert.equal((await reviewRecord(reviewId1)).reviewer.agentId, calls.b.agentId);
             // The program imported every submitted finding, in order, with its basis.
             assert.deepEqual(
               review.findings.map((entry) => [entry.title, entry.state, entry.basis]),
@@ -304,21 +302,25 @@ test(
           }
           if (step === 11) {
             assert.match(lastToolText(body), /已由程序导入/);
-            return { name: "project_development", arguments: { action: "get_review", reviewId: reviewId1 } };
+            return { name: "project_development", arguments: { action: "get", developmentId, full: true } };
           }
           if (step === 12) {
-            assert.equal(toolJson(body).review.findings.length, 4);
-            return { name: "project_development", arguments: { action: "get_review", reviewId: reviewId1 } };
+            assert.equal(reviewIn(fullView(body), reviewId1).findings.length, 4);
+            return { name: "project_development", arguments: { action: "get", developmentId, full: true } };
           }
           if (step === 13) {
             return {
               name: "project_development",
               arguments: {
-                action: "rule_finding",
+                action: "rule_findings",
                 reviewId: reviewId1,
-                findingId: findings.standard,
-                decision: "fix",
-                basis: "违反已确认的完成标准：导出至少包含一行数据"
+                rulings: [
+                  {
+                    findingId: findings.standard,
+                    decision: "fix",
+                    basis: "违反已确认的完成标准：导出至少包含一行数据"
+                  }
+                ]
               }
             };
           }
@@ -345,12 +347,16 @@ test(
             return {
               name: "project_development",
               arguments: {
-                action: "rule_finding",
+                action: "rule_findings",
                 reviewId: reviewId1,
-                findingId: findings.outOfScope,
-                decision: "dismiss",
-                category: "out_of_scope",
-                basis: `负责人答复「${answer.answer}」；PDF 不在本次已确认范围，建议保留给后续需求`
+                rulings: [
+                  {
+                    findingId: findings.outOfScope,
+                    decision: "dismiss",
+                    category: "out_of_scope",
+                    basis: `负责人答复「${answer.answer}」；PDF 不在本次已确认范围，建议保留给后续需求`
+                  }
+                ]
               }
             };
           }
@@ -362,12 +368,16 @@ test(
             return {
               name: "project_development",
               arguments: {
-                action: "rule_finding",
+                action: "rule_findings",
                 reviewId: reviewId1,
-                findingId: findings.falsePositive,
-                decision: "dismiss",
-                category: "false_positive",
-                basis: "完成标准只约定首行与数据行，未约定文件名；报告无误"
+                rulings: [
+                  {
+                    findingId: findings.falsePositive,
+                    decision: "dismiss",
+                    category: "false_positive",
+                    basis: "完成标准只约定首行与数据行，未约定文件名；报告无误"
+                  }
+                ]
               }
             };
           }
@@ -427,7 +437,7 @@ test(
             };
           }
           if (step === 21) {
-            assert.equal(toolJson(body).review.reworks[0].agentId, calls.a.agentId);
+            assert.equal((await reviewRecord(reviewId1)).reworks[0].agentId, calls.a.agentId);
             return {
               name: "bash",
               arguments: {
@@ -459,7 +469,7 @@ test(
             const review = toolJson(body).review;
             reviewId2 = review.reviewId;
             assert.equal(review.previousReviewId, reviewId1);
-            assert.deepEqual(review.changedPaths, ["export.txt"]);
+            assert.deepEqual((await reviewRecord(reviewId2)).changedPaths, ["export.txt"]);
             return {
               name: "call_subagent",
               arguments: {
@@ -487,7 +497,7 @@ test(
             };
           }
           if (step === 26) {
-            assert.equal(toolJson(body).review.reviewer.agentId, calls.c.agentId);
+            assert.equal((await reviewRecord(reviewId2)).reviewer.agentId, calls.c.agentId);
             return {
               name: "bash",
               arguments: { command: `cd "${integration}" && wc -l < export.txt` }
@@ -511,25 +521,24 @@ test(
             return {
               name: "project_development",
               arguments: {
-                action: "review_plan",
+                action: "freeze_candidate",
                 developmentId,
-                channel: "combined",
+                kind: "combined",
                 basis: "对当前集成版本做组合终审",
                 checks: [{ name: "自检：数据行", command: "wc -l < export.txt", exitCode: 0, output: "2" }]
               }
             };
           }
           if (step === 29) {
-            assert.equal(toolJson(body).plan.channel, "combined");
-            return {
-              name: "project_development",
-              arguments: { action: "freeze_candidate", developmentId, kind: "combined" }
-            };
-          }
-          if (step === 30) {
             const review = toolJson(body).review;
             reviewId3 = review.reviewId;
             assert.equal(review.kind, "combined");
+            return { name: "project_development", arguments: { action: "get", developmentId, full: true } };
+          }
+          if (step === 30) {
+            const view = fullView(body);
+            assert.equal(view.plan.channel, "combined");
+            const review = reviewIn(view, reviewId3);
             assert.equal(review.candidate.commit, candidate2);
             assert.equal(review.previousReviewId, undefined);
             return {
@@ -559,7 +568,7 @@ test(
             };
           }
           if (step === 33) {
-            assert.equal(toolJson(body).review.reviewer.agentId, calls.d.agentId);
+            assert.equal((await reviewRecord(reviewId3)).reviewer.agentId, calls.d.agentId);
             return {
               name: "bash",
               arguments: {
@@ -589,13 +598,10 @@ test(
           }
           if (step === 35) {
             assert.equal(toolJson(body).review.state, "passed");
-            return {
-              name: "project_development",
-              arguments: { action: "delivery_check", developmentId }
-            };
+            return { name: "project_development", arguments: { action: "get", developmentId, full: true } };
           }
           if (step === 36) {
-            const qualification = toolJson(body).qualification;
+            const qualification = fullView(body).qualification;
             assert.equal(qualification.eligible, true, JSON.stringify(qualification));
             assert.equal(qualification.kind, "combined");
             assert.equal(qualification.reviewId, reviewId3);

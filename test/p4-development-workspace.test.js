@@ -498,7 +498,12 @@ for (const engine of PROJECT_DATA_ENGINES) {
     });
     const development = created.development;
     assert.equal(development.workspace.state, "ready", JSON.stringify(development.workspace));
-    assert.equal(development.workspace.backendId, secondary.backendId);
+    const fullRead = await tool.execute({
+      action: "get",
+      developmentId: development.developmentId,
+      full: true
+    });
+    assert.equal(fullRead.view.development.workspace.backendId, secondary.backendId);
     assert.ok(
       development.workspace.directory.startsWith(secondary.root),
       "the checkout belongs to the secondary data root"
@@ -520,21 +525,17 @@ for (const engine of PROJECT_DATA_ENGINES) {
       undefined,
       "the authority has no checkout for this development"
     );
-    await assert.rejects(
-      tool.execute({
-        action: "create",
-        request: "这个功能",
-        requirementId: remoteRequirement.requirementId,
-        goal: "重复创建",
-        completionCriteria: ["应返回原记录"],
-        route: "full"
-      }),
-      (error) => {
-        assert.equal(error.code, "development_exists");
-        assert.equal(error.developmentId, development.developmentId);
-        return true;
-      }
-    );
+    // Creating again for the same requirement continues the open development.
+    const again = await tool.execute({
+      action: "create",
+      request: "这个功能",
+      requirementId: remoteRequirement.requirementId,
+      goal: "重复创建",
+      completionCriteria: ["应返回原记录"],
+      route: "full"
+    });
+    assert.equal(again.continued, true);
+    assert.equal(again.development.developmentId, development.developmentId);
 
     // P2: give the authority its own, clearly different checkout row.
     const authorityWorkspace = {
@@ -646,9 +647,10 @@ for (const engine of PROJECT_DATA_ENGINES) {
     assert.equal(updatedByAuthority.status, 200, JSON.stringify(updatedByAuthority.body));
     assert.equal(updatedByAuthority.body.development.workspace.directory, authorityWorkspace.directory);
     const foundBySecondary = await tool.execute({
-      action: "find_by_requirement",
+      action: "create",
       requirementId: remoteRequirement.requirementId
     });
+    assert.equal(foundBySecondary.continued, true);
     assert.equal(foundBySecondary.development.workspace.directory, development.workspace.directory);
 
     // P4 #04: a second backend develops in its own isolated checkout from the

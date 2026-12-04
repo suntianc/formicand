@@ -1,3 +1,5 @@
+import { fetchRunBackend } from "./run-backend-endpoint.js";
+
 /**
  * The Main-side client for requirement development records and their reviews.
  *
@@ -50,26 +52,28 @@ export function createProjectDevelopmentClient(options: {
   taskId: string;
   token?: string;
 }): ProjectDevelopmentClient {
-  const origin = loopback(options.dashboardUrl);
+  const launchUrl = loopback(options.dashboardUrl);
   if (!TASK_ID.test(options.taskId)) throw new Error("需求开发工具不可用：当前会话 ID 不合法");
   const token = options.token ?? process.env.FORMICAND_API_TOKEN;
   if (!token) throw new Error("需求开发工具不可用：本次运行没有本地服务凭据");
-  const base = `${origin}/api/tasks/${encodeURIComponent(options.taskId)}`;
+  const base = `/api/tasks/${encodeURIComponent(options.taskId)}`;
 
   const send = async (
     path: "developments" | "reviews" | "merges" | "deliveries",
     input: Record<string, unknown>,
     signal?: AbortSignal
   ): Promise<Record<string, unknown>> => {
-    const response = await fetch(`${base}/${path}`, {
-      method: "POST",
-      redirect: "error",
-      headers: { "content-type": "application/json", "x-formicand-token": token },
-      body: JSON.stringify(input),
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
-        : AbortSignal.timeout(TIMEOUT_MS)
-    });
+    const response = await fetchRunBackend(
+      launchUrl,
+      `${base}/${path}`,
+      {
+        method: "POST",
+        redirect: "error",
+        headers: { "content-type": "application/json", "x-formicand-token": token },
+        body: JSON.stringify(input)
+      },
+      { timeoutMs: TIMEOUT_MS, ...(signal ? { signal } : {}) }
+    );
     // eslint-disable-next-line no-restricted-syntax -- 失败响应可能不是 JSON（代理或网关返回 HTML），解析失败用空对象兜底，错误文案退回 HTTP 状态码
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (!response.ok) {

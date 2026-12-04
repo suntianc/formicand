@@ -209,7 +209,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         developmentId: Type.Optional(
           Type.String({
             description:
-              "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory; ensure_workspace must have made it ready."
+              "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory."
           })
         ),
         ticketId: Type.Optional(

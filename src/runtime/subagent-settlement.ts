@@ -61,8 +61,41 @@ export class SubagentSettlement {
     private readonly workspaceRoot: string,
     private readonly host: Pick<AgentProcessHost, "markSettled">,
     private readonly armQueueRetry: (run: { taskId: string; runId: string }) => Promise<void>,
-    private readonly onSettled: (result: SubagentProcessResult) => void | Promise<void>
+    private readonly onSettled: (result: SubagentProcessResult) => void | Promise<void>,
+    private readonly importReview?: (input: {
+      taskId: string;
+      reviewId: string;
+      callId: string;
+      review: ReviewConclusion;
+    }) => Promise<string>
   ) {}
+
+  /**
+   * What the program did with a finished Reviewer's conclusion, for Main's
+   * callback: imported into the review it examined, or why it could not be.
+   * Main would otherwise make that call itself as its next step.
+   */
+  private async imported(
+    record: AgentProcessRecord,
+    result: SubagentProcessResult,
+    reviewId: unknown
+  ): Promise<string | undefined> {
+    if (!this.importReview || result.status !== "succeeded" || !result.review) return undefined;
+    if (typeof reviewId !== "string" || !reviewId) return undefined;
+    try {
+      return await this.importReview({
+        taskId: record.taskId,
+        reviewId,
+        callId: record.callId,
+        review: result.review
+      });
+    } catch (error) {
+      // The callback must still reach Main; it binds the Reviewer itself from here.
+      return `[Formicand] Could not import this Reviewer's conclusion into review ${reviewId}: ${
+        error instanceof Error ? error.message : String(error)
+      }. Bind it with project_development attach_reviewer (reviewId ${reviewId}, callId ${record.callId}), or delegate another Reviewer.`;
+    }
+  }
 
   async projectOutcome(record: AgentProcessRecord): Promise<SubagentProcessResult> {
     const result = await this.findSettled(record);
@@ -72,6 +105,11 @@ export class SubagentSettlement {
     // A retryable failure is still in flight, so it is not an outcome Main may
     // act on; the callback follows the terminal attempt.
     const publishOutcome = async (): Promise<{ messageId: string; queued: boolean }> => {
+      const importNote = await this.imported(
+        record,
+        result,
+        (current?.payload as WorkPayload | undefined)?.reviewId
+      );
       return await enqueueMainCallback({
         workspaceRoot: this.workspaceRoot,
         taskId: record.taskId,
@@ -80,13 +118,18 @@ export class SubagentSettlement {
         agentId: record.agentId,
         status: result.status,
         ...(result.review ? { callbackMetadata: { review: result.review } } : {}),
-        response: formatSubagentSummary({
-          status: result.status,
-          rawResponse: result.response,
-          outputFiles: result.outputFiles,
-          diagnostics: result.diagnostics,
-          ...(result.error ? { error: result.error } : {})
-        }),
+        response: [
+          formatSubagentSummary({
+            status: result.status,
+            rawResponse: result.response,
+            outputFiles: result.outputFiles,
+            diagnostics: result.diagnostics,
+            ...(result.error ? { error: result.error } : {})
+          }),
+          importNote
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         outputFiles: result.outputFiles,
         diagnostics: result.diagnostics,
         ...(result.error ? { error: result.error } : {})

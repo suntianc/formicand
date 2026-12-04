@@ -794,17 +794,18 @@ export function developmentNext(facts: NextStepFacts): string {
     return (
       (facts.delivery?.state === "synced"
         ? `Merged as ${merge.mergeCommit ?? "the recorded commit"} and delivered. Report the result to the user.`
-        : "Merged; the delivery record is syncing by itself. Report the result; delivery_status shows the sync.") +
+        : "Merged; the delivery record is syncing by itself. Report the result; get with full=true shows the sync.") +
       improvementStep(facts.retro?.improvements) +
       tidyStep(facts.mergedSinceTidy)
     );
   if (merge?.state === "waiting" || merge?.state === "applying")
-    return `Merge ${merge.mergeId} is ${merge.state}. Read merge_status; do not request it again.`;
+    return `Merge ${merge.mergeId} is ${merge.state}. Its result arrives as a message that wakes you; do not request it again or poll it.`;
   if (facts.status === "paused")
     return `Paused by the user (${facts.reason ?? "no reason recorded"}). Do no work on it; resume it only when the user says to continue.`;
   if (facts.status === "withdrawn")
     return `Withdrawn (${facts.reason ?? "no reason recorded"}). Nothing to do; if the user wants it back, create a new development with continues set to this one.`;
-  if (!facts.workspaceReady) return "Run ensure_workspace to prepare the requirement checkout.";
+  if (!facts.workspaceReady)
+    return "The requirement checkout is not on this machine: create with this requirementId continues the development and prepares it.";
   if (facts.route !== "quick") {
     if (!tickets.length)
       return "Propose the tickets with propose_tickets and wait for the user's confirmation.";
@@ -823,10 +824,9 @@ export function developmentNext(facts: NextStepFacts): string {
   if (review?.state === "failed" && review.atLimit)
     return `${mergeNote}Review ${review.reviewId} ${LIMIT} new_plan (rework with a different approach), or deliver_partial (dismiss what stays unfixed with category=deferred first).`;
   if (review?.state === "failed" || review?.state === "drifted")
-    return `${mergeNote}Review ${review.reviewId} ${review.state}: rule its blocking findings (fix, or dismiss with a basis), fix them yourself in the checkout and commit, then freeze_candidate with previousReviewId.`;
+    return `${mergeNote}Review ${review.reviewId} ${review.state}: rule its blocking findings with rule_findings (fix, or dismiss with a basis), fix them yourself in the checkout and commit, then freeze_candidate with previousReviewId.`;
   const reasons = qualification?.reasons ?? [];
-  const work =
-    "Make the change in the checkout, run its checks, then record review_plan channel=self; if the program refuses self, record channel=independent and freeze_candidate.";
+  const work = `Make the change in the checkout, commit it and run its checks, then request_merge with checks (each command, its exit code and output). If the program says this change needs an independent review, freeze_candidate instead.${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
   if (reasons.includes("review_plan_missing")) return `${mergeNote}${work}`;
   return `${mergeNote}Not yet qualified (${reasons.join(", ") || "unknown"}). ${work}`;
 }
@@ -858,8 +858,8 @@ function retroStep(retro: NextStepFacts["retro"]): string {
 
 function reviewStep(review: { reviewId: string; reviewer: boolean }): string {
   return review.reviewer
-    ? `Review ${review.reviewId} has its Reviewer's findings: rule the blocking ones (fix, or dismiss with a basis), then complete_review.`
-    : `Review ${review.reviewId} is frozen: delegate the Reviewer with role=reviewer and this reviewId; once it has finished, attach_reviewer binds it and imports its findings.`;
+    ? `Review ${review.reviewId} has its Reviewer's findings: rule the blocking ones in one rule_findings call (fix, or dismiss with a basis), then complete_review.`
+    : `Review ${review.reviewId} is frozen: delegate the Reviewer with role=reviewer and this reviewId. When it finishes, the program imports its findings into the review and its callback lists them; attach_reviewer only when that callback says the import failed.`;
 }
 
 /** One sentence per group of tickets that has something to do, in the order the work goes. */

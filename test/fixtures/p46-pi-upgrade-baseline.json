@@ -364,7 +364,7 @@
           },
           "developmentId": {
             "type": "string",
-            "description": "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory; ensure_workspace must have made it ready."
+            "description": "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory."
           },
           "ticketId": {
             "type": "string",
@@ -814,532 +814,350 @@
               "create",
               "get",
               "query",
-              "find_by_requirement",
               "update",
               "pause",
               "resume",
               "withdraw",
-              "ensure_workspace",
-              "tickets",
               "propose_tickets",
               "revise_ticket",
               "start_ticket",
               "integrate_ticket",
               "sync_target",
-              "review_plan",
               "freeze_candidate",
               "attach_reviewer",
               "record_finding",
-              "rule_finding",
+              "rule_findings",
               "record_rework",
               "change_approach",
               "complete_review",
-              "delivery_check",
-              "query_reviews",
-              "get_review",
               "request_merge",
-              "apply_merge",
-              "merge_status",
-              "delivery_status"
+              "apply_merge"
             ]
           },
           "requirementId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "create/find_by_requirement/delivery_status target requirement."
+            "type": "string"
           },
           "developmentId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "get/update/ensure_workspace/sync_target/review/merge/delivery_status target. sync_target merges the target branch's new commits into a full route's requirement checkout, with no ticket of its own."
+            "type": "string"
+          },
+          "full": {
+            "type": "boolean"
           },
           "request": {
-            "type": "string",
-            "maxLength": 100,
-            "description": "create: the user's own words naming this feature, as they said it; kept as an alias when lookup would not have found the requirement by them."
+            "type": "string"
           },
           "goal": {
-            "type": "string",
-            "maxLength": 20000,
-            "description": "create/update: what this development must achieve; on the full route, its spec."
+            "type": "string"
           },
           "completionCriteria": {
             "type": "array",
-            "minItems": 1,
-            "maxItems": 20,
             "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1000
-            },
-            "description": "create/update: observable conditions that make the requirement done."
+              "type": "string"
+            }
           },
           "route": {
             "type": "string",
-            "enum": ["quick", "full"],
-            "description": "quick (the default when omitted, also for work in several parts: you write and check the change yourself; the program may require an independent review) or full (work too large to check as one change, or that the user wants to accept part by part: tickets the user confirms, which you write one at a time with start_ticket, each reviewed, then a final review)."
+            "enum": ["quick", "full"]
+          },
+          "continues": {
+            "type": "string"
+          },
+          "expectedRevision": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
           },
           "tickets": {
             "type": "array",
-            "minItems": 1,
-            "maxItems": 30,
             "items": {
               "type": "object",
               "properties": {
                 "ticketId": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 20
+                  "type": "string"
                 },
                 "title": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "type": "string"
                 },
                 "scope": {
                   "type": "array",
-                  "maxItems": 50,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "description": "Relative paths or directories the ticket is meant to change; the Reviewer judges any file changed outside them."
+                    "type": "string"
+                  }
                 },
                 "criteria": {
                   "type": "array",
-                  "minItems": 1,
-                  "maxItems": 20,
                   "items": {
                     "type": "object",
                     "properties": {
                       "text": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "type": "string"
                       },
                       "command": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 4000,
-                        "description": "A command that checks it."
+                        "type": "string"
                       },
                       "manual": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000,
-                        "description": "Instead of command: why no command can check it."
+                        "type": "string"
                       }
                     },
-                    "required": ["text"],
-                    "additionalProperties": false
-                  },
-                  "description": "Acceptance criteria: what to observe, under which condition, each with a command or a manual reason."
+                    "required": ["text"]
+                  }
                 },
                 "preserve": {
                   "type": "array",
-                  "maxItems": 50,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "description": "Nearby behaviour that must keep working."
+                    "type": "string"
+                  }
                 },
                 "outOfScope": {
                   "type": "array",
-                  "maxItems": 50,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "description": "Related changes the user did not ask for."
+                    "type": "string"
+                  }
                 },
                 "dependsOn": {
                   "type": "array",
-                  "maxItems": 50,
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
-                  },
-                  "description": "Ticket ids that must be merged first."
+                    "type": "string"
+                  }
                 }
               },
-              "required": ["ticketId", "title", "criteria"],
-              "additionalProperties": false
-            },
-            "description": "propose_tickets: the drafts, ids like 01, 02. They replace earlier unconfirmed drafts; confirmed tickets stay. The user confirms them on a card."
+              "required": ["ticketId", "title", "criteria"]
+            }
           },
           "ticketId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 20,
-            "description": "revise_ticket/start_ticket/integrate_ticket target. start_ticket opens the ticket's own checkout for you to write it yourself. freeze_candidate: review this ticket's own checkout; without it once every ticket is in, the final review of the whole requirement."
+            "type": "string"
           },
           "changes": {
             "type": "object",
             "properties": {
               "title": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 200
+                "type": "string"
               },
               "scope": {
                 "type": "array",
-                "maxItems": 50,
                 "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 300
-                },
-                "description": "Relative paths or directories the ticket is meant to change; the Reviewer judges any file changed outside them."
+                  "type": "string"
+                }
               },
               "criteria": {
                 "type": "array",
-                "minItems": 1,
-                "maxItems": 20,
                 "items": {
                   "type": "object",
                   "properties": {
                     "text": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 1000
+                      "type": "string"
                     },
                     "command": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4000,
-                      "description": "A command that checks it."
+                      "type": "string"
                     },
                     "manual": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 1000,
-                      "description": "Instead of command: why no command can check it."
+                      "type": "string"
                     }
                   },
-                  "required": ["text"],
-                  "additionalProperties": false
-                },
-                "description": "Acceptance criteria: what to observe, under which condition, each with a command or a manual reason."
+                  "required": ["text"]
+                }
               },
               "preserve": {
                 "type": "array",
-                "maxItems": 50,
                 "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 300
-                },
-                "description": "Nearby behaviour that must keep working."
+                  "type": "string"
+                }
               },
               "outOfScope": {
                 "type": "array",
-                "maxItems": 50,
                 "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 300
-                },
-                "description": "Related changes the user did not ask for."
+                  "type": "string"
+                }
               },
               "dependsOn": {
                 "type": "array",
-                "maxItems": 50,
                 "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 300
-                },
-                "description": "Ticket ids that must be merged first."
+                  "type": "string"
+                }
               }
-            },
-            "additionalProperties": false,
-            "description": "revise_ticket: only the fields that change. The user confirms the change on a card."
+            }
           },
-          "reason": {
+          "kind": {
             "type": "string",
-            "maxLength": 2000,
-            "description": "revise_ticket: why the confirmed ticket must change. pause/withdraw: why the user stopped the work, in their terms; shown to the user and when the feature comes up again."
-          },
-          "continues": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "create: a withdrawn development of this requirement that the user wants back; a retired requirement becomes active again. Use it when lookup finds the feature retired or find_by_requirement returns a withdrawn development, after the user confirms it is the same work."
-          },
-          "expectedRevision": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "update/pause/resume/withdraw: the revision returned by the last read; a stale value is refused."
-          },
-          "channel": {
-            "type": "string",
-            "enum": ["self", "independent", "combined"],
-            "description": "review_plan: self (Main checked the change itself), independent, or combined for a final version. self checks bind to the current commit/tree; record them again after the checkout moves. When the program refuses self it says why; use independent then."
+            "enum": ["independent", "combined"]
           },
           "basis": {
-            "type": "string",
-            "maxLength": 2000,
-            "description": "review_plan: why this channel is justified. rule_finding: required for fix and dismiss alike. change_approach: why this approach, and for deliver_partial what is left undone."
+            "type": "string"
           },
           "checks": {
             "type": "array",
-            "maxItems": 20,
             "items": {
               "type": "object",
               "properties": {
                 "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "type": "string"
                 },
                 "command": {
-                  "type": "string",
-                  "maxLength": 4000
+                  "type": "string"
                 },
                 "exitCode": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 255
+                  "type": "integer"
                 },
                 "output": {
-                  "type": "string",
-                  "maxLength": 8000
+                  "type": "string"
                 }
               },
-              "required": ["name", "exitCode"],
-              "additionalProperties": false
-            },
-            "description": "review_plan/record_finding/complete_review: command, exit code and captured output."
-          },
-          "approach": {
-            "type": "string",
-            "enum": ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"],
-            "description": "change_approach, on the latest failed review once its chain used its two rework rounds: fresh_executor (a ticket restarts with a new Executor), revised_ticket (revise_ticket, then a new round), new_plan (the whole requirement's review: new fix tickets), or deliver_partial (accept the failed review as it is; first dismiss what stays unfixed with category=deferred). Each of the first three is used once per chain."
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["independent", "combined"],
-            "description": "freeze_candidate: independent review, or combined (which requires a combined plan) for the final version."
+              "required": ["name", "exitCode"]
+            }
           },
           "previousReviewId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "freeze_candidate: the review whose findings and new changes this re-review covers."
+            "type": "string"
           },
           "authorCallId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "freeze_candidate: the Executor work item that produced the candidate, when an Executor wrote it; its identity must differ from the Reviewer's."
+            "type": "string"
           },
           "mapping": {
             "type": "array",
-            "maxItems": 50,
-            "description": "freeze_candidate, the final review only (required there, every round): the acceptance mapping the final Reviewer verifies, written for this requirement checkout. One row per completion criterion or plan requirement; rows are numbered M1, M2… and a blocking finding may cite one.",
             "items": {
               "type": "object",
               "properties": {
                 "requirement": {
-                  "type": "string",
-                  "description": "The completion criterion or plan requirement."
+                  "type": "string"
                 },
                 "evidence": {
-                  "type": "string",
-                  "description": "The test, command or file on this checkout that shows it holds."
+                  "type": "string"
                 }
               },
               "required": ["requirement", "evidence"]
             }
           },
           "reviewId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "attach_reviewer/record/rule/change_approach/complete/get_review target."
+            "type": "string"
           },
           "callId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "attach_reviewer, once the Reviewer work item returned by call_subagent has finished: binds it to the review and imports its submitted findings. A running Reviewer is refused; a conclusion that breaks the review's rules is refused and leaves the review free for another Reviewer. The bound Reviewer owns the review; retrying the same call is safe."
+            "type": "string"
           },
           "title": {
-            "type": "string",
-            "maxLength": 300,
-            "description": "record_finding (only for a custom Reviewer that answers in prose): short finding title."
+            "type": "string"
           },
           "detail": {
-            "type": "string",
-            "maxLength": 4000,
-            "description": "record_finding: what is wrong and why."
+            "type": "string"
           },
           "location": {
-            "type": "string",
-            "maxLength": 1000,
-            "description": "record_finding: file or symbol."
+            "type": "string"
           },
           "blocking": {
-            "type": "boolean",
-            "description": "record_finding: whether it blocks acceptance."
+            "type": "boolean"
           },
           "findingBasis": {
-            "type": "string",
-            "maxLength": 40,
-            "description": "record_finding with blocking=true: the criterion id it violates, or regression, data_loss, security, project_rule."
+            "type": "string"
           },
           "rawFailure": {
-            "type": "string",
-            "maxLength": 8000,
-            "description": "record_finding: the Reviewer's verbatim failing output, kept for later reading."
+            "type": "string"
           },
-          "findingId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "rule_finding: the finding to rule on."
-          },
-          "decision": {
-            "type": "string",
-            "enum": ["fix", "dismiss"],
-            "description": "rule_finding: fix it or dismiss it; every ruling needs basis — for fix, how it is or will be fixed; for dismiss, why it does not stand. A suggestion blocks nothing and can only be picked up to fix. A claimed fix on a failed review can still be dismissed. Findings of failed or drifted reviews stay rulable; a passed review is closed."
-          },
-          "category": {
-            "type": "string",
-            "enum": ["false_positive", "out_of_scope", "deferred", "other"],
-            "description": "rule_finding with dismiss: why the finding does not stand — or deferred, when it is left for later and reported as not done."
+          "rulings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "findingId": {
+                  "type": "string"
+                },
+                "decision": {
+                  "type": "string",
+                  "enum": ["fix", "dismiss"]
+                },
+                "category": {
+                  "type": "string",
+                  "enum": ["false_positive", "out_of_scope", "deferred", "other"]
+                },
+                "basis": {
+                  "type": "string"
+                }
+              },
+              "required": ["findingId", "decision", "basis"]
+            }
           },
           "findingIds": {
             "type": "array",
-            "minItems": 1,
-            "maxItems": 50,
             "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 300
-            },
-            "description": "record_rework: findings this continuation fixed."
+              "type": "string"
+            }
           },
           "fromCallId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "record_rework: the original Executor call whose session and checkout continued."
+            "type": "string"
           },
           "continuationCallId": {
+            "type": "string"
+          },
+          "approach": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "record_rework: the continuation call returned by call_subagent continueCallId."
+            "enum": ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"]
+          },
+          "verdict": {
+            "type": "string",
+            "enum": ["passed", "failed"]
+          },
+          "summary": {
+            "type": "string"
           },
           "mergeChecks": {
             "type": "array",
-            "maxItems": 20,
             "items": {
               "type": "object",
               "properties": {
                 "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 200
+                  "type": "string"
                 },
                 "command": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 4000
+                  "type": "string"
                 }
               },
-              "required": ["name", "command"],
-              "additionalProperties": false
-            },
-            "description": "request_merge: commands to run on the target-plus-candidate version; omit to reuse the recorded checks. integrate_ticket: the tests of the modules this ticket changes, run with its acceptance commands; the whole suite only when it changes something all modules depend on, such as shared models, migrations, dependency locks or build configuration."
+              "required": ["name", "command"]
+            }
           },
           "retro": {
             "type": "object",
             "properties": {
               "pitfalls": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
+                "type": "string"
               },
               "nothing": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
+                "type": "string"
               },
               "improvements": {
                 "type": "array",
-                "maxItems": 5,
                 "items": {
                   "type": "object",
                   "properties": {
                     "title": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 200
+                      "type": "string"
                     },
                     "content": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4000
+                      "type": "string"
                     }
                   },
-                  "required": ["title", "content"],
-                  "additionalProperties": false
+                  "required": ["title", "content"]
                 }
               }
-            },
-            "additionalProperties": false,
-            "description": "request_merge: the requirement's retro, once before its last merge. pitfalls: which entries in docs/pitfalls/ were added, merged or removed (committed on top of the approved version, touching only that directory); nothing: why there is nothing to keep. improvements: changes to the agents' environment (code structure, checks, tests, instructions, tools) that would stop a trap better than a pitfall; each becomes a ledger requirement to develop after this merge. Omit retro when next does not ask for one."
+            }
           },
           "ledger": {
             "type": "object",
             "properties": {
               "summary": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 20000
+                "type": "string"
               },
               "summaryUnchanged": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1000
+                "type": "string"
               },
               "history": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1000
+                "type": "string"
               },
               "description": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 200
+                "type": "string"
               },
               "descriptionUnchanged": {
-                "type": "boolean",
-                "enum": [true]
+                "type": "boolean"
               }
             },
-            "required": ["history"],
-            "additionalProperties": false,
-            "description": "request_merge: the requirement's ledger once this development lands, written only when it is delivered. summary: the whole summary rewritten as the feature now is and its rules; summaryUnchanged: why it stays. history: one line on what this development changed. description: the new description when what the feature does, whom it serves or its scope changed; descriptionUnchanged: true otherwise. A retry reuses the earlier request's ledger."
-          },
-          "verdict": {
-            "type": "string",
-            "enum": ["passed", "failed"],
-            "description": "complete_review: whether the fixed candidate satisfies the completion criteria."
-          },
-          "summary": {
-            "type": "string",
-            "maxLength": 2000,
-            "description": "complete_review: the Reviewer's conclusion."
+            "required": ["history"]
           }
         },
         "required": ["action"],

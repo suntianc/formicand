@@ -112,7 +112,7 @@ function checkPreviousRuled(previous: DevelopmentReview): void {
     throw conflict(
       `上一轮审查 ${previous.reviewId} 还有没裁定的发现：${open
         .map((finding) => finding.findingId)
-        .join("、")}；先 rule_finding`,
+        .join("、")}；先 rule_findings`,
       "review_previous_unruled"
     );
 }
