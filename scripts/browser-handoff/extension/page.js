@@ -40,21 +40,26 @@
         place(anchor.x, anchor.y);
         return;
       }
-      const box = anchor?.isConnected
-        ? anchor.getBoundingClientRect()
-        : { left: 24, right: 24, top: 24, bottom: 24 };
+      // A brief cursor marks one action, so it leaves with its control; a held one stays where it
+      // was, and one never placed shows at the last action or not at all.
+      const stay = () => {
+        if (brief || (fresh && !lastTip)) resetCursor();
+        else if (fresh) place(lastTip[0], lastTip[1]);
+      };
+      if (!anchor?.isConnected) {
+        stay();
+        return;
+      }
+      const box = anchor.getBoundingClientRect();
       const left = Math.max(0, box.left),
         right = Math.min(innerWidth, box.right);
       const top = Math.max(0, box.top),
         bottom = Math.min(innerHeight, box.bottom);
       const offscreen = right <= left || bottom <= top;
-      // A brief cursor marks one action, so it leaves with its control instead of jumping to a corner.
-      if (brief && (!anchor?.isConnected || offscreen)) {
-        resetCursor();
+      if (offscreen) {
+        stay();
         return;
       }
-      // Retain the last position while the page replaces or scrolls away from the control.
-      if (anchor?.isConnected && offscreen) return;
       place(Math.round((left + right) / 2), Math.round((top + bottom) / 2));
     }
     // Where the last pointer stood, so the next one glides from there like the native one.
@@ -78,6 +83,10 @@
         );
       } else marker.style.setProperty("transition", "none", "important");
       marker.style.setProperty("transform", "translate(" + x + "px," + y + "px)", "important");
+    }
+    // The cursor appears where the Agent last acted, and not at all before its first action.
+    function restoreCursor() {
+      if (lastTip) showCursor({ x: lastTip[0], y: lastTip[1] }, false);
     }
     function schedule() {
       cancelAnimationFrame(frame);
@@ -160,6 +169,7 @@
     addEventListener("blur", frameFocus);
     function visibility() {
       if (document.hidden) resetCursor();
+      else if (cursorAllowed && !brief && !marker) restoreCursor();
     }
     for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
     document.addEventListener("visibilitychange", visibility);
@@ -518,7 +528,7 @@
         return result(false, "请用户输入验证码");
       }
       if (cmd.operation === "observe") {
-        if (!brief && !marker && !document.hidden) showCursor(undefined, false);
+        if (!brief && !marker && !document.hidden) restoreCursor();
         return result(true, observe());
       }
       if (cmd.operation === "paste") return paste(cmd);
@@ -606,11 +616,6 @@
     }
     port.postMessage({ type: "ready", origin: location.origin });
     port.onMessage.addListener((message) => {
-      if (message.type === "show-cursor") {
-        cursorAllowed = true;
-        if (!marker && !document.hidden) showCursor(undefined, false);
-        return;
-      }
       if (message.type === "clear-cursor") {
         cursorAllowed = false;
         resetCursor();

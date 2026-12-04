@@ -1,10 +1,7 @@
 import { spawn } from "node:child_process";
 import type { ComputerWindow } from "./computer-use.js";
 
-export type CursorLocation =
-  | { target: ComputerWindow }
-  | { x: number; y: number; label: string }
-  | { bounds: { left: number; top: number; width: number; height: number }; browser: string };
+export type CursorLocation = { target: ComputerWindow } | { x: number; y: number; label: string };
 
 /** The display helper blocks on stdin between updates. Closing the owner pipe removes its panel. */
 export class MacCursorProcess {

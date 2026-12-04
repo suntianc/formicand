@@ -1,4 +1,3 @@
-import { createBrowserCursor } from "../platform/browser-handoff.js";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
@@ -9,9 +8,7 @@ import { readMessages, writeMessage } from "./browser-handoff-wire.js";
 import { pageInput } from "./browser-handoff-input.js";
 
 const token = z.string().min(1).max(180);
-const coordinate = z.int().min(-100_000).max(100_000);
 const size = z.int().min(1).max(100_000);
-const cursorBounds = z.object({ left: coordinate, top: coordinate, width: size, height: size });
 const pageSchema = z.object({
   pageId: z.uuid(),
   origin: z.url().max(4096),
@@ -134,8 +131,6 @@ export class BrowserHandoff {
     string,
     {
       peer: Peer;
-      cursorShown?: boolean;
-      pageId?: string;
       done: (result: z.infer<typeof resultSchema>) => void;
     }
   >();
@@ -148,20 +143,8 @@ export class BrowserHandoff {
   private active = false;
   private groupTitle?: string;
   private cursorSuppressed = false;
-  private cursor?: {
-    peer: Peer;
-    pageId?: string;
-    display?: ReturnType<typeof createBrowserCursor>;
-  };
-  private clearCursor(peer?: Peer, pageId?: string) {
-    if (this.cursor && (!peer || this.cursor.peer === peer) && (!pageId || this.cursor.pageId === pageId)) {
-      this.cursor.display?.close();
-      this.cursor = undefined;
-    }
-  }
   setCursorSuppressed(suppressed: boolean) {
     this.cursorSuppressed = suppressed;
-    if (suppressed) this.clearCursor();
     for (const peer of this.peers) {
       if (peer.ready && !peer.socket.destroyed)
         writeMessage(peer.socket, { type: "cursor-suppressed", suppressed });
@@ -276,41 +259,8 @@ export class BrowserHandoff {
             peer.indexed = true;
             break;
           case "removed":
-            if (typeof msg.pageId === "string") {
-              peer.pages.delete(msg.pageId);
-              this.clearCursor(peer, msg.pageId);
-            }
+            if (typeof msg.pageId === "string") peer.pages.delete(msg.pageId);
             break;
-          case "cursor":
-          case "cursor-visibility": {
-            if (!this.active) break;
-            const bounds = cursorBounds.nullable().safeParse(msg.bounds);
-            if (!bounds.success) break;
-            if (msg.type === "cursor") {
-              const pending = typeof msg.id === "string" && this.pending.get(msg.id);
-              if (!pending || pending.peer !== peer || pending.cursorShown) break;
-              pending.cursorShown = true;
-              if (this.cursor?.peer !== peer) this.clearCursor();
-              this.cursor = {
-                peer,
-                display: this.cursor?.display,
-                pageId:
-                  typeof msg.pageId === "string" && z.uuid().safeParse(msg.pageId).success
-                    ? msg.pageId
-                    : pending.pageId
-              };
-            } else if (this.cursor?.peer !== peer || !this.cursor.pageId || this.cursor.pageId !== msg.pageId)
-              break;
-            const owner = this.cursor;
-            if (bounds.data && !this.cursorSuppressed) {
-              owner.display ??= createBrowserCursor();
-              owner.display?.show({ bounds: bounds.data, browser: peer.browser });
-            } else {
-              owner.display?.close();
-              owner.display = undefined;
-            }
-            break;
-          }
           case "reply": {
             const pending = typeof msg.id === "string" && this.pending.get(msg.id);
             if (pending && pending.peer === peer) pending.done(resultSchema.parse(msg.result));
@@ -321,7 +271,6 @@ export class BrowserHandoff {
     } finally {
       clearTimeout(authTimer);
       socket.destroy();
-      this.clearCursor(peer);
       this.peers.delete(peer);
       for (const p of this.pending.values())
         if (p.peer === peer) p.done(failure("浏览器连接中断，请重新观察", "unknown"));
@@ -403,12 +352,11 @@ export class BrowserHandoff {
         resolve(result);
       };
       const abort = () => {
-        this.clearCursor(peer);
         peer.socket.destroy();
         finish(failure("浏览器操作中断，请先核对页面", "unknown"));
       };
       const timer = setTimeout(abort, 15_000).unref();
-      this.pending.set(id, { peer, pageId: input.pageId, done: finish });
+      this.pending.set(id, { peer, done: finish });
       signal?.addEventListener("abort", abort, { once: true });
       writeMessage(peer.socket, { type: "command", id, command: { ...input, groupName: this.groupTitle } });
     });
@@ -429,7 +377,6 @@ export class BrowserHandoff {
   }
 
   close() {
-    this.clearCursor();
     this.active = false;
     this.closing ??= Promise.resolve(this.opening)
       .then(

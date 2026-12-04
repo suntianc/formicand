@@ -1,5 +1,5 @@
 import { createBrowserGrant } from "./browser-grant.js";
-import { backgroundCursorBounds, createBrowserGrant as createMacGrant } from "./macos-grant.js";
+import { createBrowserGrant as createMacGrant } from "./macos-grant.js";
 import { connectConversations } from "./browser-connection.js";
 import { attachInput, captureViewport, performInput } from "./debugger-input.js";
 const version = chrome.runtime.getManifest().version;
@@ -352,8 +352,6 @@ async function dispatch(s, message) {
   try {
     const tab = await chrome.tabs.get(s.tabId);
     const suppressed = macOS && (s.nativeInput || s.cursorSuppressed?.() === true);
-    const bounds =
-      macOS && !suppressed ? await backgroundCursorBounds(tab).catch(() => undefined) : undefined;
     if (s.registry.get(s.tabId) !== s || s.current !== message.id) return;
     if (tab.groupId !== s.groupId || tab.windowId !== s.windowId) {
       reply(s, message.id, failure("标签页已移出会话组"));
@@ -381,7 +379,6 @@ async function dispatch(s, message) {
       reply(s, message.id, failure("页面已变化，请重新观察"));
       return;
     }
-    if (macOS) s.native.postMessage({ type: "cursor", id: message.id, pageId: s.id, bounds: bounds ?? null });
     s.operation = operation;
     s.navigating =
       operation === "click" || operation === "click_at"
@@ -392,7 +389,7 @@ async function dispatch(s, message) {
     s.page.postMessage({
       ...message,
       trusted,
-      cursor: !macOS ? "brief" : suppressed || bounds ? "none" : "hold"
+      cursor: !macOS ? "brief" : suppressed ? "none" : "hold"
     });
   } catch {
     if (s.registry.get(s.tabId) === s) {
