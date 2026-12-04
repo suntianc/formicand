@@ -5,8 +5,8 @@
   const controlSelector =
     "button, a[href], input, textarea, select, summary, [contenteditable=''], [contenteditable=true], " +
     "[role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], " +
-    "[role=radio], [role=switch], [role=textbox], [role=combobox]";
-  const blockedTypes = new Set(["password", "file", "hidden", "image"]);
+    "[role=radio], [role=switch], [role=textbox], [role=combobox], label";
+  const blockedTypes = new Set(["password", "hidden", "image"]);
   let channel;
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "formicand-page" || port.sender?.id !== chrome.runtime.id) return;
@@ -247,12 +247,16 @@
       for (const el of document.querySelectorAll(controlSelector)) {
         if (controls.length >= 100) break;
         if (!visible(el) || sensitive(el) || el.matches(":disabled,[aria-disabled=true]")) continue;
+        // A label is a control only as the visible face of a hidden file field.
+        if (el instanceof HTMLLabelElement && el.control?.type !== "file") continue;
         const id = prefix + "/" + controls.length;
         elements.set(id, { el, fingerprint: fingerprint(el) });
         controls.push({
           id,
           role: el.getAttribute("role") || el.tagName.toLowerCase(),
           name: name(el),
+          ...(el instanceof HTMLInputElement && el.type !== "text" ? { type: el.type } : {}),
+          ...(el instanceof HTMLLabelElement ? { type: "file" } : {}),
           ...(el instanceof HTMLSelectElement
             ? {
                 options: Array.from(el.options)
@@ -468,17 +472,23 @@
       }
       return input({ kind: "scroll", ...point, direction: cmd.direction, amount: cmd.amount ?? 3 });
     }
-    // A left click that would download, leave http(s), submit elsewhere or open another window is
-    // the user's; a new tab opens in the background instead. Returns nothing when the click may go.
-    function leftClick(el) {
+    // A left click that would download unasked, leave http(s), submit elsewhere or open another
+    // window is the user's; a new tab opens in the background instead, and a download the Agent
+    // asked for from such a link is fetched directly. Returns nothing when the click may go.
+    function leftClick(el, expectDownload) {
       const baseTarget = document.querySelector("base[target]")?.target || "_self";
       const link = el.closest("a[href]");
       if (link) {
         const url = new URL(link.href, location.href);
-        if (link.hasAttribute("download") || !["http:", "https:"].includes(url.protocol))
-          return result(false, "此链接需要人工处理");
+        const web = ["http:", "https:"].includes(url.protocol);
         const target = (link.target || baseTarget).toLowerCase();
-        if (target !== "_self") {
+        if (expectDownload && web && target !== "_self") return { download: url.href };
+        const local = ["blob:", "data:"].includes(url.protocol) && link.hasAttribute("download");
+        if (!expectDownload && (link.hasAttribute("download") || local))
+          return result(false, "此链接会下载文件；需要这个文件时加 expectDownload: true");
+        if (!web && !(expectDownload && local)) return result(false, "此链接需要人工处理");
+        // A link with download saves its file wherever it points.
+        if (web && target !== "_self") {
           if (target !== "_blank") return result(false, "目标窗口需要人工处理");
           return { detail: url.href };
         }
@@ -513,12 +523,38 @@
       }
       if (cmd.button === "right") quietContextMenu();
       else {
-        const guarded = leftClick(hit);
-        if (guarded?.detail) showCursor({ x: cmd.x, y: cmd.y }, true);
+        const guarded = leftClick(hit, cmd.expectDownload);
+        if (guarded?.detail || guarded?.download) showCursor({ x: cmd.x, y: cmd.y }, true);
         if (guarded) return guarded;
       }
       showCursor({ x: cmd.x, y: cmd.y }, true);
       return input({ kind: "click", x: cmd.x, y: cmd.y, button: cmd.button, double: cmd.double });
+    }
+    // Clicks what opens the file chooser. The debugger holds the chooser back and names its field
+    // with the token's event, and this script then sets the files there, as choosing them would.
+    function upload(el, list) {
+      const point = pointOf(el);
+      if (point.error) return result(false, point.error);
+      const files = list.map(
+        (file) =>
+          new File([Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0))], file.name, { type: file.type })
+      );
+      const token = "formicand-files-" + crypto.randomUUID();
+      const take = (event) => {
+        const field = event.composedPath()[0];
+        if (!(field instanceof HTMLInputElement) || field.type !== "file") return;
+        event.stopImmediatePropagation();
+        removeEventListener(token, take, true);
+        const chosen = new DataTransfer();
+        for (const file of files) chosen.items.add(file);
+        field.files = chosen.files;
+        field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      addEventListener(token, take, true);
+      setTimeout(() => removeEventListener(token, take, true), 10000);
+      showCursor(el, true);
+      return input({ kind: "upload", ...point, token, count: files.length });
     }
     function execute(cmd, trusted) {
       // The blur timer can run after an incoming command when the user clicks into a frame.
@@ -533,9 +569,12 @@
       }
       if (cmd.operation === "paste") return paste(cmd);
       const trustedOnly =
-        ["hover", "press", "type", "scroll", "screenshot", "click_at", "drag"].includes(cmd.operation) ||
+        ["hover", "press", "type", "scroll", "screenshot", "click_at", "drag", "upload"].includes(
+          cmd.operation
+        ) ||
         cmd.button ||
-        cmd.double;
+        cmd.double ||
+        cmd.expectDownload;
       if (!trusted && trustedOnly)
         return result(false, "这一步需要浏览器调试连接，请 show 后用 computer 操作");
       if (cmd.operation === "screenshot") {
@@ -560,8 +599,8 @@
       const el = entry.el;
       if (cmd.operation === "click") {
         if (cmd.button !== "right") {
-          const guarded = leftClick(el);
-          if (guarded?.detail) showCursor(el, true);
+          const guarded = leftClick(el, cmd.expectDownload);
+          if (guarded?.detail || guarded?.download) showCursor(el, true);
           if (guarded) return guarded;
         }
         if (trusted) {
@@ -575,6 +614,7 @@
         el.click();
         return result(true, "点击已发出，请重新观察结果", "sent");
       }
+      if (cmd.operation === "upload") return upload(el, cmd.files);
       if (cmd.operation === "hover") {
         const point = pointOf(el);
         if (point.error) return result(false, point.error);
@@ -651,11 +691,13 @@
         id: message.id,
         ...(reply.detail
           ? { detail: reply.detail }
-          : reply.input
-            ? { input: reply.input }
-            : reply.capture
-              ? { capture: true }
-              : { result: reply })
+          : reply.download
+            ? { download: reply.download }
+            : reply.input
+              ? { input: reply.input }
+              : reply.capture
+                ? { capture: true }
+                : { result: reply })
       });
     });
   });

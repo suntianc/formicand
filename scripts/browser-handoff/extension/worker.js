@@ -1,7 +1,8 @@
 import { createBrowserGrant } from "./browser-grant.js";
 import { createBrowserGrant as createMacGrant } from "./macos-grant.js";
 import { connectConversations } from "./browser-connection.js";
-import { attachInput, captureViewport, performInput } from "./debugger-input.js";
+import { attachInput, captureViewport, describeDialog, onDialog, performInput } from "./debugger-input.js";
+import { watchDownload } from "./downloads.js";
 const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
 const owners = new Map();
@@ -129,6 +130,8 @@ function reply(s, id, result) {
   if (s.current !== id) return;
   s.current = null;
   s.navigating = null;
+  s.download?.stop();
+  s.download = null;
   s.native.postMessage({ type: "reply", id, result });
 }
 // A click, key or address that starts a navigation has done its job; only the old document is gone.
@@ -142,7 +145,15 @@ function navigated(s, text) {
       : failure(text, "unknown")
   );
 }
+// The page holds every command while its dialog waits, so the one in progress answers with it.
+// Only the Mac receiver has the dialog operation that answers it.
+onDialog((tabId, dialog) => {
+  const s = owners.get(tabId);
+  if (macOS && s?.current)
+    reply(s, s.current, { ok: true, text: describeDialog(dialog), dispatchStatus: "sent" });
+});
 const inputDone = {
+  upload: "文件已选择，请重新观察结果",
   click: "点击已发出，请重新观察结果",
   click_at: "点击已发出，请重新观察结果",
   drag: "拖拽已发出，请重新观察结果",
@@ -153,13 +164,27 @@ const inputDone = {
   scroll: "已滚动，请重新观察结果"
 };
 async function trustedInput(s, id, input, epoch) {
+  let text;
   try {
-    await performInput(s.tabId, input, macOS);
-    if (s.epoch === epoch) reply(s, id, { ok: true, text: inputDone[s.operation], dispatchStatus: "sent" });
+    text = await performInput(s.tabId, input, macOS);
   } catch (error) {
     reply(s, id, failure("输入可能只发出了一部分（" + errorText(error) + "），请重新观察", "unknown"));
+    return;
   } finally {
     s.page?.postMessage({ type: "input-done" });
+  }
+  if (s.download) await downloaded(s, id);
+  else if (s.epoch === epoch)
+    reply(s, id, { ok: true, text: text ?? inputDone[s.operation], dispatchStatus: "sent" });
+}
+// Formicand copies the finished file into the Task, then tells the extension to remove it.
+async function downloaded(s, id, url) {
+  const download = s.download;
+  try {
+    if (url) await download.fetch(url);
+    reply(s, id, { ok: true, text: "已下载", dispatchStatus: "sent", download: await download.done });
+  } catch (error) {
+    reply(s, id, failure(errorText(error), "sent"));
   }
 }
 // A screenshot's pixels are good for one coordinate action on the same document for a short while.
@@ -198,6 +223,9 @@ async function navigate(s, id, command) {
     )
       return reply(s, id, failure("扩展无法访问此网站"));
   }
+  if (s.current !== id) return;
+  // A page left with unsaved input asks first; the debugger sees that dialog.
+  await attachInput(s.tabId);
   if (s.current !== id) return;
   s.navigating = "已跳转，请观察新页面。";
   try {
@@ -315,6 +343,10 @@ async function bind(s) {
       void capture(s, message.id, s.epoch);
       return;
     }
+    if (typeof message.download === "string" && s.download) {
+      void downloaded(s, message.id, message.download);
+      return;
+    }
     if (typeof message.detail === "string") {
       void openDetail(s, message.id, message.detail).catch((error) =>
         reply(s, message.id, failure(errorText(error), "unknown"))
@@ -380,6 +412,8 @@ async function dispatch(s, message) {
       return;
     }
     s.operation = operation;
+    // Watch before the click, so a download that starts at once is not missed.
+    if (message.command.expectDownload === true) s.download = watchDownload(s.origin);
     s.navigating =
       operation === "click" || operation === "click_at"
         ? "已点击，页面随即跳转。请观察新页面。"
