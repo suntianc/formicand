@@ -40,15 +40,6 @@ export const DEFAULT_MAX_ATTEMPTS = 3;
  * short enough that a dead Main costs one wait rather than a whole run.
  */
 export const DEFAULT_SUBAGENT_QUESTION_TIMEOUT_MS = 3 * 60_000;
-/**
- * How long `askhuman` waits for the person before deciding for itself.
- *
- * Short on purpose. Blocking is what makes the answer an ordinary tool result
- * rather than a fabricated user turn, but a person may take days and a Main
- * process cannot be held open for that — so the timeout hands the decision back
- * to the model, which proceeds on the recommended option and says so.
- */
-export const DEFAULT_HUMAN_ANSWER_TIMEOUT_MS = 60_000;
 /** Questions one delegated call may raise. Blocking already rate-limits this. */
 export const DEFAULT_SUBAGENT_MAX_QUESTIONS = 3;
 export const DEFAULT_REASONING_EFFORT = "high";
@@ -98,7 +89,6 @@ export interface RuntimeSettingsConfig extends HttpProxyConfig {
   commandTimeoutMs?: number;
   maxAttempts?: number;
   subagentQuestionTimeoutMs?: number;
-  humanAnswerTimeoutMs?: number;
   subagentMaxQuestions?: number;
 }
 
@@ -131,7 +121,6 @@ export function runtimeSettingsEnv(config: RuntimeSettingsConfig = {}): NodeJS.P
     ["commandTimeoutMs", "FORMICAND_COMMAND_TIMEOUT_MS"],
     ["maxAttempts", "FORMICAND_MAX_ATTEMPTS"],
     ["subagentQuestionTimeoutMs", "FORMICAND_SUBAGENT_QUESTION_TIMEOUT_MS"],
-    ["humanAnswerTimeoutMs", "FORMICAND_HUMAN_ANSWER_TIMEOUT_MS"],
     ["subagentMaxQuestions", "FORMICAND_SUBAGENT_MAX_QUESTIONS"]
   ];
   for (const [configKey, envKey] of values) {
@@ -291,13 +280,6 @@ export function configuredSubagentQuestionTimeout(env: NodeJS.ProcessEnv = proce
  * Questions one delegated call may raise.  Blocking is itself the main limit;
  * this bounds a Subagent that would rather ask than decide.
  */
-export function configuredHumanAnswerTimeout(env: NodeJS.ProcessEnv = process.env): number {
-  // Capped at ten minutes: past that the durable path is the right answer, not
-  // a process sitting on an open question.
-  const value = nonNegativeEnv(env, "FORMICAND_HUMAN_ANSWER_TIMEOUT_MS", DEFAULT_HUMAN_ANSWER_TIMEOUT_MS);
-  return Math.min(value, 10 * 60_000);
-}
-
 export function configuredSubagentMaxQuestions(env: NodeJS.ProcessEnv = process.env): number {
   return positiveCappedEnv(env, "FORMICAND_SUBAGENT_MAX_QUESTIONS", DEFAULT_SUBAGENT_MAX_QUESTIONS, 20);
 }

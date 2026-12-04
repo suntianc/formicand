@@ -354,7 +354,6 @@ npm run data -- restore --from ~/backups/project-data.json
 | `maxAttempts`               | `FORMICAND_MAX_ATTEMPTS`                 | 3（含首次派单）；1 表示不重派          |
 | `subagentQuestionTimeoutMs` | `FORMICAND_SUBAGENT_QUESTION_TIMEOUT_MS` | 180000（3 分钟）；0 表示子代理不能提问 |
 | `subagentMaxQuestions`      | `FORMICAND_SUBAGENT_MAX_QUESTIONS`       | 3                                      |
-| `humanAnswerTimeoutMs`      | `FORMICAND_HUMAN_ANSWER_TIMEOUT_MS`      | 60000（1 分钟）                        |
 
 时间单位均为毫秒。`mainIdleTimeoutMs` 到期且无在途回合或运行中子代理时，常驻 Main 退出并保留会话，收到新消息自动拉起。
 

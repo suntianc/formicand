@@ -63,7 +63,6 @@ export function toolLifecycle(name, args, data, { completed, active, detail = {}
     if (status === "pending") return phase("waiting", "等待答复");
     if (!completed) return active === false ? undefined : phase("waiting", "等待答复");
     if (status === "answered") return phase("completed", "已答复");
-    if (["timeout", "unanswered"].includes(status)) return phase("recorded", "未答复，已继续");
     if (status === "cancelled") return phase("interrupted", "询问已取消");
     return phase("recorded", "询问已结束");
   }

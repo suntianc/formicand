@@ -8,16 +8,11 @@ import type { AgentDefinition } from "./agent-definitions.js";
 import type { McpServerConfig } from "./mcp-config.js";
 
 /**
- * `unanswered` is a question the model stopped waiting for.
- *
- * It is distinct from `pending`, which means someone is still blocked on it, and
- * from `cancelled`, which means it no longer matters. The model has moved on
- * using its recommended option, but the person may still answer — so the UI
- * keeps offering it, and an answer still reaches Main through the durable path.
- * The completion gate treats only `pending` as outstanding work: leaving a
- * timed-out question pending meant the turn could never finish.
+ * `pending` means Main is blocked on the person; a question has no deadline,
+ * so it stays pending until they answer, it is cancelled with its Run, or a
+ * newer question or an edited message replaces it.
  */
-export type HumanRequestStatus = "pending" | "answered" | "cancelled" | "unanswered";
+export type HumanRequestStatus = "pending" | "answered" | "cancelled";
 
 /**
  * A change Main wants to make that the user approves as a whole: the page
@@ -123,11 +118,8 @@ export interface HumanQuestion {
   multiple?: boolean;
   /**
    * Zero-based indexes into `options`: the choice the model would make itself,
-   * one index unless `multiple`.
-   *
-   * It is what the model proceeds on when nobody answers in time, so it is a
-   * commitment rather than a hint — and showing it lets the person accept the
-   * obvious answer without reading every option.
+   * one index unless `multiple`. Shown so the person can accept the obvious
+   * answer without reading every option; nothing acts on it unanswered.
    */
   recommended?: number[];
 }
@@ -141,16 +133,14 @@ export interface HumanRequest extends HumanQuestion {
   taskId: string;
   runId: string;
   questions?: HumanQuestion[];
-  /** When the model stops waiting and proceeds on its recommendation. */
-  expiresAt?: string;
   status: HumanRequestStatus;
   answer?: string;
   createdAt: string;
   answeredAt?: string;
-  /** When it stopped waiting without an answer (`unanswered` or `cancelled`). */
+  /** When it was cancelled without an answer. */
   closedAt?: string;
-  /** Records the replacement Run and the unresolved state to restore on edit rollback. */
-  superseded?: { runId: string; status: "pending" | "unanswered" };
+  /** The replacement Run, so an edit rollback can reopen the question. */
+  superseded?: { runId: string };
   /** What the backend did on confirming, when the change is applied there (an MCP server). */
   mcpOutcome?: McpOutcome;
   /** What the answer approves, when the question is a confirmation of a change. */
@@ -177,7 +167,7 @@ export class HumanRequestStore {
 
   async create(
     input: HumanQuestion &
-      Pick<HumanRequest, "taskId" | "runId" | "proposal" | "expiresAt"> & { questions?: HumanQuestion[] },
+      Pick<HumanRequest, "taskId" | "runId" | "proposal"> & { questions?: HumanQuestion[] },
     requestId?: string
   ): Promise<HumanRequest> {
     const questions = (input.questions?.length ? input.questions : [input]).map(normalizeQuestion);
@@ -188,7 +178,6 @@ export class HumanRequestStore {
       runId: safe(input.runId),
       ...questions[0],
       ...(questions.length > 1 ? { questions } : {}),
-      ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
       ...(input.proposal ? { proposal: input.proposal } : {}),
       status: "pending",
       createdAt: now()
@@ -253,8 +242,6 @@ export class HumanRequestStore {
       const request = await this.read(taskId, requestId);
       if (request.status === "answered") return request;
       if (request.status === "cancelled") throw new Error(`human request is cancelled: ${requestId}`);
-      // `unanswered` is answerable: the model gave up waiting, the person did
-      // not give up deciding.
       const next: HumanRequest = { ...request, status: "answered", answer: answer.trim(), answeredAt: now() };
       if (!next.answer) throw new Error("human answer must not be empty");
       const applied = await beforeAnswer?.(request, next.answer);
@@ -265,7 +252,7 @@ export class HumanRequestStore {
   }
 
   /**
-   * Block until the person answers, or the deadline passes.
+   * Block until the person answers or the wait is cancelled.
    *
    * This is what makes `askhuman` an ordinary asynchronous tool: the answer
    * comes back as its tool result, so the transcript records a tool call and
@@ -273,18 +260,16 @@ export class HumanRequestStore {
    * reason `SubagentQuestionStore.waitForAnswer` does — the answer arrives in
    * another process (the Dashboard), and nothing signals this one.
    *
-   * The wait is deliberately short. A person may take days, and holding a Main
-   * process and its context open for that is not viable, so a timeout is not a
-   * failure: it hands the decision back to the model, which proceeds on the
-   * recommended option and says so.
+   * There is no deadline: the person decides, the model never proceeds on its
+   * own recommendation. If the Main process ends meanwhile, the question stays
+   * pending and the answer reaches Main through the durable Inbox path.
    */
   async waitForAnswer(
     taskId: string,
     requestId: string,
-    options: { timeoutMs: number; pollMs?: number; isCancelled?: () => Promise<boolean> }
-  ): Promise<{ status: "answered" | "timeout" | "cancelled"; request: HumanRequest }> {
+    options: { pollMs?: number; isCancelled?: () => Promise<boolean> } = {}
+  ): Promise<{ status: "answered" | "cancelled"; request: HumanRequest }> {
     const pollMs = Math.max(50, options.pollMs ?? 250);
-    const deadline = Date.now() + Math.max(0, options.timeoutMs);
     for (;;) {
       const request = await this.read(taskId, requestId);
       if (request.status === "answered") return { status: "answered", request };
@@ -295,34 +280,8 @@ export class HumanRequestStore {
           ? { status: "answered", request: settled }
           : { status: "cancelled", request: settled };
       }
-      const remaining = deadline - Date.now();
-      // Re-read once more before giving up: an answer landing inside the final
-      // interval is a real answer, and reporting a timeout would discard it.
-      if (remaining <= 0) {
-        const settled = await this.read(taskId, requestId);
-        return settled.status === "answered"
-          ? { status: "answered", request: settled }
-          : { status: settled.status === "cancelled" ? "cancelled" : "timeout", request: settled };
-      }
-      await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
     }
-  }
-
-  /**
-   * Record that the model stopped waiting, without closing the question.
-   *
-   * A person answering late is still answering: `answer` accepts an unanswered
-   * request exactly as it accepts a pending one.
-   */
-  async markUnanswered(taskId: string, requestId: string): Promise<HumanRequest> {
-    const path = this.path(taskId, requestId);
-    return withFileLock(path, async () => {
-      const request = await this.read(taskId, requestId);
-      if (request.status !== "pending") return request;
-      const next: HumanRequest = { ...request, status: "unanswered", closedAt: now() };
-      await atomicWrite(path, json(next));
-      return next;
-    });
   }
 
   async cancel(taskId: string, requestId: string): Promise<HumanRequest> {
@@ -336,15 +295,12 @@ export class HumanRequestStore {
     });
   }
 
-  /**
-   * Close a question a newer one replaces, whether or not it timed out: an
-   * unanswered card stays answerable, so a replaced one must leave the page.
-   */
+  /** Close a question a newer one replaces, so it leaves the page. */
   async withdraw(taskId: string, requestId: string): Promise<HumanRequest> {
     const path = this.path(taskId, requestId);
     return withFileLock(path, async () => {
       const request = await this.read(taskId, requestId);
-      if (request.status !== "pending" && request.status !== "unanswered") return request;
+      if (request.status !== "pending") return request;
       const next: HumanRequest = { ...request, status: "cancelled", closedAt: now() };
       await atomicWrite(path, json(next));
       return next;
@@ -356,11 +312,8 @@ export class HumanRequestStore {
     const path = this.path(taskId, requestId);
     await withFileLock(path, async () => {
       const request = await this.read(taskId, requestId);
-      if (request.status !== "pending" && request.status !== "unanswered") return;
-      await atomicWrite(
-        path,
-        json({ ...request, status: "cancelled", superseded: { runId, status: request.status } })
-      );
+      if (request.status !== "pending") return;
+      await atomicWrite(path, json({ ...request, status: "cancelled", superseded: { runId } }));
     });
   }
 
@@ -370,8 +323,8 @@ export class HumanRequestStore {
     await withFileLock(path, async () => {
       const request = await this.read(taskId, requestId);
       if (request.status === "cancelled" && request.superseded?.runId === runId) {
-        const { superseded, ...original } = request;
-        await atomicWrite(path, json({ ...original, status: superseded.status }));
+        const { superseded: _superseded, ...original } = request;
+        await atomicWrite(path, json({ ...original, status: "pending" }));
       }
       await syncDirectory(dirname(path));
     });
@@ -445,12 +398,6 @@ function normalizeQuestion(input: HumanQuestion): HumanQuestion {
     ...(input.multiple && choices.length ? { multiple: true } : {}),
     ...(recommended.length ? { recommended } : {})
   };
-}
-
-/** What the model proceeds on for one question when nobody answers in time. */
-export function recommendedAnswer(question: HumanQuestion): string | undefined {
-  const chosen = (question.recommended ?? []).map((index) => question.options?.[index]).filter(Boolean);
-  return chosen.length ? chosen.join("、") : undefined;
 }
 
 function answerMessage(request: HumanRequest, state: "ready" | "consumed" = "ready"): InboxMessage {

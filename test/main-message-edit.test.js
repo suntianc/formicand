@@ -360,8 +360,6 @@ test("editing retires only unresolved questions from the replaced tail and rollb
   const human = new HumanRequestStore(f.root);
   const create = (question, runId = "old-run") => human.create({ taskId: "task", runId, question });
   const pending = await create("pending tail");
-  const unanswered = await create("unanswered tail");
-  await human.markUnanswered("task", unanswered.requestId);
   const answered = await create("answered tail");
   await human.submitAnswer("task", answered.requestId, "accepted decision");
   const cancelled = await create("cancelled tail");
@@ -373,7 +371,7 @@ test("editing retires only unresolved questions from the replaced tail and rollb
     JSON.stringify({ ...prefix, createdAt: new Date(f.time - 10).toISOString() })
   );
   const edit = await prepareMessageEdit(f.root, "task", f.request, "replacement", "new-run");
-  for (const request of [pending, unanswered]) {
+  for (const request of [pending]) {
     assert.equal((await human.read("task", request.requestId)).status, "cancelled");
     await human.restoreSuperseded("task", request.requestId, "another-edit-run");
     assert.equal((await human.read("task", request.requestId)).status, "cancelled");
@@ -405,7 +403,6 @@ test("editing retires only unresolved questions from the replaced tail and rollb
   }
   await edit.rollback();
   assert.equal((await human.read("task", pending.requestId)).status, "pending");
-  assert.equal((await human.read("task", unanswered.requestId)).status, "unanswered");
   assert.equal((await human.read("task", cancelled.requestId)).status, "cancelled");
   assert.equal(
     (await human.submitAnswer("task", pending.requestId, "restored decision")).request.answer,
@@ -540,12 +537,6 @@ for (const stage of ["prepared", "input", "task", "launch_ready"]) {
       runId: "old-run",
       question: "Pending old question"
     });
-    const unanswered = await human.create({
-      taskId: "task",
-      runId: "old-run",
-      question: "Unanswered old question"
-    });
-    await human.markUnanswered("task", unanswered.requestId);
     const moduleUrl = (path) => JSON.stringify(pathToFileURL(resolve(path)).href);
     const common = `
       import { prepareMessageEdit, saveAcceptedMainMessage } from ${moduleUrl("dist/src/runtime/main-message-edit.js")};
@@ -595,7 +586,6 @@ for (const stage of ["prepared", "input", "task", "launch_ready"]) {
     assert.equal(await readFile(f.session.getSessionFile(), "utf8"), original);
     if (stage === "launch_ready") {
       assert.equal((await human.read("task", pending.requestId)).status, "cancelled");
-      assert.equal((await human.read("task", unanswered.requestId)).status, "cancelled");
       assert.equal(restored.activeRunId, "new-run");
       assert.equal(restored.status, "waiting");
       assert.equal(restored.model, "new-model");
@@ -612,7 +602,6 @@ for (const stage of ["prepared", "input", "task", "launch_ready"]) {
       await assert.rejects(readFile(retry), { code: "ENOENT" });
     } else {
       assert.equal((await human.read("task", pending.requestId)).status, "pending");
-      assert.equal((await human.read("task", unanswered.requestId)).status, "unanswered");
       assert.equal(restored.activeRunId, "old-run");
       assert.equal(restored.status, "failed");
       assert.equal(restored.goal, "old-goal");

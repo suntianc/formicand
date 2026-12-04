@@ -203,11 +203,9 @@ test("an MCP delete names the server and what it runs, and warns it cannot be un
   assert.doesNotMatch(html, /<gh>/);
 });
 
-test("a recommended option is offered, and is what an unanswered question falls back to", async (t) => {
-  // askhuman blocks for a bounded time, so the recommended option is a
-  // commitment rather than a hint: it is what Formicand proceeds on when nobody
-  // replies. Showing it also lets a person accept the obvious answer without
-  // reading every option.
+test("a recommended option is offered as a hint the person can accept", async (t) => {
+  // Showing it lets a person accept the obvious answer without reading every
+  // option; nothing acts on it while the question is open.
   const workspaceRoot = await mkdtemp(join(tmpdir(), "formicand-human-rec-"));
   t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
   const store = new HumanRequestStore(workspaceRoot);
@@ -226,8 +224,8 @@ test("a recommended option is offered, and is what an unanswered question falls 
     "the recommended option is marked in the UI"
   );
 
-  // An index that points at nothing is dropped rather than stored, so neither
-  // the UI nor the timeout path has to guard against it.
+  // An index that points at nothing is dropped rather than stored, so the UI
+  // does not have to guard against it.
   const noOptions = await store.create({
     taskId: "task-1",
     runId: "run-1",
@@ -263,7 +261,7 @@ test("askhuman waits for the answer, and a delivered answer is not replayed from
   });
 
   // Answered while the tool is still waiting.
-  const waiting = store.waitForAnswer("task-1", request.requestId, { timeoutMs: 5_000, pollMs: 50 });
+  const waiting = store.waitForAnswer("task-1", request.requestId, { pollMs: 50 });
   await store.submitAnswer("task-1", request.requestId, "继续");
   const settled = await waiting;
   assert.equal(settled.status, "answered");
@@ -281,16 +279,14 @@ test("askhuman waits for the answer, and a delivered answer is not replayed from
   // Consuming twice, or with nothing queued, is not an error.
   await store.consumeAnswerMessage("task-1", request.requestId);
 
-  // Nobody answers: a timeout is reported rather than waiting forever, and the
-  // question stays open so a late answer still reaches Main durably.
+  // Nobody answers: the wait has no deadline, it keeps waiting.
   const ignored = await store.create({ taskId: "task-1", runId: "run-1", question: "还在吗？" });
-  const timedOut = await store.waitForAnswer("task-1", ignored.requestId, { timeoutMs: 120, pollMs: 40 });
-  assert.equal(timedOut.status, "timeout");
-  assert.equal(
-    (await store.read("task-1", ignored.requestId)).status,
-    "pending",
-    "a timeout must not close the question: the person may still answer it"
-  );
+  const outcome = await Promise.race([
+    store.waitForAnswer("task-1", ignored.requestId, { pollMs: 40, isCancelled: async () => false }),
+    new Promise((resolve) => setTimeout(() => resolve("still waiting"), 400))
+  ]);
+  assert.equal(outcome, "still waiting");
+  await store.cancel("task-1", ignored.requestId);
 });
 
 test("saved human questions survive store recreation, with idempotent durable answer delivery", async (t) => {
@@ -348,10 +344,7 @@ test("an answer consumed while its durable Inbox write is delayed never replays"
 
   const submitted = store.submitAnswer("task", request.requestId, "继续");
   await reachedEnqueue;
-  assert.equal(
-    (await store.waitForAnswer("task", request.requestId, { timeoutMs: 1000 })).status,
-    "answered"
-  );
+  assert.equal((await store.waitForAnswer("task", request.requestId)).status, "answered");
   const consumed = store.consumeAnswerMessage("task", request.requestId);
   // The tool can observe the answer before the submitting process queues its
   // durable copy. Hold the enqueue long enough to reproduce that interleaving.
@@ -383,10 +376,7 @@ test("cancelling a waiting human question closes its durable pending obligation"
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new HumanRequestStore(root);
   const request = await store.create({ taskId: "task", runId: "run", question: "继续吗？" });
-  const result = await store.waitForAnswer("task", request.requestId, {
-    timeoutMs: 60_000,
-    isCancelled: async () => true
-  });
+  const result = await store.waitForAnswer("task", request.requestId, { isCancelled: async () => true });
   assert.equal(result.status, "cancelled");
   assert.equal(result.request.status, "cancelled");
   assert.deepEqual(

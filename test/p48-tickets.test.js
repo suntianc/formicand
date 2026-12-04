@@ -381,7 +381,7 @@ test(
     assert.equal(confirmed.tickets.tickets[0].state, "confirmed");
     assert.match(confirmed.next, /Tickets 01 can start/);
 
-    // No one to ask, no change; a timeout changes nothing either.
+    // No one to ask, no change; a cancelled card changes nothing either.
     const revise = {
       action: "revise_ticket",
       developmentId,
@@ -390,8 +390,8 @@ test(
       reason: "用户说 add 命令另开需求"
     };
     await assert.rejects(tool.execute(revise), /only after the user confirms/);
-    const timedOut = await tool.execute(revise, answer({ confirmed: false, status: "unanswered" }));
-    assert.match(timedOut.instruction, /did not answer/);
+    const cancelled = await tool.execute(revise, answer({ confirmed: false, status: "cancelled" }));
+    assert.match(cancelled.instruction, /was cancelled/);
     assert.equal(shown.at(-1).previous.outOfScope.length, 0, "the card shows the ticket as it is now");
     assert.deepEqual(shown.at(-1).tickets[0].outOfScope, ["不改 add 命令"]);
 
@@ -496,154 +496,136 @@ test("a second backend writes tickets through the authority it reads", { timeout
   );
 });
 
-for (const late of [false, true])
-  test(
-    `Main freezes the tickets with one ${late ? "late" : "timely"} card answer`,
-    { timeout: 120_000 },
-    async (t) => {
-      const root = await mkdtemp(join(tmpdir(), "formicand-p48-tickets-main-"));
-      deferCleanup(t, () => rm(root, { recursive: true, force: true }));
-      const directory = await repository(root);
-      let developmentId = "";
-      let requirementId = "";
-      const results = [];
-      const provider = await modelProtocolFixture("openai-completions", (body) => {
-        const tool = body.messages.findLast((message) => message.role === "tool");
-        const text =
-          typeof tool?.content === "string"
-            ? tool.content
-            : (tool?.content ?? []).map((part) => part.text).join("");
-        if (text) results.push(JSON.parse(withoutMainState(text)));
-        const step = results.length;
-        if (step === 0)
-          return {
-            name: "project_development",
-            arguments: {
-              action: "create",
-              requirementId,
-              request: "列表分页",
-              goal: "list 分页正确",
-              completionCriteria: ["第二页从第 11 条开始"],
-              route: "full"
-            }
-          };
-        if (step === 1 || (late && step === 2)) {
-          developmentId = results[0].development.developmentId;
-          return {
-            name: "project_development",
-            arguments: { action: "propose_tickets", developmentId, tickets: [ticket("01")] }
-          };
-        }
-        return { text: "票已确认。" };
-      });
-      deferCleanup(t, () => provider.close());
-      const dashboard = await startDashboard({
-        defaultProject: false,
-        modelEndpoint: provider.baseUrl,
-        model: "protocol-fixture",
-        env: {
-          FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-          FORMICAND_DISABLE_SESSION_TITLES: "1",
-          ...(late ? { FORMICAND_HUMAN_ANSWER_TIMEOUT_MS: "150" } : {})
-        }
-      });
-      deferCleanup(t, () => dashboard.stop());
-      const setup = await project(dashboard, directory, "Main 票项目");
-      requirementId = setup.requirementId;
-      await setup.post(`/api/tasks/${setup.taskId}/run`, { prompt: "修分页" });
-
-      let question;
-      for (let attempt = 0; attempt < 600 && !question; attempt++) {
-        const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
-        question = detail.humanRequests?.find((entry) => entry.status === (late ? "unanswered" : "pending"));
-        if (!question) await delay(100);
-      }
-      assert.ok(question, "the proposal reaches the page as a question");
-      assert.equal(question.proposal.kind, "tickets");
-      assert.deepEqual(question.options, ["确认这些票", "拒绝"]);
-      assert.deepEqual(question.recommended, [1], "silence freezes nothing");
-      const card = renderHumanQuestion(question);
-      assert.match(card, /ticket-proposal/);
-      assert.match(card, /node --test test\/page\.test\.js/);
-      assert.match(card, /src\/cli\.js/);
-
-      if (late) {
-        for (let attempt = 0; attempt < 300 && results.length < 3; attempt++) await delay(100);
-        assert.equal(results[1].status, "timeout");
-        assert.equal(results[2].confirmed, false, "retry before the answer reused the expired card");
-      }
-      await setup.post(`/api/tasks/${setup.taskId}/human/${question.requestId}/answer`, {
-        answer: "确认这些票"
-      });
-      if (late) {
-        const ledger = await setup.post(`/api/tasks/${setup.taskId}/developments`, {
-          action: "tickets",
-          developmentId
-        });
-        assert.equal(ledger.tickets.tickets[0].state, "confirmed");
-        const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
-        assert.equal(detail.humanRequests.filter((r) => r.proposal?.kind === "tickets").length, 1);
-        const client = createProjectDevelopmentTool({
-          dashboardUrl: dashboard.base,
-          taskId: setup.taskId,
-          token: await servingToken(dashboard.root)
-        });
-        const questions = new HumanRequestStore(dashboard.workspaceRoot);
-        async function revisionCard(title, legacy = false) {
-          let card;
-          const change = {
-            action: "revise_ticket",
-            developmentId,
-            ticketId: "01",
-            changes: { title },
-            reason: "调整票标题"
-          };
-          await client.execute(change, async (proposal) => {
-            const { expectedRevision, changes, ...older } = proposal;
-            card = await questions.create({
-              taskId: setup.taskId,
-              runId: question.runId,
-              question: "修改已确认的票",
-              options: ["确认修改", "拒绝"],
-              proposal: legacy ? older : proposal
-            });
-            await questions.markUnanswered(setup.taskId, card.requestId);
-            return { confirmed: false, status: "timeout" };
-          });
-          return card;
-        }
-        const stale = await revisionCard("另一项修改");
-        const legacy = await revisionCard("新标题", true);
-        await setup.post(`/api/tasks/${setup.taskId}/human/${legacy.requestId}/answer`, {
-          answer: "确认修改"
-        });
-        await setup.post(`/api/tasks/${setup.taskId}/human/${legacy.requestId}/answer`, {
-          answer: "确认修改"
-        });
-        const after = await setup.post(`/api/tasks/${setup.taskId}/developments`, {
-          action: "tickets",
-          developmentId
-        });
-        assert.equal(after.tickets.tickets[0].title, "新标题");
-        assert.equal(after.tickets.tickets[0].changes.length, 1);
-        const refused = await fixtureFetch(
-          `${dashboard.base}/api/tasks/${setup.taskId}/human/${stale.requestId}/answer`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ answer: "确认修改" })
+test(
+  "Main freezes the tickets with one card answer, and a card nobody waits on still applies",
+  { timeout: 120_000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "formicand-p48-tickets-main-"));
+    deferCleanup(t, () => rm(root, { recursive: true, force: true }));
+    const directory = await repository(root);
+    let developmentId = "";
+    let requirementId = "";
+    const results = [];
+    const provider = await modelProtocolFixture("openai-completions", (body) => {
+      const tool = body.messages.findLast((message) => message.role === "tool");
+      const text =
+        typeof tool?.content === "string"
+          ? tool.content
+          : (tool?.content ?? []).map((part) => part.text).join("");
+      if (text) results.push(JSON.parse(withoutMainState(text)));
+      const step = results.length;
+      if (step === 0)
+        return {
+          name: "project_development",
+          arguments: {
+            action: "create",
+            requirementId,
+            request: "列表分页",
+            goal: "list 分页正确",
+            completionCriteria: ["第二页从第 11 条开始"],
+            route: "full"
           }
-        );
-        assert.equal(refused.status, 409);
-        assert.equal((await questions.read(setup.taskId, stale.requestId)).status, "unanswered");
-        return;
+        };
+      if (step === 1) {
+        developmentId = results[0].development.developmentId;
+        return {
+          name: "project_development",
+          arguments: { action: "propose_tickets", developmentId, tickets: [ticket("01")] }
+        };
       }
-      for (let attempt = 0; attempt < 600 && results.length < 2; attempt++) await delay(100);
-      assert.equal(results[1].confirmed, true, JSON.stringify(results[1]));
-      assert.equal(results[1].tickets.tickets[0].state, "confirmed");
-      assert.match(results[1].next, /Tickets 01 can start/);
+      return { text: "票已确认。" };
+    });
+    deferCleanup(t, () => provider.close());
+    const dashboard = await startDashboard({
+      defaultProject: false,
+      modelEndpoint: provider.baseUrl,
+      model: "protocol-fixture",
+      env: {
+        FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
+        FORMICAND_DISABLE_SESSION_TITLES: "1"
+      }
+    });
+    deferCleanup(t, () => dashboard.stop());
+    const setup = await project(dashboard, directory, "Main 票项目");
+    requirementId = setup.requirementId;
+    await setup.post(`/api/tasks/${setup.taskId}/run`, { prompt: "修分页" });
+
+    let question;
+    for (let attempt = 0; attempt < 600 && !question; attempt++) {
+      const detail = await (await fixtureFetch(`${dashboard.base}/api/tasks/${setup.taskId}`)).json();
+      question = detail.humanRequests?.find((entry) => entry.status === "pending");
+      if (!question) await delay(100);
     }
-  );
+    assert.ok(question, "the proposal reaches the page as a question");
+    assert.equal(question.proposal.kind, "tickets");
+    assert.deepEqual(question.options, ["确认这些票", "拒绝"]);
+    assert.equal(question.recommended, undefined, "nothing is pre-chosen for the person");
+    const card = renderHumanQuestion(question);
+    assert.match(card, /ticket-proposal/);
+    assert.match(card, /node --test test\/page\.test\.js/);
+    assert.match(card, /src\/cli\.js/);
+
+    await setup.post(`/api/tasks/${setup.taskId}/human/${question.requestId}/answer`, {
+      answer: "确认这些票"
+    });
+    for (let attempt = 0; attempt < 600 && results.length < 2; attempt++) await delay(100);
+    assert.equal(results[1].confirmed, true, JSON.stringify(results[1]));
+    assert.equal(results[1].tickets.tickets[0].state, "confirmed");
+    assert.match(results[1].next, /Tickets 01 can start/);
+
+    // Cards left by a Main that is gone (it crashed or restarted) still apply
+    // when answered: the backend commits the decision at the card's revision.
+    const client = createProjectDevelopmentTool({
+      dashboardUrl: dashboard.base,
+      taskId: setup.taskId,
+      token: await servingToken(dashboard.root)
+    });
+    const questions = new HumanRequestStore(dashboard.workspaceRoot);
+    async function revisionCard(title) {
+      let card;
+      const change = {
+        action: "revise_ticket",
+        developmentId,
+        ticketId: "01",
+        changes: { title },
+        reason: "调整票标题"
+      };
+      await client.execute(change, async (proposal) => {
+        card = await questions.create({
+          taskId: setup.taskId,
+          runId: question.runId,
+          question: "修改已确认的票",
+          options: ["确认修改", "拒绝"],
+          proposal
+        });
+        return { confirmed: false, status: "cancelled" };
+      });
+      return card;
+    }
+    const stale = await revisionCard("另一项修改");
+    const applied = await revisionCard("新标题");
+    for (let repeat = 0; repeat < 2; repeat++)
+      await setup.post(`/api/tasks/${setup.taskId}/human/${applied.requestId}/answer`, {
+        answer: "确认修改"
+      });
+    const after = await setup.post(`/api/tasks/${setup.taskId}/developments`, {
+      action: "tickets",
+      developmentId
+    });
+    assert.equal(after.tickets.tickets[0].title, "新标题");
+    assert.equal(after.tickets.tickets[0].changes.length, 1);
+    const refused = await fixtureFetch(
+      `${dashboard.base}/api/tasks/${setup.taskId}/human/${stale.requestId}/answer`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ answer: "确认修改" })
+      }
+    );
+    assert.equal(refused.status, 409);
+    assert.equal((await questions.read(setup.taskId, stale.requestId)).status, "pending");
+  }
+);
 
 test("retrying the same proposal preserves the card revision and reuses the approved decision", () => {
   const proposal = { op: "propose", tickets: [ticket("01")] };
@@ -725,7 +707,7 @@ test("a late confirmation still applies after another ticket moved on, and only 
 });
 
 test(
-  "a new ticket card for the same development withdraws the earlier one",
+  "a new ticket card for the same development withdraws one an earlier Main left open",
   { timeout: 120_000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "formicand-p48-tickets-replaced-"));
@@ -733,8 +715,9 @@ test(
     const directory = await repository(root);
     let developmentId = "";
     let requirementId = "";
+    let taskId = "";
     const results = [];
-    const provider = await modelProtocolFixture("openai-completions", (body) => {
+    const provider = await modelProtocolFixture("openai-completions", async (body) => {
       const tool = body.messages.findLast((message) => message.role === "tool");
       const text =
         typeof tool?.content === "string"
@@ -754,16 +737,26 @@ test(
             route: "full"
           }
         };
-      if (step === 1 || step === 2) {
+      if (step === 1) {
         developmentId = results[0].development.developmentId;
-        // The second proposal differs, so it is a new card rather than the same one reopened.
+        // A Main that is gone (it crashed or restarted) left its card open.
+        await new HumanRequestStore(dashboard.workspaceRoot).create({
+          taskId,
+          runId: "earlier-run",
+          question: "确认需求的票",
+          options: ["确认这些票", "拒绝"],
+          proposal: {
+            kind: "tickets",
+            action: "propose",
+            developmentId,
+            requirementTitle: "列表分页",
+            expectedRevision: 0,
+            tickets: [ticket("01", { title: "票 01 旧版" })]
+          }
+        });
         return {
           name: "project_development",
-          arguments: {
-            action: "propose_tickets",
-            developmentId,
-            tickets: [ticket("01", step === 2 ? { title: "票 01 第二版" } : {})]
-          }
+          arguments: { action: "propose_tickets", developmentId, tickets: [ticket("01")] }
         };
       }
       return { text: "等用户确认。" };
@@ -775,27 +768,30 @@ test(
       model: "protocol-fixture",
       env: {
         FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
-        FORMICAND_DISABLE_SESSION_TITLES: "1",
-        FORMICAND_HUMAN_ANSWER_TIMEOUT_MS: "150"
+        FORMICAND_DISABLE_SESSION_TITLES: "1"
       }
     });
     deferCleanup(t, () => dashboard.stop());
     const setup = await project(dashboard, directory, "Main 票项目");
     requirementId = setup.requirementId;
+    taskId = setup.taskId;
     await setup.post(`/api/tasks/${setup.taskId}/run`, { prompt: "修分页" });
-    for (let attempt = 0; attempt < 600 && results.length < 3; attempt++) await delay(100);
-    assert.deepEqual(
-      results.slice(1, 3).map((result) => result.status),
-      ["timeout", "timeout"]
-    );
-    const cards = (await new HumanRequestStore(dashboard.workspaceRoot).list(setup.taskId))
-      .filter((request) => request.proposal?.kind === "tickets")
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    let cards = [];
+    for (
+      let attempt = 0;
+      attempt < 600 && !cards.some((card) => card.status === "pending" && card.runId !== "earlier-run");
+      attempt++
+    ) {
+      cards = (await new HumanRequestStore(dashboard.workspaceRoot).list(setup.taskId))
+        .filter((request) => request.proposal?.kind === "tickets")
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      await delay(100);
+    }
     assert.deepEqual(
       cards.map((card) => [card.proposal.tickets[0].title, card.status]),
       [
-        ["票 01", "cancelled"],
-        ["票 01 第二版", "unanswered"]
+        ["票 01 旧版", "cancelled"],
+        ["票 01", "pending"]
       ]
     );
   }

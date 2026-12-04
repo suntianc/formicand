@@ -47,14 +47,14 @@ test("a Subagent's wait does not run out while Main is waiting for the user", as
   assert.ok(answeredAt - startedAt > 400);
 });
 
-test("after the user answers, an unanswered question expires a full wait later", async (t) => {
+test("once the user's question closes, a held question expires a full wait later", async (t) => {
   const f = await fixture(t);
   const request = await f.askUser();
   // Asked while Main is already waiting for the user: it is held from the start.
   await f.ask("question-2");
   const waiting = f.questions.waitForAnswer("task-1", "question-2", { timeoutMs: 300 });
   await delay(500);
-  await f.humans.markUnanswered("task-1", request.requestId);
+  await f.humans.cancel("task-1", request.requestId);
   const freedAt = Date.now();
   const settled = await waiting;
   assert.equal(settled.status, "expired");

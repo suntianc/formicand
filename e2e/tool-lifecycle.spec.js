@@ -20,7 +20,7 @@ test("returned async tools retain real work status through progress, callbacks a
           "question",
           "askhuman",
           { questions: [{ question: "使用机械联动还是动力学仿真？" }] },
-          { status: "timeout" }
+          { status: "cancelled" }
         ],
         [
           "dispatch",
@@ -87,7 +87,7 @@ test("returned async tools retain real work status through progress, callbacks a
     await expect(agent.locator(".tool-status-dot")).toHaveCount(1);
     await expect(agent.locator("summary")).toHaveCount(0);
     for (const summary of await page.locator(".process-segment > summary").all()) await summary.click();
-    await expect(page.locator(".tool-step .activity-status")).toHaveText(["未答复，已继续", "已入队"]);
+    await expect(page.locator(".tool-step .activity-status")).toHaveText(["询问已取消", "已入队"]);
     // Each row's mark sits on the middle of its words, whatever its state.
     for (const offset of await page.$$eval(".tool-step", (steps) =>
       steps.map((step) => {

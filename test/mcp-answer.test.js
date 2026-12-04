@@ -41,13 +41,12 @@ test("a confirmation adds the entry the card showed with the typed secret", asyn
   ]);
 });
 
-test("a card Main no longer waits on, or one cancelled, cannot add the server", async () => {
+test("a cancelled card cannot add the server", async () => {
   const mcp = fakeService();
-  for (const status of ["unanswered", "cancelled"])
-    await assert.rejects(applyMcpAnswer(mcp, request(status), "确认添加", { TOKEN: "t0ken" }), {
-      status: 409,
-      code: "human_request_closed"
-    });
+  await assert.rejects(applyMcpAnswer(mcp, request("cancelled"), "确认添加", { TOKEN: "t0ken" }), {
+    status: 409,
+    code: "human_request_closed"
+  });
   assert.equal(await applyMcpAnswer(mcp, request("answered"), "确认添加", { TOKEN: "t0ken" }), undefined);
   assert.equal(mcp.calls.length, 0);
 });
