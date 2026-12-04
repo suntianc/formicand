@@ -3,10 +3,20 @@ const signingConfigured = Boolean(process.env.CSC_NAME?.trim());
 module.exports = {
   ...base,
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "darwin", arch: "arm64" } },
-  files: [...base.files, "dist/src/gui/formicand-computer-use", "dist/desktop/motion.node"],
+  files: [
+    ...base.files,
+    "dist/src/gui/formicand-computer-use",
+    "dist/src/gui/formicand-computer-use-cua/cua-driver",
+    "dist/desktop/motion.node"
+  ],
   extraResources: [
     ...base.extraResources,
-    { from: "scripts/browser-handoff/extension", to: "app/browser-extension" }
+    { from: "scripts/browser-handoff/extension", to: "app/browser-extension" },
+    {
+      from: ".tmp/macos-computer-use/cua-cache",
+      to: "licenses/cua-driver",
+      filter: ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]
+    }
   ],
   forceCodeSigning: signingConfigured,
   mac: {

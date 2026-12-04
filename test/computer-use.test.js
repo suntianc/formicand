@@ -230,6 +230,43 @@ test("computer input rejects unsupported actions, arbitrary shortcuts and unboun
   assert.throws(() => computerAction({ type: "key", keys: ["Ctrl", "space"] }), /\["Control","c"\]/);
 });
 
+test("double click, scroll, drag and menu actions are bounded", () => {
+  for (const value of [
+    { type: "double_click", x: -1, y: 1 },
+    { type: "scroll", x: 1, y: 1, direction: "sideways" },
+    { type: "scroll", x: 1, y: 1, direction: "down", amount: 51 },
+    { type: "scroll", x: 1, y: 1, direction: "down", amount: 1.5 },
+    { type: "drag", x: 1, y: 1, toX: NaN, toY: 1 },
+    { type: "menu", path: [] },
+    { type: "menu", path: ["File", " "] },
+    { type: "menu", path: Array(17).fill("A") }
+  ])
+    assert.throws(() => computerAction(value));
+  assert.deepEqual(computerAction({ type: "double_click", x: 1, y: 2, extra: true }), {
+    type: "double_click",
+    x: 1,
+    y: 2
+  });
+  assert.deepEqual(computerAction({ type: "scroll", x: 1, y: 2, direction: "up" }), {
+    type: "scroll",
+    x: 1,
+    y: 2,
+    direction: "up",
+    amount: 3
+  });
+  assert.deepEqual(computerAction({ type: "drag", x: 1, y: 2, toX: 3, toY: 4 }), {
+    type: "drag",
+    x: 1,
+    y: 2,
+    toX: 3,
+    toY: 4
+  });
+  assert.deepEqual(computerAction({ type: "menu", path: ["File", "Save As…"] }), {
+    type: "menu",
+    path: ["File", "Save As…"]
+  });
+});
+
 test("a task stop cancels a selection still waiting for Task authorization", async () => {
   let release;
   const waiting = new Promise((resolve) => {

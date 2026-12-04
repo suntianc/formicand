@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, writeFile, access, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { stageWindowsCua } from "./stage-windows-cua.mjs";
+import { stageMacCua, stageWindowsCua } from "./stage-cua.mjs";
 if (process.platform === "win32" && process.arch === "x64") {
   await stageWindowsCua();
   const target = "x86_64-pc-windows-msvc";
@@ -79,6 +79,7 @@ async function buildHelper(name, sources) {
   await writeFile(`${output}.sha256`, hash);
 }
 await mkdir("dist/src/gui", { recursive: true });
+await stageMacCua();
 await buildHelper("formicand-computer-use", [
   "src/gui/macos-helper.swift",
   "src/gui/macos-cursor.swift",

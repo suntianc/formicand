@@ -89,7 +89,13 @@ export function createDashboardApplication(options: {
   const data = formicandDataPaths(process.env, runtimeConfig, projectRoot);
   const workspaceRoot = data.workspaceRoot;
   const coordinator = new CoordinatorRuntime();
-  const computerPlatform = createComputerPlatform(projectRoot);
+  const computerPlatform = createComputerPlatform(
+    projectRoot,
+    undefined,
+    undefined,
+    undefined,
+    join(dirname(data.globalIndex), "cua-driver")
+  );
   const computerDriver: ComputerDriver = options.computerDriver ?? computerPlatform.driver;
   const globalIndexPath = data.globalIndex;
   /**

@@ -414,32 +414,6 @@ func resolveAXElement(_ root: AXUIElement, _ snapshot: [String: Any]) throws -> 
     }
     return element
 }
-let keySymbols = ["Meta": "⌘", "Control": "⌃", "Alt": "⌥", "Shift": "⇧"]
-let keyCodes: [String: CGKeyCode] = [
-    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8,
-    "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
-    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26,
-    "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38,
-    "k": 40, "n": 45, "m": 46, "Enter": 36, "Tab": 48, "Backspace": 51,
-    "Escape": 53, "Home": 115, "PageUp": 116, "Delete": 117, "End": 119,
-    "PageDown": 121, "ArrowLeft": 123, "ArrowRight": 124, "ArrowDown": 125, "ArrowUp": 126
-]
-func postKey(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t, text: String? = nil) throws {
-    guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
-          let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
-        try fail("无法创建键盘事件")
-    }
-    down.flags = flags; up.flags = flags
-    if let text = text {
-        let units = Array(text.utf16)
-        units.withUnsafeBufferPointer { buffer in
-            down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: buffer.baseAddress!)
-            up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: buffer.baseAddress!)
-        }
-    }
-    inputDispatchStatus = "sent"
-    down.postToPid(pid); up.postToPid(pid)
-}
 @MainActor func openInstalledApp(_ request: [String: Any]) async throws -> [String: Any] {
     guard let name = request["app"] as? String, !name.isEmpty, name.count <= 256,
           name.rangeOfCharacter(from: CharacterSet(charactersIn: "/\\:").union(.controlCharacters)) == nil,
@@ -470,70 +444,6 @@ func postKey(_ code: CGKeyCode, _ flags: CGEventFlags, _ pid: pid_t, text: Strin
     return ["pid": pid, "application": app.localizedName ?? name, "bundleId": bundle,
             "alreadyRunning": running != nil, "dispatchStatus": inputDispatchStatus,
             "windows": windows().filter { $0["pid"] as? Int == pid }]
-}
-
-// Only use a hit from the selected window. A descendant may expose its window directly or via AXParent.
-func backgroundClick(_ application: AXUIElement, _ root: AXUIElement?, _ point: CGPoint, right: Bool,
-                     beforeDispatch: () throws -> Void) throws {
-    let unavailable = "此位置没有可在后台执行的点击动作。可使用控件动作，网页可使用 browser_handoff。"
-    var hit: AXUIElement?
-    guard let root, AXUIElementCopyElementAtPosition(application, Float(point.x), Float(point.y), &hit) == .success,
-          var element = hit else { try fail(unavailable, "background_input_unavailable") }
-    var path = [AXUIElement]()
-    var belongs = false
-    for _ in 0..<64 {
-        if CFEqual(element, root) { belongs = true; break }
-        let role = axAttribute(element, kAXRoleAttribute) as? String
-        if role == kAXWindowRole || role == kAXApplicationRole || path.contains(where: { CFEqual($0, element) }) { break }
-        if let owner = axAttribute(element, kAXWindowAttribute) {
-            guard CFEqual(owner, root) else { try fail(unavailable, "background_input_unavailable") }
-            belongs = true
-        }
-        path.append(element)
-        guard let parent = axAttribute(element, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
-        element = parent as! AXUIElement
-    }
-    guard belongs else { try fail(unavailable, "background_input_unavailable") }
-    let action = right ? kAXShowMenuAction : kAXPressAction
-    for control in path {
-        let role = axAttribute(control, kAXRoleAttribute) as? String
-        guard role != "AXSecureTextField", axAttribute(control, kAXSubroleAttribute) as? String != "AXSecureTextField",
-              axAttribute(control, kAXEnabledAttribute) as? Bool != false else { break }
-        var names: CFArray?
-        if AXUIElementCopyActionNames(control, &names) == .success, (names as? [String])?.contains(action) == true {
-            try beforeDispatch()
-            inputDispatchStatus = "unknown"
-            guard AXUIElementPerformAction(control, action as CFString) == .success else {
-                try fail("后台控件未确认点击结果，请重新观察", "native_action_failed")
-            }
-            inputDispatchStatus = "sent"
-            return
-        }
-        if role == kAXTextAreaRole || role == kAXTextFieldRole {
-            var position = point, range = CFRange(), value: CFTypeRef?, settable = DarwinBoolean(false)
-            // Setting a range does not change the key receiver. A later type must reach this same editor.
-            guard !right, let editor = axAttribute(application, kAXFocusedUIElementAttribute),
-                  CFEqual(editor, control), let location = AXValueCreate(.cgPoint, &position),
-                  AXUIElementIsAttributeSettable(control, kAXSelectedTextRangeAttribute as CFString, &settable) == .success,
-                  settable.boolValue,
-                  AXUIElementCopyParameterizedAttributeValue(control, kAXRangeForPositionParameterizedAttribute as CFString,
-                                                             location, &value) == .success,
-                  let value, CFGetTypeID(value) == AXValueGetTypeID(),
-                  AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0 else { break }
-            range.length = 0
-            guard let caret = AXValueCreate(.cfRange, &range) else { break }
-            try beforeDispatch()
-            inputDispatchStatus = "unknown"
-            guard AXUIElementSetAttributeValue(control, kAXSelectedTextRangeAttribute as CFString, caret) == .success else {
-                try fail("编辑器未确认插入点位置，请重新观察", "native_action_failed")
-            }
-            inputDispatchStatus = "sent"
-            return
-        }
-        // A label or icon can delegate to its actionable parent. Never climb out of a document or scroll area.
-        if ["AXWebArea", "AXScrollArea", "AXCanvas"].contains(role ?? "") { break }
-    }
-    try fail(unavailable, "background_input_unavailable")
 }
 
 // Hash the exact PNG bytes used by the image archive so the compared frames use the same imageHash as the caller.
@@ -770,76 +680,6 @@ private func windowObservation(_ target: WindowTarget, maxElements: Int, start: 
                 }
             }
             inputDispatchStatus = "sent"
-        } else if type == "click" {
-            guard let x = action["x"] as? CGFloat, let y = action["y"] as? CGFloat,
-                  let width = captured["width"] as? CGFloat, let height = captured["height"] as? CGFloat,
-                  width > 0, height > 0, x >= 0, y >= 0, x < width, y < height,
-                  let button = action["button"] as? String, ["left", "right"].contains(button) else { try fail("点击坐标不合法") }
-            let expected = CGPoint(x: x * frame.width / width, y: y * frame.height / height)
-            let right = button == "right"
-            try ensureWindowTarget(request, windowID, frame)
-            let screenPoint = CGPoint(x: frame.minX + expected.x, y: frame.minY + expected.y)
-            let appAX = AXUIElementCreateApplication(app.processIdentifier)
-            func targetIsKey() -> Bool {
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
-                      let targetElement, let focused = axAttribute(appAX, kAXFocusedWindowAttribute) else { return false }
-                return CFEqual(focused, targetElement)
-            }
-            if targetIsKey() {
-                guard let screen = NSScreen.screens.first else { try fail("没有可用的桌面坐标系") }
-                // A window-bound CGEvent uses top-left local coordinates. The helper
-                // does not own that NSWindow, so NSEvent.cgEvent only applies the
-                // main screen's Y flip; compensate before constructing the event.
-                let location = CGPoint(x: x * frame.width / width, y: screen.frame.maxY - y * frame.height / height)
-                // AppKit encodes the receiving window and its local coordinates. Bare
-                // CG mouse events posted to a PID arrive with windowNumber=0 and are
-                // visible to event monitors without reaching the intended control.
-                guard let down = NSEvent.mouseEvent(with: right ? .rightMouseDown : .leftMouseDown, location: location,
-                                                   modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                   windowNumber: Int(windowID), context: nil, eventNumber: 0, clickCount: 1, pressure: 1)?.cgEvent,
-                      let up = NSEvent.mouseEvent(with: right ? .rightMouseUp : .leftMouseUp, location: location,
-                                                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                 windowNumber: Int(windowID), context: nil, eventNumber: 0, clickCount: 1, pressure: 0)?.cgEvent else { try fail("无法创建鼠标事件") }
-                guard abs(down.location.x - expected.x) < 0.01, abs(down.location.y - expected.y) < 0.01,
-                      abs(up.location.x - expected.x) < 0.01, abs(up.location.y - expected.y) < 0.01 else {
-                    try fail("系统无法建立目标窗口的点击坐标，请重新观察")
-                }
-                try ensureWindowTarget(request, windowID, frame)
-                guard targetIsKey() else {
-                    try fail("前台窗口已切换，请重新观察", "target_changed")
-                }
-                indicate(screenPoint, label: "")
-                inputDispatchStatus = "sent"
-                down.postToPid(app.processIdentifier); up.postToPid(app.processIdentifier)
-            } else {
-                try backgroundClick(appAX, targetElement, screenPoint, right: right) {
-                    try ensureWindowTarget(request, windowID, frame)
-                    indicate(screenPoint, label: "")
-                }
-            }
-        } else if type == "type" {
-            guard let text = action["text"] as? String, !text.isEmpty, text.utf8.count <= 16_384 else { try fail("文本不合法") }
-            // One character per key event. Web terminals such as xterm.js read each
-            // keydown's key and re-read their hidden textarea when one event carries
-            // several characters, which repeats and scrambles the text.
-            try ensureKeyboardTarget(request, app, windowID, frame)
-            indicate(windowCursorPoint(frame), label: "输入中")
-            for (index, character) in text.enumerated() {
-                if index % 32 == 0 { try ensureKeyboardTarget(request, app, windowID, frame) }
-                try postKey(0, [], app.processIdentifier, text: String(character))
-                try await Task.sleep(nanoseconds: 2_000_000)
-            }
-        } else if type == "key" {
-            guard let keys = action["keys"] as? [String], keys.count <= 5,
-                  let key = keys.first(where: { keyCodes[$0] != nil }), let code = keyCodes[key] else { try fail("按键不合法") }
-            var flags: CGEventFlags = []
-            if keys.contains("Meta") { flags.insert(.maskCommand) }
-            if keys.contains("Control") { flags.insert(.maskControl) }
-            if keys.contains("Alt") { flags.insert(.maskAlternate) }
-            if keys.contains("Shift") { flags.insert(.maskShift) }
-            try ensureKeyboardTarget(request, app, windowID, frame)
-            indicate(windowCursorPoint(frame), label: keys.map { keySymbols[$0] ?? $0 }.joined(separator: " "))
-            try postKey(code, flags, app.processIdentifier)
         } else { try fail("不支持的动作") }
         // Allow a bounded drain interval before this short-lived helper exits.
         try await Task.sleep(nanoseconds: cursor == nil ? 100_000_000 : 1_150_000_000)
@@ -853,26 +693,6 @@ func ensureWindowTarget(_ request: [String: Any], _ windowID: UInt32, _ frame: C
     let (_, currentID, currentFrame) = try checkTarget(request)
     guard currentID == windowID, currentFrame == frame else {
         try fail("输入期间目标窗口的位置和尺寸已变化，请重新观察")
-    }
-}
-
-func ensureKeyboardTarget(_ request: [String: Any], _ app: NSRunningApplication, _ windowID: UInt32, _ frame: CGRect) throws {
-    try ensureWindowTarget(request, windowID, frame)
-    let application = AXUIElementCreateApplication(app.processIdentifier)
-    guard let target = windowElement(app.processIdentifier, windowID, frame) else {
-        try fail("无法唯一确定目标窗口的键盘接收方，请重新观察")
-    }
-    var focused: CFTypeRef?
-    if AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &focused) == .success,
-       let focused = focused {
-        guard CFEqual(focused, target) else { try fail("应用的键盘焦点在另一个窗口，请重新选择窗口") }
-        return
-    }
-    // Some background apps expose only the focused control and its owning window.
-    guard let field = axAttribute(application, kAXFocusedUIElementAttribute),
-          CFGetTypeID(field) == AXUIElementGetTypeID(),
-          let owner = axAttribute(field as! AXUIElement, kAXWindowAttribute), CFEqual(owner, target) else {
-        try fail("不能确认应用内的键盘焦点，请使用观察到的控件或重新选择窗口")
     }
 }
 

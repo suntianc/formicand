@@ -240,3 +240,173 @@ if (process.argv[2] === "--cursor-host") {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Mac pointer, keyboard and menu input go through a resident Cua Driver", async (t) => {
+  if (process.platform !== "darwin") return t.skip("Mac driver Cua protocol");
+  const { mkdir } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "formicand-computer-cua-"));
+  const executable = join(root, "helper.mjs");
+  const cua = join(root, "formicand-computer-use-cua", "cua-driver");
+  const log = join(root, "cua.jsonl");
+  const scenario = join(root, "scenario.json");
+  const cues = join(root, "cues");
+  const home = join(root, "cua-home");
+  const target = {
+    pid: 7,
+    windowId: 8,
+    bundleId: "org.formicand.fixture",
+    application: "Fixture",
+    title: "Cua"
+  };
+  // The observation image is half the window's size in points; Cua's own capture is 0.75 of it.
+  const frame = {
+    width: 200,
+    height: 100,
+    image: "unused",
+    frame: { x: 10, y: 20, width: 400, height: 200 }
+  };
+  const lifetime = new AbortController();
+  const read = async () =>
+    (await readFile(log, "utf8").catch(() => ""))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  try {
+    await mkdir(join(root, "formicand-computer-use-cua"));
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+if (process.argv[2] === "--cursor-host")
+  createInterface({ input: process.stdin }).on("line", (line) => appendFileSync(${JSON.stringify(cues)}, line + "\\n"));
+else {
+  process.stdin.resume();
+  process.stdin.on("end", () => process.stdout.write("{}"));
+}
+`,
+      { mode: 0o700 }
+    );
+    await writeFile(
+      cua,
+      `#!${process.execPath}
+import { appendFileSync, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const env = Object.fromEntries(["DO_NOT_TRACK", "CUA_DRIVER_RS_TELEMETRY_ENABLED", "CUA_DRIVER_RS_UPDATE_CHECK", "CUA_DRIVER_RS_HOME"].map((k) => [k, process.env[k]]));
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.id === undefined) return;
+  const call = m.method === "tools/call" ? m.params : { name: m.method };
+  appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), env, ...call }) + "\\n");
+  const plan = JSON.parse(readFileSync(${JSON.stringify(scenario)}, "utf8"));
+  if (call.name === "initialize") return console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {} } } }));
+  if (plan.hang === call.name) return;
+  const result = call.name === "get_window_state"
+    ? { structuredContent: { window_bounds: plan.bounds, screenshot_width: 300 } }
+    : plan[call.name] ?? { structuredContent: { effect: "confirmed" } };
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+});
+`,
+      { mode: 0o700 }
+    );
+    const plan = (value) =>
+      writeFile(scenario, JSON.stringify({ bounds: { x: 10, y: 20, width: 400, height: 200 }, ...value }));
+    await plan({});
+    const driver = new MacComputerDriver(executable, home);
+    driver.startCursor(target, lifetime.signal);
+    const act = (action, signal = new AbortController().signal) => driver.act(target, action, frame, signal);
+
+    assert.deepEqual(await act({ type: "click", x: 50, y: 25, button: "right" }), { effectVerified: true });
+    let calls = await read();
+    assert.deepEqual(calls[0].argv, ["mcp", "--direct", "--embedded", "--no-overlay"]);
+    assert.deepEqual(calls[0].env, {
+      DO_NOT_TRACK: "1",
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0",
+      CUA_DRIVER_RS_UPDATE_CHECK: "0",
+      CUA_DRIVER_RS_HOME: home
+    });
+    assert.deepEqual(
+      calls.map((call) => call.name),
+      ["initialize", "get_window_state", "click"]
+    );
+    assert.equal(calls[1].arguments.include_accessibility_tree, false);
+    // 50 image pixels = 100 points = 75 Cua pixels.
+    assert.deepEqual(calls[2].arguments, { pid: 7, window_id: 8, x: 75, y: 37.5, button: "right" });
+
+    await act({ type: "drag", x: 0, y: 0, toX: 100, toY: 50 });
+    await act({ type: "scroll", x: 20, y: 10, direction: "down", amount: 2 });
+    await act({ type: "key", keys: ["c", "Meta"] });
+    await act({ type: "key", keys: ["Backspace"] });
+    await act({ type: "type", text: "你好" });
+    await act({ type: "menu", path: ["File", "Save As…"] });
+    calls = (await read()).filter((call) => call.name !== "get_window_state").slice(2);
+    assert.deepEqual(
+      calls.map((call) => [call.name, call.arguments]),
+      [
+        ["drag", { pid: 7, window_id: 8, from_x: 0, from_y: 0, to_x: 150, to_y: 75 }],
+        ["scroll", { pid: 7, window_id: 8, x: 30, y: 15, direction: "down", amount: 2 }],
+        ["hotkey", { pid: 7, window_id: 8, keys: ["cmd", "c"] }],
+        ["press_key", { pid: 7, window_id: 8, key: "backspace" }],
+        ["type_text", { pid: 7, window_id: 8, text: "你好" }],
+        ["invoke_menu", { pid: 7, window_id: 8, path: ["File", "Save As…"] }]
+      ]
+    );
+    assert.equal(new Set((await read()).map((call) => call.pid)).size, 1);
+    let shown = "";
+    for (let index = 0; index < 100 && !shown; index++) {
+      shown = await readFile(cues, "utf8").catch(() => "");
+      if (!shown) await delay(10);
+    }
+    // The cursor marks the click in screen points: window origin plus 100 by 50.
+    assert.deepEqual(JSON.parse(shown.split("\n")[0]), { x: 110, y: 70, label: "" });
+
+    await plan({ bounds: { x: 11, y: 20, width: 400, height: 200 } });
+    const before = (await read()).length;
+    await assert.rejects(act({ type: "double_click", x: 5, y: 5 }), {
+      errorCode: "target_changed",
+      dispatchStatus: "not_sent"
+    });
+    assert.deepEqual(
+      (await read()).slice(before).map((call) => call.name),
+      ["get_window_state"]
+    );
+
+    await plan({
+      type_text: {
+        isError: true,
+        structuredContent: { code: "background_unavailable", effect: "refused", reason: "web content" }
+      },
+      press_key: { isError: true, structuredContent: { code: "delivery_failed" } },
+      hotkey: { structuredContent: { effect: "unverifiable" } }
+    });
+    await assert.rejects(act({ type: "type", text: "x" }), {
+      errorCode: "background_unavailable",
+      dispatchStatus: "not_sent",
+      requiresObservation: true
+    });
+    await assert.rejects(act({ type: "key", keys: ["Enter"] }), { dispatchStatus: "unknown" });
+    assert.deepEqual(await act({ type: "key", keys: ["Meta", "v"] }), { effectVerified: false });
+
+    // After the Agent activates the window, its input goes through the foreground.
+    await plan({});
+    await act({ type: "activate" });
+    await act({ type: "key", keys: ["Enter"] });
+    assert.equal((await read()).at(-1).arguments.delivery_mode, "foreground");
+
+    // Cancelling input in flight ends the driver; the next action starts a new one.
+    await plan({ hang: "press_key" });
+    const abort = new AbortController();
+    const pending = act({ type: "key", keys: ["Enter"] }, abort.signal);
+    for (let index = 0; index < 100 && (await read()).at(-1).name !== "press_key"; index++) await delay(10);
+    const first = (await read()).at(-1).pid;
+    abort.abort();
+    await assert.rejects(pending, { name: "AbortError", dispatchStatus: "unknown" });
+    await plan({});
+    await act({ type: "key", keys: ["Enter"] });
+    assert.notEqual((await read()).at(-1).pid, first);
+  } finally {
+    lifetime.abort();
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -8,13 +8,16 @@ export function createComputerPlatform(
   projectRoot: string,
   platform = process.platform,
   arch = process.arch,
-  version = release()
+  version = release(),
+  /** Private state directory for the bundled Cua Driver. */
+  cuaHome?: string
 ) {
   if (platform === "darwin")
     return {
       driver: new MacComputerDriver(
         process.env.FORMICAND_COMPUTER_USE_EXECUTABLE ||
-          resolve(projectRoot, "dist/src/gui/formicand-computer-use")
+          resolve(projectRoot, "dist/src/gui/formicand-computer-use"),
+        cuaHome
       )
     };
   const [major, , build] = version.split(".").map(Number);
