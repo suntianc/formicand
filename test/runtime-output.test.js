@@ -126,6 +126,48 @@ test("a reader sees the open message's deltas only after the line before them is
   assert.deepEqual(ids(await readTaskRuntimeEvents(root, "task")), ["runtime-run-0", "runtime-run-4"]);
 });
 
+test("a turn's long agent_end line is recorded and streamed in time for the run's end to show", async (t) => {
+  // A resident Main ends every turn with an agent_end that repeats the whole
+  // transcript; with screenshots it reached 40 MB, and splitting it by
+  // rescanning the held text for every pipe chunk kept the page "working"
+  // for half a minute after the reply had finished.
+  const { root, path } = await fixture(t);
+  const recorder = new RuntimeOutputRecorder(path);
+  const transcript = [{ role: "user", content: "x".repeat(32 * 1024 * 1024) }];
+  const output = Buffer.from(
+    line({ type: "agent_end", messages: transcript }) + line({ type: "agent_settled" })
+  );
+  let started = performance.now();
+  for (let offset = 0; offset < output.length; offset += 64 * 1024)
+    recorder.write(output.subarray(offset, offset + 64 * 1024));
+  await recorder.finish();
+  assert.ok(performance.now() - started < 4000, "recording the line must not grow with its square");
+
+  const request = new EventEmitter();
+  const response = new EventEmitter();
+  const records = [];
+  response.writeHead = () => {};
+  response.write = (chunk) => {
+    const data = String(chunk)
+      .split("\n")
+      .find((part) => part.startsWith("data: "));
+    if (data) records.push(JSON.parse(data.slice(6)));
+    return true;
+  };
+  response.end = () => response.emit("close");
+  t.after(() => {
+    request.emit("close");
+    response.emit("close");
+  });
+  started = performance.now();
+  streamRunEvents(request, response, "task", "run", root);
+  while (!records.some((record) => record.payload?.type === "agent_settled")) {
+    assert.ok(performance.now() - started < 2000, "the stream must reach the event after the long line");
+    await delay(10);
+  }
+  assert.equal(records.find((record) => record.payload?.type === "agent_end").payload.messages, undefined);
+});
+
 test("a process that exits mid-message keeps its partial text, and a later process continues the positions", async (t) => {
   const { root, path } = await fixture(t);
   const first = new RuntimeOutputRecorder(path);
