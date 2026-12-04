@@ -2,6 +2,9 @@
 (() => {
   if (globalThis.formicandHandoffInstalled) return;
   globalThis.formicandHandoffInstalled = true;
+  // This is the Agent's working copy, so leaving it never asks first: Chrome would bring the tab
+  // and its window in front of the user for that question.
+  addEventListener("beforeunload", (event) => event.stopImmediatePropagation(), true);
   const controlSelector =
     "button, a[href], input, textarea, select, summary, [contenteditable=''], [contenteditable=true], " +
     "[role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], " +
