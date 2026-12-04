@@ -32,6 +32,7 @@ export interface CatalogEvents {
   task(item: object): Promise<void>;
   taskDeleted(taskId: string): Promise<void>;
   project(item: object): Promise<void>;
+  projectDeleted(projectId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -229,6 +230,7 @@ export function createCatalogEvents(options: CatalogEventsOptions): CatalogEvent
     // The deletion names the object in `scope`/`objectId`; a full payload here
     // would be a snapshot of something that no longer exists.
     taskDeleted: (taskId) => publish("task", taskId, "task.deleted", {}),
+    projectDeleted: (projectId) => publish("project", projectId, "project.deleted", {}),
 
     async close() {
       await (await ledger).close();

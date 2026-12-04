@@ -1,4 +1,5 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { dismissModelSetup } from "./model-provider-ui.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { createTask } from "./p45-work-helpers.js";
 
@@ -18,6 +19,7 @@ test("a model connection that is no longer usable returns the guide and locks se
       route.fulfill({ json: { configured: false, current: null, models: [] } })
     );
     await page.reload();
+    await dismissModelSetup(page);
 
     const modelStep = page.locator('.first-use-step[data-step="model"]');
     await expect(page.locator(".first-use")).toBeVisible();
@@ -54,11 +56,13 @@ test("removing every project returns the empty sidebar and the guide, and the pr
     await expect(page.locator(".conversation-item[data-task=kept-session]")).toBeVisible();
     await expect(page.locator(".first-use")).toHaveCount(0);
 
-    await page.route("**/api/tasks", async (route) => {
-      const response = await route.fetch();
-      const catalog = await response.json();
-      await route.fulfill({ response, json: { ...catalog, projects: [], tasks: [] } });
-    });
+    // The catalog reaches the page as events, so the project really leaves it.
+    const archived = await fixtureRequest(
+      page,
+      "post",
+      `${dashboard.base}/api/projects/${encodeURIComponent(dashboard.projectId)}/archive`
+    );
+    expect(archived.ok()).toBe(true);
 
     await expect(page.locator(".first-use")).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('.first-use-step[data-step="model"]')).toHaveAttribute("data-state", "done");
@@ -73,7 +77,10 @@ test("removing every project returns the empty sidebar and the guide, and the pr
     // temporary session, so only the project step is waiting on this host.
     await expect(page.locator("#send-button")).toBeEnabled();
 
-    await page.unroute("**/api/tasks");
+    const restored = await fixtureRequest(page, "post", `${dashboard.base}/api/projects`, {
+      data: { projectName: "测试项目", projectDirectory: dashboard.workspaceRoot }
+    });
+    expect(restored.ok()).toBe(true);
     await expect(page.locator(".first-use")).toHaveCount(0, { timeout: 20_000 });
     await expect(page.locator(".project-group")).toHaveCount(1);
     await expect(page.locator(".sidebar-empty-state")).toHaveCount(0);

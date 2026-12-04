@@ -280,6 +280,7 @@ export function createSessionCatalog({
   function applyCatalogEvent(record) {
     if (!record || record.backendId !== boundBackendId) return;
     taskNotifications.event(record);
+    const hadProjects = state.projects.length > 0;
     if (record.scope === "task") {
       const index = state.tasks.findIndex((task) => task.taskId === record.objectId);
       if (record.type === "task.deleted") {
@@ -296,6 +297,12 @@ export function createSessionCatalog({
         else state.tasks.unshift(task);
         if (state.selected === task.taskId) acceptCatalogMetadata(task);
       }
+    } else if (record.scope === "project" && record.type === "project.deleted") {
+      // Archived or deleted elsewhere; its conversations leave with their own events.
+      const index = state.projects.findIndex((entry) => entry.projectId === record.objectId);
+      if (index < 0) return;
+      state.projects.splice(index, 1);
+      if (state.selectedProjectId === record.objectId) state.selectedProjectId = null;
     } else if (record.scope === "project" && record.type === "project.changed") {
       const project = record.payload;
       if (!project || typeof project.projectId !== "string") return;
@@ -314,6 +321,9 @@ export function createSessionCatalog({
     announcePendingQuestions();
     renderConversationList();
     if (state.selected) connection.connect(state.selected);
+    // Losing the last project, or gaining the first, turns the idle page between
+    // the first-use guide and the new-session start.
+    else if (hadProjects !== state.projects.length > 0) renderEmpty();
     updateSendButton();
     onCatalogChanged();
   }
