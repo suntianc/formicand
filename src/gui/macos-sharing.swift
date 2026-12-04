@@ -70,7 +70,6 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -104,6 +103,7 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         let opening = collapsed ? chip.frame.size : expandedSize
         panel.setFrame(NSRect(origin: origin(near: near, slot: slot, size: opening), size: opening), display: true)
         panel.orderFrontRegardless()
+        reshadow()
         NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSWindow.didMoveNotification, object: panel)
     }
     @MainActor @objc private func moved() {
@@ -115,8 +115,11 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
     @MainActor private func origin(near: CGRect?, slot: Int, size: NSSize) -> NSPoint {
         let lift = (size.height + 10) * CGFloat(slot)
         if let saved = UserDefaults.standard.array(forKey: cornerKey) as? [Double], saved.count == 2 {
-            let rect = NSRect(x: saved[0] - size.width, y: saved[1] - size.height - lift, width: size.width, height: size.height)
-            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect.insetBy(dx: 20, dy: 20)) }) { return rect.origin }
+            // The corner itself must still be on a screen; a collapsed chip is too short to inset.
+            let corner = NSPoint(x: saved[0] - 8, y: saved[1] - 8)
+            if NSScreen.screens.contains(where: { $0.frame.contains(corner) }) {
+                return NSPoint(x: saved[0] - size.width, y: saved[1] - size.height - lift)
+            }
         }
         let primary = NSScreen.screens.first
         let center = near.map { NSPoint(x: $0.midX, y: (primary?.frame.maxY ?? 0) - $0.midY) }
@@ -211,8 +214,16 @@ private final class Projection: NSObject, SCStreamDelegate, SCStreamOutput {
         placing = false
         // Expanding under the pointer shows the bar at once; no enter event follows.
         bar.isHidden = collapsed || !root.bounds.contains(root.convert(panel.mouseLocationOutsideOfEventStream, from: nil))
-        // The window shadow keeps its old outline until it is recomputed.
-        panel.invalidateShadow()
+        reshadow()
+    }
+    /// The chip goes without a window shadow: one computed before the swap is drawn keeps the
+    /// picture's rectangle around it. The picture's is recomputed once its frame is on screen.
+    @MainActor private func reshadow() {
+        guard let panel else { return }
+        panel.hasShadow = !collapsed
+        guard !collapsed else { return }
+        panel.display()
+        DispatchQueue.main.async { [weak panel] in panel?.invalidateShadow() }
     }
     @MainActor func stop() {
         NotificationCenter.default.removeObserver(self)
