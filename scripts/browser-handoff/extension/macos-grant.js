@@ -1,3 +1,9 @@
+import { answerDialog, describeDialog, pendingDialog } from "./debugger-input.js";
+import { removeSavedDownload } from "./downloads.js";
+
+// Base64 the Agent's upload files may take in total before their command arrives.
+const maxUploadText = 28 * 1024 * 1024;
+
 // One native connection per browser grant. Only the tab targeted by a command gets a page script.
 export function createBrowserGrant({
   host,
@@ -36,6 +42,15 @@ export function createBrowserGrant({
   const changed = new Set();
   let discovering = false;
   let reportIndex = false;
+  // File contents an upload sends in parts ahead of its command, by command ID.
+  const uploads = new Map();
+  let uploadText = 0;
+  function takeFiles(id, files) {
+    const parts = uploads.get(id) ?? [];
+    uploads.delete(id);
+    for (const list of parts) uploadText -= list.reduce((n, part) => n + part.length, 0);
+    return files.map((file, n) => ({ ...file, data: (parts[n] ?? []).join("") }));
+  }
   // The Agent's cursor lives in the page it works on, so it shows only when the user looks there.
   let cursorPage,
     cursorSuppressed = false;
@@ -275,6 +290,25 @@ export function createBrowserGrant({
         await showPage(message.id, s);
         return;
       }
+      const dialog = pendingDialog(s.tabId);
+      if (message.command.operation === "dialog") {
+        if (!dialog) throw Error("页面没有等待回答的对话框");
+        await answerDialog(s.tabId, message.command.accept, message.command.text);
+        if (active)
+          native.postMessage({
+            type: "reply",
+            id: message.id,
+            result: {
+              ok: true,
+              text: (message.command.accept ? "已确定" : "已取消") + "，请重新观察",
+              dispatchStatus: "sent"
+            }
+          });
+        return;
+      }
+      if (dialog) throw Error(describeDialog(dialog));
+      if (message.command.operation === "upload")
+        message.command.files = takeFiles(message.id, message.command.files);
       const navigation = ["navigate", "back"].includes(message.command.operation);
       if (!s.ready && message.command.operation !== "observe" && !navigation)
         throw Error("页面已变化，请重新观察");
@@ -317,6 +351,7 @@ export function createBrowserGrant({
       if (!s.nativeInput && !cursorSuppressed) moveCursorTo(s);
       await dispatch(s, message);
     } catch (error) {
+      if (message.command.operation === "upload" && uploads.has(message.id)) takeFiles(message.id, []);
       // A task tab that failed to load shows Chrome's error page, which no script can enter.
       let reason = error;
       if (s?.working && /error page/i.test(error.message)) {
@@ -382,6 +417,19 @@ export function createBrowserGrant({
       } else if (message.type === "cursor-suppressed") {
         cursorSuppressed = message.suppressed === true;
         if (cursorSuppressed) clearCursor();
+      } else if (message.type === "file-part") {
+        if (typeof message.data !== "string" || !Number.isInteger(message.file)) return;
+        uploadText += message.data.length;
+        if (uploadText > maxUploadText) {
+          end("failed");
+          return;
+        }
+        const parts = uploads.get(message.id) ?? [];
+        (parts[message.file] ??= []).push(message.data);
+        uploads.set(message.id, parts);
+      } else if (message.type === "download-saved") {
+        if (Number.isInteger(message.downloadId))
+          removeSavedDownload(message.downloadId).catch((error) => console.warn("下载记录清理失败", error));
       } else if (message.type === "command") void command(message);
       else if (message.error) handshake.reject(Error(message.error));
     });

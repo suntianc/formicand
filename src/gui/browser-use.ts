@@ -1,7 +1,7 @@
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { access } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 import { installedChromium } from "../platform/chromium-executable.js";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -24,6 +24,7 @@ import {
   type BrowserObservationMode,
   type BrowserOperation
 } from "./browser-contracts.js";
+import { maxDownloadBytes, saveTaskDownload } from "./task-download.js";
 
 export interface BrowserUseOptions {
   taskDirectory: string;
@@ -61,7 +62,7 @@ export class BrowserUse {
   private readonly maxDownloadBytes: number;
 
   constructor(private readonly options: BrowserUseOptions) {
-    this.maxDownloadBytes = options.maxDownloadBytes ?? 20 * 1024 * 1024;
+    this.maxDownloadBytes = options.maxDownloadBytes ?? maxDownloadBytes;
     if (!Number.isSafeInteger(this.maxDownloadBytes) || this.maxDownloadBytes < 1)
       throw new Error("Invalid browser download byte limit");
   }
@@ -671,79 +672,13 @@ export class BrowserUse {
     const path = await download.path();
     if (!path || (await download.failure()))
       throw new BrowserUseError("download_failed", "Download failed after input was sent", "sent", true);
-    const source = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    let destination: string | undefined,
-      created = false;
-    try {
-      const info = await source.stat();
-      if (!info.isFile() || info.size > this.maxDownloadBytes)
-        throw new BrowserUseError(
-          "download_limit",
-          "Download exceeds the accepted file byte limit",
-          "sent",
-          true
-        );
-      const root = await realpath(this.options.taskDirectory);
-      let directory = root;
-      for (const part of ["visual", "downloads"]) {
-        directory = join(directory, part);
-        try {
-          await mkdir(directory, { mode: 0o700 });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        }
-        const stat = await lstat(directory),
-          actual = await realpath(directory),
-          rel = relative(root, actual);
-        if (
-          !stat.isDirectory() ||
-          stat.isSymbolicLink() ||
-          rel === ".." ||
-          rel.startsWith(`..${sep}`) ||
-          isAbsolute(rel)
-        )
-          throw new BrowserUseError("download_path", "Download directory escapes the Task", "sent", true);
-      }
-      const filename =
-        basename(download.suggestedFilename())
-          .replace(/[^\p{L}\p{N}_.-]/gu, "_")
-          .slice(0, 120) || "download";
-      const leaf = `dl_${randomUUID()}_${filename}`;
-      destination = join(directory, leaf);
-      const target = await open(destination, "wx", 0o600);
-      created = true;
-      const hash = createHash("sha256");
-      let bytes = 0;
-      try {
-        const buffer = Buffer.alloc(64 * 1024);
-        for (;;) {
-          signal.throwIfAborted();
-          const read = await source.read(buffer, 0, buffer.length, bytes);
-          if (!read.bytesRead) break;
-          if (bytes + read.bytesRead > this.maxDownloadBytes)
-            throw new BrowserUseError(
-              "download_limit",
-              "Download exceeds the accepted file byte limit",
-              "sent",
-              true
-            );
-          const chunk = buffer.subarray(0, read.bytesRead);
-          hash.update(chunk);
-          await target.writeFile(chunk, { signal });
-          bytes += read.bytesRead;
-        }
-      } finally {
-        await target.close();
-      }
-      signal.throwIfAborted();
-      return { path: `visual/downloads/${leaf}`, scope: "task", filename, bytes, sha256: hash.digest("hex") };
-    } catch (error) {
-      // eslint-disable-next-line no-restricted-syntax -- 删除未完成的下载目标是失败路径上的清理；unlink 失败不能覆盖下面重新抛出的原始错误
-      if (created && destination) await unlink(destination).catch(() => {});
-      throw error;
-    } finally {
-      await source.close();
-    }
+    return saveTaskDownload(
+      this.options.taskDirectory,
+      path,
+      download.suggestedFilename(),
+      signal,
+      this.maxDownloadBytes
+    );
   }
   private async clear() {
     if (this.cleaning) return this.cleaning;

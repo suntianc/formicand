@@ -11,6 +11,7 @@ const tabs = new Map();
 const declined = new Set();
 
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
+  dialogs.delete(tabId);
   const entry = tabs.get(tabId);
   if (!entry) return;
   clearTimeout(entry.timer);
@@ -20,8 +21,24 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
 chrome.tabs.onRemoved.addListener((tabId) => declined.delete(tabId));
 // What a page put on an HTML drag the debugger intercepted, by tab, until it is dropped.
 const dragData = new Map();
+// An alert, confirm, prompt or leave-page dialog holds its page until someone answers it.
+const dialogs = new Map();
+const dialogListeners = new Set();
+// The file chooser a click opened, by tab, while an upload waits for it.
+const choosers = new Map();
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (method === "Input.dragIntercepted" && tabs.has(source.tabId)) dragData.set(source.tabId, params.data);
+  if (method === "Page.fileChooserOpened") choosers.get(source.tabId)?.(params);
+  if (method === "Page.javascriptDialogOpening" && tabs.has(source.tabId)) {
+    const dialog = { type: params.type, message: params.message, defaultPrompt: params.defaultPrompt };
+    dialogs.set(source.tabId, dialog);
+    clearTimeout(tabs.get(source.tabId).timer);
+    for (const listener of dialogListeners) listener(source.tabId, dialog);
+  }
+  if (method === "Page.javascriptDialogClosed" && dialogs.delete(source.tabId)) {
+    const entry = tabs.get(source.tabId);
+    if (entry) keepAlive(source.tabId, entry);
+  }
   // Acknowledged frames keep the screencast, and with it the tab's rendering, going.
   if (method === "Page.screencastFrame" && tabs.has(source.tabId))
     chrome.debugger
@@ -35,6 +52,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 // A tiny screencast keeps it rendering; focus emulation lets keys take their default actions.
 async function keepRendering(tabId) {
   await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  // Page events report the dialogs and file choosers the Agent's input opens.
+  await chrome.debugger.sendCommand({ tabId }, "Page.enable");
   await chrome.debugger.sendCommand({ tabId }, "Page.startScreencast", {
     format: "jpeg",
     quality: 1,
@@ -46,7 +65,8 @@ async function keepRendering(tabId) {
 
 function keepAlive(tabId, entry) {
   clearTimeout(entry.timer);
-  if (entry.busy) return;
+  // Detaching would leave an open dialog to the user and its page stuck.
+  if (entry.busy || dialogs.has(tabId)) return;
   entry.timer = setTimeout(() => {
     if (tabs.get(tabId) !== entry) return;
     tabs.delete(tabId);
@@ -85,6 +105,42 @@ export async function attachInput(tabId) {
 
 export function inputDeclined(tabId) {
   return declined.has(tabId);
+}
+
+/** Calls back with each dialog a page opens while the Agent is attached to it. */
+export function onDialog(listener) {
+  dialogListeners.add(listener);
+}
+
+export function pendingDialog(tabId) {
+  return dialogs.get(tabId);
+}
+
+const dialogKinds = { alert: "提示框", confirm: "确认框", prompt: "输入框", beforeunload: "离开页面确认" };
+export function describeDialog(dialog) {
+  const value =
+    dialog.type === "prompt" && dialog.defaultPrompt
+      ? "，默认值「" + dialog.defaultPrompt.slice(0, 100) + "」"
+      : "";
+  return (
+    "网页弹出" +
+    (dialogKinds[dialog.type] ?? "对话框") +
+    "：「" +
+    dialog.message.slice(0, 500) +
+    "」" +
+    value +
+    "。页面在等回答，用 dialog 确定（accept: true）或取消后再继续"
+  );
+}
+
+export async function answerDialog(tabId, accept, text) {
+  await send(tabId, "Page.handleJavaScriptDialog", {
+    accept,
+    ...(text === undefined ? {} : { promptText: text })
+  });
+  dialogs.delete(tabId);
+  const entry = tabs.get(tabId);
+  if (entry) keepAlive(tabId, entry);
 }
 
 async function send(tabId, method, params) {
@@ -238,21 +294,54 @@ async function drag(tabId, input) {
   }
 }
 
-/** Performs one input that the page script resolved to viewport coordinates or the focused element. */
+// Clicks what opens the file chooser, which the debugger holds back from the screen, and hands
+// the chosen field to the page script under the command's token: the script sets the files.
+async function upload(tabId, input, click) {
+  const opened = new Promise((resolve) => choosers.set(tabId, resolve));
+  await send(tabId, "Page.setInterceptFileChooserDialog", { enabled: true });
+  try {
+    await click();
+    const chooser = await Promise.race([opened, pause(3000)]);
+    if (!chooser) throw Error("点击后没有打开文件选择");
+    if (chooser.mode === "selectSingle" && input.count > 1) throw Error("这个文件框只能选一个文件");
+    const { object } = await send(tabId, "DOM.resolveNode", { backendNodeId: chooser.backendNodeId });
+    const { result } = await send(tabId, "Runtime.callFunctionOn", {
+      objectId: object.objectId,
+      functionDeclaration:
+        "function(t){this.dispatchEvent(new CustomEvent(t,{bubbles:true,composed:true}));return this.files.length}",
+      arguments: [{ value: input.token }],
+      returnByValue: true
+    });
+    if (result.value !== input.count) throw Error("网页没有接收文件");
+    return "已选择 " + input.count + " 个文件，请重新观察结果";
+  } finally {
+    choosers.delete(tabId);
+    await send(tabId, "Page.setInterceptFileChooserDialog", { enabled: false });
+  }
+}
+
+/**
+ * Performs one input that the page script resolved to viewport coordinates or the focused element.
+ * Returns the reply text when the input has its own.
+ */
 export async function performInput(tabId, input, mac) {
   const mouse = (type, extra) =>
     send(tabId, "Input.dispatchMouseEvent", { type, x: input.x, y: input.y, ...extra });
-  switch (input.kind) {
-    case "click": {
-      const button = input.button ?? "left";
-      await mouse("mouseMoved", { button: "none" });
-      for (let count = 1; count <= (input.double ? 2 : 1); count++) {
-        await mouse("mousePressed", { button, buttons: button === "right" ? 2 : 1, clickCount: count });
-        await pause(30);
-        await mouse("mouseReleased", { button, buttons: 0, clickCount: count });
-      }
-      return;
+  const click = async () => {
+    const button = input.button ?? "left";
+    await mouse("mouseMoved", { button: "none" });
+    for (let count = 1; count <= (input.double ? 2 : 1); count++) {
+      await mouse("mousePressed", { button, buttons: button === "right" ? 2 : 1, clickCount: count });
+      await pause(30);
+      await mouse("mouseReleased", { button, buttons: 0, clickCount: count });
     }
+  };
+  switch (input.kind) {
+    case "click":
+      await click();
+      return;
+    case "upload":
+      return await upload(tabId, input, click);
     case "hover":
       await mouse("mouseMoved", { button: "none" });
       return;

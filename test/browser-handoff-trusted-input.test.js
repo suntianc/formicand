@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, cp } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, cp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
@@ -16,6 +16,11 @@ const probe = `<title>Probe</title>
 <div role="button" aria-label="Menu area" style="padding:8px">Menu area</div>
 <div contenteditable="true" aria-label="Editor" style="min-height:20px;border:1px solid"></div>
 <a href="#" aria-label="Hover me" id="hover">Hover me</a>
+<input type="file" aria-label="Pick files" id="pick" multiple>
+<label for="hidden-file">Attach</label><input type="file" id="hidden-file" hidden>
+<button id="ask">Ask</button>
+<a href="/file.txt" download>Get file</a>
+<a href="/report.csv" target="_blank">Report</a>
 <div style="height:600px"></div>
 <div id="red" aria-label="Red" style="width:80px;height:80px;background:rgb(255,0,0)"></div>
 <p id="words">alpha bravo charlie delta</p>
@@ -31,6 +36,12 @@ const probe = `<title>Probe</title>
   card.addEventListener("dragstart", (e) => e.dataTransfer.setData("text/plain", "card"));
   drop.addEventListener("dragover", (e) => e.preventDefault());
   drop.addEventListener("drop", (e) => events.push("drop:" + e.isTrusted + ":" + e.dataTransfer.getData("text/plain")));
+  addEventListener("change", async (e) => {
+    if (e.target.type !== "file") return;
+    const files = [...e.target.files];
+    events.push("files:" + e.target.id + ":" + (await Promise.all(files.map(async (f) => f.name + "=" + f.type + "=" + (await f.text())))).join(","));
+  });
+  ask.addEventListener("click", () => events.push("confirm:" + confirm("Sure?")));
 </script>`;
 
 test(
@@ -40,10 +51,20 @@ test(
     const home = await mkdtemp(join(tmpdir(), "formicand-trusted-input-"));
     const data = join(home, "profile"),
       support = join(home, "Library", "Application Support");
-    const task = new BrowserHandoff(join(support, "Formicand", "BrowserHandoff", "receivers"), "Test");
+    const folder = join(home, "task");
+    const task = new BrowserHandoff(join(support, "Formicand", "BrowserHandoff", "receivers"), "Test", home, {
+      task: folder,
+      roots: [folder]
+    });
     // No native cursor window on the desktop running the test.
     task.setCursorSuppressed(true);
     const web = createServer((req, res) => {
+      if (req.url === "/file.txt" || req.url === "/report.csv") {
+        res.setHeader("content-type", "application/octet-stream");
+        res.setHeader("content-disposition", "attachment; filename=" + req.url.slice(1));
+        res.end(req.url === "/file.txt" ? "file body" : "a,b\n1,2\n");
+        return;
+      }
       res.setHeader("content-type", "text/html; charset=utf-8");
       res.end(
         req.url.startsWith("/done")
@@ -183,6 +204,71 @@ test(
       const dragging = await run({ operation: "screenshot" });
       await run({ operation: "drag", shotId: dragging.shotId, x: cardX, y: cardY, toX: dropX, toY: dropY });
       assert.ok((await events()).includes("drop:true:card"));
+
+      // Files from the Task reach a file field, directly or through the label of a hidden one.
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, "a.txt"), "alpha");
+      await writeFile(join(folder, "b.json"), "{}");
+      await run({
+        operation: "upload",
+        elementId: (await controls())["Pick files"],
+        paths: [join(folder, "a.txt"), join(folder, "b.json")]
+      });
+      await tab.waitForFunction(() => events.some((e) => e.startsWith("files:")));
+      assert.ok((await events()).includes("files:pick:a.txt=text/plain=alpha,b.json=application/json={}"));
+      await run({
+        operation: "upload",
+        elementId: (await controls()).Attach,
+        paths: [join(folder, "a.txt")]
+      });
+      await tab.waitForFunction(() => events.some((e) => e.startsWith("files:")));
+      assert.ok((await events()).includes("files:hidden-file:a.txt=text/plain=alpha"));
+      const outside = await task
+        .run(
+          handoffInput.parse({
+            pageId,
+            operation: "upload",
+            elementId: (await controls())["Pick files"],
+            paths: [join(home, "profile", "Local State")]
+          })
+        )
+        .catch((error) => ({ ok: false, text: error.message }));
+      assert.equal(outside.ok, false);
+
+      // A page dialog holds its page until the Agent answers it. Playwright would dismiss it itself
+      // unless something listens.
+      tab.on("dialog", () => {});
+      const asked = await run({ operation: "click", elementId: (await controls()).Ask });
+      assert.match(asked.text, /确认框：「Sure\?」/);
+      const held = await task.run({ operation: "observe", pageId });
+      assert.equal(held.ok, false);
+      assert.match(held.text, /确认框/);
+      await run({ operation: "dialog", accept: true });
+      assert.ok((await events()).includes("confirm:true"));
+
+      // A download goes to the Task only when the Agent asks for it.
+      const unasked = await task.run(
+        handoffInput.parse({ pageId, operation: "click", elementId: (await controls())["Get file"] })
+      );
+      assert.equal(unasked.ok, false);
+      for (const name of ["Get file", "Report"]) {
+        const got = await run({
+          operation: "click",
+          elementId: (await controls())[name],
+          expectDownload: true
+        });
+        assert.match(got.download.path, /^visual\/downloads\/dl_/);
+        assert.equal(
+          await readFile(join(folder, got.download.path), "utf8"),
+          name === "Report" ? "a,b\n1,2\n" : "file body"
+        );
+      }
+      // The copies left Chrome's download list once the Task had them.
+      for (let i = 0; i < 40; i++) {
+        if (!(await worker.evaluate(async () => (await chrome.downloads.search({})).length))) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.equal(await worker.evaluate(async () => (await chrome.downloads.search({})).length), 0);
 
       // A key that submits a form has done its job once the page starts to leave.
       await run({ operation: "fill", elementId: (await controls()).Search, value: "ants" });

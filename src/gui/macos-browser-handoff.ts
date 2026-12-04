@@ -1,11 +1,12 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, extname, isAbsolute, join, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { readMessages, writeMessage } from "./browser-handoff-wire.js";
 import { pageInput } from "./browser-handoff-input.js";
+import { saveTaskDownload } from "./task-download.js";
 
 const token = z.string().min(1).max(180);
 const size = z.int().min(1).max(100_000);
@@ -24,10 +25,18 @@ const resultSchema = z.object({
   mimeType: z.literal("image/jpeg").optional(),
   width: size.optional(),
   height: size.optional(),
-  shotId: z.uuid().optional()
+  shotId: z.uuid().optional(),
+  download: z
+    .object({ downloadId: z.int().min(0), path: z.string().min(1).max(8192), filename: z.string().max(1024) })
+    .strict()
+    .optional()
 });
 const shotId = z.uuid().describe("From the latest screenshot; good for one action within 30 seconds");
 const pixel = z.int().min(0).max(100_000).describe("Screenshot pixel, the page's CSS pixel");
+const expectDownload = z
+  .boolean()
+  .optional()
+  .describe("Wait for the file this click downloads and save it to the Task instead of the user's Downloads");
 const groupName = z
   .string()
   .trim()
@@ -66,7 +75,8 @@ export const handoffInput = z.discriminatedUnion("operation", [
       pageId: z.uuid(),
       elementId: token,
       button: z.enum(["left", "right"]).optional(),
-      double: z.boolean().optional()
+      double: z.boolean().optional(),
+      expectDownload
     })
     .strict(),
   z.object({ operation: z.literal("hover"), pageId: z.uuid(), elementId: token }).strict(),
@@ -79,7 +89,8 @@ export const handoffInput = z.discriminatedUnion("operation", [
       x: pixel,
       y: pixel,
       button: z.enum(["left", "right"]).optional(),
-      double: z.boolean().optional()
+      double: z.boolean().optional(),
+      expectDownload
     })
     .strict(),
   z
@@ -91,6 +102,26 @@ export const handoffInput = z.discriminatedUnion("operation", [
       y: pixel,
       toX: pixel,
       toY: pixel
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("upload"),
+      pageId: z.uuid(),
+      elementId: token.describe("The file field or the button that opens the file chooser"),
+      paths: z
+        .array(z.string().min(1).max(4096))
+        .min(1)
+        .max(10)
+        .describe("Files in the project or Task folder")
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("dialog"),
+      pageId: z.uuid(),
+      accept: z.boolean().describe("OK or Cancel on the page's alert, confirm, prompt or leave-page dialog"),
+      text: z.string().max(4096).optional().describe("Answer to a prompt dialog")
     })
     .strict(),
   ...(["fill", "select"] as const).map((operation) =>
@@ -115,6 +146,29 @@ type Peer = {
   readyAt: number;
   number: number;
   browser: string;
+};
+// Chrome takes at most 1 MB per message toward the extension, so file contents go in parts.
+const partBytes = 510 * 1024;
+const maxUploadBytes = 20 * 1024 * 1024;
+const mimeTypes: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".csv": "text/csv",
+  ".json": "application/json",
+  ".html": "text/html",
+  ".zip": "application/zip",
+  ".mp3": "audio/mpeg",
+  ".mp4": "video/mp4",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 };
 const disconnected = "此任务没有连上 Formicand 浏览器扩展。请查看扩展弹窗里的本机连接和任务停止状态。";
 const failure = (text: string, dispatchStatus: "not_sent" | "unknown" = "not_sent") => ({
@@ -154,8 +208,58 @@ export class BrowserHandoff {
   constructor(
     private readonly directory: string,
     private readonly label: string,
-    private readonly scope = directory
+    private readonly scope = directory,
+    /** The Task folder downloads go to, and the folders uploads may read from. */
+    private readonly files?: { task: string; roots: string[] }
   ) {}
+
+  private async readUploads(paths: string[]) {
+    if (!this.files) throw Error("此会话不支持上传文件");
+    const roots = await Promise.all(this.files.roots.map((root) => realpath(root)));
+    let total = 0;
+    const files: { name: string; type: string; data: Buffer }[] = [];
+    for (const path of paths) {
+      if (!isAbsolute(path)) throw Error("上传路径必须是绝对路径：" + path);
+      const real = await realpath(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") throw Error("找不到文件：" + path);
+        throw error;
+      });
+      if (!roots.some((root) => real.startsWith(root + sep)))
+        throw Error("只能上传项目或任务目录里的文件：" + path);
+      const info = await stat(real);
+      if (!info.isFile()) throw Error("不是文件：" + path);
+      total += info.size;
+      if (total > maxUploadBytes) throw Error("上传文件合计不能超过 20MB");
+      files.push({
+        name: basename(real),
+        type: mimeTypes[extname(real).toLowerCase()] ?? "",
+        data: await readFile(real)
+      });
+    }
+    return files;
+  }
+
+  private async saveDownload(
+    peer: Peer,
+    download: NonNullable<z.infer<typeof resultSchema>["download"]>,
+    startedAt: number,
+    signal?: AbortSignal
+  ) {
+    if (!this.files) throw Error("此会话不支持保存下载");
+    if (!isAbsolute(download.path)) throw Error("下载路径无效");
+    // Only a file Chrome wrote for this command, never an older one at the reported path.
+    if ((await stat(download.path)).mtimeMs < startedAt - 2000) throw Error("下载文件早于本次操作");
+    const saved = await saveTaskDownload(
+      this.files.task,
+      download.path,
+      download.filename,
+      signal ?? new AbortController().signal
+    );
+    // The Task keeps the copy; the user's Downloads folder does not keep the Agent's file.
+    if (!peer.socket.destroyed)
+      writeMessage(peer.socket, { type: "download-saved", downloadId: download.downloadId });
+    return saved;
+  }
 
   private async start() {
     this.active = true;
@@ -343,6 +447,9 @@ export class BrowserHandoff {
       return failure("请选择本次 list 返回的页面；多个浏览器配置同时在线时，open 也需要 pageId 指定配置。");
     if (peer.namedGroups && !this.groupTitle)
       return failure("请在 list、open 或 observe 中传入本次任务的标签组名称 groupName。");
+    const uploads = input.operation === "upload" ? await this.readUploads(input.paths) : undefined;
+    const slow = uploads !== undefined || ("expectDownload" in input && input.expectDownload === true);
+    const startedAt = Date.now();
     const id = randomUUID();
     const result = await new Promise<z.infer<typeof resultSchema>>((resolve) => {
       const finish = (result: z.infer<typeof resultSchema>) => {
@@ -355,11 +462,40 @@ export class BrowserHandoff {
         peer.socket.destroy();
         finish(failure("浏览器操作中断，请先核对页面", "unknown"));
       };
-      const timer = setTimeout(abort, 15_000).unref();
+      const timer = setTimeout(abort, slow ? 45_000 : 15_000).unref();
       this.pending.set(id, { peer, done: finish });
       signal?.addEventListener("abort", abort, { once: true });
-      writeMessage(peer.socket, { type: "command", id, command: { ...input, groupName: this.groupTitle } });
+      for (const [file, upload] of (uploads ?? []).entries())
+        for (let at = 0; at < upload.data.length; at += partBytes)
+          writeMessage(peer.socket, {
+            type: "file-part",
+            id,
+            file,
+            data: upload.data.subarray(at, at + partBytes).toString("base64")
+          });
+      const command =
+        input.operation === "upload" && uploads
+          ? {
+              operation: input.operation,
+              pageId: input.pageId,
+              elementId: input.elementId,
+              files: uploads.map((f) => ({ name: f.name, type: f.type, size: f.data.length }))
+            }
+          : input;
+      writeMessage(peer.socket, { type: "command", id, command: { ...command, groupName: this.groupTitle } });
     });
+    if (result.ok && result.download) {
+      try {
+        const download = await this.saveDownload(peer, result.download, startedAt, signal);
+        return { ...result, text: "已下载并保存到任务目录", download };
+      } catch (error) {
+        return failure(
+          "文件已下载到浏览器的下载目录，但没能存进任务目录：" +
+            (error instanceof Error ? error.message : String(error)),
+          "unknown"
+        );
+      }
+    }
     // Chrome can acknowledge background navigation before its onUpdated tab record.
     if (input.operation === "open" && result.ok && result.pageId && !peer.pages.has(result.pageId))
       peer.pages.set(result.pageId, {
