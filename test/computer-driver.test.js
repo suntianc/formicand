@@ -191,3 +191,52 @@ test("a capture macOS holds back tells the Agent to stop retrying", async () => 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a session's cursor first appears where its first action lands", async (t) => {
+  if (process.platform !== "darwin") return t.skip("Mac driver cursor protocol");
+  const root = await mkdtemp(join(tmpdir(), "formicand-computer-cursor-"));
+  const executable = join(root, "helper.mjs");
+  const cues = join(root, "cues");
+  const target = {
+    pid: 1,
+    windowId: 2,
+    bundleId: "org.formicand.fixture",
+    application: "Fixture",
+    title: "Cursor"
+  };
+  const frame = { width: 1, height: 1, image: "unused", frame: { x: 0, y: 0, width: 1, height: 1 } };
+  const lifetime = new AbortController();
+  try {
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+if (process.argv[2] === "--cursor-host") {
+  createInterface({ input: process.stdin }).on("line", (line) => appendFileSync(${JSON.stringify(cues)}, line + "\\n"));
+} else {
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    process.stderr.write("cursor " + JSON.stringify({ x: 240, y: 180, label: "" }) + "\\n");
+    setTimeout(() => process.stdout.write("{}"), 50);
+  });
+}
+`,
+      { mode: 0o700 }
+    );
+    const driver = new MacComputerDriver(executable);
+    driver.startCursor(target, lifetime.signal);
+    await delay(150);
+    assert.equal(await readFile(cues, "utf8").catch(() => ""), "");
+    await driver.act(target, { type: "activate" }, frame, new AbortController().signal);
+    let logged = "";
+    for (let index = 0; index < 100 && !logged; index++) {
+      logged = await readFile(cues, "utf8").catch(() => "");
+      if (!logged) await delay(10);
+    }
+    assert.deepEqual(JSON.parse(logged.split("\n")[0]), { x: 240, y: 180, label: "" });
+  } finally {
+    lifetime.abort();
+    await rm(root, { recursive: true, force: true });
+  }
+});
