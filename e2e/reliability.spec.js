@@ -1,8 +1,9 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { dismissModelSetup } from "./model-provider-ui.js";
 import { splitUploadedFiles } from "../web/assets/uploaded-files.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
+import { startDashboard } from "../test/dashboard-fixture.mjs";
 
 test("composer drafts and complete attachments survive conversations, refresh and rejection", async ({
   page
@@ -67,10 +68,11 @@ test("composer drafts and complete attachments survive conversations, refresh an
 
 for (const width of [1280, 1440, 474, 320])
   test(`composer controls remain reachable at ${width}px`, async ({ page }) => {
-    const dashboard = await startConfiguredDashboard();
+    const dashboard = await startDashboard();
     try {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(dashboard.base);
+      await dismissModelSetup(page);
       await expect(page.locator("#model-select")).toBeHidden();
       for (const configured of [false, true]) {
         if (configured) {

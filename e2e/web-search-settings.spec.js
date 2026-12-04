@@ -1,5 +1,5 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
-import { startDashboard } from "../test/dashboard-fixture.mjs";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { openWebSearchSettings } from "./settings-helper.js";
 
 async function openSearch(page) {
@@ -8,7 +8,7 @@ async function openSearch(page) {
 test("Web search is anonymous by default, can be disabled, authenticated and cleared through settings", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     const dialog = await openSearch(page);
@@ -43,7 +43,7 @@ test("Web search is anonymous by default, can be disabled, authenticated and cle
 test("failed search save preserves the selected provider and secret draft when reopened", async ({
   page
 }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await page.route("**/api/web-search-settings", async (route) =>

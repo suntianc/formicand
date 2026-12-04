@@ -1,4 +1,5 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { dismissModelSetup } from "./model-provider-ui.js";
 import { PNG } from "pngjs";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 
@@ -147,6 +148,7 @@ test("an unconfigured workspace shows a clear connection action without a placeh
   const dashboard = await startDashboard();
   try {
     await page.goto(dashboard.base);
+    await dismissModelSetup(page);
     await expect(page.locator("#model-setup-button")).toBeVisible();
     await expect(page.locator("#model-select")).toBeHidden();
     for (const width of [1440, 474, 320]) {

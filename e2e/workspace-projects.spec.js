@@ -1,5 +1,5 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
@@ -213,8 +213,9 @@ test("two projects use isolated real Pi working directories and reject folder ch
         .poll(async () => (await taskDetail(page, dashboard, ids.at(-1))).runtime.active)
         .toBe(false);
       const body = provider.requests.at(-1).body;
+      // The prompt names the project as it was added, not its resolved path.
       expect(JSON.stringify(body.messages.filter((message) => message.role === "system"))).toContain(
-        await realpath(project.projectDirectory)
+        project.projectDirectory
       );
       expect(JSON.stringify(body.messages.filter((message) => message.role === "tool"))).toContain(
         `PROJECT_${letter}`
