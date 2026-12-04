@@ -257,6 +257,8 @@ export default {
   自动识别: "Auto-detect",
   标准格式: "Standard format",
   "GLM 格式": "GLM format",
+  千问格式: "Qwen format",
+  "DeepSeek 格式": "DeepSeek format",
   "服务支持推理强度参数（reasoning_effort / reasoning.effort）":
     "Provider supports reasoning effort (reasoning_effort / reasoning.effort)",
   "服务支持会话缓存键（prompt_cache_key）": "Provider supports conversation cache keys (prompt_cache_key)",

@@ -72,3 +72,31 @@ export async function modelLevels(input: {
   if (listed) return { levels: [...listed], source: "catalog" };
   return { levels: [...DEFAULT_LEVELS], source: "manual" };
 }
+
+/**
+ * The levels a saved model offers: none but off when its service takes no
+ * reasoning settings, else the levels chosen on the connection, else what
+ * models.dev says, else every level. The composer offers these, and a level
+ * chosen elsewhere (a role's or the connection's default) is fitted to them.
+ */
+export function offeredLevels(
+  baseUrl: string,
+  model: string,
+  settings: { supportsReasoningEffort: boolean; reasoningLevels?: readonly PiThinkingLevel[] }
+): PiThinkingLevel[] {
+  if (!settings.supportsReasoningEffort) return ["off"];
+  return [...(settings.reasoningLevels ?? modelsDevModel(baseUrl, model)?.levels ?? DEFAULT_LEVELS)];
+}
+
+/** The level itself when offered, else the next one up, else the next one down, as Pi clamps. */
+export function fitLevel(level: PiThinkingLevel, levels: readonly PiThinkingLevel[]): PiThinkingLevel {
+  if (levels.includes(level)) return level;
+  const at = ALL_LEVELS.indexOf(level);
+  return (
+    ALL_LEVELS.slice(at + 1).find((next) => levels.includes(next)) ??
+    ALL_LEVELS.slice(0, at)
+      .reverse()
+      .find((next) => levels.includes(next)) ??
+    "off"
+  );
+}

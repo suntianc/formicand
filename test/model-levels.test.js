@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { availableModels } from "../dist/src/runtime/model-catalog.js";
-import { endpointLevels, modelLevels } from "../dist/src/runtime/model-levels.js";
+import { endpointLevels, fitLevel, modelLevels, offeredLevels } from "../dist/src/runtime/model-levels.js";
 import {
   modelsDevModel,
   refreshModelsDev,
@@ -12,7 +12,11 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseConnectionProfile, parseReasoningLevels } from "../dist/src/runtime/model-profile.js";
+import {
+  createFormicandModel,
+  parseConnectionProfile,
+  parseReasoningLevels
+} from "../dist/src/runtime/model-profile.js";
 
 /**
  * Each model's reasoning levels (#27): what the provider's `/models` entry
@@ -344,4 +348,84 @@ test("a connection's chosen levels are known, not empty, and include its default
     false,
     "null clears a narrowed choice"
   );
+});
+
+test("a level the model lacks becomes the next one up, else the next one down", () => {
+  assert.equal(fitLevel("medium", ["off", "low", "high", "max"]), "high");
+  assert.equal(fitLevel("xhigh", ["off", "low", "high", "max"]), "max");
+  assert.equal(fitLevel("max", ["off", "low", "medium"]), "medium");
+  assert.equal(fitLevel("minimal", ["off", "low", "high"]), "low");
+  assert.equal(fitLevel("high", ["off"]), "off");
+  assert.equal(fitLevel("low", ["off", "low"]), "low");
+
+  useModelsDevTable(table);
+  try {
+    const deepseek = "https://api.deepseek.com";
+    assert.deepEqual(offeredLevels(deepseek, "deepseek-v4-pro", { supportsReasoningEffort: true }), [
+      "off",
+      "low",
+      "high",
+      "max"
+    ]);
+    assert.deepEqual(
+      offeredLevels(deepseek, "deepseek-v4-pro", {
+        supportsReasoningEffort: true,
+        reasoningLevels: ["off", "high"]
+      }),
+      ["off", "high"]
+    );
+    assert.deepEqual(offeredLevels(deepseek, "deepseek-v4-pro", { supportsReasoningEffort: false }), ["off"]);
+    assert.deepEqual(
+      offeredLevels("https://gateway.example/v1", "private", { supportsReasoningEffort: true }),
+      ["off", "low", "medium", "high", "xhigh", "max"]
+    );
+  } finally {
+    useModelsDevTable(undefined);
+  }
+});
+
+test("an automatic thinking format follows Pi's entry, else the address's switch for a model naming levels", () => {
+  const compat = (baseUrl, model, extra = {}) =>
+    createFormicandModel({
+      baseUrl,
+      model,
+      api: "openai-completions",
+      supportsReasoningEffort: true,
+      ...extra
+    }).compat;
+  useModelsDevTable(table);
+  try {
+    const dashscope = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+    // A model that only switches thinking on is sent enable_thinking alone.
+    assert.equal(compat(dashscope, "qwen3.6-27b").thinkingFormat, "qwen");
+    assert.equal(compat(dashscope, "qwen3.6-27b").supportsReasoningEffort, false);
+    // One that does not reason, or always does, is left to Pi.
+    assert.equal(compat(dashscope, "qwen-plus").thinkingFormat, undefined);
+    assert.equal(compat(dashscope, "deepseek-r1").thinkingFormat, undefined);
+    assert.equal(compat(dashscope, "deepseek-r1").supportsReasoningEffort, true);
+    // Volcengine switches with DeepSeek's thinking object and keeps the level.
+    const ark = compat("https://ark.cn-beijing.volces.com/api/v3", "glm-5.3-flash-260828");
+    assert.equal(ark.thinkingFormat, "deepseek");
+    assert.equal(ark.supportsReasoningEffort, true);
+    // The connection's own choice, another protocol or an unknown address are left alone.
+    assert.equal(compat(dashscope, "qwen3.6-27b", { thinkingFormat: "openai" }).thinkingFormat, "openai");
+    assert.equal(compat(dashscope, "qwen3.6-27b", { api: "openai-responses" }).thinkingFormat, undefined);
+    assert.equal(compat("https://gateway.example/v1", "qwen3.6-27b").thinkingFormat, undefined);
+    // The switch never sends reasoning_effort where the connection turned it off.
+    assert.equal(
+      compat("https://ark.cn-beijing.volces.com/api/v3", "glm-5.3-flash-260828", {
+        supportsReasoningEffort: false
+      }).supportsReasoningEffort,
+      false
+    );
+  } finally {
+    useModelsDevTable(undefined);
+  }
+  // Pi's own table: Kimi's older models switch thinking, its newer ones take a level.
+  const kimi = "https://api.moonshot.cn/v1";
+  assert.equal(compat(kimi, "kimi-k2.6").thinkingFormat, "deepseek");
+  assert.equal(compat(kimi, "kimi-k2.6").supportsReasoningEffort, false);
+  assert.equal(compat(kimi, "kimi-k3").thinkingFormat, "openai");
+  assert.equal(compat(kimi, "kimi-k3").requiresReasoningContentOnAssistantMessages, true);
+  assert.equal(compat("https://api.xiaomimimo.com/v1", "mimo-v2.6-pro").thinkingFormat, "deepseek");
 });

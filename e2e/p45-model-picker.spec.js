@@ -138,6 +138,11 @@ test("a model's supported levels are checked by hand for a relay and read from m
     // A relay names no levels: the person narrows them by hand.
     await params.locator('.level-chip:has([value="xhigh"])').click();
     await params.locator('.level-chip:has([value="max"])').click();
+    // The default is one of the checked levels.
+    const effort = params.locator('[data-model-field="reasoningEffort"]');
+    await expect(effort).toHaveValue("high");
+    await expect(effort.locator('option[value="max"]')).toHaveJSProperty("disabled", true);
+    await expect(effort.locator('option[value="medium"]')).toHaveJSProperty("disabled", false);
     await params.locator("[data-model-save]").click();
     await expect(params).toBeHidden();
     const status = (await request("/api/model-settings")).body;
@@ -164,6 +169,12 @@ test("a model's supported levels are checked by hand for a relay and read from m
       await expect(params.locator(`[data-level-chips] input[value="${level}"]`)).toBeChecked();
       await expect(params.locator(`[data-level-chips] input[value="${level}"]`)).toBeEnabled();
     }
+    // A default the model lacks moves to the next checked level up.
+    const defaultLevel = params.locator('[data-model-field="reasoningEffort"]');
+    await expect(defaultLevel.locator('option[value="medium"]')).toHaveJSProperty("disabled", true);
+    await defaultLevel.selectOption("low");
+    await params.locator('.level-chip:has([value="low"])').click();
+    await expect(defaultLevel).toHaveValue("high");
   } finally {
     await dashboard.stop();
     await provider.close();

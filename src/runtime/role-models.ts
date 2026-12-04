@@ -2,6 +2,7 @@ import { RequestInputError } from "../domain/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections, type ModelConnection } from "./model-providers.js";
 import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./model-profile.js";
+import { fitLevel, offeredLevels } from "./model-levels.js";
 import { resolve } from "node:path";
 import {
   configuredSupportsImages,
@@ -337,9 +338,16 @@ export function resolveModelRole(
   const sourceName = (base: RoleModelSource): RoleModelSource => (retryModel ? "retry" : base);
   const settings = roleSettings(config, role, request.projectDirectory);
   // An explicit level (the message or Main's call) wins over the role's own,
-  // which wins over the connection's default.
-  const level = (profile: ConnectionProfile) =>
-    request.thinkingLevel ?? settings.thinkingLevel ?? profile.reasoningEffort;
+  // which wins over the connection's default. It is fitted to the levels the
+  // model offers, as the composer does, since a delegated session never passes
+  // through the composer.
+  const withLevel = (resolved: Omit<ResolvedModelRole, "thinkingLevel">): ResolvedModelRole => ({
+    ...resolved,
+    thinkingLevel: fitLevel(
+      request.thinkingLevel ?? settings.thinkingLevel ?? resolved.profile.reasoningEffort,
+      offeredLevels(resolved.baseUrl, resolved.model, resolved.profile)
+    )
+  });
 
   const fromConnection = (source: RoleModelSource, connection: ModelConnection): ResolvedModelRole => {
     const profile = normalizedProfile(connection);
@@ -353,7 +361,7 @@ export function resolveModelRole(
       throw new RequestInputError(
         `${ROLE_LABELS[role]} 角色引用的模型连接「${connection.name}」缺少可用的 API Key，请在执行主机重新填写`
       );
-    return {
+    return withLevel({
       role,
       source: sourceName(source),
       ...(providers ? { connectionId: connection.contextId } : {}),
@@ -362,9 +370,8 @@ export function resolveModelRole(
       apiKey,
       model: sourceModel(connection.model),
       profile,
-      thinkingLevel: level(profile),
       supportsImages: connection.supportsImages === true
-    };
+    });
   };
 
   if (explicitProfileId) {
@@ -374,7 +381,7 @@ export function resolveModelRole(
   const forcedBase = env.FORMICAND_API_BASE;
   if (forcedBase) {
     const profile = connectionProfile(config);
-    return {
+    return withLevel({
       role,
       source: sourceName("environment"),
       baseUrl: forcedBase,
@@ -386,9 +393,8 @@ export function resolveModelRole(
           DEFAULT_MODEL
       ),
       profile,
-      thinkingLevel: level(profile),
       supportsImages: configuredSupportsImages(runtimeSettingsEnv(config))
-    };
+    });
   }
 
   if (settings.profileId) {
@@ -404,16 +410,15 @@ export function resolveModelRole(
   if (active) return fromConnection("active", active);
 
   const profile = connectionProfile(config);
-  return {
+  return withLevel({
     role,
     source: sourceName("active"),
     baseUrl: config.baseUrl || config.apiBase || "",
     apiKey: env.FORMICAND_API_KEY || config.apiKey || "",
     model: sourceModel(request.taskModel || env.FORMICAND_MODEL || config.model || DEFAULT_MODEL),
     profile,
-    thinkingLevel: level(profile),
     supportsImages: configuredSupportsImages(runtimeSettingsEnv(config))
-  };
+  });
 }
 
 /** The environment a launched process receives for the resolved connection. */

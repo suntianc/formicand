@@ -299,6 +299,33 @@ test("the local configuration rejects a malformed role section instead of ignori
   assert.throws(() => readFormicandConfig(root, { FORMICAND_CONFIG: path }), /推理强度/);
 });
 
+test("a role's level is fitted to the levels its model offers, as the composer does", () => {
+  const narrowed = connection("a", "A", "model-a", "key-a", {
+    reasoningEffort: "low",
+    reasoningLevels: ["off", "low", "high", "max"]
+  });
+  const silent = connection("b", "B", "model-b", "key-b", {
+    reasoningEffort: "off",
+    supportsReasoningEffort: false
+  });
+  let config = providerConfig([narrowed, silent]);
+  config = saveRoleSettings(config, {
+    role: "executor",
+    settings: { profileId: connectionId(narrowed), thinkingLevel: "medium" }
+  });
+  assert.equal(resolveDelegatedModelRole(config, { role: "executor" }).thinkingLevel, "high");
+  assert.equal(
+    resolveDelegatedModelRole(config, { role: "executor", thinkingLevel: "xhigh" }).thinkingLevel,
+    "max"
+  );
+  config = saveRoleSettings(config, {
+    role: "reviewer",
+    settings: { profileId: connectionId(silent), thinkingLevel: "high" }
+  });
+  // A service that takes no reasoning settings is sent none.
+  assert.equal(resolveDelegatedModelRole(config, { role: "reviewer" }).thinkingLevel, "off");
+});
+
 test("a project's built-in settings win field by field over the host's, and effort follows the role", () => {
   const a = connection("a", "A", "model-a", "key-a", { reasoningEffort: "low" });
   const b = connection("b", "B", "model-b", "key-b", { reasoningEffort: "high" });

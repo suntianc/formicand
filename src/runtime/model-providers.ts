@@ -7,15 +7,14 @@ import {
   parseConnectionProfile,
   type ConnectionProfile
 } from "./model-profile.js";
-import { DEFAULT_LEVELS } from "./model-levels.js";
+import { offeredLevels } from "./model-levels.js";
 import { modelsDevModel } from "./models-dev.js";
 import {
   normalizeContextWindow,
   normalizeModelApi,
   normalizeThinkingFormat,
   type FormicandModelApi,
-  type FormicandThinkingFormat,
-  type PiThinkingLevel
+  type FormicandThinkingFormat
 } from "./runtime-settings.js";
 
 /**
@@ -394,15 +393,6 @@ export function saveProviderModels(config: FormicandConfig, input: Record<string
   );
 }
 
-/**
- * The levels the composer offers for a model: none but off when it sends no
- * reasoning settings, else its narrowed choice, else what models.dev says.
- */
-function offeredLevels(provider: ModelProvider, model: ProviderModel): PiThinkingLevel[] {
-  if (!model.supportsReasoningEffort) return ["off"];
-  return [...(model.reasoningLevels ?? modelsDevModel(provider.baseUrl, model.id)?.levels ?? DEFAULT_LEVELS)];
-}
-
 /** Redacted view for the settings API; never includes a key. */
 export function publicProviders(config: FormicandConfig) {
   const registry = modelProviders(config);
@@ -422,7 +412,7 @@ export function publicProviders(config: FormicandConfig) {
       models: provider.models.map((model) => ({
         ...model,
         profileId: connectionIdOf(provider.id, model.id),
-        levels: offeredLevels(provider, model)
+        levels: offeredLevels(provider.baseUrl, model.id, model)
       }))
     }))
   };

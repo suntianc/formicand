@@ -541,6 +541,7 @@ export function installModelProviders({
       <button type="button" class="app-button is-primary" data-model-save>${ui("保存")}</button>`;
     const current = modelDialog.open();
     showAuto();
+    fitEffort();
     try {
       const result = await post("/api/model-settings/levels", { id: provider.id, model: model.id });
       if (!current()) return;
@@ -558,9 +559,29 @@ export function installModelProviders({
       badge.hidden = result.source === "manual";
       badge.textContent = result.source === "endpoint" ? ui("来自 /models 接口") : ui("模型库 · 自动");
       showAuto();
+      fitEffort();
     } catch (error) {
       console.warn("model level detection failed", error);
     }
+  };
+  /**
+   * The default level is one of the checked levels: the others are disabled,
+   * and an unchecked default moves to the next checked level up, else down.
+   */
+  const fitEffort = () => {
+    const checked = [...modelDialog.body.querySelectorAll("[data-level-chips] input")]
+      .filter((box) => box.checked)
+      .map((box) => box.value);
+    const select = modelDialog.body.querySelector('[data-model-field="reasoningEffort"]');
+    for (const option of select.options) option.disabled = !checked.includes(option.value);
+    if (checked.includes(select.value)) return;
+    const at = LEVELS.indexOf(select.value);
+    select.value =
+      LEVELS.slice(at + 1).find((level) => checked.includes(level)) ??
+      LEVELS.slice(0, Math.max(at, 0))
+        .reverse()
+        .find((level) => checked.includes(level)) ??
+      checked[0];
   };
   /** Fields that still follow the endpoint show its value and an "auto" tag. */
   const showAuto = () => {
@@ -589,6 +610,7 @@ export function installModelProviders({
     if (!event.target.closest("[data-level-chips]")) return;
     const boxes = [...modelDialog.body.querySelectorAll("[data-level-chips] input")];
     if (!boxes.some((box) => box.checked)) event.target.checked = true;
+    fitEffort();
   });
   modelDialog.backdrop.addEventListener("click", async (event) => {
     const toggle = event.target.closest("[data-model-switch]");

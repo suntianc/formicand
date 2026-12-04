@@ -228,17 +228,17 @@ Single-connection configuration:
 
 These fields work at the top level of a single connection and on every model under `modelProviders`:
 
-| Field                                 | Meaning                                                                            |
-| ------------------------------------- | ---------------------------------------------------------------------------------- |
-| `api`                                 | Format. Defaults to `openai-completions`                                           |
-| `supportsImages`                      | Send images to the model. Default `false`                                          |
-| `reasoningEffort`                     | `off`, `low`, `medium`, `high`, `xhigh` or `max`, if supported by the service      |
-| `supportsReasoningEffort`             | Send the effort field. Default `false`                                             |
-| `thinkingFormat`                      | `auto` (default), `openai` or `zai`; Chat Completions only. GLM gateways use `zai` |
-| `supportsPromptCacheKey`              | Send `prompt_cache_key` to third-party services. Default `false`                   |
-| `contextWindow`                       | Context budget, `256000` tokens by default, used for compaction and never sent     |
-| `mainMaxTokens` / `subagentMaxTokens` | Output limit per turn; `8192` on new connections                                   |
-| `workspaceRoot`                       | Task data directory; an absolute path is recommended                               |
+| Field                                 | Meaning                                                                                                                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api`                                 | Format. Defaults to `openai-completions`                                                                                                                                                                                                       |
+| `supportsImages`                      | Send images to the model. Default `false`                                                                                                                                                                                                      |
+| `reasoningEffort`                     | `off`, `low`, `medium`, `high`, `xhigh` or `max`; a level the model lacks becomes the next one up, else down                                                                                                                                   |
+| `supportsReasoningEffort`             | Send the effort field. Default `false`                                                                                                                                                                                                         |
+| `thinkingFormat`                      | `auto` (default), `openai`, `zai`, `qwen` or `deepseek`; Chat Completions only. `auto` picks by address and model: Kimi, Xiaomi, Alibaba Model Studio, SiliconFlow and Volcengine Ark get their own thinking switch, others `reasoning_effort` |
+| `supportsPromptCacheKey`              | Send `prompt_cache_key` to third-party services. Default `false`                                                                                                                                                                               |
+| `contextWindow`                       | Context budget, `256000` tokens by default, used for compaction and never sent                                                                                                                                                                 |
+| `mainMaxTokens` / `subagentMaxTokens` | Output limit per turn; `8192` on new connections                                                                                                                                                                                               |
+| `workspaceRoot`                       | Task data directory; an absolute path is recommended                                                                                                                                                                                           |
 
 On connections without image support, image tools report "the current model does not support images", and browser/computer tool groups are not offered.
 
