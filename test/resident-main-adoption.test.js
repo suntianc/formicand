@@ -4,6 +4,7 @@ import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { createResidentMainRegistry } from "../dist/src/dashboard/resident-main-registry.js";
+import { UnknownTaskError } from "../dist/src/dashboard/workspace-directory.js";
 import { AgentProcessHost, agentProcessRecordPath } from "../dist/src/runtime/agent-process.js";
 import { readProcessIdentity } from "../dist/src/runtime/process-identity.js";
 
@@ -133,4 +134,19 @@ test("a failed identity check leaves the Main available for a later adoption", a
   await assert.rejects(f.adopt(), /verify the start time/);
   await f.writeProcess("first", "launch-a");
   assert.equal((await f.adopt()).record.token, "launch-a");
+});
+
+test("a tracked Run whose Task is gone does not break the backend-wide turn check", async () => {
+  const registry = createResidentMainRegistry({
+    residentMains: new Map(),
+    interjectionTargets: new Map(),
+    activeRunIds: new Map(),
+    activeRuns: new Map([["gone", {}]]),
+    pendingTurns: new Map(),
+    projectRoot: tmpdir(),
+    locateTask: async () => {
+      throw new UnknownTaskError("找不到会话");
+    }
+  });
+  assert.equal(await registry.anyTurnActive(), false);
 });

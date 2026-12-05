@@ -205,6 +205,7 @@ test("a refused installation keeps the downloaded update for a later retry", asy
   fake.finish(["C:\\fixture\\installer.exe"]);
   // A running task is a reason to wait: no failure, and the update stays offered.
   assert.equal((await host.apply()).blocked, true);
+  assert.equal(host.status().blocked, undefined, "the refusal is told once, not kept");
   assert.notEqual(host.status().phase, "error");
   assert.equal(host.status().error, undefined);
   assert.equal(host.status().available, true);

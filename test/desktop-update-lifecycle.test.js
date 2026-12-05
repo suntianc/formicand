@@ -116,6 +116,26 @@ test("a task starting while documents save is caught by the second snapshot", as
   assert.equal(input.backend.stops, 0);
 });
 
+test("a backend from an older App without turnActive is checked Task by Task", async (t) => {
+  for (const [name, detail, blocked] of [
+    ["idle", { task: idleTask, runtime: { active: false } }, false],
+    ["turn in flight", { task: idleTask, runtime: { active: true } }, true],
+    ["unreadable detail", { task: idleTask }, undefined]
+  ]) {
+    await t.test(name, async () => {
+      const input = fixture((url) => reply(url.endsWith("/api/tasks") ? { tasks: [idleTask] } : detail));
+      if (blocked === false) {
+        await prepareDesktopChange(input);
+        assert.deepEqual(
+          input.calls.map(({ url }) => new URL(url).pathname),
+          ["/api/tasks", "/api/tasks/task%2Fencoded", "/api/tasks", "/api/tasks/task%2Fencoded"]
+        );
+      } else
+        await assert.rejects(prepareDesktopChange(input), blocked ? /任务正在运行/ : /无法确认任务运行状态/);
+    });
+  }
+});
+
 test("the post-save check catches a turn that started during the save", async () => {
   let saved = false;
   const input = fixture(() => reply(list([idleTask], saved)));
@@ -157,7 +177,6 @@ test("invalid task indexes fail closed instead of assuming an empty workspace", 
     null,
     {},
     [],
-    { tasks: [] },
     { tasks: [], turnActive: "false" },
     { tasks: {}, turnActive: false },
     list([null]),

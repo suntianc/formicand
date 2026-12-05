@@ -34,9 +34,10 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   let disposed = false;
   let failedWhileInstalling = false;
   let restartRequested = false;
-  // The host refused a restart because a task started; shown until a task is seen ending or the next try.
-  let blockedNotice = false;
+  // The host refused a restart because a task was running; the page says so for a while.
+  let blockedUntil = 0;
   let tasksRunning = false;
+  let noticeShown = false;
   let rate;
   // Bars closed with × stay closed until the next start; a skipped release stays skipped.
   const dismissed = new Set();
@@ -102,7 +103,9 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
     return `<button class="app-button is-${kind}" type="button" data-update-do="${action}"${blocked ? " disabled data-update-blocked" : ""}>${esc(text)}</button>`;
   }
   const spinner = '<formicand-spinner class="update-spinner" aria-hidden="true"></formicand-spinner>';
-  const waitingForTasks = () => tasksRunning || blockedNotice;
+  const waitingForTasks = () => tasksRunning || Date.now() < blockedUntil;
+  // An installed update is retried by restarting, which a running task holds the same way.
+  const retryHeld = () => prepared() && tasksRunning;
   const restarting = () => finished() || Boolean(state.applying) || (pending && restartRequested);
 
   /* ------------------------------------------------------------- settings */
@@ -144,7 +147,9 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
       )}<div class="update-track" role="progressbar" aria-label="${esc(ui("更新进度"))}"${value === undefined ? "" : ` aria-valuenow="${Math.round(value)}" aria-valuemin="0" aria-valuemax="100"`}><span style="transform:scaleX(${(value ?? 0) / 100})"></span></div>${source() ? "" : steps()}`;
     }
     if (state.phase === "error" || (typeof state.error === "string" && state.error)) {
-      const actions = (source() ? "" : button("page", ui("前往下载"), "quiet")) + button("retry", ui("重试"));
+      const actions =
+        (source() ? "" : button("page", ui("前往下载"), "quiet")) +
+        button("retry", ui("重试"), "secondary", retryHeld());
       const detail = typeof state.error === "string" ? state.error : "";
       return `${line("circle-alert", "danger", ui("更新没有完成"), "", actions)}${detail ? `<p class="about-status-error" role="alert" data-update-error>${esc(detail)}</p>` : ""}`;
     }
@@ -224,7 +229,8 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
       const key = `error:${target()}:${state.error}`;
       if (dismissed.has(key)) return { key: "" };
       const actions =
-        (source() ? "" : button("page", ui("前往下载"))) + button("retry", ui("重试"), "primary");
+        (source() ? "" : button("page", ui("前往下载"))) +
+        button("retry", ui("重试"), "primary", retryHeld());
       return { key, dismiss: key, html: bar(key, "error", ui`${label()} 更新失败`, actions) };
     }
     if (prepared() && state.phase !== "error") {
@@ -265,9 +271,8 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   function render() {
     if (disposed) return;
     sample();
-    const running = prepared() && runningTasks() > 0;
-    if (tasksRunning && !running) blockedNotice = false;
-    tasksRunning = running;
+    tasksRunning = prepared() && runningTasks() > 0;
+    noticeShown = Date.now() < blockedUntil;
     lockEditors(finished() || Boolean(state.applying) || (source() && downloading()));
     const version = about.querySelector("[data-update-version]");
     version.textContent = state.currentVersion || ui("版本信息暂不可用");
@@ -290,7 +295,6 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   function reflect(value) {
     if (disposed || !value || typeof value !== "object") return;
     revision += 1;
-    if (value.blocked === true) blockedNotice = true;
     if (value.phase === "error" && state.phase !== "error")
       failedWhileInstalling =
         state.phase === "updating" || state.applying === true || state.prepared === true;
@@ -338,10 +342,14 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
     update: download,
     restart: async () => {
       if (tasksRunning) return;
-      blockedNotice = false;
+      blockedUntil = 0;
       restartRequested = true;
       try {
-        await operation(() => desktop.applyUpdate());
+        await operation(async () => {
+          const value = await desktop.applyUpdate();
+          if (value?.blocked === true) blockedUntil = Date.now() + 15_000;
+          return value;
+        });
       } finally {
         restartRequested = false;
         render();
@@ -387,7 +395,10 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   const unsubscribe = desktop.onUpdateStatus?.(reflect);
   // Task states live in the page, not in update status: recheck them while a restart is offered.
   const watchTasks = setInterval(() => {
-    if (prepared() && runningTasks() > 0 !== tasksRunning) render();
+    if (!prepared()) return;
+    const running = runningTasks() > 0;
+    const notice = Date.now() < blockedUntil;
+    if (running !== tasksRunning || notice !== noticeShown) render();
   }, 1000);
   const initialRevision = revision;
   void desktop

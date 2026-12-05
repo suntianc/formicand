@@ -440,12 +440,13 @@ function createReleaseUpdateHost(options) {
     if (active) throw new Error("另一次更新操作正在进行，请稍后重试。");
     active = true;
     // Only stopping the backend locks the page and quitting; a slow download leaves both free.
-    publish({ busy: true, applying: false, error: undefined, blocked: undefined });
+    publish({ busy: true, applying: false, error: undefined });
+    let blocked = false;
     try {
       await operation();
     } catch (error) {
       // A running task is a reason to wait, not a failed update: the prepared update stays offered.
-      if (error?.code === "tasks_running") publish({ blocked: true });
+      if (error?.code === "tasks_running") blocked = true;
       else {
         const message =
           typeof error?.message === "string" && error.message ? error.message : "更新未完成，请稍后重试。";
@@ -456,7 +457,8 @@ function createReleaseUpdateHost(options) {
       active = false;
       publish({ busy: false, applying: false });
     }
-    return status();
+    // Told once, to the page that asked; a later status does not repeat it.
+    return blocked ? { ...status(), blocked: true } : status();
   }
 
   /**

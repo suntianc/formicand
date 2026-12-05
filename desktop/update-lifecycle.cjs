@@ -47,7 +47,11 @@ function idleCheck({ backend, action = "更新 Formicand", fetchImpl = fetch }) 
   // resting resident Main does not count, so a finished conversation never blocks an update.
   async function assertIdle() {
     const payload = await get("/api/tasks");
-    if (!payload || !Array.isArray(payload.tasks) || typeof payload.turnActive !== "boolean")
+    if (
+      !payload ||
+      !Array.isArray(payload.tasks) ||
+      !["boolean", "undefined"].includes(typeof payload.turnActive)
+    )
       throw unavailable();
     const seen = new Set();
     for (const task of payload.tasks) {
@@ -63,6 +67,18 @@ function idleCheck({ backend, action = "更新 Formicand", fetchImpl = fetch }) 
       seen.add(task.taskId);
     }
     if (payload.turnActive || payload.tasks.some((task) => task.status === "running")) throw running();
+    if (payload.turnActive === false) return;
+    // A backend left running by an older App has no turnActive: ask each Task that has run instead.
+    for (const task of payload.tasks.filter((entry) => entry.activeRunId)) {
+      const detail = await get(`/api/tasks/${encodeURIComponent(task.taskId)}`);
+      if (
+        detail?.task?.taskId !== task.taskId ||
+        !taskStatuses.has(detail?.task?.status) ||
+        typeof detail?.runtime?.active !== "boolean"
+      )
+        throw unavailable();
+      if (detail.task.status === "running" || detail.runtime.active) throw running();
+    }
   }
 
   return assertIdle;
