@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandConfigPath, readFormicandConfig, type FormicandConfig } from "../runtime/config.js";
 import { withFileLock } from "../storage/file-lock.js";
-import { testModelConnection } from "../runtime/model-connection.js";
 import {
   deleteProvider,
   providerDraft,
@@ -12,7 +11,7 @@ import {
   saveProviderModels,
   withActiveConnection
 } from "../runtime/model-providers.js";
-import { NEW_CONNECTION_PROFILE } from "../runtime/model-profile.js";
+import { NEW_CONNECTION_PROFILE } from "../runtime/connection-profile.js";
 import { availableModels as catalogModels } from "../runtime/model-catalog.js";
 import { modelLevels } from "../runtime/model-levels.js";
 import { modelsDevModel } from "../runtime/models-dev.js";
@@ -173,6 +172,7 @@ export function createModelSettings(
       const provider = draft(value);
       const model = typeof value.model === "string" ? value.model.trim() : "";
       const saved = provider.saved?.models.find((entry) => entry.id === model);
+      const { testModelConnection } = await import("../runtime/model-connection.js");
       return testModelConnection({
         ...(saved ?? NEW_CONNECTION_PROFILE),
         api: provider.api,

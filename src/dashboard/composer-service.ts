@@ -1,8 +1,5 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { ComposerReference, ResolvedReference } from "../runtime/composer-references.js";
 import {
   enabledMcpServers,
@@ -84,10 +81,13 @@ async function serverResources(name: string, config: McpServerConfig): Promise<C
   if (isHttpServer(config)) {
     const headers = resolveRecord(config.headers);
     if (!headers) return [];
+    const { StreamableHTTPClientTransport } =
+      await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
     transport = new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers } });
   } else {
     const env = resolveRecord(config.env);
     if (!env) return [];
+    const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
     transport = new StdioClientTransport({
       command: config.command,
       args: config.args ?? [],
@@ -96,6 +96,7 @@ async function serverResources(name: string, config: McpServerConfig): Promise<C
       stderr: "ignore"
     });
   }
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const client = new Client({ name: "formicand-composer", version: "1" });
   try {
     await client.connect(transport, { timeout: RESOURCE_TIMEOUT_MS });

@@ -58,6 +58,8 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
     ])
   );
   // Include setup behavior which can change without changing the installed binaries.
+  // The empty-directory process check in installSection.nsh runs only before a
+  // first install. It changes no installed file, host registration or update step.
   for (const file of [
     "electron-builder.base.cjs",
     "electron-builder.win.cjs",
