@@ -81,7 +81,9 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
             ? "<title>Done</title><p>Submitted " + new URL(req.url, "http://x").search + "</p>"
             : req.url === "/other"
               ? "<title>Other</title><p>Other page</p>"
-              : probe
+              : req.url === "/greet"
+                ? "<title>Greet</title><script>window.greeted = confirm('Hello?')</script>"
+                : probe
         );
       });
       let context, host;
@@ -124,6 +126,9 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
           });
         }
         context.setDefaultTimeout(10000);
+        // A page dialog holds its page until the Agent answers it. Playwright would dismiss it itself
+        // unless something listens.
+        context.on("dialog", () => {});
         const front = await context.newPage();
         await front.goto(url + "/other");
         const worker =
@@ -375,9 +380,6 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
         assert.equal(outside.ok, false);
         assert.match(outside.text, /只能上传项目或任务目录/);
 
-        // A page dialog holds its page until the Agent answers it. Playwright would dismiss it itself
-        // unless something listens.
-        tab.on("dialog", () => {});
         const asked = await run({ operation: "click", elementId: (await controls()).Ask });
         assert.match(asked.text, /确认框：「Sure\?」/);
         const held = await execute({ operation: "observe", pageId });
@@ -448,8 +450,8 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
         );
         assert.equal(front.url(), url + "/other");
         assert.deepEqual(await worker.evaluate(() => activations), []);
-        // The debugger lets go of the tab a few seconds after the last input: the extension can then
-        // attach to it again, which it cannot while its own session is still open.
+        // The debugger stays with a working tab while the Agent is idle, so the extension cannot attach
+        // to it a second time, and a dialog the page opens on its own still reaches the Agent.
         const reattach = () =>
           worker.evaluate(async () => {
             const working = (await chrome.tabs.query({})).find((t) => t.groupId >= 0);
@@ -462,9 +464,36 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
             await chrome.debugger.detach(target);
             return true;
           });
-        assert.equal(await reattach(), false);
         await new Promise((r) => setTimeout(r, 5500));
-        assert.equal(await reattach(), true);
+        assert.equal(await reattach(), false);
+        await tab.evaluate(() => setTimeout(() => (window.later = confirm("Later?")), 0));
+        const waitForDialog = async (id, text) => {
+          for (let i = 0; i < 40; i++) {
+            const result = await execute({ operation: "observe", pageId: id });
+            if (result.text.includes(text)) return result;
+            await new Promise((r) => setTimeout(r, 100));
+          }
+          assert.fail("没有看到对话框 " + text);
+        };
+        assert.match((await waitForDialog(pageId, "Later?")).text, /确认框：「Later\?」/);
+        await run({ operation: "dialog", accept: true });
+        assert.equal(await tab.evaluate(() => window.later), true);
+        // A page that asks as soon as it opens is answered the same way.
+        const greet = await execute({ operation: "open", url: url + "/greet" });
+        assert.ok(greet.ok, JSON.stringify(greet));
+        assert.match((await waitForDialog(greet.pageId, "Hello?")).text, /确认框：「Hello\?」/);
+        assert.ok((await execute({ pageId: greet.pageId, operation: "dialog", accept: true })).ok);
+        const greeting = context.pages().find((page) => page.url() === url + "/greet");
+        assert.equal(await greeting.evaluate(() => window.greeted), true);
+
+        // Once the Agent lets go of the browser, so does the debugger.
+        await task.close();
+        let released = false;
+        for (let i = 0; i < 40 && !released; i++) {
+          released = await reattach();
+          if (!released) await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.ok(released);
       } finally {
         await task.close();
         await context?.close();

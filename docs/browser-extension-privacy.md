@@ -10,7 +10,7 @@ The Formicand Chrome extension connects the current Chrome profile to the Formic
 
 - When a session uses the browser, the extension uses the URLs and titles of eligible open tabs to find pages. It follows navigation in a session’s working tabs so that observations refer to the current page.
 - When the session observes a working tab, the extension reads visible page text and supported controls. Results reflect the content displayed by the website. The extension filters recognized password, one-time-code, and payment-card input fields from its browser controls.
-- To click, type, press keys and scroll in a working tab, the extension connects Chrome’s debugger to that tab only while it acts and disconnects a few seconds later. It sends input events through this connection, and when the session asks for one, takes a screenshot of that tab’s visible area. Through it the extension also answers the page’s alert, confirm and prompt dialogs as the session chooses, and puts files the session uploads, which Formicand reads from the project or task folder, into the page’s file field instead of showing the file chooser. Chrome shows a bar saying the extension is debugging the browser; cancelling it stops this input for that tab.
+- To click, type, press keys and scroll in a working tab, the extension connects Chrome’s debugger to each working tab from when the tab is created until the session ends or the tab leaves it. It sends input events through this connection, and when the session asks for one, takes a screenshot of that tab’s visible area. Through it the extension also sees the alert, confirm and prompt dialogs the page opens, including ones it opens on its own, answers them as the session chooses, and puts files the session uploads, which Formicand reads from the project or task folder, into the page’s file field instead of showing the file chooser. Chrome shows a bar saying the extension is debugging the browser for as long as a working tab is connected; cancelling it stops this input for that tab.
 - When the session asks for a file a working tab downloads, the extension waits for that download, reports its saved location to Formicand, which copies it into the task folder, and then deletes the file and removes it from Chrome’s download list. Downloads the session did not ask for are not touched.
 - A working tab leaves a page without the page’s “leave this page?” question, which would otherwise bring Chrome to the front.
 - The extension stores the automatic connection setting, session connection state, and working tab and group identifiers in Chrome’s local extension storage.
@@ -41,7 +41,7 @@ Formicand Chrome 扩展把当前浏览器配置连接到同一台电脑上的 Fo
 
 - 会话使用浏览器时，扩展根据可访问的已打开标签页的网址和标题查找网页，并根据工作标签页的导航状态判断页面是否已变化。
 - 会话查看工作标签页时，扩展读取网页可见文字和受支持的控件。观察结果取决于网站当前显示的内容。扩展从可操作控件中排除能够识别的密码、一次性验证码和银行卡输入框。
-- 在工作标签页中点击、输入、按键和滚动时，扩展只在操作期间把 Chrome 调试接口连到该标签页，操作结束几秒后断开，这个连接只用来发送输入事件，在会话请求时截取该标签页的可见区域，按会话的选择回答网页的提示框、确认框和输入框，以及把会话要上传的文件（Formicand 从项目或任务目录读取）直接放进网页的文件框，不弹出选择文件窗口。连接期间 Chrome 会显示扩展正在调试浏览器的提示条，点击取消后扩展不再向该标签页发送这类输入。
+- 为了在工作标签页中点击、输入、按键和滚动，扩展从工作标签页建立起把 Chrome 调试接口连到该标签页，直到会话结束或标签页离开会话才断开，这个连接只用来发送输入事件，在会话请求时截取该标签页的可见区域，接收网页弹出的提示框、确认框和输入框（包括网页自己弹出的）并按会话的选择回答，以及把会话要上传的文件（Formicand 从项目或任务目录读取）直接放进网页的文件框，不弹出选择文件窗口。有工作标签页连着时 Chrome 一直显示扩展正在调试浏览器的提示条，点击取消后扩展不再向该标签页发送这类输入。
 - 会话要工作标签页下载的文件时，扩展等这次下载完成，把保存位置告诉 Formicand，由 Formicand 复制到任务目录，然后删除这个文件并从 Chrome 下载列表里移除。会话没有要的下载不受影响。
 - 工作标签页离开网页时不弹“确定离开此页”的确认，否则 Chrome 会切到前台。
 - 扩展在 Chrome 本机扩展存储中保留自动连接设置、会话连接状态，以及每个会话的标签组、工作标签页及其页面 ID 和来源标签页的标识。

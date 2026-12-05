@@ -1,6 +1,7 @@
 // Trusted mouse and keyboard input through Chrome's debugger API. Pages treat it like the user's
-// own input. A tab stays attached only while the Agent acts on it, so Chrome's "started debugging
-// this browser" bar disappears a few seconds after the last action.
+// own input. A working tab stays attached until it is no longer the Agent's, so a dialog its page
+// opens on its own reaches the Agent too; Chrome shows its "started debugging this browser" bar
+// meanwhile. Keeping a background tab rendering costs, so that runs only while the Agent acts.
 const idleMs = 5000;
 // A command the page never acknowledges fails instead of holding the Agent.
 const commandMs = 4000;
@@ -32,13 +33,9 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   if (method === "Page.javascriptDialogOpening" && tabs.has(source.tabId)) {
     const dialog = { type: params.type, message: params.message, defaultPrompt: params.defaultPrompt };
     dialogs.set(source.tabId, dialog);
-    clearTimeout(tabs.get(source.tabId).timer);
     for (const listener of dialogListeners) listener(source.tabId, dialog);
   }
-  if (method === "Page.javascriptDialogClosed" && dialogs.delete(source.tabId)) {
-    const entry = tabs.get(source.tabId);
-    if (entry) keepAlive(source.tabId, entry);
-  }
+  if (method === "Page.javascriptDialogClosed") dialogs.delete(source.tabId);
   // Acknowledged frames keep the screencast, and with it the tab's rendering, going.
   if (method === "Page.screencastFrame" && tabs.has(source.tabId))
     chrome.debugger
@@ -50,10 +47,12 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 
 // A background tab draws no frames, and Chrome holds mouse and key events until the next one.
 // A tiny screencast keeps it rendering; focus emulation lets keys take their default actions.
-async function keepRendering(tabId) {
-  await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true });
-  // Page events report the dialogs and file choosers the Agent's input opens.
-  await chrome.debugger.sendCommand({ tabId }, "Page.enable");
+async function render(tabId, on) {
+  await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: on });
+  if (!on) {
+    await chrome.debugger.sendCommand({ tabId }, "Page.stopScreencast");
+    return;
+  }
   await chrome.debugger.sendCommand({ tabId }, "Page.startScreencast", {
     format: "jpeg",
     quality: 1,
@@ -63,51 +62,85 @@ async function keepRendering(tabId) {
   });
 }
 
+// Starting and stopping run in order, so an action that comes as the tab goes idle keeps rendering.
+function setRendering(tabId, entry, on) {
+  entry.rendering = on;
+  entry.switching = entry.switching
+    .then(() => render(tabId, on))
+    .then(
+      () => true,
+      () => false
+    );
+  return entry.switching;
+}
+
 function keepAlive(tabId, entry) {
   clearTimeout(entry.timer);
-  // Detaching would leave an open dialog to the user and its page stuck.
-  if (entry.busy || dialogs.has(tabId)) return;
+  if (entry.busy || !entry.rendering) return;
   entry.timer = setTimeout(() => {
-    if (tabs.get(tabId) !== entry) return;
-    tabs.delete(tabId);
-    chrome.debugger.detach({ tabId }).catch(() => {
-      /* The tab closed or the user already ended debugging. */
-    });
+    if (tabs.get(tabId) === entry && !entry.busy) void setRendering(tabId, entry, false);
   }, idleMs);
 }
 
-/** Attaches to the tab unless the user declined it; returns false when trusted input is unavailable. */
-export async function attachInput(tabId) {
+/** Attaches to a working tab unless the user declined it; it stays attached until `detachInput`. */
+export async function watchTab(tabId) {
   if (declined.has(tabId)) return false;
   let entry = tabs.get(tabId);
   if (!entry) {
     entry = {
       busy: 0,
+      rendering: false,
       ready: chrome.debugger
         .attach({ tabId }, "1.3")
-        .then(() => keepRendering(tabId))
+        // Page events report the dialogs and file choosers of the page.
+        .then(() => chrome.debugger.sendCommand({ tabId }, "Page.enable"))
         .then(() => new Promise((resolve) => setTimeout(resolve, settleMs)))
         .then(
           () => true,
           () => false
         )
     };
+    entry.switching = entry.ready;
     tabs.set(tabId, entry);
   }
-  keepAlive(tabId, entry);
   const attached = await entry.ready;
-  if (!attached && tabs.get(tabId) === entry) {
-    clearTimeout(entry.timer);
-    tabs.delete(tabId);
-  }
+  if (!attached && tabs.get(tabId) === entry) tabs.delete(tabId);
   return attached;
+}
+
+/** Attaches and keeps the tab rendering for input; returns false when trusted input is unavailable. */
+export async function attachInput(tabId) {
+  if (!(await watchTab(tabId))) return false;
+  const entry = tabs.get(tabId);
+  if (!entry) return false;
+  const rendering = entry.rendering ? entry.switching : setRendering(tabId, entry, true);
+  keepAlive(tabId, entry);
+  if (await rendering) return true;
+  if (tabs.get(tabId) === entry) entry.rendering = false;
+  return false;
+}
+
+/** Lets go of a tab that is no longer the Agent's; a dialog it has not answered goes to the user. */
+export function detachInput(tabId) {
+  const entry = tabs.get(tabId);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  tabs.delete(tabId);
+  dialogs.delete(tabId);
+  void entry.ready.then((attached) =>
+    attached
+      ? chrome.debugger.detach({ tabId }).catch(() => {
+          /* The tab closed or the user already ended debugging. */
+        })
+      : undefined
+  );
 }
 
 export function inputDeclined(tabId) {
   return declined.has(tabId);
 }
 
-/** Calls back with each dialog a page opens while the Agent is attached to it. */
+/** Calls back with each dialog a working page opens. */
 export function onDialog(listener) {
   dialogListeners.add(listener);
 }
@@ -139,8 +172,6 @@ export async function answerDialog(tabId, accept, text) {
     ...(text === undefined ? {} : { promptText: text })
   });
   dialogs.delete(tabId);
-  const entry = tabs.get(tabId);
-  if (entry) keepAlive(tabId, entry);
 }
 
 async function send(tabId, method, params) {
