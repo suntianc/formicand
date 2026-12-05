@@ -23,7 +23,7 @@ import { formicandConfigPath, readFormicandConfig, readHostFormicandConfig } fro
 import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
 import { availableModels as catalogModels, selectionLimits } from "../runtime/model-catalog.js";
 import { modelLevels, type ModelLevels } from "../runtime/model-levels.js";
-import { connectionProfile } from "../runtime/model-profile.js";
+import { connectionProfile } from "../runtime/connection-profile.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 import { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
 import { findSubagentCall, subagentWorkItems } from "../runtime/progress.js";

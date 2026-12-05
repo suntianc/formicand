@@ -3,15 +3,11 @@ import { proxyEnvironment } from "./http-transport.js";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { modelProviders, type ModelProviders } from "./model-providers.js";
-import { parseReasoningLevels } from "./model-profile.js";
+import { parseReasoningLevels } from "./connection-profile.js";
 import { parseAutoLimits } from "./model-limits.js";
 import { validateRoleModelConfig, type RoleModelConfig } from "./role-models.js";
 import { parseUtilityModel, type UtilityModelSettings } from "./utility-model.js";
-import {
-  normalizeModelApi,
-  normalizeContextWindow,
-  type RuntimeSettingsConfig
-} from "./runtime-settings.js";
+import { normalizeModelApi, normalizeContextWindow, type RuntimeSettingsConfig } from "./runtime-settings.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 import {
   applyHostCredentials,

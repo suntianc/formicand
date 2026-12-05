@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createHttpTransport, proxyEnvironment, type HttpProxyConfig } from "./http-transport.js";
 import { endpointLevels } from "./model-levels.js";
 import { applyEndpointLimits, endpointLimits, type EndpointLimits } from "./model-limits.js";
-import { requestBaseUrl, type ConnectionProfile } from "./model-profile.js";
+import { requestBaseUrl, type ConnectionProfile } from "./connection-profile.js";
 import type { FormicandModelApi, PiThinkingLevel } from "./runtime-settings.js";
 
 type CatalogInput = HttpProxyConfig & {

@@ -1,5 +1,4 @@
 import { firstMainExchange } from "../runtime/main-message-edit.js";
-import { roleCompletion } from "../runtime/model-connection.js";
 import type { ResolvedModelRole } from "../runtime/role-models.js";
 import { withFallbackModel } from "../runtime/session-summary.js";
 import { writeSessionTitle } from "../runtime/session-title.js";
@@ -21,10 +20,6 @@ export function createSessionTitles(ports: {
   saveTitle(taskId: string, title: string): Promise<void>;
 }) {
   const tried = new Set<string>();
-  const model = (selection: ResolvedModelRole) => ({
-    complete: roleCompletion(selection),
-    contextWindow: selection.profile.contextWindow
-  });
 
   async function nameConversation(location: TaskLocation): Promise<void> {
     const { task, workspaceRoot } = location;
@@ -46,6 +41,11 @@ export function createSessionTitles(ports: {
         error instanceof Error ? error.message : String(error)
       );
     }
+    const { roleCompletion } = await import("../runtime/model-connection.js");
+    const model = (selection: ResolvedModelRole) => ({
+      complete: roleCompletion(selection),
+      contextWindow: selection.profile.contextWindow
+    });
     const { complete } = withFallbackModel(utility && model(utility), model(ports.mainModel(location)));
     const title = await writeSessionTitle(exchange, complete);
     if (title) await ports.saveTitle(task.taskId, title);

@@ -37,6 +37,7 @@ scripts/browser-handoff/extension/  两个平台共用的浏览器扩展，_loca
 desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome 应用商店版和随包扩展的本机通信宿主
 scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项
 scripts/windows-nsis/installer.nsh  Windows 首次安装时在目标卷解压并移动顶层文件和目录
+scripts/windows-nsis/installSection.nsh  空目录首次安装的进程检查，覆盖安装沿用上游检查
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
@@ -344,7 +345,9 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
 
-Windows 首次安装到空目录时，安装器调用支持 LZMA 的系统 `tar.exe` 解压到目标卷，检查退出码后通过重命名将文件和目录移到位。系统缺少对应解码器、已有安装、自动更新和目标目录含有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次启动前逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
+Windows 首次安装时，安装器确认没有已注册的旧版、目标目录为空或尚未创建后，跳过 PowerShell 进程扫描。覆盖安装仍会检查正在运行的程序。首次解压前再次检查目录，调用支持 LZMA 的系统 `tar.exe` 解压到目标卷，检查退出码后通过重命名将文件和目录移到位。系统缺少对应解码器、已有安装、自动更新和目标目录含有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次启动前逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
+
+桌面后端启动时只需读取[连接配置](../src/runtime/connection-profile.ts)。模型探测和会话操作按需加载 Pi 模型目录及 SDK，MCP 资源和代理传输也在第一次使用时加载。
 
 Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构建机需要 Python、Visual Studio C++ 桌面工具链以及包含 C++/WinRT 的 Windows SDK，安装包用户使用随包二进制。宿主通过 `nativeMotionKinds` 公布可原生播放的类型，模块不可用时页面沿用 Web 动效。
 

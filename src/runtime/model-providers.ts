@@ -6,7 +6,7 @@ import {
   NEW_CONNECTION_PROFILE,
   parseConnectionProfile,
   type ConnectionProfile
-} from "./model-profile.js";
+} from "./connection-profile.js";
 import { offeredLevels } from "./model-levels.js";
 import { modelsDevModel } from "./models-dev.js";
 import { normalizeContextWindow, normalizeModelApi, type FormicandModelApi } from "./runtime-settings.js";

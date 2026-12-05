@@ -1,7 +1,7 @@
 import { RequestInputError } from "../domain/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections, type ModelConnection } from "./model-providers.js";
-import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./model-profile.js";
+import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./connection-profile.js";
 import { fitLevel, offeredLevels } from "./model-levels.js";
 import { resolve } from "node:path";
 import {

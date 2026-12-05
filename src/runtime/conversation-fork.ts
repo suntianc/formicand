@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { currentMainSession } from "./main-message-edit.js";
 import { mainContextPaths, persistMainSessionContext } from "./main-context.js";
 import { copyToolResultArchives, sessionDataDirectory } from "./session-tool-results.js";
@@ -32,6 +31,7 @@ export async function copyMainConversation(
   if (!session || !reply) return false;
   const directory = join(target.root, target.taskId, "sessions", "main", "pi");
   await mkdir(directory, { recursive: true, mode: 0o700 });
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const fork = SessionManager.open(session.getSessionFile()!, directory);
   const sessionFile = fork.createBranchedSession(reply.id)!;
   await copyToolResultArchives(sessionDataDirectory(session), directory, fork.getEntries());
