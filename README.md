@@ -50,8 +50,8 @@ Formicand pairs a general-purpose multi-agent runtime with **domain-specific wor
 | Platform                      | Desktop App                          | Computer Use                                              |
 | ----------------------------- | ------------------------------------ | --------------------------------------------------------- |
 | **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Available (browser + desktop)                             |
-| **Windows 10 / 11 x64**       | From source & NSIS build (tray mode) | In development (browser & tab handoff ready; desktop WIP) |
-| **Linux x64**                 | Experimental from source (AppImage)  | Not yet (isolated browser available)                      |
+| **Windows 10 / 11 x64**       | Beta installer (unsigned, tray mode) | In development (browser & tab handoff ready; desktop WIP) |
+| **Linux x64**                 | Experimental beta (AppImage)         | Not yet (isolated browser available)                      |
 
 ---
 
@@ -105,7 +105,9 @@ Observe shows delivery stages, pending work and live Main and Subagent activity 
 
 ### Install
 
-Building from source requires **Node.js ≥ 22.19.0**, **npm** and **Git**. The public desktop beta targets Apple Silicon Macs running macOS 14+. For Windows and Linux development builds, see the [desktop packaging guide](docs/development.md#打包和发布).
+Download installers from [GitHub Releases](https://github.com/suntianc/formicand/releases). All are betas: a DMG for Apple Silicon Macs on macOS 14+, a Windows x64 installer, and an experimental Linux x64 AppImage.
+
+You can also run from source, which requires **Node.js ≥ 22.19.0**, **npm** and **Git**. To package for each platform yourself, see the [desktop packaging guide](docs/development.md#打包和发布).
 
 ```sh
 git clone https://github.com/suntianc/formicand.git
@@ -117,7 +119,8 @@ npm run desktop   # Desktop App (development mode)
 
 > [!NOTE]
 >
-> - **macOS DMG**: On an Apple Silicon Mac, `npm run desktop:dist` builds a DMG in `release/`. Drag the App into Applications. It is ad-hoc signed and not notarized; allow first launch under **System Settings → Privacy & Security** as [Apple describes](https://support.apple.com/102445).
+> - **macOS DMG**: Open the DMG and drag the App into Applications. Release builds are signed with the Formicand release certificate and not notarized; allow first launch under **System Settings → Privacy & Security** as [Apple describes](https://support.apple.com/102445). Later updates install from inside the App. A DMG you build with `npm run desktop:dist` is ad-hoc signed and cannot update itself.
+> - **Windows installer**: Beta installers are unsigned. When SmartScreen reports an unknown publisher, choose **More info → Run anyway**.
 > - **Windows desktop client**: Closing the main window sends it to the system tray. Click the Formicand tray icon to restore, or right-click and select **Quit Formicand** to exit.
 
 ### Connect a model
