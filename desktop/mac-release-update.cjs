@@ -167,10 +167,15 @@ async function stageMacBundle({ archive, target, version, run = execute }) {
     if (stdout.trim() !== version) throw new Error("The update archive carries a different version");
     // The first run of a new App waits seconds for the system's scan of the whole bundle. Running it once
     // now, while the old App still serves, moves that wait out of the restart; the result survives the swap.
-    await run(path.join(next, "Contents/MacOS", target.executable), ["-e", ""], {
-      env: { ELECTRON_RUN_AS_NODE: "1" },
-      timeout: 120_000
-    });
+    // It only saves time: if it fails, the restart pays the scan instead.
+    try {
+      await run(path.join(next, "Contents/MacOS", target.executable), ["-e", ""], {
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+        timeout: 120_000
+      });
+    } catch (error) {
+      console.warn("新版本 App 没能提前运行，重启时会多等系统扫描", error?.message);
+    }
     return stage;
   } catch (error) {
     await fs.rm(stage, { recursive: true, force: true });

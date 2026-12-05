@@ -351,6 +351,7 @@ async function macInstall(t, options = {}) {
     }
     if (command === "/usr/bin/codesign" && options.foreign) throw new Error("failed to satisfy requirement");
     if (command === "/usr/bin/plutil") return { stdout: (options.bundleVersion ?? "0.1.4") + "\n" };
+    if (options.warmFails && command.endsWith("/Contents/MacOS/Formicand")) throw new Error("timed out");
     return { stdout: "" };
   };
   const installation = await installed(t, {
@@ -430,6 +431,15 @@ test("a certificate-signed Mac App downloads, checks the new App's signature and
   assert.deepEqual(commands[warmed]?.slice(1), ["-e", ""], "the new App runs once before the restart");
   assert.ok(warmed > commands.findIndex((command) => command[0] === "/usr/bin/plutil"));
   assert.equal(host.status().updated, true);
+});
+
+test("a new Mac App that cannot run ahead of the restart still installs", async (t) => {
+  const { host, calls, userData } = await macInstall(t, { warmFails: true });
+  await host.check({});
+  await host.apply();
+  assert.equal(calls.at(-1), "quit");
+  assert.equal(host.status().updated, true);
+  await assert.rejects(stat(join(userData, "updates", "mac-update-failed")), { code: "ENOENT" });
 });
 
 test("a Mac App signed ad hoc, or a release without its archive, opens the release page", async (t) => {

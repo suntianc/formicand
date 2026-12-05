@@ -604,14 +604,15 @@ export async function serveBackend(claimToken?: string, executable = process.exe
     const started = performance.now();
     void application
       .stop()
+      // console.log drops a failed write, so a full disk cannot turn a clean teardown into a failed one.
       .then((steps) =>
-        process.stdout.write(
+        console.log(
           JSON.stringify({
             at: new Date().toISOString(),
             stage: "backend_teardown",
             elapsedMs: Math.round(performance.now() - started),
             steps
-          }) + "\n"
+          })
         )
       )
       .then(() => closeStopObserver?.())
