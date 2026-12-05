@@ -97,7 +97,14 @@ async function connectBackend(paths, settings, executable = process.execPath, tr
   const entry = path.join(paths.appRoot, "dist/src/cli/backend.js");
   const { startBackend, stopBackend } = await import(pathToFileURL(entry).href);
   if (trace) env.FORMICAND_STARTUP_ATTEMPT = trace.id;
-  const status = await startBackend(env, paths.appRoot, runtime, trace?.mark);
+  const trial = process.listenerCount("formicand-windows-trial-backend") > 0;
+  const status = await startBackend(
+    env,
+    paths.appRoot,
+    runtime,
+    trace?.mark,
+    trial ? (attempt) => process.emit("formicand-windows-trial-backend", attempt) : undefined
+  );
   trace?.mark(status.state === "started" ? "port_ready" : "existing_port_ready");
   const instance = await readInstance(paths);
   if (

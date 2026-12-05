@@ -5,7 +5,7 @@ import { availableLocalHttpPort } from "../platform/local-http-port.js";
 import { once } from "node:events";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { observeBackendStop, requestBackendStop, clearBackendStop } from "../platform/backend-stop.js";
 import { backendStartupTrace } from "./backend-startup-trace.js";
 import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
@@ -144,7 +144,8 @@ export async function startBackend(
   env: NodeJS.ProcessEnv = process.env,
   cwd = process.cwd(),
   executable = process.execPath,
-  onStage?: (stage: "lock_wait" | "lock_acquired" | "backend_spawned" | "waiting_for_owner") => void
+  onStage?: (stage: "lock_wait" | "lock_acquired" | "backend_spawned" | "waiting_for_owner") => void,
+  onTrialClaim?: (claimDigest: string) => void
 ): Promise<BackendStatus> {
   const paths = backendPaths(formicandHome(env));
   onStage?.("lock_wait");
@@ -170,6 +171,7 @@ export async function startBackend(
       }
       const claimToken = randomBytes(32).toString("hex");
       const instanceToken = env.FORMICAND_API_TOKEN?.trim() || randomBytes(32).toString("hex");
+      onTrialClaim?.(tokenDigest(claimToken));
       const claim: BackendStarting = {
         version: 1,
         token: claimToken,
@@ -212,6 +214,32 @@ export async function startBackend(
     // eslint-disable-next-line no-restricted-syntax -- 无论启动成败都放弃归属记录；记录残留由下一次启动按 pid 存活检查回收
     await removeBackendStarting(paths, prepared.claim.token).catch(() => undefined);
   }
+}
+
+function tokenDigest(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/** Revoke only this trial's pending startup, or return the instance it already published. */
+export async function reclaimTrialStartup(env: NodeJS.ProcessEnv, claimDigest: string) {
+  const paths = backendPaths(formicandHome(env));
+  return withFileLock(
+    join(paths.runtimeDir, "backend-lifecycle"),
+    async () => {
+      const { value: claim } = await readBackendStarting(paths);
+      if (claim && tokenDigest(claim.token) === claimDigest) await removeBackendStarting(paths, claim.token);
+      const inspection = await inspectBackend(paths);
+      if (
+        !("instance" in inspection) ||
+        !inspection.instance ||
+        inspection.instance.claimDigest !== claimDigest
+      )
+        return;
+      if (inspection.state === "conflict") throw new BackendInstanceConflict(inspection.reason);
+      return { state: inspection.state, instance: inspection.instance };
+    },
+    { recoverDeadOwner: true, timeoutMs: LOCK_TIMEOUT_MS }
+  );
 }
 
 interface SpawnedBackend {
@@ -542,6 +570,7 @@ export async function serveBackend(claimToken?: string, executable = process.exe
     version: 1,
     backendId: identity.backendId,
     createdAt: identity.createdAt,
+    claimDigest: tokenDigest(claimToken),
     pid: process.pid,
     port,
     url: application.dashboardUrl,

@@ -12,12 +12,26 @@ if ((Test-Path -LiteralPath $Destination) -or (Test-Path -LiteralPath $extension
 }
 
 $hookLog = Join-Path $env:TEMP 'Formicand-browser-host-error.log'
+$nativeTar = Join-Path $env:WINDIR 'System32\tar.exe'
+$canStage = (Test-Path -LiteralPath $nativeTar) -and ((& $nativeTar --version) -match 'liblzma/')
 $round = 0
 function Invoke-Installer {
   $script:round++
   Write-Host "NSIS install #$script:round"
   Remove-Item -LiteralPath $hookLog -ErrorAction SilentlyContinue
-  (Start-Process -FilePath $Installer -ArgumentList "/S /D=$Destination" -Wait -PassThru).ExitCode
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $process = Start-Process -FilePath $Installer -ArgumentList "/S /D=$Destination" -PassThru
+  $stage = Join-Path $Destination '.formicand-installing'
+  $sawStage = $false
+  while (!$process.WaitForExit(100)) {
+    if (!$sawStage) { $sawStage = [IO.Directory]::Exists($stage) }
+  }
+  $code = $process.ExitCode
+  Write-Host ("NSIS install #{0} exited {1} after {2:N1}s" -f $script:round,$code,$timer.Elapsed.TotalSeconds)
+  if ($code -eq 0 -and $sawStage -ne ($script:round -eq 1 -and $canStage)) {
+    throw "Unexpected extraction path for install #$script:round"
+  }
+  return $code
 }
 
 function Install-AndCheckHost {
@@ -48,6 +62,15 @@ function Install-AndCheckHost {
 # Check before first launch. A locked extension file must fail a silent upgrade;
 # retrying after release must restore the extension and the missing registration.
 Install-AndCheckHost
+# Check the first install before an upgrade can repair a missing file.
+$payload = (Get-Item -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'win-unpacked')).FullName
+foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File -Force) {
+  $relative = $file.FullName.Substring($payload.Length + 1)
+  $installed = Get-FileHash -LiteralPath (Join-Path $Destination $relative)
+  if ($installed.Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+    throw "Installed payload differs from the directory package: $relative"
+  }
+}
 Remove-Item -LiteralPath $keys[0]
 Set-Content -LiteralPath (Join-Path $extension '_locales\en\messages.json') -Value '{}'
 $installedManifest = Join-Path $extension 'manifest.json'

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { containsFilePath, resolveFileTarget, resolveProtectedTarget } from "./file-path.js";
 
@@ -12,6 +12,18 @@ import { containsFilePath, resolveFileTarget, resolveProtectedTarget } from "./f
  */
 export function formicandInstallRoot(): string {
   return resolve(fileURLToPath(new URL("../../../", import.meta.url)));
+}
+
+/** Installed Windows code releases share the base application's dependencies and bootstrap. */
+export function protectedInstallRoot(active: string): string {
+  const versions = dirname(active);
+  const base = dirname(versions);
+  return /^[a-f0-9]{32}$/.test(basename(active)) &&
+    basename(versions) === ".versions" &&
+    basename(base) === "app" &&
+    basename(dirname(base)) === "resources"
+    ? base
+    : active;
 }
 
 /**

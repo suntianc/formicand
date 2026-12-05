@@ -197,6 +197,8 @@ function createReleaseUpdateHost(options) {
   let target;
   let download;
   let macTarget;
+  const preparation = new AbortController();
+  const windowsBase = path.join(path.dirname(execPath), "resources", "app");
 
   const status = () => ({ ...state, progress: state.progress ? { ...state.progress } : null });
   function publish(patch) {
@@ -290,7 +292,7 @@ function createReleaseUpdateHost(options) {
   }
 
   async function find() {
-    if (platform === "darwin" || state.installMethod === "download") {
+    if (platform === "darwin" || releaseInstallMethod(platform, env) === "download") {
       const latest = await latestRelease(repository, fetchImpl);
       if (!latest || compareVersions(latest.version, manifest.version) <= 0) return undefined;
       if (platform !== "darwin") return latest;
@@ -309,12 +311,39 @@ function createReleaseUpdateHost(options) {
       return updaterStep("check", () => Promise.reject(error));
     }
     if (!result) throw new Error("这个安装包不支持自动更新，请到 GitHub 下载新版本。");
-    return result.isUpdateAvailable ? { version: result.updateInfo.version } : undefined;
+    if (!result.isUpdateAvailable) return undefined;
+    const { version, formicandCode } = result.updateInfo;
+    if (platform === "win32" && formicandCode && compareVersions(version, manifest.version) > 0) {
+      try {
+        const { prepareWindowsCode } = require("./windows-code-update.cjs");
+        const code = await prepareWindowsCode({
+          info: formicandCode,
+          version,
+          base: windowsBase,
+          key: require("./windows-release-state.cjs").profileKey(userData),
+          repository,
+          fetchImpl,
+          updater: installer(),
+          signal: AbortSignal.any([preparation.signal, AbortSignal.timeout(180_000)])
+        });
+        if (code?.failed)
+          return {
+            version,
+            failed: true,
+            url: `https://github.com/${repository.owner}/${repository.repo}/releases/tag/v${version}`
+          };
+        if (code) return { version, code: code.id };
+      } catch (error) {
+        if (disposed) throw error;
+        console.warn("应用代码更新未能就绪，改用完整安装包", error.message);
+      }
+    }
+    return { version };
   }
 
   async function check() {
     // A download already running or finished belongs to the version found; the next start checks again.
-    if (download && target) return;
+    if ((download || target?.code) && target) return;
     publish({ phase: "checking", error: undefined, message: undefined });
     const found = await find();
     if (!found) {
@@ -324,10 +353,15 @@ function createReleaseUpdateHost(options) {
     }
     if (found.version !== target?.version) download = undefined;
     target = found;
-    const installMethod =
-      platform !== "darwin" ? state.installMethod : found.asset ? "installer" : "download";
+    const installMethod = found.failed
+      ? "download"
+      : platform !== "darwin"
+        ? releaseInstallMethod(platform, env)
+        : found.asset
+          ? "installer"
+          : "download";
     publish({ phase: "available", available: true, version: found.version, installMethod });
-    if (installMethod === "installer") void startDownload();
+    if (installMethod === "installer" && !found.code) void startDownload();
   }
 
   async function exclusive(isApply, operation) {
@@ -353,7 +387,7 @@ function createReleaseUpdateHost(options) {
 
   async function install() {
     publish({ phase: "updating", progress: null });
-    const [file] = await updaterStep("download", startDownload);
+    const [file] = target.code ? [] : await updaterStep("download", startDownload);
     if (disposed) throw new Error("Formicand 正在退出");
     // The new Mac App is unpacked and its signature checked while the backend still runs.
     let stage;
@@ -398,6 +432,21 @@ function createReleaseUpdateHost(options) {
             env
           )
         );
+      } else if (platform === "win32" && target.code) {
+        const { activate } = require("./windows-release-state.cjs");
+        const undo = activate(
+          windowsBase,
+          require("./windows-release-state.cjs").profileKey(userData),
+          target.code,
+          target.version,
+          manifest.version
+        );
+        try {
+          options.relaunch();
+        } catch (error) {
+          undo();
+          throw error;
+        }
       } else if (platform === "win32") {
         // The same switches electron-updater passes: the NSIS installer waits for this process to
         // exit, installs silently and starts the new version.
@@ -462,6 +511,7 @@ function createReleaseUpdateHost(options) {
     },
     async dispose() {
       disposed = true;
+      preparation.abort();
       clearInterval(timer);
     }
   };

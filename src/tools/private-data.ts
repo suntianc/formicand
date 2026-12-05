@@ -1,4 +1,5 @@
 import { containsFilePath } from "./file-path.js";
+import { protectedInstallRoot } from "./protected-paths.js";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { formicandHome } from "../../scripts/data-home.cjs";
@@ -161,11 +162,12 @@ export function installRefusal(
   projectDirectory: string,
   userHome: string = homedir()
 ): PrivateDataRefusal | undefined {
-  const root = resolve(installRoot);
+  const active = resolve(installRoot);
+  const root = protectedInstallRoot(active);
   const project = resolve(projectDirectory);
   if (containsFilePath(root, project) || containsFilePath(project, root)) return undefined;
   for (const { spelled, target } of namedPaths(input, root, userHome))
-    if (!INSTALL_READABLE.some((entry) => containsFilePath(join(root, entry), target)))
+    if (!INSTALL_READABLE.some((entry) => containsFilePath(join(active, entry), target)))
       return { path: spelled, pattern: "Formicand install", reason: installReason(spelled) };
   return undefined;
 }

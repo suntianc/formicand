@@ -196,6 +196,7 @@ const initialAppearance = initial?.appearance;
 const initialLanguage = initial?.language;
 const transportNonce = initial?.transportNonce;
 contextBridge.exposeInMainWorld("formicandDesktop", {
+  rendererReady: (backendId) => ipcRenderer.send("formicand:renderer-ready", backendId),
   capabilities,
   motion: capabilities?.nativeMotion
     ? {
