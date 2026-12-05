@@ -40,24 +40,34 @@ async function loadUpdatePreferences(userData) {
     if (error instanceof SyntaxError) console.warn("Formicand 更新设置无法读取，改用默认设置");
     value = normalize(undefined);
   }
+  // Saves run one after another, so a quick second toggle neither loses the first nor races its rename.
+  let queue = Promise.resolve();
+  async function write(input) {
+    const next = { ...value, ...validate(input) };
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const temporary = `${file}.${process.pid}.tmp`;
+    await fs.writeFile(
+      temporary,
+      JSON.stringify({
+        autoCheck: next.autoCheck,
+        autoDownload: next.autoDownload,
+        ...(next.skipped ? { skipped: next.skipped } : {})
+      }),
+      { mode: 0o600 }
+    );
+    await fs.rename(temporary, file);
+    value = next;
+    return { ...value };
+  }
   return {
     view: () => ({ ...value }),
-    async save(input) {
-      const next = { ...value, ...validate(input) };
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      const temporary = `${file}.${process.pid}.tmp`;
-      await fs.writeFile(
-        temporary,
-        JSON.stringify({
-          autoCheck: next.autoCheck,
-          autoDownload: next.autoDownload,
-          ...(next.skipped ? { skipped: next.skipped } : {})
-        }),
-        { mode: 0o600 }
+    save(input) {
+      const saved = queue.then(() => write(input));
+      queue = saved.then(
+        () => undefined,
+        () => undefined
       );
-      await fs.rename(temporary, file);
-      value = next;
-      return { ...value };
+      return saved;
     }
   };
 }

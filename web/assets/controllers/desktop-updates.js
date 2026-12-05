@@ -64,7 +64,8 @@ export function installDesktopUpdates({ host } = {}) {
   const skipped = () => Boolean(target()) && preferences().skipped === target();
   const downloading = () => state.phase === "updating" && !state.applying;
   // With automatic downloads, an installable release goes straight to the pill.
-  const downloadsItself = () => !source() && !opensPage() && preferences().autoDownload;
+  const downloadsItself = () =>
+    !source() && !opensPage() && preferences().autoCheck && preferences().autoDownload;
 
   function progressText() {
     const { downloaded, total } = state.progress ?? {};

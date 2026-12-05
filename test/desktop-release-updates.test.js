@@ -634,3 +634,23 @@ test("unreadable update preferences fall back to the defaults and are rewritten 
     skipped: "0.1.4"
   });
 });
+
+test("a version skipped after it downloaded is not installed on quit, and manual checks respect automatic checks off", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls } = await installed(t, {
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  await host.check({});
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  await settled(host);
+  assert.equal(host.status().prepared, true);
+  await host.setPreferences({ skipped: "0.1.4" });
+  assert.equal(await host.installOnQuit(), false);
+  assert.deepEqual(calls, []);
+
+  const quiet = fakeUpdater();
+  const off = await installed(t, { host: { platform: "win32", loadUpdater: () => quiet.updater } });
+  await off.host.setPreferences({ autoCheck: false });
+  assert.equal((await off.host.check({})).phase, "available");
+  assert.deepEqual(quiet.calls, ["check"]);
+});

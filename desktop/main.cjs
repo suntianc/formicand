@@ -788,7 +788,8 @@ app.on("before-quit", (event) => {
     startupQuit.abort();
     await startupPromise;
     // A prepared update the person put off installs now; a running task keeps it for the next quit.
-    await updates?.installOnQuit();
+    // Unsaved drafts the person chose to drop would only refuse it again, after waiting for the page.
+    if (saved) await installBeforeQuit();
     await updates?.dispose();
     // The backend keeps serving, and with it every task it already accepted.
     // Revoking the host approval cannot block quitting; the approval dies with this process.
@@ -800,7 +801,29 @@ app.on("before-quit", (event) => {
     quitting = true;
     app.quit();
   })().catch((error) => {
+    // An update installed for this quit has stopped the backend; staying open would leave nothing working.
+    if (updates?.status().updated) {
+      quitting = true;
+      app.exit(0);
+      return;
+    }
     closing = false;
     dialog.showErrorBox("暂时无法退出", error.message);
   });
 });
+
+/** Installing while quitting never holds the quit longer than this. */
+async function installBeforeQuit(limitMs = 30_000) {
+  let timer;
+  const limit = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      console.warn("退出时安装 Formicand 更新超时，跳过这次安装");
+      resolve(false);
+    }, limitMs);
+  });
+  try {
+    return await Promise.race([updates?.installOnQuit() ?? false, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

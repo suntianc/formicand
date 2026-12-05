@@ -445,7 +445,15 @@ function createReleaseUpdateHost(options) {
 
   async function preparation() {
     if (staged) return;
-    publish({ phase: "updating", step: "download", progress: null });
+    // A check that finds a newer release mid-download replaces target; this preparation keeps its own.
+    const release = target;
+    publish({
+      phase: "updating",
+      step: "download",
+      progress: null,
+      error: undefined,
+      message: undefined
+    });
     const [file] = await updaterStep("download", startDownload);
     if (disposed) throw new Error("Formicand 正在退出");
     let stage;
@@ -455,13 +463,13 @@ function createReleaseUpdateHost(options) {
         stage = await updaterStep("stage", () =>
           stageMacBundle({
             archive: file,
-            target: target.mac,
-            version: target.version,
+            target: release.mac,
+            version: release.version,
             ...(run ? { run } : {})
           })
         );
       } catch (error) {
-        await markMacFailure(target.version);
+        await markMacFailure(release.version);
         await fs.rm(file, { force: true });
         throw error;
       }
@@ -470,13 +478,13 @@ function createReleaseUpdateHost(options) {
         throw new Error("Formicand 正在退出");
       }
     }
-    staged = { file, stage };
+    staged = { file, stage, release };
     publish({ phase: "ready", step: undefined, prepared: true, progress: null });
   }
 
   /** The installer runs after this process exits; it reopens Formicand only when the person restarts now. */
   function startInstaller(relaunch) {
-    const { file, stage } = staged;
+    const { file, stage, release } = staged;
     if (platform === "darwin")
       return updaterStep("launch", () =>
         launch(
@@ -486,11 +494,11 @@ function createReleaseUpdateHost(options) {
             macSwapScript,
             "formicand-update",
             String(pid),
-            target.mac.bundle,
+            release.mac.bundle,
             stage,
             file,
             macFailure(),
-            target.version,
+            release.version,
             relaunch ? "1" : "0"
           ],
           env
@@ -531,7 +539,11 @@ function createReleaseUpdateHost(options) {
       await beforeApply(status(), { atQuit: !relaunch });
     } catch (error) {
       // Nothing was handed over, so the prepared update stays for the next restart or quit.
-      await recover();
+      try {
+        await recover();
+      } catch {
+        throw new Error("本地服务无法恢复，请重新打开 Formicand；配置和任务仍在用户数据目录。");
+      }
       throw error;
     }
     try {
@@ -570,8 +582,19 @@ function createReleaseUpdateHost(options) {
 
   /** With automatic downloads on, a found release that was not skipped downloads right after the check. */
   function downloadInBackground() {
-    const { autoDownload, skipped } = preferences();
-    if (!autoDownload || preparing || staged || disposed || state.updated || !state.available) return;
+    const { autoCheck, autoDownload, skipped } = preferences();
+    // A running check may still replace the release; it starts the download itself when it ends.
+    if (
+      !autoCheck ||
+      !autoDownload ||
+      active ||
+      preparing ||
+      staged ||
+      disposed ||
+      state.updated ||
+      !state.available
+    )
+      return;
     if (state.installMethod === "download" || state.version === skipped) return;
     // No caller waits for a background download, so its failure is published here.
     prepare().catch((error) => {
@@ -623,6 +646,8 @@ function createReleaseUpdateHost(options) {
     /** Called while quitting: install a prepared update without reopening; a refusal keeps it for later. */
     async installOnQuit() {
       if (!staged || active || state.updated || disposed) return false;
+      // A version skipped after it downloaded is not installed behind the person's back.
+      if (preferences().skipped === staged.release.version) return false;
       active = true;
       try {
         await commit(false);

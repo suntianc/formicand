@@ -248,10 +248,6 @@ body:has(#settings-entry:not([hidden])) .update-corner {
   box-shadow: var(--popover-shadow);
   color: var(--color-text);
 }
-.update-bar.is-entering,
-.update-pill.is-entering {
-  animation: update-corner-in var(--motion-enter) both;
-}
 .update-bar-icon {
   position: relative;
   flex: 0 0 auto;

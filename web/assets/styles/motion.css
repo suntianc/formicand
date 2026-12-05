@@ -84,6 +84,10 @@
   }
 }
 /* The update bar and pill rise into the lower-right corner (desktop-updates.js). */
+.update-bar.is-entering,
+.update-pill.is-entering {
+  animation: update-corner-in var(--motion-enter) both;
+}
 @keyframes update-corner-in {
   from {
     opacity: 0;
