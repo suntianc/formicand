@@ -52,11 +52,13 @@ export function installDesktopUpdates({ host } = {}) {
     if (disposed) return;
     const busy = pending || state.busy === true;
     const source = state.mode === "source";
-    // macOS installs only open the release page, so nothing restarts and nothing needs locking.
     const download = state.installMethod === "download";
     const preparing = applying || state.applying === true;
     const finished = Boolean(state.updated && !state.error);
-    lockEditors(Boolean(finished || (!download && (preparing || state.phase === "updating"))));
+    // An installed App locks only once the host stops the backend; downloading leaves the page usable.
+    lockEditors(
+      Boolean(finished || (source ? preparing || state.phase === "updating" : state.applying === true))
+    );
     const next = !source && state.available && state.version ? ` → ${state.version}` : "";
     section.querySelector("[data-update-version]").textContent = state.currentVersion
       ? ui`版本 ${state.currentVersion}${next}${source ? ui(" · 源码开发版") : ""}`

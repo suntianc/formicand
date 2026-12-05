@@ -38,7 +38,11 @@ async function installed(t, options = {}) {
     recover: async () => calls.push("recover"),
     quitForUpdate: () => calls.push("quit"),
     openExternal: async (url) => calls.push(["open", url]),
-    relaunch: (value) => calls.push(["relaunch", value]),
+    launch: async (command, args, env) => {
+      if (options.launchError) throw options.launchError;
+      calls.push(["launch", command, args, env]);
+    },
+    pid: 4242,
     ...options.host
   });
   t.after(() => host.dispose());
@@ -58,10 +62,6 @@ function fakeUpdater({ version = "0.1.4", available = true } = {}) {
     return new Promise((resolve, reject) => {
       finish = (files, error) => (error ? reject(error) : resolve(files));
     });
-  };
-  updater.install = (silent, run) => {
-    calls.push(["install", silent, run]);
-    return true;
   };
   return { updater, calls, finish: (files, error) => finish(files, error) };
 }
@@ -156,14 +156,24 @@ test("Windows downloads in the background and installs only after the host stops
   assert.equal(host.status().phase, "updating");
   fake.updater.emit("download-progress", { transferred: 50, total: 200 });
   assert.equal(host.status().progress.percent, 25);
+  // Downloading keeps the page and quitting free; only stopping the backend locks them.
+  assert.equal(host.status().applying, false);
   assert.deepEqual(calls, []);
   fake.finish(["C:\\fixture\\Formicand-0.1.4-win-x64.exe"]);
   const done = await applying;
   assert.equal(done.phase, "ready");
   assert.equal(done.updated, true);
-  assert.deepEqual(calls, ["prepare", "quit"]);
-  assert.deepEqual(fake.calls.at(-1), ["install", true, true]);
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call.slice(0, 3) : call)),
+    [
+      "prepare",
+      ["launch", "C:\\fixture\\Formicand-0.1.4-win-x64.exe", ["--updated", "/S", "--force-run"]],
+      "quit"
+    ]
+  );
   assert.ok(snapshots.some((value) => value.applying === true));
+  await assert.rejects(host.apply(), /正在重新打开/);
+  await assert.rejects(host.check({}), /正在重新打开/);
   // An updater error event without a listener would throw out of electron-updater.
   assert.doesNotThrow(() => fake.updater.emit("error", new Error("late failure")));
 });
@@ -182,10 +192,12 @@ test("a refused installation keeps the downloaded update for a later retry", asy
   await assert.rejects(host.apply(), /仍有任务正在运行/);
   assert.equal(host.status().phase, "error");
   assert.equal(host.status().available, true);
-  assert.equal(fake.calls.filter((call) => call[0] === "install").length, 0);
   refusal.refuse = false;
   await host.apply();
-  assert.deepEqual(calls, ["prepare", "prepare", "quit"]);
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call[0] : call)),
+    ["prepare", "recover", "prepare", "launch", "quit"]
+  );
   assert.equal(fake.calls.filter((call) => call === "download").length, 1);
 });
 
@@ -202,13 +214,43 @@ test("a failed download is retried by the next installation", async (t) => {
   assert.equal(fake.calls.filter((call) => call === "download").length, 2);
   fake.finish(["C:\\fixture\\installer.exe"]);
   await applying;
-  assert.deepEqual(calls, ["prepare", "quit"]);
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call[0] : call)),
+    ["prepare", "launch", "quit"]
+  );
+});
+
+test("updater failures reach the page as fixed messages without URLs or paths", async (t) => {
+  const fake = fakeUpdater();
+  const { host } = await installed(t, { host: { platform: "win32", loadUpdater: () => fake.updater } });
+  fake.updater.checkForUpdates = async () => {
+    throw Object.assign(
+      new Error("HttpError 500 https://github.com/x/latest.yml C:\\Users\\person\\AppData"),
+      {
+        code: "ERR_UPDATER_LATEST_VERSION_NOT_FOUND"
+      }
+    );
+  };
+  await assert.rejects(host.check({}), /^Error: 无法检查更新，请稍后重试。$/);
+  assert.doesNotMatch(JSON.stringify(host.status()), /https:|AppData/);
+  // A release without this platform's update file, such as a macOS-only release, is no update.
+  fake.updater.checkForUpdates = async () => {
+    throw Object.assign(new Error("Cannot find latest.yml"), { code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" });
+  };
+  assert.equal((await host.check({})).phase, "up-to-date");
+  fake.updater.checkForUpdates = async () => ({ isUpdateAvailable: true, updateInfo: { version: "0.1.4" } });
+  await host.check({});
+  const applying = host.apply();
+  await new Promise((resolve) => setImmediate(resolve));
+  fake.finish(undefined, new Error("ENOSPC C:\\Users\\person\\AppData\\Local\\formicand-updater"));
+  await assert.rejects(applying, /^Error: 更新下载失败，请稍后重试。$/);
+  assert.doesNotMatch(JSON.stringify(host.status()), /AppData/);
 });
 
 test("an installer that cannot start brings the backend back", async (t) => {
   const fake = fakeUpdater();
-  fake.updater.install = () => false;
   const { host, calls } = await installed(t, {
+    launchError: Object.assign(new Error("spawn EACCES C:\\Users\\person"), { code: "EACCES" }),
     host: { platform: "win32", loadUpdater: () => fake.updater }
   });
   await host.check({});
@@ -227,7 +269,16 @@ test("an AppImage is replaced in place and relaunched after this instance exits"
   await chmod(downloaded, 0o644);
   const fake = fakeUpdater();
   const { host, calls } = await installed(t, {
-    host: { platform: "linux", env: { APPIMAGE: appImage }, loadUpdater: () => fake.updater }
+    host: {
+      platform: "linux",
+      env: {
+        APPIMAGE: appImage,
+        APPDIR: "/tmp/.mount_old",
+        LD_LIBRARY_PATH: "/tmp/.mount_old/usr/lib:/opt/lib",
+        HOME: "/home/fixture"
+      },
+      loadUpdater: () => fake.updater
+    }
   });
   assert.equal(host.status().installMethod, "installer");
   await host.check({});
@@ -235,8 +286,12 @@ test("an AppImage is replaced in place and relaunched after this instance exits"
   await host.apply();
   assert.equal(await readFile(appImage, "utf8"), "new image");
   assert.equal((await stat(appImage)).mode & 0o777, 0o755);
-  assert.deepEqual(calls, ["prepare", ["relaunch", { execPath: appImage, args: [] }], "quit"]);
-  assert.equal(fake.calls.filter((call) => call[0] === "install").length, 0);
+  const [, launched, quit] = calls;
+  assert.equal(calls[0], "prepare");
+  assert.equal(quit, "quit");
+  assert.equal(launched[1], "/bin/sh");
+  assert.deepEqual(launched[2].slice(2), ["formicand-update", "4242", appImage]);
+  assert.deepEqual(launched[3], { LD_LIBRARY_PATH: "/opt/lib", HOME: "/home/fixture" });
 });
 
 test("an up-to-date installer reports no update and never downloads", async (t) => {

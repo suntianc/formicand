@@ -90,7 +90,7 @@ test("installed macOS App offers the release page without locking the editor", a
   }
 });
 
-test("installed Windows or Linux App updates in place and locks editing while installing", async ({
+test("installed Windows or Linux App updates in place and locks editing only while installing", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -102,6 +102,10 @@ test("installed Windows or Linux App updates in place and locks editing while in
     await expect(page.locator("[data-update-apply]")).toHaveText("更新并重启");
     await page.locator("[data-update-apply]").click();
     await expect(page.locator("[data-update-progress]")).toBeVisible();
+    // Downloading leaves the page usable; stopping the backend locks it.
+    await expect(page.locator("#settings-back")).toBeEnabled();
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
+    await page.evaluate(() => window.__updateStatus({ applying: true }));
     await expect(page.locator("#settings-back")).toBeDisabled();
     expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
     await page.evaluate(() => window.__finishUpdate());

@@ -1,5 +1,6 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
+const { spawn } = require("node:child_process");
 
 const versionPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const recheckMs = 6 * 60 * 60 * 1000;
@@ -75,6 +76,36 @@ function loadElectronUpdater() {
   return require("electron-updater").autoUpdater;
 }
 
+/** Resolve once the detached process has started, so a blocked start can still bring the backend back. */
+function launchDetached(command, args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: "ignore", env });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+// Updater errors carry feed XML, asset URLs, headers and install paths; the page only gets these.
+const updaterMessages = {
+  check: "无法检查更新，请稍后重试。",
+  download: "更新下载失败，请稍后重试。",
+  replace: "无法替换 AppImage，请到 GitHub 下载新版本。",
+  launch: "无法启动更新安装程序，请稍后重试。"
+};
+async function updaterStep(stage, operation) {
+  try {
+    return await operation();
+  } catch (error) {
+    console.warn(`Formicand 更新失败（${stage}）`, error?.code ?? "", error?.message);
+    if (stage === "replace" && ["EACCES", "EPERM", "EROFS"].includes(error?.code))
+      throw new Error("没有权限替换 AppImage，请把它放到可写的目录，或到 GitHub 下载新版本。");
+    throw new Error(updaterMessages[stage]);
+  }
+}
+
 /** The running AppImage is renamed over, so shortcuts keep their path and the old mount stays valid until exit. */
 async function replaceAppImage(downloaded, appImage) {
   const staged = path.join(path.dirname(appImage), `.${path.basename(appImage)}.update`);
@@ -84,11 +115,26 @@ async function replaceAppImage(downloaded, appImage) {
     await fs.rename(staged, appImage);
   } catch (error) {
     await fs.rm(staged, { force: true });
-    if (error.code === "EACCES" || error.code === "EPERM" || error.code === "EROFS")
-      throw new Error(`没有权限替换 ${appImage}，请把 AppImage 放到可写的目录，或到 GitHub 下载新版本。`);
     throw error;
   }
 }
+
+/** The new AppImage must not inherit the old mount's paths, which vanish when this instance exits. */
+function appImageEnvironment(env) {
+  const next = { ...env };
+  for (const name of ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "ELECTRON_RUN_AS_NODE"]) delete next[name];
+  if (env.APPDIR && next.LD_LIBRARY_PATH)
+    next.LD_LIBRARY_PATH = next.LD_LIBRARY_PATH.split(":")
+      .filter((entry) => entry && !entry.startsWith(env.APPDIR))
+      .join(":");
+  return next;
+}
+
+// A release without this platform's update file (a macOS-only release) is no update here.
+const absentUpdateCodes = new Set([
+  "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+  "ERR_UPDATER_NO_PUBLISHED_VERSIONS"
+]);
 
 /**
  * Installed builds follow published GitHub releases. Windows and AppImage builds download in the
@@ -103,7 +149,8 @@ function createReleaseUpdateHost(options) {
     recover,
     quitForUpdate,
     openExternal,
-    relaunch,
+    launch = launchDetached,
+    pid = process.pid,
     fetchImpl = fetch,
     loadUpdater = loadElectronUpdater,
     platform = process.platform,
@@ -187,7 +234,13 @@ function createReleaseUpdateHost(options) {
       const latest = await latestRelease(repository, fetchImpl);
       return latest && compareVersions(latest.version, manifest.version) > 0 ? latest : undefined;
     }
-    const result = await installer().checkForUpdates();
+    let result;
+    try {
+      result = await installer().checkForUpdates();
+    } catch (error) {
+      if (absentUpdateCodes.has(error?.code)) return undefined;
+      return updaterStep("check", () => Promise.reject(error));
+    }
     if (!result) throw new Error("这个安装包不支持自动更新，请到 GitHub 下载新版本。");
     return result.isUpdateAvailable ? { version: result.updateInfo.version } : undefined;
   }
@@ -210,9 +263,11 @@ function createReleaseUpdateHost(options) {
 
   async function exclusive(isApply, operation) {
     if (disposed) throw new Error("Formicand 正在退出");
+    if (state.updated) throw new Error("更新已安装，Formicand 正在重新打开。");
     if (active) throw new Error("另一次更新操作正在进行，请稍后重试。");
     active = true;
-    publish({ busy: true, applying: isApply, error: undefined });
+    // Only stopping the backend locks the page and quitting; a slow download leaves both free.
+    publish({ busy: true, applying: false, error: undefined });
     try {
       await operation();
     } catch (error) {
@@ -229,16 +284,32 @@ function createReleaseUpdateHost(options) {
 
   async function install() {
     publish({ phase: "updating", progress: null });
-    const files = await startDownload();
-    await beforeApply(status());
+    const [file] = await updaterStep("download", startDownload);
+    if (disposed) throw new Error("Formicand 正在退出");
+    publish({ applying: true });
     try {
+      await beforeApply(status());
       if (platform === "win32") {
-        // The NSIS installer waits for this process to exit, installs silently and starts the new version.
-        if (!installer().install(true, true)) throw new Error("无法启动更新安装程序，请稍后重试。");
+        // The same switches electron-updater passes: the NSIS installer waits for this process to
+        // exit, installs silently and starts the new version.
+        await updaterStep("launch", () => launch(file, ["--updated", "/S", "--force-run"], env));
       } else {
-        await replaceAppImage(files[0], env.APPIMAGE);
-        // Relaunching after exit keeps the new instance from losing the single-instance lock to this one.
-        relaunch({ execPath: env.APPIMAGE, args: [] });
+        await updaterStep("replace", () => replaceAppImage(file, env.APPIMAGE));
+        // Starting only after this process exits keeps the single-instance lock for the new version,
+        // and the waiting shell runs outside the old mount that disappears with this process.
+        await updaterStep("launch", () =>
+          launch(
+            "/bin/sh",
+            [
+              "-c",
+              'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2"',
+              "formicand-update",
+              String(pid),
+              env.APPIMAGE
+            ],
+            appImageEnvironment(env)
+          )
+        );
       }
     } catch (error) {
       try {

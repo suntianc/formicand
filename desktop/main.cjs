@@ -632,7 +632,6 @@ async function initializeUpdates(userData) {
       setTimeout(() => app.quit(), 100);
     },
     openExternal: (url) => shell.openExternal(url),
-    relaunch: (options) => app.relaunch(options),
     fetchImpl: (url, init) => net.fetch(url, init)
   });
   ipcMain.handle("formicand:update-status", (event) => {
