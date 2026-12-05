@@ -1,0 +1,138 @@
+const path = require("node:path");
+const fs = require("node:fs/promises");
+const { createWriteStream } = require("node:fs");
+const { createHash } = require("node:crypto");
+const { execFile } = require("node:child_process");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { promisify } = require("node:util");
+
+const execute = promisify(execFile);
+
+/**
+ * The App bundle this process runs from, when it can be replaced in place: not translocated, not on a
+ * mounted image, in a writable folder, and signed with a certificate that a later build can match.
+ */
+async function macInstallTarget({ execPath, run = execute }) {
+  const bundle = path.resolve(execPath, "../../..");
+  if (!bundle.endsWith(".app") || bundle.includes("/AppTranslocation/") || bundle.startsWith("/Volumes/"))
+    return undefined;
+  try {
+    await fs.access(path.dirname(bundle), fs.constants.W_OK);
+  } catch (error) {
+    if (["EACCES", "EPERM", "EROFS"].includes(error?.code)) return undefined;
+    throw error;
+  }
+  const { stdout = "", stderr = "" } = await run("/usr/bin/codesign", [
+    "--display",
+    "--requirements",
+    "-",
+    bundle
+  ]);
+  const requirement = /^designated => (.+)$/m.exec(`${stdout}\n${stderr}`)?.[1]?.trim();
+  // An ad-hoc signature names only its own code hash, which no other build can satisfy.
+  if (!requirement || requirement.startsWith("cdhash ")) return undefined;
+  return { bundle, requirement };
+}
+
+/** The archive and checksum a release publishes for in-place Mac updates, only from that release's own downloads. */
+function macUpdateAsset(release, { owner, repo }) {
+  const name = `Formicand-${release.version}-mac-arm64.zip`;
+  const prefix = `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(release.tag)}/`;
+  const find = (file) =>
+    Array.isArray(release.assets)
+      ? release.assets.find((asset) => asset?.name === file && asset.browser_download_url === prefix + file)
+      : undefined;
+  const archive = find(name);
+  const checksum = find(name + ".sha256");
+  if (!archive || !checksum) return undefined;
+  return {
+    name,
+    url: archive.browser_download_url,
+    checksumUrl: checksum.browser_download_url,
+    ...(Number.isSafeInteger(archive.size) && archive.size > 0 ? { size: archive.size } : {})
+  };
+}
+
+/** Download the archive and accept it only when it matches the SHA-256 the release lists for it. */
+async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress }) {
+  const listed = await fetchImpl(asset.checksumUrl, {
+    redirect: "follow",
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!listed.ok) throw new Error(`GitHub ${listed.status}`);
+  const expected = /^([a-f0-9]{64})[ \t]+\*?([^\r\n]+?)\s*$/i.exec(await listed.text());
+  if (!expected || expected[2] !== asset.name)
+    throw new Error("The checksum file does not name the update archive");
+  await fs.mkdir(directory, { recursive: true });
+  const file = path.join(directory, "mac-update.zip");
+  const partial = file + ".partial";
+  try {
+    const response = await fetchImpl(asset.url, { redirect: "follow" });
+    if (!response.ok || !response.body) throw new Error(`GitHub ${response.status}`);
+    const total = Number(response.headers.get("content-length")) || asset.size;
+    const hash = createHash("sha256");
+    let downloaded = 0;
+    await pipeline(
+      Readable.fromWeb(response.body),
+      async function* (source) {
+        for await (const chunk of source) {
+          hash.update(chunk);
+          downloaded += chunk.length;
+          onProgress(downloaded, total);
+          yield chunk;
+        }
+      },
+      createWriteStream(partial, { mode: 0o600 })
+    );
+    if (hash.digest("hex") !== expected[1].toLowerCase())
+      throw new Error("The update archive differs from its listed SHA-256");
+    await fs.rename(partial, file);
+  } finally {
+    await fs.rm(partial, { force: true });
+  }
+  return file;
+}
+
+/**
+ * Unpack beside the installed App, so the final swap is two renames on one volume, and keep the new
+ * App only if it is signed by the same certificate as this one and carries the release's version.
+ */
+async function stageMacBundle({ archive, target, version, run = execute }) {
+  const stage = await fs.mkdtemp(path.join(path.dirname(target.bundle), ".formicand-update-"));
+  try {
+    await run("/usr/bin/ditto", ["-x", "-k", archive, stage]);
+    const next = path.join(stage, "Formicand.app");
+    await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", `-R=${target.requirement}`, next]);
+    const { stdout } = await run("/usr/bin/plutil", [
+      "-extract",
+      "CFBundleShortVersionString",
+      "raw",
+      "-o",
+      "-",
+      path.join(next, "Contents/Info.plist")
+    ]);
+    if (stdout.trim() !== version) throw new Error("The update archive carries a different version");
+    return stage;
+  } catch (error) {
+    await fs.rm(stage, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/**
+ * Runs detached after this process exits: swap the bundles by rename, put the old one back if the new one
+ * cannot move in, drop the downloaded archive and open whichever App is in place. It also stops waiting
+ * on an unreaped zombie.
+ */
+const macSwapScript = [
+  'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done',
+  'if mv "$2" "$3/previous.app"; then',
+  '  mv "$3/Formicand.app" "$2" || mv "$3/previous.app" "$2"',
+  "fi",
+  'rm -rf "$3"',
+  'rm -f "$4"',
+  'exec /usr/bin/open "$2"'
+].join("\n");
+
+module.exports = { downloadMacUpdate, macInstallTarget, macSwapScript, macUpdateAsset, stageMacBundle };

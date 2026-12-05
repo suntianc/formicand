@@ -145,7 +145,7 @@ When finished, the folder will contain `hello.txt`.
 
 ### Update
 
-The Windows installer and the Linux AppImage check GitHub for newly published versions, prereleases included, and download them in the background. Choose **Update and restart** in Settings → About; Formicand installs once no task is running and reopens. Keep the AppImage in a writable folder. On macOS, **Download** opens the GitHub release page; install the new DMG over the existing App. For a source checkout, use `node scripts/update-source.mjs . desktop`.
+The Windows installer and the Linux AppImage check GitHub for newly published versions, prereleases included, and download them in the background. Choose **Update and restart** in Settings → About; Formicand installs once no task is running and reopens. Keep the AppImage in a writable folder. A macOS App dragged into Applications updates the same way: allow the first launch once under System Settings → Privacy & Security, and later updates need no approval and keep its Screen Recording and Accessibility permissions. Run from the DMG or the Downloads folder, **Download** opens the GitHub release page instead. For a source checkout, use `node scripts/update-source.mjs . desktop`.
 
 ### Data and backup
 

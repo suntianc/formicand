@@ -71,12 +71,14 @@ async function fixture(t, { notes } = {}) {
   git(["tag", "--no-sign", tag]);
   const commit = git(["rev-parse", "HEAD"]);
   const dmg = "Formicand-" + version + "-mac-arm64.dmg";
+  const archive = "Formicand-" + version + "-mac-arm64.zip";
   async function checksum(name) {
     const bytes = await readFile(join(root, "release", name));
     await writeFile(join(root, "release", name + ".sha256"), hash(bytes) + "  " + name + "\n");
   }
   async function pack(build = {}) {
     const sha256 = hash(await readFile(join(root, "release", dmg)));
+    const bytes = await readFile(join(root, "release", archive));
     await writeFile(
       join(root, "release", dmg + ".build.json"),
       JSON.stringify({
@@ -86,14 +88,17 @@ async function fixture(t, { notes } = {}) {
         commit,
         repository,
         sha256,
+        update: { name: archive, size: bytes.length, sha256: hash(bytes) },
         ...build
       })
     );
   }
   await writeFile(join(root, "release", dmg), "isolated fixture DMG payload");
+  await writeFile(join(root, "release", archive), "isolated fixture update archive");
   await checksum(dmg);
+  await checksum(archive);
   await pack();
-  return { root, env, git, commit, dmg, checksum, pack, options: { root, tag, repository } };
+  return { root, env, git, commit, dmg, archive, checksum, pack, options: { root, tag, repository } };
 }
 
 test("multi-platform release verifies both target receipts and checksums on the selected tag", async (t) => {
@@ -181,15 +186,16 @@ test("multi-platform release verifies both target receipts and checksums on the 
   await assert.rejects(verifyReleaseArtifacts(options), /provenance differs/);
 });
 
+const signature = (identifier) => ({
+  identifier,
+  mode: "adhoc",
+  cdHash: "a".repeat(40),
+  teamIdentifier: null,
+  hardenedRuntime: true,
+  audioInput: false
+});
+
 async function addSigningReport(f, changes = {}) {
-  const signature = (identifier) => ({
-    identifier,
-    mode: "adhoc",
-    cdHash: "a".repeat(40),
-    teamIdentifier: null,
-    hardenedRuntime: true,
-    audioInput: false
-  });
   const report = {
     version,
     mode: "adhoc",
@@ -212,14 +218,14 @@ test("beta manifest fingerprints actual payloads and binds a clean tag and DMG p
   assert.equal(result.version, version);
   assert.equal(result.prerelease, true);
   assert.deepEqual(result.source, { repository, commit: f.commit, tag });
-  assert.equal(result.artifacts.length, 3);
+  assert.equal(result.artifacts.length, 5);
   for (const artifact of result.artifacts) {
     const bytes = await readFile(join(f.root, "release", artifact.name));
     assert.equal(artifact.size, bytes.length);
     assert.equal(artifact.sha256, hash(bytes));
   }
   const verified = await verifyReleaseArtifacts(f.options);
-  assert.equal(verified.files.length, 5);
+  assert.equal(verified.files.length, 7);
   const notes = await readFile(result.notesPath, "utf8");
   assert.match(notes, /macOS 14/);
   assert.match(notes, /ad-hoc.*Developer ID/);
@@ -260,7 +266,7 @@ test("actual signing reports and their generated checksum are included in distri
   assert.ok(manifest.artifacts.some((artifact) => artifact.name === name + ".sha256"));
   const github = githubFixture();
   const result = await uploadReleaseDraft({ ...f.options, ...github, requireSigningReport: true });
-  assert.equal(result.uploaded, 7);
+  assert.equal(result.uploaded, 9);
   assert.ok(github.calls.at(-1).some((arg) => arg.endsWith(name)));
   const notes = await readFile(manifest.notesPath, "utf8");
   assert.match(notes, /实际模式：adhoc/);
@@ -282,6 +288,34 @@ test("invalid signing evidence cannot enter a release", async (t) => {
     await addSigningReport(f, invalid);
     await assert.rejects(writeReleaseArtifacts(f.options), /Mac signing report/);
   }
+});
+
+test("a release-certificate signature records its fingerprint and tells Mac users the App updates itself", async (t) => {
+  const f = await fixture(t);
+  const certificate = "d".repeat(40);
+  await addSigningReport(f, {
+    mode: "self-signed",
+    parent: { ...signature("io.github.suntianc.formicand"), mode: "self-signed", certificate }
+  });
+  const manifest = await writeReleaseArtifacts({ ...f.options, requireSigningReport: true });
+  assert.equal(manifest.mac.signing, "self-signed");
+  assert.equal(manifest.mac.certificate, certificate);
+  assert.match(await readFile(manifest.notesPath, "utf8"), /自签名发版证书.*App 内更新/);
+  await addSigningReport(f, {
+    mode: "self-signed",
+    parent: { ...signature("io.github.suntianc.formicand"), mode: "self-signed" }
+  });
+  await assert.rejects(writeReleaseArtifacts(f.options), /certificate fingerprint/);
+});
+
+test("the Mac update archive must match its checksum and the DMG build record", async (t) => {
+  const f = await fixture(t);
+  await writeFile(join(f.root, "release", f.archive), "replaced archive");
+  await assert.rejects(writeReleaseArtifacts(f.options), /checksum/);
+  await f.checksum(f.archive);
+  await assert.rejects(writeReleaseArtifacts(f.options), /DMG provenance/);
+  await f.pack();
+  await writeReleaseArtifacts(f.options);
 });
 
 test("dirty sources, foreign repositories and stale DMG provenance are rejected", async (t) => {
@@ -352,7 +386,7 @@ test("new beta upload creates only a prerelease draft with reviewed notes and al
   const github = githubFixture();
   const result = await uploadReleaseDraft({ ...f.options, ...github });
   assert.equal(result.draft, true);
-  assert.equal(result.uploaded, 5);
+  assert.equal(result.uploaded, 7);
   assert.deepEqual(
     github.calls.map((args) => args[1]),
     ["view", "create", "view", "upload"]

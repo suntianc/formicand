@@ -182,7 +182,7 @@ function macSigningReport(report, version) {
   const developerId = report?.mode === "developer-id";
   if (
     report?.version !== version ||
-    !["adhoc", "developer-id"].includes(report.mode) ||
+    !["adhoc", "self-signed", "developer-id"].includes(report.mode) ||
     report.developerId !== developerId ||
     report.strictVerified !== true ||
     report.minimumSystemVersion !== "14.0" ||
@@ -202,8 +202,12 @@ function macSigningReport(report, version) {
     throw new Error("Mac signing report is missing its verified App signature or permits audio input");
   if (developerId && (!signature.teamIdentifier || signature.teamIdentifier === "not set"))
     throw new Error("Mac signing report is missing its Developer ID team");
+  const certificate = report.mode === "self-signed" ? signature.certificate : undefined;
+  if (report.mode === "self-signed" && !/^[a-f0-9]{40}$/.test(certificate ?? ""))
+    throw new Error("Mac signing report is missing the release certificate fingerprint");
   return {
     signing: report.mode,
+    ...(certificate ? { certificate } : {}),
     developerId,
     notarized: report.notarized,
     minimumSystemVersion: report.minimumSystemVersion,
@@ -229,6 +233,7 @@ export async function inspectReleaseArtifacts({
     );
   const directory = resolve(root, "release");
   const dmg = "Formicand-" + metadata.version + "-mac-arm64.dmg";
+  const archive = "Formicand-" + metadata.version + "-mac-arm64.zip";
   const signingName = "Formicand-" + metadata.version + "-mac-arm64.signing.json";
   const hasSigning = await exists(join(directory, signingName));
   if (requireSigningReport && !hasSigning)
@@ -241,7 +246,7 @@ export async function inspectReleaseArtifacts({
       metadata.version
     );
   }
-  const names = [dmg, dmg + ".sha256", dmg + ".build.json"];
+  const names = [dmg, dmg + ".sha256", dmg + ".build.json", archive, archive + ".sha256"];
   const artifacts = await Promise.all(names.map((name) => fingerprint(directory, name)));
 
   for (const [platform, suffix] of Object.entries(installerSuffix)) {
@@ -303,6 +308,7 @@ export async function inspectReleaseArtifacts({
   }
   const lookup = (name) => artifacts.find((artifact) => artifact.name === name);
   await checkChecksum(directory, lookup(dmg));
+  await checkChecksum(directory, lookup(archive));
   const build = JSON.parse(await readFile(join(directory, dmg + ".build.json"), "utf8"));
   if (
     build.name !== dmg ||
@@ -310,7 +316,10 @@ export async function inspectReleaseArtifacts({
     build.version !== metadata.version ||
     build.commit !== metadata.commit ||
     build.repository !== sourceRepository ||
-    build.sha256 !== lookup(dmg).sha256
+    build.sha256 !== lookup(dmg).sha256 ||
+    build.update?.name !== archive ||
+    build.update.sha256 !== lookup(archive).sha256 ||
+    build.update.size !== lookup(archive).size
   )
     throw new Error("DMG provenance differs from the clean release tag or artifact");
   return {
@@ -339,7 +348,9 @@ export async function renderReleaseNotes(root, manifest) {
     MAC_SIGNING_NOTICE:
       manifest.mac?.developerId === true
         ? "此包使用 Developer ID 签名；公证与 Gatekeeper 安装仍须单独验收。"
-        : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。"
+        : manifest.mac?.signing === "self-signed"
+          ? "此包使用 Formicand 自签名发版证书签名，不含 Developer ID 签名或公证。首次打开需要在“系统设置 → 隐私与安全性”批准；之后可在 App 内更新。"
+          : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。"
   };
   notes = notes.replace(/\{\{(VERSION|TAG|REPOSITORY_URL|MAC_SIGNING_NOTICE)\}\}/g, (_, key) => values[key]);
   const name = releaseFiles(manifest.version).manifest;

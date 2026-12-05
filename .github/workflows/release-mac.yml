@@ -76,6 +76,8 @@ jobs:
     env:
       RELEASE_ALL_DESKTOP: ${{ (github.event_name == 'push' || inputs.all_desktop) && '1' || '0' }}
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      # The fixed self-signed release certificate keeps Mac permissions and in-place updates across versions.
+      MAC_SIGNING_CONFIGURED: ${{ secrets.MAC_SIGNING_P12 != '' && vars.CSC_NAME == '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,11 +97,33 @@ jobs:
         run: node scripts/release-draft.mjs check
       - uses: astral-sh/setup-uv@v6
       - run: npm ci
+      - name: Import the release signing certificate
+        if: env.MAC_SIGNING_CONFIGURED == 'true'
+        env:
+          MAC_SIGNING_P12: ${{ secrets.MAC_SIGNING_P12 }}
+          MAC_SIGNING_PASSWORD: ${{ secrets.MAC_SIGNING_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/formicand-signing.keychain-db"
+          keychain_password="$(uuidgen)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$MAC_SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$MAC_SIGNING_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          identity="$(security find-identity -p codesigning "$keychain" | awk '/^ *1\)/ { print $2; exit }')"
+          if [[ ! "$identity" =~ ^[0-9A-F]{40}$ ]]; then echo "No code signing identity in MAC_SIGNING_P12" >&2; exit 1; fi
+          echo "FORMICAND_MAC_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "FORMICAND_MAC_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
       - run: npm run desktop:dist
         env:
           CSC_NAME: ${{ vars.CSC_NAME }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      - name: Remove the signing keychain
+        if: always() && env.MAC_SIGNING_CONFIGURED == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/formicand-signing.keychain-db" || true
       - if: env.RELEASE_ALL_DESKTOP == '1'
         uses: actions/download-artifact@v4
         with:
@@ -122,6 +146,8 @@ jobs:
           path: |
             ${{ steps.release.outputs.dmg }}
             ${{ steps.release.outputs.checksum }}
+            release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.zip
+            release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.zip.sha256
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.dmg.build.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json.sha256
