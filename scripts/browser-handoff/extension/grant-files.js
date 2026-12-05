@@ -61,6 +61,11 @@ export function grantFiles(end) {
         });
       }
     },
-    discard: take
+    discard: take,
+    // A dialog that opened while the command waited for the page is why the page did not answer.
+    explain(tabId, error) {
+      const dialog = pendingDialog(tabId);
+      return dialog ? Error(describeDialog(dialog)) : error;
+    }
   };
 }

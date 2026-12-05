@@ -481,7 +481,11 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
         // A page that asks as soon as it opens is answered the same way.
         const greet = await execute({ operation: "open", url: url + "/greet" });
         assert.ok(greet.ok, JSON.stringify(greet));
-        assert.match((await waitForDialog(greet.pageId, "Hello?")).text, /确认框：「Hello\?」/);
+        // Its first observation reports the dialog, not the load it holds up.
+        assert.match(
+          (await execute({ operation: "observe", pageId: greet.pageId })).text,
+          /确认框：「Hello\?」/
+        );
         assert.ok((await execute({ pageId: greet.pageId, operation: "dialog", accept: true })).ok);
         const greeting = context.pages().find((page) => page.url() === url + "/greet");
         assert.equal(await greeting.evaluate(() => window.greeted), true);
