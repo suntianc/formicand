@@ -2,7 +2,6 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
-import { signAsync } from "@electron/osx-sign";
 
 const execute = promisify(execFile);
 
@@ -43,14 +42,10 @@ export function macPackagingEnvironment(source = process.env) {
  * build inside out. The designated requirement then names this certificate instead of one build's code
  * hash, which keeps macOS permissions and lets the installed App accept the next version in place.
  */
-export async function signWithReleaseCertificate({
-  appPath,
-  identity,
-  keychain,
-  entitlements,
-  sign = signAsync
-}) {
-  await sign({
+export async function signWithReleaseCertificate({ appPath, identity, keychain, entitlements, sign }) {
+  // Loaded only to sign: the release draft check imports this module before dependencies are installed.
+  const signApp = sign ?? (await import("@electron/osx-sign")).signAsync;
+  await signApp({
     app: appPath,
     identity,
     identityValidation: false,
