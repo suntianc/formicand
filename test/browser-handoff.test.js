@@ -68,10 +68,11 @@ test("uploads reject sibling directories, directory links outside the roots and 
   await writeFile(extra, "x");
   await assert.rejects(readUploads(scope, [extra, large]), /合计不能超过 20MB/);
 });
+const anyFrame = () => 8 * 1024 * 1024;
 test("handoff framing accepts split and joined messages up to 8 MiB", async () => {
   const stream = new PassThrough();
   const seen = [];
-  receiveHandoffFrames(stream, (message) => seen.push(message.length));
+  receiveHandoffFrames(stream, anyFrame, (message) => seen.push(message.length));
   const limit = 8 * 1024 * 1024;
   const frame = handoffFrame("x".repeat(limit - 2));
   for (const chunk of [
@@ -85,6 +86,23 @@ test("handoff framing accepts split and joined messages up to 8 MiB", async () =
   const invalid = Buffer.alloc(4);
   invalid.writeUInt32LE(limit + 1);
   stream.write(invalid);
+  await closed;
+});
+test("handoff framing takes only a small frame until the limit is raised", async () => {
+  const stream = new PassThrough();
+  const seen = [];
+  const limit = () => (seen.length ? anyFrame() : 1024);
+  receiveHandoffFrames(stream, limit, (message) => seen.push(message));
+  stream.write(handoffFrame({ key: "k" }));
+  stream.write(handoffFrame("x".repeat(4096)));
+  assert.equal(seen.length, 2);
+  const early = new PassThrough();
+  const fail = () => assert.fail("no frame expected");
+  receiveHandoffFrames(early, () => 1024, fail);
+  const closed = once(early, "close");
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(1025);
+  early.write(header);
   await closed;
 });
 test(
@@ -115,7 +133,7 @@ test(
         : new Promise((r) => {
             notify = r;
           });
-    receiveHandoffFrames(socket, (msg) => {
+    receiveHandoffFrames(socket, anyFrame, (msg) => {
       if (notify) {
         const r = notify;
         notify = null;

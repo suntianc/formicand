@@ -115,7 +115,10 @@ export function handoffFrame(value: unknown): Buffer {
   size.writeUInt32LE(data.length);
   return Buffer.concat([size, data]);
 }
-export function receiveHandoffFrames(socket: Socket, receive: (value: unknown) => void) {
+// The key frame is tiny, so an unauthenticated pipe client cannot make the backend hold megabytes.
+const helloFrameBytes = 1024;
+/** `limit` is read at each frame header, so a connection can raise it once trusted. */
+export function receiveHandoffFrames(socket: Socket, limit: () => number, receive: (value: unknown) => void) {
   const header = Buffer.alloc(4);
   let headerBytes = 0;
   let frame: Buffer | undefined;
@@ -129,7 +132,7 @@ export function receiveHandoffFrames(socket: Socket, receive: (value: unknown) =
         headerBytes += count;
         if (headerBytes < 4) return;
         const size = header.readUInt32LE();
-        if (!size || size > maxHandoffFrameBytes) {
+        if (!size || size > limit()) {
           socket.destroy();
           return;
         }
@@ -247,7 +250,8 @@ export class BrowserHandoff {
       this.sockets.delete(socket);
       if (page) this.disconnectPeer(page);
     });
-    receiveHandoffFrames(socket, (message) => {
+    const limit = () => (authenticated ? maxHandoffFrameBytes : helloFrameBytes);
+    receiveHandoffFrames(socket, limit, (message) => {
       if (!authenticated) {
         const hello = z
           .object({ key: z.literal(this.key) })
