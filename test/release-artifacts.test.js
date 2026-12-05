@@ -225,9 +225,22 @@ test("a prerelease without a Windows certificate ships the installer unsigned; a
       await assert.rejects(stage(), /stable release requires a signed Windows installer/);
       continue;
     }
+    const codeName = `Formicand-${release}-win-x64-code.cab`;
+    const codeDigest = createHash("sha512").update("fixture code").digest("base64");
+    const feed = join(staging, "latest.yml");
+    await writeFile(
+      feed,
+      (await readFile(feed, "utf8")) +
+        `formicandCode:\n  format: 1\n  runtime: "${"a".repeat(64)}"\n  name: ${codeName}\n  size: 12\n  digest: ${codeDigest}\n`
+    );
+    await writeFile(join(staging, codeName), "wrong bytes!");
+    await assert.rejects(stage(), /Windows code archive differs/);
+    await writeFile(join(staging, codeName), "fixture code");
     await stage();
     const receipt = join(f.root, "release", installer + ".build.json");
     const record = JSON.parse(await readFile(receipt, "utf8"));
+    assert.ok(record.updateFiles.some((entry) => entry.name === codeName));
+    assert.equal(await readFile(join(f.root, "release", codeName), "utf8"), "fixture code");
     assert.equal(record.windowsSigning, "unsigned");
     assert.equal(record.authenticode, undefined);
     const manifest = await writeReleaseArtifacts(f.options);

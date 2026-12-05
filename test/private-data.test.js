@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { join, resolve } from "node:path";
 import { privateDataRefusal } from "../dist/src/tools/private-data.js";
 
 const userHome = "/Users/example";
@@ -50,6 +51,17 @@ test("the directories Agents work in stay reachable", () => {
 
 test("nested tool input is searched", () => {
   assert.ok(refused({ edits: [{ path: "x", content: "see ~/.formicand/runtime" }] }));
+});
+
+test("versioned Windows installations protect the base and expose the active release's guides", async () => {
+  const { installRefusal } = await import("../dist/src/tools/private-data.js");
+  const base = resolve("fixture", "resources", "app");
+  const active = join(base, ".versions", "a".repeat(32));
+  const project = resolve("elsewhere");
+  for (const rel of ["package.json", "docs/README.md", ".versions/" + "b".repeat(32) + "/docs/README.md"])
+    assert.ok(installRefusal({ path: join(base, rel) }, active, project));
+  for (const rel of ["docs/README.md", ".pi/skills/computer-use/SKILL.md"])
+    assert.equal(installRefusal({ path: join(active, rel) }, active, project), undefined);
 });
 
 test("Formicand's own program is refused, except its skills and guides", async () => {

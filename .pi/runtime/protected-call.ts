@@ -1,5 +1,6 @@
 import {
   formicandInstallRoot,
+  protectedInstallRoot,
   configuredProtectedPaths,
   type ProtectedPaths
 } from "../../dist/src/tools/protected-paths.js";
@@ -18,7 +19,7 @@ export function taskProtectedPaths(projectDirectory: string): ProtectedPaths {
   // Installed skills are readable (see private-data) but are the user's
   // configuration, so a file tool never writes them.
   return configuredProtectedPaths(projectDirectory, process.env, [
-    formicandInstallRoot(),
+    protectedInstallRoot(formicandInstallRoot()),
     installedSkillRootNow()
   ]);
 }

@@ -29,7 +29,7 @@ const { createAppearanceHost } = require("./appearance.cjs");
 const { createLanguageHost } = require("./language.cjs");
 const { createFileOpener } = require("./file-open.cjs");
 const { followNativeTheme } = require("./system-theme.cjs");
-const { PRODUCT_NAME, APPLICATION_ID } = require("./product-name.cjs");
+const { PRODUCT_NAME } = require("./product-name.cjs");
 const { desktopCapabilities } = require("./host-capabilities.cjs");
 const { windowPolicy, windowOptions } = require("./window-policy.cjs");
 const {
@@ -71,11 +71,11 @@ const { createSettingsTargetGuard } = require("./settings-target.cjs");
 const { installBundledWeb } = require("./bundled-web.cjs");
 const { installBrowserHandoff } = require("./browser-handoff.cjs");
 const { homedir: browserHostHome } = require("node:os");
-const { desktopProfile } = require("./profile.cjs");
+const { desktopProfile, claimDesktop } = require("./profile.cjs");
 
 const profile = desktopProfile({
   isPackaged: app.isPackaged,
-  appRoot: app.getAppPath()
+  appRoot: app.isPackaged && process.platform === "win32" ? path.resolve(__dirname, "..") : app.getAppPath()
 });
 const mainWindowPolicy = windowPolicy();
 const background = backgroundMode();
@@ -133,13 +133,7 @@ const computerNavigation = createComputerNavigationGuard({
 const { createRendererFlush } = require("./renderer-flush.cjs");
 const documents = createRendererFlush(() => mainWindow);
 // Establish the stable profile before Chromium and the single-instance lock use it.
-app.setName(profile.name);
-app.setPath("userData", profile.userData);
-// The profile name separates the development build's runtime; people see the product name.
-app.setName(PRODUCT_NAME);
-if (process.platform === "win32")
-  app.setAppUserModelId(profile.development ? `${APPLICATION_ID}.dev` : APPLICATION_ID);
-const owner = app.requestSingleInstanceLock();
+const owner = claimDesktop(app, profile);
 if (!owner) app.quit();
 const credentialStorage =
   process.platform === "darwin"
@@ -590,6 +584,10 @@ ipcMain.handle("formicand:documents-ready", (event, requestId, saved) => {
   trust(event);
   documents.acknowledge(requestId, saved);
 });
+ipcMain.on("formicand:renderer-ready", (event, backendId) => {
+  trust(event);
+  if (backendId === selectedBackend?.backendId && backend) process.emit("formicand-windows-release-healthy");
+});
 async function initializeUpdates(userData) {
   updates = await createApplicationUpdateHost({
     profile,
@@ -629,6 +627,7 @@ async function initializeUpdates(userData) {
         restarting = false;
       }
     },
+    relaunch: () => app.relaunch(),
     quitForUpdate: () => {
       restarting = false;
       setTimeout(() => app.quit(), 100);
@@ -739,6 +738,7 @@ if (owner)
       await launchWindowBackend(mainWindow);
     })
     .catch((error) => {
+      if (process.emit("formicand-windows-trial-error", error)) return;
       dialog.showErrorBox("Formicand 无法启动", error.message);
       app.quit();
     });

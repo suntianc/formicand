@@ -17,4 +17,14 @@ function desktopProfile({ isPackaged, appRoot, env = process.env }) {
   };
 }
 
-module.exports = { desktopProfile };
+function claimDesktop(app, profile) {
+  if (app.hasSingleInstanceLock()) return true;
+  const { PRODUCT_NAME, APPLICATION_ID } = require("./product-name.cjs");
+  app.setName(profile.name);
+  app.setPath("userData", profile.userData);
+  app.setName(PRODUCT_NAME);
+  if (process.platform === "win32")
+    app.setAppUserModelId(profile.development ? `${APPLICATION_ID}.dev` : APPLICATION_ID);
+  return app.requestSingleInstanceLock();
+}
+module.exports = { desktopProfile, claimDesktop };

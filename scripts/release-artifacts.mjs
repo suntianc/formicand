@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { releaseAssetUrl, releaseRepository, validateRelease } from "./release-metadata.mjs";
 import { pinnedReleaseCertificate } from "./mac-signing.mjs";
+import { load } from "js-yaml";
 
 const execute = promisify(execFile);
 export const releaseFiles = (version) => ({
@@ -55,6 +56,21 @@ async function sha512(path) {
   const hash = createHash("sha512");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("base64");
+}
+
+async function windowsCodeFile(directory, version) {
+  const info = load(await readFile(join(directory, "latest.yml"), "utf8"))?.formicandCode;
+  if (!info) return;
+  const name = `Formicand-${version}-win-x64-code.cab`;
+  if (
+    info.format !== 1 ||
+    info.name !== name ||
+    !/^[a-f0-9]{64}$/.test(info.runtime) ||
+    info.size !== (await regularFile(join(directory, name))).size ||
+    info.digest !== (await sha512(join(directory, name)))
+  )
+    throw new Error("Windows code archive differs from latest.yml");
+  return name;
 }
 
 /** The updater downloads what the update file names and checks it against the SHA-512 listed there. */
@@ -156,6 +172,17 @@ export async function stageDesktopInstaller({
   if (await exists(join(built, name + ".blockmap"))) updateFiles.push(name + ".blockmap");
   for (const file of updateFiles) await regularFile(join(built, file));
   const signature = signed ? await readWindowsSignature(candidate) : undefined;
+  const code = platform === "win32" && (await windowsCodeFile(built, source.version));
+  let codeSignature;
+  if (code) {
+    updateFiles.push(code);
+    if (signed) {
+      codeSignature = await readWindowsSignature(join(built, code));
+      verifyWindowsSignature(codeSignature, (await fingerprint(built, code)).sha256);
+      if (codeSignature.signer !== signature.signer)
+        throw new Error("Windows code archive signer differs from installer");
+    }
+  }
   if (signed)
     verifyWindowsSignature(signature, (await fingerprint(join(root, ".tmp", "release"), name)).sha256);
   await mkdir(directory, { recursive: true });
@@ -182,6 +209,7 @@ export async function stageDesktopInstaller({
         ...artifact,
         updateFiles: updates,
         ...(signature ? { authenticode: signature } : {}),
+        ...(codeSignature ? { codeAuthenticode: codeSignature } : {}),
         ...(platform === "win32" && !signed ? { windowsSigning: "unsigned" } : {})
       },
       null,
@@ -300,6 +328,17 @@ export async function inspectReleaseArtifacts({
     await checkChecksum(directory, installer);
     artifacts.push(installer, await fingerprint(directory, name + ".sha256"), receipt);
     const allowed = [updateInfoName[platform], name + ".blockmap"];
+    const code = platform === "win32" && (await windowsCodeFile(directory, metadata.version));
+    if (code) {
+      allowed.push(code);
+      if (!record.updateFiles?.some((file) => file.name === code))
+        throw new Error("Missing Windows code archive receipt");
+      if (record.authenticode) {
+        verifyWindowsSignature(record.codeAuthenticode, (await fingerprint(directory, code)).sha256);
+        if (record.codeAuthenticode.signer !== record.authenticode.signer)
+          throw new Error("Windows code archive signer differs from installer");
+      }
+    }
     if (!Array.isArray(record.updateFiles) || record.updateFiles[0]?.name !== allowed[0])
       throw new Error("Installer provenance is missing its update file: " + name);
     for (const file of record.updateFiles) {
@@ -386,7 +425,7 @@ function downloadTable(manifest, macNotice) {
     "| --- | --- | --- |",
     ...rows.map(([platform, name, note]) => `| ${platform} | [${name}](${url(name)}) | ${note} |`),
     "",
-    "同名 `.sha256` 是校验值。`.zip`、`.blockmap`、`latest*.yml` 供 App 内更新使用，不用手动下载。"
+    "同名 `.sha256` 是校验值。`.zip`、`.cab`、`.blockmap`、`latest*.yml` 供 App 内更新使用，不用手动下载。"
   ].join("\n");
 }
 

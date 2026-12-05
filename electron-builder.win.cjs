@@ -1,7 +1,12 @@
 const base = require("./electron-builder.base.cjs");
 module.exports = {
   ...base,
-  extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "win32", arch: "x64" } },
+  afterPack: "./scripts/windows-package-dependencies.mjs",
+  extraMetadata: {
+    ...base.extraMetadata,
+    main: "desktop/windows-entry.cjs",
+    formicandDesktopTarget: { platform: "win32", arch: "x64" }
+  },
   files: [
     ...base.files,
     "dist/src/gui/formicand-computer-use.exe",

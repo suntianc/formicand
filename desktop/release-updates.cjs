@@ -10,6 +10,7 @@ const {
   removeMacLeftovers,
   stageMacBundle
 } = require("./mac-release-update.cjs");
+const { prepareWindowsCode, windowsCodeTarget } = require("./windows-code-update.cjs");
 
 const versionPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const recheckMs = 6 * 60 * 60 * 1000;
@@ -213,6 +214,7 @@ function createReleaseUpdateHost(options) {
     env = process.env,
     interval = recheckMs,
     preferences = () => ({ autoCheck: true, autoDownload: true, skipped: undefined }),
+    relaunch: relaunchApp,
     now = Date.now
   } = options;
   const repository = githubRepository(manifest);
@@ -241,6 +243,9 @@ function createReleaseUpdateHost(options) {
   let macTarget;
   let staged;
   let preparing;
+  // Disposing stops a Windows application code download that is still running.
+  const aborter = new AbortController();
+  const windowsBase = path.join(path.dirname(execPath), "resources", "app");
 
   const status = () => ({
     ...state,
@@ -338,7 +343,7 @@ function createReleaseUpdateHost(options) {
   }
 
   async function find() {
-    if (platform === "darwin" || state.installMethod === "download") {
+    if (platform === "darwin" || releaseInstallMethod(platform, env) === "download") {
       const latest = await latestRelease(repository, fetchImpl);
       if (!latest || compareVersions(latest.version, manifest.version) <= 0) return undefined;
       if (platform !== "darwin") return latest;
@@ -358,9 +363,22 @@ function createReleaseUpdateHost(options) {
     }
     if (!result) throw new Error("这个安装包不支持自动更新，请到 GitHub 下载新版本。");
     if (!result.isUpdateAvailable) return undefined;
-    const version = result.updateInfo.version;
-    return { version, url: releasePage(version), ...(await releaseDetails(version)) };
+    const { version, formicandCode } = result.updateInfo;
+    const details = { version, url: releasePage(version), ...(await releaseDetails(version)) };
+    if (platform !== "win32" || !formicandCode) return details;
+    // A compatible runtime takes only the application code; a version whose code rolled back opens the page.
+    let code;
+    try {
+      code = await windowsCodeTarget({ info: formicandCode, version, base: windowsBase, key: windowsKey() });
+    } catch (error) {
+      console.warn("无法读取应用代码更新的状态，改用完整安装包", error.message);
+      return details;
+    }
+    if (code?.failed) return { ...details, failed: true };
+    return code ? { ...details, code: formicandCode } : details;
   }
+
+  const windowsKey = () => require("./windows-release-state.cjs").profileKey(userData);
 
   const releasePage = (version) =>
     `https://github.com/${repository.owner}/${repository.repo}/releases/tag/v${encodeURIComponent(version)}`;
@@ -380,7 +398,7 @@ function createReleaseUpdateHost(options) {
 
   async function check() {
     // A download already running or finished belongs to the version found; the next start checks again.
-    if (download && target) return;
+    if ((download || preparing || staged) && target) return;
     publish({ phase: "checking", error: undefined, message: undefined });
     const found = await find();
     if (!found) {
@@ -397,8 +415,13 @@ function createReleaseUpdateHost(options) {
     }
     if (found.version !== target?.version) download = undefined;
     target = found;
-    const installMethod =
-      platform !== "darwin" ? state.installMethod : found.asset ? "installer" : "download";
+    const installMethod = found.failed
+      ? "download"
+      : platform !== "darwin"
+        ? releaseInstallMethod(platform, env)
+        : found.asset
+          ? "installer"
+          : "download";
     // Nothing downloads until the person asks for the update.
     publish({
       phase: "available",
@@ -454,7 +477,8 @@ function createReleaseUpdateHost(options) {
       error: undefined,
       message: undefined
     });
-    const [file] = await updaterStep("download", startDownload);
+    const code = release.code ? await prepareCode(release) : undefined;
+    const [file] = code ? [] : await updaterStep("download", startDownload);
     if (disposed) throw new Error("Formicand 正在退出");
     let stage;
     if (platform === "darwin") {
@@ -478,13 +502,47 @@ function createReleaseUpdateHost(options) {
         throw new Error("Formicand 正在退出");
       }
     }
-    staged = { file, stage, release };
+    staged = { file, stage, code, release };
     publish({ phase: "ready", step: undefined, prepared: true, progress: null });
+  }
+
+  /** The application code alone, when the installed runtime matches; otherwise the full installer downloads. */
+  async function prepareCode(release) {
+    try {
+      const prepared = await prepareWindowsCode({
+        info: release.code,
+        version: release.version,
+        base: windowsBase,
+        key: windowsKey(),
+        repository,
+        fetchImpl,
+        updater: installer(),
+        signal: AbortSignal.any([aborter.signal, AbortSignal.timeout(180_000)])
+      });
+      return prepared?.id;
+    } catch (error) {
+      if (disposed) throw error;
+      console.warn("应用代码更新未能就绪，改用完整安装包", error.message);
+      return undefined;
+    }
   }
 
   /** The installer runs after this process exits; it reopens Formicand only when the person restarts now. */
   function startInstaller(relaunch) {
-    const { file, stage, release } = staged;
+    const { file, stage, code, release } = staged;
+    if (code) {
+      // The next start of the base entry runs this code on trial and restores the previous one if it fails.
+      const releases = require("./windows-release-state.cjs");
+      const undo = releases.activate(windowsBase, windowsKey(), code, release.version, manifest.version);
+      if (!relaunch) return;
+      try {
+        relaunchApp();
+      } catch (error) {
+        undo();
+        throw error;
+      }
+      return;
+    }
     if (platform === "darwin")
       return updaterStep("launch", () =>
         launch(
@@ -667,6 +725,7 @@ function createReleaseUpdateHost(options) {
     },
     async dispose() {
       disposed = true;
+      aborter.abort();
       clearInterval(timer);
     }
   };

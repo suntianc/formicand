@@ -36,6 +36,11 @@ src/gui/、src/security/ 浏览器、窗口操作和执行权限
 scripts/browser-handoff/extension/  两个平台共用的浏览器扩展，_locales/ 保存界面翻译；browser-extension/ 保留 macOS 加载入口
 desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome 应用商店版和随包扩展的本机通信宿主
 scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项
+scripts/windows-nsis/installer.nsh  Windows 首次安装时在目标卷解压并移动顶层文件和目录
+scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
+desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
+desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
+scripts/windows-package-dependencies.mjs  Windows 目录包中纯 JS 依赖的 ASAR 归档与模块入口
 src/platform/computer-use.ts 执行后端按平台装配窗口驱动
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
@@ -339,6 +344,8 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
 
+Windows 首次安装到空目录时，安装器调用支持 LZMA 的系统 `tar.exe` 解压到目标卷，检查退出码后通过重命名将文件和目录移到位。系统缺少对应解码器、已有安装、自动更新和目标目录含有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次启动前逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
+
 Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构建机需要 Python、Visual Studio C++ 桌面工具链以及包含 C++/WinRT 的 Windows SDK，安装包用户使用随包二进制。宿主通过 `nativeMotionKinds` 公布可原生播放的类型，模块不可用时页面沿用 Web 动效。
 
 发版步骤：
@@ -355,9 +362,13 @@ Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Rele
 
 [桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验；没配 Windows 证书（`WIN_CSC_LINK`）时，测试版 tag（版本号带 `-` 后缀，如 `v0.1.0-beta.1`）发不签名的安装包，发布说明会注明，正式版 tag 直接失败。草稿说明来自 [发布模板](../.github/RELEASE_TEMPLATE.md)，下载表按实际产物自动生成，发布前把“待填写”换成本版变化和验证情况；想在打 tag 前写好，可放在 `docs/releases/<版本>.md`，它会代替模板。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
 
-打包关闭了 asar，因为 Pi 扩展和子进程要用真实文件路径。打包用白名单挑文件，但发布前仍要检查最终包里有没有不该带的东西，不能只靠 `.gitignore`。
+应用保留真实目录，供 Pi 扩展、子进程、原生驱动和浏览器宿主使用。Windows 打包时将列入清单的纯 JS 依赖分别写入各自的 `package.asar`，通过包的 `exports` 保留 ESM、CommonJS 和子路径入口。桌面和以 Node 模式运行的 Electron 直接读取归档。Windows 包级冒烟通过本地模型服务跑一轮真实 Agent 对话。打包用白名单挑文件，但发布前仍要检查最终包里有没有不该带的东西，不能只靠 `.gitignore`。
 
 自有代码使用 [MIT](../LICENSE)，第三方组件保留各自的许可证，见 [第三方声明](../THIRD_PARTY_NOTICES.md)。
+
+Windows 发布时还生成 `Formicand-<版本>-win-x64-code.cab`，其中有一份应用代码 ASAR。`latest.yml` 记录它的大小、SHA-512 和运行时指纹。签名版同时校验 CAB 的 Authenticode 发布者。已安装版本与发布版本的 Electron、依赖、原生组件、数据库存储实现和安装脚本一致时，客户端改为下载 CAB（和完整安装包一样，开着“自动下载更新”就在后台下，否则等点“立即更新”），校验并展开到版本目录；点“立即重启”或“稍后”后退出时，只切换应用入口指向的版本。独立 Pi 进程和原生助手仍使用真实文件。无法兼容的版本沿用 NSIS，旧客户端仍能读同一份更新信息。会改变持久格式且无法向旧版回退的改动应调整打包脚本中的兼容指纹。
+
+每个桌面数据目录有独立的版本指针和试运行记录，均位于安装目录的 `.versions` 下。新版连接后端、加载工作页并确认输入界面就绪后，才会清理这个数据目录的上一份代码。试运行崩溃或超时会恢复上一版，失败的版本改为手动下载。Windows“已安装的应用”显示基础安装的版本，Formicand 的“关于”显示当前代码版本。
 
 ## 页面约定
 

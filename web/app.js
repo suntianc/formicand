@@ -685,6 +685,7 @@ async function bootBackend() {
   if (!state.projectsLoaded) await refresh();
   await draftRecovery.refresh();
   updateSendButton();
+  window.formicandDesktop?.rendererReady?.(connected.backendId);
   if (state.modelConfigured === false) void modelSettings.open();
 }
 initialized = true;

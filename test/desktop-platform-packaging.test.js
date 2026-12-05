@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { Data } from "resedit";
 import { getFileMatchers } from "app-builder-lib/out/fileMatcher.js";
 import { doMergeConfigs } from "app-builder-lib/out/util/config/config.js";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { extractFile } from "@electron/asar";
 import { desktopPackagingArgs } from "../scripts/package-desktop.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
+import { archivePackage } from "../scripts/windows-package-dependencies.mjs";
 
 const require = createRequire(import.meta.url);
 const { APPLICATION_ID } = require("../desktop/product-name.cjs");
@@ -78,4 +82,36 @@ test("the Windows application icon contains shell, taskbar and high-DPI sizes", 
   const file = await windowsIcon("web/assets/brand/formicand-icon.png");
   const sizes = Data.IconFile.from(file).icons.map(({ data }) => data.width);
   for (const size of [16, 32, 48, 256]) assert.ok(sizes.includes(size));
+});
+
+test("Windows dependency archives preserve public exports and can be packaged again", async (t) => {
+  const modules = await mkdtemp(join(tmpdir(), "formicand-package-exports-"));
+  t.after(() => rm(modules, { recursive: true, force: true }));
+  const pkg = join(modules, "example");
+  await mkdir(pkg);
+  const manifest = {
+    name: "example",
+    exports: {
+      ".": { import: "./index.mjs", require: "./index.cjs" },
+      "./feature/*": ["./*.mjs", null],
+      "./private": null,
+      "./package.json": "./package.json"
+    }
+  };
+  await writeFile(join(pkg, "package.json"), JSON.stringify(manifest));
+  await writeFile(join(pkg, "index.mjs"), "export default 42;");
+  await writeFile(join(pkg, "index.cjs"), "module.exports = 42;");
+  await writeFile(join(pkg, "LICENSE"), "fixture license");
+  await archivePackage(modules, "example");
+  await archivePackage(modules, "example");
+  assert.deepEqual((await readdir(pkg)).sort(), ["LICENSE", "package.asar", "package.json"]);
+  const archive = join(pkg, "package.asar");
+  assert.deepEqual(JSON.parse(extractFile(archive, "package.json")), manifest);
+  assert.equal(extractFile(archive, "index.mjs").toString(), "export default 42;");
+  assert.deepEqual(JSON.parse(await readFile(join(pkg, "package.json"), "utf8")).exports, {
+    ".": { import: "./package.asar/index.mjs", require: "./package.asar/index.cjs" },
+    "./feature/*": ["./package.asar/*.mjs", null],
+    "./private": null,
+    "./package.json": "./package.json"
+  });
 });

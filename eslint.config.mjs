@@ -158,6 +158,7 @@ export default [
       "scripts/desktop-measure.mjs",
       "scripts/desktop-smoke-mac.mjs",
       "scripts/packaged-smoke.mjs",
+      "scripts/windows-code-update-smoke.mjs",
       "e2e/**/*.js"
     ],
     languageOptions: { globals: { ...globals.browser, ...globals.node } }
