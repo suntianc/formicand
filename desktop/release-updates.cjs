@@ -133,7 +133,9 @@ function appImageEnvironment(env) {
 // A release without this platform's update file (a macOS-only release) is no update here.
 const absentUpdateCodes = new Set([
   "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
-  "ERR_UPDATER_NO_PUBLISHED_VERSIONS"
+  "ERR_UPDATER_NO_PUBLISHED_VERSIONS",
+  // A repository with no published release has no feed entry at all.
+  "ERR_XML_MISSED_ELEMENT"
 ]);
 
 /**
@@ -297,12 +299,13 @@ function createReleaseUpdateHost(options) {
         await updaterStep("replace", () => replaceAppImage(file, env.APPIMAGE));
         // Starting only after this process exits keeps the single-instance lock for the new version,
         // and the waiting shell runs outside the old mount that disappears with this process.
+        // It also stops waiting if this process is left unreaped as a zombie.
         await updaterStep("launch", () =>
           launch(
             "/bin/sh",
             [
               "-c",
-              'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2"',
+              'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done; exec "$2"',
               "formicand-update",
               String(pid),
               env.APPIMAGE
