@@ -441,18 +441,27 @@ function createReleaseUpdateHost(options) {
     active = true;
     // Only stopping the backend locks the page and quitting; a slow download leaves both free.
     publish({ busy: true, applying: false, error: undefined });
+    let blocked = false;
     try {
       await operation();
     } catch (error) {
-      const message =
-        typeof error?.message === "string" && error.message ? error.message : "更新未完成，请稍后重试。";
-      publish({ phase: "error", error: message, message, step: undefined, progress: null });
-      throw new Error(message);
+      // A running task is a reason to wait, not a failed update: the prepared update stays offered.
+      if (error?.code === "tasks_running") {
+        blocked = true;
+        // An earlier failure is not the answer any more: the update is ready and waits for the tasks.
+        if (state.phase === "error" && state.prepared) publish({ phase: "ready", message: undefined });
+      } else {
+        const message =
+          typeof error?.message === "string" && error.message ? error.message : "更新未完成，请稍后重试。";
+        publish({ phase: "error", error: message, message, step: undefined, progress: null });
+        throw new Error(message);
+      }
     } finally {
       active = false;
       publish({ busy: false, applying: false });
     }
-    return status();
+    // Told once, to the page that asked; a later status does not repeat it.
+    return blocked ? { ...status(), blocked: true } : status();
   }
 
   /**

@@ -724,7 +724,10 @@ window.formicandDesktop?.onOpenTask?.((taskId) => {
 });
 installLanguageSettings({ prepareClose: prepareInterfaceClose, storage: draftStorage });
 installSelectMenus();
-installDesktopUpdates({ host: observation.settingsPages.host });
+installDesktopUpdates({
+  host: observation.settingsPages.host,
+  runningTasks: () => state.tasks.filter((task) => task.status === "running").length
+});
 const modelSettings = installDesktopSettings({
   host: observation.settingsPages.host,
   showToast,

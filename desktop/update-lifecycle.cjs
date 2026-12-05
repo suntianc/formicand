@@ -3,7 +3,10 @@ const taskStatuses = new Set(["created", "running", "waiting", "completed", "fai
 /** Save the renderer only after confirming idle execution, then confirm it again before host shutdown. */
 function idleCheck({ backend, action = "更新 Formicand", fetchImpl = fetch }) {
   const unavailable = () => new Error(`无法确认任务运行状态，暂时不能${action}，请稍后重试。`);
-  const running = () => new Error(`仍有任务正在运行，请等待任务结束或取消任务后再${action}。`);
+  const running = () =>
+    Object.assign(new Error(`仍有任务正在运行，请等待任务结束或取消任务后再${action}。`), {
+      code: "tasks_running"
+    });
   let base;
   try {
     base = new URL(backend?.url);
@@ -40,9 +43,16 @@ function idleCheck({ backend, action = "更新 Formicand", fetchImpl = fetch }) 
       throw unavailable();
     }
   }
+  // One list read answers both questions: no Task marked running, and no Main turn in flight. A
+  // resting resident Main does not count, so a finished conversation never blocks an update.
   async function assertIdle() {
     const payload = await get("/api/tasks");
-    if (!payload || !Array.isArray(payload.tasks)) throw unavailable();
+    if (
+      !payload ||
+      !Array.isArray(payload.tasks) ||
+      !["boolean", "undefined"].includes(typeof payload.turnActive)
+    )
+      throw unavailable();
     const seen = new Set();
     for (const task of payload.tasks) {
       if (
@@ -55,8 +65,10 @@ function idleCheck({ backend, action = "更新 Formicand", fetchImpl = fetch }) 
       )
         throw unavailable();
       seen.add(task.taskId);
-      if (task.status === "running") throw running();
     }
+    if (payload.turnActive || payload.tasks.some((task) => task.status === "running")) throw running();
+    if (payload.turnActive === false) return;
+    // A backend left running by an older App has no turnActive: ask each Task that has run instead.
     for (const task of payload.tasks.filter((entry) => entry.activeRunId)) {
       const detail = await get(`/api/tasks/${encodeURIComponent(task.taskId)}`);
       if (
@@ -71,10 +83,17 @@ function idleCheck({ backend, action = "更新 Formicand", fetchImpl = fetch }) 
 
   return assertIdle;
 }
-async function prepareDesktopChange({ backend, documents, action = "更新 Formicand", fetchImpl = fetch }) {
+async function prepareDesktopChange({
+  backend,
+  documents,
+  action = "更新 Formicand",
+  fetchImpl = fetch,
+  mark = () => {}
+}) {
   const assertIdle = idleCheck({ backend, action, fetchImpl });
   if (typeof documents?.request !== "function") throw new Error(`无法保存文档和草稿，暂时不能${action}。`);
   await assertIdle();
+  mark("update_idle_checked");
   let saved;
   try {
     saved = await documents.request();
@@ -82,6 +101,7 @@ async function prepareDesktopChange({ backend, documents, action = "更新 Formi
     throw new Error(`文档和草稿未能保存，请保留当前窗口，保存成功后再${action}。`);
   }
   if (saved !== true) throw new Error(`文档和草稿未能保存，请保留当前窗口，保存成功后再${action}。`);
+  mark("update_documents_saved");
   await assertIdle();
 }
 

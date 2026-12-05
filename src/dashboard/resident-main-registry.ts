@@ -3,7 +3,7 @@ import { AgentProcessHost, type AgentProcessRecord } from "../runtime/agent-proc
 import { requestMainPromptRefresh } from "../runtime/main-prompt-snapshot.js";
 import { MainRunOutput } from "./main-run-outcome.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
-import type { TaskLocation } from "./workspace-directory.js";
+import { TaskProjectMissingError, UnknownTaskError, type TaskLocation } from "./workspace-directory.js";
 import { type RunServicePorts, type InterjectionTarget } from "./run-service-contracts.js";
 import { type ResidentMain, mainTurnState } from "./resident-main.js";
 import type { createResidentMainSettlement } from "./resident-main-settlement.js";
@@ -297,6 +297,20 @@ export function createResidentMainRegistry({
     return activeRuns.has(taskId);
   }
 
+  /** Whether any Main turn is in flight, in a process this backend started or one it adopted. */
+  async function anyTurnActive(): Promise<boolean> {
+    for (const taskId of new Set([...activeRuns.keys(), ...residentMains.keys()])) {
+      try {
+        if (await taskTurnActive(taskId)) return true;
+      } catch (error) {
+        // A Run still tracked for a Task whose project was removed runs no turn anyone can see.
+        if (error instanceof UnknownTaskError || error instanceof TaskProjectMissingError) continue;
+        throw error;
+      }
+    }
+    return false;
+  }
+
   /** Whether a Main process for this Task exists, idle or working. */
   function mainProcessRunning(taskId: string): boolean {
     return activeRuns.has(taskId) || residentMains.has(taskId);
@@ -335,6 +349,7 @@ export function createResidentMainRegistry({
     residentFor,
     adoptExistingMains,
     taskTurnActive,
+    anyTurnActive,
     mainProcessRunning,
     ensureMainProcess,
     closeIdleMain

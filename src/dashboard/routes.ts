@@ -132,6 +132,8 @@ export interface DashboardRoutePorts {
   messageVersion(taskId: string, versionId: string): Promise<unknown>;
   /** Whether a Main turn is running right now, resident process or not. */
   mainTurnActive: RunService["taskTurnActive"];
+  /** Whether any Main turn is running right now; a resting resident Main does not count. */
+  anyTurnActive(): Promise<boolean>;
   cancelTask: RunService["cancelTask"];
   taskLifecycle: RunService["taskLifecycle"];
   queuedMessageAction: RunService["queuedMessageAction"];
@@ -335,7 +337,9 @@ export function createDashboardHandler(
         response.setHeader("cache-control", "no-store");
         sendJson(response, 200, {
           ...(await globalTaskPayload()),
-          connectionProfileId: ports.modelSettings.status().activeProfileId
+          connectionProfileId: ports.modelSettings.status().activeProfileId,
+          // The desktop host reads this before an update instead of opening every Task's detail.
+          turnActive: await ports.anyTurnActive()
         });
         return;
       }

@@ -125,6 +125,7 @@ export function createDashboardRunService({
     residentFor,
     adoptExistingMains,
     taskTurnActive,
+    anyTurnActive,
     mainProcessRunning,
     ensureMainProcess,
     closeIdleMain
@@ -382,6 +383,7 @@ export function createDashboardRunService({
     },
     activeRuns,
     taskTurnActive,
+    anyTurnActive,
     mainProcessRunning,
     adoptExistingMains,
     isBusy: () => activeRuns.size > 0 || taskOperations.size > 0 || finalizations.size > 0,

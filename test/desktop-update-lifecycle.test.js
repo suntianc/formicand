@@ -6,10 +6,10 @@ import { test } from "node:test";
 
 const { prepareDesktopChange } = createRequire(import.meta.url)("../desktop/update-lifecycle.cjs");
 const idleTask = { taskId: "task/encoded", status: "completed", activeRunId: "run-1" };
-const detail = (task = idleTask, active = false) => ({ task, runtime: { active } });
+const list = (tasks = [], turnActive = false) => ({ tasks, turnActive });
 const reply = (body, status = 200) => Response.json(body, { status });
 
-function fixture(handler = () => reply({ tasks: [] })) {
+function fixture(handler = () => reply(list())) {
   const calls = [];
   const backend = {
     url: "http://127.0.0.1:43210",
@@ -34,7 +34,7 @@ function fixture(handler = () => reply({ tasks: [] })) {
   };
 }
 
-test("idle preparation authenticates actual loopback HTTP and saves before the second snapshot", async (t) => {
+test("idle preparation reads one task list before and after the save, never each Task", async (t) => {
   const order = [];
   const token = "loopback-fixture-token";
   const server = createServer((request, response) => {
@@ -42,7 +42,7 @@ test("idle preparation authenticates actual loopback HTTP and saves before the s
     assert.equal(request.method, "GET");
     order.push(request.url);
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify(request.url === "/api/tasks" ? { tasks: [idleTask] } : detail()));
+    response.end(JSON.stringify(list([idleTask])));
   });
   await listenOnFixtureHttpPort(server);
   t.after(async () => {
@@ -55,8 +55,10 @@ test("idle preparation authenticates actual loopback HTTP and saves before the s
     token,
     stop: () => stops++
   };
+  const marks = [];
   await prepareDesktopChange({
     backend,
+    mark: (stage) => marks.push(stage),
     documents: {
       async request() {
         order.push("save documents and drafts");
@@ -64,18 +66,27 @@ test("idle preparation authenticates actual loopback HTTP and saves before the s
       }
     }
   });
-  assert.deepEqual(order, [
-    "/api/tasks",
-    "/api/tasks/task%2Fencoded",
-    "save documents and drafts",
-    "/api/tasks",
-    "/api/tasks/task%2Fencoded"
-  ]);
+  assert.deepEqual(order, ["/api/tasks", "save documents and drafts", "/api/tasks"]);
+  assert.deepEqual(marks, ["update_idle_checked", "update_documents_saved"]);
   assert.equal(stops, 0, "only the host may stop the backend after successful preparation");
 });
 
 test("persisted running tasks block changes without requesting a renderer save", async () => {
-  const input = fixture(() => reply({ tasks: [{ taskId: "running", status: "running" }] }));
+  const input = fixture(() => reply(list([{ taskId: "running", status: "running" }])));
+  let saves = 0;
+  input.documents.request = async () => saves++;
+  await assert.rejects(prepareDesktopChange(input), (error) => {
+    assert.match(error.message, /任务正在运行/);
+    assert.equal(error.code, "tasks_running");
+    return true;
+  });
+  assert.equal(saves, 0);
+  assert.equal(input.calls.length, 1);
+  assert.equal(input.backend.stops, 0);
+});
+
+test("a Main turn in flight blocks even when every Task looks settled", async () => {
+  const input = fixture(() => reply(list([idleTask], true)));
   let saves = 0;
   input.documents.request = async () => saves++;
   await assert.rejects(prepareDesktopChange(input), /任务正在运行/);
@@ -84,24 +95,11 @@ test("persisted running tasks block changes without requesting a renderer save",
   assert.equal(input.backend.stops, 0);
 });
 
-test("active runtime and a newly running detail both block otherwise settled task indexes", async (t) => {
-  for (const value of [detail(idleTask, true), detail({ ...idleTask, status: "running" }, false)]) {
-    await t.test(value.runtime.active ? "active runtime" : "running detail", async () => {
-      const input = fixture((url) => reply(url.endsWith("/api/tasks") ? { tasks: [idleTask] } : value));
-      let saves = 0;
-      input.documents.request = async () => saves++;
-      await assert.rejects(prepareDesktopChange(input), /任务正在运行/);
-      assert.equal(saves, 0);
-      assert.equal(input.backend.stops, 0);
-    });
-  }
-});
-
 test("a task starting while documents save is caught by the second snapshot", async () => {
   let running = false;
   let finishSave;
   const input = fixture(() =>
-    reply({ tasks: running ? [{ taskId: "new-run", status: "running", activeRunId: "run-2" }] : [] })
+    reply(list(running ? [{ taskId: "new-run", status: "running", activeRunId: "run-2" }] : []))
   );
   input.documents.request = () =>
     new Promise((resolve) => {
@@ -118,17 +116,35 @@ test("a task starting while documents save is caught by the second snapshot", as
   assert.equal(input.backend.stops, 0);
 });
 
-test("post-save detail checks catch runtime activity absent from the list", async () => {
+test("a backend from an older App without turnActive is checked Task by Task", async (t) => {
+  for (const [name, detail, blocked] of [
+    ["idle", { task: idleTask, runtime: { active: false } }, false],
+    ["turn in flight", { task: idleTask, runtime: { active: true } }, true],
+    ["unreadable detail", { task: idleTask }, undefined]
+  ]) {
+    await t.test(name, async () => {
+      const input = fixture((url) => reply(url.endsWith("/api/tasks") ? { tasks: [idleTask] } : detail));
+      if (blocked === false) {
+        await prepareDesktopChange(input);
+        assert.deepEqual(
+          input.calls.map(({ url }) => new URL(url).pathname),
+          ["/api/tasks", "/api/tasks/task%2Fencoded", "/api/tasks", "/api/tasks/task%2Fencoded"]
+        );
+      } else
+        await assert.rejects(prepareDesktopChange(input), blocked ? /任务正在运行/ : /无法确认任务运行状态/);
+    });
+  }
+});
+
+test("the post-save check catches a turn that started during the save", async () => {
   let saved = false;
-  const input = fixture((url) =>
-    reply(url.endsWith("/api/tasks") ? { tasks: [idleTask] } : detail(idleTask, saved))
-  );
+  const input = fixture(() => reply(list([idleTask], saved)));
   input.documents.request = async () => {
     saved = true;
     return true;
   };
   await assert.rejects(prepareDesktopChange(input), /任务正在运行/);
-  assert.equal(input.calls.length, 4);
+  assert.equal(input.calls.length, 2);
   assert.equal(input.backend.stops, 0);
 });
 
@@ -161,35 +177,17 @@ test("invalid task indexes fail closed instead of assuming an empty workspace", 
     null,
     {},
     [],
-    { tasks: {} },
-    { tasks: [null] },
-    { tasks: [{ status: "completed" }] },
-    { tasks: [{ taskId: "task", status: "unknown" }] },
-    { tasks: [{ taskId: "task", status: "completed", activeRunId: 1 }] },
-    { tasks: [idleTask, idleTask] }
+    { tasks: [], turnActive: "false" },
+    { tasks: {}, turnActive: false },
+    list([null]),
+    list([{ status: "completed" }]),
+    list([{ taskId: "task", status: "unknown" }]),
+    list([{ taskId: "task", status: "completed", activeRunId: 1 }]),
+    list([idleTask, idleTask])
   ];
   for (const [index, body] of invalid.entries()) {
     await t.test(`invalid index ${index}`, async () => {
       const input = fixture(() => reply(body));
-      let saved = false;
-      input.documents.request = async () => (saved = true);
-      await assert.rejects(prepareDesktopChange(input), /无法确认任务运行状态/);
-      assert.equal(saved, false);
-      assert.equal(input.backend.stops, 0);
-    });
-  }
-});
-
-test("missing, mismatched or non-boolean detail runtime cannot authorize a shutdown", async (t) => {
-  for (const [index, body] of [
-    {},
-    { task: idleTask },
-    { task: idleTask, runtime: { active: "false" } },
-    detail({ ...idleTask, taskId: "different-task" }),
-    detail({ ...idleTask, status: "unknown" })
-  ].entries()) {
-    await t.test(`invalid detail ${index}`, async () => {
-      const input = fixture((url) => reply(url.endsWith("/api/tasks") ? { tasks: [idleTask] } : body));
       let saved = false;
       input.documents.request = async () => (saved = true);
       await assert.rejects(prepareDesktopChange(input), /无法确认任务运行状态/);
@@ -211,7 +209,7 @@ test("network, HTTP and JSON failures remain safe before and after the document 
     for (const phase of ["before", "after"]) {
       await t.test(`${phase}-save failure ${index}`, async () => {
         let saved = false;
-        const input = fixture(() => (phase === "before" || saved ? fail() : reply({ tasks: [] })));
+        const input = fixture(() => (phase === "before" || saved ? fail() : reply(list())));
         input.documents.request = async () => (saved = true);
         await assert.rejects(prepareDesktopChange(input), (error) => {
           assert.match(error.message, /无法确认任务运行状态/);
@@ -250,9 +248,7 @@ test("failed document and draft saves do not recheck or stop the backend", async
 test("a failed preparation can be retried using the current task snapshot", async () => {
   let active = true;
   let saves = 0;
-  const input = fixture(() =>
-    reply({ tasks: [{ taskId: "task", status: active ? "running" : "completed" }] })
-  );
+  const input = fixture(() => reply(list([{ taskId: "task", status: active ? "running" : "completed" }])));
   input.documents.request = async () => {
     saves++;
     return true;

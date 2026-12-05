@@ -528,6 +528,7 @@ for (const turnActive of [true, false])
       })
     );
     assert.equal(await f.service.taskTurnActive("task"), turnActive);
+    assert.equal(await f.service.anyTurnActive(), turnActive);
     assert.equal(processAlive(record.pid), true);
     const closed = await f.service.cancelTask("task");
     assert.equal(closed.status, "completed");

@@ -39,7 +39,8 @@ async function installed(t, options = {}) {
     onStatus: (value) => snapshots.push(value),
     beforeApply: async () => {
       calls.push("prepare");
-      if (options.refuse) throw new Error("仍有任务正在运行");
+      if (options.fail) throw new Error("本地服务正在关闭或重启，请稍后更新");
+      if (options.refuse) throw Object.assign(new Error("仍有任务正在运行"), { code: "tasks_running" });
     },
     recover: async () => calls.push("recover"),
     quitForUpdate: () => calls.push("quit"),
@@ -194,23 +195,32 @@ test("Windows downloads in the background and installs only after the host stops
 
 test("a refused installation keeps the downloaded update for a later retry", async (t) => {
   const fake = fakeUpdater();
-  const refusal = { refuse: true };
+  const refusal = { refuse: true, fail: true };
   const { host, calls } = await installed(t, {
     get refuse() {
       return refusal.refuse;
+    },
+    get fail() {
+      return refusal.fail;
     },
     host: { platform: "win32", loadUpdater: () => fake.updater }
   });
   await host.check({});
   fake.finish(["C:\\fixture\\installer.exe"]);
-  await assert.rejects(host.apply(), /仍有任务正在运行/);
+  await assert.rejects(host.apply(), /本地服务正在关闭/);
   assert.equal(host.status().phase, "error");
+  refusal.fail = false;
+  // A running task is a reason to wait: no failure, and the update stays offered.
+  assert.equal((await host.apply()).blocked, true);
+  assert.equal(host.status().blocked, undefined, "the refusal is told once, not kept");
+  assert.equal(host.status().phase, "ready", "the earlier failure gives way to the waiting update");
+  assert.equal(host.status().error, undefined);
   assert.equal(host.status().available, true);
   refusal.refuse = false;
   await host.apply();
   assert.deepEqual(
     calls.map((call) => (Array.isArray(call) ? call[0] : call)),
-    ["prepare", "recover", "prepare", "launch", "quit"]
+    ["prepare", "recover", "prepare", "recover", "prepare", "launch", "quit"]
   );
   assert.equal(fake.calls.filter((call) => call === "download").length, 1);
 });
@@ -488,7 +498,7 @@ test("a Mac update signed by another certificate or with the wrong checksum is r
   // A running task refuses the restart; the verified App stays staged for the next restart or quit.
   const refused = await macInstall(t, { refuse: true });
   await refused.host.check({});
-  await assert.rejects(refused.host.apply(), /仍有任务正在运行/);
+  assert.equal((await refused.host.apply()).blocked, true);
   assert.deepEqual(refused.calls, ["prepare", "recover"]);
   assert.equal(refused.host.status().prepared, true);
   assert.equal(

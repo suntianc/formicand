@@ -56,7 +56,8 @@ async function bridge(page, mode, installMethod, options = {}) {
           window.__updateCalls.push(["apply"]);
           if (window.__updateError) throw new Error(window.__updateError);
           if (options.applyOpensPage) return state;
-          return emit({ applying: true, busy: true });
+          if (window.__applyBlocked) return emit({ blocked: true });
+          return emit({ applying: true, busy: true, blocked: undefined });
         },
         setUpdatePreferences: async (patch) => {
           window.__updateCalls.push(["preferences", patch]);
@@ -134,6 +135,43 @@ test("an automatic download shows the pill, then asks to restart; later leaves a
       needsRelaunch: true
     });
     await expect(about.locator("[data-update-status]")).toContainText("正在重新打开…");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("restarting from the bar keeps it on screen, and a task that started holds the restart", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer", {
+      initial: { phase: "ready", prepared: true, available: true, version: "0.1.2" }
+    });
+    await page.goto(dashboard.base);
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("0.1.2 已准备好");
+
+    await page.evaluate(() => {
+      window.__applyBlocked = true;
+    });
+    await bar.getByRole("button", { name: "立即重启", exact: true }).click();
+    // A running task is a reason to wait, not a failure: the bar stays and says why.
+    await expect(bar).toContainText("有任务在运行，结束后再重启");
+    await expect(page.locator(".update-bar.is-error")).toHaveCount(0);
+    await expect(bar.getByRole("button", { name: "立即重启", exact: true })).toBeEnabled();
+
+    await page.evaluate(() => {
+      window.__applyBlocked = false;
+    });
+    await bar.getByRole("button", { name: "立即重启", exact: true }).click();
+    const applying = page.locator(".update-bar.is-applying");
+    await expect(applying).toContainText("正在安装更新…");
+    await expect(applying.locator("formicand-spinner")).toHaveCount(1);
+    await expect(applying.getByRole("button")).toHaveCount(0);
+    await status(page, { applying: false, busy: false, prepared: false, updated: true, needsRelaunch: true });
+    await expect(applying).toContainText("正在重新打开…");
+    await expect.poll(() => calls(page)).toEqual([["apply"], ["apply"]]);
   } finally {
     await dashboard.stop();
   }
