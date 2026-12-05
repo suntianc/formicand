@@ -18,9 +18,18 @@ test(
       project = join(root, "project"),
       local = join(root, "LocalAppData");
     await Promise.all([workspace, project, local].map((path) => mkdir(path)));
+    const pageId = crypto.randomUUID(),
+      shotId = crypto.randomUUID();
+    const visualCommands = [
+      { operation: "screenshot", pageId },
+      { operation: "click_at", pageId, shotId, x: 0, y: 0 },
+      { operation: "drag", pageId, shotId, x: 0, y: 0, toX: 5, toY: 5 }
+    ];
     const provider = await modelProtocolFixture("openai-completions", (_body, requests) => {
       if (requests.length === 1) return { name: "enable_tools", arguments: { groups: ["computer"] } };
       if (requests.length === 2) return { name: "browser_handoff", arguments: { operation: "list" } };
+      const command = visualCommands[requests.length - 3];
+      if (command) return { name: "browser_handoff", arguments: command };
       return { text: "HANDOFF_LISTED" };
     });
     t.after(() => provider.close());
@@ -66,12 +75,20 @@ test(
     pending.child.stdin.end();
     const { stdout } = await pending;
     assert.match(stdout, /HANDOFF_LISTED/);
-    assert.ok(
-      provider.requests[1].body.tools.some((tool) => tool.function?.name === "browser_handoff"),
-      "computer exposes the browser tool to the model"
-    );
-    const final = provider.requests.at(-1).body.messages.findLast((message) => message.role === "tool");
-    const value = JSON.parse(withoutMainState(final.content));
+    const tool = provider.requests[1].body.tools.find((tool) => tool.function?.name === "browser_handoff");
+    for (const operation of ["screenshot", "click_at", "drag", "upload", "dialog", "expectDownload"]) {
+      assert.ok(tool.function.description.includes(operation));
+      assert.ok(JSON.stringify(tool.function.parameters).includes(operation));
+    }
+    const resultAt = (index) => {
+      const last = provider.requests[index].body.messages.findLast((message) => message.role === "tool");
+      return JSON.parse(withoutMainState(last.content));
+    };
+    for (const [i] of visualCommands.entries()) {
+      assert.equal(resultAt(i + 3).error, "当前模型不支持图像输入；请用 observe 返回的控件操作");
+      assert.equal(resultAt(i + 3).dispatchStatus, "not_sent");
+    }
+    const value = resultAt(2);
     assert.deepEqual(value.pages, [], JSON.stringify(value));
     assert.equal(value.status, "no_extension_contact");
     assert.equal(value.extensionConnected, false);

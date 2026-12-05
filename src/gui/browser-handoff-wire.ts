@@ -7,11 +7,11 @@ export const extensionOrigins = [
 ];
 export const messageObject = z.record(z.string(), z.unknown());
 // A viewport screenshot fits. Chrome itself refuses more than 1 MB toward the extension.
-const maxBytes = 8 * 1024 * 1024;
+export const maxHandoffFrameBytes = 8 * 1024 * 1024;
 
 export function writeMessage(output: Writable, value: Record<string, unknown>) {
   const payload = Buffer.from(JSON.stringify(value));
-  if (payload.length > maxBytes) throw new Error("浏览器消息过长");
+  if (payload.length > maxHandoffFrameBytes) throw new Error("浏览器消息过长");
   const frame = Buffer.allocUnsafe(payload.length + 4);
   frame.writeUInt32LE(payload.length);
   payload.copy(frame, 4);
@@ -25,7 +25,7 @@ export async function* readMessages(input: Readable) {
     buffer = Buffer.concat([buffer, Buffer.from(chunk as Uint8Array)]);
     while (buffer.length >= 4) {
       const length = buffer.readUInt32LE();
-      if (!length || length > maxBytes) throw new Error("无效的浏览器消息长度");
+      if (!length || length > maxHandoffFrameBytes) throw new Error("无效的浏览器消息长度");
       if (buffer.length < 4 + length) break;
       const value = messageObject.parse(JSON.parse(buffer.toString("utf8", 4, 4 + length)));
       buffer = buffer.subarray(4 + length);

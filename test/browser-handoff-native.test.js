@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
-import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { registerTestBrowserHost } from "./fixtures/windows-browser-host.mjs";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { BrowserHandoff } from "../dist/src/gui/browser-handoff.js";
 
@@ -24,49 +24,10 @@ for (const vendor of ["Edge", "Chrome"])
     { skip: process.platform !== "win32", timeout: 70000 },
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), "formicand-native-tab-test-"));
-      const ext = join(root, "extension"),
-        source = resolve("scripts/browser-handoff");
-      await cp(join(source, "extension"), ext, { recursive: true });
-      const host = "com.formicand.fixture_" + randomUUID().replaceAll("-", "");
-      const workerPath = join(ext, "worker.js");
-      await writeFile(
-        workerPath,
-        (await readFile(workerPath, "utf8")).replace("com.formicand.browser_handoff", host)
+      const { ext, id, manifest, executablePath, env, unregister } = await registerTestBrowserHost(
+        root,
+        vendor
       );
-      const manifest = JSON.parse(await readFile(join(ext, "manifest.json"), "utf8"));
-      const hash = createHash("sha256")
-        .update(Buffer.from(manifest.key, "base64"))
-        .digest("hex")
-        .slice(0, 32);
-      const id = Array.from(hash, (x) => String.fromCharCode(97 + parseInt(x, 16))).join("");
-      const binary = join(root, "FixtureHost.exe");
-      execFileSync(
-        join(process.env.WINDIR, "Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
-        [
-          "/nologo",
-          "/target:winexe",
-          "/out:" + binary,
-          "/reference:System.Web.Extensions.dll",
-          join(source, "NativeHost.cs")
-        ],
-        { windowsHide: true }
-      );
-      const hostFile = join(root, "fixture-host.json");
-      await writeFile(
-        hostFile,
-        JSON.stringify({
-          name: host,
-          description: "Temporary local fixture",
-          path: binary,
-          type: "stdio",
-          allowed_origins: ["chrome-extension://" + id + "/"]
-        })
-      );
-      const reg =
-        "HKCU\\Software\\" +
-        (vendor === "Edge" ? "Microsoft\\Edge" : "Google\\Chrome") +
-        "\\NativeMessagingHosts\\" +
-        host;
       const workspace = join(root, "task-A");
       const receiver = new BrowserHandoff(join(root, "sessions"), "Fixture conversation", workspace);
       const fixture = createServer(async (req, res) => {
@@ -94,8 +55,7 @@ for (const vendor of ["Edge", "Chrome"])
           `<main data-doc="${randomUUID()}"><base target="_blank"><h1>Container console</h1><a href="/detail">Details</a><a href="http://localhost:${fixture.address().port}/work">Favorites</a><input aria-label="Filter"><select aria-label="Environment"><option>Production</option><option>Staging</option></select><textarea aria-label="Note"></textarea><button onclick="document.querySelector('output').textContent='pod-A: 3 restarts'">Query</button><output></output></main>`
         );
       });
-      let ctx,
-        registered = false;
+      let ctx;
       t.after(async () => {
         try {
           await ctx?.close();
@@ -103,23 +63,16 @@ for (const vendor of ["Edge", "Chrome"])
           fixture.closeAllConnections();
           await new Promise((r) => fixture.close(r));
         } finally {
-          if (registered) execFileSync("reg.exe", ["delete", reg, "/f"], { windowsHide: true });
+          unregister();
           await rm(root, { recursive: true, force: true, maxRetries: 4 });
         }
       });
-      execFileSync("reg.exe", ["add", reg, "/ve", "/t", "REG_SZ", "/d", hostFile, "/f"], {
-        windowsHide: true
-      });
-      registered = true;
       await receiver.start();
       await new Promise((r) => fixture.listen(0, "127.0.0.1", r));
       const origin = "http://127.0.0.1:" + fixture.address().port;
-      const executablePath =
-        vendor === "Edge"
-          ? join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")
-          : join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe");
       ctx = await chromium.launchPersistentContext(join(root, "profile"), {
         executablePath,
+        env,
         headless: true,
         deviceScaleFactor: 1.5,
         ignoreDefaultArgs: ["--disable-extensions"],

@@ -24,6 +24,7 @@
     let brief = false;
     let elements = new Map();
     let observedFrame;
+    let screenshotCurrent = false;
     let marker, anchor, timer, frame, resizeObserver, layoutObserver;
     function resetCursor() {
       clearTimeout(timer);
@@ -152,11 +153,13 @@
       if (brief) timer = setTimeout(resetCursor, 850 + glideMs);
     }
     function invalidateObservation() {
+      screenshotCurrent = false;
       elements.clear();
       resetCursor();
     }
     // The user may work in the same page; their input only outdates the Agent's control ids.
     function human(event) {
+      if (event.isTrusted) screenshotCurrent = false;
       if (event.isTrusted && !native && performance.now() > agentInputUntil) invalidateObservation();
     }
     function frameFocus() {
@@ -175,6 +178,10 @@
       else if (cursorAllowed && !brief && !marker) restoreCursor();
     }
     for (const kind of ["pointerdown", "keydown", "beforeinput"]) addEventListener(kind, human, true);
+    const wheel = () => {
+      screenshotCurrent = false;
+    };
+    addEventListener("wheel", wheel, { capture: true, passive: true });
     document.addEventListener("visibilitychange", visibility);
     port.onDisconnect.addListener(() => {
       invalidateObservation();
@@ -182,6 +189,7 @@
       for (const kind of ["pointerdown", "keydown", "beforeinput"]) removeEventListener(kind, human, true);
       removeEventListener("blur", frameFocus);
       document.removeEventListener("visibilitychange", visibility);
+      removeEventListener("wheel", wheel, true);
     });
     function visible(el) {
       return (
@@ -581,11 +589,15 @@
       if (!trusted && trustedOnly)
         return result(false, "这一步需要浏览器调试连接，请 show 后用 computer 操作");
       if (cmd.operation === "screenshot") {
+        screenshotCurrent = true;
         // The Agent's own cursor would cover what it is about to look at.
         marker?.style.setProperty("visibility", "hidden", "important");
         return { capture: true };
       }
-      if (cmd.operation === "click_at" || cmd.operation === "drag") return pointer(cmd);
+      if (cmd.operation === "click_at" || cmd.operation === "drag") {
+        if (!screenshotCurrent) return result(false, "页面已变化，请重新 screenshot");
+        return pointer(cmd);
+      }
       if (cmd.operation === "press" || cmd.operation === "type") return keyboard(cmd);
       if (cmd.operation === "scroll") return scroll(cmd);
       const entry = elements.get(cmd.elementId);

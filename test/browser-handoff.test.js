@@ -1,26 +1,102 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  utimes,
+  writeFile
+} from "node:fs/promises";
+import { readUploads } from "../dist/src/gui/browser-handoff-files.js";
+import { PassThrough } from "node:stream";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   BrowserHandoff,
+  handoffCommand,
   handoffFrame,
   handoffPipe,
   receiveHandoffFrames
 } from "../dist/src/gui/browser-handoff.js";
 
+test("the Windows handoff validates screenshot, coordinate, file and dialog commands", () => {
+  const pageId = "6ab0b650-190b-4bd6-bf5f-627133ff012a",
+    shotId = crypto.randomUUID();
+  for (const command of [
+    { operation: "screenshot" },
+    { operation: "click_at", shotId, x: 0, y: 7, expectDownload: true },
+    { operation: "drag", shotId, x: 0, y: 7, toX: 40, toY: 60 },
+    { operation: "upload", elementId: "field", paths: ["file.txt"] },
+    { operation: "click", elementId: "link", expectDownload: true },
+    { operation: "dialog", accept: true, text: "answer" }
+  ])
+    assert.deepEqual(handoffCommand.parse({ pageId, ...command }), { pageId, ...command });
+  for (const command of [
+    { operation: "click_at", x: 0, y: 7 },
+    { operation: "drag", shotId, x: -1, y: 7, toX: 40, toY: 60 },
+    { operation: "upload", elementId: "x".repeat(81), paths: ["file.txt"] },
+    { operation: "upload", elementId: "field", paths: [] },
+    { operation: "upload", elementId: "field", paths: Array(11).fill("a") }
+  ])
+    assert.equal(handoffCommand.safeParse({ pageId, ...command }).success, false);
+});
+
+test("uploads reject sibling directories, directory links outside the roots and oversized totals", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "formicand-files-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const task = join(home, "task"),
+    sibling = task + "-other";
+  await Promise.all([mkdir(task), mkdir(sibling)]);
+  const scope = { task, roots: [task] };
+  await writeFile(join(sibling, "file"), "outside");
+  await symlink(sibling, join(task, "linked"), "junction");
+  for (const path of [join(sibling, "file"), join(task, "linked", "file")])
+    await assert.rejects(readUploads(scope, [path]), /只能上传项目或任务目录/);
+  await assert.rejects(readUploads(scope, ["relative.txt"]), /绝对路径/);
+  await mkdir(join(task, "folder"));
+  await assert.rejects(readUploads(scope, [join(task, "folder")]), /不是文件/);
+  const large = join(task, "large.bin"),
+    extra = join(task, "extra.txt");
+  await writeFile(large, "");
+  await truncate(large, 20 * 1024 * 1024);
+  await writeFile(extra, "x");
+  await assert.rejects(readUploads(scope, [extra, large]), /合计不能超过 20MB/);
+});
+test("handoff framing accepts split and joined messages up to 8 MiB", async () => {
+  const stream = new PassThrough();
+  const seen = [];
+  receiveHandoffFrames(stream, (message) => seen.push(message.length));
+  const limit = 8 * 1024 * 1024;
+  const frame = handoffFrame("x".repeat(limit - 2));
+  for (const chunk of [
+    frame.subarray(0, 3),
+    frame.subarray(3, 17),
+    Buffer.concat([frame.subarray(17), handoffFrame("abc")])
+  ])
+    stream.write(chunk);
+  assert.deepEqual(seen, [limit - 2, 3]);
+  const closed = once(stream, "close");
+  const invalid = Buffer.alloc(4);
+  invalid.writeUInt32LE(limit + 1);
+  stream.write(invalid);
+  await closed;
+});
 test(
   "a browser that drops during an in-flight command leaves its result unknown",
   { skip: process.platform !== "win32", timeout: 15000 },
   async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), "formicand-handoff-test-"));
-    const receiver = new BrowserHandoff(dir, "Test task");
+    const task = await mkdtemp(join(tmpdir(), "formicand-handoff-test-"));
+    const dir = join(task, "sessions");
+    const receiver = new BrowserHandoff(dir, "Test task", task, { task, roots: [task] });
     t.after(async () => {
       await receiver.close();
-      await rm(dir, { recursive: true, force: true });
+      await rm(task, { recursive: true, force: true });
     });
     assert.deepEqual((await receiver.execute({ operation: "list" })).pages, []);
     const [filename] = await readdir(dir);
@@ -74,6 +150,55 @@ test(
       })
     );
     assert.equal((await read).text, "fixture");
+    const shot = receiver.execute({ operation: "screenshot", pageId: page.pageId });
+    const pixels = {
+      image: "AAAA".repeat(700000),
+      width: 500,
+      height: 400,
+      mimeType: "image/jpeg",
+      shotId: crypto.randomUUID()
+    };
+    socket.write(
+      handoffFrame({
+        type: "reply",
+        id: (await next()).id,
+        result: { ok: true, text: "截图", dispatchStatus: "not_sent", ...pixels }
+      })
+    );
+    const screenshot = await shot;
+    for (const [field, value] of Object.entries(pixels))
+      assert.ok(screenshot[field] === value, field + " arrived intact");
+
+    const path = join(task, "fixture.txt");
+    await writeFile(path, "download fixture");
+    await utimes(path, 1, 1);
+    const click = () =>
+      receiver.execute({ operation: "click", pageId: page.pageId, elementId: "link", expectDownload: true });
+    const stale = click();
+    const download = { downloadId: 7, path, filename: "fixture.txt" };
+    const replyDownload = async () => {
+      const command = await next();
+      assert.equal(command.type, "command");
+      socket.write(
+        handoffFrame({
+          type: "reply",
+          id: command.id,
+          result: { ok: true, text: "", dispatchStatus: "sent", download }
+        })
+      );
+    };
+    await replyDownload();
+    const failed = await stale;
+    assert.equal(failed.ok, false);
+    assert.equal(failed.dispatchStatus, "unknown");
+    assert.match(failed.text, /没能存进任务目录：下载文件早于本次操作/);
+    await writeFile(path, "recent file");
+    const fresh = click();
+    await replyDownload(); // No cleanup acknowledgement for the stale file.
+    const saved = await fresh;
+    assert.equal(saved.text, "已下载并保存到任务目录");
+    assert.equal(await readFile(join(task, saved.download.path), "utf8"), "recent file");
+    assert.deepEqual(await next(), { type: "download-saved", downloadId: 7 });
     const pending = receiver.execute({ operation: "click", pageId: page.pageId, elementId: "old-target" });
     await next();
     socket.destroy();
