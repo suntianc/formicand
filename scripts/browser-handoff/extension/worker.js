@@ -1,7 +1,15 @@
 import { createBrowserGrant } from "./browser-grant.js";
 import { createBrowserGrant as createMacGrant } from "./macos-grant.js";
 import { connectConversations } from "./browser-connection.js";
-import { attachInput, captureViewport, describeDialog, onDialog, performInput } from "./debugger-input.js";
+import {
+  attachInput,
+  captureViewport,
+  describeDialog,
+  detachInput,
+  onDialog,
+  performInput,
+  watchTab
+} from "./debugger-input.js";
 import { watchDownload } from "./downloads.js";
 const version = chrome.runtime.getManifest().version;
 const host = "com.formicand.browser_handoff";
@@ -58,6 +66,7 @@ function adoptCopy(s, tab) {
   if (owners.has(tab.id) || tab.groupId < 0 || copies.get(tab.id) !== tab.groupId) return false;
   owners.set(tab.id, s);
   s.groupId = tab.groupId;
+  void watchTab(tab.id);
   return true;
 }
 let layout = Promise.resolve();
@@ -223,7 +232,7 @@ async function navigate(s, id, command) {
   }
   if (s.current !== id) return;
   // A page left with unsaved input asks first; the debugger sees that dialog.
-  await attachInput(s.tabId);
+  await watchTab(s.tabId);
   if (s.current !== id) return;
   s.navigating = "已跳转，请观察新页面。";
   try {
@@ -242,7 +251,10 @@ async function navigate(s, id, command) {
 function forget(s) {
   if (s.registry.get(s.tabId) !== s) return;
   s.registry.delete(s.tabId);
-  if (owners.get(s.tabId) === s) owners.delete(s.tabId);
+  if (owners.get(s.tabId) === s) {
+    owners.delete(s.tabId);
+    detachInput(s.tabId);
+  }
   s.page?.disconnect();
   s.bound?.();
   updatePopup();
@@ -277,6 +289,8 @@ async function groupCopy(s, groupName) {
         color: macOS ? groupColors[Math.floor(Math.random() * groupColors.length)] : "cyan"
       });
   });
+  // Attached before the page loads, the debugger also sees a dialog the page opens as it starts.
+  await watchTab(s.tabId);
 }
 async function openDetail(s, id, url) {
   const origin = site(url);
