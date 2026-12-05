@@ -369,6 +369,7 @@ export default {
   更新没有完成: "Update did not finish",
   已准备好: "ready",
   重启后生效: "Takes effect after restart",
+  "有任务在运行，结束后再重启": "Tasks are running. Restart after they finish",
   立即重启: "Restart now",
   已跳过: "Skipped",
   恢复提醒: "Remind me again",

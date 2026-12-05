@@ -10,7 +10,7 @@ const MB = 1024 * 1024;
  * Host-owned updates without paths, commands or download URLs on the page: the About section in
  * settings, a bar in the lower right when an update needs a decision, and a pill while one downloads.
  */
-export function installDesktopUpdates({ host } = {}) {
+export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   const desktop = window.formicandDesktop;
   const about = document.querySelector("#profile-settings-about");
   if (!desktop?.updateStatus || !desktop?.checkUpdates || !desktop?.applyUpdate || !about) return;
@@ -33,6 +33,10 @@ export function installDesktopUpdates({ host } = {}) {
   let restoreInert = [];
   let disposed = false;
   let failedWhileInstalling = false;
+  let restartRequested = false;
+  // The host refused a restart because a task started; shown until a task is seen ending or the next try.
+  let blockedNotice = false;
+  let tasksRunning = false;
   let rate;
   // Bars closed with × stay closed until the next start; a skipped release stays skipped.
   const dismissed = new Set();
@@ -94,9 +98,12 @@ export function installDesktopUpdates({ host } = {}) {
   const percent = () =>
     Number.isFinite(state.progress?.percent) ? Math.min(100, Math.max(0, state.progress.percent)) : undefined;
 
-  function button(action, text, kind = "secondary") {
-    return `<button class="app-button is-${kind}" type="button" data-update-do="${action}">${esc(text)}</button>`;
+  function button(action, text, kind = "secondary", blocked = false) {
+    return `<button class="app-button is-${kind}" type="button" data-update-do="${action}"${blocked ? " disabled data-update-blocked" : ""}>${esc(text)}</button>`;
   }
+  const spinner = '<formicand-spinner class="update-spinner" aria-hidden="true"></formicand-spinner>';
+  const waitingForTasks = () => tasksRunning || blockedNotice;
+  const restarting = () => finished() || Boolean(state.applying) || (pending && restartRequested);
 
   /* ------------------------------------------------------------- settings */
 
@@ -146,8 +153,8 @@ export function installDesktopUpdates({ host } = {}) {
         "circle-check",
         "ok",
         ui`${label()} 已准备好`,
-        ui("重启后生效"),
-        button("restart", ui("立即重启"), "primary")
+        waitingForTasks() ? ui("有任务在运行，结束后再重启") : ui("重启后生效"),
+        button("restart", ui("立即重启"), "primary", tasksRunning)
       );
     if (state.phase === "checking" || (busy() && state.phase !== "available"))
       return line("spinner", "", ui("正在检查更新…"));
@@ -197,7 +204,15 @@ export function installDesktopUpdates({ host } = {}) {
   }
 
   function cornerView() {
-    if (finished() || state.applying) return { key: "" };
+    // Everything else is locked from here on, so the bar itself says what is happening.
+    if (restarting()) {
+      const title = !finished()
+        ? ui("正在安装更新…")
+        : state.needsRelaunch === false
+          ? ui("更新已安装")
+          : ui("正在重新打开…");
+      return { key: "applying", html: bar("applying", "applying", title, spinner, false) };
+    }
     if (downloading()) {
       const value = percent();
       return {
@@ -221,8 +236,8 @@ export function installDesktopUpdates({ host } = {}) {
         html: bar(
           key,
           "ready",
-          ui`${label()} 已准备好`,
-          button("later", ui("稍后")) + button("restart", ui("立即重启"), "primary"),
+          waitingForTasks() ? ui("有任务在运行，结束后再重启") : ui`${label()} 已准备好`,
+          button("later", ui("稍后")) + button("restart", ui("立即重启"), "primary", tasksRunning),
           false
         )
       };
@@ -250,6 +265,9 @@ export function installDesktopUpdates({ host } = {}) {
   function render() {
     if (disposed) return;
     sample();
+    const running = prepared() && runningTasks() > 0;
+    if (tasksRunning && !running) blockedNotice = false;
+    tasksRunning = running;
     lockEditors(finished() || Boolean(state.applying) || (source() && downloading()));
     const version = about.querySelector("[data-update-version]");
     version.textContent = state.currentVersion || ui("版本信息暂不可用");
@@ -261,7 +279,8 @@ export function installDesktopUpdates({ host } = {}) {
     autoDownload.setAttribute("aria-checked", String(prefs.autoDownload && prefs.autoCheck));
     autoDownload.disabled = !prefs.autoCheck;
     about.querySelector("[data-update-auto-download-row]").hidden = source();
-    for (const control of status.querySelectorAll("button")) control.disabled = busy() && !downloading();
+    for (const control of status.querySelectorAll("button"))
+      control.disabled = control.hasAttribute("data-update-blocked") || (busy() && !downloading());
     renderCorner();
     const attention = prepared() || (state.phase === "available" && !skipped() && !downloadsItself());
     // The dot stands in for a bar the person put away.
@@ -271,6 +290,7 @@ export function installDesktopUpdates({ host } = {}) {
   function reflect(value) {
     if (disposed || !value || typeof value !== "object") return;
     revision += 1;
+    if (value.blocked === true) blockedNotice = true;
     if (value.phase === "error" && state.phase !== "error")
       failedWhileInstalling =
         state.phase === "updating" || state.applying === true || state.prepared === true;
@@ -316,7 +336,17 @@ export function installDesktopUpdates({ host } = {}) {
   const actions = {
     check: runCheck,
     update: download,
-    restart: () => operation(() => desktop.applyUpdate()),
+    restart: async () => {
+      if (tasksRunning) return;
+      blockedNotice = false;
+      restartRequested = true;
+      try {
+        await operation(() => desktop.applyUpdate());
+      } finally {
+        restartRequested = false;
+        render();
+      }
+    },
     retry: () => (prepared() ? actions.restart() : target() ? download() : runCheck()),
     skip: () => setPreferences({ skipped: target() }),
     unskip: () => setPreferences({ skipped: null }),
@@ -355,6 +385,10 @@ export function installDesktopUpdates({ host } = {}) {
   panel.addEventListener("click", preventClose, true);
   window.addEventListener("keydown", preventClose, true);
   const unsubscribe = desktop.onUpdateStatus?.(reflect);
+  // Task states live in the page, not in update status: recheck them while a restart is offered.
+  const watchTasks = setInterval(() => {
+    if (prepared() && runningTasks() > 0 !== tasksRunning) render();
+  }, 1000);
   const initialRevision = revision;
   void desktop
     .updateStatus()
@@ -370,6 +404,7 @@ export function installDesktopUpdates({ host } = {}) {
     "pagehide",
     () => {
       disposed = true;
+      clearInterval(watchTasks);
       unsubscribe?.();
       window.removeEventListener("keydown", preventClose, true);
       panel.removeEventListener("click", preventClose, true);

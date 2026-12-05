@@ -39,7 +39,7 @@ async function installed(t, options = {}) {
     onStatus: (value) => snapshots.push(value),
     beforeApply: async () => {
       calls.push("prepare");
-      if (options.refuse) throw new Error("仍有任务正在运行");
+      if (options.refuse) throw Object.assign(new Error("仍有任务正在运行"), { code: "tasks_running" });
     },
     recover: async () => calls.push("recover"),
     quitForUpdate: () => calls.push("quit"),
@@ -203,8 +203,10 @@ test("a refused installation keeps the downloaded update for a later retry", asy
   });
   await host.check({});
   fake.finish(["C:\\fixture\\installer.exe"]);
-  await assert.rejects(host.apply(), /仍有任务正在运行/);
-  assert.equal(host.status().phase, "error");
+  // A running task is a reason to wait: no failure, and the update stays offered.
+  assert.equal((await host.apply()).blocked, true);
+  assert.notEqual(host.status().phase, "error");
+  assert.equal(host.status().error, undefined);
   assert.equal(host.status().available, true);
   refusal.refuse = false;
   await host.apply();
@@ -488,7 +490,7 @@ test("a Mac update signed by another certificate or with the wrong checksum is r
   // A running task refuses the restart; the verified App stays staged for the next restart or quit.
   const refused = await macInstall(t, { refuse: true });
   await refused.host.check({});
-  await assert.rejects(refused.host.apply(), /仍有任务正在运行/);
+  assert.equal((await refused.host.apply()).blocked, true);
   assert.deepEqual(refused.calls, ["prepare", "recover"]);
   assert.equal(refused.host.status().prepared, true);
   assert.equal(

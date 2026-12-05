@@ -21,6 +21,8 @@ async function fixture(t) {
     residentMains,
     interjectionTargets,
     activeRunIds: new Map(),
+    activeRuns: new Map(),
+    pendingTurns: new Map(),
     projectRoot: workspaceRoot
   });
   t.after(() => {
@@ -48,8 +50,38 @@ async function fixture(t) {
     );
     task.activeRunId = runId;
   }
-  return { adopt: () => registry.adoptResidentMain(taskId, location), writeProcess, interjectionTargets };
+  async function writeHeartbeat(turnActive) {
+    const path = join(workspaceRoot, taskId, "agents", "main", "heartbeat.json");
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+      path,
+      JSON.stringify({
+        pid: process.pid,
+        host: hostname(),
+        runId: task.activeRunId,
+        turnActive,
+        updatedAt: new Date().toISOString()
+      })
+    );
+  }
+  return {
+    adopt: () => registry.adoptResidentMain(taskId, location),
+    writeProcess,
+    writeHeartbeat,
+    registry,
+    interjectionTargets
+  };
 }
+
+test("a turn in an adopted Main counts as work in flight for the whole backend", async (t) => {
+  const f = await fixture(t);
+  await f.writeProcess("first", "launch-a");
+  assert.ok(await f.adopt());
+  await f.writeHeartbeat(false);
+  assert.equal(await f.registry.anyTurnActive(), false, "a resting adopted Main is not a turn");
+  await f.writeHeartbeat(true);
+  assert.equal(await f.registry.anyTurnActive(), true);
+});
 
 test("concurrent adoption preserves the interjection target of the same Main", async (t) => {
   const f = await fixture(t);

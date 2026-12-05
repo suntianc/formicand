@@ -277,6 +277,9 @@ body:has(#settings-entry:not([hidden])) .update-corner {
 .update-bar.is-error .update-bar-badge {
   background: var(--color-danger);
 }
+.update-bar.is-applying {
+  padding-right: 14px;
+}
 .update-bar-badge .ui-icon {
   width: 10px;
   height: 10px;

@@ -623,7 +623,12 @@ async function initializeUpdates(userData) {
       try {
         await computerTargets.beginSwitch();
         updateComputerTransition = true;
-        await prepareDesktopChange({ backend, documents, action: "更新 Formicand" });
+        await prepareDesktopChange({
+          backend,
+          documents,
+          action: "更新 Formicand",
+          mark: (stage) => updateTrace?.mark(stage)
+        });
         updateTrace?.mark("update_saved");
         // Saved and idle: the rest only stops and replaces, so the windows leave now instead of after it.
         if (release) {

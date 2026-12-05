@@ -297,6 +297,13 @@ export function createResidentMainRegistry({
     return activeRuns.has(taskId);
   }
 
+  /** Whether any Main turn is in flight, in a process this backend started or one it adopted. */
+  async function anyTurnActive(): Promise<boolean> {
+    for (const taskId of new Set([...activeRuns.keys(), ...residentMains.keys()]))
+      if (await taskTurnActive(taskId)) return true;
+    return false;
+  }
+
   /** Whether a Main process for this Task exists, idle or working. */
   function mainProcessRunning(taskId: string): boolean {
     return activeRuns.has(taskId) || residentMains.has(taskId);
@@ -335,6 +342,7 @@ export function createResidentMainRegistry({
     residentFor,
     adoptExistingMains,
     taskTurnActive,
+    anyTurnActive,
     mainProcessRunning,
     ensureMainProcess,
     closeIdleMain

@@ -475,17 +475,13 @@ export function createDashboardApplication(options: {
     appendRunEvent,
     readJsonFile
   });
-  const { activeRuns, startMainRun, resumeHumanAnswers } = runs;
   /**
-   * Whether any resident Main is producing an answer right now.
+   * `anyTurnActive`: whether any resident Main is producing an answer right now.
    *
    * The Run outlives its turn, so settings that the next turn reads may be
    * changed while the process rests; only a turn in flight holds them.
    */
-  const anyTurnActive = async () => {
-    for (const taskId of activeRuns.keys()) if (await runs.taskTurnActive(taskId)) return true;
-    return false;
-  };
+  const { startMainRun, resumeHumanAnswers, anyTurnActive } = runs;
   const launchMainRun = createMainRunLauncher({ locateTask, mainSessions, startMainRun });
   /**
    * Start the demand that just got a slot.
@@ -711,6 +707,7 @@ export function createDashboardApplication(options: {
     forkConversation,
     messageVersion,
     mainTurnActive: runs.taskTurnActive,
+    anyTurnActive,
     cancelTask: runs.cancelTask,
     taskLifecycle: runs.taskLifecycle,
     queuedMessageAction: runs.queuedMessageAction,

@@ -177,10 +177,7 @@ test("a promoted source update rechecks new activity when the host retries a fai
             return true;
           }
         },
-        fetchImpl: async (url) =>
-          Response.json(
-            url.endsWith("/api/tasks") ? { tasks: [task] } : { task, runtime: { active: taskActive } }
-          )
+        fetchImpl: async () => Response.json({ tasks: [task], turnActive: taskActive })
       });
       backend.stop();
     }
