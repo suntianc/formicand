@@ -12,11 +12,8 @@ import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createFormicandModel,
-  parseConnectionProfile,
-  parseReasoningLevels
-} from "../dist/src/runtime/model-profile.js";
+import { createFormicandModel } from "../dist/src/runtime/model-profile.js";
+import { parseConnectionProfile, parseReasoningLevels } from "../dist/src/runtime/connection-profile.js";
 
 /**
  * Each model's reasoning levels (#27): what the provider's `/models` entry

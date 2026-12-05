@@ -7,7 +7,7 @@ import {
   endpointLimits,
   outputLimit
 } from "../dist/src/runtime/model-limits.js";
-import { parseConnectionProfile } from "../dist/src/runtime/model-profile.js";
+import { parseConnectionProfile } from "../dist/src/runtime/connection-profile.js";
 
 /**
  * A model's context window, largest output and image input from its `/models`

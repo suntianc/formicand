@@ -10,7 +10,6 @@ import {
 } from "./runtime-settings.js";
 import { modelsDevModel } from "./models-dev.js";
 import { requestBaseUrl } from "./connection-profile.js";
-export * from "./connection-profile.js";
 
 /** Distinguish service/account contexts even when both advertise the same model ID. */
 export function formicandProviderId(

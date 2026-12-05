@@ -5,12 +5,8 @@ import { randomInt } from "node:crypto";
 import { createModels, createProvider, type ImageContent, type TextContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import {
-  connectionProfile,
-  createFormicandModel,
-  parseConnectionProfile,
-  type ConnectionProfile
-} from "./model-profile.js";
+import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./connection-profile.js";
+import { createFormicandModel } from "./model-profile.js";
 import { deflateSync } from "node:zlib";
 import { modelErrorCode, responseModelErrorCode } from "./model-error.js";
 import type { ResolvedModelRole } from "./role-models.js";

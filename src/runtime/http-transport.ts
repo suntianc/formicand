@@ -1,5 +1,4 @@
 import type { Dispatcher, EnvHttpProxyAgent } from "undici";
-import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import type { ProviderStreams } from "@earendil-works/pi-ai";
 
@@ -9,7 +8,6 @@ export interface HttpProxyConfig {
   noProxy?: string;
 }
 
-const require = createRequire(import.meta.url);
 const LOCAL_BYPASS = "localhost,127.0.0.1,::1";
 const PROXY_FIELDS = [
   ["httpProxy", "HTTP_PROXY", "http_proxy"],
@@ -80,12 +78,7 @@ export function createHttpTransport(env: NodeJS.ProcessEnv = process.env) {
   let dispatcher: EnvHttpProxyAgent | undefined;
   const fetch: typeof globalThis.fetch = async (input, init) => {
     if (!httpProxy && !httpsProxy) return directFetch(input, init);
-    const {
-      Client,
-      Pool,
-      EnvHttpProxyAgent,
-      fetch: proxyFetch
-    } = require("undici") as typeof import("undici");
+    const { Client, Pool, EnvHttpProxyAgent, fetch: proxyFetch } = await import("undici");
     dispatcher ??= listen(
       new EnvHttpProxyAgent({
         httpProxy,

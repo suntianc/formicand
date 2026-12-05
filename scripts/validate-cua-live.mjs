@@ -122,7 +122,7 @@ export async function validateCuaLive(args = process.argv.slice(2)) {
     const { formicandHome } = require("./data-home.cjs");
     const { startBackend } = require("../desktop/backend.cjs");
     const { selectedConnection } = await import("../dist/src/runtime/model-providers.js");
-    const { connectionProfile } = await import("../dist/src/runtime/model-profile.js");
+    const { connectionProfile } = await import("../dist/src/runtime/connection-profile.js");
     const { readFormicandConfig } = await import("../dist/src/runtime/config.js");
     const { applyHostCredentials, HostCredentialStore, hostCredentialsPath } =
       await import("../dist/src/security/host-credentials.js");
