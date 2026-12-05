@@ -54,6 +54,8 @@ const reasoningGates = [deferred(), deferred()];
 const reasoningText = ["先检查工作区文件的完整内容。", "继续确认中文与 Emoji 的保存结果。"];
 let reasoningStarted = false;
 let computerTarget;
+// Formicand hides its own windows from the Agent, so observation needs a window of another app.
+let observationTarget;
 let applicationMonitor;
 const desktopPids = new Set();
 const keychainPids = new Set();
@@ -594,15 +596,36 @@ async function runSmoke() {
   const taskId = tasks.find((task) => task.taskId !== "workspace").taskId;
   console.log("Desktop smoke: Computer Use trusted IPC and real Pi observation");
   expect(await page.evaluate(() => typeof window.formicandDesktop.computerUse)).toBe("function");
-  const computerStatus = (await desktopRequest(page, "/api/computer/status")).body;
-  const ownWindow = computerStatus.windows.find((window) => window.pid === native.process().pid);
+  const targetMain = join(root, "observation-target.cjs");
+  await writeFile(
+    targetMain,
+    `const { app, BrowserWindow } = require("electron");
+app.whenReady().then(() => {
+  const window = new BrowserWindow({ width: 360, height: 240, title: "Smoke observation target" });
+  window.loadURL("data:text/html,<title>Smoke observation target</title><h1>Smoke observation target</h1>");
+});`
+  );
+  observationTarget = await electron.launch({ args: [targetMain] });
+  await observationTarget.firstWindow();
+  const targetPid = observationTarget.process().pid;
+  let computerStatus, targetWindow;
+  await expect
+    .poll(
+      async () => {
+        computerStatus = (await desktopRequest(page, "/api/computer/status")).body;
+        targetWindow = computerStatus.windows.find((window) => window.pid === targetPid);
+        return Boolean(targetWindow) || !computerStatus.available || !computerStatus.screenRecording;
+      },
+      { timeout: 15000 }
+    )
+    .toBe(true);
   if (
     computerStatus.available &&
     computerStatus.screenRecording &&
-    ownWindow &&
+    targetWindow &&
     computerStatus.controlAvailable !== false
   ) {
-    computerTarget = ownWindow;
+    computerTarget = targetWindow;
     const openWindowSettings = async () => {
       if (await page.locator("#settings-entry").isHidden()) {
         await showNavigation(page);
@@ -638,7 +661,7 @@ async function runSmoke() {
         };
       })
       .toEqual({ taskId, state: "ended", observed: true });
-    const selectOwnWindow = async () => {
+    const selectTargetWindow = async () => {
       // macOS may replace a window ID across native transitions. Rediscover
       // this fixture's PID rather than reusing the first observation's ID.
       let target;
@@ -646,7 +669,7 @@ async function runSmoke() {
         .poll(
           async () => {
             target = (await desktopRequest(page, "/api/computer/status")).body.windows.find(
-              (window) => window.pid === native.process().pid
+              (window) => window.pid === targetPid
             );
             return Boolean(target);
           },
@@ -659,10 +682,10 @@ async function runSmoke() {
         body: JSON.stringify({ pid: target.pid, windowId: target.windowId, mode: "control" })
       });
       if (response.status !== 200)
-        throw new Error(`Select own window failed: ${response.status} ${JSON.stringify(response.body)}`);
+        throw new Error(`Select target window failed: ${response.status} ${JSON.stringify(response.body)}`);
       return response.body;
     };
-    await selectOwnWindow();
+    await selectTargetWindow();
     await page.reload();
     await expect
       .poll(async () => {
@@ -673,8 +696,10 @@ async function runSmoke() {
     expect((await desktopRequest(page, "/api/model-settings")).body.configured).toBe(true);
   } else
     console.log(
-      `Desktop smoke: native observation skipped (${computerStatus.reason || "screen permission or own visible window unavailable"})`
+      `Desktop smoke: native observation skipped (${computerStatus.reason || "screen permission or target window unavailable"})`
     );
+  await observationTarget.close();
+  observationTarget = undefined;
   const conversationDraft = "退出并重新打开后保留的后续要求 😀";
   const draftAttachment = "这份未发送的附件需要在新的本机服务端口恢复。";
   await focusConversation(page, taskId);
@@ -894,6 +919,8 @@ try {
   for (const gate of reasoningGates) gate.release();
   // eslint-disable-next-line no-restricted-syntax -- finally 里关闭原生客户端，关闭失败不能覆盖已确定的冒烟结果
   if (native) await native.close().catch(() => {});
+  // eslint-disable-next-line no-restricted-syntax -- 观察目标窗口只是测试夹具，关不掉不影响冒烟结果
+  if (observationTarget) await observationTarget.close().catch(() => {});
   // eslint-disable-next-line no-restricted-syntax -- 停止应用监视器属于清理步骤，失败不影响已经完成的断言
   await applicationMonitor?.stop().catch(() => {});
   for (const response of held) response.destroy();
