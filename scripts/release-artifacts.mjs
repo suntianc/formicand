@@ -7,7 +7,6 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { releaseAssetUrl, releaseRepository, validateRelease } from "./release-metadata.mjs";
 import { pinnedReleaseCertificate } from "./mac-signing.mjs";
-import { load } from "js-yaml";
 
 const execute = promisify(execFile);
 export const releaseFiles = (version) => ({
@@ -59,6 +58,8 @@ async function sha512(path) {
 }
 
 async function windowsCodeFile(directory, version) {
+  // The draft check runs before npm ci, so packages load only where they are used.
+  const { load } = await import("js-yaml");
   const info = load(await readFile(join(directory, "latest.yml"), "utf8"))?.formicandCode;
   if (!info) return;
   const name = `Formicand-${version}-win-x64-code.cab`;

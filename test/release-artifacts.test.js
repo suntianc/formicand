@@ -579,3 +579,19 @@ test("artifact CLI generates local review files and draft CLI rejects arguments 
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /Usage:/);
 });
+
+test("the release draft check loads only Node built-ins and repository scripts, since it runs before npm ci", async () => {
+  const scripts = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts");
+  const seen = new Set();
+  const visit = async (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = await readFile(file, "utf8");
+    for (const [, specifier] of source.matchAll(/^import\s[^;]*?from\s+"([^"]+)";/gms)) {
+      if (specifier.startsWith("./")) await visit(join(dirname(file), specifier));
+      else assert.ok(specifier.startsWith("node:"), `${file} imports ${specifier} before npm ci`);
+    }
+  };
+  await visit(join(scripts, "release-draft.mjs"));
+  assert.ok(seen.size > 1);
+});
