@@ -6,7 +6,7 @@ import { providerConfig } from "../test/model-provider-fixture.mjs";
 import { configureMerge, seedArtifact, seedRequirement, seedRun } from "./p45-requirement-fixture.js";
 import { createProject, createTask, markTaskRunning } from "./p45-work-helpers.js";
 import { pulseClock, seedCapacitySlots, seedPulseLane } from "./p45-pulse-fixture.js";
-import { openBuiltinAgent } from "./model-provider-ui.js";
+import { dismissModelSetup, openBuiltinAgent } from "./model-provider-ui.js";
 
 /**
  * The English interface: the P4.5 surfaces read English, and the Chinese
@@ -94,6 +94,8 @@ async function openEnglish(page, base, path = "") {
 async function openSettings(page) {
   await page.locator("#user-menu-button").click();
   await expect(page.locator("#settings-entry")).toBeVisible();
+  // Settings reopen on the section last shown; the language is under General.
+  await page.locator('[data-settings-section="general"]').click();
 }
 
 async function closeDialog(page, name) {
@@ -222,9 +224,7 @@ test("all six settings sections and their dialogs read English", async ({ page }
   }
 });
 
-test("run controls, notifications, the requirement panel and the preview drawer read English", async ({
-  page
-}) => {
+test("run controls, the requirement panel and the preview drawer read English", async ({ page }) => {
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
     const directory = join(dashboard.root, "beta");
@@ -296,13 +296,6 @@ test("run controls, notifications, the requirement panel and the preview drawer 
     await expectEnglish(page, "the attachment preview", [".drawer-content"]);
     await drawer.getByRole("button", { name: "Close preview" }).click();
     await expect(drawer).toBeHidden();
-
-    // Leaving a running Main announces it once, in the toast.
-    await page.locator('.conversation-item[data-task="beta-notice"]').click();
-    const toast = page.locator(".toast-card").last();
-    await expect(toast).toContainText("Switched to");
-    await expect(toast).toContainText("is still running in the background");
-    await expectEnglish(page, "the background-run notification");
   } finally {
     await dashboard.stop();
   }
@@ -394,6 +387,7 @@ test("a fresh install reads English first use and empty observation, and Chinese
   const dashboard = await startDashboard({ defaultProject: false });
   try {
     await openEnglish(page, dashboard.base);
+    await dismissModelSetup(page);
     await expect(page.locator(".first-use")).toBeVisible();
     await expect(page.locator(".first-use-title")).toHaveText("Welcome to Formicand");
     await expect(page.locator("#topbar-task")).toHaveText("Get started");

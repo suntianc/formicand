@@ -37,6 +37,9 @@ export function createWorkBackend({
       },
       onStatus: (status) => {
         catalogStreaming = status === "connected";
+        // A stream that resumes from its cursor sends no snapshot, and while it is
+        // up the catalog is not polled: its connecting is the backend coming back.
+        if (catalogStreaming) getCatalog().streamConnected();
         connectionChanged(management.state());
         updateSendButton();
       }

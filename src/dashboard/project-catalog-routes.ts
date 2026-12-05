@@ -77,9 +77,9 @@ export async function handleProjectCatalogRequest(
   const archiveMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/archive$/);
   if (request.method === "POST" && archiveMatch) {
     const archived = await ports.archiveProject(decodeURIComponent(archiveMatch[1]));
-    // The conversations leave the catalog with it; the project's own removal
-    // reaches subscribers through the next reconciliation.
+    // The conversations leave the catalog with it.
     for (const taskId of archived.taskIds) await ports.events?.taskDeleted(taskId);
+    await ports.events?.projectDeleted(archived.projectId);
     sendJson(response, 200, { projectId: archived.projectId, archived: true });
     return true;
   }
@@ -87,6 +87,7 @@ export async function handleProjectCatalogRequest(
   if (request.method === "DELETE" && projectMatch) {
     const deleted = await ports.deleteProject(decodeURIComponent(projectMatch[1]));
     for (const taskId of deleted.taskIds) await ports.events?.taskDeleted(taskId);
+    await ports.events?.projectDeleted(deleted.projectId);
     sendJson(response, 200, { projectId: deleted.projectId, deleted: true });
     return true;
   }

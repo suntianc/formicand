@@ -1,5 +1,6 @@
 import { test, expect } from "./renderer-test.js";
-import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { dismissModelSetup } from "./model-provider-ui.js";
+import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
 import { openSettings } from "./settings-helper.js";
 
 async function openOverview(page, section = "general") {
@@ -104,9 +105,10 @@ test("returning from search settings preserves unsaved fields and secret drafts"
 });
 
 test("direct model setup opens the model page and exits to its original control", async ({ page }) => {
-  const dashboard = await startConfiguredDashboard();
+  const dashboard = await startDashboard();
   try {
     await page.goto(dashboard.base);
+    await dismissModelSetup(page);
     const entry = page.locator("#model-setup-button");
     const add = page.locator(".provider-dialog.is-add");
     await entry.click();

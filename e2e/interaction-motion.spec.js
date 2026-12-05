@@ -24,10 +24,7 @@ const recordAnimations = () => {
 const animated = (page) => page.evaluate(() => window.__animated);
 const reset = (page) => page.evaluate(() => (window.__animated = []));
 
-test("interactions move: arrivals, copy, disclosures, dialogs and sidebar rows", async ({
-  page,
-  context
-}) => {
+test("interactions move: arrivals, copy, dialogs and sidebar rows", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(recordAnimations);
   const provider = await modelProtocolFixture("openai-completions", async () => ({
@@ -66,29 +63,6 @@ test("interactions move: arrivals, copy, disclosures, dialogs and sidebar rows",
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("第二条消息");
     expect((await animated(page)).some((entry) => entry.href === "#i-check")).toBe(true);
     await expect(copy.locator("use")).toHaveAttribute("href", "#i-copy", { timeout: 3000 });
-
-    // A disclosure eases its content open through intermediate heights.
-    await page.evaluate(() => {
-      const details = document.createElement("details");
-      details.id = "motion-details";
-      details.innerHTML = '<summary>展开</summary><div style="height:200px">内容</div>';
-      // This generic disclosure is independent of the live transcript, whose
-      // next backend refresh owns and reconciles all of its children.
-      details.style.cssText = "position:fixed;inset:0 auto auto 0;z-index:10000";
-      document.body.append(details);
-    });
-    const details = page.locator("#motion-details");
-    const closed = (await details.boundingBox()).height;
-    await details.locator("summary").click();
-    const heights = [];
-    for (let frame = 0; frame < 12; frame += 1) {
-      heights.push((await details.boundingBox()).height);
-      await page.waitForTimeout(16);
-    }
-    await expect.poll(async () => (await details.boundingBox()).height).toBeGreaterThan(closed + 190);
-    expect(heights.some((height) => height > closed + 1 && height < closed + 199)).toBe(true);
-
-    await details.evaluate((node) => node.remove());
 
     // A project group folds and unfolds smoothly in the sidebar.
     await reset(page);

@@ -353,9 +353,10 @@ export async function seedRun(page, dashboard, taskId, { toolCalls = 148, roles 
   await writeFile(join(runRoot, "runtime-output.log"), `${lines.join("\n")}\n`);
   await writeFile(
     join(runRoot, "queue.json"),
+    // Settled work items as the scheduler records them.
     JSON.stringify([
-      { stepId: "call-executor", agentId: "subagent_1" },
-      { stepId: "call-reviewer", agentId: "subagent_2" }
+      { stepId: "call-executor", taskId, agentId: "subagent_1", status: "completed" },
+      { stepId: "call-reviewer", taskId, agentId: "subagent_2", status: "completed" }
     ])
   );
   for (const [agentId, input, output] of [

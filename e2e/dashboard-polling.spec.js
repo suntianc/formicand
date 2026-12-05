@@ -18,6 +18,8 @@ async function visibility(page, hidden) {
   }, hidden);
 }
 async function instrument(page) {
+  // The catalog is polled only while its live stream is down; these tests watch the poll.
+  await page.route("**/api/events/stream*", (route) => route.abort());
   await page.addInitScript(() => {
     window.pollingHidden = false;
     Object.defineProperty(document, "hidden", { get: () => window.pollingHidden, configurable: true });
@@ -284,15 +286,11 @@ test("idle catalog polls skip full history while task changes and the fallback s
     });
     expect(renamed.ok()).toBe(true);
     await page.clock.fastForward(3500);
+    // The catalog carries the new title; the conversation's history is not read again for it.
     await expect(page.locator("#topbar-task")).toHaveText("外部更新");
-    expect(details).toBeGreaterThan(initial);
     const beforeFallback = details;
-    const fallback = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === "/api/tasks/idle-history"
-    );
     await page.clock.fastForward(15000);
-    await (await fallback).finished();
-    expect(details).toBeGreaterThan(beforeFallback);
+    await expect.poll(() => details).toBeGreaterThan(beforeFallback);
   } finally {
     await dashboard.stop();
   }

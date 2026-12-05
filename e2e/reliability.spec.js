@@ -1,12 +1,14 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { dismissModelSetup } from "./model-provider-ui.js";
 import { splitUploadedFiles } from "../web/assets/uploaded-files.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
+import { startDashboard } from "../test/dashboard-fixture.mjs";
 
 test("composer drafts and complete attachments survive conversations, refresh and rejection", async ({
   page
 }) => {
+  test.setTimeout(90_000);
   // A usable connection keeps the send action available; this test observes
   // draft and attachment recovery, not first-use setup.
   const dashboard = await startDashboard({ modelEndpoint: "http://127.0.0.1:1/v1" });
@@ -51,12 +53,16 @@ test("composer drafts and complete attachments survive conversations, refresh an
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
     await page.reload();
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
-    await page.route("**/api/tasks", (route) => route.abort());
-    await expect(page.locator("#connection-state")).toContainText("连接中断", { timeout: 10_000 });
+    // The catalog arrives as a live stream, so only losing the backend itself is an outage.
+    const exited = once(dashboard.child, "exit");
+    dashboard.child.kill("SIGTERM");
+    await exited;
+    await expect(page.locator("#connection-state")).toContainText("连接中断", { timeout: 15_000 });
     await expect(page.locator("#send-button")).toBeDisabled();
     await expect(page.locator("#composer-input")).toHaveValue("新会话的独立草稿");
-    await page.unroute("**/api/tasks");
-    await expect(page.locator("#connection-state")).toBeHidden({ timeout: 10_000 });
+    await dashboard.restart();
+    // The stream retries at most every ten seconds.
+    await expect(page.locator("#connection-state")).toBeHidden({ timeout: 20_000 });
     await expect(page.locator("#send-button")).toBeEnabled();
     expect(task.taskId).toBe("draft-task");
     expect(errors).toEqual([]);
@@ -67,10 +73,11 @@ test("composer drafts and complete attachments survive conversations, refresh an
 
 for (const width of [1280, 1440, 474, 320])
   test(`composer controls remain reachable at ${width}px`, async ({ page }) => {
-    const dashboard = await startConfiguredDashboard();
+    const dashboard = await startDashboard();
     try {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(dashboard.base);
+      await dismissModelSetup(page);
       await expect(page.locator("#model-select")).toBeHidden();
       for (const configured of [false, true]) {
         if (configured) {
@@ -135,10 +142,14 @@ test("real Pi receives a complete attachment and steering; stop aborts inference
       });
       return;
     }
-    if (requests.length === 1) {
-      const content = requests[0].messages.findLast((message) => message.role === "user").content;
-      const text = typeof content === "string" ? content : content.map((part) => part.text || "").join("");
-      const file = splitUploadedFiles(text).files[0];
+    // The turn that carries the attachment reads it first; other requests (a
+    // title, the follow-up after the read) just answer.
+    const request = requests.at(-1);
+    const content = request.messages.findLast((message) => message.role === "user")?.content ?? "";
+    // The runtime adds its own context as a later part of the same message.
+    const parts = typeof content === "string" ? [content] : content.map((part) => part.text || "");
+    const file = parts.flatMap((text) => splitUploadedFiles(text).files)[0];
+    if (file && !request.messages.some((message) => message.role === "tool")) {
       send({
         tool_calls: [
           {

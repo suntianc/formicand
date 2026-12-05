@@ -28,7 +28,7 @@ export const DEFAULT_LEDGER_RECORDS = 2_000;
 
 export type ManagementScope = "project" | "task";
 
-export type ManagementEventType = "project.changed" | "task.changed" | "task.deleted";
+export type ManagementEventType = "project.changed" | "project.deleted" | "task.changed" | "task.deleted";
 
 export interface ManagementEventRecord {
   version: 1;
@@ -262,7 +262,7 @@ export class EventLedger {
     this.seq = Math.max(this.seq, record.seq);
     const key = objectKey(record.scope, record.objectId);
     const previous = this.objects.get(key);
-    const deleted = record.type === "task.deleted";
+    const deleted = record.type === "task.deleted" || record.type === "project.deleted";
     this.objects.set(key, {
       scope: record.scope,
       objectId: record.objectId,
@@ -429,7 +429,7 @@ export class EventLedger {
           await this.publishNow({
             scope: published.scope,
             objectId: published.objectId,
-            type: "task.deleted",
+            type: published.scope === "project" ? "project.deleted" : "task.deleted",
             payload: {}
           });
         }

@@ -456,6 +456,14 @@ test("the ledger keeps sequence, revisions and retention across a restart", asyn
   );
   const recreated = await fresh.reconcile({ projects: [], tasks: [task(2, "二")] });
   assert.ok(recreated.cursor > stale.cursor, "an object that came back with a newer revision is published");
+  // A vanished project is announced as a project, which the page removes from its list.
+  const vanishing = { projectId: "project-a", projectName: "甲", updatedAt: "2026-01-01T00:00:00.000Z" };
+  await fresh.reconcile({ projects: [vanishing], tasks: [] });
+  const withProject = fresh.cursor();
+  await fresh.reconcile({ projects: [], tasks: [] });
+  const gone = fresh.replay(withProject).find((record) => record.scope === "project");
+  assert.equal(gone.type, "project.deleted");
+  assert.equal(gone.objectId, "project-a");
 });
 
 // ---------------------------------------------------------------------------

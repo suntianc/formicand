@@ -26,7 +26,8 @@ test("language switches both shell and dynamic settings, retains drafts and pers
     expect(loaded.stylesheet).toEqual(["/assets/markdown/generated/shell/shell.css"]);
     expect(loaded.script).toContain("/assets/markdown/generated/shell/app.js");
     expect(loaded.script).not.toContain("/assets/markdown/generated/shell/language-en.js");
-    expect(loaded.script.length).toBeLessThanOrEqual(3);
+    // The test renderer's stand-in for the Electron preload is not the app's own script.
+    expect(loaded.script.filter((path) => path !== "/renderer-preload.js").length).toBeLessThanOrEqual(3);
     await overview.getByLabel("界面语言", { exact: true }).selectOption("en");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("#composer-input")).toHaveValue("保存 · 设置 · 我的草稿");
@@ -57,7 +58,7 @@ test("language switches both shell and dynamic settings, retains drafts and pers
 });
 
 test("English chrome preserves Chinese conversation titles and message text", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     const response = await fixtureRequest(page, "post", dashboard.base + "/api/tasks", {
       data: { taskId: "language-content", goal: "保存" }
@@ -86,7 +87,7 @@ test("English chrome preserves Chinese conversation titles and message text", as
 });
 
 test("unavailable local storage does not reload or lose the current draft", async ({ page }) => {
-  const dashboard = await startDashboard();
+  const dashboard = await startConfiguredDashboard();
   try {
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("保留草稿");
