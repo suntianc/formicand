@@ -560,6 +560,24 @@ Main 暂停唤醒、后端重启或进程终止后，会沿原会话继续执行
 
 问题反馈与功能建议请提交至 [GitHub Issues](https://github.com/suntianc/formicand/issues)。
 
+## 代码签名说明（Code signing policy）
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。签名范围是 Windows 安装包和它安装的 `Formicand.exe`，由本仓库的 [GitHub Actions](.github/workflows/release-mac.yml) 从源码构建。macOS App 用项目自己的发版证书签名。
+
+- 提交与审查（Committers and reviewers）：[suntianc](https://github.com/suntianc)
+- 签名批准（Approvers）：[suntianc](https://github.com/suntianc)
+
+仓库里的每一处改动，包括构建脚本和工作流，都由提交者完成或审查。每个版本要由批准人确认是从对应 tag 的源码构建的，才会签名。
+
+**隐私。** Formicand 不收集遥测数据。除非使用者或安装、运行它的人明确要求，本程序不会向其他联网系统传送任何信息，以下几项除外：
+
+- 对话、附件和工具结果只发给你配置的模型服务和联网搜索服务。
+- 安装版会检查本仓库在 GitHub 上发布的新版本，Windows、Linux 和 macOS 都从那里下载更新。
+- 后台每天最多从公开的 [models.dev](https://models.dev) 更新一次模型资料。
+- 在 Linux 上，Electron 自带的拼写检查会从 Google 的服务器下载词典；Windows 和 macOS 用系统自带的拼写检查。
+
+Chrome 扩展用到哪些数据，见它的[隐私政策](docs/browser-extension-privacy.md)。
+
 ## 致谢与许可
 
 本项目最初 fork 自 [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS)，之后进行了大幅架构重构与功能演进，感谢原 CoworkOS 贡献者。

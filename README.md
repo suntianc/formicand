@@ -480,6 +480,24 @@ The tools of those three groups — including `browser_wait` and `computer_wait`
 
 Report bugs and ideas in [GitHub Issues](https://github.com/suntianc/formicand/issues).
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). This covers the Windows installer and the `Formicand.exe` it installs, built by [GitHub Actions](.github/workflows/release-mac.yml) from this repository. The macOS App is signed with the project's own release certificate.
+
+- Committers and reviewers: [suntianc](https://github.com/suntianc)
+- Approvers: [suntianc](https://github.com/suntianc)
+
+Every change to this repository, including its build scripts and workflows, is made or reviewed by a committer. Each release is signed only after an approver checks that it was built from the tagged source.
+
+**Privacy.** Formicand collects no telemetry. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with these exceptions:
+
+- Conversations, attachments and tool results go only to the model providers and web search services you configure.
+- The installed App checks this repository's GitHub releases for updates and, on Windows, Linux and macOS, downloads them from there.
+- The backend refreshes the public [models.dev](https://models.dev) model catalog at most once a day.
+- On Linux, the spell checker built into Electron downloads its dictionaries from Google's servers; Windows and macOS use the system spell checker.
+
+The Chrome extension's data use is described in its [privacy policy](docs/browser-extension-privacy.md).
+
 ## Credits and license
 
 This project started as a fork of [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS) and has since been substantially reworked. Thanks to the original CoworkOS contributors.
