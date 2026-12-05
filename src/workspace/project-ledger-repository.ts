@@ -215,6 +215,36 @@ export class ProjectLedgerRepository {
       "DELETE FROM project_data_bindings WHERE backend_id = ? AND project_id = ?",
       [backendId, projectId]
     );
+    // This backend's conversations and checkouts of the project are deleted
+    // with its binding; the rows naming them would otherwise outlive them in a
+    // ledger other backends still read.
+    const sessions = await this.transaction.query<{ session_id: string; task_id: string }>(
+      "SELECT session_id, task_id FROM project_data_main_sessions WHERE project_id = ? AND backend_id = ?",
+      [projectId, backendId]
+    );
+    for (const session of sessions) {
+      await this.transaction.execute(
+        "DELETE FROM project_data_references WHERE project_id = ? AND ((kind = 'session' AND value = ?) OR (kind = 'task' AND value = ?))",
+        [projectId, session.session_id, session.task_id]
+      );
+      // A development stays shared; it only stops naming the deleted conversation.
+      await this.transaction.execute(
+        "UPDATE project_data_developments SET session_id = NULL, task_id = NULL WHERE project_id = ? AND session_id = ?",
+        [projectId, session.session_id]
+      );
+      await this.transaction.execute(
+        "DELETE FROM project_data_main_session_runs WHERE project_id = ? AND session_id = ?",
+        [projectId, session.session_id]
+      );
+      await this.transaction.execute(
+        "DELETE FROM project_data_main_sessions WHERE project_id = ? AND session_id = ?",
+        [projectId, session.session_id]
+      );
+    }
+    await this.transaction.execute(
+      "DELETE FROM project_data_development_workspaces WHERE project_id = ? AND backend_id = ?",
+      [projectId, backendId]
+    );
     const bound = await this.transaction.query(
       "SELECT 1 FROM project_data_bindings WHERE project_id = ? LIMIT 1",
       [projectId]
