@@ -2,31 +2,13 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
 const { createDesktopUpdates } = require("./updates.cjs");
+const { createReleaseUpdateHost } = require("./release-updates.cjs");
 
-/** Installed builds are upgraded by hand with a local installer; source builds follow their Git upstream. */
+/** Installed builds follow GitHub releases; source builds follow their Git upstream. */
 async function createApplicationUpdateHost(options) {
   if (options.profile.development) return createDesktopUpdateHost(options);
   const manifest = JSON.parse(await fs.readFile(path.join(options.profile.appRoot, "package.json"), "utf8"));
-  const state = {
-    mode: "release",
-    phase: "manual",
-    installMethod: "manual",
-    currentVersion: manifest.version,
-    busy: false,
-    available: false
-  };
-  return {
-    status: () => ({ ...state }),
-    async check(input = {}) {
-      if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length)
-        throw new Error("更新检查不接受配置参数");
-      return { ...state };
-    },
-    async apply() {
-      throw new Error("请使用本地安装包手动升级 Formicand");
-    },
-    async dispose() {}
-  };
+  return createReleaseUpdateHost({ ...options, manifest });
 }
 
 /** The host owns backend preparation and the development restart; the coordinator owns update state. */
@@ -37,7 +19,7 @@ async function createDesktopUpdateHost(options) {
     onStatus,
     beforeApply,
     recover,
-    quitForSource,
+    quitForUpdate,
     executable = process.execPath,
     env = process.env
   } = options;
@@ -131,7 +113,7 @@ async function createDesktopUpdateHost(options) {
               executable,
               env
             });
-            quitForSource();
+            quitForUpdate();
           } else await recover();
           return value;
         } catch (error) {

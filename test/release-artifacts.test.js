@@ -107,7 +107,29 @@ test("multi-platform release verifies both target receipts and checksums on the 
     ["win32", "win-x64.exe"],
     ["linux", "linux-x64.AppImage"]
   ]) {
-    await writeFile(join(staging, `Formicand-${version}-${suffix}`), "installer fixture");
+    const installer = `Formicand-${version}-${suffix}`;
+    const info = platform === "win32" ? "latest.yml" : "latest-linux.yml";
+    await writeFile(join(staging, installer), "installer fixture");
+    const digest = createHash("sha512").update("installer fixture").digest("base64");
+    const updateFile = (sha512) =>
+      `version: ${version}\nfiles:\n  - url: ${installer}\n    sha512: ${sha512}\n    size: 17\npath: ${installer}\nsha512: ${digest}\nreleaseDate: '2026-12-05T00:00:00.000Z'\n`;
+    if (platform === "win32") await writeFile(join(staging, installer + ".blockmap"), "blockmap fixture");
+    await writeFile(join(staging, info), updateFile("c3RhbGU="));
+    await assert.rejects(
+      stageDesktopInstaller({
+        ...f.options,
+        platform,
+        arch: "x64",
+        readWindowsSignature: async () => ({
+          status: "Valid",
+          sha256: hash("installer fixture"),
+          signer: "a".repeat(40),
+          timestampSigner: "b".repeat(40)
+        })
+      }),
+      /Update file does not describe the staged installer/
+    );
+    await writeFile(join(staging, info), updateFile(digest));
     const signed = {
       status: "Valid",
       sha256: hash("installer fixture"),
@@ -141,7 +163,13 @@ test("multi-platform release verifies both target receipts and checksums on the 
   await writeReleaseArtifacts(options);
   const verified = await verifyReleaseArtifacts(options);
   const exe = `Formicand-${version}-win-x64.exe`;
-  assert.ok(verified.files.includes(exe) && verified.files.includes(exe + ".sha256"));
+  for (const name of [exe, exe + ".sha256", exe + ".blockmap", "latest.yml", "latest-linux.yml"])
+    assert.ok(verified.files.includes(name), name);
+  const updateInfo = join(f.root, "release", "latest.yml");
+  const published = await readFile(updateInfo, "utf8");
+  await writeFile(updateInfo, published.replace("releaseDate", "stagingDate"));
+  await assert.rejects(verifyReleaseArtifacts(options), /Update file differs from the installer provenance/);
+  await writeFile(updateInfo, published);
   const receipt = join(f.root, "release", exe + ".build.json");
   const original = await readFile(receipt, "utf8");
   const incomplete = JSON.parse(original);

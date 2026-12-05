@@ -47,6 +47,34 @@ async function checkChecksum(directory, artifact) {
 
 // Only native x64 candidates from the two experimental desktop builds join the desktop manifest.
 const installerSuffix = { win32: "win-x64.exe", linux: "linux-x64.AppImage" };
+// The installed App's updater reads this file from the release; the Windows blockmap allows partial downloads.
+const updateInfoName = { win32: "latest.yml", linux: "latest-linux.yml" };
+
+async function sha512(path) {
+  const hash = createHash("sha512");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest("base64");
+}
+
+/** The updater downloads what the update file names and checks it against the SHA-512 listed there. */
+function checkUpdateInfo(text, version, name, digest) {
+  const values = (key) =>
+    [
+      ...text.matchAll(new RegExp("^\\s*(?:- )?" + key + ":[ \\t]*['\"]?([^'\"\\r\\n]*)['\"]?[ \\t]*$", "gm"))
+    ].map((match) => match[1]);
+  const [declared] = values("version");
+  const urls = values("url");
+  const digests = values("sha512");
+  if (
+    declared !== version ||
+    values("path")[0] !== name ||
+    !urls.length ||
+    urls.some((url) => url !== name) ||
+    digests.length !== urls.length + 1 ||
+    digests.some((value) => value !== digest)
+  )
+    throw new Error("Update file does not describe the staged installer: " + name);
+}
 
 /** Identify the installer written by a local desktop:dist step before release staging. */
 export async function localInstallerArtifact(root, platform, startedAt) {
@@ -111,6 +139,10 @@ export async function stageDesktopInstaller({
   const name = `Formicand-${source.version}-${installerSuffix[platform]}`;
   const candidate = join(root, ".tmp", "release", name);
   await regularFile(candidate);
+  const built = join(root, ".tmp", "release");
+  const updateFiles = [updateInfoName[platform]];
+  if (await exists(join(built, name + ".blockmap"))) updateFiles.push(name + ".blockmap");
+  for (const file of updateFiles) await regularFile(join(built, file));
   const signature = platform === "win32" ? await readWindowsSignature(candidate) : undefined;
   if (platform === "win32")
     verifyWindowsSignature(signature, (await fingerprint(join(root, ".tmp", "release"), name)).sha256);
@@ -119,6 +151,14 @@ export async function stageDesktopInstaller({
   const artifact = await fingerprint(directory, name);
   if (platform === "win32") verifyWindowsSignature(signature, artifact.sha256);
   await writeFile(join(directory, name + ".sha256"), `${artifact.sha256}  ${name}\n`);
+  for (const file of updateFiles) await copyFile(join(built, file), join(directory, file));
+  checkUpdateInfo(
+    await readFile(join(directory, updateFiles[0]), "utf8"),
+    source.version,
+    name,
+    await sha512(join(directory, name))
+  );
+  const updates = await Promise.all(updateFiles.map((file) => fingerprint(directory, file)));
   await writeFile(
     join(directory, name + ".build.json"),
     JSON.stringify(
@@ -128,6 +168,7 @@ export async function stageDesktopInstaller({
         platform,
         arch,
         ...artifact,
+        updateFiles: updates,
         ...(signature ? { authenticode: signature } : {})
       },
       null,
@@ -228,6 +269,21 @@ export async function inspectReleaseArtifacts({
     if (platform === "win32") verifyWindowsSignature(record.authenticode, installer.sha256);
     await checkChecksum(directory, installer);
     artifacts.push(installer, await fingerprint(directory, name + ".sha256"), receipt);
+    const allowed = [updateInfoName[platform], name + ".blockmap"];
+    if (!Array.isArray(record.updateFiles) || record.updateFiles[0]?.name !== allowed[0])
+      throw new Error("Installer provenance is missing its update file: " + name);
+    for (const file of record.updateFiles) {
+      const actual = allowed.includes(file?.name) ? await fingerprint(directory, file.name) : undefined;
+      if (!actual || actual.sha256 !== file.sha256 || actual.size !== file.size)
+        throw new Error("Update file differs from the installer provenance: " + name);
+      artifacts.push(actual);
+    }
+    checkUpdateInfo(
+      await readFile(join(directory, allowed[0]), "utf8"),
+      metadata.version,
+      name,
+      await sha512(join(directory, name))
+    );
   }
 
   if (hasSigning) {

@@ -80,6 +80,10 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $installer = Get-Item -LiteralPath ".tmp/release/Formicand-$version-win-x64.exe"
+          # The installed App's updater needs both: one ships inside it, one goes to the release.
+          foreach ($file in ".tmp/release/latest.yml", ".tmp/release/win-unpacked/resources/app-update.yml") {
+            if (-not (Test-Path -LiteralPath $file)) { throw "Missing updater file $file" }
+          }
           $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash
           Write-Output "$($installer.Name) SHA-256 $digest"
           "$($installer.Name) SHA-256 $digest" >> $env:GITHUB_STEP_SUMMARY

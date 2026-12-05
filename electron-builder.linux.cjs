@@ -8,5 +8,8 @@ module.exports = {
     icon: "web/assets/brand/formicand-icon.png",
     category: "Development"
   },
+  // Owner and repo come from package.json. The build writes app-update.yml into the App and
+  // latest*.yml beside the installer, which the release workflow uploads with it.
+  publish: { provider: "github" },
   artifactName: "Formicand-${version}-linux-${arch}.${ext}"
 };

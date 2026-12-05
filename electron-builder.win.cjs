@@ -25,5 +25,8 @@ module.exports = {
   ],
   win: { icon: "build/formicand.ico", target: [{ target: "nsis", arch: ["x64"] }] },
   nsis: { oneClick: true, perMachine: false, include: "scripts/windows-browser-handoff.nsh" },
+  // Owner and repo come from package.json. The build writes app-update.yml into the App and
+  // latest*.yml beside the installer, which the release workflow uploads with it.
+  publish: { provider: "github" },
   artifactName: "Formicand-${version}-win-${arch}.${ext}"
 };

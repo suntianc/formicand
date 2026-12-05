@@ -68,7 +68,7 @@ async function fixture(t, { development = false, version = "0.1.1", env = {}, ob
       await restartWait;
       if (restartError) throw restartError;
     },
-    quitForSource: () => calls.push("quit")
+    quitForUpdate: () => calls.push("quit")
   });
   return {
     host,

@@ -330,7 +330,7 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 ## 打包和发布
 
-公开 Beta 使用 Apple Silicon 的 ad-hoc 签名 DMG，尚未公证，手动覆盖升级。开发构建在各目标系统运行 `npm ci` 后使用下表入口。Windows 和 Linux 的分发范围按原生安装验收记录确定。
+公开 Beta 使用 Apple Silicon 的 ad-hoc 签名 DMG，尚未公证，发现新版本时打开 GitHub 发布页，手动覆盖升级。开发构建在各目标系统运行 `npm ci` 后使用下表入口。Windows 和 Linux 的分发范围按原生安装验收记录确定。
 
 | 命令                   | 产物                                                                  |
 | ---------------------- | --------------------------------------------------------------------- |
@@ -348,6 +348,8 @@ Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构�
 3. 打 tag 并推送：`git tag v0.1.4`，推送提交和 tag。
 4. 在干净的 tag 检出上运行 `npm run release:local -- v0.1.4`。它会校验 tag 和版本，构建 DMG，生成 SHA-256 和绑定源码提交的构建记录，并上传到 GitHub Release 草稿。
 5. 核对草稿里的文件、版本和说明，手动点 Publish。测试版标成 Pre-release，并在说明里写明未签名、未公证。
+
+已安装的 App 读取 GitHub 上最新发布的版本（含 Pre-release），高于当前版本才提示，见 [发版更新](../desktop/release-updates.cjs)。Windows 和 Linux 的打包配置写入 GitHub 发布源，构建时生成 `latest.yml`、`latest-linux.yml` 和 Windows 的 `.blockmap`。暂存脚本核对更新文件里的 SHA-512 与安装包一致，并随安装包一起上传。三端文件都进了草稿再点 Publish，否则已安装的 App 会读到缺文件的版本。
 
 [桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
 

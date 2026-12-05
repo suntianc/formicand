@@ -145,7 +145,7 @@ When finished, the folder will contain `hello.txt`.
 
 ### Update
 
-Install a newer DMG over the existing App. For a source checkout, use `node scripts/update-source.mjs . desktop`.
+The Windows installer and the Linux AppImage check GitHub for newly published versions, prereleases included, and download them in the background. Choose **Update and restart** in Settings → About; Formicand installs once no task is running and reopens. Keep the AppImage in a writable folder. On macOS, **Download** opens the GitHub release page; install the new DMG over the existing App. For a source checkout, use `node scripts/update-source.mjs . desktop`.
 
 ### Data and backup
 

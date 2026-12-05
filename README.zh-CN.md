@@ -145,7 +145,7 @@ npm run desktop   # 桌面客户端（开发模式）
 
 ### 更新
 
-安装版直接用新版 DMG 覆盖安装。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
+Windows 安装版和 Linux AppImage 会自动检查 GitHub 上发布的新版本（包括预发布版），并在后台下载。在“设置 → 关于”点“更新并重启”，确认没有任务在运行后安装并重新打开。AppImage 需要放在可写的目录。macOS 安装版发现新版本时，“前往下载”会打开 GitHub 发布页，下载新版 DMG 覆盖安装。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
 
 ### 数据与备份
 
