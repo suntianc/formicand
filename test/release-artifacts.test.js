@@ -232,7 +232,12 @@ test("a prerelease without a Windows certificate ships the installer unsigned; a
     assert.equal(record.authenticode, undefined);
     const manifest = await writeReleaseArtifacts(f.options);
     assert.deepEqual(manifest.windows, { signing: "unsigned" });
-    assert.match(await readFile(manifest.notesPath, "utf8"), /Windows 安装包未签名/);
+    const notes = await readFile(manifest.notesPath, "utf8");
+    assert.match(
+      notes,
+      /\| Windows 10 \/ 11 x64 \| \[Formicand-0\.1\.2-beta\.1-win-x64\.exe\]\(https:\/\/github\.com\/fixture-owner\/formicand\/releases\/download\/v0\.1\.2-beta\.1\/Formicand-0\.1\.2-beta\.1-win-x64\.exe\) \| 安装包未签名/
+    );
+    assert.doesNotMatch(notes, /linux-x64\.AppImage/);
     delete record.windowsSigning;
     await writeFile(receipt, JSON.stringify(record));
     await assert.rejects(inspectReleaseArtifacts(f.options), /Authenticode signature and timestamp/);

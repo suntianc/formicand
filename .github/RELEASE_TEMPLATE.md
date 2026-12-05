@@ -1,25 +1,36 @@
 # Formicand {{VERSION}}
 
-<!-- 这是草稿模板。发布者须填写本版内容、验收证据与限制；不要把构建成功写成安装/真实模型验收通过。 -->
+<!-- 发布前把“待填写”换成实际内容；构建通过不等于安装或真实模型验收通过，没验证的写“未验证”。 -->
 
 ## 本版变化 / Changes
 
-- 待维护者填写：用户可见改进、修复及对应 issue/PR。
-- 待维护者填写：兼容性或数据迁移说明。
+- 待填写：用户能感受到的新功能和改进。
+- 待填写：修复的问题（附 issue/PR）。
+- 待填写：配置、数据格式或升级方式的变化；没有就写“无”。
 
-## 安装 / Installation
+## 下载 / Downloads
 
-Mac App 目前面向 Apple Silicon、macOS 14 或以上。下载本版本的 DMG 和同名 .sha256，校验后拖入 Applications。{{MAC_SIGNING_NOTICE}}
+{{DOWNLOADS}}
 
-详细步骤见 [安装与配置]({{REPOSITORY_URL}}/blob/{{TAG}}/README.zh-CN.md)。签名与隐私见 [Code signing policy]({{REPOSITORY_URL}}/blob/{{TAG}}/README.md#code-signing-policy)。需要自备模型服务与 API Key；连接测试和任务会消耗模型额度。
+装好以后在 **设置 → 模型** 添加模型服务，详细步骤见 [安装与配置]({{REPOSITORY_URL}}/blob/{{TAG}}/README.zh-CN.md#上手)。需要自备模型服务与 API Key，连接测试和任务会消耗模型额度。签名与隐私见 [Code signing policy]({{REPOSITORY_URL}}/blob/{{TAG}}/README.md#code-signing-policy)。
 
-## 验收与已知限制 / Validation and limits
+已安装的旧版会自动检查到本版，在 **设置 → 关于** 点“更新并重启”即可。升级前请结束正在运行的任务。
 
-- 待维护者填写：绑定本版产物 hash 的系统/芯片、最低 Node、实际安装与任务结果。
-- 待维护者填写：真实模型、干净机器、升级、签名/公证分别已验证或未验证。
-- 未列出的平台不能视为已支持；源码/夹具通过不能代替发行包验收。
-- 升级前结束任务、备份重要数据；首次升级后检查配置、历史、文档和草稿恢复。
+## 验证情况 / Validation
+
+| 项目                | macOS  | Windows | Linux  |
+| ------------------- | ------ | ------- | ------ |
+| 安装并打开          | 待填写 | 待填写  | 待填写 |
+| 真实模型跑通任务    | 待填写 | 待填写  | 待填写 |
+| 从上一版 App 内更新 | 待填写 | 待填写  | 待填写 |
+
+每格填“已验证（系统版本、芯片）”或“未验证”。
+
+## 已知限制 / Known limits
+
+- 待填写：本版已知问题和还不支持的功能。
+- 表里没写“已验证”的平台和功能，不能视为已支持。
 
 ## 反馈 / Feedback
 
-请在[同仓库 Issues]({{REPOSITORY_URL}}/issues)反馈，注明版本、平台、安装方式和最小复现；不要上传 API Key、完整私有配置或用户文档。
+请在 [Issues]({{REPOSITORY_URL}}/issues) 反馈，注明版本、平台、安装方式和复现步骤；不要上传 API Key、完整私有配置或个人文档。

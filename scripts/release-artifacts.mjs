@@ -358,6 +358,38 @@ export async function inspectReleaseArtifacts({
   };
 }
 
+/** One row per installer the release carries, with how its signature affects the first launch. */
+function downloadTable(manifest, macNotice) {
+  const url = (name) => releaseAssetUrl(manifest.source.repository, manifest.source.tag, name);
+  const has = (name) => manifest.artifacts.some((artifact) => artifact.name === name);
+  const rows = [
+    [
+      "macOS 14+（Apple Silicon）",
+      `Formicand-${manifest.version}-mac-arm64.dmg`,
+      "打开后拖进“应用程序”。" + macNotice
+    ],
+    [
+      "Windows 10 / 11 x64",
+      `Formicand-${manifest.version}-win-x64.exe`,
+      manifest.windows?.signing === "unsigned"
+        ? "安装包未签名（测试版）：SmartScreen 提示“未知发布者”时，点“更多信息 → 仍要运行”。"
+        : "安装包有 Authenticode 签名。"
+    ],
+    [
+      "Linux x64（实验性）",
+      `Formicand-${manifest.version}-linux-x64.AppImage`,
+      "下载后运行 `chmod +x`；放在可写的目录才能 App 内更新。"
+    ]
+  ].filter(([, name]) => has(name));
+  return [
+    "| 平台 | 安装包 | 说明 |",
+    "| --- | --- | --- |",
+    ...rows.map(([platform, name, note]) => `| ${platform} | [${name}](${url(name)}) | ${note} |`),
+    "",
+    "同名 `.sha256` 是校验值。`.zip`、`.blockmap`、`latest*.yml` 供 App 内更新使用，不用手动下载。"
+  ].join("\n");
+}
+
 export async function renderReleaseNotes(root, manifest) {
   const maintained = join(root, "docs", "releases", manifest.version + ".md");
   const source = (await exists(maintained))
@@ -367,18 +399,23 @@ export async function renderReleaseNotes(root, manifest) {
   if (!notes.trim() || Buffer.byteLength(notes) > 128 * 1024)
     throw new Error("Release notes must be nonempty and at most 128 KiB");
   const repositoryUrl = "https://github.com/" + manifest.source.repository;
+  const macNotice =
+    manifest.mac?.developerId === true
+      ? "此包使用 Developer ID 签名；公证与 Gatekeeper 安装仍须单独验收。"
+      : manifest.mac?.signing === "self-signed"
+        ? "此包使用 Formicand 自签名发版证书签名，不含 Developer ID 签名或公证。首次打开需要在“系统设置 → 隐私与安全性”批准；之后可在 App 内更新。"
+        : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。";
   const values = {
     VERSION: manifest.version,
     TAG: manifest.source.tag,
     REPOSITORY_URL: repositoryUrl,
-    MAC_SIGNING_NOTICE:
-      manifest.mac?.developerId === true
-        ? "此包使用 Developer ID 签名；公证与 Gatekeeper 安装仍须单独验收。"
-        : manifest.mac?.signing === "self-signed"
-          ? "此包使用 Formicand 自签名发版证书签名，不含 Developer ID 签名或公证。首次打开需要在“系统设置 → 隐私与安全性”批准；之后可在 App 内更新。"
-          : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。"
+    MAC_SIGNING_NOTICE: macNotice,
+    DOWNLOADS: downloadTable(manifest, macNotice)
   };
-  notes = notes.replace(/\{\{(VERSION|TAG|REPOSITORY_URL|MAC_SIGNING_NOTICE)\}\}/g, (_, key) => values[key]);
+  notes = notes.replace(
+    /\{\{(VERSION|TAG|REPOSITORY_URL|MAC_SIGNING_NOTICE|DOWNLOADS)\}\}/g,
+    (_, key) => values[key]
+  );
   const name = releaseFiles(manifest.version).manifest;
   const url = releaseAssetUrl(manifest.source.repository, manifest.source.tag, name);
   const tick = String.fromCharCode(96);
@@ -414,9 +451,6 @@ export async function renderReleaseNotes(root, manifest) {
         "；公证状态：" +
         (manifest.mac.notarized === false ? "未公证" : "未独立验证") +
         "。\n"
-      : "") +
-    (manifest.windows?.signing === "unsigned"
-      ? "Windows 安装包未签名（测试版）：安装时 SmartScreen 会提示“未知发布者”，点“更多信息 → 仍要运行”。\n"
       : "") +
     "发布前由维护者核对最终安装验收与已知限制；此工作流只准备草稿，不证明干净机器或真实模型已通过。\n"
   );
