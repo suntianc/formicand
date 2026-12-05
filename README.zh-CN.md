@@ -47,11 +47,11 @@ Formicand 的底层是一套通用的多智能体协作底座，上层围绕**�
 
 ### 平台支持状态
 
-| 平台                          | 桌面客户端                   | Computer Use                                       |
-| ----------------------------- | ---------------------------- | -------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）      | 已可用（浏览器 + 桌面应用）                        |
-| **Windows 10 / 11 x64**       | 源码运行与打包（托盘最小化） | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
-| **Linux x64**                 | 实验性源码构建（AppImage）   | 暂未支持（隔离浏览器可用）                         |
+| 平台                          | 桌面客户端                         | Computer Use                                       |
+| ----------------------------- | ---------------------------------- | -------------------------------------------------- |
+| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）            | 已可用（浏览器 + 桌面应用）                        |
+| **Windows 10 / 11 x64**       | 测试版安装包（未签名，托盘最小化） | 开发中（浏览器与标签页交接已可用，桌面操控适配中） |
+| **Linux x64**                 | 实验性测试版（AppImage）           | 暂未支持（隔离浏览器可用）                         |
 
 ---
 
@@ -105,7 +105,9 @@ Formicand 的底层是一套通用的多智能体协作底座，上层围绕**�
 
 ### 安装
 
-从源码构建需要 **Node.js ≥ 22.19.0**、**npm** 和 **Git**。桌面安装版当前公开 Beta 面向 macOS 14+ Apple Silicon。Windows 与 Linux 的开发构建入口见 [打包和发布](docs/development.md#打包和发布)。
+安装包在 [GitHub Releases](https://github.com/suntianc/formicand/releases) 下载，目前都是测试版：macOS 14+ Apple Silicon 的 DMG、Windows x64 安装包，以及实验性的 Linux x64 AppImage。
+
+也可以从源码运行，需要 **Node.js ≥ 22.19.0**、**npm** 和 **Git**。各平台自己打包见 [打包和发布](docs/development.md#打包和发布)。
 
 ```sh
 git clone https://github.com/suntianc/formicand.git
@@ -117,8 +119,9 @@ npm run desktop   # 桌面客户端（开发模式）
 
 > [!NOTE]
 >
-> - **macOS 安装包**：运行 `npm run desktop:dist` 在 `release/` 生成 DMG，打开后拖入“应用程序”。当前为 ad-hoc 签名、尚未公证，首次打开被系统拦截时请按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 前往「系统设置 → 隐私与安全性」允许运行。
-> - **Windows 桌面端**：从源码运行时点击主窗口的 `×` 会最小化到系统托盘；单击托盘图标恢复窗口，右键选择「退出 Formicand」彻底退出。
+> - **macOS 安装包**：打开 DMG，把 App 拖入“应用程序”。发布页的包用 Formicand 自己的发版证书签名，没有 Apple 公证；首次打开被系统拦截时，按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 到「系统设置 → 隐私与安全性」允许，之后的更新在 App 内完成。自己运行 `npm run desktop:dist` 打出的包是 ad-hoc 签名，不能在 App 内更新。
+> - **Windows 安装包**：测试版安装包没有签名，SmartScreen 提示“未知发布者”时，点「更多信息 → 仍要运行」。
+> - **Windows 桌面端**：点击主窗口的 `×` 会最小化到系统托盘；单击托盘图标恢复窗口，右键选择「退出 Formicand」彻底退出。
 
 ### 连接模型
 
