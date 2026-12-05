@@ -246,8 +246,12 @@ function createReleaseUpdateHost(options) {
     download = undefined;
     if (target?.version === version) target = { ...target, asset: undefined };
     publish({ installMethod: "download" });
-    await fs.mkdir(macUpdates(), { recursive: true });
-    await fs.writeFile(macFailure(), `${version}\n`);
+    try {
+      await fs.mkdir(macUpdates(), { recursive: true });
+      await fs.writeFile(macFailure(), `${version}\n`);
+    } catch (error) {
+      console.warn("无法记录 Formicand 更新失败的版本", error?.code);
+    }
   }
 
   function installer() {

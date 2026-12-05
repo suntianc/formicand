@@ -40,8 +40,14 @@ async function macInstallTarget({ execPath, run = execute }) {
 /** Unpacked updates left beside the App when an earlier install was interrupted before the swap. */
 async function removeMacLeftovers(bundle) {
   const folder = path.dirname(bundle);
-  for (const name of await fs.readdir(folder))
-    if (name.startsWith(stagePrefix)) await fs.rm(path.join(folder, name), { recursive: true, force: true });
+  for (const name of await fs.readdir(folder)) {
+    if (!name.startsWith(stagePrefix)) continue;
+    try {
+      await fs.rm(path.join(folder, name), { recursive: true, force: true });
+    } catch (error) {
+      console.warn("无法清理上次中断的 Formicand 更新", error?.code);
+    }
+  }
 }
 
 /** The version whose in-place install failed on this Mac; that version is offered as a download instead. */
