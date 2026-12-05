@@ -627,10 +627,12 @@ async function initializeUpdates(userData) {
         restarting = false;
       }
     },
-    quitForSource: () => {
+    quitForUpdate: () => {
       restarting = false;
       setTimeout(() => app.quit(), 100);
-    }
+    },
+    openExternal: (url) => shell.openExternal(url),
+    fetchImpl: (url, init) => net.fetch(url, init)
   });
   ipcMain.handle("formicand:update-status", (event) => {
     trust(event);
@@ -748,7 +750,7 @@ app.on("activate", () => {
 app.on("before-quit", (event) => {
   if (quitting || !owner || !app.isReady()) return;
   event.preventDefault();
-  if (closing || (updates?.status().mode === "source" && updates.status().applying)) return;
+  if (closing || updates?.status().applying) return;
   closing = true;
   void (async () => {
     const saved = await documents.request();

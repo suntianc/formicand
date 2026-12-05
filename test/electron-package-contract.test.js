@@ -6,40 +6,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { createApplicationUpdateHost } = require("../desktop/update-host.cjs");
-
-test("installed application requires a manual local upgrade without contacting an updater", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "formicand-package-contract-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const appRoot = join(root, "Formicand.app", "Contents", "Resources", "app");
-  const userData = join(root, "data");
-  await mkdir(appRoot, { recursive: true });
-  await mkdir(userData);
-  await writeFile(join(appRoot, "package.json"), JSON.stringify({ version: "0.1.3" }));
-  await writeFile(join(userData, "model-config.json"), "retained settings");
-  let contacts = 0;
-  const host = await createApplicationUpdateHost({
-    profile: { development: false, appRoot },
-    userData,
-    createUpdates() {
-      contacts++;
-      throw new Error("unexpected remote update");
-    },
-    isSigned() {
-      contacts++;
-      throw new Error("unexpected signature probe");
-    }
-  });
-  assert.equal(host.status().currentVersion, "0.1.3");
-  assert.equal(host.status().installMethod, "manual");
-  assert.equal((await host.check({})).installMethod, "manual");
-  await assert.rejects(host.check({ url: "https://invalid.example" }), /不接受配置参数/);
-  await assert.rejects(host.apply(), /本地安装包/);
-  assert.equal(host.status().phase, "manual");
-  assert.equal(contacts, 0);
-  assert.equal(await readFile(join(userData, "model-config.json"), "utf8"), "retained settings");
-  await host.dispose();
-});
 
 test("upgrading an installed app retains backed up user files and rejects incompatible data until restored", async (t) => {
   const { cp } = await import("node:fs/promises");

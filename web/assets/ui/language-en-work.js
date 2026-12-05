@@ -338,7 +338,6 @@ export default {
   "检查 Formicand 更新": "Check for Formicand updates",
   "Formicand 更新": "Formicand updates",
   "正在读取版本…": "Loading version…",
-  "请使用本地安装包手动升级。": "Upgrade manually using a local installer.",
   检查更新: "Check for updates",
   更新进度: "Update progress",
   当前版本: "Current version",
@@ -355,6 +354,9 @@ export default {
   "CLI 已更新，需要重新构建 App，可以更新并重启。":
     "CLI updated. Rebuild the App by updating and restarting.",
   "发现新的开发提交，可以更新并重启。": "New development commits available. Update and restart.",
+  "发现新版本，可以更新并重启。": "A new version is available. Update and restart.",
+  "发现新版本，可以前往 GitHub 下载。": "A new version is available. Download it from GitHub.",
+  前往下载: "Download",
   "发现更新，查看 Formicand 更新": "Update available. View Formicand updates",
   "更新暂时不可用，请稍后重试": "Updates unavailable. Try again later.",
   无法读取更新状态: "Could not load update status",

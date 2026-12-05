@@ -50,8 +50,11 @@ function checkExistingPlatformAssets(release, manifest) {
   const prefix = `Formicand-${manifest.version}-`;
   for (const { name } of release.assets) {
     if (
-      name.startsWith(prefix) &&
-      /^(win-x64\.exe|linux-x64\.AppImage)(?:\.sha256|\.build\.json)?$/.test(name.slice(prefix.length)) &&
+      ((name.startsWith(prefix) &&
+        /^(win-x64\.exe|linux-x64\.AppImage)(?:\.sha256|\.build\.json|\.blockmap)?$/.test(
+          name.slice(prefix.length)
+        )) ||
+        /^latest(?:-linux)?\.yml$/.test(name)) &&
       !manifest.files.includes(name)
     )
       throw new Error("This manifest would omit an existing desktop asset: " + name);

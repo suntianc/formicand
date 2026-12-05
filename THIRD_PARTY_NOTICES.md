@@ -78,6 +78,10 @@ App 同时保留 `data-uri-to-buffer` `4.0.1` 的 [MIT 许可及 Nathan Rajlich 
 
 The App also preserves the complete [MIT license and Nathan Rajlich copyright notice for data-uri-to-buffer 4.0.1](https://registry.npmjs.org/data-uri-to-buffer/-/data-uri-to-buffer-4.0.1.tgz), and the [MIT license and Julian Gruber copyright notice for isarray 1.0.0](https://registry.npmjs.org/isarray/-/isarray-1.0.0.tgz). Both texts are copied verbatim from the locked npm distributions' README license sections so that App packaging retains them when README files are excluded.
 
+Windows 和 Linux 安装版的自动更新使用 `electron-updater` `6.8.11`（MIT），随 App 生产依赖分发，保留其 [MIT 许可证](https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.11.tgz)。它带入的 `builder-util-runtime`、`lazy-val`、`lodash.escaperegexp`、`lodash.isequal`、`tiny-typed-emitter`、`js-yaml`、`fs-extra`、`debug` 采用 MIT，`semver` 采用 ISC，`sax` 采用 BlueOak-1.0.0，`argparse` 采用 Python-2.0，各包许可证文件随包保留。
+
+Automatic updates for the Windows and Linux installs use `electron-updater` `6.8.11`, distributed as a App production dependency with its [MIT license](https://registry.npmjs.org/electron-updater/-/electron-updater-6.8.11.tgz). Its dependencies `builder-util-runtime`, `lazy-val`, `lodash.escaperegexp`, `lodash.isequal`, `tiny-typed-emitter`, `js-yaml`, `fs-extra` and `debug` use MIT, `semver` uses ISC, `sax` uses BlueOak-1.0.0 and `argparse` uses Python-2.0; each package keeps its license file.
+
 Node 依赖版本由根 `package-lock.json` 锁定。公开发布前，发布负责人须对最终桌面分发物生成并核对完整第三方清单，保留所需许可证文件。
 
 Node dependencies are pinned by the root `package-lock.json`. Before public distribution, the release owner must generate and review notices for the desktop artifacts and retain required license files.

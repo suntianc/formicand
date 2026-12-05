@@ -52,15 +52,18 @@ export function installDesktopUpdates({ host } = {}) {
     if (disposed) return;
     const busy = pending || state.busy === true;
     const source = state.mode === "source";
-    const manual = state.installMethod === "manual";
+    const download = state.installMethod === "download";
     const preparing = applying || state.applying === true;
     const finished = Boolean(state.updated && !state.error);
-    lockEditors(Boolean(finished || (source && (preparing || state.phase === "updating"))));
+    // An installed App locks only once the host stops the backend; downloading leaves the page usable.
+    lockEditors(
+      Boolean(finished || (source ? preparing || state.phase === "updating" : state.applying === true))
+    );
+    const next = !source && state.available && state.version ? ` → ${state.version}` : "";
     section.querySelector("[data-update-version]").textContent = state.currentVersion
-      ? ui`版本 ${state.currentVersion}${source ? ui(" · 源码开发版") : ""}`
+      ? ui`版本 ${state.currentVersion}${next}${source ? ui(" · 源码开发版") : ""}`
       : ui("版本信息暂不可用");
-    action.hidden = manual;
-    action.disabled = manual || busy || finished;
+    action.disabled = busy || finished;
     action.classList.toggle("is-primary", canApply());
     action.classList.toggle("is-secondary", !canApply());
     action.toggleAttribute("data-update-apply", canApply());
@@ -72,10 +75,11 @@ export function installDesktopUpdates({ host } = {}) {
         : busy && preparing
           ? ui("更新中…")
           : canApply()
-            ? ui("更新并重启")
+            ? download
+              ? ui("前往下载")
+              : ui("更新并重启")
             : ui("检查更新");
     const labels = {
-      manual: ui("请使用本地安装包手动升级。"),
       checking: ui("正在检查更新…"),
       "up-to-date": ui("已是最新版本。"),
       updating: ui("正在更新，完成后会重新打开 Formicand。"),
@@ -83,9 +87,13 @@ export function installDesktopUpdates({ host } = {}) {
     };
     message.textContent =
       state.phase === "available"
-        ? state.rebuildRequired
-          ? ui("CLI 已更新，需要重新构建 App，可以更新并重启。")
-          : ui("发现新的开发提交，可以更新并重启。")
+        ? !source
+          ? download
+            ? ui("发现新版本，可以前往 GitHub 下载。")
+            : ui("发现新版本，可以更新并重启。")
+          : state.rebuildRequired
+            ? ui("CLI 已更新，需要重新构建 App，可以更新并重启。")
+            : ui("发现新的开发提交，可以更新并重启。")
         : labels[state.phase] || "";
     if (state.phase === "up-to-date" && state.message) message.textContent = state.message;
     message.hidden = !message.textContent;
@@ -161,7 +169,7 @@ export function installDesktopUpdates({ host } = {}) {
     .then(async (value) => {
       if (disposed) return;
       if (revision === initialRevision) reflect(value);
-      if (state.installMethod !== "manual" && !state.busy && !state.updated) await runCheck();
+      if (!state.busy && !state.updated) await runCheck();
     })
     .catch((failure) => {
       state = { ...state, error: failure?.message || ui("无法读取更新状态") };

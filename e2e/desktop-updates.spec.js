@@ -42,6 +42,7 @@ async function bridge(page, mode, installMethod, options = {}) {
         applyUpdate: () => {
           window.__updateCalls.push(["apply"]);
           if (window.__updateError) return Promise.reject(new Error(window.__updateError));
+          if (options.applyOpensPage) return Promise.resolve(state);
           state = { ...state, phase: "updating", busy: true };
           listener?.(state);
           if (window.__updateErrorAfterStart)
@@ -68,15 +69,47 @@ async function bridge(page, mode, installMethod, options = {}) {
   );
 }
 
-test("installed App shows the local upgrade path without checking remotely", async ({ page }) => {
+test("installed macOS App offers the release page without locking the editor", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
-    await bridge(page, "release", "manual", { initial: { phase: "manual", available: false } });
+    await bridge(page, "release", "download", { applyOpensPage: true });
+    await page.goto(dashboard.base);
+    await page.locator("#composer-input").fill("跳转下载时保留的草稿");
+    await page.locator("#user-menu-button").click();
+    await expect(page.locator("[data-update-message]")).toHaveText("发现新版本，可以前往 GitHub 下载。");
+    await expect(page.locator("[data-update-version]")).toHaveText("版本 0.1.1 → 0.1.2");
+    await expect(page.locator("[data-update-apply]")).toHaveText("前往下载");
+    await page.locator("[data-update-apply]").click();
+    await expect.poll(() => page.evaluate(() => window.__updateCalls)).toEqual([["check", {}], ["apply"]]);
+    await expect(page.locator("#settings-back")).toBeEnabled();
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
+    await page.locator("#settings-back").click();
+    await expect(page.locator("#composer-input")).toHaveValue("跳转下载时保留的草稿");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("installed Windows or Linux App updates in place and locks editing only while installing", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer");
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();
-    await expect(page.locator("[data-update-message]")).toHaveText("请使用本地安装包手动升级。");
-    await expect(page.locator("[data-update-action]")).toBeHidden();
-    expect(await page.evaluate(() => window.__updateCalls)).toEqual([]);
+    await expect(page.locator("[data-update-message]")).toHaveText("发现新版本，可以更新并重启。");
+    await expect(page.locator("[data-update-apply]")).toHaveText("更新并重启");
+    await page.locator("[data-update-apply]").click();
+    await expect(page.locator("[data-update-progress]")).toBeVisible();
+    // Downloading leaves the page usable; stopping the backend locks it.
+    await expect(page.locator("#settings-back")).toBeEnabled();
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
+    await page.evaluate(() => window.__updateStatus({ applying: true }));
+    await expect(page.locator("#settings-back")).toBeDisabled();
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
+    await page.evaluate(() => window.__finishUpdate());
+    await expect(page.locator("[data-update-action]")).toHaveText("正在重新打开…");
   } finally {
     await dashboard.stop();
   }

@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const require = createRequire(import.meta.url);
+const { compareVersions, releaseInstallMethod } = require("../desktop/release-updates.cjs");
+const { createApplicationUpdateHost } = require("../desktop/update-host.cjs");
+
+const manifest = {
+  version: "0.1.3",
+  repository: { url: "git+https://github.com/fixture-owner/formicand.git" }
+};
+const page = (tag) => `https://github.com/fixture-owner/formicand/releases/tag/${tag}`;
+
+async function installed(t, options = {}) {
+  const root = await mkdtemp(join(tmpdir(), "formicand-release-updates-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const appRoot = join(root, "app");
+  const userData = join(root, "data");
+  await mkdir(appRoot);
+  await mkdir(userData);
+  await writeFile(join(appRoot, "package.json"), JSON.stringify(options.manifest ?? manifest));
+  await writeFile(join(userData, "model-config.json"), "retained settings");
+  const calls = [];
+  const snapshots = [];
+  const host = await createApplicationUpdateHost({
+    profile: { development: false, appRoot },
+    userData,
+    onStatus: (value) => snapshots.push(value),
+    beforeApply: async () => {
+      calls.push("prepare");
+      if (options.refuse) throw new Error("仍有任务正在运行");
+    },
+    recover: async () => calls.push("recover"),
+    quitForUpdate: () => calls.push("quit"),
+    openExternal: async (url) => calls.push(["open", url]),
+    launch: async (command, args, env) => {
+      if (options.launchError) throw options.launchError;
+      calls.push(["launch", command, args, env]);
+    },
+    pid: 4242,
+    ...options.host
+  });
+  t.after(() => host.dispose());
+  return { root, userData, host, calls, snapshots };
+}
+
+function fakeUpdater({ version = "0.1.4", available = true } = {}) {
+  const updater = new EventEmitter();
+  const calls = [];
+  let finish;
+  updater.checkForUpdates = async () => {
+    calls.push("check");
+    return { isUpdateAvailable: available, updateInfo: { version } };
+  };
+  updater.downloadUpdate = () => {
+    calls.push("download");
+    return new Promise((resolve, reject) => {
+      finish = (files, error) => (error ? reject(error) : resolve(files));
+    });
+  };
+  return { updater, calls, finish: (files, error) => finish(files, error) };
+}
+
+test("release versions order prereleases before their release", () => {
+  assert.equal(compareVersions("0.1.4", "0.1.3"), 1);
+  assert.equal(compareVersions("v0.1.4-beta.2", "0.1.4-beta.10"), -1);
+  assert.equal(compareVersions("0.1.4-beta.1", "0.1.4"), -1);
+  assert.equal(compareVersions("0.1.4-alpha", "0.1.4-beta"), -1);
+  assert.equal(compareVersions("0.1.4", "v0.1.4"), 0);
+  assert.equal(compareVersions("latest", "0.1.4"), null);
+  assert.equal(releaseInstallMethod("win32", {}), "installer");
+  assert.equal(releaseInstallMethod("linux", { APPIMAGE: "/opt/Formicand.AppImage" }), "installer");
+  assert.equal(releaseInstallMethod("linux", {}), "download");
+  assert.equal(releaseInstallMethod("darwin", { APPIMAGE: "/opt/Formicand.AppImage" }), "download");
+});
+
+test("macOS finds the newest published release and opens its page without exposing the link", async (t) => {
+  const requests = [];
+  let releases = [
+    { draft: true, tag_name: "v9.0.0", html_url: page("v9.0.0") },
+    { draft: false, tag_name: "nightly", html_url: page("nightly") },
+    { draft: false, tag_name: "v0.2.0", html_url: "https://example.invalid/v0.2.0" },
+    { draft: false, tag_name: "v0.1.4", html_url: page("v0.1.4") },
+    { draft: false, tag_name: "v0.1.5-beta.1", html_url: page("v0.1.5-beta.1") }
+  ];
+  const { host, calls, userData } = await installed(t, {
+    host: {
+      platform: "darwin",
+      fetchImpl: async (url, init) => {
+        requests.push([url, init.redirect]);
+        return { ok: true, json: async () => releases };
+      }
+    }
+  });
+  assert.equal(host.status().installMethod, "download");
+  const found = await host.check({});
+  assert.deepEqual(requests, [
+    ["https://api.github.com/repos/fixture-owner/formicand/releases?per_page=20", "error"]
+  ]);
+  assert.equal(found.phase, "available");
+  assert.equal(found.version, "0.1.5-beta.1");
+  assert.ok(!JSON.stringify(found).includes("https://"));
+  await host.apply();
+  assert.deepEqual(calls, [["open", page("v0.1.5-beta.1")]]);
+  await assert.rejects(host.check({ url: "https://invalid.example" }), /不接受配置参数/);
+
+  releases = [{ draft: false, tag_name: "v0.1.3", html_url: page("v0.1.3") }];
+  assert.equal((await host.check({})).phase, "up-to-date");
+  await host.apply();
+  assert.equal(calls.length, 1);
+  assert.equal(await readFile(join(userData, "model-config.json"), "utf8"), "retained settings");
+});
+
+test("a failed release lookup is reported and retryable", async (t) => {
+  let fail = true;
+  const { host } = await installed(t, {
+    host: {
+      platform: "darwin",
+      fetchImpl: async () => {
+        if (fail) throw new Error("socket hang up with private proxy details");
+        return { ok: true, json: async () => [] };
+      }
+    }
+  });
+  await assert.rejects(host.check({}), /无法连接 GitHub 检查更新/);
+  assert.equal(host.status().phase, "error");
+  assert.doesNotMatch(host.status().error, /proxy/);
+  fail = false;
+  assert.equal((await host.check({})).phase, "up-to-date");
+});
+
+test("Windows downloads in the background and installs only after the host stops the backend", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls, snapshots } = await installed(t, {
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  assert.equal(host.status().installMethod, "installer");
+  const found = await host.check({});
+  assert.equal(found.phase, "available");
+  assert.equal(found.version, "0.1.4");
+  assert.equal(fake.updater.autoDownload, false);
+  assert.equal(fake.updater.autoInstallOnAppQuit, false);
+  assert.equal(fake.updater.allowPrerelease, true);
+  assert.deepEqual(fake.calls, ["check", "download"]);
+  // A check while the download runs keeps that download instead of starting another.
+  await host.check({});
+  assert.deepEqual(fake.calls, ["check", "download"]);
+
+  const applying = host.apply();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(host.status().phase, "updating");
+  fake.updater.emit("download-progress", { transferred: 50, total: 200 });
+  assert.equal(host.status().progress.percent, 25);
+  // Downloading keeps the page and quitting free; only stopping the backend locks them.
+  assert.equal(host.status().applying, false);
+  assert.deepEqual(calls, []);
+  fake.finish(["C:\\fixture\\Formicand-0.1.4-win-x64.exe"]);
+  const done = await applying;
+  assert.equal(done.phase, "ready");
+  assert.equal(done.updated, true);
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call.slice(0, 3) : call)),
+    [
+      "prepare",
+      ["launch", "C:\\fixture\\Formicand-0.1.4-win-x64.exe", ["--updated", "/S", "--force-run"]],
+      "quit"
+    ]
+  );
+  assert.ok(snapshots.some((value) => value.applying === true));
+  await assert.rejects(host.apply(), /正在重新打开/);
+  await assert.rejects(host.check({}), /正在重新打开/);
+  // An updater error event without a listener would throw out of electron-updater.
+  assert.doesNotThrow(() => fake.updater.emit("error", new Error("late failure")));
+});
+
+test("a refused installation keeps the downloaded update for a later retry", async (t) => {
+  const fake = fakeUpdater();
+  const refusal = { refuse: true };
+  const { host, calls } = await installed(t, {
+    get refuse() {
+      return refusal.refuse;
+    },
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  await host.check({});
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  await assert.rejects(host.apply(), /仍有任务正在运行/);
+  assert.equal(host.status().phase, "error");
+  assert.equal(host.status().available, true);
+  refusal.refuse = false;
+  await host.apply();
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call[0] : call)),
+    ["prepare", "recover", "prepare", "launch", "quit"]
+  );
+  assert.equal(fake.calls.filter((call) => call === "download").length, 1);
+});
+
+test("a failed download is retried by the next installation", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls } = await installed(t, {
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  await host.check({});
+  fake.finish(undefined, new Error("network dropped"));
+  await new Promise((resolve) => setImmediate(resolve));
+  const applying = host.apply();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fake.calls.filter((call) => call === "download").length, 2);
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  await applying;
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call[0] : call)),
+    ["prepare", "launch", "quit"]
+  );
+});
+
+test("updater failures reach the page as fixed messages without URLs or paths", async (t) => {
+  const fake = fakeUpdater();
+  const { host } = await installed(t, { host: { platform: "win32", loadUpdater: () => fake.updater } });
+  fake.updater.checkForUpdates = async () => {
+    throw Object.assign(
+      new Error("HttpError 500 https://github.com/x/latest.yml C:\\Users\\person\\AppData"),
+      {
+        code: "ERR_UPDATER_LATEST_VERSION_NOT_FOUND"
+      }
+    );
+  };
+  await assert.rejects(host.check({}), /^Error: 无法检查更新，请稍后重试。$/);
+  assert.doesNotMatch(JSON.stringify(host.status()), /https:|AppData/);
+  // A release without this platform's update file, such as a macOS-only release, is no update.
+  fake.updater.checkForUpdates = async () => {
+    throw Object.assign(new Error("Cannot find latest.yml"), { code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" });
+  };
+  assert.equal((await host.check({})).phase, "up-to-date");
+  fake.updater.checkForUpdates = async () => ({ isUpdateAvailable: true, updateInfo: { version: "0.1.4" } });
+  await host.check({});
+  const applying = host.apply();
+  await new Promise((resolve) => setImmediate(resolve));
+  fake.finish(undefined, new Error("ENOSPC C:\\Users\\person\\AppData\\Local\\formicand-updater"));
+  await assert.rejects(applying, /^Error: 更新下载失败，请稍后重试。$/);
+  assert.doesNotMatch(JSON.stringify(host.status()), /AppData/);
+});
+
+test("an installer that cannot start brings the backend back", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls } = await installed(t, {
+    launchError: Object.assign(new Error("spawn EACCES C:\\Users\\person"), { code: "EACCES" }),
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  await host.check({});
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  await assert.rejects(host.apply(), /无法启动更新安装程序/);
+  assert.deepEqual(calls, ["prepare", "recover"]);
+});
+
+test("an AppImage is replaced in place and relaunched after this instance exits", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "formicand-appimage-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const appImage = join(directory, "Formicand.AppImage");
+  const downloaded = join(directory, "pending.AppImage");
+  await writeFile(appImage, "old image");
+  await writeFile(downloaded, "new image");
+  await chmod(downloaded, 0o644);
+  const fake = fakeUpdater();
+  const { host, calls } = await installed(t, {
+    host: {
+      platform: "linux",
+      env: {
+        APPIMAGE: appImage,
+        APPDIR: "/tmp/.mount_old",
+        LD_LIBRARY_PATH: "/tmp/.mount_old/usr/lib:/opt/lib",
+        HOME: "/home/fixture"
+      },
+      loadUpdater: () => fake.updater
+    }
+  });
+  assert.equal(host.status().installMethod, "installer");
+  await host.check({});
+  fake.finish([downloaded]);
+  await host.apply();
+  assert.equal(await readFile(appImage, "utf8"), "new image");
+  assert.equal((await stat(appImage)).mode & 0o777, 0o755);
+  const [, launched, quit] = calls;
+  assert.equal(calls[0], "prepare");
+  assert.equal(quit, "quit");
+  assert.equal(launched[1], "/bin/sh");
+  assert.deepEqual(launched[2].slice(2), ["formicand-update", "4242", appImage]);
+  assert.deepEqual(launched[3], { LD_LIBRARY_PATH: "/opt/lib", HOME: "/home/fixture" });
+});
+
+test("an up-to-date installer reports no update and never downloads", async (t) => {
+  const fake = fakeUpdater({ version: "0.1.3", available: false });
+  const { host, calls } = await installed(t, {
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  assert.equal((await host.check({})).phase, "up-to-date");
+  await host.apply();
+  assert.deepEqual(fake.calls, ["check", "check"]);
+  assert.deepEqual(calls, []);
+});
