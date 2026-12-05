@@ -59,7 +59,7 @@ const { createUiPreferenceStore } = require("./ui-preferences.cjs");
 const { installEditContextMenu } = require("./edit-context-menu.cjs");
 const { connectRenderer } = require("./renderer-connection.cjs");
 const { connectBackend } = require("./backend.cjs");
-const { launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
+const { createStartupTrace, launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
 const { createBackendAuthorization } = require("./backend-authorization.cjs");
 const {
   isArtifactViewerUrl,
@@ -118,6 +118,22 @@ let quitting = false,
   restarting = false;
 let updateStoppedBackend = false;
 let updateComputerTransition = false;
+// Timing of an install, in the startup log, so one file shows the old App leaving and the new one starting.
+let updateTrace;
+// “立即重启” handed the install over: the page is saved and the backend stopped, only quitting remains.
+let updateHandedOver = false;
+// Windows put away once the install no longer needs the page; a failed install shows them again.
+let updateHidden = [];
+function revealUpdateHidden() {
+  for (const window of updateHidden) if (!window.isDestroyed()) window.show();
+  updateHidden = [];
+}
+/** A failed install keeps this App; while quitting, the windows stay away unless the quit fails too. */
+function updateFailed() {
+  updateTrace?.mark("update_failed");
+  updateTrace = undefined;
+  if (!closing) revealUpdateHidden();
+}
 const artifactViewers = new Set();
 function closeArtifactViewers() {
   for (const viewer of artifactViewers) if (!viewer.isDestroyed()) viewer.close();
@@ -593,17 +609,30 @@ async function initializeUpdates(userData) {
     profile,
     userData,
     onStatus: (value) => mainWindow?.webContents.send("formicand:update-status", value),
-    beforeApply: async (_status, { atQuit = false } = {}) => {
+    beforeApply: async (status, { atQuit = false } = {}) => {
       // Installing a prepared update while quitting runs after the quit has begun.
       if ((closing && !atQuit) || quitting || restarting)
         throw new Error("本地服务正在关闭或重启，请稍后更新");
       restarting = true;
+      // A source checkout keeps its window: the pull and build after this show their progress there.
+      const release = status.mode !== "source";
+      if (release) {
+        updateTrace = createStartupTrace(path.join(paths.logs, "desktop-startup.jsonl"));
+        updateTrace.mark(atQuit ? "update_at_quit" : "update_restart");
+      }
       try {
         await computerTargets.beginSwitch();
         updateComputerTransition = true;
         await prepareDesktopChange({ backend, documents, action: "更新 Formicand" });
+        updateTrace?.mark("update_saved");
+        // Saved and idle: the rest only stops and replaces, so the windows leave now instead of after it.
+        if (release) {
+          updateHidden = BrowserWindow.getAllWindows().filter((window) => window.isVisible());
+          for (const window of updateHidden) window.hide();
+        }
         updateStoppedBackend = true;
         await stopSelectedExecutionHost(backend);
+        updateTrace?.mark("backend_stopped");
       } catch (error) {
         if (updateComputerTransition && !updateStoppedBackend) {
           computerTargets.endSwitch();
@@ -613,7 +642,9 @@ async function initializeUpdates(userData) {
         throw error;
       }
     },
+    // Every failed install ends here, whether before or after the backend stopped.
     recover: async () => {
+      updateFailed();
       if (!updateStoppedBackend) return;
       updateStoppedBackend = false;
       restarting = true;
@@ -629,6 +660,8 @@ async function initializeUpdates(userData) {
     },
     relaunch: () => app.relaunch(),
     quitForUpdate: () => {
+      updateTrace?.mark("installer_started");
+      updateHandedOver = true;
       restarting = false;
       setTimeout(() => app.quit(), 100);
     },
@@ -768,7 +801,8 @@ app.on("before-quit", (event) => {
   if (closing || updates?.status().applying) return;
   closing = true;
   void (async () => {
-    const saved = await documents.request();
+    // “立即重启” saved the page and stopped the backend before handing over; nothing is left to save.
+    const saved = updateHandedOver || (await documents.request());
     if (!saved) {
       if (mainWindowPolicy.closeToTray && mainWindow && !mainWindow.isVisible())
         revealWindow(mainWindow, background);
@@ -798,6 +832,8 @@ app.on("before-quit", (event) => {
       .catch((error) => console.warn("退出时撤销窗口访问授权失败", error.message));
     await credentialStorage.close?.();
     desktopTray?.dispose();
+    updateTrace?.mark("quit");
+    await updateTrace?.flush();
     quitting = true;
     app.quit();
   })().catch((error) => {
@@ -808,6 +844,7 @@ app.on("before-quit", (event) => {
       return;
     }
     closing = false;
+    revealUpdateHidden();
     dialog.showErrorBox("暂时无法退出", error.message);
   });
 });

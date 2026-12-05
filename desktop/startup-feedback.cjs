@@ -303,4 +303,4 @@ async function launchWithFeedback({
   }
 }
 
-module.exports = { launchWithFeedback, showStartupView };
+module.exports = { createStartupTrace, launchWithFeedback, showStartupView };

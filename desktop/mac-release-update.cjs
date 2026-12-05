@@ -34,7 +34,7 @@ async function macInstallTarget({ execPath, run = execute }) {
   const requirement = /^designated => (.+)$/m.exec(`${stdout}\n${stderr}`)?.[1]?.trim();
   // An ad-hoc signature names only its own code hash, which no other build can satisfy.
   if (!requirement || requirement.startsWith("cdhash ")) return undefined;
-  return { bundle, requirement };
+  return { bundle, requirement, executable: path.basename(execPath) };
 }
 
 /** Unpacked updates left beside the App when an earlier install was interrupted before the swap. */
@@ -165,6 +165,17 @@ async function stageMacBundle({ archive, target, version, run = execute }) {
       path.join(next, "Contents/Info.plist")
     ]);
     if (stdout.trim() !== version) throw new Error("The update archive carries a different version");
+    // The first run of a new App waits seconds for the system's scan of the whole bundle. Running it once
+    // now, while the old App still serves, moves that wait out of the restart; the result survives the swap.
+    // It only saves time: if it fails, the restart pays the scan instead.
+    try {
+      await run(path.join(next, "Contents/MacOS", target.executable), ["-e", ""], {
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+        timeout: 120_000
+      });
+    } catch (error) {
+      console.warn("新版本 App 没能提前运行，重启时会多等系统扫描", error?.message);
+    }
     return stage;
   } catch (error) {
     await fs.rm(stage, { recursive: true, force: true });
@@ -174,18 +185,18 @@ async function stageMacBundle({ archive, target, version, run = execute }) {
 
 /**
  * Runs detached after this process exits ($1 pid, $2 App, $3 staging folder, $4 archive, $5 failure record,
- * $6 version, $7 "1" to open the App afterwards): swap the bundles by rename and open the new App when asked.
- * If the swap fails, put the old App back, record the version so the next start offers a download instead,
- * and keep the staging folder whenever it still holds the only copy of the old App. It also stops waiting on
- * an unreaped zombie.
+ * $6 version, $7 "1" to open the App afterwards): swap the bundles by rename and open the new App when asked,
+ * removing the old App only after that. If the swap fails, put the old App back, record the version so the
+ * next start offers a download instead, and keep the staging folder whenever it still holds the only copy of
+ * the old App. It also stops waiting on an unreaped zombie.
  */
 const macSwapScript = [
-  'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done',
+  'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.05; done',
   'if mv "$2" "$3/previous.app"; then',
   '  if mv "$3/Formicand.app" "$2"; then',
-  '    rm -rf "$3"; rm -f "$4"',
-  '    if [ "$7" = 1 ]; then exec /usr/bin/open "$2"; fi',
-  "    exit 0",
+  '    rm -f "$4"',
+  '    if [ "$7" = 1 ]; then /usr/bin/open "$2"; fi',
+  '    exec rm -rf "$3"',
   "  fi",
   '  mv "$3/previous.app" "$2"',
   "fi",
