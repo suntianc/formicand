@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import type { AgentDefinition, AgentEntry } from "../runtime/agent-definitions.js";
 import type { ReviewConclusion } from "../runtime/subagent-review.js";
 import { dirname, join } from "node:path";
@@ -120,6 +120,10 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
   // half-owned until a restart.
   const refusalCheckedAt = new Map<string, number>();
   const refusalRecheckMs = Math.max(0, ports.refusalRecheckMs ?? 5_000);
+  // Runs a discovery pass found with nothing unfinished, by the state of the
+  // files that would change when work is added. Rereading them under the
+  // queue lock every pass cost a lock per Run of every Task, every few seconds.
+  const idleRuns = new Map<string, string>();
   let timer: ReturnType<typeof setInterval> | undefined;
   let sweeping = false;
   let stopping = false;
@@ -238,11 +242,17 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       for (const entry of runs) {
         if (!entry.isDirectory()) continue;
         const run = { workspaceRoot, taskId: task.taskId, runId: entry.name };
-        if (tracked.has(key(run))) continue;
-        const pending = await hasUnfinishedWork(run);
-        if (!pending) continue;
+        const runKey = key(run);
+        if (tracked.has(runKey)) continue;
+        const state = await workState(run);
+        if (idleRuns.get(runKey) === state) continue;
+        if (!(await hasUnfinishedWork(run))) {
+          idleRuns.set(runKey, state);
+          continue;
+        }
+        idleRuns.delete(runKey);
         await serviceFor(workspaceRoot).adopt({ taskId: run.taskId, runId: run.runId });
-        tracked.set(key(run), run);
+        tracked.set(runKey, run);
       }
     }
   }
@@ -267,6 +277,23 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
     } finally {
       sweeping = false;
     }
+  }
+
+  /**
+   * What would change when a Run gains work: its queue is rewritten by rename,
+   * and a new Subagent adds a folder. Neither existing means it never had any.
+   */
+  async function workState(run: TrackedRun): Promise<string> {
+    const root = join(run.workspaceRoot, run.taskId, "runs", run.runId);
+    const changed = (path: string) =>
+      stat(path).then(
+        (info) => `${info.ino}:${info.mtimeMs}`,
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return "none";
+          throw error;
+        }
+      );
+    return `${await changed(join(root, "queue.json"))}|${await changed(join(root, "agents", "subagents"))}`;
   }
 
   async function hasUnfinishedWork(run: TrackedRun): Promise<boolean> {
