@@ -59,7 +59,7 @@ const { createUiPreferenceStore } = require("./ui-preferences.cjs");
 const { installEditContextMenu } = require("./edit-context-menu.cjs");
 const { connectRenderer } = require("./renderer-connection.cjs");
 const { connectBackend } = require("./backend.cjs");
-const { launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
+const { createStartupTrace, launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
 const { createBackendAuthorization } = require("./backend-authorization.cjs");
 const {
   isArtifactViewerUrl,
@@ -118,6 +118,17 @@ let quitting = false,
   restarting = false;
 let updateStoppedBackend = false;
 let updateComputerTransition = false;
+// Timing of an install, in the startup log, so one file shows the old App leaving and the new one starting.
+let updateTrace;
+// Windows put away once the install no longer needs the page; a failed install shows them again.
+let updateHidden = [];
+/** A failed install keeps this App: the windows come back unless it is quitting anyway. */
+function updateFailed() {
+  updateTrace?.mark("update_failed");
+  updateTrace = undefined;
+  if (!closing) for (const window of updateHidden) if (!window.isDestroyed()) window.show();
+  updateHidden = [];
+}
 const artifactViewers = new Set();
 function closeArtifactViewers() {
   for (const viewer of artifactViewers) if (!viewer.isDestroyed()) viewer.close();
@@ -598,12 +609,19 @@ async function initializeUpdates(userData) {
       if ((closing && !atQuit) || quitting || restarting)
         throw new Error("本地服务正在关闭或重启，请稍后更新");
       restarting = true;
+      updateTrace = createStartupTrace(path.join(paths.logs, "desktop-startup.jsonl"));
+      updateTrace.mark(atQuit ? "update_at_quit" : "update_restart");
       try {
         await computerTargets.beginSwitch();
         updateComputerTransition = true;
         await prepareDesktopChange({ backend, documents, action: "更新 Formicand" });
+        updateTrace.mark("update_saved");
+        // Saved and idle: the rest only stops and replaces, so the windows leave now instead of after it.
+        updateHidden = BrowserWindow.getAllWindows().filter((window) => window.isVisible());
+        for (const window of updateHidden) window.hide();
         updateStoppedBackend = true;
         await stopSelectedExecutionHost(backend);
+        updateTrace.mark("backend_stopped");
       } catch (error) {
         if (updateComputerTransition && !updateStoppedBackend) {
           computerTargets.endSwitch();
@@ -613,7 +631,9 @@ async function initializeUpdates(userData) {
         throw error;
       }
     },
+    // Every failed install ends here, whether before or after the backend stopped.
     recover: async () => {
+      updateFailed();
       if (!updateStoppedBackend) return;
       updateStoppedBackend = false;
       restarting = true;
@@ -629,6 +649,7 @@ async function initializeUpdates(userData) {
     },
     relaunch: () => app.relaunch(),
     quitForUpdate: () => {
+      updateTrace?.mark("installer_started");
       restarting = false;
       setTimeout(() => app.quit(), 100);
     },
@@ -768,7 +789,8 @@ app.on("before-quit", (event) => {
   if (closing || updates?.status().applying) return;
   closing = true;
   void (async () => {
-    const saved = await documents.request();
+    // “立即重启” saved the page and stopped the backend before handing over; nothing is left to save.
+    const saved = updates?.status().updated === true || (await documents.request());
     if (!saved) {
       if (mainWindowPolicy.closeToTray && mainWindow && !mainWindow.isVisible())
         revealWindow(mainWindow, background);
@@ -798,6 +820,8 @@ app.on("before-quit", (event) => {
       .catch((error) => console.warn("退出时撤销窗口访问授权失败", error.message));
     await credentialStorage.close?.();
     desktopTray?.dispose();
+    updateTrace?.mark("quit");
+    await updateTrace?.flush();
     quitting = true;
     app.quit();
   })().catch((error) => {

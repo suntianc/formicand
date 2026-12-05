@@ -745,24 +745,32 @@ export function createDashboardApplication(options: {
     computerHostRequest,
     /** Resolves when the project data service is migrated and reachable. */
     ready: projectData.ready,
-    async stop() {
-      await subagents.stop();
-      await developments.stopDeliveryRecovery();
-      await developments.developmentSitesIdle();
-      await catalogEvents.close();
+    /** Resolves with how long each step took, so a slow restart names the step that held it. */
+    async stop(): Promise<Record<string, number>> {
+      const steps: Record<string, number> = {};
+      const step = async (name: string, work: () => unknown) => {
+        const started = performance.now();
+        await work();
+        steps[name] = Math.round(performance.now() - started);
+      };
+      await step("subagents", () => subagents.stop());
+      await step("deliveryRecovery", () => developments.stopDeliveryRecovery());
+      await step("developmentSites", () => developments.developmentSitesIdle());
+      await step("catalogEvents", () => catalogEvents.close());
       computer.releaseSessions();
       // A recovery cycle must not start a Main into a service that is going
       // away, and it must finish before capacity stops admitting.
-      await runs.stopMainGuardian();
+      await step("mainGuardian", () => runs.stopMainGuardian());
       server.closeAllConnections();
-      await projectClones.stop();
+      await step("projectClones", () => projectClones.stop());
       // Stop admitting before the processes exit, so no shutdown release
       // starts the next demand while the service is going away.
-      await mainCapacity.stop();
-      await runs.stop();
-      await new Promise<void>((done) => server.close(() => done()));
+      await step("mainCapacity", () => mainCapacity.stop());
+      await step("runs", () => runs.stop());
+      await step("server", () => new Promise<void>((done) => server.close(() => done())));
       // After the listener is closed, so no in-flight ledger request loses its database.
-      await projectData.close();
+      await step("projectData", () => projectData.close());
+      return steps;
     }
   };
 }

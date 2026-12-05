@@ -601,8 +601,19 @@ export async function serveBackend(claimToken?: string, executable = process.exe
       );
       process.exit(1);
     };
+    const started = performance.now();
     void application
       .stop()
+      .then((steps) =>
+        process.stdout.write(
+          JSON.stringify({
+            at: new Date().toISOString(),
+            stage: "backend_teardown",
+            elapsedMs: Math.round(performance.now() - started),
+            steps
+          }) + "\n"
+        )
+      )
       .then(() => closeStopObserver?.())
       .then(() => (published ? removeBackendInstance(paths, published) : undefined))
       .then(() => process.exit(code), failed);

@@ -424,6 +424,11 @@ test("a certificate-signed Mac App downloads, checks the new App's signature and
         command.at(-1) === join(stage, "Formicand.app")
     )
   );
+  const warmed = commands.findIndex(
+    (command) => command[0] === join(stage, "Formicand.app/Contents/MacOS/Formicand")
+  );
+  assert.deepEqual(commands[warmed]?.slice(1), ["-e", ""], "the new App runs once before the restart");
+  assert.ok(warmed > commands.findIndex((command) => command[0] === "/usr/bin/plutil"));
   assert.equal(host.status().updated, true);
 });
 
@@ -518,7 +523,7 @@ test("a Mac swap that cannot move the new App in restores the old one and record
   await writeFile(join(bundle, "old"), "old");
   await mkdir(stage);
   await writeFile(archive, "zip");
-  const script = macSwapScript.replaceAll("exec /usr/bin/open", "exec /bin/echo");
+  const script = macSwapScript.replaceAll("/usr/bin/open", "/bin/echo");
   const swap = (relaunch) =>
     spawnSync(
       "/bin/sh",
@@ -538,6 +543,16 @@ test("a Mac swap that cannot move the new App in restores the old one and record
   assert.equal(quiet.status, 0);
   assert.equal(quiet.stdout, "");
   assert.equal(await readFile(join(bundle, "new"), "utf8"), "new");
+  assert.deepEqual((await readdir(directory)).sort(), ["Formicand.app", "mac-update-failed"]);
+
+  // Restarting now opens the new App, then removes the old one.
+  await mkdir(join(stage, "Formicand.app"), { recursive: true });
+  await writeFile(join(stage, "Formicand.app", "newer"), "newer");
+  await writeFile(archive, "zip");
+  const restart = swap("1");
+  assert.equal(restart.status, 0);
+  assert.equal(restart.stdout.trim(), bundle);
+  assert.equal(await readFile(join(bundle, "newer"), "utf8"), "newer");
   assert.deepEqual((await readdir(directory)).sort(), ["Formicand.app", "mac-update-failed"]);
 });
 
