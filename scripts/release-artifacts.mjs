@@ -126,16 +126,27 @@ function verifyWindowsSignature(report, sha256) {
     );
 }
 
+/** Only a prerelease may ship a Windows installer without Authenticode, while no certificate is configured. */
+function allowUnsignedWindows(prerelease) {
+  if (!prerelease)
+    throw new Error(
+      "A stable release requires a signed Windows installer; unsigned builds are prerelease only"
+    );
+}
+
 export async function stageDesktopInstaller({
   root = process.cwd(),
   tag = process.env.RELEASE_TAG,
   platform = process.platform,
   arch = process.arch,
-  readWindowsSignature = authenticode
+  readWindowsSignature = authenticode,
+  windowsUnsigned = process.env.FORMICAND_WINDOWS_UNSIGNED === "1"
 } = {}) {
   if (!Object.hasOwn(installerSuffix, platform) || arch !== "x64")
     throw new Error("Expected a native Windows or Linux x64 installer");
   const source = await validateRelease(root, tag);
+  const signed = platform === "win32" && !windowsUnsigned;
+  if (platform === "win32" && windowsUnsigned) allowUnsignedWindows(source.prerelease);
   const directory = join(root, "release");
   const name = `Formicand-${source.version}-${installerSuffix[platform]}`;
   const candidate = join(root, ".tmp", "release", name);
@@ -144,13 +155,13 @@ export async function stageDesktopInstaller({
   const updateFiles = [updateInfoName[platform]];
   if (await exists(join(built, name + ".blockmap"))) updateFiles.push(name + ".blockmap");
   for (const file of updateFiles) await regularFile(join(built, file));
-  const signature = platform === "win32" ? await readWindowsSignature(candidate) : undefined;
-  if (platform === "win32")
+  const signature = signed ? await readWindowsSignature(candidate) : undefined;
+  if (signed)
     verifyWindowsSignature(signature, (await fingerprint(join(root, ".tmp", "release"), name)).sha256);
   await mkdir(directory, { recursive: true });
   await copyFile(candidate, join(directory, name));
   const artifact = await fingerprint(directory, name);
-  if (platform === "win32") verifyWindowsSignature(signature, artifact.sha256);
+  if (signed) verifyWindowsSignature(signature, artifact.sha256);
   await writeFile(join(directory, name + ".sha256"), `${artifact.sha256}  ${name}\n`);
   for (const file of updateFiles) await copyFile(join(built, file), join(directory, file));
   checkUpdateInfo(
@@ -170,7 +181,8 @@ export async function stageDesktopInstaller({
         arch,
         ...artifact,
         updateFiles: updates,
-        ...(signature ? { authenticode: signature } : {})
+        ...(signature ? { authenticode: signature } : {}),
+        ...(platform === "win32" && !signed ? { windowsSigning: "unsigned" } : {})
       },
       null,
       2
@@ -254,6 +266,7 @@ export async function inspectReleaseArtifacts({
   }
   const names = [dmg, dmg + ".sha256", dmg + ".build.json", archive, archive + ".sha256"];
   const artifacts = await Promise.all(names.map((name) => fingerprint(directory, name)));
+  let windows;
 
   for (const [platform, suffix] of Object.entries(installerSuffix)) {
     const name = `Formicand-${metadata.version}-${suffix}`;
@@ -277,7 +290,13 @@ export async function inspectReleaseArtifacts({
       record.size !== installer.size
     )
       throw new Error("Installer provenance differs from the release source: " + name);
-    if (platform === "win32") verifyWindowsSignature(record.authenticode, installer.sha256);
+    if (platform === "win32" && record.windowsSigning === "unsigned") {
+      allowUnsignedWindows(metadata.prerelease);
+      windows = { signing: "unsigned" };
+    } else if (platform === "win32") {
+      verifyWindowsSignature(record.authenticode, installer.sha256);
+      windows = { signing: "authenticode" };
+    }
     await checkChecksum(directory, installer);
     artifacts.push(installer, await fingerprint(directory, name + ".sha256"), receipt);
     const allowed = [updateInfoName[platform], name + ".blockmap"];
@@ -334,6 +353,7 @@ export async function inspectReleaseArtifacts({
     prerelease: metadata.prerelease,
     source: { repository: sourceRepository, commit: metadata.commit, tag },
     ...(mac ? { mac } : {}),
+    ...(windows ? { windows } : {}),
     artifacts
   };
 }
@@ -394,6 +414,9 @@ export async function renderReleaseNotes(root, manifest) {
         "；公证状态：" +
         (manifest.mac.notarized === false ? "未公证" : "未独立验证") +
         "。\n"
+      : "") +
+    (manifest.windows?.signing === "unsigned"
+      ? "Windows 安装包未签名（测试版）：安装时 SmartScreen 会提示“未知发布者”，点“更多信息 → 仍要运行”。\n"
       : "") +
     "发布前由维护者核对最终安装验收与已知限制；此工作流只准备草稿，不证明干净机器或真实模型已通过。\n"
   );

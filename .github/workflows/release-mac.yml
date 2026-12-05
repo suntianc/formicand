@@ -9,7 +9,7 @@ on:
         required: true
         type: string
       all_desktop:
-        description: Include signed Windows x64 NSIS and Linux x64 AppImage
+        description: Include Windows x64 NSIS (unsigned only for a prerelease without a certificate) and Linux x64 AppImage
         required: false
         default: false
         type: boolean
@@ -56,6 +56,9 @@ jobs:
           WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
       - run: node scripts/release-artifacts.mjs --stage-desktop
+        env:
+          # Without a Windows certificate a prerelease ships the installer unsigned; a stable tag still fails.
+          FORMICAND_WINDOWS_UNSIGNED: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK == '' && '1' || '0' }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-installer-${{ matrix.target }}

@@ -22,7 +22,9 @@ const artifactScript = fileURLToPath(new URL("../scripts/release-artifacts.mjs",
 const draftScript = fileURLToPath(new URL("../scripts/release-draft.mjs", import.meta.url));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-async function fixture(t, { notes } = {}) {
+async function fixture(t, { notes, stable = false } = {}) {
+  const release = stable ? "0.1.2" : version;
+  const releaseTag = "v" + release;
   const root = await mkdtemp(join(tmpdir(), "formicand-release-artifacts-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "scratch", "package"), { recursive: true });
@@ -56,22 +58,22 @@ async function fixture(t, { notes } = {}) {
       { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
     ).trim();
   await writeFile(join(root, ".gitignore"), "/scratch/\n/release/\n");
-  await writeFile(join(root, "package.json"), JSON.stringify({ version, repository }));
+  await writeFile(join(root, "package.json"), JSON.stringify({ version: release, repository }));
   await writeFile(
     join(root, "package-lock.json"),
-    JSON.stringify({ version, packages: { "": { version } } })
+    JSON.stringify({ version: release, packages: { "": { version: release } } })
   );
   if (notes !== undefined) {
     await mkdir(join(root, "docs", "releases"), { recursive: true });
-    await writeFile(join(root, "docs", "releases", version + ".md"), notes);
+    await writeFile(join(root, "docs", "releases", release + ".md"), notes);
   }
   git(["init", "--template=" + join(root, "scratch", "empty-template")]);
   git(["add", "."]);
   git(["commit", "-m", "Fixture release"]);
-  git(["tag", "--no-sign", tag]);
+  git(["tag", "--no-sign", releaseTag]);
   const commit = git(["rev-parse", "HEAD"]);
-  const dmg = "Formicand-" + version + "-mac-arm64.dmg";
-  const archive = "Formicand-" + version + "-mac-arm64.zip";
+  const dmg = "Formicand-" + release + "-mac-arm64.dmg";
+  const archive = "Formicand-" + release + "-mac-arm64.zip";
   async function checksum(name) {
     const bytes = await readFile(join(root, "release", name));
     await writeFile(join(root, "release", name + ".sha256"), hash(bytes) + "  " + name + "\n");
@@ -83,8 +85,8 @@ async function fixture(t, { notes } = {}) {
       join(root, "release", dmg + ".build.json"),
       JSON.stringify({
         name: dmg,
-        version,
-        tag,
+        version: release,
+        tag: releaseTag,
         commit,
         repository,
         sha256,
@@ -98,7 +100,17 @@ async function fixture(t, { notes } = {}) {
   await checksum(dmg);
   await checksum(archive);
   await pack();
-  return { root, env, git, commit, dmg, archive, checksum, pack, options: { root, tag, repository } };
+  return {
+    root,
+    env,
+    git,
+    commit,
+    dmg,
+    archive,
+    checksum,
+    pack,
+    options: { root, tag: releaseTag, repository }
+  };
 }
 
 test("multi-platform release verifies both target receipts and checksums on the selected tag", async (t) => {
@@ -184,6 +196,47 @@ test("multi-platform release verifies both target receipts and checksums on the 
   await writeFile(receipt, original);
   await writeFile(join(f.root, "release", exe), "changed bytes");
   await assert.rejects(verifyReleaseArtifacts(options), /provenance differs/);
+});
+
+test("a prerelease without a Windows certificate ships the installer unsigned; a stable release refuses", async (t) => {
+  for (const stable of [false, true]) {
+    const f = await fixture(t, { stable });
+    const release = stable ? "0.1.2" : version;
+    await mkdir(join(f.root, ".git", "info"), { recursive: true });
+    await writeFile(join(f.root, ".git", "info", "exclude"), "/.tmp/\n");
+    const staging = join(f.root, ".tmp/release");
+    await mkdir(staging, { recursive: true });
+    const installer = `Formicand-${release}-win-x64.exe`;
+    await writeFile(join(staging, installer), "installer fixture");
+    const digest = createHash("sha512").update("installer fixture").digest("base64");
+    await writeFile(
+      join(staging, "latest.yml"),
+      `version: ${release}\nfiles:\n  - url: ${installer}\n    sha512: ${digest}\n    size: 17\npath: ${installer}\nsha512: ${digest}\n`
+    );
+    const stage = () =>
+      stageDesktopInstaller({
+        ...f.options,
+        platform: "win32",
+        arch: "x64",
+        windowsUnsigned: true,
+        readWindowsSignature: () => assert.fail("an unsigned build is not inspected for a signature")
+      });
+    if (stable) {
+      await assert.rejects(stage(), /stable release requires a signed Windows installer/);
+      continue;
+    }
+    await stage();
+    const receipt = join(f.root, "release", installer + ".build.json");
+    const record = JSON.parse(await readFile(receipt, "utf8"));
+    assert.equal(record.windowsSigning, "unsigned");
+    assert.equal(record.authenticode, undefined);
+    const manifest = await writeReleaseArtifacts(f.options);
+    assert.deepEqual(manifest.windows, { signing: "unsigned" });
+    assert.match(await readFile(manifest.notesPath, "utf8"), /Windows 安装包未签名/);
+    delete record.windowsSigning;
+    await writeFile(receipt, JSON.stringify(record));
+    await assert.rejects(inspectReleaseArtifacts(f.options), /Authenticode signature and timestamp/);
+  }
 });
 
 const signature = (identifier) => ({
