@@ -274,6 +274,8 @@ export function createBrowserGrant({
         return;
       }
       if (!s) throw Error("网页授权已结束");
+      // Even paste, select, show or same-document navigation expires earlier pixels.
+      if (!["observe", "screenshot", "click_at", "drag"].includes(message.command.operation)) s.shot = null;
       if (message.command.operation === "show") {
         await showPage(message.id, s);
         return;

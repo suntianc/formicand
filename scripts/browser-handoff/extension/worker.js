@@ -421,7 +421,6 @@ async function dispatch(s, message) {
     s.page.postMessage({
       ...message,
       trusted,
-      guardCoordinates: !macOS,
       cursor: !macOS ? "brief" : suppressed ? "none" : "hold"
     });
   } catch {

@@ -567,7 +567,7 @@
       showCursor(el, true);
       return input({ kind: "upload", ...point, token, count: files.length });
     }
-    function execute(cmd, trusted, guardCoordinates) {
+    function execute(cmd, trusted) {
       // The blur timer can run after an incoming command when the user clicks into a frame.
       if (!native && focusedFrame() !== observedFrame && elements.size) invalidateObservation();
       if (verificationPage()) {
@@ -595,7 +595,7 @@
         return { capture: true };
       }
       if (cmd.operation === "click_at" || cmd.operation === "drag") {
-        if (guardCoordinates && !screenshotCurrent) return result(false, "页面已变化，请重新 screenshot");
+        if (!screenshotCurrent) return result(false, "页面已变化，请重新 screenshot");
         return pointer(cmd);
       }
       if (cmd.operation === "press" || cmd.operation === "type") return keyboard(cmd);
@@ -697,7 +697,7 @@
       }
       let reply;
       try {
-        reply = execute(message.command, message.trusted === true, message.guardCoordinates === true);
+        reply = execute(message.command, message.trusted === true);
       } catch {
         reply = result(false, "无法确认页面操作结果", "unknown");
       }

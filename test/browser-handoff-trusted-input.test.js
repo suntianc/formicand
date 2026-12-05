@@ -285,23 +285,23 @@ for (const vendor of windows ? ["Chrome", "Edge"] : ["Chromium"])
             await cdp.send("Emulation.clearDeviceMetricsOverride");
             await cdp.detach();
           }
-          await tab.evaluate(() => document.querySelector("#red").scrollIntoView({ block: "center" }));
-
-          const field = (await controls()).Search;
-          const beforePaste = await run({ operation: "screenshot" });
-          await run({ operation: "paste", elementId: field, text: "changed" });
-          assert.equal(
-            (await execute({ operation: "click_at", pageId, shotId: beforePaste.shotId, x: 10, y: 10 })).ok,
-            false
-          );
-          await tab.evaluate(() => document.querySelector("#red").scrollIntoView({ block: "center" }));
-          const beforeUser = await run({ operation: "screenshot" });
-          await tab.mouse.click(10, 10);
-          assert.equal(
-            (await execute({ operation: "click_at", pageId, shotId: beforeUser.shotId, x: 10, y: 10 })).ok,
-            false
-          );
         }
+        await tab.evaluate(() => document.querySelector("#red").scrollIntoView({ block: "center" }));
+
+        const field = (await controls()).Search;
+        const beforePaste = await run({ operation: "screenshot" });
+        await run({ operation: "paste", elementId: field, text: "changed" });
+        assert.equal(
+          (await execute({ operation: "click_at", pageId, shotId: beforePaste.shotId, x: 10, y: 10 })).ok,
+          false
+        );
+        await tab.evaluate(() => document.querySelector("#red").scrollIntoView({ block: "center" }));
+        const beforeUser = await run({ operation: "screenshot" });
+        await tab.mouse.click(10, 10);
+        assert.equal(
+          (await execute({ operation: "click_at", pageId, shotId: beforeUser.shotId, x: 10, y: 10 })).ok,
+          false
+        );
 
         const [from, to] = await tab.evaluate(() => {
           const text = document.querySelector("#words").firstChild;
