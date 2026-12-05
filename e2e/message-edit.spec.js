@@ -8,6 +8,12 @@ const stableBox = async (locator) => {
   return locator.boundingBox();
 };
 
+// An answer can show before its turn ends; a message sent in between becomes an
+// interjection instead of the next turn.
+function turnEnded(page) {
+  return expect(page.locator("#send-button")).toHaveAttribute("aria-label", "发送", { timeout: 30000 });
+}
+
 function hoverEditableMessage(page) {
   return page.locator(".chat-message.user:has([data-edit-message])").last().hover();
 }
@@ -510,10 +516,12 @@ test("editing a follow-up message keeps the earlier answer settled and never dro
     await page.locator("#composer-input").fill("FIRST_PROMPT");
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("FIRST_ANSWER", { timeout: 30000 });
+    await turnEnded(page);
 
     await page.locator("#composer-input").fill("SECOND_PROMPT");
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("SECOND_ANSWER", { timeout: 30000 });
+    await turnEnded(page);
     await expect(page.getByRole("button", { name: "编辑消息" })).toBeVisible();
 
     for (const [nextPrompt, nextAnswer, oldPrompt, oldAnswer] of [
@@ -552,6 +560,7 @@ test("editing a follow-up message keeps the earlier answer settled and never dro
       );
       await page.getByRole("button", { name: "发送编辑后的消息", exact: true }).click();
       await expect(page.locator("#conversation")).toContainText(nextAnswer, { timeout: 30000 });
+      await turnEnded(page);
       const watch = await page.evaluate(() => {
         window.__editObserver?.disconnect();
         return window.__editWatch;
