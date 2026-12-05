@@ -22,6 +22,7 @@ export interface BackendIdentity {
 }
 
 export interface BackendInstance extends BackendIdentity {
+  claimDigest?: string;
   pid: number;
   port: number;
   url: string;
@@ -107,6 +108,9 @@ function instance(value: unknown): BackendInstance | undefined {
   if (typeof record.startedAt !== "string" || !record.startedAt) return undefined;
   return {
     ...base,
+    ...(typeof record.claimDigest === "string" && /^[a-f0-9]{64}$/.test(record.claimDigest)
+      ? { claimDigest: record.claimDigest }
+      : {}),
     pid: record.pid!,
     port: record.port!,
     url: record.url,

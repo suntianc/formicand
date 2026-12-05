@@ -44,7 +44,39 @@ fn parent() -> Option<u32> {
     }
 }
 
-unsafe fn serving_entry(process: HANDLE, root: &Path) -> Option<bool> {
+fn code_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+fn active_app(installation: &Path, helper: &Path) -> Option<PathBuf> {
+    let base = installation.join("resources/app").canonicalize().ok()?;
+    let root = helper.ancestors().nth(4)?;
+    if root == base {
+        return Some(base);
+    }
+    let versions = base.join(".versions");
+    let id = root.file_name()?.to_str()?;
+    if root.parent()? != versions || !code_id(id) {
+        return None;
+    }
+    let json =
+        |p: PathBuf| serde_json::from_slice::<serde_json::Value>(&std::fs::read(p).ok()?).ok();
+    let staged = json(root.join("staged.json"))?;
+    let key = staged.get("profile")?.as_str()?;
+    if !code_id(key) {
+        return None;
+    }
+    let state = json(versions.join(format!("{key}.json")))?;
+    let installed = json(base.join("package.json"))?;
+    (state.get("baseVersion")?.as_str()? == installed.get("version")?.as_str()?
+        && state.get("formicandCode")?.get("id")?.as_str()? == id)
+        .then(|| root.to_path_buf())
+}
+
+unsafe fn serving_entry(process: HANDLE, app: &Path) -> Option<bool> {
     let mut data = vec![0usize; 8194];
     let mut used = 0;
     NtQueryInformationProcess(
@@ -90,10 +122,7 @@ unsafe fn serving_entry(process: HANDLE, root: &Path) -> Option<bool> {
         Some(
             entry.is_absolute()
                 && entry.canonicalize().ok()?
-                    == root
-                        .join("resources/app/dist/src/cli/backend.js")
-                        .canonicalize()
-                        .ok()?
+                    == app.join("dist/src/cli/backend.js").canonicalize().ok()?
                 && serve.iter().copied().eq("serve".encode_utf16())
                 && claim.iter().copied().eq("--claim".encode_utf16())
                 && (*args.add(4)).as_wide().len() == 64,
@@ -131,14 +160,14 @@ pub fn packaged_backend() -> Option<u32> {
             .canonicalize()
             .ok()?;
         let helper = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let app = active_app(parent_exe.parent()?, &helper)?;
         if parent_exe
             .file_name()?
             .to_str()?
             .eq_ignore_ascii_case("Formicand.exe")
-            && serving_entry(process.0, parent_exe.parent()?)?
-            && parent_exe
-                .parent()?
-                .join("resources/app/dist/src/gui/formicand-computer-use.exe")
+            && serving_entry(process.0, &app)?
+            && app
+                .join("dist/src/gui/formicand-computer-use.exe")
                 .canonicalize()
                 .ok()?
                 == helper

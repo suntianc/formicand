@@ -654,3 +654,82 @@ test("a version skipped after it downloaded is not installed on quit, and manual
   assert.equal((await off.host.check({})).phase, "available");
   assert.deepEqual(quiet.calls, ["check"]);
 });
+
+/** An installed Windows build whose runtime matches the release, with that release's code already unpacked. */
+async function windowsCodeRelease(t, { failed = false } = {}) {
+  const { profileKey } = require("../desktop/windows-release-state.cjs");
+  const runtime = "a".repeat(64);
+  const digest = createHash("sha512").update("code").digest("base64");
+  const formicandCode = { format: 1, name: "Formicand-0.1.4-win-x64-code.cab", digest, size: 10, runtime };
+  const updater = new EventEmitter();
+  const updaterCalls = [];
+  updater.checkForUpdates = async () => {
+    updaterCalls.push("check");
+    return { isUpdateAvailable: true, updateInfo: { version: "0.1.4", formicandCode } };
+  };
+  updater.downloadUpdate = async () => {
+    updaterCalls.push("download");
+    return ["C:\\fixture\\installer.exe"];
+  };
+  const relaunches = [];
+  const bin = await mkdtemp(join(tmpdir(), "formicand-windows-code-"));
+  t.after(() => rm(bin, { recursive: true, force: true }));
+  const base = join(bin, "resources", "app");
+  const installation = await installed(t, {
+    host: {
+      platform: "win32",
+      loadUpdater: () => updater,
+      execPath: join(bin, "Formicand.exe"),
+      relaunch: () => relaunches.push("relaunch")
+    }
+  });
+  const key = profileKey(installation.userData);
+  const id = createHash("sha256")
+    .update(key + digest)
+    .digest("hex")
+    .slice(0, 32);
+  await mkdir(join(base, ".versions", id), { recursive: true });
+  await writeFile(join(base, "package.json"), JSON.stringify({ version: "0.1.3" }));
+  await writeFile(join(base, "windows-runtime.json"), JSON.stringify({ format: 1, runtime, native: [] }));
+  await writeFile(join(base, ".versions", id, "staged.json"), JSON.stringify({ digest, version: "0.1.4" }));
+  if (failed) await writeFile(join(base, ".versions", `${id}.failed`), "1");
+  const pointer = async () => JSON.parse(await readFile(join(base, ".versions", `${key}.json`), "utf8"));
+  return { ...installation, id, updaterCalls, relaunches, pointer };
+}
+
+test("a compatible Windows release switches only the application code and restarts into it", async (t) => {
+  const { host, calls, id, updaterCalls, relaunches, pointer } = await windowsCodeRelease(t);
+  const found = await host.check({});
+  assert.equal(found.installMethod, "installer");
+  await settled(host);
+  assert.equal(host.status().prepared, true);
+  assert.deepEqual(updaterCalls, ["check"], "the full installer is not downloaded");
+
+  await host.apply();
+  assert.deepEqual(calls, ["prepare", "quit"]);
+  assert.deepEqual(relaunches, ["relaunch"]);
+  const activated = await pointer();
+  assert.equal(activated.version, "0.1.4");
+  assert.deepEqual(activated.formicandCode, { id, previous: { version: "0.1.3" } });
+});
+
+test("a Windows code update chosen for later switches at quit without restarting", async (t) => {
+  const { host, calls, relaunches, pointer } = await windowsCodeRelease(t);
+  await host.check({});
+  await settled(host);
+  assert.equal(await host.installOnQuit(), true);
+  assert.deepEqual(calls, ["prepare"]);
+  assert.deepEqual(relaunches, []);
+  assert.equal((await pointer()).version, "0.1.4");
+  assert.equal(host.status().needsRelaunch, false);
+});
+
+test("Windows application code that rolled back is offered as a download", async (t) => {
+  const { host, calls, updaterCalls, relaunches } = await windowsCodeRelease(t, { failed: true });
+  const found = await host.check({});
+  assert.equal(found.installMethod, "download");
+  await host.apply();
+  assert.deepEqual(calls, [["open", page("v0.1.4")]]);
+  assert.deepEqual(updaterCalls, ["check"]);
+  assert.deepEqual(relaunches, []);
+});

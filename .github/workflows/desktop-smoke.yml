@@ -12,6 +12,7 @@ on:
       - "scripts/*desktop*"
       - "scripts/*packag*"
       - "scripts/windows-*"
+      - "scripts/windows-nsis/**"
       - "scripts/browser-handoff/**"
       - "scripts/build-computer-use.mjs"
       - "src/gui/**"
@@ -31,6 +32,7 @@ on:
       - "scripts/*desktop*"
       - "scripts/*packag*"
       - "scripts/windows-*"
+      - "scripts/windows-nsis/**"
       - "scripts/browser-handoff/**"
       - "scripts/build-computer-use.mjs"
       - "src/gui/**"
@@ -88,7 +90,25 @@ jobs:
           Write-Output "$($installer.Name) SHA-256 $digest"
           "$($installer.Name) SHA-256 $digest" >> $env:GITHUB_STEP_SUMMARY
           $destination = Join-Path $env:RUNNER_TEMP "Formicand 安装测试"
+          # Exercise a member that crosses MAX_PATH in staging but fits after promotion.
+          $payload = (Get-Item ".tmp/release/win-unpacked").FullName
+          $longest = (Get-ChildItem -LiteralPath $payload -Recurse -File -Force |
+            ForEach-Object { $_.FullName.Length - $payload.Length } | Measure-Object -Maximum).Maximum
+          $destination = $destination.PadRight([Math]::Max($destination.Length, 248 - $longest), 'x')
           ./scripts/windows-installed-smoke.ps1 -Installer $installer.FullName -Destination $destination
+      - if: runner.os == 'Windows'
+        name: Update across versions and recover a failed launch
+        shell: pwsh
+        run: |
+          $base = [version]((Get-Content package.json -Raw | ConvertFrom-Json).version.Split('-')[0])
+          $next = "$($base.Major).$($base.Minor).$($base.Build + 1)-update-test.1"
+          node scripts/build-desktop-motion.mjs --package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node node_modules/electron-builder/cli.js --config electron-builder.win.cjs --win --x64 --publish never "--config.extraMetadata.version=$next" --config.directories.output=.tmp/windows-code-ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-code-update-smoke.mjs .tmp/release .tmp/windows-code-ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-code-update-smoke.mjs .tmp/release .tmp/windows-code-ci --rollback
       - if: runner.os == 'Linux'
         name: Packaged app on X11 with an isolated Secret Service session
         run: |

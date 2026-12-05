@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { dashboardWindow, quitDesktop } from "../e2e/desktop-runtime-helper.js";
+import { addProviderThroughUi, leaveSettings } from "../e2e/model-provider-ui.js";
 import { execFile } from "node:child_process";
 import { access, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { promisify } from "node:util";
 import { _electron as electron, expect } from "@playwright/test";
 import { desktopSmokeEnvironment } from "./desktop-smoke-env.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
+import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
 const layouts = {
   darwin: ["mac-arm64/Formicand.app", "Contents/MacOS/Formicand", "Contents/Resources/app"],
@@ -98,6 +100,16 @@ export async function runPackagedSmoke() {
         path: app.getAppPath()
       }));
       assert.equal(identity.packaged, true);
+      if (process.platform === "win32" && attempt === 1) {
+        const updaterReady = await native.evaluate(({ app }) => {
+          const { createRequire } = process.getBuiltinModule("module");
+          const fromApp = createRequire(
+            process.getBuiltinModule("path").join(app.getAppPath(), "desktop", "release-updates.cjs")
+          );
+          return typeof fromApp("electron-updater").autoUpdater.checkForUpdates === "function";
+        });
+        assert.equal(updaterReady, true);
+      }
       assert.equal(identity.version, version);
       assert.equal(await realpath(identity.path), appRoot);
       const page = await dashboardWindow(native);
@@ -179,6 +191,7 @@ export async function runPackagedSmoke() {
           backendReadyMs: Math.round(performance.now() - start)
         })
       );
+      if (process.platform === "win32" && attempt === 2) await checkPackagedAgent(page, project);
       await quitDesktop(native);
       native = undefined;
     }
@@ -193,5 +206,31 @@ export async function runPackagedSmoke() {
       await stopNativeBackend(data);
       await rm(root, { recursive: true, force: true, maxRetries: 5 });
     }
+  }
+}
+
+export async function checkPackagedAgent(page, project) {
+  const reply = "Packaged Agent completed the local model turn.";
+  const provider = await modelProtocolFixture("openai-completions", () => ({ text: reply }));
+  try {
+    await addProviderThroughUi(page, {
+      baseUrl: provider.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "local-packaging-fixture"
+    });
+    await leaveSettings(page);
+    await page.locator("#new-project").click();
+    await page.locator("#add-project-name").fill("Packaging smoke");
+    await page.locator("#add-project-directory").fill(project);
+    await page.locator("#add-project-submit").click();
+    await expect(page.locator("#add-project-modal")).toBeHidden();
+    await page.locator("#composer-input").fill("Check packaged Agent startup.");
+    await page.locator("#send-button").click();
+    await expect(page.locator("#conversation")).toContainText(reply, { timeout: 60_000 });
+    await expect(page.locator("#stop-button")).toBeHidden();
+    assert.ok(provider.requests.some(({ path }) => path === "/v1/chat/completions"));
+    console.log(reply);
+  } finally {
+    await provider.close();
   }
 }

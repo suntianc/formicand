@@ -51,7 +51,7 @@ function checkExistingPlatformAssets(release, manifest) {
   for (const { name } of release.assets) {
     if (
       ((name.startsWith(prefix) &&
-        /^(win-x64\.exe|linux-x64\.AppImage)(?:\.sha256|\.build\.json|\.blockmap)?$/.test(
+        /^(?:win-x64-code\.cab|(?:win-x64\.exe|linux-x64\.AppImage)(?:\.sha256|\.build\.json|\.blockmap)?)$/.test(
           name.slice(prefix.length)
         )) ||
         /^latest(?:-linux)?\.yml$/.test(name)) &&

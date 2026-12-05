@@ -1,6 +1,30 @@
 !define FORMICAND_HANDOFF_DIR "$INSTDIR\resources\browser-handoff"
 
+!ifndef BUILD_UNINSTALLER
+  Var formicandFreshInstall
+  !macro customInit
+    ; Check before electron-builder removes a previous installation.
+    ReadRegStr $0 HKCU "${UNINSTALL_REGISTRY_KEY}" UninstallString
+    ${IfNot} ${isUpdated}
+    ${AndIf} $perUserInstallationFolder == ""
+    ${AndIf} $0 == ""
+      ${DirState} "$INSTDIR" $0
+      ${If} $0 != 1
+        StrCpy $formicandFreshInstall 1
+      ${EndIf}
+    ${EndIf}
+
+    ; The stock install section includes installer.nsh before expanding its
+    ; file macros. Give that include a wrapper while keeping the signed uninstaller.
+    !addincludedir "${PROJECT_DIR}\node_modules\app-builder-lib\templates\nsis"
+    !cd "${PROJECT_DIR}\scripts\windows-nsis"
+  !macroend
+!endif
+
 !macro customInstall
+  !ifndef FORMICAND_INSTALL_SECTION
+    !error "The NSIS install section did not load the Formicand installer include."
+  !endif
   ; An installer started from PowerShell 7 passes on its module path, which
   ; hides Windows PowerShell's own cmdlets such as Get-FileHash.
   System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
