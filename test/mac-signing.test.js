@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   macPackagingArguments,
   macPackagingEnvironment,
+  pinnedReleaseCertificate,
   signWithReleaseCertificate,
   verifyMacApplication
 } from "../scripts/mac-signing.mjs";
@@ -215,4 +216,20 @@ test("modern codesign dictionary output rejects audio-input authorization", asyn
     audio: "[Dict]\n\t[Key] com.apple.security.device.audio-input\n\t[Value]\n\t\t[Bool] true\n"
   });
   await assert.rejects(verifyMacApplication(f), /audio-input/);
+});
+
+test("the pinned release certificate is a lowercase SHA-1 or explicitly absent", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-mac-pin-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "scripts"));
+  const pin = (sha1) =>
+    writeFile(join(root, "scripts/mac-release-certificate.json"), JSON.stringify({ sha1 }));
+  await pin(null);
+  assert.equal(await pinnedReleaseCertificate(root), undefined);
+  await pin("a".repeat(40));
+  assert.equal(await pinnedReleaseCertificate(root), "a".repeat(40));
+  for (const invalid of ["A".repeat(40), "a".repeat(39), 1]) {
+    await pin(invalid);
+    await assert.rejects(pinnedReleaseCertificate(root), /lowercase SHA-1/);
+  }
 });

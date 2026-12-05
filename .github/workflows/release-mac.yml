@@ -112,8 +112,11 @@ jobs:
           security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$MAC_SIGNING_PASSWORD" -T /usr/bin/codesign >/dev/null
           rm -f "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
-          identity="$(security find-identity -p codesigning "$keychain" | awk '/^ *1\)/ { print $2; exit }')"
-          if [[ ! "$identity" =~ ^[0-9A-F]{40}$ ]]; then echo "No code signing identity in MAC_SIGNING_P12" >&2; exit 1; fi
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # Sign only with the pinned certificate; any other one would strand every installed App.
+          identity="$(node -p 'require("./scripts/mac-release-certificate.json").sha1' | tr a-f A-F)"
+          if [[ ! "$identity" =~ ^[0-9A-F]{40}$ ]]; then echo "scripts/mac-release-certificate.json pins no release certificate" >&2; exit 1; fi
+          if ! security find-identity -p codesigning "$keychain" | grep -q "$identity"; then echo "MAC_SIGNING_P12 does not hold the pinned release certificate" >&2; exit 1; fi
           echo "FORMICAND_MAC_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "FORMICAND_MAC_SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
       - run: npm run desktop:dist

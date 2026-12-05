@@ -6,6 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { releaseAssetUrl, releaseRepository, validateRelease } from "./release-metadata.mjs";
+import { pinnedReleaseCertificate } from "./mac-signing.mjs";
 
 const execute = promisify(execFile);
 export const releaseFiles = (version) => ({
@@ -178,7 +179,7 @@ export async function stageDesktopInstaller({
   return name;
 }
 
-function macSigningReport(report, version) {
+function macSigningReport(report, version, pinnedCertificate) {
   const developerId = report?.mode === "developer-id";
   if (
     report?.version !== version ||
@@ -203,8 +204,8 @@ function macSigningReport(report, version) {
   if (developerId && (!signature.teamIdentifier || signature.teamIdentifier === "not set"))
     throw new Error("Mac signing report is missing its Developer ID team");
   const certificate = report.mode === "self-signed" ? signature.certificate : undefined;
-  if (report.mode === "self-signed" && !/^[a-f0-9]{40}$/.test(certificate ?? ""))
-    throw new Error("Mac signing report is missing the release certificate fingerprint");
+  if (report.mode === "self-signed" && (!pinnedCertificate || certificate !== pinnedCertificate))
+    throw new Error("Mac signing report does not name the pinned release certificate fingerprint");
   return {
     signing: report.mode,
     ...(certificate ? { certificate } : {}),
@@ -222,7 +223,8 @@ export async function inspectReleaseArtifacts({
   repository,
   requireSigningReport = false,
   requireDesktopInstallers = process.env.RELEASE_ALL_DESKTOP === "1",
-  prepareSigningChecksum = false
+  prepareSigningChecksum = false,
+  macReleaseCertificate
 } = {}) {
   const metadata = await validateRelease(root, tag);
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -241,9 +243,13 @@ export async function inspectReleaseArtifacts({
   let mac;
   if (hasSigning) {
     await regularFile(join(directory, signingName));
+    const report = JSON.parse(await readFile(join(directory, signingName), "utf8"));
     mac = macSigningReport(
-      JSON.parse(await readFile(join(directory, signingName), "utf8")),
-      metadata.version
+      report,
+      metadata.version,
+      report?.mode === "self-signed"
+        ? (macReleaseCertificate ?? (await pinnedReleaseCertificate(root)))
+        : undefined
     );
   }
   const names = [dmg, dmg + ".sha256", dmg + ".build.json", archive, archive + ".sha256"];

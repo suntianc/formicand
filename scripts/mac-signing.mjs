@@ -9,6 +9,18 @@ const execute = promisify(execFile);
 const modes = ["adhoc", "self-signed", "developer-id"];
 
 /**
+ * The SHA-1 of the one release certificate. Installed Apps accept only updates signed by the certificate
+ * they were signed with, so a release under any other certificate would strand every installed App.
+ */
+export async function pinnedReleaseCertificate(root = process.cwd()) {
+  const { sha1 } = JSON.parse(await readFile(join(root, "scripts/mac-release-certificate.json"), "utf8"));
+  if (sha1 === null) return undefined;
+  if (typeof sha1 !== "string" || !/^[a-f0-9]{40}$/.test(sha1))
+    throw new Error("scripts/mac-release-certificate.json must hold a lowercase SHA-1 or null");
+  return sha1;
+}
+
+/**
  * A certificate import/notary upload requires an explicitly selected signing name. Without one,
  * FORMICAND_MAC_SIGNING_IDENTITY names a fixed release certificate that re-signs the ad-hoc build.
  */

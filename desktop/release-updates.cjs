@@ -3,9 +3,11 @@ const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
 const {
   downloadMacUpdate,
+  failedMacVersion,
   macInstallTarget,
   macSwapScript,
   macUpdateAsset,
+  removeMacLeftovers,
   stageMacBundle
 } = require("./mac-release-update.cjs");
 
@@ -223,13 +225,29 @@ function createReleaseUpdateHost(options) {
     });
   }
 
+  const macUpdates = () => path.join(userData, "updates");
+  const macFailure = () => path.join(macUpdates(), "mac-update-failed");
+
   /** Checked once: whether this Mac App can be replaced in place by a build signed like it. */
   function macInstall() {
-    macTarget ??= macInstallTarget({ execPath, ...(run ? { run } : {}) }).catch((error) => {
+    macTarget ??= (async () => {
+      const found = await macInstallTarget({ execPath, ...(run ? { run } : {}) });
+      if (found) await removeMacLeftovers(found.bundle);
+      return found;
+    })().catch((error) => {
       console.warn("无法确认 Formicand 的安装位置或签名，改为打开发布页", error?.message);
       return undefined;
     });
     return macTarget;
+  }
+
+  /** A version that failed to install in place is offered as a download, so it cannot fail in a loop. */
+  async function markMacFailure(version) {
+    download = undefined;
+    if (target?.version === version) target = { ...target, asset: undefined };
+    publish({ installMethod: "download" });
+    await fs.mkdir(macUpdates(), { recursive: true });
+    await fs.writeFile(macFailure(), `${version}\n`);
   }
 
   function installer() {
@@ -253,7 +271,7 @@ function createReleaseUpdateHost(options) {
         platform === "darwin"
           ? downloadMacUpdate({
               asset: target.asset,
-              directory: path.join(userData, "updates"),
+              directory: macUpdates(),
               fetchImpl,
               onProgress: progress
             }).then((file) => [file])
@@ -273,7 +291,10 @@ function createReleaseUpdateHost(options) {
       if (!latest || compareVersions(latest.version, manifest.version) <= 0) return undefined;
       if (platform !== "darwin") return latest;
       const mac = await macInstall();
-      const asset = mac ? macUpdateAsset(latest, repository) : undefined;
+      const asset =
+        mac && (await failedMacVersion(macFailure())) !== latest.version
+          ? macUpdateAsset(latest, repository)
+          : undefined;
       return { ...latest, ...(asset ? { asset, mac } : {}) };
     }
     let result;
@@ -331,17 +352,23 @@ function createReleaseUpdateHost(options) {
     const [file] = await updaterStep("download", startDownload);
     if (disposed) throw new Error("Formicand 正在退出");
     // The new Mac App is unpacked and its signature checked while the backend still runs.
-    const stage =
-      platform === "darwin"
-        ? await updaterStep("stage", () =>
-            stageMacBundle({
-              archive: file,
-              target: target.mac,
-              version: target.version,
-              ...(run ? { run } : {})
-            })
-          )
-        : undefined;
+    let stage;
+    if (platform === "darwin") {
+      try {
+        stage = await updaterStep("stage", () =>
+          stageMacBundle({
+            archive: file,
+            target: target.mac,
+            version: target.version,
+            ...(run ? { run } : {})
+          })
+        );
+      } catch (error) {
+        await markMacFailure(target.version);
+        await fs.rm(file, { force: true });
+        throw error;
+      }
+    }
     if (disposed) {
       if (stage) await fs.rm(stage, { recursive: true, force: true });
       throw new Error("Formicand 正在退出");
@@ -353,7 +380,17 @@ function createReleaseUpdateHost(options) {
         await updaterStep("launch", () =>
           launch(
             "/bin/sh",
-            ["-c", macSwapScript, "formicand-update", String(pid), target.mac.bundle, stage, file],
+            [
+              "-c",
+              macSwapScript,
+              "formicand-update",
+              String(pid),
+              target.mac.bundle,
+              stage,
+              file,
+              macFailure(),
+              target.version
+            ],
             env
           )
         );

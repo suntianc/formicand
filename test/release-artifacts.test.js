@@ -297,15 +297,20 @@ test("a release-certificate signature records its fingerprint and tells Mac user
     mode: "self-signed",
     parent: { ...signature("io.github.suntianc.formicand"), mode: "self-signed", certificate }
   });
-  const manifest = await writeReleaseArtifacts({ ...f.options, requireSigningReport: true });
+  await assert.rejects(
+    writeReleaseArtifacts({ ...f.options, macReleaseCertificate: "f".repeat(40) }),
+    /pinned release certificate/
+  );
+  const options = { ...f.options, macReleaseCertificate: certificate };
+  const manifest = await writeReleaseArtifacts({ ...options, requireSigningReport: true });
   assert.equal(manifest.mac.signing, "self-signed");
   assert.equal(manifest.mac.certificate, certificate);
   assert.match(await readFile(manifest.notesPath, "utf8"), /自签名发版证书.*App 内更新/);
   await addSigningReport(f, {
     mode: "self-signed",
-    parent: { ...signature("io.github.suntianc.formicand"), mode: "self-signed" }
+    parent: { ...signature("io.github.suntianc.formicand"), mode: "self-signed", certificate: "0".repeat(40) }
   });
-  await assert.rejects(writeReleaseArtifacts(f.options), /certificate fingerprint/);
+  await assert.rejects(writeReleaseArtifacts(options), /pinned release certificate/);
 });
 
 test("the Mac update archive must match its checksum and the DMG build record", async (t) => {

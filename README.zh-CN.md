@@ -145,7 +145,7 @@ npm run desktop   # 桌面客户端（开发模式）
 
 ### 更新
 
-Windows 安装版和 Linux AppImage 会自动检查 GitHub 上发布的新版本（包括预发布版），并在后台下载。在“设置 → 关于”点“更新并重启”，确认没有任务在运行后安装并重新打开。AppImage 需要放在可写的目录。macOS 安装版拖进“应用程序”后也一样，第一次打开要在“系统设置 → 隐私与安全性”允许一次，之后的更新不用再允许，已授予的屏幕录制和辅助功能权限会保留；直接从 DMG 或“下载”文件夹打开时，“前往下载”会打开 GitHub 发布页。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
+Windows 安装版和 Linux AppImage 会自动检查 GitHub 上发布的新版本（包括预发布版），并在后台下载。在“设置 → 关于”点“更新并重启”，确认没有任务在运行后安装并重新打开。AppImage 需要放在可写的目录。macOS 安装版拖进“应用程序”后也一样，第一次打开要在“系统设置 → 隐私与安全性”允许一次，之后的更新由 App 自己下载安装；直接从 DMG 或“下载”文件夹打开时，“前往下载”会打开 GitHub 发布页。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
 
 ### 数据与备份
 

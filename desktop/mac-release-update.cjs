@@ -8,10 +8,11 @@ const { pipeline } = require("node:stream/promises");
 const { promisify } = require("node:util");
 
 const execute = promisify(execFile);
+const stagePrefix = ".formicand-update-";
 
 /**
  * The App bundle this process runs from, when it can be replaced in place: not translocated, not on a
- * mounted image, in a writable folder, and signed with a certificate that a later build can match.
+ * mounted image, writable along with its folder, and signed with a certificate that a later build can match.
  */
 async function macInstallTarget({ execPath, run = execute }) {
   const bundle = path.resolve(execPath, "../../..");
@@ -19,6 +20,7 @@ async function macInstallTarget({ execPath, run = execute }) {
     return undefined;
   try {
     await fs.access(path.dirname(bundle), fs.constants.W_OK);
+    await fs.access(bundle, fs.constants.W_OK);
   } catch (error) {
     if (["EACCES", "EPERM", "EROFS"].includes(error?.code)) return undefined;
     throw error;
@@ -33,6 +35,23 @@ async function macInstallTarget({ execPath, run = execute }) {
   // An ad-hoc signature names only its own code hash, which no other build can satisfy.
   if (!requirement || requirement.startsWith("cdhash ")) return undefined;
   return { bundle, requirement };
+}
+
+/** Unpacked updates left beside the App when an earlier install was interrupted before the swap. */
+async function removeMacLeftovers(bundle) {
+  const folder = path.dirname(bundle);
+  for (const name of await fs.readdir(folder))
+    if (name.startsWith(stagePrefix)) await fs.rm(path.join(folder, name), { recursive: true, force: true });
+}
+
+/** The version whose in-place install failed on this Mac; that version is offered as a download instead. */
+async function failedMacVersion(file) {
+  try {
+    return (await fs.readFile(file, "utf8")).trim();
+  } catch (error) {
+    if (error?.code === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
 /** The archive and checksum a release publishes for in-place Mac updates, only from that release's own downloads. */
@@ -54,8 +73,17 @@ function macUpdateAsset(release, { owner, repo }) {
   };
 }
 
-/** Download the archive and accept it only when it matches the SHA-256 the release lists for it. */
-async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress }) {
+async function sha256File(file) {
+  const hash = createHash("sha256");
+  for await (const chunk of (await fs.open(file)).createReadStream()) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+/**
+ * Download the archive and accept it only when it matches the SHA-256 the release lists for it. An archive
+ * already downloaded for this version is reused; archives of other versions are removed.
+ */
+async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress, stallMs = 60_000 }) {
   const listed = await fetchImpl(asset.checksumUrl, {
     redirect: "follow",
     signal: AbortSignal.timeout(30_000)
@@ -64,11 +92,28 @@ async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress }) {
   const expected = /^([a-f0-9]{64})[ \t]+\*?([^\r\n]+?)\s*$/i.exec(await listed.text());
   if (!expected || expected[2] !== asset.name)
     throw new Error("The checksum file does not name the update archive");
+  const digest = expected[1].toLowerCase();
   await fs.mkdir(directory, { recursive: true });
-  const file = path.join(directory, "mac-update.zip");
+  const file = path.join(directory, asset.name);
   const partial = file + ".partial";
+  for (const name of await fs.readdir(directory))
+    if (/-mac-arm64\.zip(?:\.partial)?$/.test(name) && name !== asset.name)
+      await fs.rm(path.join(directory, name), { force: true });
   try {
-    const response = await fetchImpl(asset.url, { redirect: "follow" });
+    if ((await sha256File(file)) === digest) return file;
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  // net.fetch never times out a stalled body, so a download that stops receiving data is abandoned.
+  const controller = new AbortController();
+  let stalled;
+  const alive = () => {
+    clearTimeout(stalled);
+    stalled = setTimeout(() => controller.abort(new Error("The update download stalled")), stallMs);
+  };
+  try {
+    alive();
+    const response = await fetchImpl(asset.url, { redirect: "follow", signal: controller.signal });
     if (!response.ok || !response.body) throw new Error(`GitHub ${response.status}`);
     const total = Number(response.headers.get("content-length")) || asset.size;
     const hash = createHash("sha256");
@@ -77,6 +122,7 @@ async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress }) {
       Readable.fromWeb(response.body),
       async function* (source) {
         for await (const chunk of source) {
+          alive();
           hash.update(chunk);
           downloaded += chunk.length;
           onProgress(downloaded, total);
@@ -85,10 +131,10 @@ async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress }) {
       },
       createWriteStream(partial, { mode: 0o600 })
     );
-    if (hash.digest("hex") !== expected[1].toLowerCase())
-      throw new Error("The update archive differs from its listed SHA-256");
+    if (hash.digest("hex") !== digest) throw new Error("The update archive differs from its listed SHA-256");
     await fs.rename(partial, file);
   } finally {
+    clearTimeout(stalled);
     await fs.rm(partial, { force: true });
   }
   return file;
@@ -99,7 +145,7 @@ async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress }) {
  * App only if it is signed by the same certificate as this one and carries the release's version.
  */
 async function stageMacBundle({ archive, target, version, run = execute }) {
-  const stage = await fs.mkdtemp(path.join(path.dirname(target.bundle), ".formicand-update-"));
+  const stage = await fs.mkdtemp(path.join(path.dirname(target.bundle), stagePrefix));
   try {
     await run("/usr/bin/ditto", ["-x", "-k", archive, stage]);
     const next = path.join(stage, "Formicand.app");
@@ -121,18 +167,29 @@ async function stageMacBundle({ archive, target, version, run = execute }) {
 }
 
 /**
- * Runs detached after this process exits: swap the bundles by rename, put the old one back if the new one
- * cannot move in, drop the downloaded archive and open whichever App is in place. It also stops waiting
- * on an unreaped zombie.
+ * Runs detached after this process exits ($1 pid, $2 App, $3 staging folder, $4 archive, $5 failure record,
+ * $6 version): swap the bundles by rename and open the new App. If the swap fails, put the old App back,
+ * record the version so the next start offers a download instead, and keep the staging folder whenever it
+ * still holds the only copy of the old App. It also stops waiting on an unreaped zombie.
  */
 const macSwapScript = [
   'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done',
   'if mv "$2" "$3/previous.app"; then',
-  '  mv "$3/Formicand.app" "$2" || mv "$3/previous.app" "$2"',
+  '  if mv "$3/Formicand.app" "$2"; then rm -rf "$3"; rm -f "$4"; exec /usr/bin/open "$2"; fi',
+  '  mv "$3/previous.app" "$2"',
   "fi",
-  'rm -rf "$3"',
+  'printf \'%s\\n\' "$6" > "$5"',
+  'if [ -d "$2" ]; then rm -rf "$3"; fi',
   'rm -f "$4"',
   'exec /usr/bin/open "$2"'
 ].join("\n");
 
-module.exports = { downloadMacUpdate, macInstallTarget, macSwapScript, macUpdateAsset, stageMacBundle };
+module.exports = {
+  downloadMacUpdate,
+  failedMacVersion,
+  macInstallTarget,
+  macSwapScript,
+  macUpdateAsset,
+  removeMacLeftovers,
+  stageMacBundle
+};

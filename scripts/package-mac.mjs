@@ -9,6 +9,7 @@ import { releaseMetadata, validateRelease, releaseRepository } from "./release-m
 import {
   macPackagingArguments,
   macPackagingEnvironment,
+  pinnedReleaseCertificate,
   signWithReleaseCertificate,
   verifyDeveloperIdApplication,
   verifyMacApplication
@@ -54,6 +55,13 @@ if (packaging.mode === "self-signed")
     entitlements: resolve("desktop/entitlements.mac.plist")
   });
 const signature = await verifyMacApplication({ appPath, version, mode: packaging.mode });
+if (source && packaging.mode === "self-signed") {
+  const pinned = await pinnedReleaseCertificate();
+  if (!pinned || signature.parent.certificate !== pinned)
+    throw new Error(
+      "The Mac release must be signed by the certificate pinned in scripts/mac-release-certificate.json"
+    );
+}
 if (signingConfigured) await verifyDeveloperIdApplication(appPath);
 await mkdir(resolve("release"), { recursive: true });
 await writeFile(signingReport, `${JSON.stringify(signature, null, 2)}\n`);

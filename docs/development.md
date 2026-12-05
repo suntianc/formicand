@@ -351,7 +351,7 @@ Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构�
 
 已安装的 App 读取 GitHub 上最新发布的版本（含 Pre-release），高于当前版本才提示，见 [发版更新](../desktop/release-updates.cjs)。Windows 和 Linux 的打包配置写入 GitHub 发布源，构建时生成 `latest.yml`、`latest-linux.yml` 和 Windows 的 `.blockmap`。暂存脚本核对更新文件里的 SHA-512 与安装包一致，并随安装包一起上传。三端文件都进了草稿再点 Publish，否则已安装的 App 会读到缺文件的版本。
 
-Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Release`。electron-builder 只认受信任的证书，所以打包脚本先出 ad-hoc 包，再用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定的证书从里到外重签（钥匙串不在默认搜索列表时用 `FORMICAND_MAC_SIGNING_KEYCHAIN` 指定）。签名的身份要求写的是证书指纹，所以换版本后系统权限保留，已安装的 App 也只接受同一证书签的新版本：它下载 `.zip`，核对发布里的 SHA-256 和签名，等 App 退出后在原位置替换并重新打开。只有拖进可写目录、没有被系统隔离运行的 App 才走这条路，否则打开发布页。工作流从密钥 `MAC_SIGNING_P12`（base64 的 .p12）和 `MAC_SIGNING_PASSWORD` 导入证书；仓库变量 `CSC_NAME` 设了 Developer ID 时改用 Developer ID。证书要一直沿用并另外备份：换证书后，已安装的 App 无法自动更新，用户要手动重装并重新授权。
+Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Release`，指纹固定在 [mac-release-certificate.json](../scripts/mac-release-certificate.json)，发版构建和产物检查都拒绝别的证书。electron-builder 只认受信任的证书，所以打包脚本先出 ad-hoc 包，再用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定的证书从里到外重签（钥匙串不在默认搜索列表时用 `FORMICAND_MAC_SIGNING_KEYCHAIN` 指定）。签名的身份要求写的是证书指纹而不是这一版的代码哈希，所以已安装的 App 只接受同一证书签的新版本，系统权限也按这张证书识别。App 下载 `.zip`，核对发布里的 SHA-256、签名和版本号，等 App 退出后在原位置替换并重新打开；替换失败时放回旧 App，这个版本改为打开发布页。只有拖进可写目录、没有被系统隔离运行的 App 才走这条路，否则打开发布页。工作流从密钥 `MAC_SIGNING_P12`（base64 的 .p12）和 `MAC_SIGNING_PASSWORD` 导入证书；仓库变量 `CSC_NAME` 设了 Developer ID 时改用 Developer ID。证书要一直沿用并另外备份：换证书后，已安装的 App 无法自动更新，用户要手动重装并重新授权。
 
 [桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
 
