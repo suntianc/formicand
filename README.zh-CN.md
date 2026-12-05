@@ -145,7 +145,7 @@ npm run desktop   # 桌面客户端（开发模式）
 
 ### 更新
 
-Windows 安装版和 Linux AppImage 会自动检查 GitHub 上发布的新版本（包括预发布版），并在后台下载。在“设置 → 关于”点“更新并重启”，确认没有任务在运行后安装并重新打开。AppImage 需要放在可写的目录。macOS 安装版发现新版本时，“前往下载”会打开 GitHub 发布页，下载新版 DMG 覆盖安装。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
+Windows 安装版和 Linux AppImage 会自动检查 GitHub 上发布的新版本（包括预发布版），并在后台下载。在“设置 → 关于”点“更新并重启”，确认没有任务在运行后安装并重新打开。AppImage 需要放在可写的目录。macOS 安装版拖进“应用程序”后也一样，第一次打开要在“系统设置 → 隐私与安全性”允许一次，之后的更新由 App 自己下载安装；直接从 DMG 或“下载”文件夹打开时，“前往下载”会打开 GitHub 发布页。源码开发版在仓库运行 `node scripts/update-source.mjs . desktop`。
 
 ### 数据与备份
 
@@ -559,6 +559,24 @@ Main 暂停唤醒、后端重启或进程终止后，会沿原会话继续执行
 - [测评套件](scripts/eval/README.md) · [第三方软件说明](THIRD_PARTY_NOTICES.md) · [架构决定历史](docs/adr-history.md)
 
 问题反馈与功能建议请提交至 [GitHub Issues](https://github.com/suntianc/formicand/issues)。
+
+## 代码签名说明（Code signing policy）
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。签名范围是 Windows 安装包和它安装的 `Formicand.exe`，由本仓库的 [GitHub Actions](.github/workflows/release-mac.yml) 从源码构建。macOS App 用项目自己的发版证书签名。
+
+- 提交与审查（Committers and reviewers）：[suntianc](https://github.com/suntianc)
+- 签名批准（Approvers）：[suntianc](https://github.com/suntianc)
+
+仓库里的每一处改动，包括构建脚本和工作流，都由提交者完成或审查。每个版本要由批准人确认是从对应 tag 的源码构建的，才会签名。
+
+**隐私。** Formicand 不收集遥测数据。除非使用者或安装、运行它的人明确要求，本程序不会向其他联网系统传送任何信息，以下几项除外：
+
+- 对话、附件和工具结果只发给你配置的模型服务和联网搜索服务。
+- 安装版会检查本仓库在 GitHub 上发布的新版本，Windows、Linux 和 macOS 都从那里下载更新。
+- 后台每天最多从公开的 [models.dev](https://models.dev) 更新一次模型资料。
+- 在 Linux 上，Electron 自带的拼写检查会从 Google 的服务器下载词典；Windows 和 macOS 用系统自带的拼写检查。
+
+Chrome 扩展用到哪些数据，见它的[隐私政策](docs/browser-extension-privacy.md)。
 
 ## 致谢与许可
 

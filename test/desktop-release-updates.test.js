@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -303,4 +305,184 @@ test("an up-to-date installer reports no update and never downloads", async (t) 
   await host.apply();
   assert.deepEqual(fake.calls, ["check", "check"]);
   assert.deepEqual(calls, []);
+});
+
+const signedBy = 'identifier "io.github.suntianc.formicand" and certificate leaf = H"' + "a".repeat(40) + '"';
+const download = (tag, name) => `https://github.com/fixture-owner/formicand/releases/download/${tag}/${name}`;
+
+/** A Mac App in a writable Applications folder, with a release that publishes its update archive. */
+async function macInstall(t, options = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "formicand-mac-update-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bundle = join(directory, "Applications", "Formicand.app");
+  await mkdir(join(bundle, "Contents/MacOS"), { recursive: true });
+  const archive = Buffer.from("fixture update archive");
+  const name = "Formicand-0.1.4-mac-arm64.zip";
+  const digest = createHash("sha256").update(archive).digest("hex");
+  const assets = [
+    { name, size: archive.length, browser_download_url: download("v0.1.4", name) },
+    { name: name + ".sha256", browser_download_url: download("v0.1.4", name + ".sha256") }
+  ];
+  const commands = [];
+  const fetched = [];
+  if (options.before) await options.before({ directory, bundle });
+  const run = async (command, args) => {
+    commands.push([command, ...args]);
+    if (command === "/usr/bin/codesign" && args[0] === "--display")
+      return {
+        stdout: "",
+        stderr: `Executable=${bundle}\n${options.requirement ?? `designated => ${signedBy}`}\n`
+      };
+    if (command === "/usr/bin/ditto") {
+      await mkdir(join(args.at(-1), "Formicand.app/Contents"), { recursive: true });
+      return { stdout: "" };
+    }
+    if (command === "/usr/bin/codesign" && options.foreign) throw new Error("failed to satisfy requirement");
+    if (command === "/usr/bin/plutil") return { stdout: (options.bundleVersion ?? "0.1.4") + "\n" };
+    return { stdout: "" };
+  };
+  const installation = await installed(t, {
+    refuse: options.refuse,
+    host: {
+      platform: "darwin",
+      execPath: join(bundle, "Contents/MacOS/Formicand"),
+      run,
+      fetchImpl: async (url) => {
+        fetched.push(url);
+        if (url.startsWith("https://api.github.com/"))
+          return Response.json([
+            {
+              draft: false,
+              tag_name: "v0.1.4",
+              html_url: page("v0.1.4"),
+              assets: options.assets ?? assets
+            }
+          ]);
+        if (url === download("v0.1.4", name + ".sha256"))
+          return new Response(`${options.digest ?? digest}  ${name}\n`);
+        if (url === download("v0.1.4", name)) return new Response(archive);
+        return new Response("", { status: 404 });
+      }
+    }
+  });
+  return { ...installation, bundle, commands, fetched, applications: join(directory, "Applications") };
+}
+
+test("a certificate-signed Mac App downloads, checks the new App's signature and swaps after it quits", async (t) => {
+  const { host, calls, commands, bundle, userData, applications } = await macInstall(t);
+  assert.equal(host.status().installMethod, "download");
+  const found = await host.check({});
+  assert.equal(found.installMethod, "installer");
+  assert.equal(found.version, "0.1.4");
+  await host.apply();
+  const [prepare, launched, quit] = calls;
+  assert.equal(prepare, "prepare");
+  assert.equal(quit, "quit");
+  assert.equal(launched[1], "/bin/sh");
+  const [, , stage, archive] = launched[2].slice(3);
+  assert.deepEqual(launched[2].slice(2, 5), ["formicand-update", "4242", bundle]);
+  assert.equal(archive, join(userData, "updates", "Formicand-0.1.4-mac-arm64.zip"));
+  assert.deepEqual(launched[2].slice(7), [join(userData, "updates", "mac-update-failed"), "0.1.4"]);
+  assert.equal(await readFile(archive, "utf8"), "fixture update archive");
+  assert.equal(join(stage, ".."), applications);
+  await stat(join(stage, "Formicand.app/Contents"));
+  assert.ok(
+    commands.some(
+      (command) =>
+        command[0] === "/usr/bin/codesign" &&
+        command.includes(`-R=${signedBy}`) &&
+        command.at(-1) === join(stage, "Formicand.app")
+    )
+  );
+  assert.equal(host.status().updated, true);
+});
+
+test("a Mac App signed ad hoc, or a release without its archive, opens the release page", async (t) => {
+  const adhoc = await macInstall(t, { requirement: '# designated => cdhash H"' + "b".repeat(40) + '"' });
+  assert.equal((await adhoc.host.check({})).installMethod, "download");
+  await adhoc.host.apply();
+  assert.deepEqual(adhoc.calls, [["open", page("v0.1.4")]]);
+
+  const missing = await macInstall(t, { assets: [] });
+  assert.equal((await missing.host.check({})).installMethod, "download");
+});
+
+test("a Mac update signed by another certificate or with the wrong checksum is refused before stopping anything", async (t) => {
+  // A failed signature check runs before the backend stops, so there is nothing to recover.
+  const failing = await macInstall(t, { foreign: true });
+  await failing.host.check({});
+  await assert.rejects(failing.host.apply(), /没有通过签名校验/);
+  assert.deepEqual(failing.calls, []);
+  // That version is offered as a download from now on, so it cannot fail in a loop.
+  assert.equal(failing.host.status().installMethod, "download");
+  assert.equal(await readFile(join(failing.userData, "updates", "mac-update-failed"), "utf8"), "0.1.4\n");
+  assert.equal((await failing.host.check({})).installMethod, "download");
+  await failing.host.apply();
+  assert.deepEqual(failing.calls, [["open", page("v0.1.4")]]);
+  assert.deepEqual(
+    (await readdir(failing.applications)).filter((name) => name.startsWith(".formicand-update-")),
+    []
+  );
+
+  const corrupt = await macInstall(t, { digest: "c".repeat(64) });
+  await corrupt.host.check({});
+  await assert.rejects(corrupt.host.apply(), /更新下载失败/);
+  assert.deepEqual(corrupt.calls, []);
+
+  const refused = await macInstall(t, { refuse: true });
+  await refused.host.check({});
+  await assert.rejects(refused.host.apply(), /仍有任务正在运行/);
+  assert.deepEqual(refused.calls, ["prepare", "recover"]);
+  assert.deepEqual(
+    (await readdir(refused.applications)).filter((name) => name.startsWith(".formicand-update-")),
+    []
+  );
+});
+
+test("a Mac App reuses this version's archive, drops older ones and clears interrupted installs", async (t) => {
+  const archive = Buffer.from("fixture update archive");
+  const { host, fetched, applications, userData } = await macInstall(t, {
+    before: async ({ directory }) => {
+      await mkdir(join(directory, "Applications", ".formicand-update-old", "Formicand.app"), {
+        recursive: true
+      });
+    }
+  });
+  const updates = join(userData, "updates");
+  await mkdir(updates);
+  await writeFile(join(updates, "Formicand-0.1.4-mac-arm64.zip"), archive);
+  await writeFile(join(updates, "Formicand-0.1.2-mac-arm64.zip"), "older archive");
+  await host.check({});
+  await host.apply();
+  assert.deepEqual(await readdir(updates), ["Formicand-0.1.4-mac-arm64.zip"]);
+  assert.equal(fetched.filter((url) => url.endsWith(".zip")).length, 0);
+  assert.deepEqual(
+    (await readdir(applications)).filter((name) => name.startsWith(".formicand-update-")).length,
+    1,
+    "only the new staging folder remains"
+  );
+});
+
+test("a Mac swap that cannot move the new App in restores the old one and records the version", async (t) => {
+  const { macSwapScript } = require("../desktop/mac-release-update.cjs");
+  const directory = await mkdtemp(join(tmpdir(), "formicand-mac-swap-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const bundle = join(directory, "Formicand.app");
+  const stage = join(directory, ".formicand-update-x");
+  const archive = join(directory, "update.zip");
+  const failure = join(directory, "mac-update-failed");
+  await mkdir(bundle);
+  await writeFile(join(bundle, "old"), "old");
+  await mkdir(stage);
+  await writeFile(archive, "zip");
+  const script = macSwapScript.replaceAll("exec /usr/bin/open", "exec /bin/echo");
+  const result = spawnSync(
+    "/bin/sh",
+    ["-c", script, "formicand-update", "999999", bundle, stage, archive, failure, "0.1.4"],
+    { encoding: "utf8" }
+  );
+  assert.equal(result.stdout.trim(), bundle);
+  assert.equal(await readFile(join(bundle, "old"), "utf8"), "old");
+  assert.equal(await readFile(failure, "utf8"), "0.1.4\n");
+  assert.deepEqual((await readdir(directory)).sort(), ["Formicand.app", "mac-update-failed"]);
 });

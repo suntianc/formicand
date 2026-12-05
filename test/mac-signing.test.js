@@ -6,6 +6,8 @@ import { test } from "node:test";
 import {
   macPackagingArguments,
   macPackagingEnvironment,
+  pinnedReleaseCertificate,
+  signWithReleaseCertificate,
   verifyMacApplication
 } from "../scripts/mac-signing.mjs";
 
@@ -36,6 +38,12 @@ async function fixture(t, changes = {}) {
       return {};
     }
     if (command === "/usr/bin/plutil") return { stdout: JSON.stringify(info) };
+    if (args.includes("--requirements"))
+      return {
+        stdout:
+          changes.requirement ??
+          `designated => identifier "io.github.suntianc.formicand" and certificate leaf = H"${"e".repeat(40)}"`
+      };
     if (args.includes("--entitlements")) {
       return { stdout: changes.audio === undefined ? noAudio : changes.audio };
     }
@@ -44,7 +52,11 @@ async function fixture(t, changes = {}) {
         `Identifier=${changes.identifier || "io.github.suntianc.formicand"}`,
         `CodeDirectory flags=0x10002(${changes.runtime === false ? "adhoc" : "adhoc,runtime"})`,
         changes.authority ||
-          (mode === "developer-id" ? "Authority=Developer ID Application: Fixture Team" : "Signature=adhoc"),
+          {
+            "developer-id": "Authority=Developer ID Application: Fixture Team",
+            "self-signed": "Authority=Formicand Release"
+          }[mode] ||
+          "Signature=adhoc",
         `TeamIdentifier=${changes.team === undefined ? "FIXTURETEAM" : changes.team}`,
         `CDHash=${changes.cdHash === undefined ? "a".repeat(40) : changes.cdHash}`
       ].join("\n")
@@ -88,6 +100,57 @@ test("an explicit Developer ID name preserves its configured credentials and add
     false
   );
   assert.throws(() => macPackagingArguments("/fixture/root", "unknown"), /Unknown/);
+});
+
+test("a release certificate builds ad hoc first, then re-signs every nested binary with hardened runtime", async () => {
+  const source = {
+    PATH: "/fixture/bin",
+    CSC_LINK: "fixture certificate path",
+    FORMICAND_MAC_SIGNING_IDENTITY: " Formicand Release ",
+    FORMICAND_MAC_SIGNING_KEYCHAIN: "/fixture/signing.keychain-db"
+  };
+  const packaging = macPackagingEnvironment(source);
+  assert.equal(packaging.mode, "self-signed");
+  assert.equal(packaging.identity, "Formicand Release");
+  assert.equal(packaging.keychain, "/fixture/signing.keychain-db");
+  assert.equal("CSC_LINK" in packaging.env, false);
+  assert.ok(macPackagingArguments("/fixture/root", packaging.mode).includes("--config.mac.identity=-"));
+  assert.equal(macPackagingEnvironment({ ...source, CSC_NAME: "Fixture Team" }).mode, "developer-id");
+
+  let signed;
+  await signWithReleaseCertificate({
+    appPath: "/fixture/Formicand.app",
+    identity: packaging.identity,
+    keychain: packaging.keychain,
+    entitlements: "/fixture/entitlements.plist",
+    sign: async (options) => (signed = options)
+  });
+  assert.equal(signed.identity, "Formicand Release");
+  assert.equal(signed.identityValidation, false);
+  assert.equal(signed.keychain, "/fixture/signing.keychain-db");
+  assert.deepEqual(signed.optionsForFile("/fixture/Formicand.app/Contents/Frameworks/x"), {
+    entitlements: "/fixture/entitlements.plist",
+    hardenedRuntime: true,
+    timestamp: "none"
+  });
+});
+
+test("a release-certificate report records the certificate its designated requirement names", async (t) => {
+  const report = await verifyMacApplication(await fixture(t, { mode: "self-signed", team: "not set" }));
+  assert.equal(report.mode, "self-signed");
+  assert.equal(report.developerId, false);
+  assert.equal(report.notarized, false);
+  assert.equal(report.parent.certificate, "e".repeat(40));
+  await assert.rejects(
+    verifyMacApplication(
+      await fixture(t, { mode: "self-signed", requirement: 'designated => cdhash H"' + "f".repeat(40) + '"' })
+    ),
+    /must use self-signed/
+  );
+  await assert.rejects(
+    verifyMacApplication(await fixture(t, { mode: "self-signed", authority: "Signature=adhoc" })),
+    /must use self-signed/
+  );
 });
 
 test("ad-hoc report binds the parent signature and actual beta package version without audio entitlement", async (t) => {
@@ -153,4 +216,20 @@ test("modern codesign dictionary output rejects audio-input authorization", asyn
     audio: "[Dict]\n\t[Key] com.apple.security.device.audio-input\n\t[Value]\n\t\t[Bool] true\n"
   });
   await assert.rejects(verifyMacApplication(f), /audio-input/);
+});
+
+test("the pinned release certificate is a lowercase SHA-1 or explicitly absent", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-mac-pin-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "scripts"));
+  const pin = (sha1) =>
+    writeFile(join(root, "scripts/mac-release-certificate.json"), JSON.stringify({ sha1 }));
+  await pin(null);
+  assert.equal(await pinnedReleaseCertificate(root), undefined);
+  await pin("a".repeat(40));
+  assert.equal(await pinnedReleaseCertificate(root), "a".repeat(40));
+  for (const invalid of ["A".repeat(40), "a".repeat(39), 1]) {
+    await pin(invalid);
+    await assert.rejects(pinnedReleaseCertificate(root), /lowercase SHA-1/);
+  }
 });

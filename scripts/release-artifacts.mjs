@@ -6,6 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { releaseAssetUrl, releaseRepository, validateRelease } from "./release-metadata.mjs";
+import { pinnedReleaseCertificate } from "./mac-signing.mjs";
 
 const execute = promisify(execFile);
 export const releaseFiles = (version) => ({
@@ -125,16 +126,27 @@ function verifyWindowsSignature(report, sha256) {
     );
 }
 
+/** Only a prerelease may ship a Windows installer without Authenticode, while no certificate is configured. */
+function allowUnsignedWindows(prerelease) {
+  if (!prerelease)
+    throw new Error(
+      "A stable release requires a signed Windows installer; unsigned builds are prerelease only"
+    );
+}
+
 export async function stageDesktopInstaller({
   root = process.cwd(),
   tag = process.env.RELEASE_TAG,
   platform = process.platform,
   arch = process.arch,
-  readWindowsSignature = authenticode
+  readWindowsSignature = authenticode,
+  windowsUnsigned = process.env.FORMICAND_WINDOWS_UNSIGNED === "1"
 } = {}) {
   if (!Object.hasOwn(installerSuffix, platform) || arch !== "x64")
     throw new Error("Expected a native Windows or Linux x64 installer");
   const source = await validateRelease(root, tag);
+  const signed = platform === "win32" && !windowsUnsigned;
+  if (platform === "win32" && windowsUnsigned) allowUnsignedWindows(source.prerelease);
   const directory = join(root, "release");
   const name = `Formicand-${source.version}-${installerSuffix[platform]}`;
   const candidate = join(root, ".tmp", "release", name);
@@ -143,13 +155,13 @@ export async function stageDesktopInstaller({
   const updateFiles = [updateInfoName[platform]];
   if (await exists(join(built, name + ".blockmap"))) updateFiles.push(name + ".blockmap");
   for (const file of updateFiles) await regularFile(join(built, file));
-  const signature = platform === "win32" ? await readWindowsSignature(candidate) : undefined;
-  if (platform === "win32")
+  const signature = signed ? await readWindowsSignature(candidate) : undefined;
+  if (signed)
     verifyWindowsSignature(signature, (await fingerprint(join(root, ".tmp", "release"), name)).sha256);
   await mkdir(directory, { recursive: true });
   await copyFile(candidate, join(directory, name));
   const artifact = await fingerprint(directory, name);
-  if (platform === "win32") verifyWindowsSignature(signature, artifact.sha256);
+  if (signed) verifyWindowsSignature(signature, artifact.sha256);
   await writeFile(join(directory, name + ".sha256"), `${artifact.sha256}  ${name}\n`);
   for (const file of updateFiles) await copyFile(join(built, file), join(directory, file));
   checkUpdateInfo(
@@ -169,7 +181,8 @@ export async function stageDesktopInstaller({
         arch,
         ...artifact,
         updateFiles: updates,
-        ...(signature ? { authenticode: signature } : {})
+        ...(signature ? { authenticode: signature } : {}),
+        ...(platform === "win32" && !signed ? { windowsSigning: "unsigned" } : {})
       },
       null,
       2
@@ -178,11 +191,11 @@ export async function stageDesktopInstaller({
   return name;
 }
 
-function macSigningReport(report, version) {
+function macSigningReport(report, version, pinnedCertificate) {
   const developerId = report?.mode === "developer-id";
   if (
     report?.version !== version ||
-    !["adhoc", "developer-id"].includes(report.mode) ||
+    !["adhoc", "self-signed", "developer-id"].includes(report.mode) ||
     report.developerId !== developerId ||
     report.strictVerified !== true ||
     report.minimumSystemVersion !== "14.0" ||
@@ -202,8 +215,12 @@ function macSigningReport(report, version) {
     throw new Error("Mac signing report is missing its verified App signature or permits audio input");
   if (developerId && (!signature.teamIdentifier || signature.teamIdentifier === "not set"))
     throw new Error("Mac signing report is missing its Developer ID team");
+  const certificate = report.mode === "self-signed" ? signature.certificate : undefined;
+  if (report.mode === "self-signed" && (!pinnedCertificate || certificate !== pinnedCertificate))
+    throw new Error("Mac signing report does not name the pinned release certificate fingerprint");
   return {
     signing: report.mode,
+    ...(certificate ? { certificate } : {}),
     developerId,
     notarized: report.notarized,
     minimumSystemVersion: report.minimumSystemVersion,
@@ -218,7 +235,8 @@ export async function inspectReleaseArtifacts({
   repository,
   requireSigningReport = false,
   requireDesktopInstallers = process.env.RELEASE_ALL_DESKTOP === "1",
-  prepareSigningChecksum = false
+  prepareSigningChecksum = false,
+  macReleaseCertificate
 } = {}) {
   const metadata = await validateRelease(root, tag);
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -229,6 +247,7 @@ export async function inspectReleaseArtifacts({
     );
   const directory = resolve(root, "release");
   const dmg = "Formicand-" + metadata.version + "-mac-arm64.dmg";
+  const archive = "Formicand-" + metadata.version + "-mac-arm64.zip";
   const signingName = "Formicand-" + metadata.version + "-mac-arm64.signing.json";
   const hasSigning = await exists(join(directory, signingName));
   if (requireSigningReport && !hasSigning)
@@ -236,13 +255,18 @@ export async function inspectReleaseArtifacts({
   let mac;
   if (hasSigning) {
     await regularFile(join(directory, signingName));
+    const report = JSON.parse(await readFile(join(directory, signingName), "utf8"));
     mac = macSigningReport(
-      JSON.parse(await readFile(join(directory, signingName), "utf8")),
-      metadata.version
+      report,
+      metadata.version,
+      report?.mode === "self-signed"
+        ? (macReleaseCertificate ?? (await pinnedReleaseCertificate(root)))
+        : undefined
     );
   }
-  const names = [dmg, dmg + ".sha256", dmg + ".build.json"];
+  const names = [dmg, dmg + ".sha256", dmg + ".build.json", archive, archive + ".sha256"];
   const artifacts = await Promise.all(names.map((name) => fingerprint(directory, name)));
+  let windows;
 
   for (const [platform, suffix] of Object.entries(installerSuffix)) {
     const name = `Formicand-${metadata.version}-${suffix}`;
@@ -266,7 +290,13 @@ export async function inspectReleaseArtifacts({
       record.size !== installer.size
     )
       throw new Error("Installer provenance differs from the release source: " + name);
-    if (platform === "win32") verifyWindowsSignature(record.authenticode, installer.sha256);
+    if (platform === "win32" && record.windowsSigning === "unsigned") {
+      allowUnsignedWindows(metadata.prerelease);
+      windows = { signing: "unsigned" };
+    } else if (platform === "win32") {
+      verifyWindowsSignature(record.authenticode, installer.sha256);
+      windows = { signing: "authenticode" };
+    }
     await checkChecksum(directory, installer);
     artifacts.push(installer, await fingerprint(directory, name + ".sha256"), receipt);
     const allowed = [updateInfoName[platform], name + ".blockmap"];
@@ -303,6 +333,7 @@ export async function inspectReleaseArtifacts({
   }
   const lookup = (name) => artifacts.find((artifact) => artifact.name === name);
   await checkChecksum(directory, lookup(dmg));
+  await checkChecksum(directory, lookup(archive));
   const build = JSON.parse(await readFile(join(directory, dmg + ".build.json"), "utf8"));
   if (
     build.name !== dmg ||
@@ -310,7 +341,10 @@ export async function inspectReleaseArtifacts({
     build.version !== metadata.version ||
     build.commit !== metadata.commit ||
     build.repository !== sourceRepository ||
-    build.sha256 !== lookup(dmg).sha256
+    build.sha256 !== lookup(dmg).sha256 ||
+    build.update?.name !== archive ||
+    build.update.sha256 !== lookup(archive).sha256 ||
+    build.update.size !== lookup(archive).size
   )
     throw new Error("DMG provenance differs from the clean release tag or artifact");
   return {
@@ -319,6 +353,7 @@ export async function inspectReleaseArtifacts({
     prerelease: metadata.prerelease,
     source: { repository: sourceRepository, commit: metadata.commit, tag },
     ...(mac ? { mac } : {}),
+    ...(windows ? { windows } : {}),
     artifacts
   };
 }
@@ -339,7 +374,9 @@ export async function renderReleaseNotes(root, manifest) {
     MAC_SIGNING_NOTICE:
       manifest.mac?.developerId === true
         ? "此包使用 Developer ID 签名；公证与 Gatekeeper 安装仍须单独验收。"
-        : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。"
+        : manifest.mac?.signing === "self-signed"
+          ? "此包使用 Formicand 自签名发版证书签名，不含 Developer ID 签名或公证。首次打开需要在“系统设置 → 隐私与安全性”批准；之后可在 App 内更新。"
+          : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。"
   };
   notes = notes.replace(/\{\{(VERSION|TAG|REPOSITORY_URL|MAC_SIGNING_NOTICE)\}\}/g, (_, key) => values[key]);
   const name = releaseFiles(manifest.version).manifest;
@@ -377,6 +414,9 @@ export async function renderReleaseNotes(root, manifest) {
         "；公证状态：" +
         (manifest.mac.notarized === false ? "未公证" : "未独立验证") +
         "。\n"
+      : "") +
+    (manifest.windows?.signing === "unsigned"
+      ? "Windows 安装包未签名（测试版）：安装时 SmartScreen 会提示“未知发布者”，点“更多信息 → 仍要运行”。\n"
       : "") +
     "发布前由维护者核对最终安装验收与已知限制；此工作流只准备草稿，不证明干净机器或真实模型已通过。\n"
   );

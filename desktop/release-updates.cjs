@@ -1,6 +1,15 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
+const {
+  downloadMacUpdate,
+  failedMacVersion,
+  macInstallTarget,
+  macSwapScript,
+  macUpdateAsset,
+  removeMacLeftovers,
+  stageMacBundle
+} = require("./mac-release-update.cjs");
 
 const versionPattern = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const recheckMs = 6 * 60 * 60 * 1000;
@@ -37,7 +46,10 @@ function githubRepository(manifest) {
   return { owner: match[1], repo: match[2] };
 }
 
-/** Windows installs and Linux AppImages replace themselves; every other install opens the release page. */
+/**
+ * Windows installs and Linux AppImages replace themselves. A Mac App does too once its bundle and the
+ * release qualify, which only a check finds out; until then, and everywhere else, the release page opens.
+ */
 function releaseInstallMethod(platform = process.platform, env = process.env) {
   if (platform === "win32") return "installer";
   if (platform === "linux" && typeof env.APPIMAGE === "string" && path.isAbsolute(env.APPIMAGE))
@@ -67,7 +79,8 @@ async function latestRelease({ owner, repo }, fetchImpl) {
     const version = release.tag_name.replace(/^v/, "");
     if (compareVersions(version, version) === null) continue;
     if (release.html_url !== page + encodeURIComponent(release.tag_name)) continue;
-    if (!latest || compareVersions(version, latest.version) > 0) latest = { version, url: release.html_url };
+    if (!latest || compareVersions(version, latest.version) > 0)
+      latest = { version, tag: release.tag_name, url: release.html_url, assets: release.assets };
   }
   return latest;
 }
@@ -93,6 +106,7 @@ const updaterMessages = {
   check: "无法检查更新，请稍后重试。",
   download: "更新下载失败，请稍后重试。",
   replace: "无法替换 AppImage，请到 GitHub 下载新版本。",
+  stage: "下载的更新没有通过签名校验，请到 GitHub 下载新版本。",
   launch: "无法启动更新安装程序，请稍后重试。"
 };
 async function updaterStep(stage, operation) {
@@ -102,6 +116,8 @@ async function updaterStep(stage, operation) {
     console.warn(`Formicand 更新失败（${stage}）`, error?.code ?? "", error?.message);
     if (stage === "replace" && ["EACCES", "EPERM", "EROFS"].includes(error?.code))
       throw new Error("没有权限替换 AppImage，请把它放到可写的目录，或到 GitHub 下载新版本。");
+    if (stage === "stage" && ["EACCES", "EPERM", "EROFS"].includes(error?.code))
+      throw new Error("没有权限替换 Formicand，请到 GitHub 下载新版本。");
     throw new Error(updaterMessages[stage]);
   }
 }
@@ -139,8 +155,8 @@ const absentUpdateCodes = new Set([
 ]);
 
 /**
- * Installed builds follow published GitHub releases. Windows and AppImage builds download in the
- * background and install only after the host confirms no task is running and stops the backend;
+ * Installed builds follow published GitHub releases. Windows, AppImage and qualifying Mac builds download
+ * in the background and install only after the host confirms no task is running and stops the backend;
  * other installs open the release page.
  */
 function createReleaseUpdateHost(options) {
@@ -155,15 +171,17 @@ function createReleaseUpdateHost(options) {
     pid = process.pid,
     fetchImpl = fetch,
     loadUpdater = loadElectronUpdater,
+    userData,
+    execPath = process.execPath,
+    run,
     platform = process.platform,
     env = process.env,
     interval = recheckMs
   } = options;
   const repository = githubRepository(manifest);
-  const installMethod = releaseInstallMethod(platform, env);
   let state = {
     mode: "release",
-    installMethod,
+    installMethod: releaseInstallMethod(platform, env),
     currentVersion: manifest.version,
     phase: "idle",
     busy: false,
@@ -178,6 +196,7 @@ function createReleaseUpdateHost(options) {
   let updater;
   let target;
   let download;
+  let macTarget;
 
   const status = () => ({ ...state, progress: state.progress ? { ...state.progress } : null });
   function publish(patch) {
@@ -193,6 +212,48 @@ function createReleaseUpdateHost(options) {
     }
   }
 
+  function progress(transferred, size) {
+    if (state.phase !== "updating") return;
+    const total = Number.isFinite(size) && size > 0 ? size : undefined;
+    const downloaded = Number.isFinite(transferred) ? transferred : undefined;
+    publish({
+      progress: {
+        ...(downloaded === undefined ? {} : { downloaded }),
+        ...(total === undefined ? {} : { total }),
+        ...(total && downloaded !== undefined ? { percent: Math.min(100, (downloaded / total) * 100) } : {})
+      }
+    });
+  }
+
+  const macUpdates = () => path.join(userData, "updates");
+  const macFailure = () => path.join(macUpdates(), "mac-update-failed");
+
+  /** Checked once: whether this Mac App can be replaced in place by a build signed like it. */
+  function macInstall() {
+    macTarget ??= (async () => {
+      const found = await macInstallTarget({ execPath, ...(run ? { run } : {}) });
+      if (found) await removeMacLeftovers(found.bundle);
+      return found;
+    })().catch((error) => {
+      console.warn("无法确认 Formicand 的安装位置或签名，改为打开发布页", error?.message);
+      return undefined;
+    });
+    return macTarget;
+  }
+
+  /** A version that failed to install in place is offered as a download, so it cannot fail in a loop. */
+  async function markMacFailure(version) {
+    download = undefined;
+    if (target?.version === version) target = { ...target, asset: undefined };
+    publish({ installMethod: "download" });
+    try {
+      await fs.mkdir(macUpdates(), { recursive: true });
+      await fs.writeFile(macFailure(), `${version}\n`);
+    } catch (error) {
+      console.warn("无法记录 Formicand 更新失败的版本", error?.code);
+    }
+  }
+
   function installer() {
     if (updater) return updater;
     updater = loadUpdater();
@@ -202,18 +263,7 @@ function createReleaseUpdateHost(options) {
     updater.allowPrerelease = true;
     updater.allowDowngrade = false;
     updater.logger = null;
-    updater.on("download-progress", (value) => {
-      if (state.phase !== "updating") return;
-      const total = Number.isFinite(value?.total) && value.total > 0 ? value.total : undefined;
-      const downloaded = Number.isFinite(value?.transferred) ? value.transferred : undefined;
-      publish({
-        progress: {
-          ...(downloaded === undefined ? {} : { downloaded }),
-          ...(total === undefined ? {} : { total }),
-          ...(total && downloaded !== undefined ? { percent: Math.min(100, (downloaded / total) * 100) } : {})
-        }
-      });
-    });
+    updater.on("download-progress", (value) => progress(value?.transferred, value?.total));
     // electron-updater also emits failures it rejects with; without a listener the emit would throw.
     updater.on("error", (error) => console.warn("Formicand 更新失败", error?.message));
     return updater;
@@ -221,7 +271,15 @@ function createReleaseUpdateHost(options) {
 
   function startDownload() {
     if (!download) {
-      const pending = installer().downloadUpdate();
+      const pending =
+        platform === "darwin"
+          ? downloadMacUpdate({
+              asset: target.asset,
+              directory: macUpdates(),
+              fetchImpl,
+              onProgress: progress
+            }).then((file) => [file])
+          : installer().downloadUpdate();
       download = pending;
       pending.catch((error) => {
         if (download === pending) download = undefined;
@@ -232,9 +290,16 @@ function createReleaseUpdateHost(options) {
   }
 
   async function find() {
-    if (installMethod === "download") {
+    if (platform === "darwin" || state.installMethod === "download") {
       const latest = await latestRelease(repository, fetchImpl);
-      return latest && compareVersions(latest.version, manifest.version) > 0 ? latest : undefined;
+      if (!latest || compareVersions(latest.version, manifest.version) <= 0) return undefined;
+      if (platform !== "darwin") return latest;
+      const mac = await macInstall();
+      const asset =
+        mac && (await failedMacVersion(macFailure())) !== latest.version
+          ? macUpdateAsset(latest, repository)
+          : undefined;
+      return { ...latest, ...(asset ? { asset, mac } : {}) };
     }
     let result;
     try {
@@ -259,7 +324,9 @@ function createReleaseUpdateHost(options) {
     }
     if (found.version !== target?.version) download = undefined;
     target = found;
-    publish({ phase: "available", available: true, version: found.version });
+    const installMethod =
+      platform !== "darwin" ? state.installMethod : found.asset ? "installer" : "download";
+    publish({ phase: "available", available: true, version: found.version, installMethod });
     if (installMethod === "installer") void startDownload();
   }
 
@@ -288,10 +355,50 @@ function createReleaseUpdateHost(options) {
     publish({ phase: "updating", progress: null });
     const [file] = await updaterStep("download", startDownload);
     if (disposed) throw new Error("Formicand 正在退出");
+    // The new Mac App is unpacked and its signature checked while the backend still runs.
+    let stage;
+    if (platform === "darwin") {
+      try {
+        stage = await updaterStep("stage", () =>
+          stageMacBundle({
+            archive: file,
+            target: target.mac,
+            version: target.version,
+            ...(run ? { run } : {})
+          })
+        );
+      } catch (error) {
+        await markMacFailure(target.version);
+        await fs.rm(file, { force: true });
+        throw error;
+      }
+    }
+    if (disposed) {
+      if (stage) await fs.rm(stage, { recursive: true, force: true });
+      throw new Error("Formicand 正在退出");
+    }
     publish({ applying: true });
     try {
       await beforeApply(status());
-      if (platform === "win32") {
+      if (platform === "darwin") {
+        await updaterStep("launch", () =>
+          launch(
+            "/bin/sh",
+            [
+              "-c",
+              macSwapScript,
+              "formicand-update",
+              String(pid),
+              target.mac.bundle,
+              stage,
+              file,
+              macFailure(),
+              target.version
+            ],
+            env
+          )
+        );
+      } else if (platform === "win32") {
         // The same switches electron-updater passes: the NSIS installer waits for this process to
         // exit, installs silently and starts the new version.
         await updaterStep("launch", () => launch(file, ["--updated", "/S", "--force-run"], env));
@@ -315,6 +422,7 @@ function createReleaseUpdateHost(options) {
         );
       }
     } catch (error) {
+      if (stage) await fs.rm(stage, { recursive: true, force: true });
       try {
         await recover();
       } catch {
@@ -345,7 +453,7 @@ function createReleaseUpdateHost(options) {
       return exclusive(true, async () => {
         if (!target) await check();
         if (!target) return;
-        if (installMethod === "download") {
+        if (state.installMethod === "download") {
           await openExternal(target.url);
           return;
         }
