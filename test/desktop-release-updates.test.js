@@ -9,7 +9,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { compareVersions, releaseInstallMethod } = require("../desktop/release-updates.cjs");
+const {
+  compareVersions,
+  releaseHighlights,
+  releaseInstallMethod
+} = require("../desktop/release-updates.cjs");
 const { createApplicationUpdateHost } = require("../desktop/update-host.cjs");
 
 const manifest = {
@@ -45,10 +49,18 @@ async function installed(t, options = {}) {
       calls.push(["launch", command, args, env]);
     },
     pid: 4242,
+    // Release notes are read from GitHub; tests never reach the network.
+    fetchImpl: async () => Response.json([]),
     ...options.host
   });
   t.after(() => host.dispose());
   return { root, userData, host, calls, snapshots };
+}
+
+/** Wait until a background download or verification has finished. */
+async function settled(host) {
+  for (let turn = 0; turn < 200 && ["updating", "checking"].includes(host.status().phase); turn += 1)
+    await new Promise((resolve) => setTimeout(resolve, 5));
 }
 
 function fakeUpdater({ version = "0.1.4", available = true } = {}) {
@@ -355,7 +367,9 @@ async function macInstall(t, options = {}) {
               draft: false,
               tag_name: "v0.1.4",
               html_url: page("v0.1.4"),
-              assets: options.assets ?? assets
+              assets: options.assets ?? assets,
+              body: options.body,
+              published_at: "2026-12-08T00:00:00Z"
             }
           ]);
         if (url === download("v0.1.4", name + ".sha256"))
@@ -369,11 +383,27 @@ async function macInstall(t, options = {}) {
 }
 
 test("a certificate-signed Mac App downloads, checks the new App's signature and swaps after it quits", async (t) => {
-  const { host, calls, commands, bundle, userData, applications } = await macInstall(t);
+  const { host, calls, commands, bundle, userData, applications } = await macInstall(t, {
+    body: [
+      "## 本版变化 / Changes",
+      "",
+      "这一版的说明。",
+      "- 第一条 [详情](https://example.invalid/1)",
+      "- 待填写：还没写的条目",
+      "- **第二条**",
+      "- 第三条",
+      "- 第四条",
+      "## 下载 / Downloads",
+      "- 不算本版变化"
+    ].join("\n")
+  });
   assert.equal(host.status().installMethod, "download");
   const found = await host.check({});
   assert.equal(found.installMethod, "installer");
   assert.equal(found.version, "0.1.4");
+  assert.deepEqual(found.highlights, ["第一条 详情", "第二条", "第三条"]);
+  assert.equal(found.publishedAt, "2026-12-08T00:00:00Z");
+  assert.ok(!JSON.stringify(found).includes("https://"));
   await host.apply();
   const [prepare, launched, quit] = calls;
   assert.equal(prepare, "prepare");
@@ -382,7 +412,7 @@ test("a certificate-signed Mac App downloads, checks the new App's signature and
   const [, , stage, archive] = launched[2].slice(3);
   assert.deepEqual(launched[2].slice(2, 5), ["formicand-update", "4242", bundle]);
   assert.equal(archive, join(userData, "updates", "Formicand-0.1.4-mac-arm64.zip"));
-  assert.deepEqual(launched[2].slice(7), [join(userData, "updates", "mac-update-failed"), "0.1.4"]);
+  assert.deepEqual(launched[2].slice(7), [join(userData, "updates", "mac-update-failed"), "0.1.4", "1"]);
   assert.equal(await readFile(archive, "utf8"), "fixture update archive");
   assert.equal(join(stage, ".."), applications);
   await stat(join(stage, "Formicand.app/Contents"));
@@ -402,6 +432,13 @@ test("a Mac App signed ad hoc, or a release without its archive, opens the relea
   assert.equal((await adhoc.host.check({})).installMethod, "download");
   await adhoc.host.apply();
   assert.deepEqual(adhoc.calls, [["open", page("v0.1.4")]]);
+  await adhoc.host.openPage("notes");
+  await adhoc.host.openPage("history");
+  await assert.rejects(adhoc.host.openPage("https://example.invalid"), /没有可以打开/);
+  assert.deepEqual(adhoc.calls.slice(1), [
+    ["open", page("v0.1.4")],
+    ["open", "https://github.com/fixture-owner/formicand/releases"]
+  ]);
 
   const missing = await macInstall(t, { assets: [] });
   assert.equal((await missing.host.check({})).installMethod, "download");
@@ -411,7 +448,9 @@ test("a Mac update signed by another certificate or with the wrong checksum is r
   // A failed signature check runs before the backend stops, so there is nothing to recover.
   const failing = await macInstall(t, { foreign: true });
   await failing.host.check({});
-  await assert.rejects(failing.host.apply(), /没有通过签名校验/);
+  await settled(failing.host);
+  assert.equal(failing.host.status().phase, "error");
+  assert.match(failing.host.status().error, /没有通过签名校验/);
   assert.deepEqual(failing.calls, []);
   // That version is offered as a download from now on, so it cannot fail in a loop.
   assert.equal(failing.host.status().installMethod, "download");
@@ -426,16 +465,20 @@ test("a Mac update signed by another certificate or with the wrong checksum is r
 
   const corrupt = await macInstall(t, { digest: "c".repeat(64) });
   await corrupt.host.check({});
+  await settled(corrupt.host);
+  assert.match(corrupt.host.status().error, /更新下载失败/);
   await assert.rejects(corrupt.host.apply(), /更新下载失败/);
   assert.deepEqual(corrupt.calls, []);
 
+  // A running task refuses the restart; the verified App stays staged for the next restart or quit.
   const refused = await macInstall(t, { refuse: true });
   await refused.host.check({});
   await assert.rejects(refused.host.apply(), /仍有任务正在运行/);
   assert.deepEqual(refused.calls, ["prepare", "recover"]);
-  assert.deepEqual(
-    (await readdir(refused.applications)).filter((name) => name.startsWith(".formicand-update-")),
-    []
+  assert.equal(refused.host.status().prepared, true);
+  assert.equal(
+    (await readdir(refused.applications)).filter((name) => name.startsWith(".formicand-update-")).length,
+    1
   );
 });
 
@@ -476,13 +519,138 @@ test("a Mac swap that cannot move the new App in restores the old one and record
   await mkdir(stage);
   await writeFile(archive, "zip");
   const script = macSwapScript.replaceAll("exec /usr/bin/open", "exec /bin/echo");
-  const result = spawnSync(
-    "/bin/sh",
-    ["-c", script, "formicand-update", "999999", bundle, stage, archive, failure, "0.1.4"],
-    { encoding: "utf8" }
-  );
-  assert.equal(result.stdout.trim(), bundle);
+  const swap = (relaunch) =>
+    spawnSync(
+      "/bin/sh",
+      ["-c", script, "formicand-update", "999999", bundle, stage, archive, failure, "0.1.4", relaunch],
+      { encoding: "utf8" }
+    );
+  assert.equal(swap("1").stdout.trim(), bundle);
   assert.equal(await readFile(join(bundle, "old"), "utf8"), "old");
   assert.equal(await readFile(failure, "utf8"), "0.1.4\n");
   assert.deepEqual((await readdir(directory)).sort(), ["Formicand.app", "mac-update-failed"]);
+
+  // Installed while quitting, the new App replaces the old one and is not opened.
+  await mkdir(join(stage, "Formicand.app"), { recursive: true });
+  await writeFile(join(stage, "Formicand.app", "new"), "new");
+  await writeFile(archive, "zip");
+  const quiet = swap("0");
+  assert.equal(quiet.status, 0);
+  assert.equal(quiet.stdout, "");
+  assert.equal(await readFile(join(bundle, "new"), "utf8"), "new");
+  assert.deepEqual((await readdir(directory)).sort(), ["Formicand.app", "mac-update-failed"]);
+});
+
+test("with automatic downloads off, an update waits for the person and installs when Formicand quits", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls, userData } = await installed(t, {
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  assert.deepEqual(host.status().preferences, { autoCheck: true, autoDownload: true, skipped: undefined });
+  await host.setPreferences({ autoDownload: false });
+  const found = await host.check({});
+  assert.equal(found.phase, "available");
+  assert.equal(found.preferences.autoDownload, false);
+  assert.deepEqual(fake.calls, ["check"]);
+  assert.equal(await host.installOnQuit(), false, "nothing prepared, nothing installs");
+
+  const downloading = host.download();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(host.status().step, "download");
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  const ready = await downloading;
+  assert.equal(ready.phase, "ready");
+  assert.equal(ready.prepared, true);
+  assert.equal(ready.updated, false);
+  assert.deepEqual(calls, [], "preparing stops nothing");
+
+  assert.equal(await host.installOnQuit(), true);
+  assert.deepEqual(
+    calls.map((call) => (Array.isArray(call) ? call.slice(0, 3) : call)),
+    ["prepare", ["launch", "C:\\fixture\\installer.exe", ["--updated", "/S"]]]
+  );
+  assert.equal(host.status().needsRelaunch, false);
+  assert.equal(await host.installOnQuit(), false);
+  assert.deepEqual(JSON.parse(await readFile(join(userData, "updates", "preferences.json"), "utf8")), {
+    autoCheck: true,
+    autoDownload: false
+  });
+});
+
+test("a refused install while quitting keeps the prepared update and brings nothing down", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls } = await installed(t, {
+    refuse: true,
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  await host.check({});
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  await settled(host);
+  assert.equal(host.status().prepared, true);
+  assert.equal(await host.installOnQuit(), false);
+  assert.deepEqual(calls, ["prepare", "recover"]);
+  assert.equal(host.status().prepared, true);
+});
+
+test("a skipped release is not downloaded until the reminder is restored", async (t) => {
+  const fake = fakeUpdater();
+  const { host } = await installed(t, { host: { platform: "win32", loadUpdater: () => fake.updater } });
+  await host.setPreferences({ skipped: "0.1.4" });
+  assert.equal((await host.check({})).phase, "available");
+  assert.deepEqual(fake.calls, ["check"]);
+  const restored = await host.setPreferences({ skipped: null });
+  assert.equal(restored.preferences.skipped, undefined);
+  assert.deepEqual(fake.calls, ["check", "download"]);
+  await assert.rejects(host.setPreferences({ skipped: "../0.1.4" }), /版本格式不正确/);
+  await assert.rejects(host.setPreferences({ autoCheck: "yes" }), /格式不正确/);
+  await assert.rejects(host.setPreferences({ channel: "beta" }), /不接受这个字段/);
+});
+
+test("release notes keep up to three plain changes", () => {
+  assert.deepEqual(releaseHighlights(undefined), []);
+  assert.deepEqual(releaseHighlights("## 下载\n- 不是变化"), []);
+  assert.deepEqual(releaseHighlights(`## 本版变化\n- ${"长".repeat(130)}`), [`${"长".repeat(119)}…`]);
+});
+
+test("unreadable update preferences fall back to the defaults and are rewritten on the next change", async (t) => {
+  const { loadUpdatePreferences } = require("../desktop/update-preferences.cjs");
+  const userData = await mkdtemp(join(tmpdir(), "formicand-update-preferences-"));
+  t.after(() => rm(userData, { recursive: true, force: true }));
+  await mkdir(join(userData, "updates"));
+  const file = join(userData, "updates", "preferences.json");
+  await writeFile(file, "{not json");
+  const preferences = await loadUpdatePreferences(userData);
+  assert.deepEqual(preferences.view(), { autoCheck: true, autoDownload: true, skipped: undefined });
+  await preferences.save({ autoCheck: false, skipped: "0.1.4" });
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {
+    autoCheck: false,
+    autoDownload: true,
+    skipped: "0.1.4"
+  });
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.deepEqual((await loadUpdatePreferences(userData)).view(), {
+    autoCheck: false,
+    autoDownload: true,
+    skipped: "0.1.4"
+  });
+});
+
+test("a version skipped after it downloaded is not installed on quit, and manual checks respect automatic checks off", async (t) => {
+  const fake = fakeUpdater();
+  const { host, calls } = await installed(t, {
+    host: { platform: "win32", loadUpdater: () => fake.updater }
+  });
+  await host.check({});
+  fake.finish(["C:\\fixture\\installer.exe"]);
+  await settled(host);
+  assert.equal(host.status().prepared, true);
+  await host.setPreferences({ skipped: "0.1.4" });
+  assert.equal(await host.installOnQuit(), false);
+  assert.deepEqual(calls, []);
+
+  const quiet = fakeUpdater();
+  const off = await installed(t, { host: { platform: "win32", loadUpdater: () => quiet.updater } });
+  await off.host.setPreferences({ autoCheck: false });
+  assert.equal((await off.host.check({})).phase, "available");
+  assert.deepEqual(quiet.calls, ["check"]);
 });

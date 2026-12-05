@@ -75,29 +75,6 @@
   display: none;
 }
 
-.settings-rows .desktop-updates {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.settings-rows .desktop-updates > :is(p, progress) {
-  margin: 0;
-  padding: 0 16px 14px;
-  border: 0;
-  background: transparent;
-}
-.settings-rows .desktop-updates > :is(p, progress)[hidden],
-.settings-rows .desktop-updates > p:empty {
-  display: none;
-}
-.settings-rows .desktop-updates > progress {
-  width: calc(100% - 32px);
-  margin: 0 16px 14px;
-  padding: 0;
-}
-
 .settings-card .settings-form {
   display: flex;
   flex: 1 1 auto;
@@ -381,59 +358,11 @@
   min-height: 36px;
   padding: 7px 32px 7px 12px;
 }
-.settings-card .desktop-updates {
-  gap: 10px;
-  min-width: 0;
-  margin: 0;
-  padding: 14px;
-  border: 1px solid var(--ui-border);
-  border-radius: 14px;
-  background: var(--ui-bg);
-}
-.settings-card .desktop-updates .profile-setting {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.settings-card .desktop-updates p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.settings-card .desktop-updates progress {
-  width: 100%;
-  height: 5px;
-  accent-color: var(--ui-accent);
-}
 .sidebar-settings-actions {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-}
-.conversation-sidebar .desktop-update-notice {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--ui-bg);
-  background: var(--ui-text);
-  cursor: pointer;
-}
-.conversation-sidebar .desktop-update-notice:hover {
-  background: var(--ui-secondary);
-}
-.conversation-sidebar .desktop-update-notice:focus-visible {
-  outline: 2px solid var(--ui-text);
-  outline-offset: 3px;
-}
-.desktop-update-notice[hidden] {
-  display: none;
 }
 @media (max-width: 520px) {
   .settings-card .settings-heading {

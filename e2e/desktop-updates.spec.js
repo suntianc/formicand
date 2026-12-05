@@ -1,6 +1,7 @@
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
+/** A desktop bridge whose host state the test drives; every call the page makes is recorded. */
 async function bridge(page, mode, installMethod, options = {}) {
   await page.addInitScript(
     ({ mode, installMethod, options }) => {
@@ -9,15 +10,18 @@ async function bridge(page, mode, installMethod, options = {}) {
         mode,
         installMethod,
         phase: "idle",
-        currentVersion: "0.1.1",
+        currentVersion: "0.1.1-beta.1",
         busy: false,
+        preferences: { autoCheck: true, autoDownload: true, ...options.preferences },
         ...options.initial
       };
-      window.__updateCalls = [];
-      window.__updateStatus = (value) => {
+      const emit = (value) => {
         state = { ...state, ...value };
         listener?.(state);
+        return state;
       };
+      window.__updateCalls = [];
+      window.__updateStatus = emit;
       window.formicandDesktop = {
         onPrepareClose: () => {},
         updateStatus: async () => state,
@@ -30,38 +34,38 @@ async function bridge(page, mode, installMethod, options = {}) {
         checkUpdates: async (input) => {
           window.__updateCalls.push(["check", input]);
           if (window.__checkError) throw new Error(window.__checkError);
-          state = {
-            ...state,
-            phase: options.availableOnCheck === false ? "up-to-date" : "available",
-            available: options.availableOnCheck !== false,
-            version: "0.1.2"
-          };
-          listener?.(state);
-          return state;
+          return emit(
+            options.availableOnCheck === false
+              ? { phase: "up-to-date", available: false, checkedAt: Date.now() - 120_000 }
+              : {
+                  phase: "available",
+                  available: true,
+                  version: "0.1.2",
+                  remoteCommit: "abc1234",
+                  highlights: ["右下角提醒新版本", "更新完成后询问是否重启"],
+                  publishedAt: new Date(Date.now() - 3 * 86_400_000).toISOString()
+                }
+          );
         },
-        applyUpdate: () => {
+        downloadUpdate: async () => {
+          window.__updateCalls.push(["download"]);
+          if (window.__updateError) throw new Error(window.__updateError);
+          return emit({ phase: "updating", step: "download", progress: null });
+        },
+        applyUpdate: async () => {
           window.__updateCalls.push(["apply"]);
-          if (window.__updateError) return Promise.reject(new Error(window.__updateError));
-          if (options.applyOpensPage) return Promise.resolve(state);
-          state = { ...state, phase: "updating", busy: true };
-          listener?.(state);
-          if (window.__updateErrorAfterStart)
-            return Promise.reject(new Error(window.__updateErrorAfterStart));
-          return new Promise((resolve) => {
-            window.__finishUpdate = () => {
-              state = {
-                ...state,
-                phase: "ready",
-                busy: false,
-                available: false,
-                updated: true,
-                needsRelaunch: true,
-                applying: false
-              };
-              listener?.(state);
-              resolve(state);
-            };
-          });
+          if (window.__updateError) throw new Error(window.__updateError);
+          if (options.applyOpensPage) return state;
+          return emit({ applying: true, busy: true });
+        },
+        setUpdatePreferences: async (patch) => {
+          window.__updateCalls.push(["preferences", patch]);
+          const next = { ...state.preferences, ...patch };
+          if (patch.skipped === null) delete next.skipped;
+          return emit({ preferences: next });
+        },
+        openUpdatePage: async (which) => {
+          window.__updateCalls.push(["page", which]);
         }
       };
     },
@@ -69,249 +73,250 @@ async function bridge(page, mode, installMethod, options = {}) {
   );
 }
 
-test("installed macOS App offers the release page without locking the editor", async ({ page }) => {
+const calls = (page) => page.evaluate(() => window.__updateCalls);
+const status = (page, value) => page.evaluate((patch) => window.__updateStatus(patch), value);
+
+test("an automatic download shows the pill, then asks to restart; later leaves a dot on settings", async ({
+  page
+}, testInfo) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer");
+    await page.goto(dashboard.base);
+    await page.locator("#composer-input").fill("更新时保留的草稿");
+    await expect.poll(() => calls(page)).toEqual([["check", {}]]);
+    // The host downloads by itself, so no bar asks first.
+    await expect(page.locator(".update-bar")).toHaveCount(0);
+
+    await status(page, {
+      phase: "updating",
+      step: "download",
+      busy: true,
+      progress: { downloaded: 0, total: 4e7, percent: 0 }
+    });
+    await status(page, { progress: { downloaded: 2.5e7, total: 4e7, percent: 62.5 } });
+    const pill = page.locator(".update-pill");
+    await expect(pill).toContainText("正在更新");
+    await expect(pill).toContainText("63%");
+    // Downloading never locks the page.
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
+    await expect(pill).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("update-pill.png") });
+
+    await pill.click();
+    const about = page.locator("#profile-settings-about");
+    await expect(about.locator("[data-update-status]")).toContainText("正在更新到 0.1.2");
+    await expect(about.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "63");
+    await expect(about.locator('.update-steps [aria-current="step"]')).toHaveText("下载");
+    await page.locator("#settings-back").click();
+
+    await status(page, { phase: "ready", step: undefined, busy: false, prepared: true, progress: null });
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("0.1.2 已准备好");
+    await expect(bar.getByRole("button", { name: "关闭" })).toHaveCount(0);
+    await expect(bar).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("update-ready.png") });
+    await bar.getByRole("button", { name: "稍后", exact: true }).click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator("#user-menu-button")).toHaveClass(/has-update/);
+
+    await page.locator("#user-menu-button").click();
+    await about.getByRole("button", { name: "立即重启", exact: true }).click();
+    await expect.poll(() => calls(page)).toEqual([["check", {}], ["apply"]]);
+    await expect(page.locator("#settings-back")).toBeDisabled();
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
+    await status(page, {
+      phase: "ready",
+      applying: false,
+      busy: false,
+      prepared: false,
+      updated: true,
+      needsRelaunch: true
+    });
+    await expect(about.locator("[data-update-status]")).toContainText("正在重新打开…");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("with automatic downloads off a bar offers the update, and a skipped version stays quiet", async ({
+  page
+}, testInfo) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer", { preferences: { autoDownload: false } });
+    await page.goto(dashboard.base);
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("0.1.2 可以更新");
+    await expect(page.locator("#user-menu-button")).not.toHaveClass(/has-update/);
+    await expect(bar).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("update-available.png") });
+
+    await bar.getByRole("button", { name: "跳过此版本", exact: true }).click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator("#user-menu-button")).not.toHaveClass(/has-update/);
+    await page.locator("#user-menu-button").click();
+    const about = page.locator("#profile-settings-about");
+    await expect(about.locator("[data-update-status]")).toContainText("已跳过 0.1.2");
+    await expect(about.locator("[data-update-auto-download]")).toHaveAttribute("aria-checked", "false");
+    await about.getByRole("button", { name: "恢复提醒", exact: true }).click();
+    await expect(about.locator("[data-update-status]")).toContainText("0.1.2 可以更新");
+    await expect(about.locator(".about-highlights li")).toHaveText([
+      "右下角提醒新版本",
+      "更新完成后询问是否重启"
+    ]);
+    await expect(about.locator("[data-update-status]")).toContainText("发布于 3 天前");
+    await about.getByRole("button", { name: "完整更新说明" }).click();
+    await about.getByRole("button", { name: /版本历史/ }).click();
+    await about.getByRole("button", { name: "立即更新", exact: true }).click();
+    expect(await calls(page)).toEqual([
+      ["check", {}],
+      ["preferences", { skipped: "0.1.2" }],
+      ["preferences", { skipped: null }],
+      ["page", "notes"],
+      ["page", "history"],
+      ["download"]
+    ]);
+    await page.locator("#settings-back").click();
+    await expect(page.locator(".update-pill")).toBeVisible();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("closing a bar hides it for this session, and a failed download offers retry", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer", { preferences: { autoDownload: false } });
+    await page.goto(dashboard.base);
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("0.1.2 可以更新");
+    await bar.getByRole("button", { name: "关闭" }).click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator("#user-menu-button")).toHaveClass(/has-update/);
+
+    await status(page, { phase: "updating", busy: true });
+    await status(page, { phase: "error", busy: false, error: "更新下载失败，请稍后重试。" });
+    await expect(bar).toContainText("0.1.2 更新失败");
+    await expect(bar.locator(".update-bar-title")).toHaveAttribute("title", "更新下载失败，请稍后重试。");
+    await bar.getByRole("button", { name: "前往下载", exact: true }).click();
+    await bar.getByRole("button", { name: "重试", exact: true }).click();
+    await expect.poll(() => calls(page)).toEqual([["check", {}], ["page", "notes"], ["download"]]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("installed macOS App without in-place updates offers the release page without locking", async ({
+  page
+}) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "release", "download", { applyOpensPage: true });
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("跳转下载时保留的草稿");
-    await page.locator("#user-menu-button").click();
-    await expect(page.locator("[data-update-message]")).toHaveText("发现新版本，可以前往 GitHub 下载。");
-    await expect(page.locator("[data-update-version]")).toHaveText("版本 0.1.1 → 0.1.2");
-    await expect(page.locator("[data-update-apply]")).toHaveText("前往下载");
-    await page.locator("[data-update-apply]").click();
-    await expect.poll(() => page.evaluate(() => window.__updateCalls)).toEqual([["check", {}], ["apply"]]);
-    await expect(page.locator("#settings-back")).toBeEnabled();
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("0.1.2 可以更新");
+    await bar.getByRole("button", { name: "前往下载", exact: true }).click();
+    await expect.poll(() => calls(page)).toEqual([["check", {}], ["apply"]]);
     expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
-    await page.locator("#settings-back").click();
     await expect(page.locator("#composer-input")).toHaveValue("跳转下载时保留的草稿");
   } finally {
     await dashboard.stop();
   }
 });
 
-test("installed Windows or Linux App updates in place and locks editing only while installing", async ({
-  page
-}) => {
-  const dashboard = await startConfiguredDashboard();
-  try {
-    await bridge(page, "release", "installer");
-    await page.goto(dashboard.base);
-    await page.locator("#user-menu-button").click();
-    await expect(page.locator("[data-update-message]")).toHaveText("发现新版本，可以更新并重启。");
-    await expect(page.locator("[data-update-apply]")).toHaveText("更新并重启");
-    await page.locator("[data-update-apply]").click();
-    await expect(page.locator("[data-update-progress]")).toBeVisible();
-    // Downloading leaves the page usable; stopping the backend locks it.
-    await expect(page.locator("#settings-back")).toBeEnabled();
-    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
-    await page.evaluate(() => window.__updateStatus({ applying: true }));
-    await expect(page.locator("#settings-back")).toBeDisabled();
-    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
-    await page.evaluate(() => window.__finishUpdate());
-    await expect(page.locator("[data-update-action]")).toHaveText("正在重新打开…");
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("source App checks once and updates with progress while keeping saved drafts protected", async ({
-  page
-}) => {
+test("a source App updates from the bar and stays locked until it reopens or fails", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await bridge(page, "source", "source");
     await page.goto(dashboard.base);
     await page.locator("#composer-input").fill("保留这份更新前的草稿");
-    await page.locator("#user-menu-button").click();
-    await expect(page.locator("[data-update-message]")).toContainText("发现新的开发提交");
-    await expect(page.locator("[data-update-channel]")).toHaveCount(0);
-    expect(await page.evaluate(() => window.__updateCalls)).toEqual([["check", {}]]);
-    await page.locator("[data-update-apply]").click();
-    await expect(page.locator("[data-update-progress]")).toBeVisible();
-    await expect(page.locator("#settings-back")).toBeDisabled();
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("新的开发提交 可以更新");
+    await bar.getByRole("button", { name: "立即更新", exact: true }).click();
+    await expect.poll(() => calls(page)).toEqual([["check", {}], ["download"]]);
+    await expect(page.locator(".update-pill")).toBeVisible();
     expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
-    await page.keyboard.press("Escape");
-    const overview = page.locator("#settings-entry");
-    await expect(overview).toBeVisible();
-    // Settings is a page now, so the lock keeps the person on it: the only exit is
-    // disabled and Escape is ignored until the update settles.
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.evaluate(() => window.__finishUpdate());
-    await expect(page.locator("[data-update-message]")).toContainText("重新打开");
-    await expect(overview.locator("#settings-back")).toBeDisabled();
-    await page.evaluate(() =>
-      window.__updateStatus({ phase: "error", error: "无法重新打开，请重试", busy: false, applying: false })
-    );
-    await expect(overview.locator("#settings-back")).toBeEnabled();
-    await overview.locator("#settings-back").click();
-    await expect(overview).toBeHidden();
+    await status(page, { phase: "error", busy: false, error: "请先结束正在运行的任务" });
+    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
     await expect(page.locator("#composer-input")).toHaveValue("保留这份更新前的草稿");
+    await expect(bar).toContainText("新的开发提交 更新失败");
+    await expect(bar.getByRole("button", { name: "前往下载" })).toHaveCount(0);
   } finally {
     await dashboard.stop();
   }
 });
 
-test("a refused source update leaves the draft editable and offers retry", async ({ page }) => {
+test("about checks on request, keeps failures retryable and turns automatic checks off", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
-    await bridge(page, "source", "source");
-    await page.goto(dashboard.base);
-    await page.locator("#composer-input").fill("不能被失败更新丢掉");
-    await page.locator("#user-menu-button").click();
-    await expect(page.locator("[data-update-apply]")).toBeVisible();
-    await page.evaluate(() => {
-      window.__updateError = "请先结束正在运行的任务，再更新 Formicand";
-    });
-    await page.locator("[data-update-apply]").click();
-    await expect(page.locator("[data-update-error]")).toContainText("正在运行的任务");
-    await expect(page.locator("[data-update-apply]")).toBeEnabled();
-    await expect(page.locator("#settings-back")).toBeEnabled();
-    await page.locator("#settings-back").click();
-    await page.locator("#composer-input").fill("失败后可以继续编辑");
-    await expect(page.locator("#composer-input")).toHaveValue("失败后可以继续编辑");
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("a reloaded source App waits for backend recovery and then offers restart retry", async ({ page }) => {
-  const dashboard = await startConfiguredDashboard();
-  try {
-    await bridge(page, "source", "source");
-    await page.goto(dashboard.base);
-    await page.locator("#composer-input").fill("恢复服务后保留的草稿");
-    await page.locator("#user-menu-button").click();
-    await expect(page.locator("[data-update-apply]")).toBeVisible();
-    await page.evaluate(() => window.__updateStatus({ rebuildRequired: true }));
-    await expect(page.locator("[data-update-message]")).toContainText("重新构建 App");
-    await page.evaluate(() =>
-      window.__updateStatus({
-        phase: "error",
-        updated: true,
-        busy: true,
-        applying: true,
-        error: "无法启动重开助手，请重试"
-      })
-    );
-    await expect(page.locator("#settings-back")).toBeDisabled();
-    expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(true);
-    await page.evaluate(() => window.__updateStatus({ busy: false, applying: false }));
-    await expect(page.locator("#settings-back")).toBeEnabled();
-    await expect(page.locator("[data-update-apply]")).toBeEnabled();
-    await expect(page.locator("[data-update-error]")).toContainText("请重试");
-    await page.locator("#settings-back").click();
-    await expect(page.locator("#composer-input")).toHaveValue("恢复服务后保留的草稿");
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("automatic update events show a circular reminder above settings with keyboard access", async ({
-  page
-}, testInfo) => {
-  const dashboard = await startConfiguredDashboard();
-  try {
-    await bridge(page, "source", "source", { availableOnCheck: false });
-    await page.goto(dashboard.base);
-    const notice = page.locator("[data-update-notice]");
-    await expect(notice).toBeHidden();
-    await expect.poll(() => page.evaluate(() => window.__updateCalls)).toEqual([["check", {}]]);
-    await page.evaluate(() =>
-      window.__updateStatus({
-        phase: "available",
-        available: true,
-        version: "0.1.3"
-      })
-    );
-    await expect(notice).toBeVisible();
-    await expect(page.locator("#settings-entry")).toBeHidden();
-    await expect(notice).toHaveAccessibleName("发现更新，查看 Formicand 更新");
-    await expect(notice).toHaveCSS("border-radius", "50%");
-    // The reminder uses the theme text token; assert the resolved token, not a literal.
-    const reminderBackground = await page.evaluate(() => {
-      const probe = document.createElement("span");
-      probe.style.backgroundColor = "var(--ui-text)";
-      document.body.append(probe);
-      const color = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return color;
-    });
-    await expect(notice).toHaveCSS("background-color", reminderBackground);
-    const reminderBox = await notice.boundingBox();
-    const settingsBox = await page.locator("#user-menu-button").boundingBox();
-    expect(reminderBox.width).toBe(32);
-    expect(reminderBox.height).toBe(32);
-    expect(reminderBox.y + reminderBox.height).toBeLessThanOrEqual(settingsBox.y);
-    await page.screenshot({ path: testInfo.outputPath("sidebar-update-reminder.png") });
-    await notice.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#settings-entry")).toBeVisible();
-    await expect(page.getByRole("button", { name: "更新并重启", exact: true })).toBeFocused();
-    expect(await page.evaluate(() => window.__updateCalls)).toEqual([["check", {}]]);
-    await page.keyboard.press("Escape");
-    await expect(page.locator("#settings-entry")).toBeHidden();
-    await expect(notice).toBeFocused();
-    await page.evaluate(() => window.__updateStatus({ phase: "up-to-date", available: false }));
-    await expect(notice).toBeHidden();
-  } finally {
-    await dashboard.stop();
-  }
-});
-
-test("idle settings offer a single check action and check failures remain retryable", async ({ page }) => {
-  const dashboard = await startConfiguredDashboard();
-  try {
-    await bridge(page, "source", "source", { availableOnCheck: false });
+    await bridge(page, "release", "installer", { availableOnCheck: false });
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();
-    const check = page.getByRole("button", { name: "检查更新", exact: true });
-    await expect(check).toBeVisible();
-    await expect(page.locator(".desktop-updates button")).toHaveCount(1);
+    const about = page.locator("#profile-settings-about");
+    await expect(about.locator("[data-update-version]")).toHaveText("0.1.1-beta.1");
+    await expect(about.locator("[data-update-channel]")).toBeVisible();
+    await expect(about.locator("[data-update-status]")).toContainText("已是最新版本");
+    await expect(about.locator("[data-update-status]")).toContainText("上次检查 2 分钟前");
     await page.evaluate(() => {
       window.__checkError = "网络暂时不可用，请重试";
     });
+    const check = about.getByRole("button", { name: "检查更新", exact: true });
     await check.click();
-    await expect(page.locator("[data-update-error]")).toContainText("网络暂时不可用");
-    await expect(check).toBeEnabled();
-    await expect(page.locator("[data-update-notice]")).toBeHidden();
+    await expect(about.locator("[data-update-error]")).toContainText("网络暂时不可用");
+    await expect(page.locator(".update-bar")).toHaveCount(0);
     await page.evaluate(() => {
       window.__checkError = undefined;
     });
-    await check.click();
-    await expect(page.locator("[data-update-error]")).toBeHidden();
-    await expect(page.locator("[data-update-message]")).toHaveText("已是最新版本。");
-    expect(await page.evaluate(() => window.__updateCalls)).toEqual([
+    await about.getByRole("button", { name: "重试", exact: true }).click();
+    await expect(about.locator("[data-update-error]")).toHaveCount(0);
+    await about.locator("[data-update-auto-check]").click();
+    await expect(about.locator("[data-update-auto-check]")).toHaveAttribute("aria-checked", "false");
+    await expect(about.locator("[data-update-auto-download]")).toBeDisabled();
+    expect(await calls(page)).toEqual([
       ["check", {}],
       ["check", {}],
-      ["check", {}]
+      ["check", {}],
+      ["preferences", { autoCheck: false }]
     ]);
   } finally {
     await dashboard.stop();
   }
 });
 
-test("update details stay reachable on narrow screens", async ({ page }, testInfo) => {
+test("with automatic checks off the App does not check on start", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
-    await bridge(page, "source", "source");
+    await bridge(page, "release", "installer", { preferences: { autoCheck: false } });
     await page.goto(dashboard.base);
-    for (const width of [640]) {
-      await page.setViewportSize({ width, height: 600 });
-      await page.locator("[data-update-notice]").click();
-      const dialog = page.locator("#settings-entry");
-      await expect(dialog).toBeVisible();
-      const action = page.getByRole("button", { name: "更新并重启", exact: true });
-      await expect(action).toBeInViewport();
-      expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      expect(
-        await page.locator(".desktop-updates").evaluate((node) => node.scrollWidth <= node.clientWidth)
-      ).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`updates-${width}.png`) });
-      await page.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
-      await expect(page.locator("[data-update-notice]")).toBeFocused();
-    }
+    await page.locator("#user-menu-button").click();
+    await expect(page.locator("#profile-settings-about [data-update-status]")).toBeVisible();
+    expect(await calls(page)).toEqual([]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("the bar and the About section stay inside a narrow window", async ({ page }, testInfo) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer", { preferences: { autoDownload: false } });
+    await page.setViewportSize({ width: 640, height: 720 });
+    await page.goto(dashboard.base);
+    const bar = page.locator(".update-bar");
+    await expect(bar).toBeVisible();
+    await expect(bar.getByRole("button", { name: "立即更新", exact: true })).toBeInViewport();
+    const box = await bar.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(640);
+    await expect(bar).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("update-bar-640.png") });
+    await page.locator("#user-menu-button").click();
+    const about = page.locator("#profile-settings-about");
+    await about.scrollIntoViewIfNeeded();
+    expect(await about.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("about-640.png") });
   } finally {
     await dashboard.stop();
   }

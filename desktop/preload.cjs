@@ -293,7 +293,10 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   computerUse: (input) => ipcRenderer.invoke("formicand:computer-use", input),
   updateStatus: () => ipcRenderer.invoke("formicand:update-status"),
   checkUpdates: (options = {}) => ipcRenderer.invoke("formicand:check-updates", options),
+  downloadUpdate: () => ipcRenderer.invoke("formicand:download-update"),
   applyUpdate: () => ipcRenderer.invoke("formicand:apply-update"),
+  setUpdatePreferences: (input) => ipcRenderer.invoke("formicand:update-preferences", input),
+  openUpdatePage: (page) => ipcRenderer.invoke("formicand:open-update-page", page),
   onUpdateStatus: (handler) => {
     if (typeof handler !== "function") return () => {};
     const listener = (_event, value) => handler(value);

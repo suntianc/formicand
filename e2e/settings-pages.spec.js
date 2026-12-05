@@ -153,7 +153,7 @@ test("general preferences take effect, survive a reload and stay in their sectio
     // Language keeps its control and the about group keeps its update action.
     await expect(page.locator("#language-select")).toHaveValue("zh-CN");
     await expect(page.locator("#profile-settings-about")).toContainText("Formicand");
-    await expect(page.locator("[data-update-action]")).toBeHidden();
+    await expect(page.locator("[data-update-status]")).toBeHidden();
   } finally {
     await dashboard.stop();
   }

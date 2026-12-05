@@ -80,9 +80,44 @@ async function latestRelease({ owner, repo }, fetchImpl) {
     if (compareVersions(version, version) === null) continue;
     if (release.html_url !== page + encodeURIComponent(release.tag_name)) continue;
     if (!latest || compareVersions(version, latest.version) > 0)
-      latest = { version, tag: release.tag_name, url: release.html_url, assets: release.assets };
+      latest = {
+        version,
+        tag: release.tag_name,
+        url: release.html_url,
+        assets: release.assets,
+        body: release.body,
+        publishedAt: release.published_at
+      };
   }
   return latest;
+}
+
+/** Up to three plain lines from the notes' “本版变化” list; placeholders and markup are dropped. */
+function releaseHighlights(body) {
+  if (typeof body !== "string") return [];
+  const highlights = [];
+  let inside = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^##\s/.test(line)) {
+      if (inside) break;
+      inside = /^##\s+本版变化/.test(line);
+      continue;
+    }
+    const item = inside ? /^\s*[-*]\s+(.+)$/.exec(line) : null;
+    if (!item) continue;
+    const text = item[1]
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`]/g, "")
+      .trim();
+    if (!text || text.startsWith("待填写")) continue;
+    highlights.push(text.length > 120 ? `${text.slice(0, 119)}…` : text);
+    if (highlights.length === 3) break;
+  }
+  return highlights;
+}
+
+function publishedDate(value) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
 function loadElectronUpdater() {
@@ -176,7 +211,9 @@ function createReleaseUpdateHost(options) {
     run,
     platform = process.platform,
     env = process.env,
-    interval = recheckMs
+    interval = recheckMs,
+    preferences = () => ({ autoCheck: true, autoDownload: true, skipped: undefined }),
+    now = Date.now
   } = options;
   const repository = githubRepository(manifest);
   let state = {
@@ -189,6 +226,11 @@ function createReleaseUpdateHost(options) {
     available: false,
     updated: false,
     needsRelaunch: false,
+    prepared: false,
+    step: undefined,
+    highlights: [],
+    publishedAt: undefined,
+    checkedAt: undefined,
     progress: null
   };
   let active = false;
@@ -197,8 +239,14 @@ function createReleaseUpdateHost(options) {
   let target;
   let download;
   let macTarget;
+  let staged;
+  let preparing;
 
-  const status = () => ({ ...state, progress: state.progress ? { ...state.progress } : null });
+  const status = () => ({
+    ...state,
+    highlights: [...state.highlights],
+    progress: state.progress ? { ...state.progress } : null
+  });
   function publish(patch) {
     state = { ...state, ...patch };
     if (disposed || typeof onStatus !== "function") return;
@@ -309,7 +357,25 @@ function createReleaseUpdateHost(options) {
       return updaterStep("check", () => Promise.reject(error));
     }
     if (!result) throw new Error("这个安装包不支持自动更新，请到 GitHub 下载新版本。");
-    return result.isUpdateAvailable ? { version: result.updateInfo.version } : undefined;
+    if (!result.isUpdateAvailable) return undefined;
+    const version = result.updateInfo.version;
+    return { version, url: releasePage(version), ...(await releaseDetails(version)) };
+  }
+
+  const releasePage = (version) =>
+    `https://github.com/${repository.owner}/${repository.repo}/releases/tag/v${encodeURIComponent(version)}`;
+
+  /** The notes shown with an in-place update; an update without them still installs. */
+  async function releaseDetails(version) {
+    try {
+      const latest = await latestRelease(repository, fetchImpl);
+      return latest?.version === version
+        ? { url: latest.url, body: latest.body, publishedAt: latest.publishedAt }
+        : {};
+    } catch (error) {
+      console.warn("无法读取 Formicand 更新说明", error?.message);
+      return {};
+    }
   }
 
   async function check() {
@@ -319,15 +385,30 @@ function createReleaseUpdateHost(options) {
     const found = await find();
     if (!found) {
       target = undefined;
-      publish({ phase: "up-to-date", available: false, version: undefined });
+      publish({
+        phase: "up-to-date",
+        available: false,
+        version: undefined,
+        highlights: [],
+        publishedAt: undefined,
+        checkedAt: now()
+      });
       return;
     }
     if (found.version !== target?.version) download = undefined;
     target = found;
     const installMethod =
       platform !== "darwin" ? state.installMethod : found.asset ? "installer" : "download";
-    publish({ phase: "available", available: true, version: found.version, installMethod });
-    if (installMethod === "installer") void startDownload();
+    // Nothing downloads until the person asks for the update.
+    publish({
+      phase: "available",
+      available: true,
+      version: found.version,
+      installMethod,
+      highlights: releaseHighlights(found.body),
+      publishedAt: publishedDate(found.publishedAt),
+      checkedAt: now()
+    });
   }
 
   async function exclusive(isApply, operation) {
@@ -342,7 +423,7 @@ function createReleaseUpdateHost(options) {
     } catch (error) {
       const message =
         typeof error?.message === "string" && error.message ? error.message : "更新未完成，请稍后重试。";
-      publish({ phase: "error", error: message, message, progress: null });
+      publish({ phase: "error", error: message, message, step: undefined, progress: null });
       throw new Error(message);
     } finally {
       active = false;
@@ -351,78 +432,113 @@ function createReleaseUpdateHost(options) {
     return status();
   }
 
-  async function install() {
-    publish({ phase: "updating", progress: null });
+  /**
+   * Download and, on a Mac, unpack and verify the update while everything keeps running. A background
+   * download and the person's “立即更新” or “立即重启” share one preparation.
+   */
+  function prepare() {
+    preparing ??= preparation().finally(() => {
+      preparing = undefined;
+    });
+    return preparing;
+  }
+
+  async function preparation() {
+    if (staged) return;
+    // A check that finds a newer release mid-download replaces target; this preparation keeps its own.
+    const release = target;
+    publish({
+      phase: "updating",
+      step: "download",
+      progress: null,
+      error: undefined,
+      message: undefined
+    });
     const [file] = await updaterStep("download", startDownload);
     if (disposed) throw new Error("Formicand 正在退出");
-    // The new Mac App is unpacked and its signature checked while the backend still runs.
     let stage;
     if (platform === "darwin") {
+      publish({ step: "verify" });
       try {
         stage = await updaterStep("stage", () =>
           stageMacBundle({
             archive: file,
-            target: target.mac,
-            version: target.version,
+            target: release.mac,
+            version: release.version,
             ...(run ? { run } : {})
           })
         );
       } catch (error) {
-        await markMacFailure(target.version);
+        await markMacFailure(release.version);
         await fs.rm(file, { force: true });
         throw error;
       }
+      if (disposed) {
+        await fs.rm(stage, { recursive: true, force: true });
+        throw new Error("Formicand 正在退出");
+      }
     }
-    if (disposed) {
-      if (stage) await fs.rm(stage, { recursive: true, force: true });
-      throw new Error("Formicand 正在退出");
-    }
+    staged = { file, stage, release };
+    publish({ phase: "ready", step: undefined, prepared: true, progress: null });
+  }
+
+  /** The installer runs after this process exits; it reopens Formicand only when the person restarts now. */
+  function startInstaller(relaunch) {
+    const { file, stage, release } = staged;
+    if (platform === "darwin")
+      return updaterStep("launch", () =>
+        launch(
+          "/bin/sh",
+          [
+            "-c",
+            macSwapScript,
+            "formicand-update",
+            String(pid),
+            release.mac.bundle,
+            stage,
+            file,
+            macFailure(),
+            release.version,
+            relaunch ? "1" : "0"
+          ],
+          env
+        )
+      );
+    // The same switches electron-updater passes: the NSIS installer waits for this process to exit and
+    // installs silently; --force-run starts the new version.
+    if (platform === "win32")
+      return updaterStep("launch", () =>
+        launch(file, ["--updated", "/S", ...(relaunch ? ["--force-run"] : [])], env)
+      );
+    return (async () => {
+      await updaterStep("replace", () => replaceAppImage(file, env.APPIMAGE));
+      if (!relaunch) return;
+      // Starting only after this process exits keeps the single-instance lock for the new version,
+      // and the waiting shell runs outside the old mount that disappears with this process.
+      // It also stops waiting if this process is left unreaped as a zombie.
+      await updaterStep("launch", () =>
+        launch(
+          "/bin/sh",
+          [
+            "-c",
+            'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done; exec "$2"',
+            "formicand-update",
+            String(pid),
+            env.APPIMAGE
+          ],
+          appImageEnvironment(env)
+        )
+      );
+    })();
+  }
+
+  /** Stop the backend and hand the prepared update to the installer. */
+  async function commit(relaunch) {
     publish({ applying: true });
     try {
-      await beforeApply(status());
-      if (platform === "darwin") {
-        await updaterStep("launch", () =>
-          launch(
-            "/bin/sh",
-            [
-              "-c",
-              macSwapScript,
-              "formicand-update",
-              String(pid),
-              target.mac.bundle,
-              stage,
-              file,
-              macFailure(),
-              target.version
-            ],
-            env
-          )
-        );
-      } else if (platform === "win32") {
-        // The same switches electron-updater passes: the NSIS installer waits for this process to
-        // exit, installs silently and starts the new version.
-        await updaterStep("launch", () => launch(file, ["--updated", "/S", "--force-run"], env));
-      } else {
-        await updaterStep("replace", () => replaceAppImage(file, env.APPIMAGE));
-        // Starting only after this process exits keeps the single-instance lock for the new version,
-        // and the waiting shell runs outside the old mount that disappears with this process.
-        // It also stops waiting if this process is left unreaped as a zombie.
-        await updaterStep("launch", () =>
-          launch(
-            "/bin/sh",
-            [
-              "-c",
-              'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done; exec "$2"',
-              "formicand-update",
-              String(pid),
-              env.APPIMAGE
-            ],
-            appImageEnvironment(env)
-          )
-        );
-      }
+      await beforeApply(status(), { atQuit: !relaunch });
     } catch (error) {
-      if (stage) await fs.rm(stage, { recursive: true, force: true });
+      // Nothing was handed over, so the prepared update stays for the next restart or quit.
       try {
         await recover();
       } catch {
@@ -430,15 +546,72 @@ function createReleaseUpdateHost(options) {
       }
       throw error;
     }
-    publish({ phase: "ready", available: false, updated: true, needsRelaunch: true, progress: null });
-    quitForUpdate();
+    try {
+      await startInstaller(relaunch);
+    } catch (error) {
+      if (staged.stage) await fs.rm(staged.stage, { recursive: true, force: true });
+      staged = undefined;
+      publish({ prepared: false });
+      try {
+        await recover();
+      } catch {
+        throw new Error("本地服务无法恢复，请重新打开 Formicand；配置和任务仍在用户数据目录。");
+      }
+      throw error;
+    }
+    staged = undefined;
+    publish({
+      phase: "ready",
+      available: false,
+      prepared: false,
+      updated: true,
+      needsRelaunch: relaunch,
+      progress: null
+    });
+    if (relaunch) quitForUpdate();
+  }
+
+  /** The release this check found, or a fresh check when none has run yet; undefined when it opened a page. */
+  async function installable() {
+    if (!target) await check();
+    if (!target) return false;
+    if (state.installMethod !== "download") return true;
+    await openExternal(target.url);
+    return false;
+  }
+
+  /** With automatic downloads on, a found release that was not skipped downloads right after the check. */
+  function downloadInBackground() {
+    const { autoCheck, autoDownload, skipped } = preferences();
+    // A running check may still replace the release; it starts the download itself when it ends.
+    if (
+      !autoCheck ||
+      !autoDownload ||
+      active ||
+      preparing ||
+      staged ||
+      disposed ||
+      state.updated ||
+      !state.available
+    )
+      return;
+    if (state.installMethod === "download" || state.version === skipped) return;
+    // No caller waits for a background download, so its failure is published here.
+    prepare().catch((error) => {
+      if (disposed) return;
+      const message =
+        typeof error?.message === "string" && error.message ? error.message : "更新未完成，请稍后重试。";
+      publish({ phase: "error", error: message, message, step: undefined, progress: null });
+    });
   }
 
   const timer = setInterval(() => {
-    if (active || state.updated) return;
+    if (active || state.updated || !preferences().autoCheck) return;
     // A periodic check that fails offline keeps the last state; a check the person starts reports it.
-    // eslint-disable-next-line no-restricted-syntax -- background rechecks have no caller, and the next manual check reports the failure
-    void exclusive(false, check).catch(() => {});
+    void exclusive(false, check)
+      .then(downloadInBackground)
+      // eslint-disable-next-line no-restricted-syntax -- background rechecks have no caller, and the next manual check reports the failure
+      .catch(() => {});
   }, interval);
   timer.unref?.();
 
@@ -447,18 +620,50 @@ function createReleaseUpdateHost(options) {
     check(input = {}) {
       if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length)
         return Promise.reject(new Error("更新检查不接受配置参数"));
-      return exclusive(false, check);
+      return exclusive(false, check).then((value) => {
+        downloadInBackground();
+        return value;
+      });
     },
+    /** A changed preference may start the download a found release was waiting for. */
+    preferencesChanged() {
+      downloadInBackground();
+    },
+    /** “立即更新”: download and verify; the update then waits for a restart now or the next quit. */
+    download() {
+      return exclusive(false, async () => {
+        if (await installable()) await prepare();
+      });
+    },
+    /** “立即重启”: install now and reopen Formicand. */
     apply() {
       return exclusive(true, async () => {
-        if (!target) await check();
-        if (!target) return;
-        if (state.installMethod === "download") {
-          await openExternal(target.url);
-          return;
-        }
-        await install();
+        if (!(await installable())) return;
+        await prepare();
+        await commit(true);
       });
+    },
+    /** Called while quitting: install a prepared update without reopening; a refusal keeps it for later. */
+    async installOnQuit() {
+      if (!staged || active || state.updated || disposed) return false;
+      // A version skipped after it downloaded is not installed behind the person's back.
+      if (preferences().skipped === staged.release.version) return false;
+      active = true;
+      try {
+        await commit(false);
+        return true;
+      } catch (error) {
+        console.warn("退出时没有安装 Formicand 更新", error?.message);
+        return false;
+      } finally {
+        active = false;
+      }
+    },
+    openPage(page) {
+      if (page === "history")
+        return openExternal(`https://github.com/${repository.owner}/${repository.repo}/releases`);
+      if (page === "notes" && target?.url) return openExternal(target.url);
+      return Promise.reject(new Error("没有可以打开的更新说明。"));
     },
     async dispose() {
       disposed = true;
@@ -467,4 +672,10 @@ function createReleaseUpdateHost(options) {
   };
 }
 
-module.exports = { compareVersions, createReleaseUpdateHost, githubRepository, releaseInstallMethod };
+module.exports = {
+  compareVersions,
+  createReleaseUpdateHost,
+  githubRepository,
+  releaseHighlights,
+  releaseInstallMethod
+};

@@ -2,13 +2,46 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { spawn } = require("node:child_process");
 const { createDesktopUpdates } = require("./updates.cjs");
-const { createReleaseUpdateHost } = require("./release-updates.cjs");
+const { createReleaseUpdateHost, githubRepository } = require("./release-updates.cjs");
+const { loadUpdatePreferences } = require("./update-preferences.cjs");
 
-/** Installed builds follow GitHub releases; source builds follow their Git upstream. */
+/**
+ * Installed builds follow GitHub releases; source builds follow their Git upstream. Both report the
+ * person's update preferences. A source update has nothing to download ahead, so “立即更新” installs it.
+ */
 async function createApplicationUpdateHost(options) {
-  if (options.profile.development) return createDesktopUpdateHost(options);
+  const preferences = await (options.loadPreferences || loadUpdatePreferences)(options.userData);
+  const withPreferences = (value) => ({ ...value, preferences: preferences.view() });
+  const shared = {
+    ...options,
+    onStatus: (value) => options.onStatus?.(withPreferences(value)),
+    preferences: () => preferences.view()
+  };
   const manifest = JSON.parse(await fs.readFile(path.join(options.profile.appRoot, "package.json"), "utf8"));
-  return createReleaseUpdateHost({ ...options, manifest });
+  const host = options.profile.development
+    ? await createDesktopUpdateHost(shared)
+    : createReleaseUpdateHost({ ...shared, manifest });
+  return {
+    status: () => withPreferences(host.status()),
+    check: (input) => host.check(input).then(withPreferences),
+    download: () => (host.download ? host.download() : host.apply()).then(withPreferences),
+    apply: () => host.apply().then(withPreferences),
+    installOnQuit: () => (host.installOnQuit ? host.installOnQuit() : Promise.resolve(false)),
+    openPage(page) {
+      if (host.openPage) return host.openPage(page);
+      if (page !== "history") return Promise.reject(new Error("没有可以打开的更新说明。"));
+      const { owner, repo } = githubRepository(manifest);
+      return options.openExternal(`https://github.com/${owner}/${repo}/releases`);
+    },
+    async setPreferences(input) {
+      await preferences.save(input);
+      host.preferencesChanged?.();
+      const value = withPreferences(host.status());
+      options.onStatus?.(value);
+      return value;
+    },
+    dispose: () => host.dispose()
+  };
 }
 
 /** The host owns backend preparation and the development restart; the coordinator owns update state. */

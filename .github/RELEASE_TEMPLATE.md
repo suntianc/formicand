@@ -14,7 +14,7 @@
 
 装好以后在 **设置 → 模型** 添加模型服务，详细步骤见 [安装与配置]({{REPOSITORY_URL}}/blob/{{TAG}}/README.zh-CN.md#上手)。需要自备模型服务与 API Key，连接测试和任务会消耗模型额度。签名与隐私见 [Code signing policy]({{REPOSITORY_URL}}/blob/{{TAG}}/README.md#code-signing-policy)。
 
-已安装的旧版会自动检查到本版，在 **设置 → 关于** 点“更新并重启”即可。升级前请结束正在运行的任务。
+已安装的旧版会自动检查并下载本版，下载好后在右下角点“立即重启”，或点“稍后”在下次退出时安装。升级前请结束正在运行的任务。
 
 ## 验证情况 / Validation
 

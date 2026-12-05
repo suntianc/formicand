@@ -595,8 +595,10 @@ async function initializeUpdates(userData) {
     profile,
     userData,
     onStatus: (value) => mainWindow?.webContents.send("formicand:update-status", value),
-    beforeApply: async () => {
-      if (closing || quitting || restarting) throw new Error("本地服务正在关闭或重启，请稍后更新");
+    beforeApply: async (_status, { atQuit = false } = {}) => {
+      // Installing a prepared update while quitting runs after the quit has begun.
+      if ((closing && !atQuit) || quitting || restarting)
+        throw new Error("本地服务正在关闭或重启，请稍后更新");
       restarting = true;
       try {
         await computerTargets.beginSwitch();
@@ -647,6 +649,19 @@ async function initializeUpdates(userData) {
     trust(event);
     if (closing || quitting || restarting) throw new Error("本地服务正在关闭或重启，请稍后更新");
     return updates.apply();
+  });
+  ipcMain.handle("formicand:download-update", (event) => {
+    trust(event);
+    if (closing || quitting || restarting) throw new Error("本地服务正在关闭或重启，请稍后更新");
+    return updates.download();
+  });
+  ipcMain.handle("formicand:update-preferences", (event, input) => {
+    trust(event);
+    return updates.setPreferences(input);
+  });
+  ipcMain.handle("formicand:open-update-page", (event, page) => {
+    trust(event);
+    return updates.openPage(page);
   });
 }
 if (owner)
@@ -772,6 +787,9 @@ app.on("before-quit", (event) => {
     }
     startupQuit.abort();
     await startupPromise;
+    // A prepared update the person put off installs now; a running task keeps it for the next quit.
+    // Unsaved drafts the person chose to drop would only refuse it again, after waiting for the page.
+    if (saved) await installBeforeQuit();
     await updates?.dispose();
     // The backend keeps serving, and with it every task it already accepted.
     // Revoking the host approval cannot block quitting; the approval dies with this process.
@@ -783,7 +801,29 @@ app.on("before-quit", (event) => {
     quitting = true;
     app.quit();
   })().catch((error) => {
+    // An update installed for this quit has stopped the backend; staying open would leave nothing working.
+    if (updates?.status().updated) {
+      quitting = true;
+      app.exit(0);
+      return;
+    }
     closing = false;
     dialog.showErrorBox("暂时无法退出", error.message);
   });
 });
+
+/** Installing while quitting never holds the quit longer than this. */
+async function installBeforeQuit(limitMs = 30_000) {
+  let timer;
+  const limit = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      console.warn("退出时安装 Formicand 更新超时，跳过这次安装");
+      resolve(false);
+    }, limitMs);
+  });
+  try {
+    return await Promise.race([updates?.installOnQuit() ?? false, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

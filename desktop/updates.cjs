@@ -97,7 +97,8 @@ function createDesktopUpdates(options) {
       error: undefined,
       message: typeof result.message === "string" ? result.message : undefined,
       needsRelaunch: false,
-      updated: false
+      updated: false,
+      checkedAt: Date.now()
     });
   }
   async function performCheck() {

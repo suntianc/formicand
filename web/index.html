@@ -1216,21 +1216,66 @@
               </div>
               <div class="settings-group">
                 <div class="settings-group-head"><h2 class="settings-group-title">关于</h2></div>
-                <div class="settings-rows" id="profile-settings-about">
-                  <div class="desktop-updates">
-                    <div class="settings-row about-product">
-                      <span class="settings-row-copy"
-                        ><span class="about-mark"
-                          ><svg class="brand-symbol" aria-hidden="true">
-                            <use href="#i-formicand-mark" /></svg></span
-                        ><span><strong>Formicand</strong><small data-update-version hidden></small></span
-                      ></span>
-                      <button class="about-update" type="button" data-update-action hidden>检查更新</button>
-                    </div>
-                    <p data-update-message role="status" aria-live="polite" hidden></p>
-                    <progress data-update-progress aria-label="更新进度" hidden></progress>
-                    <p data-update-error role="alert" hidden></p>
+                <div class="settings-rows about-card" id="profile-settings-about">
+                  <div class="about-hero">
+                    <img class="about-icon" src="/assets/brand/app-icon.svg" alt="" width="52" height="52" />
+                    <span class="about-identity"
+                      ><strong>Formicand</strong
+                      ><span class="about-version"
+                        ><span data-update-version></span
+                        ><span class="about-chip" data-update-channel hidden>测试版</span
+                        ><span class="about-chip" data-update-source hidden>源码开发版</span></span
+                      ></span
+                    >
                   </div>
+                  <div
+                    class="about-status"
+                    data-update-status
+                    data-update-desktop
+                    aria-live="polite"
+                    hidden
+                  ></div>
+                  <div class="settings-row" data-update-desktop hidden>
+                    <span class="settings-row-label" id="update-auto-check-label">自动检查更新</span>
+                    <button
+                      class="ui-switch"
+                      type="button"
+                      role="switch"
+                      data-update-auto-check
+                      aria-checked="true"
+                      aria-labelledby="update-auto-check-label"
+                    ></button>
+                  </div>
+                  <div class="settings-row" data-update-desktop data-update-auto-download-row hidden>
+                    <span class="settings-row-label" id="update-auto-download-label">自动下载更新</span>
+                    <button
+                      class="ui-switch"
+                      type="button"
+                      role="switch"
+                      data-update-auto-download
+                      aria-checked="true"
+                      aria-labelledby="update-auto-download-label"
+                    ></button>
+                  </div>
+                  <button
+                    class="settings-row about-history"
+                    type="button"
+                    data-update-history
+                    data-update-desktop
+                    hidden
+                  >
+                    <span class="settings-row-label">版本历史</span>
+                    <span class="about-history-meta"
+                      >GitHub Releases<svg
+                        class="ui-icon"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                        focusable="false"
+                      >
+                        <path d="M7 7h10v10" />
+                        <path d="M7 17 17 7" /></svg
+                    ></span>
+                  </button>
                 </div>
               </div>
             </div>
