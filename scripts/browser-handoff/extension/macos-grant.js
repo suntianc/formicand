@@ -330,7 +330,7 @@ export function createBrowserGrant({
     } catch (error) {
       files.discard(message.id);
       // A task tab that failed to load shows Chrome's error page, which no script can enter.
-      let reason = error;
+      let reason = s ? files.explain(s.tabId, error) : error;
       if (s?.working && /error page/i.test(error.message)) {
         await chrome.tabs.remove(s.tabId).catch(() => undefined);
         reason = Error(
