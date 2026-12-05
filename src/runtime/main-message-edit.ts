@@ -8,13 +8,7 @@ import { stripReferencesBlock } from "./composer-references.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, stat, writeFile, realpath } from "node:fs/promises";
 import { join, dirname, resolve, basename } from "node:path";
-import {
-  SessionManager,
-  convertToLlm,
-  estimateTokens,
-  serializeConversation,
-  type SessionEntry
-} from "@earendil-works/pi-coding-agent";
+import type { SessionManager, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { conversationMessages, type ConversationMessage } from "./conversation-view.js";
 import { readTaskRuntimeEvents } from "./conversation-history.js";
 import { historyFileIdentity } from "./conversation-page.js";
@@ -194,6 +188,7 @@ export async function alignMessageVersionSession(
 ): Promise<Versions> {
   const target = await realpath(resolve(projectDirectory));
   const directory = join(root, taskId, "sessions/main/pi");
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const session = SessionManager.open(versions.sessionFile, directory);
   if (resolve(session.getCwd()) === target) return versions;
   const fork = SessionManager.forkFrom(versions.sessionFile, target, directory);
@@ -329,7 +324,9 @@ async function currentMainSessionFile(root: string, taskId: string) {
 }
 export async function currentMainSession(root: string, taskId: string) {
   const { versions, directory, file } = await currentMainSessionFile(root, taskId);
-  return { versions, session: file ? SessionManager.open(file, directory) : undefined };
+  if (!file) return { versions, session: undefined };
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+  return { versions, session: SessionManager.open(file, directory) };
 }
 
 /** The Dashboard may write the session while no Main process owns it. */
@@ -348,6 +345,8 @@ export async function compactStoredMainSession(
     !projection.messages.some((message) => message.role === "user" || message.role === "assistant")
   )
     return false;
+  const { serializeConversation, convertToLlm, estimateTokens } =
+    await import("@earendil-works/pi-coding-agent");
   const summary =
     summarize &&
     (await writeHandoffSummary(
@@ -541,6 +540,7 @@ async function editableTarget(
 export async function latestEditableMessage(root: string, taskId: string, runId?: string) {
   const source = await editableSource(root, taskId, runId);
   if (!source) return;
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const session = SessionManager.open(source.file, source.directory);
   const entry = findEditableEntry(session, source.latest);
   if (!entry) return;
@@ -575,6 +575,7 @@ export async function latestEditableTarget(root: string, taskId: string, runId?:
     .digest("hex");
   let match = editableMatches.get(file);
   if (match?.stamp !== stamp) {
+    const { SessionManager } = await import("@earendil-works/pi-coding-agent");
     const session = SessionManager.open(file, directory);
     match = { stamp, entryId: findEditableEntry(session, latest)?.id, sessionId: session.getSessionId() };
     editableMatches.delete(file);
@@ -607,6 +608,7 @@ export async function prepareMessageEdit(
     source.target.scopeToken !== request.scopeToken
   )
     throw new MainMessageEditConflict("可编辑的消息或会话版本已变化，编辑内容仍保留，请刷新后重试。");
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
   const { session, entry, versions, events, allEvents } = source;
   const retryPath = mainRequestPath(root, taskId);
   const retrySnapshot = await new MainRequestStore(retryPath, taskId)

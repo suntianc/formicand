@@ -11,7 +11,7 @@ import { InboxStore } from "../runtime/scheduler.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
 import { projectExecutionIsAlive } from "../workspace/project-execution.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
-import { roleCompletion } from "../runtime/model-connection.js";
+import type { roleCompletion } from "../runtime/model-connection.js";
 import { withFallbackModel, type SummaryModel } from "../runtime/session-summary.js";
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { now, type TaskRecord } from "../domain/types.js";
@@ -70,11 +70,11 @@ export function createTaskRunControl({
   prepareRunTransition: ReturnType<typeof createResidentMainSettlement>["prepareRunTransition"];
 }) {
   /** The utility model for a summary; an unusable one leaves the summary to Main's. */
-  function utilitySummaryModel(): SummaryModel | undefined {
+  function utilitySummaryModel(completeRole: typeof roleCompletion): SummaryModel | undefined {
     try {
       const selection = resolveUtilityModel();
       return (
-        selection && { complete: roleCompletion(selection), contextWindow: selection.profile.contextWindow }
+        selection && { complete: completeRole(selection), contextWindow: selection.profile.contextWindow }
       );
     } catch (error) {
       console.warn(
@@ -215,6 +215,7 @@ export function createTaskRunControl({
           ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {}),
           taskModel: task.model
         });
+        const { roleCompletion } = await import("../runtime/model-connection.js");
         const compacted = await compactStoredMainSession(
           session,
           {
@@ -225,7 +226,7 @@ export function createTaskRunControl({
               readWindowDevelopment && { readDevelopment: () => readWindowDevelopment(taskId) })
           },
           usage && file && usage.sessionFile === basename(file) ? usage.contextWindow : undefined,
-          withFallbackModel(utilitySummaryModel(), {
+          withFallbackModel(utilitySummaryModel(roleCompletion), {
             complete: roleCompletion(selection),
             contextWindow: selection.profile.contextWindow
           })

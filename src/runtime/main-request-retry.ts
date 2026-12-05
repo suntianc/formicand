@@ -1,10 +1,5 @@
-import {
-  getCurrentTools,
-  normalizeContext,
-  type Model,
-  type Api,
-  type TranscriptContext
-} from "@earendil-works/pi-ai";
+import type { Model, Api, TranscriptContext } from "@earendil-works/pi-ai";
+import { getCurrentTools, normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   MainRequestStore,
   MainRequestSnapshotError,
