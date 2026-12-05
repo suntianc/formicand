@@ -446,8 +446,11 @@ function createReleaseUpdateHost(options) {
       await operation();
     } catch (error) {
       // A running task is a reason to wait, not a failed update: the prepared update stays offered.
-      if (error?.code === "tasks_running") blocked = true;
-      else {
+      if (error?.code === "tasks_running") {
+        blocked = true;
+        // An earlier failure is not the answer any more: the update is ready and waits for the tasks.
+        if (state.phase === "error" && state.prepared) publish({ phase: "ready", message: undefined });
+      } else {
         const message =
           typeof error?.message === "string" && error.message ? error.message : "更新未完成，请稍后重试。";
         publish({ phase: "error", error: message, message, step: undefined, progress: null });
