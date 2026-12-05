@@ -1,0 +1,400 @@
+/* Settings → General → About, and the update bar and pill in the lower right (desktop-updates.js). */
+
+.about-card .about-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+}
+.about-icon {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+}
+.about-identity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.about-identity strong {
+  color: var(--color-text);
+  font: 600 17px/1.3 var(--ui-font);
+}
+.about-version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-2);
+  font: 400 13px/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+.about-chip {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--color-surface-3);
+  color: var(--color-text-3);
+  font-size: 11px;
+}
+.about-chip[hidden] {
+  display: none;
+}
+
+.about-status {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+}
+.about-status[hidden] {
+  display: none;
+}
+.about-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+}
+.about-status-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text);
+}
+.about-status-icon.is-ok {
+  color: var(--color-ok);
+}
+.about-status-icon.is-danger {
+  color: var(--color-danger);
+}
+.about-status-icon.is-muted {
+  color: var(--color-text-3);
+}
+.about-status-title {
+  color: var(--color-text);
+  font: 600 13px/1.4 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.about-status-meta {
+  color: var(--color-text-3);
+  font: 400 12px/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.about-status-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.about-status-percent {
+  color: var(--color-text);
+  font: 600 12px/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+.about-status-error {
+  margin: -4px 0 0 24px;
+  color: var(--color-danger);
+  font: 400 12px/1.5 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.about-highlights {
+  display: grid;
+  gap: 6px;
+  margin: -2px 0 0;
+  padding: 0 0 0 40px;
+  color: var(--color-text-2);
+  font: 400 13px/1.5 var(--ui-font);
+}
+.about-highlights li::marker {
+  color: var(--color-text-3);
+}
+.about-status-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 24px;
+}
+.about-notes-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: 400 12px/1.4 var(--ui-font);
+  cursor: pointer;
+}
+.about-notes-link .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.about-notes-link:hover {
+  text-decoration: underline;
+}
+.about-history {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.about-history:hover {
+  background: var(--hover-fill);
+}
+.about-history-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--color-text-3);
+  font: 400 13px/1.4 var(--ui-font);
+}
+.about-history-meta .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.about-card > .settings-row {
+  padding-inline: 20px;
+}
+.about-card [hidden] {
+  display: none;
+}
+
+/* Download progress: the bar scales from the left, so only a transform changes. */
+.update-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--segmented-fill);
+}
+.update-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transform-origin: left center;
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+.update-steps {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-3);
+  font: 400 12px/1.4 var(--ui-font);
+}
+.update-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.update-steps li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-line-strong);
+}
+.update-steps :is(li[aria-current], li.is-done) {
+  color: var(--color-text);
+}
+.update-steps li[aria-current] {
+  font-weight: 600;
+}
+.update-steps :is(li[aria-current], li.is-done)::before {
+  background: var(--color-accent);
+}
+.update-spinner {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+.update-spinner::before {
+  border: 2px solid var(--color-line-strong);
+  border-top-color: var(--color-text);
+}
+
+/* The lower-right corner: one bar or the download pill at a time. */
+.update-corner {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2000;
+  display: flex;
+  justify-content: flex-end;
+  max-width: calc(100vw - 40px);
+  pointer-events: none;
+}
+.update-corner > * {
+  pointer-events: auto;
+}
+/* Open settings already show everything About shows. */
+body:has(#settings-entry:not([hidden])) .update-corner {
+  display: none;
+}
+.update-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--popover-edge);
+  border-radius: 14px;
+  background: var(--popover-fill);
+  box-shadow: var(--popover-shadow);
+  color: var(--color-text);
+}
+.update-bar.is-entering,
+.update-pill.is-entering {
+  animation: update-corner-in var(--motion-enter) both;
+}
+.update-bar-icon {
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+}
+.update-bar-icon img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.update-bar-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--popover-fill);
+  border-radius: 50%;
+  color: var(--color-on-accent);
+}
+.update-bar.is-ready .update-bar-badge {
+  background: var(--color-ok);
+}
+.update-bar.is-error .update-bar-badge {
+  background: var(--color-danger);
+}
+.update-bar-badge .ui-icon {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.5;
+}
+.update-bar-title {
+  min-width: 0;
+  overflow: hidden;
+  font: 600 13px/1.4 var(--ui-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.update-bar .app-button,
+.about-status .app-button {
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.update-bar .app-button.is-secondary,
+.about-status .app-button.is-secondary {
+  border-color: transparent;
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
+.about-status .app-button.is-quiet {
+  padding-inline: 6px;
+  color: var(--color-text-2);
+}
+.update-bar-divider {
+  width: 1px;
+  height: 18px;
+  margin-inline: -4px;
+  background: var(--color-line-strong);
+}
+.update-bar-close {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-text-3);
+  cursor: pointer;
+}
+.update-bar-close:hover {
+  background: var(--hover-fill);
+  color: var(--color-text);
+}
+.update-bar-close .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 9px;
+  border: 1px solid var(--popover-edge);
+  border-radius: 18px;
+  background: var(--popover-fill);
+  box-shadow: var(--popover-shadow);
+  color: var(--color-text);
+  font: 600 12px/1 var(--ui-font);
+  cursor: pointer;
+}
+.update-pill-percent {
+  color: var(--color-text-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.update-ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: conic-gradient(var(--color-accent) calc(var(--value) * 1%), var(--color-line-strong) 0);
+  mask: radial-gradient(circle, transparent 6px, #000 6.5px);
+}
+
+/* The settings button carries a dot while an update waits for a decision. */
+#user-menu-button.has-update {
+  position: relative;
+}
+#user-menu-button.has-update::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--side-fill-solid);
+  border-radius: 50%;
+  background: var(--color-ok);
+}
+
+@media (max-width: 520px) {
+  .update-bar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .update-bar-title {
+    flex: 1 1 0;
+  }
+  .about-highlights {
+    padding-left: 32px;
+  }
+}

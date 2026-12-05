@@ -468,48 +468,6 @@
     display: none;
   }
 }
-.desktop-updates {
-  display: grid;
-  gap: 12px;
-  margin-top: 20px;
-  border-top: 1px solid var(--ui-border);
-  padding-top: 20px;
-}
-.desktop-updates .profile-setting {
-  margin: 0;
-}
-.desktop-updates p {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.desktop-updates [data-update-error] {
-  color: var(--ui-danger, #f87171);
-}
-.desktop-update-channel {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  color: var(--ui-muted);
-  font-size: 13px;
-}
-.desktop-update-channel select {
-  border: 1px solid var(--ui-border);
-  border-radius: 6px;
-  background: light-dark(var(--ui-raised), #18181b);
-  color: var(--ui-secondary);
-  padding: 6px 8px;
-}
-.desktop-updates > button {
-  justify-self: start;
-}
-.desktop-updates progress {
-  width: 100%;
-}
-.desktop-updates [hidden] {
-  display: none !important;
-}
 .user-message-actions .app-button.is-copied,
 .user-message-actions .app-button.is-copied:hover {
   color: var(--ui-accent);

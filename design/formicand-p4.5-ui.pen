@@ -139606,7 +139606,7 @@
                   "fill": "$v2-text-2",
                   "textGrowth": "fixed-width",
                   "width": "fill_container",
-                  "content": "① 发现新版本：右下角弹出，不自动下载。“立即更新”开始下载；“跳过此版本”以后不再提醒这一版（“关于”里可恢复）；× 只关掉这次，下次启动或下次检查再提醒。",
+                  "content": "① 发现新版本：默认“自动下载更新”打开，直接在后台下载并显示小胶囊，不弹这条；关掉后才弹这条。“立即更新”开始下载；“跳过此版本”以后不再提醒这一版（“关于”里可恢复）；× 只关掉这次。",
                   "fontFamily": "Noto Sans SC",
                   "fontSize": 13,
                   "fontWeight": "normal"
@@ -139618,7 +139618,7 @@
                   "fill": "$v2-text-2",
                   "textGrowth": "fixed-width",
                   "width": "fill_container",
-                  "content": "② 下载中：只显示右下角小胶囊（圆环进度），点胶囊打开“设置 → 关于”看详情。界面照常可用。",
+                  "content": "② 下载中：只显示右下角小胶囊（圆环进度），点胶囊打开“设置 → 关于”看详情。界面照常可用；下载完自动弹③。",
                   "fontFamily": "Noto Sans SC",
                   "fontSize": 13,
                   "fontWeight": "normal"
@@ -148790,6 +148790,62 @@
                                 },
                                 {
                                   "type": "frame",
+                                  "id": "nlIJ1",
+                                  "name": "Row 自动下载更新",
+                                  "width": "fill_container",
+                                  "stroke": "$v2-line",
+                                  "strokeWidth": {
+                                    "top": 1
+                                  },
+                                  "gap": 12,
+                                  "padding": [
+                                    14,
+                                    20
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "jHjum",
+                                      "name": "Row Label",
+                                      "fill": "$v2-text",
+                                      "content": "自动下载更新",
+                                      "fontFamily": "Noto Sans SC",
+                                      "fontSize": 14,
+                                      "fontWeight": "normal"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "w9MpO2",
+                                      "name": "Spacer",
+                                      "width": "fill_container",
+                                      "height": 1
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "SjvUm",
+                                      "name": "Toggle",
+                                      "width": 36,
+                                      "height": 20,
+                                      "fill": "$v2-line-strong",
+                                      "cornerRadius": 10,
+                                      "padding": 2,
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "KvXmg",
+                                          "name": "Knob",
+                                          "width": 16,
+                                          "height": 16,
+                                          "fill": "$v2-text-2",
+                                          "cornerRadius": 8
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
                                   "id": "fz011",
                                   "name": "Row 版本历史",
                                   "width": "fill_container",
@@ -149332,6 +149388,63 @@
                             },
                             {
                               "type": "frame",
+                              "id": "wvuck",
+                              "name": "Row 自动下载更新",
+                              "width": "fill_container",
+                              "stroke": "$v2-line",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "HjBG3",
+                                  "name": "Row Label",
+                                  "fill": "$v2-text",
+                                  "content": "自动下载更新",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "t1uHLJ",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "XFoIC",
+                                  "name": "Toggle",
+                                  "width": 36,
+                                  "height": 20,
+                                  "fill": "$v2-primary",
+                                  "cornerRadius": 10,
+                                  "padding": 2,
+                                  "justifyContent": "end",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "Z81YEL",
+                                      "name": "Knob",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "$v2-main",
+                                      "cornerRadius": 8
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
                               "id": "c1BMGw",
                               "name": "Row 版本历史",
                               "width": "fill_container",
@@ -149797,6 +149910,63 @@
                                     {
                                       "type": "frame",
                                       "id": "k2OQU0",
+                                      "name": "Knob",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "$v2-main",
+                                      "cornerRadius": 8
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "F31hk",
+                              "name": "Row 自动下载更新",
+                              "width": "fill_container",
+                              "stroke": "$v2-line",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "yIN8F",
+                                  "name": "Row Label",
+                                  "fill": "$v2-text",
+                                  "content": "自动下载更新",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "a52N5",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "unUFl",
+                                  "name": "Toggle",
+                                  "width": 36,
+                                  "height": 20,
+                                  "fill": "$v2-primary",
+                                  "cornerRadius": 10,
+                                  "padding": 2,
+                                  "justifyContent": "end",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "iuZ4R",
                                       "name": "Knob",
                                       "width": 16,
                                       "height": 16,
@@ -150419,6 +150589,63 @@
                             },
                             {
                               "type": "frame",
+                              "id": "KVcew",
+                              "name": "Row 自动下载更新",
+                              "width": "fill_container",
+                              "stroke": "$v2-line",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "kHkTV",
+                                  "name": "Row Label",
+                                  "fill": "$v2-text",
+                                  "content": "自动下载更新",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "VHwKi",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "X1CjP",
+                                  "name": "Toggle",
+                                  "width": 36,
+                                  "height": 20,
+                                  "fill": "$v2-primary",
+                                  "cornerRadius": 10,
+                                  "padding": 2,
+                                  "justifyContent": "end",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "D0zQgz",
+                                      "name": "Knob",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "$v2-main",
+                                      "cornerRadius": 8
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
                               "id": "QBQOG",
                               "name": "Row 版本历史",
                               "width": "fill_container",
@@ -150919,6 +151146,63 @@
                                     {
                                       "type": "frame",
                                       "id": "ld0UF",
+                                      "name": "Knob",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "$v2-main",
+                                      "cornerRadius": 8
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "V7JIq",
+                              "name": "Row 自动下载更新",
+                              "width": "fill_container",
+                              "stroke": "$v2-line",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "qx6qa",
+                                  "name": "Row Label",
+                                  "fill": "$v2-text",
+                                  "content": "自动下载更新",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "k14d7i",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "sxDNJ",
+                                  "name": "Toggle",
+                                  "width": 36,
+                                  "height": 20,
+                                  "fill": "$v2-primary",
+                                  "cornerRadius": 10,
+                                  "padding": 2,
+                                  "justifyContent": "end",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "m7gSd",
                                       "name": "Knob",
                                       "width": 16,
                                       "height": 16,
@@ -151479,6 +151763,63 @@
                             },
                             {
                               "type": "frame",
+                              "id": "WsCwx",
+                              "name": "Row 自动下载更新",
+                              "width": "fill_container",
+                              "stroke": "$v2-line",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "xTLae",
+                                  "name": "Row Label",
+                                  "fill": "$v2-text",
+                                  "content": "自动下载更新",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "LNNpJ",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "LWmOg",
+                                  "name": "Toggle",
+                                  "width": 36,
+                                  "height": 20,
+                                  "fill": "$v2-primary",
+                                  "cornerRadius": 10,
+                                  "padding": 2,
+                                  "justifyContent": "end",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "gaeeH",
+                                      "name": "Knob",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "$v2-main",
+                                      "cornerRadius": 8
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
                               "id": "jBmtG",
                               "name": "Row 版本历史",
                               "width": "fill_container",
@@ -151995,6 +152336,63 @@
                                     {
                                       "type": "frame",
                                       "id": "AW1bJ",
+                                      "name": "Knob",
+                                      "width": 16,
+                                      "height": 16,
+                                      "fill": "$v2-main",
+                                      "cornerRadius": 8
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "IfCDC",
+                              "name": "Row 自动下载更新",
+                              "width": "fill_container",
+                              "stroke": "$v2-line",
+                              "strokeWidth": {
+                                "top": 1
+                              },
+                              "gap": 12,
+                              "padding": [
+                                14,
+                                20
+                              ],
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "SXYgS",
+                                  "name": "Row Label",
+                                  "fill": "$v2-text",
+                                  "content": "自动下载更新",
+                                  "fontFamily": "Noto Sans SC",
+                                  "fontSize": 14,
+                                  "fontWeight": "normal"
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "k2q2tS",
+                                  "name": "Spacer",
+                                  "width": "fill_container",
+                                  "height": 1
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "AD3PT",
+                                  "name": "Toggle",
+                                  "width": 36,
+                                  "height": 20,
+                                  "fill": "$v2-primary",
+                                  "cornerRadius": 10,
+                                  "padding": 2,
+                                  "justifyContent": "end",
+                                  "children": [
+                                    {
+                                      "type": "frame",
+                                      "id": "IqO7D",
                                       "name": "Knob",
                                       "width": 16,
                                       "height": 16,

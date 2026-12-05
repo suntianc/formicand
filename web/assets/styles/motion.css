@@ -83,6 +83,13 @@
     opacity: 0;
   }
 }
+/* The update bar and pill rise into the lower-right corner (desktop-updates.js). */
+@keyframes update-corner-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 
 /* A conversation row on its way out of the sidebar (project-controller.js). */
 .conversation-row.is-leaving {

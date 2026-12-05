@@ -174,20 +174,25 @@ async function stageMacBundle({ archive, target, version, run = execute }) {
 
 /**
  * Runs detached after this process exits ($1 pid, $2 App, $3 staging folder, $4 archive, $5 failure record,
- * $6 version): swap the bundles by rename and open the new App. If the swap fails, put the old App back,
- * record the version so the next start offers a download instead, and keep the staging folder whenever it
- * still holds the only copy of the old App. It also stops waiting on an unreaped zombie.
+ * $6 version, $7 "1" to open the App afterwards): swap the bundles by rename and open the new App when asked.
+ * If the swap fails, put the old App back, record the version so the next start offers a download instead,
+ * and keep the staging folder whenever it still holds the only copy of the old App. It also stops waiting on
+ * an unreaped zombie.
  */
 const macSwapScript = [
   'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.2; done',
   'if mv "$2" "$3/previous.app"; then',
-  '  if mv "$3/Formicand.app" "$2"; then rm -rf "$3"; rm -f "$4"; exec /usr/bin/open "$2"; fi',
+  '  if mv "$3/Formicand.app" "$2"; then',
+  '    rm -rf "$3"; rm -f "$4"',
+  '    if [ "$7" = 1 ]; then exec /usr/bin/open "$2"; fi',
+  "    exit 0",
+  "  fi",
   '  mv "$3/previous.app" "$2"',
   "fi",
   'printf \'%s\\n\' "$6" > "$5"',
   'if [ -d "$2" ]; then rm -rf "$3"; fi',
   'rm -f "$4"',
-  'exec /usr/bin/open "$2"'
+  'if [ "$7" = 1 ]; then exec /usr/bin/open "$2"; fi'
 ].join("\n");
 
 module.exports = {
