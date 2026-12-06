@@ -84,12 +84,39 @@ $env:FORMICAND_DESKTOP_APP = $Destination
 node scripts/desktop-smoke.mjs --basic
 if ($LASTEXITCODE -ne 0) { throw "Installed app smoke failed ($LASTEXITCODE)" }
 
+# Quitting the window leaves the backend running; uninstall must stop it and remove every file.
+$residentRecord = Join-Path $env:RUNNER_TEMP 'formicand-resident-backend.json'
+node scripts/desktop-smoke.mjs --resident-backend $residentRecord
+if ($LASTEXITCODE -ne 0) { throw "Resident backend setup failed ($LASTEXITCODE)" }
+$resident = Get-Content -Raw -LiteralPath $residentRecord | ConvertFrom-Json
+$prefix = $Destination.TrimEnd('\') + '\'
+$installedProcesses = {
+  Get-CimInstance Win32_Process | Where-Object {
+    $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+  }
+}
+$running = @(& $installedProcesses)
+if ($running.ProcessId -notcontains $resident.pid) { throw 'The installed backend stopped when the window quit' }
+Write-Host "Installed processes before uninstall: $($running.Count)"
+$uninstallKeys = {
+  Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+    Where-Object { ([string]$_.GetValue('UninstallString')).Contains($Destination) }
+}
+if (!@(& $uninstallKeys).Count) { throw 'The installation has no uninstall entry' }
+
 # Another install can take over one browser's registration before uninstall.
 $otherManifest = Join-Path $env:RUNNER_TEMP 'other-native-host.json'
 Set-Item -LiteralPath $keys[1] -Value $otherManifest
 $uninstaller = Join-Path $Destination 'Uninstall Formicand.exe'
 $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$Destination" -Wait -PassThru
 if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall exited with $($uninstall.ExitCode)" }
+$left = @(& $installedProcesses)
+if ($left.Count) { throw "Uninstall left installed processes running: $($left.ProcessId -join ', ')" }
+# Run in place, the uninstaller cannot delete itself.
+$files = @(Get-ChildItem -LiteralPath $Destination -Force | Where-Object Name -ne 'Uninstall Formicand.exe')
+if ($files.Count) { throw "Uninstall left files behind: $($files.Name -join ', ')" }
+if (@(& $uninstallKeys).Count) { throw 'Uninstall left its uninstall entry behind' }
+Remove-Item -LiteralPath $resident.root -Recurse -Force
 if (Test-Path -LiteralPath $keys[0]) { throw 'Uninstall left its Chrome registration behind' }
 if ((Get-Item -LiteralPath $keys[1]).GetValue('') -ne $otherManifest) { throw 'Uninstall removed the replacement Edge registration' }
 Remove-Item -LiteralPath $keys[1]
