@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "npm run build:base",
+    "build:agent-host": "node scripts/build-agent-host.mjs",
     "build:computer-use": "node scripts/build-computer-use.mjs",
     "test": "npm run build:full && node scripts/test.mjs",
     "desktop": "npm run build && node scripts/build-desktop-motion.mjs && node scripts/desktop-dev.mjs",
@@ -35,7 +36,7 @@
     "check:docs": "node scripts/check-docs.mjs",
     "check:source": "node scripts/check-source.mjs",
     "build:full": "npm run build:base",
-    "build:base": "npm run build:runtime && npm run build:web-assets && node scripts/build-computer-use.mjs && node scripts/build-desktop-icon.mjs",
+    "build:base": "npm run build:runtime && npm run build:web-assets && node scripts/build-computer-use.mjs && node scripts/build-agent-host.mjs && node scripts/build-desktop-icon.mjs",
     "desktop:prepare": "node scripts/ensure-electron.mjs && npm run build:base && node scripts/build-desktop-motion.mjs --package",
     "release:local": "node scripts/release-local.mjs",
     "data": "node scripts/project-data.mjs",

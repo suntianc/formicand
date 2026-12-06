@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { chmod, mkdtemp, readFile, rm, stat, writeFile, access } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { openSecretStore } from "../dist/agent/secrets.js";
+
+const cli = resolve("dist/agent/cli.js");
+const unix = process.platform !== "win32";
+
+async function withRoot(run) {
+  const root = await mkdtemp(join(tmpdir(), "formicand-agent-secrets-"));
+  try {
+    await run(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** The CLI with a data home under root, secrets in files, and the key piped in. */
+function agent(root, args, input = "") {
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: join(root, "home"),
+    FORMICAND_AGENT_SECRET_STORE: "file"
+  };
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [cli, ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    child.once("exit", (code) => resolve({ code, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+const exists = (path) =>
+  access(path).then(
+    () => true,
+    () => false
+  );
+
+test("model set keeps the key in the secret store and only the connection in model.json", async () => {
+  await withRoot(async (root) => {
+    const home = join(root, "home");
+    const set = await agent(
+      root,
+      [
+        "model",
+        "set",
+        "--base-url",
+        "https://models.example/v1/",
+        "--model",
+        "m-1",
+        "--api",
+        "anthropic-messages"
+      ],
+      "sk-first\n"
+    );
+    assert.equal(set.code, 0, set.stderr);
+    assert.match(set.stdout, /模型连接已保存：m-1 @ https:\/\/models\.example\/v1，Key 存在本机文件/);
+    const saved = JSON.parse(await readFile(join(home, "model.json"), "utf8"));
+    assert.deepEqual(saved, {
+      baseUrl: "https://models.example/v1",
+      model: "m-1",
+      api: "anthropic-messages"
+    });
+    assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-first");
+    if (unix) {
+      assert.equal((await stat(join(home, "secrets/model-key"))).mode & 0o777, 0o600);
+      assert.equal((await stat(join(home, "secrets"))).mode & 0o777, 0o700);
+    }
+
+    // Left-out settings keep their values; the key is asked for again.
+    const change = await agent(root, ["model", "set", "--model", "m-2"], "sk-second\n");
+    assert.equal(change.code, 0, change.stderr);
+    const show = await agent(root, ["model", "show"]);
+    assert.equal(show.code, 0, show.stderr);
+    assert.match(
+      show.stdout,
+      /地址：https:\/\/models\.example\/v1\n模型：m-2\n接口格式：anthropic-messages\nKey：已保存在本机文件/
+    );
+    assert.ok(!show.stdout.includes("sk-"), show.stdout);
+    assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
+  });
+});
+
+test("model set refuses bad settings and an empty key before saving anything", async () => {
+  await withRoot(async (root) => {
+    const home = join(root, "home");
+    for (const [args, input, message] of [
+      [["model", "set", "--model", "m"], "k\n", /缺少模型地址/],
+      [["model", "set", "--base-url", "ftp://x", "--model", "m"], "k\n", /须以 http/],
+      [["model", "set", "--base-url", "https://x", "--model", "m", "--api", "grpc"], "k\n", /接口格式/],
+      [["model", "set", "--base-url", "https://x", "--model", "m"], "\n", /Key 不能为空/],
+      [["model", "set", "--unknown", "x"], "", /--unknown/]
+    ]) {
+      const result = await agent(root, args, input);
+      assert.equal(result.code, 1, result.stdout);
+      assert.match(result.stderr, message);
+      assert.ok(!/\n\s+at /.test(result.stderr), result.stderr);
+    }
+    assert.equal(await exists(join(home, "model.json")), false);
+    assert.equal(await exists(join(home, "secrets")), false);
+    const show = await agent(root, ["model", "show"]);
+    assert.equal(show.code, 1);
+    assert.match(show.stderr, /还没有设置模型连接/);
+  });
+});
+
+test("the file store reads nothing it was not given and refuses odd names", async () => {
+  await withRoot(async (root) => {
+    const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    assert.equal(store.kind, "file");
+    assert.equal(await store.get("model-key"), undefined);
+    await store.delete("model-key");
+    await store.set("model-key", "值");
+    assert.equal(await store.get("model-key"), "值");
+    await store.delete("model-key");
+    assert.equal(await store.get("model-key"), undefined);
+    for (const name of ["../x", "Model", "", "a/b"]) await assert.rejects(store.get(name), /密钥名称不合法/);
+    await assert.rejects(
+      openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "plain" } }),
+      /只能是 file/
+    );
+  });
+});
+
+/** A stand-in for a keychain command: one file per argument list, missing items exit with `missing`. */
+async function fakeCommand(root, name, script) {
+  const file = join(root, name);
+  await writeFile(file, `#!/bin/sh\n${script}\n`);
+  await chmod(file, 0o755);
+  return file;
+}
+
+test(
+  "Linux desktops use secret-tool, keyed by data home; without a session bus, files",
+  { skip: !unix },
+  async () => {
+    await withRoot(async (root) => {
+      const log = join(root, "calls");
+      await fakeCommand(
+        root,
+        "secret-tool",
+        `echo "$@" >> "${log}"
+item="${root}/item"
+case "$1" in
+  store) cat > "$item" ;;
+  lookup) [ -f "$item" ] || exit 1; cat "$item" ;;
+  clear) rm -f "$item" ;;
+esac`
+      );
+      const home = join(root, "home");
+      const env = { PATH: root, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent" };
+      const store = await openSecretStore(home, { platform: "linux", env });
+      assert.equal(store.kind, "secret-tool");
+      assert.equal(await store.get("model-key"), undefined);
+      await store.set("model-key", "sk-linux");
+      assert.equal(await store.get("model-key"), "sk-linux");
+      await store.delete("model-key");
+      assert.equal(await store.get("model-key"), undefined);
+      const calls = await readFile(log, "utf8");
+      assert.ok(calls.includes(`service formicand-agent home ${home} name model-key`), calls);
+      assert.ok(!calls.includes("sk-linux"), "the secret never goes on the command line");
+
+      const container = await openSecretStore(home, { platform: "linux", env: { PATH: root } });
+      assert.equal(container.kind, "file");
+    });
+  }
+);
+
+test("macOS keeps secrets through the native host, one account per data home", { skip: !unix }, async () => {
+  await withRoot(async (root) => {
+    const host = await fakeCommand(
+      root,
+      "host",
+      `item="${root}/item-$(echo "$3" | shasum | cut -c1-8)"
+echo "$@" >> "${root}/calls"
+case "$2" in
+  set) cat > "$item" ;;
+  get) [ -f "$item" ] || { echo 没有这项密钥 >&2; exit 3; }; cat "$item" ;;
+  delete) [ -f "$item" ] || { echo 没有这项密钥 >&2; exit 3; }; rm "$item" ;;
+esac`
+    );
+    const first = await openSecretStore(join(root, "a"), { platform: "darwin", env: {}, host });
+    const second = await openSecretStore(join(root, "b"), { platform: "darwin", env: {}, host });
+    assert.equal(first.kind, "keychain");
+    await first.set("model-key", "sk-a");
+    assert.equal(await second.get("model-key"), undefined);
+    assert.equal(await first.get("model-key"), "sk-a");
+    await first.delete("model-key");
+    await first.delete("model-key");
+    assert.equal(await first.get("model-key"), undefined);
+    assert.match(
+      await readFile(join(root, "calls"), "utf8"),
+      new RegExp(`secret set model-key@${join(root, "a")}`)
+    );
+
+    const broken = await fakeCommand(root, "broken", "echo 钥匙串已锁定 >&2; exit 1");
+    const locked = await openSecretStore(join(root, "a"), { platform: "darwin", env: {}, host: broken });
+    await assert.rejects(locked.get("model-key"), /钥匙串已锁定/);
+  });
+});
+
+test(
+  "the built macOS host carries its own signing identifier and refuses bad usage",
+  { skip: process.platform !== "darwin" },
+  async () => {
+    const host = resolve("dist/agent/native/formicand-agent-host");
+    const { stderr } = await promisify(execFile)("/usr/bin/codesign", ["-dv", host]);
+    assert.match(stderr, /Identifier=io\.github\.suntianc\.formicand\.agent/);
+    const usage = await promisify(execFile)(host, ["secret"]).then(
+      () => assert.fail("usage error expected"),
+      (error) => error
+    );
+    assert.equal(usage.code, 2);
+    assert.match(usage.stderr, /用法/);
+  }
+);
