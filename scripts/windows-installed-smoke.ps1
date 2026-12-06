@@ -108,7 +108,9 @@ if (!@(& $uninstallKeys).Count) { throw 'The installation has no uninstall entry
 $otherManifest = Join-Path $env:RUNNER_TEMP 'other-native-host.json'
 Set-Item -LiteralPath $keys[1] -Value $otherManifest
 $uninstaller = Join-Path $Destination 'Uninstall Formicand.exe'
-$uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$Destination" -Wait -PassThru
+$uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$Destination" -PassThru
+$null = $uninstall.Handle # keep the handle so ExitCode stays readable after a timed wait
+if (!$uninstall.WaitForExit(180000)) { throw 'NSIS uninstall did not finish within 3 minutes' }
 if ($uninstall.ExitCode -ne 0) { throw "NSIS uninstall exited with $($uninstall.ExitCode)" }
 $left = @(& $installedProcesses)
 if ($left.Count) { throw "Uninstall left installed processes running: $($left.ProcessId -join ', ')" }
