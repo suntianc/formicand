@@ -292,7 +292,7 @@
                   "items": {
                     "type": "number"
                   },
-                  "description": "Zero-based indexes into options: what you would choose yourself, one unless multiple, and what you proceed on if nobody answers in time."
+                  "description": "Zero-based indexes into options: what you would choose yourself, one unless multiple."
                 }
               }
             },
