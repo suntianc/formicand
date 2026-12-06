@@ -229,6 +229,11 @@ export default [
     rules: { ...js.configs.recommended.rules }
   },
   {
+    files: ["agent/window/*.js"],
+    languageOptions: { sourceType: "script", globals: globals.browser },
+    rules: { ...js.configs.recommended.rules }
+  },
+  {
     files: ["e2e/**/*.spec.js"],
     // Playwright inspects fixture names in the first destructured parameter.
     rules: { "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }] }

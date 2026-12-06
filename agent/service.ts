@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { controlAddress, listenControl } from "./control.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
 import { PairingCodes } from "./pairing.js";
+import { svgQr } from "./qr.js";
 import { openSecretStore } from "./secrets.js";
 import { tailscaleName } from "./tailscale.js";
 
@@ -20,8 +21,13 @@ export interface AgentService {
 }
 
 function json(response: ServerResponse, status: number, body: unknown) {
-  response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
-  response.end(JSON.stringify(body));
+  const text = JSON.stringify(body);
+  // A fixed length keeps the reply plain for the native programs' small HTTP readers.
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(text)
+  });
+  response.end(text);
 }
 
 /** The resident service. Only one runs per data home; a second start is refused. */
@@ -47,7 +53,8 @@ export async function startAgentService(options: { home: string; version: string
         throw error;
       });
       const [self, host] = await Promise.all([identity, tailscaleName()]);
-      json(response, 200, pairing.issue(self, host));
+      const offer = pairing.issue(self, host);
+      json(response, 200, { ...offer, qrSvg: svgQr(offer.code) });
     } else json(response, 404, { error: "没有这个接口" });
   }
   const server = await listenControl(address, (request, response) => {

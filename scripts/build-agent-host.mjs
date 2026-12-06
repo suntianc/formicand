@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-// The personal Agent's native host: the macOS keychain or Windows data
-// protection for its secrets. Linux has none; it uses secret-tool or files.
+// The personal Agent's native programs: the macOS keychain or Windows data
+// protection for its secrets, and on macOS the menu bar icon with the pairing
+// window. Linux has none; it uses secret-tool or files and the terminal.
 const directory = "dist/agent/native";
 
 const exists = (path) =>
@@ -64,22 +65,25 @@ function macSigningIdentity() {
 
 if (process.platform === "darwin") {
   const target = `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macosx13.0`;
-  const source = "agent/native/macos-host.swift";
   const signing = macSigningIdentity();
-  await buildOnce(join(directory, "formicand-agent-host"), [target, signing, { file: source }], (output) => {
-    execFileSync(
-      "/usr/bin/xcrun",
-      ["swiftc", "-target", target, "-parse-as-library", "-O", source, "-o", output],
-      {
+  // The keychain host and the menu bar program are separate so that window
+  // changes never change the code the keychain trusts.
+  for (const [name, source, identifier] of [
+    ["formicand-agent-host", "agent/native/macos-host.swift", "io.github.suntianc.formicand.agent"],
+    ["formicand-agent-menu", "agent/native/macos-menu.swift", "io.github.suntianc.formicand.agent.menu"]
+  ])
+    await buildOnce(join(directory, name), [target, signing, identifier, { file: source }], (output) => {
+      execFileSync(
+        "/usr/bin/xcrun",
+        ["swiftc", "-target", target, "-parse-as-library", "-O", source, "-o", output],
+        {
+          stdio: "inherit"
+        }
+      );
+      execFileSync("/usr/bin/codesign", ["--force", "--sign", signing, "--identifier", identifier, output], {
         stdio: "inherit"
-      }
-    );
-    execFileSync(
-      "/usr/bin/codesign",
-      ["--force", "--sign", signing, "--identifier", "io.github.suntianc.formicand.agent", output],
-      { stdio: "inherit" }
-    );
-  });
+      });
+    });
 } else if (process.platform === "win32") {
   const source = "agent/native/windows-host.cs";
   const compiler = join(
@@ -94,3 +98,7 @@ if (process.platform === "darwin") {
     );
   });
 }
+
+// The pairing window's page, served by the menu bar program.
+await rm("dist/agent/window", { recursive: true, force: true });
+await cp("agent/window", "dist/agent/window", { recursive: true });

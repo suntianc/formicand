@@ -30,7 +30,7 @@ src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周�
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
 src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录
 agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status|pair），数据在 ~/.formicand-agent。pair 向运行中的服务要配对码：本机长期 X25519 公钥、5 分钟内有效的一次性口令、Tailscale 机器名，终端里同时画出二维码
-agent/native/           personal Agent 的原生宿主：macOS 用 Swift 存取钥匙串，Windows 用 C# 调系统数据保护，由 npm run build:agent-host 编到 dist/agent/native；Linux 用 secret-tool，没有钥匙串时（含 FORMICAND_AGENT_SECRET_STORE=file）存成只有本用户可读的文件。node dist/agent/cli.js model set|show 设置和查看模型连接，Key 不落 model.json
+agent/native/           personal Agent 的原生程序：macOS 用 Swift 存取钥匙串（formicand-agent-host），菜单栏图标 formicand-agent-menu 点开配对窗口（agent/window/ 的页面，经本机通道向服务要数据，--background 只显示图标）；Windows 用 C# 调系统数据保护。由 npm run build:agent-host 编到 dist/agent/native；Linux 用 secret-tool，没有钥匙串时（含 FORMICAND_AGENT_SECRET_STORE=file）存成只有本用户可读的文件。node dist/agent/cli.js model set|show 设置和查看模型连接，Key 不落 model.json
 src/tools/              文件、命令、后台任务、联网等工具的实现
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配

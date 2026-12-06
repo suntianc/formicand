@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+    />
+    <title>Formicand Agent</title>
+    <link rel="stylesheet" href="window.css" />
+    <script src="window.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <span id="state" class="dot" aria-hidden="true"></span>
+      <h1>Formicand Agent</h1>
+      <span id="version" class="quiet"></span>
+    </header>
+
+    <section id="offline" hidden>
+      <p id="offline-reason"></p>
+      <button id="retry" type="button">重试</button>
+    </section>
+
+    <main id="online" hidden>
+      <section id="pairing" aria-label="配对">
+        <div id="qr" role="img" aria-label="配对二维码"></div>
+        <p id="pairing-error" class="warning" hidden></p>
+        <div class="row">
+          <code id="code"></code>
+          <button id="copy" type="button">复制</button>
+        </div>
+        <div class="row quiet">
+          <span id="countdown"></span>
+          <button id="renew" type="button" class="link">换一个</button>
+        </div>
+        <div class="row quiet">
+          <span>指纹</span>
+          <span id="fingerprint" class="mono"></span>
+        </div>
+        <p id="tailscale" class="row"></p>
+      </section>
+
+      <section aria-labelledby="devices-title">
+        <h2 id="devices-title">已配对设备</h2>
+        <p class="quiet">还没有设备</p>
+      </section>
+
+      <section id="permissions" aria-labelledby="permissions-title" hidden>
+        <h2 id="permissions-title">电脑操作权限</h2>
+        <div class="row" data-permission="accessibility">
+          <span>辅助功能</span>
+          <span class="permission-state"></span>
+          <button type="button" class="link">去设置</button>
+        </div>
+        <div class="row" data-permission="screenRecording">
+          <span>屏幕录制</span>
+          <span class="permission-state"></span>
+          <button type="button" class="link">去设置</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
