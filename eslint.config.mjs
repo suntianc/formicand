@@ -352,11 +352,11 @@ export default [
     files: [
       "src/**/*.ts",
       ".pi/**/*.ts",
-      "scripts/**/*.mjs",
+      "scripts/**/*.{mjs,cjs}",
       "web/**/*.js",
       "desktop/**/*.cjs",
       "e2e/**/*.js",
-      "agent/**/*.ts"
+      "agent/**/*.{ts,js,mjs,cjs}"
     ],
     plugins: { formicand: formicandRules },
     rules: { "formicand/application-boundary": "error" }

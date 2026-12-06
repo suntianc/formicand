@@ -515,8 +515,8 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   const { createDashboardApplication } = await import("../dashboard/application.js");
   const env = process.env;
   const paths = backendPaths(formicandHome(env));
-  // The models.dev copy lives in the data home; Main and Subagent processes inherit the location.
-  env.FORMICAND_MODEL_CATALOG_CACHE ??= join(formicandHome(env), "cache", "models-dev.json");
+  // The models.dev copy lives in this backend's own data home, whatever an outer process named.
+  env.FORMICAND_MODEL_CATALOG_CACHE = join(formicandHome(env), "cache", "models-dev.json");
   applyProxyEnvironment(readFormicandConfig());
   if (claimToken) {
     // A `start` child: the claim token is its authority, and publication

@@ -21,6 +21,7 @@
 | `src/dashboard/`                                | 本地 HTTP/SSE、服务装配和 Run 编排        | [服务指引](src/dashboard/AGENTS.md)      |
 | `src/runtime/`                                  | Task/Run、调度、恢复、模型与 Pi 会话      | [运行时指引](src/runtime/AGENTS.md)      |
 | `src/gui/`、`src/security/`                     | 原生交互、窗口访问与执行权限              | [窗口访问](README.zh-CN.md#操作本机窗口) |
+| `src/kit/`                                      | 两个应用共用的能力包，不导入应用代码      | [代码地图](docs/development.md#代码地图) |
 | `src/domain/`、`src/storage/`、`src/workspace/` | 领域类型、事件、工作区与产出物            | [数据布局](docs/development.md#数据布局) |
 | `.pi/`                                          | 产品运行时的 Pi 装配、领域工具和技能      | [Pi 指引](.pi/AGENTS.md)                 |
 | `web/`                                          | 桌面渲染器的界面与控制器                  | [前端指引](web/AGENTS.md)                |

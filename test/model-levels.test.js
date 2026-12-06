@@ -232,7 +232,7 @@ test("models.dev is trimmed to levels and limits, and looked up by address, then
   }
 });
 
-test("the backend refreshes models.dev into the data home at most once a day", async (t) => {
+test("models.dev is refreshed into the given file at most once a day", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "formicand-models-dev-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   let asked = 0;
@@ -281,6 +281,51 @@ test("the backend refreshes models.dev into the data home at most once a day", a
   await refreshModelsDev(cache, { ...env, FORMICAND_MODEL_CATALOG_URL: "" });
   await refreshModelsDev(cache, { ...env, PI_OFFLINE: "1" });
   assert.equal(asked, 3);
+});
+
+test("a process refreshes models.dev only into the file its application names", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "formicand-models-dev-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let asked = 0;
+  const server = createServer((request, response) => {
+    asked += 1;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(source));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const names = ["FORMICAND_MODEL_CATALOG_CACHE", "FORMICAND_MODEL_CATALOG_URL", "PI_OFFLINE"];
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names)
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    useModelsDevTable(undefined);
+  });
+  process.env.FORMICAND_MODEL_CATALOG_URL = `http://127.0.0.1:${server.address().port}/api.json`;
+  delete process.env.PI_OFFLINE;
+
+  delete process.env.FORMICAND_MODEL_CATALOG_CACHE;
+  useModelsDevTable(undefined);
+  modelsDevModel("https://api.deepseek.com", "deepseek-v4-pro");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(asked, 0, "without a named file the shipped copy answers and nothing is fetched");
+
+  const cache = join(home, "cache", "models-dev.json");
+  process.env.FORMICAND_MODEL_CATALOG_CACHE = cache;
+  modelsDevModel("https://api.deepseek.com", "deepseek-v4-pro");
+  const deadline = Date.now() + 5000;
+  let written;
+  while (written === undefined && Date.now() < deadline) {
+    written = await readFile(cache, "utf8").catch((error) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (written === undefined) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(written, "the refresh wrote the named file");
+  assert.equal(asked, 1);
+  assert.deepEqual(JSON.parse(written), table, "the refresh writes the named file");
 });
 
 test("the shipped copy answers for the providers people add", () => {
