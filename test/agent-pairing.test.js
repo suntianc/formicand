@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { chmod, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { request } from "node:http";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
@@ -80,6 +81,25 @@ test(
         // Piped output carries no terminal drawing.
         assert.ok(!first.stdout.includes("\u001b["), first.stdout);
         assert.equal((await stat(join(home, "secrets", IDENTITY_KEY))).mode & 0o777, 0o600);
+
+        // The pairing window gets the same offer with the QR code drawn as SVG, in a reply of fixed length.
+        const raw = await new Promise((resolve, reject) => {
+          const outgoing = request(
+            { socketPath: join(home, "agent.sock"), path: "/pairing", method: "POST" },
+            (response) => {
+              let body = "";
+              response.setEncoding("utf8").on("data", (chunk) => (body += chunk));
+              response.on("end", () => resolve({ headers: response.headers, body }));
+            }
+          );
+          outgoing.once("error", reject);
+          outgoing.end();
+        });
+        assert.equal(raw.headers["content-length"], String(Buffer.byteLength(raw.body)));
+        assert.equal(raw.headers["transfer-encoding"], undefined);
+        const offer = JSON.parse(raw.body);
+        assert.match(offer.qrSvg, /^<svg[\s\S]*<\/svg>$/);
+        assert.equal(new URL(offer.code).searchParams.get("k"), first.code.searchParams.get("k"));
 
         const second = await pairCode(env);
         assert.equal(second.code.searchParams.get("k"), first.code.searchParams.get("k"));

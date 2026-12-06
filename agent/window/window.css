@@ -1,0 +1,129 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f6f4;
+  --panel: #ffffff;
+  --text: #1d1d1b;
+  --quiet: #6e6e69;
+  --line: #e2e2dd;
+  --ok: #2f8f4e;
+  --warn: #b25b12;
+  --accent: #2f5fd0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e;
+    --panel: #2a2a2d;
+    --text: #ececea;
+    --quiet: #9a9a95;
+    --line: #3a3a3d;
+    --ok: #5cc27c;
+    --warn: #e39a52;
+    --accent: #7fa2ff;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  padding: 16px;
+  font:
+    13px/1.45 -apple-system,
+    "Segoe UI",
+    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-user-select: none;
+  user-select: none;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+h1 {
+  font-size: 15px;
+  margin: 0;
+  flex: 1;
+}
+h2 {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0 0 6px;
+  color: var(--quiet);
+}
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+.dot.ok {
+  background: var(--ok);
+}
+.dot.down {
+  background: var(--warn);
+}
+.quiet {
+  color: var(--quiet);
+}
+.warning {
+  color: var(--warn);
+}
+.mono,
+code {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+#qr {
+  display: flex;
+  justify-content: center;
+}
+#qr svg {
+  width: 200px;
+  height: 200px;
+  border-radius: 6px;
+}
+#code {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.permission-state {
+  flex: 1;
+  text-align: right;
+}
+button {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+button.link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  padding: 0;
+}
+[hidden] {
+  display: none !important;
+}
