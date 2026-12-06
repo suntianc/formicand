@@ -1,4 +1,8 @@
-import { modelSettingsEnv, type ModelSettingsConfig } from "../kit/model/model-settings.js";
+import {
+  modelSettingsEnv,
+  positiveCappedEnv,
+  type ModelSettingsConfig
+} from "../kit/model/model-settings.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 
 /**
@@ -87,13 +91,6 @@ function nonNegativeEnv(env: NodeJS.ProcessEnv, name: string, fallback: number):
   if (raw === undefined || raw.trim() === "") return fallback;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
-}
-
-function positiveCappedEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, cap: number): number {
-  const raw = env[name];
-  if (raw === undefined || raw.trim() === "") return fallback;
-  const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? Math.min(cap, Math.floor(value)) : fallback;
 }
 
 /** Main Agent wall-clock deadline.  Zero means unlimited. */

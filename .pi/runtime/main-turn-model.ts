@@ -37,7 +37,7 @@ export async function savedTurnModel(
   const turn = await withEndpointLimits(selection, saved);
   const next = createFormicandModel({
     baseUrl: turn.baseUrl,
-    ...(turn.connectionId ? { connectionId: turn.connectionId } : {}),
+    connectionId: turn.connectionId || process.env.FORMICAND_CONNECTION_ID,
     api: turn.profile.api,
     model: turn.model,
     maxTokens: turn.profile.mainMaxTokens,

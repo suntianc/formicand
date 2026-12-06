@@ -130,6 +130,7 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   let result;
   try {
     const model = createFormicandModel({
+      connectionId: process.env.FORMICAND_CONNECTION_ID,
       ...input,
       api: profile.api,
       baseUrl: url.href,
@@ -261,7 +262,7 @@ export function roleCompletion(selection: ResolvedModelRole): SummaryCompletion 
   return async (context, signal) => {
     const model = createFormicandModel({
       baseUrl: selection.baseUrl,
-      connectionId: selection.connectionId,
+      connectionId: selection.connectionId ?? process.env.FORMICAND_CONNECTION_ID,
       api: selection.profile.api,
       model: selection.model,
       maxTokens: selection.profile.mainMaxTokens,

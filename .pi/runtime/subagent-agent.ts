@@ -154,6 +154,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     throw new Error("Formicand model configuration is missing for the delegated agent process");
   const model = createFormicandModel({
     baseUrl,
+    connectionId: process.env.FORMICAND_CONNECTION_ID,
     api: configuredModelApi(runtimeEnv),
     model: process.env.FORMICAND_MODEL ?? config.model ?? "glm-5.3",
     maxTokens: configuredSubagentMaxTokens(runtimeEnv),
