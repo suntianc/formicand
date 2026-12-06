@@ -16,9 +16,9 @@ The application bundles the unmodified Inter Variable font from the linked `inte
 
 ## Lucide 界面图标 / Interface icons
 
-界面图标（[web/index.html](web/index.html) 中的 `i-*` 符号与 [web/assets/ui/icons.js](web/assets/ui/icons.js) 的菜单图标）取自 [Lucide](https://lucide.dev) 的 [`lucide-static` 0.460.0 npm 发行](https://registry.npmjs.org/lucide-static/-/lucide-static-0.460.0.tgz)，适用 **ISC** 许可（部分图形源自 Feather，MIT），版权所有者为 Lucide Contributors 与 Cole Bemis。只取用各图标 SVG 内部的图形元素，按项目名称（如 `i-close` 对应 `x`）放进同一个符号表，线宽由界面样式统一设置，图形未改动；`stop` 实心方块与 Formicand 标志仍为项目自绘。完整[许可及版权声明](web/assets/ui/Lucide-LICENSE.txt)与图标一起保留。
+界面图标（[web/index.html](web/index.html) 中的 `i-*` 符号、[web/assets/ui/icons.js](web/assets/ui/icons.js) 的菜单图标，以及 personal Agent 配对窗口 [agent/window/index.html](agent/window/index.html) 中的 `i-*` 符号）取自 [Lucide](https://lucide.dev) 的 [`lucide-static` 0.460.0 npm 发行](https://registry.npmjs.org/lucide-static/-/lucide-static-0.460.0.tgz)，适用 **ISC** 许可（部分图形源自 Feather，MIT），版权所有者为 Lucide Contributors 与 Cole Bemis。只取用各图标 SVG 内部的图形元素，按项目名称（如 `i-close` 对应 `x`）放进同一个符号表，线宽由界面样式统一设置，图形未改动；`stop` 实心方块与 Formicand 标志仍为项目自绘。完整[许可及版权声明](web/assets/ui/Lucide-LICENSE.txt)与图标一起保留。
 
-Interface icons (the `i-*` symbols in the shell and the menu icons in `icons.js`) come from the linked `lucide-static` 0.460.0 distribution of Lucide under the **ISC** license (portions from Feather, MIT; copyright Lucide Contributors and Cole Bemis). Only each SVG's inner shapes are used, under the project's own names, with the stroke width set by the interface styles; the artwork is unchanged. The filled `stop` square and the Formicand marks remain the project's own. The complete license and copyright notice are retained alongside the icons.
+Interface icons (the `i-*` symbols in the shell, the menu icons in `icons.js`, and the `i-*` symbols in the personal Agent's pairing window) come from the linked `lucide-static` 0.460.0 distribution of Lucide under the **ISC** license (portions from Feather, MIT; copyright Lucide Contributors and Cole Bemis). Only each SVG's inner shapes are used, under the project's own names, with the stroke width set by the interface styles; the artwork is unchanged. The filled `stop` square and the Formicand marks remain the project's own. The complete license and copyright notice are retained alongside the icons.
 
 ## 模型供应商标志 / Model provider logos
 

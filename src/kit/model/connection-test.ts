@@ -1,26 +1,22 @@
-import { RequestInputError } from "../kit/request-input-error.js";
-import { createModelStreams, modelThinkingLevel } from "../kit/model/model-provider.js";
-import { createHttpTransport } from "../kit/model/http-transport.js";
+import { RequestInputError } from "../request-input-error.js";
+import { createModelStreams, modelThinkingLevel } from "./model-provider.js";
+import { createHttpTransport } from "./http-transport.js";
 import { randomInt } from "node:crypto";
 import { createModels, createProvider, type ImageContent, type TextContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import {
-  connectionProfile,
-  parseConnectionProfile,
-  type ConnectionProfile
-} from "../kit/model/connection-profile.js";
-import { createFormicandModel } from "../kit/model/model-profile.js";
+import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./connection-profile.js";
+import { createFormicandModel } from "./model-profile.js";
 import { deflateSync } from "node:zlib";
-import { modelErrorCode, responseModelErrorCode } from "../kit/model/model-error.js";
-import type { ResolvedModelRole } from "./role-models.js";
-import type { SummaryCompletion } from "./session-summary.js";
+import { modelErrorCode, responseModelErrorCode } from "./model-error.js";
 
 export interface ModelConnectionInput extends Partial<ConnectionProfile> {
   baseUrl: string;
   model: string;
   apiKey: string;
   supportsImages?: boolean;
+  /** Names the provider in the request; only Formicand's saved connections have one. */
+  connectionId?: string;
 }
 
 interface ImageFixture {
@@ -130,8 +126,8 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
   let result;
   try {
     const model = createFormicandModel({
-      connectionId: process.env.FORMICAND_CONNECTION_ID,
       ...input,
+      connectionId: input.connectionId,
       api: profile.api,
       baseUrl: url.href,
       maxTokens: profile.mainMaxTokens,
@@ -250,51 +246,5 @@ export async function testModelConnection(input: ModelConnectionInput, options: 
     supportsImages: input.supportsImages === true,
     streaming: true,
     durationMs: Date.now() - started
-  };
-}
-
-/**
- * One request to a resolved role's model from the Dashboard itself, for work
- * done while no Agent process holds the session, such as summarizing a
- * stored Main session when the user changes its window offline.
- */
-export function roleCompletion(selection: ResolvedModelRole): SummaryCompletion {
-  return async (context, signal) => {
-    const model = createFormicandModel({
-      baseUrl: selection.baseUrl,
-      connectionId: selection.connectionId ?? process.env.FORMICAND_CONNECTION_ID,
-      api: selection.profile.api,
-      model: selection.model,
-      maxTokens: selection.profile.mainMaxTokens,
-      contextWindow: selection.profile.contextWindow,
-      supportsImages: selection.supportsImages,
-      supportsReasoningEffort: selection.profile.supportsReasoningEffort
-    });
-    const models = createModels();
-    models.setProvider(
-      createProvider({
-        id: model.provider,
-        name: "Formicand model service",
-        baseUrl: model.baseUrl,
-        auth: {
-          apiKey: { name: "Formicand API key", resolve: async () => ({ auth: { apiKey: selection.apiKey } }) }
-        },
-        models: [model],
-        api: createModelStreams(model.api, { supportsPromptCacheKey: false })
-      })
-    );
-    const transport = createHttpTransport();
-    try {
-      return await models
-        .streamSimple(model, normalizeContext(context), {
-          apiKey: selection.apiKey,
-          maxTokens: selection.profile.mainMaxTokens,
-          signal,
-          fetch: (request, init) => transport.fetch(request, init)
-        })
-        .result();
-    } finally {
-      await transport.close();
-    }
   };
 }

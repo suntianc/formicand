@@ -31,7 +31,7 @@ func agentHome() -> String {
 }
 
 /** One HTTP request over the service's Unix socket; the service closes the connection after answering. */
-func serviceRequest(method: String, path: String) throws -> (Int, Data) {
+func serviceRequest(method: String, path: String, body: Data) throws -> (Int, Data) {
   let socketPath = (agentHome() as NSString).appendingPathComponent("agent.sock")
   let fd = socket(AF_UNIX, SOCK_STREAM, 0)
   guard fd >= 0 else { throw ServiceError.failed("无法创建连接（\(errno)）") }
@@ -58,7 +58,9 @@ func serviceRequest(method: String, path: String) throws -> (Int, Data) {
     if errno == ECONNREFUSED || errno == ENOENT { throw ServiceError.notRunning }
     throw ServiceError.failed("连不上 personal Agent（\(errno)）")
   }
-  let request = Array("\(method) \(path) HTTP/1.1\r\nHost: agent\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".utf8)
+  let head = "\(method) \(path) HTTP/1.1\r\nHost: agent\r\nConnection: close\r\n"
+    + "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n\r\n"
+  let request = Array(head.utf8) + Array(body)
   var sent = 0
   while sent < request.count {
     let written = request[sent...].withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
@@ -113,10 +115,11 @@ final class PageHandler: NSObject, WKURLSchemeHandler {
     let method = task.request.httpMethod ?? "GET"
     if url.path.hasPrefix("/api/") {
       let path = String(url.path.dropFirst(4)) + (url.query.map { "?\($0)" } ?? "")
+      let body = task.request.httpBody ?? Data()
       DispatchQueue.global(qos: .userInitiated).async {
         let result: (Int, Data)
         do {
-          result = try serviceRequest(method: method, path: path)
+          result = try serviceRequest(method: method, path: path, body: body)
         } catch ServiceError.notRunning {
           result = (503, jsonError("personal Agent 没有运行"))
         } catch ServiceError.failed(let message) {

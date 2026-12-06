@@ -85,6 +85,12 @@ test("model set keeps the key in the secret store and only the connection in mod
     );
     assert.ok(!show.stdout.includes("sk-"), show.stdout);
     assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
+
+    // An empty key keeps the saved one.
+    const keep = await agent(root, ["model", "set", "--model", "m-3"], "\n");
+    assert.equal(keep.code, 0, keep.stderr);
+    assert.equal(await readFile(join(home, "secrets/model-key"), "utf8"), "sk-second");
+    assert.equal(JSON.parse(await readFile(join(home, "model.json"), "utf8")).model, "m-3");
   });
 });
 
@@ -92,10 +98,10 @@ test("model set refuses bad settings and an empty key before saving anything", a
   await withRoot(async (root) => {
     const home = join(root, "home");
     for (const [args, input, message] of [
-      [["model", "set", "--model", "m"], "k\n", /缺少模型地址/],
+      [["model", "set", "--model", "m"], "k\n", /请填写模型地址/],
       [["model", "set", "--base-url", "ftp://x", "--model", "m"], "k\n", /须以 http/],
       [["model", "set", "--base-url", "https://x", "--model", "m", "--api", "grpc"], "k\n", /接口格式/],
-      [["model", "set", "--base-url", "https://x", "--model", "m"], "\n", /Key 不能为空/],
+      [["model", "set", "--base-url", "https://x", "--model", "m"], "\n", /请填写 API Key/],
       [["model", "set", "--unknown", "x"], "", /--unknown/]
     ]) {
       const result = await agent(root, args, input);

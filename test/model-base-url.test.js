@@ -2,7 +2,7 @@ import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { testModelConnection } from "../dist/src/runtime/model-connection.js";
+import { testModelConnection } from "../dist/src/kit/model/connection-test.js";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 
 for (const path of ["/api/paas/v4", "/api/coding/paas/v4"]) {

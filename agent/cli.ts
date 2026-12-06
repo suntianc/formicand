@@ -74,7 +74,7 @@ async function setModel(home: string, args: string[]) {
     ...(values.api === undefined ? {} : { api: values.api })
   });
   const store = await openSecretStore(home);
-  const key = await readHiddenLine("Key（输入时不显示）：");
+  const key = await readHiddenLine("Key（输入时不显示，直接回车沿用已保存的）：");
   await saveAgentModel(home, store, model, key);
   console.log(`模型连接已保存：${model.model} @ ${model.baseUrl}，Key 存在${STORE_NAMES[store.kind]}`);
 }

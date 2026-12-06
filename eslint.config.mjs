@@ -15,13 +15,14 @@ export const piDependencyBoundary = {
   runtimeModules: {
     // 模型配置：连接探测、思考档位、模型参数与请求记录。
     modelConfiguration: [
+      "src/kit/model/connection-test.ts",
       "src/kit/model/model-cache.ts",
       "src/kit/model/model-levels.ts",
       "src/kit/model/model-profile.ts",
       "src/kit/model/model-provider.ts",
       "src/runtime/main-request-retry.ts",
-      "src/runtime/model-connection.ts",
-      "src/runtime/model-request-recording.ts"
+      "src/runtime/model-request-recording.ts",
+      "src/runtime/role-completion.ts"
     ],
     // Main 会话文件读写：后端在 Main 未运行时改写 Pi 会话文件。
     mainSessionFiles: ["src/runtime/conversation-fork.ts", "src/runtime/main-message-edit.ts"]

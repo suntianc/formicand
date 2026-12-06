@@ -29,7 +29,8 @@ async function tailscaleCommand(
   }
 }
 
-export type TailscaleName = { name: string } | { missing: string };
+/** The name, or why there is none; `installed` tells a missing Tailscale from one that is not connected. */
+export type TailscaleName = { name: string } | { missing: string; installed: boolean };
 
 /** This machine's name on the owner's tailnet, which paired devices use to reach it. */
 export async function tailscaleName(
@@ -38,7 +39,7 @@ export async function tailscaleName(
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const command = await tailscaleCommand(platform, env);
-  if (!command) return { missing: "没有找到 Tailscale" };
+  if (!command) return { missing: "没有找到 Tailscale", installed: false };
   let stdout: string;
   try {
     ({ stdout } = await promisify(execFile)(command, ["status", "--json"], {
@@ -47,12 +48,12 @@ export async function tailscaleName(
     }));
   } catch (error) {
     const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
-    return { missing: `Tailscale 没有回应：${reason}` };
+    return { missing: `Tailscale 没有回应：${reason}`, installed: true };
   }
   const status = JSON.parse(stdout) as { BackendState?: unknown; Self?: { DNSName?: unknown } };
   if (status.BackendState !== "Running")
-    return { missing: `Tailscale 没有连上（${String(status.BackendState)}）` };
+    return { missing: `Tailscale 没有连上（${String(status.BackendState)}）`, installed: true };
   const name = status.Self?.DNSName;
-  if (typeof name !== "string" || !name) return { missing: "Tailscale 没有给出本机名字" };
+  if (typeof name !== "string" || !name) return { missing: "Tailscale 没有给出本机名字", installed: true };
   return { name: name.replace(/\.$/, "") };
 }

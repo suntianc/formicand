@@ -172,7 +172,7 @@ export function createModelSettings(
       const provider = draft(value);
       const model = typeof value.model === "string" ? value.model.trim() : "";
       const saved = provider.saved?.models.find((entry) => entry.id === model);
-      const { testModelConnection } = await import("../runtime/model-connection.js");
+      const { testModelConnection } = await import("../kit/model/connection-test.js");
       return testModelConnection({
         ...(saved ?? NEW_CONNECTION_PROFILE),
         api: provider.api,
@@ -180,7 +180,8 @@ export function createModelSettings(
         baseUrl: provider.baseUrl,
         model,
         apiKey: provider.apiKey,
-        supportsImages: saved?.supportsImages ?? false
+        supportsImages: saved?.supportsImages ?? false,
+        connectionId: process.env.FORMICAND_CONNECTION_ID
       });
     },
     /**

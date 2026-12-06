@@ -41,7 +41,7 @@ export function createSessionTitles(ports: {
         error instanceof Error ? error.message : String(error)
       );
     }
-    const { roleCompletion } = await import("../runtime/model-connection.js");
+    const { roleCompletion } = await import("../runtime/role-completion.js");
     const model = (selection: ResolvedModelRole) => ({
       complete: roleCompletion(selection),
       contextWindow: selection.profile.contextWindow

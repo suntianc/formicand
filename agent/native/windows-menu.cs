@@ -62,7 +62,7 @@ static class Service
     }
 
     /// One HTTP request over the named pipe; the service closes the connection after answering.
-    public static Reply Request(string method, string path)
+    public static Reply Request(string method, string path, byte[] body)
     {
         using (var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut))
         {
@@ -75,8 +75,10 @@ static class Service
                 return Reply.Error(503, "personal Agent 没有运行");
             }
             var request = Encoding.ASCII.GetBytes(
-                method + " " + path + " HTTP/1.1\r\nHost: agent\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                method + " " + path + " HTTP/1.1\r\nHost: agent\r\nConnection: close\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + body.Length + "\r\n\r\n");
             pipe.Write(request, 0, request.Length);
+            pipe.Write(body, 0, body.Length);
             pipe.Flush();
             byte[] response;
             using (var buffer = new MemoryStream())
@@ -99,9 +101,9 @@ static class Service
                 return Reply.Error(502, "personal Agent 的回应无法识别");
             if (head.IndexOf("transfer-encoding:", StringComparison.OrdinalIgnoreCase) >= 0)
                 return Reply.Error(502, "personal Agent 的回应格式不支持");
-            var body = new byte[response.Length - split - 4];
-            Array.Copy(response, split + 4, body, 0, body.Length);
-            return new Reply { Status = status, Body = body };
+            var content = new byte[response.Length - split - 4];
+            Array.Copy(response, split + 4, content, 0, content.Length);
+            return new Reply { Status = status, Body = content };
         }
     }
 }
@@ -205,7 +207,14 @@ sealed class PopupForm : Form
             var deferral = e.GetDeferral();
             var method = e.Request.Method;
             var target = path.Substring(4) + uri.Query;
-            Task.Run(() => Service.Request(method, target)).ContinueWith(task =>
+            var body = new byte[0];
+            if (e.Request.Content != null)
+                using (var content = new MemoryStream())
+                {
+                    e.Request.Content.CopyTo(content);
+                    body = content.ToArray();
+                }
+            Task.Run(() => Service.Request(method, target, body)).ContinueWith(task =>
             {
                 var reply = task.IsFaulted
                     ? Reply.Error(502, task.Exception.GetBaseException().Message)

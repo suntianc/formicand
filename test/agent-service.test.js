@@ -114,3 +114,79 @@ test("an unknown command prints the usage", async () => {
     return true;
   });
 });
+
+/** One request to the service's control channel, with a JSON body. */
+async function control(home, method, path, body) {
+  const { controlAddress } = await import("../dist/agent/control.js");
+  const { request } = await import("node:http");
+  const text = body === undefined ? "" : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const sent = request(
+      {
+        socketPath: controlAddress(home),
+        method,
+        path,
+        headers: { "content-type": "application/json", "content-length": Buffer.byteLength(text) }
+      },
+      (response) => {
+        let data = "";
+        response.setEncoding("utf8").on("data", (chunk) => (data += chunk));
+        response.on("end", () => resolve({ status: response.statusCode, body: JSON.parse(data) }));
+      }
+    );
+    sent.once("error", reject);
+    sent.end(text);
+  });
+}
+
+test("the window reads, saves and tests the model through the service", async () => {
+  const { createServer } = await import("node:http");
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = { ...process.env, FORMICAND_AGENT_HOME: home, FORMICAND_AGENT_SECRET_STORE: "file" };
+  // A model service that refuses every key, and remembers which key it saw.
+  const seen = [];
+  const models = createServer((request, response) => {
+    seen.push(request.headers.authorization);
+    request.resume();
+    response.writeHead(401, { "content-type": "application/json" }).end('{"error":"bad key"}');
+  });
+  await new Promise((resolve) => models.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${models.address().port}/v1`;
+  const { child, exited } = await startService(env);
+  try {
+    assert.deepEqual(await control(home, "GET", "/model"), {
+      status: 200,
+      body: { model: null, hasKey: false, keyStore: "file" }
+    });
+    const settings = { api: "openai-completions", baseUrl, model: "m-1" };
+    assert.deepEqual(await control(home, "PUT", "/model", { ...settings, baseUrl: "api.example/v1" }), {
+      status: 400,
+      body: { error: "模型地址须以 http:// 或 https:// 开头", field: "baseUrl" }
+    });
+    assert.deepEqual(await control(home, "PUT", "/model", settings), {
+      status: 400,
+      body: { error: "请填写 API Key", field: "apiKey" }
+    });
+    assert.equal((await control(home, "PUT", "/model", { ...settings, apiKey: "sk-window" })).status, 200);
+    // Saving again without a key keeps the saved one.
+    assert.deepEqual(await control(home, "PUT", "/model", { ...settings, model: "m-2" }), {
+      status: 200,
+      body: { model: { ...settings, model: "m-2" }, hasKey: true, keyStore: "file" }
+    });
+    assert.deepEqual((await control(home, "GET", "/model")).body.model, { ...settings, model: "m-2" });
+
+    // A test with unsaved settings uses the saved key, and reports the refusal without the provider's words.
+    const tested = await control(home, "POST", "/model/test", { ...settings, model: "m-3" });
+    assert.equal(tested.status, 400);
+    assert.match(tested.body.error, /认证失败/);
+    assert.deepEqual(seen, ["Bearer sk-window"]);
+    assert.equal((await control(home, "GET", "/model")).body.model.model, "m-2");
+    assert.equal((await control(home, "PUT", "/model", "[]")).status, 400);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await new Promise((resolve) => models.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+});

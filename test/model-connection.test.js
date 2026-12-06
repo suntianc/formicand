@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
-import { testModelConnection } from "../dist/src/runtime/model-connection.js";
+import { testModelConnection } from "../dist/src/kit/model/connection-test.js";
 
 const input = { baseUrl: "https://gateway.example/", model: "fixture", apiKey: "private-test-key" };
 const chunk = (delta, finish_reason = null) =>
