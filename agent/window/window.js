@@ -1,9 +1,11 @@
-// The pairing window. It runs inside the native menu bar program, which
-// forwards /api/ to the personal Agent service and answers /native/ itself.
+// The pairing window. It runs inside the native menu bar or tray program
+// (WKWebView on macOS, WebView2 on Windows), which forwards /api/ to the
+// personal Agent service; on macOS it also answers /native/ itself.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const native = window.webkit?.messageHandlers?.agent;
+const mac = window.webkit?.messageHandlers?.agent;
+const native = mac ?? window.chrome?.webview;
 
 async function request(path, method = "GET") {
   const response = await fetch(path, { method });
@@ -67,8 +69,9 @@ function renew() {
   return renewing;
 }
 
+/** Only macOS asks the user to allow computer use for each app. */
 async function permissions() {
-  if (!native) return;
+  if (!mac) return;
   const granted = await request("/native/permissions");
   $("permissions").hidden = false;
   for (const row of document.querySelectorAll("[data-permission]")) {

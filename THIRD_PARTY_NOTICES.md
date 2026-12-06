@@ -66,6 +66,10 @@ personal Agent 的配对二维码使用零依赖的 `uqr` `0.1.3` 编码，随�
 
 The personal Agent encodes its pairing QR codes with the dependency-free `uqr` `0.1.3` package, distributed as a production dependency with its complete [MIT license](https://registry.npmjs.org/uqr/-/uqr-0.1.3.tgz). Source: [unjs/uqr](https://github.com/unjs/uqr).
 
+personal Agent 的 Windows 配对窗口使用 Microsoft WebView2 SDK `1.0.4370.26`（`Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.WinForms.dll`、`WebView2Loader.dll`），构建时按版本和 SHA-512 从 [nuget.org](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) 下载，按 BSD 三条款许可随程序分发，许可与第三方声明原样放在同目录的 `WebView2-LICENSE.txt`、`WebView2-NOTICE.txt`。
+
+The personal Agent's Windows pairing window uses the Microsoft WebView2 SDK `1.0.4370.26` (`Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll`), downloaded at build time from [nuget.org](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) by version and SHA-512 and redistributed under its BSD 3-Clause license; the license and third-party notices ship unchanged beside it as `WebView2-LICENSE.txt` and `WebView2-NOTICE.txt`.
+
 项目数据的 PostgreSQL 适配器使用 `pg`（node-postgres）`8.23.1`，随 App 生产依赖分发，保留其 [MIT 许可证](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz)。来源为 [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1)。数据库连接属于运行配置，源码和发行包不包含真实数据库凭据。
 
 The project data PostgreSQL adapter uses `pg` (node-postgres) `8.23.1`, distributed as a App production dependency with its [MIT license](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz). Source: [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1). Database connections are runtime configuration; the source and released packages carry no real database credential.

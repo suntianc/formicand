@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 // The personal Agent's native programs: the macOS keychain or Windows data
 // protection for its secrets, and on macOS the menu bar icon with the pairing
-// window. Linux has none; it uses secret-tool or files and the terminal.
+// window; on Windows the tray icon with the same window in WebView2. Linux has
+// none; it uses secret-tool or files and the terminal.
 const directory = "dist/agent/native";
 
 const exists = (path) =>
@@ -51,6 +52,34 @@ async function buildOnce(output, inputs, build) {
 }
 
 /**
+ * The WebView2 SDK, pinned by version and SHA-512 from nuget.org. Windows does
+ * not carry it; its BSD license travels with the files (WebView2-LICENSE.txt).
+ */
+const WEBVIEW2 = {
+  version: "1.0.4370.26",
+  sha512: "6y+vmgBDP/1YeSZiQt9JRSj3w5ffdiL/uu/SwIQ3hSgyvqcnRGunhOvwGGG5WOrDp150G6MP8JjRG8AtW5FZ5w=="
+};
+
+async function webView2Sdk() {
+  const cache = join(".tmp/webview2", WEBVIEW2.version);
+  if (await exists(join(cache, "ready"))) return cache;
+  const url = `https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${WEBVIEW2.version}/microsoft.web.webview2.${WEBVIEW2.version}.nupkg`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`下载 WebView2 SDK 失败：HTTP ${String(response.status)}`);
+  const archive = Buffer.from(await response.arrayBuffer());
+  const digest = createHash("sha512").update(archive).digest("base64");
+  if (digest !== WEBVIEW2.sha512) throw new Error(`WebView2 SDK 校验不符：${digest}`);
+  await rm(cache, { recursive: true, force: true });
+  await mkdir(cache, { recursive: true });
+  const file = join(cache, "package.zip");
+  await writeFile(file, archive);
+  // Windows 10 1803 and later carry bsdtar, which reads zip archives.
+  execFileSync("tar", ["-xf", file, "-C", cache], { stdio: "inherit" });
+  await writeFile(join(cache, "ready"), WEBVIEW2.sha512);
+  return cache;
+}
+
+/**
  * A local code-signing certificate (FORMICAND_DEV_SIGNING_IDENTITY, default
  * "Formicand Local") keeps the keychain's trust across rebuilds; an ad hoc
  * signature makes the keychain ask again after every change.
@@ -85,18 +114,51 @@ if (process.platform === "darwin") {
       });
     });
 } else if (process.platform === "win32") {
-  const source = "agent/native/windows-host.cs";
   const compiler = join(
     process.env.WINDIR ?? "C:\\Windows",
     "Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
   );
-  await buildOnce(join(directory, "formicand-agent-host.exe"), [{ file: source }], (output) => {
+  const host = "agent/native/windows-host.cs";
+  await buildOnce(join(directory, "formicand-agent-host.exe"), [{ file: host }], (output) => {
     execFileSync(
       compiler,
-      ["/nologo", "/target:exe", "/optimize+", `/out:${output}`, "/reference:System.Security.dll", source],
+      ["/nologo", "/target:exe", "/optimize+", `/out:${output}`, "/reference:System.Security.dll", host],
       { stdio: "inherit" }
     );
   });
+  const sdk = await webView2Sdk();
+  const loader = `runtimes/win-${process.arch === "arm64" ? "arm64" : "x64"}/native/WebView2Loader.dll`;
+  for (const [from, to] of [
+    ["lib/net462/Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Core.dll"],
+    ["lib/net462/Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.WinForms.dll"],
+    [loader, "WebView2Loader.dll"],
+    ["LICENSE.txt", "WebView2-LICENSE.txt"],
+    ["NOTICE.txt", "WebView2-NOTICE.txt"]
+  ])
+    await copyFile(join(sdk, from), join(directory, to));
+  const menu = "agent/native/windows-menu.cs";
+  await buildOnce(
+    join(directory, "formicand-agent-menu.exe"),
+    [WEBVIEW2.version, { file: menu }],
+    (output) => {
+      execFileSync(
+        compiler,
+        [
+          "/nologo",
+          "/target:winexe",
+          "/optimize+",
+          `/out:${output}`,
+          "/reference:System.Drawing.dll",
+          "/reference:System.Windows.Forms.dll",
+          "/reference:System.Web.Extensions.dll",
+          `/reference:${join(sdk, "lib/net462/Microsoft.Web.WebView2.Core.dll")}`,
+          `/reference:${join(sdk, "lib/net462/Microsoft.Web.WebView2.WinForms.dll")}`,
+          menu
+        ],
+        { stdio: "inherit" }
+      );
+    }
+  );
 }
 
 // The pairing window's page, served by the menu bar program.

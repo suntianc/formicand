@@ -30,6 +30,7 @@ body {
   font:
     13px/1.45 -apple-system,
     "Segoe UI",
+    "Microsoft YaHei UI",
     sans-serif;
   background: var(--bg);
   color: var(--text);
