@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionCommandContext, SessionEntry } from "@earen
 import { readFile } from "node:fs/promises";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { join } from "node:path";
-import type { PiThinkingLevel } from "./runtime-settings.js";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 
 export const MAIN_CONTINUATION_COMMAND = "/formicand-internal-continue";
 export const MAIN_CONTINUATION_TYPE = "formicand-main-continuation";

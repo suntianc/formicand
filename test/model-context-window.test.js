@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFormicandConfig } from "../dist/src/runtime/config.js";
 import { modelConnections, saveProvider, saveProviderModels } from "../dist/src/runtime/model-providers.js";
-import { configuredContextWindow, runtimeSettingsEnv } from "../dist/src/runtime/runtime-settings.js";
+import { runtimeSettingsEnv } from "../dist/src/runtime/runtime-settings.js";
+import { configuredContextWindow } from "../dist/src/kit/model/model-settings.js";
 
 test("context capacity resolves config and environment independently of output limits", (t) => {
   const previous = process.env.FORMICAND_CONTEXT_WINDOW;

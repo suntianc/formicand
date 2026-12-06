@@ -28,6 +28,7 @@ scripts/                构建、打包、开发启动、测试和文档检查
 src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
+src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录
 src/tools/              文件、命令、后台任务、联网等工具的实现
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配
@@ -64,8 +65,8 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 | 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)、[Pi 搜索命令](../scripts/search-tool-adapter.mjs)（macOS 和 Linux 优先用 PATH 中的原生 rg、fd，缺少时安装 Pi 适配脚本）                                      |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                               |
 | 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                                   |
-| 模型连接和请求重试         | [model-connection](../src/runtime/model-connection.ts)、[model-profile](../src/runtime/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)、推理档位 [model-levels](../src/runtime/model-levels.ts)（[models.dev 资料](../src/runtime/models-dev.ts)）                         |
-| 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)                                                                                                                                                                                                               |
+| 模型连接和请求重试         | [model-connection](../src/runtime/model-connection.ts)、[model-profile](../src/kit/model/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)、推理档位 [model-levels](../src/kit/model/model-levels.ts)（[models.dev 资料](../src/kit/model/models-dev.ts)）                   |
+| 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)、模型部分 [model-settings](../src/kit/model/model-settings.ts)                                                                                                                                                |
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                              |
 | 页面                       | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[ui](../web/assets/ui/)                                                                                                                                                                                                                 |
 | 运行指示与动效             | [motion](../web/assets/ui/motion.js)、[CSS 动效](../web/assets/styles/motion.css)、[时长与缓动](../web/assets/ui.css)                                                                                                                                                                                    |
@@ -142,7 +143,7 @@ Agent 的命令工具按[平台命令工具](../src/platform/shell-tools.ts)决�
 
 Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-agent`）进程。Formicand 通过 Pi 扩展 `.pi/extensions/formicand.ts` 给它们装上自己的工具、上下文和提示词，不修改 Pi 本身。
 
-依赖方向：可复用的服务不导入 CLI 入口；`src/runtime/` 不导入后端 HTTP 层；`src/gui/` 不导入 HTTP 或 CLI。ESLint 和 [架构回归](../test/architecture-boundaries.test.js) 检查这些方向。Pi 包的导入边界和允许清单见 [AGENTS 的 Pi 依赖边界](../AGENTS.md#pi-依赖边界)。
+依赖方向：可复用的服务不导入 CLI 入口；`src/runtime/` 不导入后端 HTTP 层；`src/gui/` 不导入 HTTP 或 CLI。能力包 `src/kit/` 只导入别的能力包；`agent/` 只导入 `src/kit/`，产品其余代码不导入 `agent/`，类型导入也一样，由 ESLint 规则 `formicand/application-boundary` 检查。ESLint 和 [架构回归](../test/architecture-boundaries.test.js) 检查这些方向。Pi 包的导入边界和允许清单见 [AGENTS 的 Pi 依赖边界](../AGENTS.md#pi-依赖边界)。
 
 ### 各层职责
 
@@ -347,7 +348,7 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 Windows 首次安装时，安装器确认没有已注册的旧版、目标目录为空或尚未创建后，跳过 PowerShell 进程扫描。覆盖安装仍会检查正在运行的程序。首次解压前再次检查目录，调用支持 LZMA 的系统 `tar.exe` 解压到目标卷，检查退出码后通过重命名将文件和目录移到位。系统缺少对应解码器、已有安装、自动更新和目标目录含有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次启动前逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
 
-桌面后端启动时只需读取[连接配置](../src/runtime/connection-profile.ts)。模型探测和会话操作按需加载 Pi 模型目录及 SDK，MCP 资源和代理传输也在第一次使用时加载。
+桌面后端启动时只需读取[连接配置](../src/kit/model/connection-profile.ts)。模型探测和会话操作按需加载 Pi 模型目录及 SDK，MCP 资源和代理传输也在第一次使用时加载。
 
 Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构建机需要 Python、Visual Studio C++ 桌面工具链以及包含 C++/WinRT 的 Windows SDK，安装包用户使用随包二进制。宿主通过 `nativeMotionKinds` 公布可原生播放的类型，模块不可用时页面沿用 Web 动效。
 

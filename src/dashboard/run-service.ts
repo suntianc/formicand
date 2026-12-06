@@ -1,5 +1,5 @@
-import { RequestInputError } from "../domain/request-input-error.js";
-import { applyEndpointLimits } from "../runtime/model-limits.js";
+import { RequestInputError } from "../kit/request-input-error.js";
+import { applyEndpointLimits } from "../kit/model/model-limits.js";
 import type { ChildProcess } from "node:child_process";
 
 import { createTaskLifecycle } from "./task-lifecycle.js";

@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { existsSync } from "node:fs";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandConfigPath, readFormicandConfig, type FormicandConfig } from "../runtime/config.js";
@@ -11,10 +11,10 @@ import {
   saveProviderModels,
   withActiveConnection
 } from "../runtime/model-providers.js";
-import { NEW_CONNECTION_PROFILE } from "../runtime/connection-profile.js";
-import { availableModels as catalogModels } from "../runtime/model-catalog.js";
-import { modelLevels } from "../runtime/model-levels.js";
-import { modelsDevModel } from "../runtime/models-dev.js";
+import { NEW_CONNECTION_PROFILE } from "../kit/model/connection-profile.js";
+import { availableModels as catalogModels } from "../kit/model/model-catalog.js";
+import { modelLevels } from "../kit/model/model-levels.js";
+import { modelsDevModel } from "../kit/model/models-dev.js";
 import { publicModelRoles, saveRoleSettings } from "../runtime/role-models.js";
 import { saveUtilityModel } from "../runtime/utility-model.js";
 import {

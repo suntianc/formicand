@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { createFormicandModel } = await import("../dist/src/runtime/model-profile.js");
+const { createFormicandModel } = await import("../dist/src/kit/model/model-profile.js");
 
 const compat = (baseUrl, api, model) =>
   createFormicandModel({ baseUrl, api, model, supportsReasoningEffort: false }).compat;

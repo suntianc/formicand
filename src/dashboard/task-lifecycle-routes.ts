@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { readJsonBody, sendJson } from "./http.js";

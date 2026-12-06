@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import type { HumanRequest, McpOutcome } from "../runtime/human.js";
 import { fillMcpSecrets, mcpSecretValues } from "../runtime/mcp-secrets.js";
 import { HttpError } from "./http.js";

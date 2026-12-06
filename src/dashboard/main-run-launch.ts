@@ -1,5 +1,5 @@
 import type { EditTextFile } from "../runtime/main-message-edit.js";
-import type { PiThinkingLevel } from "../runtime/runtime-settings.js";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import type { MainSessionService } from "./main-session-service.js";
 import type { TaskLocation } from "./workspace-directory.js";
 import { HttpError } from "./http.js";

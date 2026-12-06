@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { existsSync } from "node:fs";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandConfigPath, readFormicandConfig, type FormicandConfig } from "../runtime/config.js";

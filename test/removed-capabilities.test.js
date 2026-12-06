@@ -494,7 +494,7 @@ async function productSources() {
   for (const root of PRODUCT_ROOTS)
     for await (const path of walk(root))
       // The bundled models.dev catalog is third-party data; its model names are not Formicand identifiers.
-      if (displayPath(path) !== "src/runtime/models-dev-snapshot.ts")
+      if (displayPath(path) !== "src/kit/model/models-dev-snapshot.ts")
         sources.set(path, await readFile(path, "utf8"));
   return sources;
 }

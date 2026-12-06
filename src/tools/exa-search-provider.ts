@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createHttpTransport } from "../runtime/http-transport.js";
+import { createHttpTransport } from "../kit/model/http-transport.js";
 import { sanitizeRecording } from "../storage/model-request-recorder.js";
 import type { SearchProvider, WebSource } from "./search-provider.js";
 

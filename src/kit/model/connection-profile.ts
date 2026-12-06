@@ -1,11 +1,13 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../request-input-error.js";
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
+  configuredMainMaxTokens,
+  configuredSubagentMaxTokens,
+  modelSettingsEnv,
+  type ModelSettingsConfig,
   configuredModelApi,
   normalizeModelApi,
   type FormicandModelApi,
-  configuredMainMaxTokens,
-  configuredSubagentMaxTokens,
   configuredContextWindow,
   normalizeContextWindow,
   DEFAULT_CONTEXT_WINDOW,
@@ -13,10 +15,8 @@ import {
   configuredSupportsReasoningEffort,
   configuredSupportsPromptCacheKey,
   normalizeReasoningEffort,
-  runtimeSettingsEnv,
-  type RuntimeSettingsConfig,
   type PiThinkingLevel
-} from "./runtime-settings.js";
+} from "./model-settings.js";
 import { orderedLevels } from "./model-levels.js";
 import { parseAutoLimits, type LimitField } from "./model-limits.js";
 
@@ -67,10 +67,12 @@ export interface ConnectionProfile {
 }
 
 export function connectionProfile(
-  config: RuntimeSettingsConfig & { baseUrl?: string; apiBase?: string }
+  config: ModelSettingsConfig & { baseUrl?: string; apiBase?: string }
 ): ConnectionProfile {
   const existing = Boolean(config.baseUrl || config.apiBase || process.env.FORMICAND_API_BASE);
-  const env = runtimeSettingsEnv(existing ? config : { ...NEW_CONNECTION_PROFILE, ...config });
+  const env = modelSettingsEnv(existing ? config : { ...NEW_CONNECTION_PROFILE, ...config }, {
+    ...process.env
+  });
   return {
     api: configuredModelApi(env),
     reasoningEffort: configuredReasoningEffort(env),

@@ -15,12 +15,12 @@ export const piDependencyBoundary = {
   runtimeModules: {
     // 模型配置：连接探测、思考档位、模型参数与请求记录。
     modelConfiguration: [
+      "src/kit/model/model-cache.ts",
+      "src/kit/model/model-levels.ts",
+      "src/kit/model/model-profile.ts",
+      "src/kit/model/model-provider.ts",
       "src/runtime/main-request-retry.ts",
-      "src/runtime/model-cache.ts",
       "src/runtime/model-connection.ts",
-      "src/runtime/model-levels.ts",
-      "src/runtime/model-profile.ts",
-      "src/runtime/model-provider.ts",
       "src/runtime/model-request-recording.ts"
     ],
     // Main 会话文件读写：后端在 Main 未运行时改写 Pi 会话文件。
@@ -31,6 +31,48 @@ export const piDependencyBoundary = {
 const piRuntimeDirectories = piDependencyBoundary.runtimeDirectories;
 const piModelConfigModules = new Set(piDependencyBoundary.runtimeModules.modelConfiguration);
 const piRuntimeModules = new Set(Object.values(piDependencyBoundary.runtimeModules).flat());
+
+/**
+ * Visitors that hand every import form to `check(node, specifier, typeOnly)`:
+ * static imports and re-exports, `import()` and `require()`.
+ */
+function importVisitors(check) {
+  const literalValue = (node) =>
+    node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
+  const allSpecifiersAreTypes = (specifiers) =>
+    specifiers.length > 0 && specifiers.every((specifier) => specifier.importKind === "type");
+
+  return {
+    ImportDeclaration(node) {
+      check(
+        node.source,
+        node.source.value,
+        node.importKind === "type" || allSpecifiersAreTypes(node.specifiers)
+      );
+    },
+    ExportNamedDeclaration(node) {
+      if (!node.source) return;
+      check(
+        node.source,
+        node.source.value,
+        node.exportKind === "type" ||
+          (node.specifiers.length > 0 &&
+            node.specifiers.every((specifier) => specifier.exportKind === "type"))
+      );
+    },
+    ExportAllDeclaration(node) {
+      check(node.source, node.source.value, node.exportKind === "type");
+    },
+    ImportExpression(node) {
+      check(node, literalValue(node.source), false);
+    },
+    CallExpression(node) {
+      if (node.callee.type !== "Identifier" || node.callee.name !== "require") return;
+      if (node.arguments.length !== 1) return;
+      check(node, literalValue(node.arguments[0]), false);
+    }
+  };
+}
 
 const piImportBoundary = {
   meta: {
@@ -63,42 +105,52 @@ const piImportBoundary = {
         context.report({ node, messageId: "runtimeImport" });
       }
     };
-    const literalValue = (node) =>
-      node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
-    const allSpecifiersAreTypes = (specifiers) =>
-      specifiers.length > 0 && specifiers.every((specifier) => specifier.importKind === "type");
-
-    return {
-      ImportDeclaration(node) {
-        check(
-          node.source,
-          node.source.value,
-          node.importKind === "type" || allSpecifiersAreTypes(node.specifiers)
-        );
-      },
-      ExportNamedDeclaration(node) {
-        if (!node.source) return;
-        check(
-          node.source,
-          node.source.value,
-          node.exportKind === "type" ||
-            (node.specifiers.length > 0 &&
-              node.specifiers.every((specifier) => specifier.exportKind === "type"))
-        );
-      },
-      ExportAllDeclaration(node) {
-        check(node.source, node.source.value, node.exportKind === "type");
-      },
-      ImportExpression(node) {
-        check(node, literalValue(node.source), false);
-      },
-      CallExpression(node) {
-        if (node.callee.type !== "Identifier" || node.callee.name !== "require") return;
-        if (node.arguments.length !== 1) return;
-        check(node, literalValue(node.arguments[0]), false);
-      }
-    };
+    return importVisitors(check);
   }
+};
+
+/**
+ * Application boundary: Formicand and the personal Agent (`agent/`) never
+ * import each other, type-only imports included, and share code only through
+ * the capability packages in `src/kit/`, which import neither application.
+ * Relative imports are resolved against the importing file, so `dist/src/...`
+ * paths count as their sources.
+ */
+const applicationBoundary = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Keep Formicand, the personal Agent and the capability packages from importing each other."
+    },
+    schema: [],
+    messages: {
+      kit: "Capability packages in src/kit/ import only other capability packages, never application code.",
+      formicand: "Formicand code never imports the personal Agent in agent/.",
+      agent: "The personal Agent imports only capability packages from src/kit/, never Formicand code."
+    }
+  },
+  create(context) {
+    const filename = path.relative(context.cwd, context.filename).split(path.sep).join("/");
+    const owner = filename.startsWith("src/kit/")
+      ? "kit"
+      : filename.startsWith("agent/")
+        ? "agent"
+        : "formicand";
+    const check = (node, specifier) => {
+      if (typeof specifier !== "string" || !specifier.startsWith(".")) return;
+      let target = path.posix.normalize(path.posix.join(path.posix.dirname(filename), specifier));
+      if (target.startsWith("dist/")) target = target.slice("dist/".length);
+      const inKit = target.startsWith("src/kit/");
+      const inAgent = target.startsWith("agent/");
+      const allowed = owner === "kit" ? inKit : owner === "agent" ? inKit || inAgent : !inAgent;
+      if (!allowed) context.report({ node, messageId: owner });
+    };
+    return importVisitors(check);
+  }
+};
+
+const formicandRules = {
+  rules: { "pi-import-boundary": piImportBoundary, "application-boundary": applicationBoundary }
 };
 
 const discardedErrors = [
@@ -293,8 +345,21 @@ export default [
   },
   {
     files: ["src/**/*.ts", ".pi/**/*.ts", "scripts/**/*.mjs", "web/**/*.js", "desktop/**/*.cjs"],
-    plugins: { formicand: { rules: { "pi-import-boundary": piImportBoundary } } },
+    plugins: { formicand: formicandRules },
     rules: { "formicand/pi-import-boundary": "error" }
+  },
+  {
+    files: [
+      "src/**/*.ts",
+      ".pi/**/*.ts",
+      "scripts/**/*.mjs",
+      "web/**/*.js",
+      "desktop/**/*.cjs",
+      "e2e/**/*.js",
+      "agent/**/*.ts"
+    ],
+    plugins: { formicand: formicandRules },
+    rules: { "formicand/application-boundary": "error" }
   },
   {
     files: ["src/**/*.ts", ".pi/**/*.ts"],

@@ -21,7 +21,8 @@ import {
   isMainContinuationMessage,
   registerMainContinuation
 } from "../../dist/src/runtime/main-continuation.js";
-import type { PiThinkingLevel } from "../../dist/src/runtime/runtime-settings.js";
+import type { PiThinkingLevel } from "../../dist/src/kit/model/model-settings.js";
+import { configuredWorkspaceRoot, runtimeSettingsEnv } from "../../dist/src/runtime/runtime-settings.js";
 import {
   configuredMainMaxTokens,
   configuredContextWindow,
@@ -30,11 +31,9 @@ import {
   configuredSupportsReasoningEffort,
   configuredSupportsPromptCacheKey,
   configuredSupportsImages,
-  configuredWorkspaceRoot,
-  normalizeReasoningEffort,
-  runtimeSettingsEnv
-} from "../../dist/src/runtime/runtime-settings.js";
-import { createFormicandModel } from "../../dist/src/runtime/model-profile.js";
+  normalizeReasoningEffort
+} from "../../dist/src/kit/model/model-settings.js";
+import { createFormicandModel } from "../../dist/src/kit/model/model-profile.js";
 import { MAIN_MODEL_FROM_CONFIG } from "../../dist/src/runtime/main-turn-model.js";
 import { recordModelRequests } from "../../dist/src/runtime/model-request-recording.js";
 import { ModelRequestRecorder } from "../../dist/src/storage/model-request-recorder.js";

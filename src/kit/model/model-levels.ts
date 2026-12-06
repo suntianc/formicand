@@ -1,5 +1,5 @@
 import { modelsDevModel } from "./models-dev.js";
-import type { PiThinkingLevel } from "./runtime-settings.js";
+import type { PiThinkingLevel } from "./model-settings.js";
 
 /**
  * The reasoning levels a model accepts (#27). Models differ: one offers off,

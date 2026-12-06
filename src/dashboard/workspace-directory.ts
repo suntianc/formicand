@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { mkdir } from "node:fs/promises";
 import { recoverMessageEditTransaction } from "../runtime/main-message-edit-transaction.js";
 import { readTaskActivity, type TaskActivityMetrics } from "../runtime/activity-metrics.js";

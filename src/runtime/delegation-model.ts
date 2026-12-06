@@ -7,7 +7,7 @@ import {
   type ModelRoleSnapshot,
   type ResolvedModelRole
 } from "./role-models.js";
-import type { FormicandModelApi, PiThinkingLevel } from "./runtime-settings.js";
+import type { FormicandModelApi, PiThinkingLevel } from "../kit/model/model-settings.js";
 
 /**
  * The role model one delegated work item actually runs with.

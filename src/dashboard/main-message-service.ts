@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import {

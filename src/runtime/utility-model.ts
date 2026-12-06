@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import type { FormicandConfig } from "./config.js";
 import { modelConnections } from "./model-providers.js";
 import { resolveModelRole, type ResolvedModelRole } from "./role-models.js";

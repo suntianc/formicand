@@ -1,19 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableModels } from "../dist/src/runtime/model-catalog.js";
-import { endpointLevels, fitLevel, modelLevels, offeredLevels } from "../dist/src/runtime/model-levels.js";
+import { availableModels } from "../dist/src/kit/model/model-catalog.js";
+import { endpointLevels, fitLevel, modelLevels, offeredLevels } from "../dist/src/kit/model/model-levels.js";
 import {
   modelsDevModel,
   refreshModelsDev,
   trimModelsDev,
   useModelsDevTable
-} from "../dist/src/runtime/models-dev.js";
+} from "../dist/src/kit/model/models-dev.js";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFormicandModel } from "../dist/src/runtime/model-profile.js";
-import { parseConnectionProfile, parseReasoningLevels } from "../dist/src/runtime/connection-profile.js";
+import { createFormicandModel } from "../dist/src/kit/model/model-profile.js";
+import { parseConnectionProfile, parseReasoningLevels } from "../dist/src/kit/model/connection-profile.js";
 
 /**
  * Each model's reasoning levels (#27): what the provider's `/models` entry
@@ -245,7 +245,6 @@ test("the backend refreshes models.dev into the data home at most once a day", a
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const env = {
-    FORMICAND_HOME: home,
     FORMICAND_MODEL_CATALOG_URL: `http://127.0.0.1:${server.address().port}/api.json`
   };
   const cache = join(home, "cache", "models-dev.json");
@@ -254,18 +253,18 @@ test("the backend refreshes models.dev into the data home at most once a day", a
   );
   t.after(() => useModelsDevTable(undefined));
 
-  await refreshModelsDev(env);
+  await refreshModelsDev(cache, env);
   assert.equal(asked, 1);
   assert.deepEqual(JSON.parse(await readFile(cache, "utf8")), table, "the trimmed copy is kept");
   assert.equal(modelsDevModel("https://api.deepseek.com", "deepseek-v4-pro")?.name, "DeepSeek V4 Pro");
 
   // Within a day the saved copy answers; a day later it is fetched again.
-  await refreshModelsDev(env);
+  await refreshModelsDev(cache, env);
   assert.equal(asked, 1);
   const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
   await utimes(cache, old, old);
   status = 500;
-  await assert.rejects(refreshModelsDev(env), /500/);
+  await assert.rejects(refreshModelsDev(cache, env), /500/);
   assert.equal(asked, 2);
   assert.equal(
     modelsDevModel("https://api.deepseek.com", "deepseek-v4-pro")?.name,
@@ -276,11 +275,11 @@ test("the backend refreshes models.dev into the data home at most once a day", a
   // A saved copy that no longer reads is fetched again; an empty address turns the refresh off.
   status = 200;
   await writeFile(cache, "{");
-  await refreshModelsDev(env);
+  await refreshModelsDev(cache, env);
   assert.equal(asked, 3);
   await writeFile(cache, "{");
-  await refreshModelsDev({ ...env, FORMICAND_MODEL_CATALOG_URL: "" });
-  await refreshModelsDev({ ...env, PI_OFFLINE: "1" });
+  await refreshModelsDev(cache, { ...env, FORMICAND_MODEL_CATALOG_URL: "" });
+  await refreshModelsDev(cache, { ...env, PI_OFFLINE: "1" });
   assert.equal(asked, 3);
 });
 

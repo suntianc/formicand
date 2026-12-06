@@ -101,7 +101,7 @@
 Pi 包（`@earendil-works/pi-*`）的运行时导入只允许出现在持有 Pi 进程的地方，其余模块只能用 `import type`。允许的范围是 [ESLint 规则](eslint.config.mjs) `formicand/pi-import-boundary` 里的明确清单，[依赖边界回归](test/architecture-boundaries.test.js) 检查清单和本节一致：
 
 - 目录：`.pi/`（扩展和工具）、`scripts/`（启动器）。
-- 模型配置：`src/runtime/main-request-retry.ts`、`src/runtime/model-cache.ts`、`src/runtime/model-connection.ts`、`src/runtime/model-levels.ts`、`src/runtime/model-profile.ts`、`src/runtime/model-provider.ts`、`src/runtime/model-request-recording.ts`。
+- 模型配置：`src/kit/model/model-cache.ts`、`src/kit/model/model-levels.ts`、`src/kit/model/model-profile.ts`、`src/kit/model/model-provider.ts`、`src/runtime/main-request-retry.ts`、`src/runtime/model-connection.ts`、`src/runtime/model-request-recording.ts`。
 - Main 会话文件读写（Main 不在运行时由后端改写会话，用于编辑重发、分叉和离线换窗）：`src/runtime/conversation-fork.ts`、`src/runtime/main-message-edit.ts`。
 
 Pi 包内部深路径（例如 `@earendil-works/pi-ai/api/...`）只允许模型配置模块导入。这样升级 Pi 时，只需排查清单里的模块。

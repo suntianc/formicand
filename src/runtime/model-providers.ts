@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import type { FormicandConfig } from "./config.js";
 import {
@@ -6,10 +6,14 @@ import {
   NEW_CONNECTION_PROFILE,
   parseConnectionProfile,
   type ConnectionProfile
-} from "./connection-profile.js";
-import { offeredLevels } from "./model-levels.js";
-import { modelsDevModel } from "./models-dev.js";
-import { normalizeContextWindow, normalizeModelApi, type FormicandModelApi } from "./runtime-settings.js";
+} from "../kit/model/connection-profile.js";
+import { offeredLevels } from "../kit/model/model-levels.js";
+import { modelsDevModel } from "../kit/model/models-dev.js";
+import {
+  normalizeContextWindow,
+  normalizeModelApi,
+  type FormicandModelApi
+} from "../kit/model/model-settings.js";
 
 /**
  * Model providers on the execution host.

@@ -17,7 +17,7 @@ import {
   parseModelRequestArchive
 } from "../dist/src/storage/model-request-recorder.js";
 import { recordModelRequests } from "../dist/src/runtime/model-request-recording.js";
-import { createFormicandModel } from "../dist/src/runtime/model-profile.js";
+import { createFormicandModel } from "../dist/src/kit/model/model-profile.js";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { startDashboard } from "./dashboard-fixture.mjs";

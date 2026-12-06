@@ -1,6 +1,6 @@
 import type { FormicandConfig } from "./config.js";
 import { resolveModelRole, type ResolvedModelRole } from "./role-models.js";
-import type { PiThinkingLevel } from "./runtime-settings.js";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 
 /**
  * Marker the Dashboard sets on a Main launch whose connection it resolved from

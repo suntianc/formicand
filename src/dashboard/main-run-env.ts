@@ -1,5 +1,5 @@
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
-import type { PiThinkingLevel } from "../runtime/runtime-settings.js";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import { roleConnectionEnv, type ResolvedModelRole } from "../runtime/role-models.js";
 import { MAIN_MODEL_FROM_CONFIG, MAIN_TURN_MODEL } from "../runtime/main-turn-model.js";
 

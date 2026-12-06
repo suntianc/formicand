@@ -17,7 +17,7 @@ const { MainRequestRetry } = await import("../dist/src/runtime/main-request-retr
 const { ModelRequestRecorder, parseModelRequestArchive } =
   await import("../dist/src/storage/model-request-recorder.js");
 const { recordModelRequests } = await import("../dist/src/runtime/model-request-recording.js");
-const { createFormicandModel } = await import("../dist/src/runtime/model-profile.js");
+const { createFormicandModel } = await import("../dist/src/kit/model/model-profile.js");
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { installedPiVersion } from "./pi-version-fixture.mjs";

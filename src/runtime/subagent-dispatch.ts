@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import type { ReviewConclusion, ReviewScope } from "./subagent-review.js";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { agentDisplayName, reserveSubagentIdentity } from "./agent-identity.js";
 import { agentProcessDirectory } from "./agent-process.js";
 import type { CapabilityGrant } from "./capability-provider.js";
 import type { BuiltinAgentSettings, DelegatedModelRequest, ModelRoleSnapshot } from "./role-models.js";
-import type { PiThinkingLevel } from "./runtime-settings.js";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import { DurableScheduler, type WorkItem } from "./scheduler.js";
 import { SubagentProcessService, type SubagentProcessResult } from "./subagent-processes.js";
 import { resolveCapabilities } from "./task-capabilities.js";

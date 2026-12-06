@@ -1,14 +1,18 @@
-import { RequestInputError } from "../domain/request-input-error.js";
-import { createModelStreams, modelThinkingLevel } from "./model-provider.js";
-import { createHttpTransport } from "./http-transport.js";
+import { RequestInputError } from "../kit/request-input-error.js";
+import { createModelStreams, modelThinkingLevel } from "../kit/model/model-provider.js";
+import { createHttpTransport } from "../kit/model/http-transport.js";
 import { randomInt } from "node:crypto";
 import { createModels, createProvider, type ImageContent, type TextContent } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { connectionProfile, parseConnectionProfile, type ConnectionProfile } from "./connection-profile.js";
-import { createFormicandModel } from "./model-profile.js";
+import {
+  connectionProfile,
+  parseConnectionProfile,
+  type ConnectionProfile
+} from "../kit/model/connection-profile.js";
+import { createFormicandModel } from "../kit/model/model-profile.js";
 import { deflateSync } from "node:zlib";
-import { modelErrorCode, responseModelErrorCode } from "./model-error.js";
+import { modelErrorCode, responseModelErrorCode } from "../kit/model/model-error.js";
 import type { ResolvedModelRole } from "./role-models.js";
 import type { SummaryCompletion } from "./session-summary.js";
 

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
-import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
+import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import type { SubagentBackend } from "./subagent-backend.js";
 
 /**
