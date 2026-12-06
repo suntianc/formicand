@@ -1,6 +1,6 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../request-input-error.js";
 import type { ConnectionProfile } from "./connection-profile.js";
-import { DEFAULT_CONTEXT_WINDOW } from "./runtime-settings.js";
+import { DEFAULT_CONTEXT_WINDOW } from "./model-settings.js";
 
 /** The new-connection output default (`NEW_CONNECTION_PROFILE`), kept here to avoid an import cycle. */
 const DEFAULT_OUTPUT_TOKENS = 8192;

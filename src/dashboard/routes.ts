@@ -1,7 +1,7 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { MainMessageEditConflict } from "../runtime/main-message-edit.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
-import type { ModelLevels } from "../runtime/model-levels.js";
+import type { ModelLevels } from "../kit/model/model-levels.js";
 import { HttpError, readJsonBody, localRequestUrl, responseSignal, sendJson } from "./http.js";
 import { protocolInfo } from "./backend-protocol.js";
 import type { CatalogEvents } from "./catalog-events.js";

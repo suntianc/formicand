@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { isolatedPiEnvironment, spawnPiRpc, startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
-import { formicandProviderId } from "../dist/src/runtime/model-profile.js";
+import { formicandProviderId } from "../dist/src/kit/model/model-profile.js";
 import { withoutMainState } from "./fixtures/main-state.mjs";
 
 /**

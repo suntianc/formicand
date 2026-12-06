@@ -1,16 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { formicandDataPaths } from "../../scripts/data-home.cjs";
+import { dirname } from "node:path";
 import { MODELS_DEV_SNAPSHOT } from "./models-dev-snapshot.js";
-import type { PiThinkingLevel } from "./runtime-settings.js";
+import type { PiThinkingLevel } from "./model-settings.js";
 
 /**
  * What models.dev, the open model catalog, says about a model: whether it
  * reasons, the levels it takes and its limits. A copy trimmed to these facts
  * ships with Formicand (`models-dev-snapshot.ts`, written by
- * `scripts/update-models-dev.mjs`); the backend refreshes it from models.dev at
- * most once a day into the data home, and keeps the copy it has when that fails.
+ * `scripts/update-models-dev.mjs`); a process refreshes it from models.dev at
+ * most once a day into the file its application names, and keeps the copy it has when that fails.
  *
  * A model is looked up at the provider whose address the connection uses;
  * when that provider does not list it, the same model at other providers
@@ -112,11 +111,16 @@ let nextRefresh = 0;
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-/** The catalog in use: the refreshed copy once one was read, else the shipped one. */
+/**
+ * The catalog in use: the refreshed copy once one was read, else the shipped
+ * one. Each application names its copy in `FORMICAND_MODEL_CATALOG_CACHE`,
+ * inside its own data home; a process without it keeps the shipped copy.
+ */
 function current(): ModelsDevTable {
-  if (Date.now() >= nextRefresh) {
+  const cache = process.env.FORMICAND_MODEL_CATALOG_CACHE;
+  if (cache && Date.now() >= nextRefresh) {
     nextRefresh = Date.now() + DAY;
-    refreshModelsDev().catch((error: unknown) => {
+    refreshModelsDev(cache).catch((error: unknown) => {
       nextRefresh = Date.now() + HOUR;
       console.warn("models.dev 刷新失败", error);
     });
@@ -126,14 +130,14 @@ function current(): ModelsDevTable {
 }
 
 /**
- * Read the day's copy from the data home, or fetch a new one when it is older
- * than a day. `FORMICAND_MODEL_CATALOG_URL` names another address; empty, or
- * `PI_OFFLINE=1` as tests and offline hosts set, turns the refresh off.
+ * Read the day's copy from `file` in the application's data home, or fetch a
+ * new one when it is older than a day. `FORMICAND_MODEL_CATALOG_URL` names
+ * another address; empty, or `PI_OFFLINE=1` as tests and offline hosts set,
+ * turns the refresh off.
  */
-export async function refreshModelsDev(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function refreshModelsDev(file: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const url = env.FORMICAND_MODEL_CATALOG_URL ?? "https://models.dev/api.json";
   if (!url || env.PI_OFFLINE === "1") return;
-  const file = join(formicandDataPaths(env).home, "cache", "models-dev.json");
   const saved = await stat(file).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;

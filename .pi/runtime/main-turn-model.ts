@@ -1,8 +1,8 @@
 import { readQueuedUserTurn } from "../../dist/src/runtime/queued-user-turn.js";
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { readAcceptedMainMessage } from "../../dist/src/runtime/main-message-edit.js";
-import { createFormicandModel } from "../../dist/src/runtime/model-profile.js";
-import { withEndpointLimits } from "../../dist/src/runtime/model-catalog.js";
+import { createFormicandModel } from "../../dist/src/kit/model/model-profile.js";
+import { withEndpointLimits } from "../../dist/src/kit/model/model-catalog.js";
 import { resolveMainTurnModel } from "../../dist/src/runtime/main-turn-model.js";
 import { errorMessage, loadConfig } from "./helpers.ts";
 type TurnModel = ReturnType<typeof createFormicandModel>;

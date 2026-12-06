@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import type { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
 import { HumanRequestStore } from "../runtime/human.js";
 import { SubagentQuestionStore } from "../runtime/subagent-questions.js";

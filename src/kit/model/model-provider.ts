@@ -3,7 +3,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { withModelCache } from "./model-cache.js";
-import type { FormicandModelApi, PiThinkingLevel } from "./runtime-settings.js";
+import type { FormicandModelApi, PiThinkingLevel } from "./model-settings.js";
 
 /** Use the same capability clamping as the Pi coding-agent Main session. */
 export function modelThinkingLevel(model: Model<Api>, level: PiThinkingLevel): PiThinkingLevel {

@@ -15,19 +15,20 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 
 ## Repository map
 
-| Location                                        | Responsibility                                              | Local instructions                                |
-| ----------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------- |
-| `src/cli/`                                      | Desktop backend CLI                                         | [Code map](docs/development.md#代码地图)          |
-| `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration           | [Service](src/dashboard/AGENTS.md)                |
-| `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions      | [Runtime](src/runtime/AGENTS.md)                  |
-| `src/gui/`, `src/security/`                     | Native interaction, window access and execution permissions | [Window access](docs/en/README.md#native-windows) |
-| `src/domain/`, `src/storage/`, `src/workspace/` | Domain types, persistence, workspaces and artifacts         | [Data layout](docs/development.md#数据布局)       |
-| `.pi/`                                          | Product Pi composition, domain tools and skills             | [Pi](.pi/AGENTS.md)                               |
-| `web/`                                          | Desktop renderer UI and controllers                         | [Frontend](web/AGENTS.md)                         |
-| `desktop/`                                      | Electron windows, trusted IPC and backend lifecycle         | [Desktop](desktop/AGENTS.md)                      |
-| `test/`, `e2e/`                                 | Node regressions and browser/native acceptance              | [Testing](test/AGENTS.md)                         |
-| `docs/`                                         | User guides, development conventions and API references     | [Documentation](docs/AGENTS.md)                   |
-| `scripts/`, `.github/`                          | Builds, verification, packaging and CI                      | [Development](docs/development.md)                |
+| Location                                        | Responsibility                                                              | Local instructions                                |
+| ----------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------- |
+| `src/cli/`                                      | Desktop backend CLI                                                         | [Code map](docs/development.md#代码地图)          |
+| `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration                           | [Service](src/dashboard/AGENTS.md)                |
+| `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions                      | [Runtime](src/runtime/AGENTS.md)                  |
+| `src/gui/`, `src/security/`                     | Native interaction, window access and execution permissions                 | [Window access](docs/en/README.md#native-windows) |
+| `src/kit/`                                      | Capability packages shared by both applications; import no application code | [Code map](docs/development.md#代码地图)          |
+| `src/domain/`, `src/storage/`, `src/workspace/` | Domain types, persistence, workspaces and artifacts                         | [Data layout](docs/development.md#数据布局)       |
+| `.pi/`                                          | Product Pi composition, domain tools and skills                             | [Pi](.pi/AGENTS.md)                               |
+| `web/`                                          | Desktop renderer UI and controllers                                         | [Frontend](web/AGENTS.md)                         |
+| `desktop/`                                      | Electron windows, trusted IPC and backend lifecycle                         | [Desktop](desktop/AGENTS.md)                      |
+| `test/`, `e2e/`                                 | Node regressions and browser/native acceptance                              | [Testing](test/AGENTS.md)                         |
+| `docs/`                                         | User guides, development conventions and API references                     | [Documentation](docs/AGENTS.md)                   |
+| `scripts/`, `.github/`                          | Builds, verification, packaging and CI                                      | [Development](docs/development.md)                |
 
 Directory guides and process records are in Chinese and are authoritative for their modules; the development guide holds the architecture and code map. The document registry lives in the Chinese [AGENTS.md](AGENTS.md#文档): one area is documented once, and the English product guide is the English edition of the Chinese one.
 
@@ -61,7 +62,7 @@ Avoid unnecessary secondary labels, explanations, helper copy, descriptions and 
 A runtime import of a Pi package (`@earendil-works/pi-*`) is allowed only where the Pi process is owned; every other module uses `import type`. The allowlist is the explicit one in the [ESLint rule](eslint.config.mjs) `formicand/pi-import-boundary`, and the [boundary regression](test/architecture-boundaries.test.js) keeps this section in sync with it:
 
 - Directories: `.pi/` (extension and tools) and `scripts/` (launchers).
-- Model configuration: `src/runtime/main-request-retry.ts`, `src/runtime/model-cache.ts`, `src/runtime/model-connection.ts`, `src/runtime/model-levels.ts`, `src/runtime/model-profile.ts`, `src/runtime/model-provider.ts`, `src/runtime/model-request-recording.ts`.
+- Model configuration: `src/kit/model/model-cache.ts`, `src/kit/model/model-levels.ts`, `src/kit/model/model-profile.ts`, `src/kit/model/model-provider.ts`, `src/runtime/main-request-retry.ts`, `src/runtime/model-connection.ts`, `src/runtime/model-request-recording.ts`.
 - Main session file writes (the backend rewrites a session while Main is not running, for edit-and-resend, forks and offline handoff): `src/runtime/conversation-fork.ts`, `src/runtime/main-message-edit.ts`.
 
 Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong to model configuration modules only, so a Pi upgrade only has to review the modules on this list.

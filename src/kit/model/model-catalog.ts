@@ -3,7 +3,7 @@ import { createHttpTransport, proxyEnvironment, type HttpProxyConfig } from "./h
 import { endpointLevels } from "./model-levels.js";
 import { applyEndpointLimits, endpointLimits, type EndpointLimits } from "./model-limits.js";
 import { requestBaseUrl, type ConnectionProfile } from "./connection-profile.js";
-import type { FormicandModelApi, PiThinkingLevel } from "./runtime-settings.js";
+import type { FormicandModelApi, PiThinkingLevel } from "./model-settings.js";
 
 type CatalogInput = HttpProxyConfig & {
   model: string;

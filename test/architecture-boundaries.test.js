@@ -46,6 +46,58 @@ test("shared modules cannot import a CLI entrypoint or dashboard orchestration",
   );
 });
 
+async function applicationReports(filePath, source) {
+  const [result] = await eslint.lintText(source, { filePath });
+  return result.messages.filter((message) => message.ruleId === "formicand/application-boundary");
+}
+
+test("capability packages, Formicand and the personal Agent never import each other", async () => {
+  const cases = [
+    // Capability packages import only capability packages.
+    ["src/kit/model/model-profile.ts", "./model-settings.js", 0],
+    ["src/kit/model/model-profile.ts", "../request-input-error.js", 0],
+    ["src/kit/model/model-profile.ts", "../../runtime/config.js", 1],
+    ["src/kit/model/model-profile.ts", "../../dashboard/application.js", 1],
+    ["src/kit/model/model-profile.ts", "../../domain/types.js", 1],
+    ["src/kit/model/model-profile.ts", "../../../scripts/data-home.cjs", 1],
+    ["src/kit/model/model-profile.ts", "../../../agent/server.js", 1],
+    // Formicand uses capability packages but never the personal Agent.
+    ["src/runtime/model-connection.ts", "../kit/model/model-profile.js", 0],
+    ["src/runtime/model-connection.ts", "../../agent/server.js", 1],
+    [".pi/runtime/main-extension.ts", "../../dist/agent/server.js", 1],
+    ["web/app.js", "../agent/server.js", 1],
+    ["scripts/start-pi.mjs", "../agent/server.js", 1],
+    // The personal Agent uses capability packages and its own code only.
+    ["agent/server.ts", "./brain.js", 0],
+    ["agent/server.ts", "../src/kit/model/model-profile.js", 0],
+    ["agent/server.ts", "../dist/src/kit/model/model-profile.js", 0],
+    ["agent/server.ts", "../src/runtime/runtime-settings.js", 1],
+    ["agent/server.ts", "../src/dashboard/application.js", 1],
+    ["agent/server.ts", "../dist/src/workspace/workspace-store.js", 1],
+    ["agent/server.ts", "../.pi/runtime/helpers.ts", 1],
+    ["agent/server.ts", "../web/app.js", 1]
+  ];
+  for (const [file, target, expected] of cases) {
+    const source = `import { example } from "${target}";`;
+    assert.equal((await applicationReports(file, source)).length, expected, `${file} -> ${target}`);
+  }
+  // Type-only imports couple the applications just the same.
+  assert.equal(
+    (
+      await applicationReports(
+        "src/kit/model/model-profile.ts",
+        'import type { T } from "../../runtime/config.js";'
+      )
+    ).length,
+    1
+  );
+  assert.equal(
+    (await applicationReports("src/dashboard/routes.ts", 'export type { T } from "../../agent/protocol.js";'))
+      .length,
+    1
+  );
+});
+
 test("HTTP routers cannot launch processes and run orchestration cannot write HTTP responses", async () => {
   for (const file of [
     "src/dashboard/routes.ts",
@@ -120,7 +172,7 @@ test("type-only imports of Pi packages are unrestricted", async () => {
 
 test("Pi package subpaths are rejected outside model configuration", async () => {
   const allowed = await boundaryReports(
-    "src/runtime/model-provider.ts",
+    "src/kit/model/model-provider.ts",
     'import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";'
   );
   assert.deepEqual(allowed, []);

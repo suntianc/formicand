@@ -1,9 +1,9 @@
-import { type EndpointLimits } from "../runtime/model-limits.js";
+import { type EndpointLimits } from "../kit/model/model-limits.js";
 import { type MessageEditRequest, type EditTextFile } from "../runtime/main-message-edit.js";
 import { InputStore } from "../workspace/input-store.js";
 import type { WindowDevelopment } from "../runtime/session-handoff.js";
 import { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
-import { type PiThinkingLevel } from "../runtime/runtime-settings.js";
+import { type PiThinkingLevel } from "../kit/model/model-settings.js";
 import type { MainCapacityDecision, MainCapacityRequest } from "../domain/main-capacity.js";
 import { type ModelRoleRequest, type ResolvedModelRole } from "../runtime/role-models.js";
 

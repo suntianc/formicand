@@ -12,7 +12,7 @@ import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
 import { formicandHome } from "../../scripts/data-home.cjs";
 import { readFormicandConfig } from "../runtime/config.js";
 import { processIsAlive } from "../runtime/process-identity.js";
-import { applyProxyEnvironment } from "../runtime/http-transport.js";
+import { applyProxyEnvironment } from "../kit/model/http-transport.js";
 import { withFileLock } from "../storage/file-lock.js";
 import {
   BackendInstanceConflict,
@@ -515,6 +515,8 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   const { createDashboardApplication } = await import("../dashboard/application.js");
   const env = process.env;
   const paths = backendPaths(formicandHome(env));
+  // The models.dev copy lives in this backend's own data home, whatever an outer process named.
+  env.FORMICAND_MODEL_CATALOG_CACHE = join(formicandHome(env), "cache", "models-dev.json");
   applyProxyEnvironment(readFormicandConfig());
   if (claimToken) {
     // A `start` child: the claim token is its authority, and publication

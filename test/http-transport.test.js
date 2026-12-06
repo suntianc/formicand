@@ -9,9 +9,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { proxyEnvironment, createHttpTransport } from "../dist/src/runtime/http-transport.js";
+import { proxyEnvironment, createHttpTransport } from "../dist/src/kit/model/http-transport.js";
 import { testModelConnection } from "../dist/src/runtime/model-connection.js";
-import { availableModelIds } from "../dist/src/runtime/model-catalog.js";
+import { availableModelIds } from "../dist/src/kit/model/model-catalog.js";
 import { runtimeSettingsEnv } from "../dist/src/runtime/runtime-settings.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 

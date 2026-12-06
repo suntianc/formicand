@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { MAIN_PROMPT_REUSE } from "../runtime/main-prompt-snapshot.js";
 import { RuntimeOutputRecorder } from "../runtime/runtime-output.js";
 import {
@@ -31,7 +31,7 @@ import { HumanRequestStore } from "../runtime/human.js";
 import { AgentProcessHost, type AgentProcessRecord } from "../runtime/agent-process.js";
 import { InboxStore } from "../runtime/scheduler.js";
 import { MainRunOutput } from "./main-run-outcome.js";
-import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
+import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import { modelRoleSnapshot, type ModelRoleRequest, type ResolvedModelRole } from "../runtime/role-models.js";
 import { now } from "../domain/types.js";
 import type { TaskLocation } from "./workspace-directory.js";

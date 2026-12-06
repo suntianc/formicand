@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { randomUUID } from "node:crypto";
 import { saveAcceptedMainMessage } from "../runtime/main-message-edit.js";
 import { readQueuedUserTurn } from "../runtime/queued-user-turn.js";
@@ -7,7 +7,7 @@ import { mainInputPath, saveMainInput, type MainInput } from "../runtime/main-co
 import { join } from "node:path";
 import { HumanRequestStore } from "../runtime/human.js";
 import { InboxStore } from "../runtime/scheduler.js";
-import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
+import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import { now, type TaskRecord } from "../domain/types.js";
 import type { TaskLocation } from "./workspace-directory.js";
 import {

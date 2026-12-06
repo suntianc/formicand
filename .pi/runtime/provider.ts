@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ProviderStreams } from "@earendil-works/pi-ai";
-import { createFormicandModel } from "../../dist/src/runtime/model-profile.js";
-import { createModelStreams } from "../../dist/src/runtime/model-provider.js";
+import { createFormicandModel } from "../../dist/src/kit/model/model-profile.js";
+import { createModelStreams } from "../../dist/src/kit/model/model-provider.js";
 
 /**
  * Register the Formicand model provider for whichever agent process loaded this

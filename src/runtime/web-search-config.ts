@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import type { WebToolOptions } from "../tools/web-tools.js";
 
 /** Search is Exa or off; the optional key belongs to the execution host. */

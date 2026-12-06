@@ -7,7 +7,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { atomicWrite } from "../../dist/src/storage/atomic-file.js";
 import { JsonlEventStore } from "../../dist/src/storage/event-store.js";
 import { listAgentOutputFiles } from "../../dist/src/runtime/progress.js";
-import { createFormicandModel } from "../../dist/src/runtime/model-profile.js";
+import { createFormicandModel } from "../../dist/src/kit/model/model-profile.js";
 import { pickSections, withSystemLayout } from "./system-prompt-layout.ts";
 import { agentDisplayName } from "../../dist/src/runtime/agent-identity.js";
 import { delegationRoleGuidance } from "../../dist/src/runtime/delegation-model.js";
@@ -27,15 +27,15 @@ import {
 import { piSkill } from "./skills.ts";
 import { configuredWebTools } from "../../dist/src/runtime/web-search-config.js";
 import { attachmentCapabilityProvider } from "../../dist/src/workspace/attachment-capabilities.js";
+import { runtimeSettingsEnv } from "../../dist/src/runtime/runtime-settings.js";
 import {
+  configuredSubagentMaxTokens,
   configuredContextWindow,
   configuredModelApi,
-  configuredSubagentMaxTokens,
   configuredSupportsImages,
   configuredSupportsPromptCacheKey,
-  configuredSupportsReasoningEffort,
-  runtimeSettingsEnv
-} from "../../dist/src/runtime/runtime-settings.js";
+  configuredSupportsReasoningEffort
+} from "../../dist/src/kit/model/model-settings.js";
 import { loadConfig } from "./helpers.ts";
 import { registerFormicandProvider } from "./provider.ts";
 import { registerContextWindows } from "./context-windows.ts";

@@ -7,7 +7,7 @@ import {
   normalizeContextWindow,
   normalizeModelApi,
   type FormicandModelApi
-} from "./runtime-settings.js";
+} from "./model-settings.js";
 import { modelsDevModel } from "./models-dev.js";
 import { requestBaseUrl } from "./connection-profile.js";
 

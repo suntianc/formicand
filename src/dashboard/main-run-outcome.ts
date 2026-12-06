@@ -1,6 +1,6 @@
 import { StringDecoder } from "node:string_decoder";
 import type { ConversationMessage } from "../runtime/conversation-view.js";
-import { modelErrorCode } from "../runtime/model-error.js";
+import { modelErrorCode } from "../kit/model/model-error.js";
 
 const MAX_EVENT_CHARS = 8 * 1024 * 1024;
 

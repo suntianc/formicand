@@ -1,16 +1,16 @@
-import { formicandProviderId } from "../dist/src/runtime/model-profile.js";
+import { formicandProviderId } from "../dist/src/kit/model/model-profile.js";
 import { parseMainRequestModel } from "../dist/src/storage/main-request-store.js";
 import { access } from "node:fs/promises";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runtimeSettingsEnv } from "../dist/src/runtime/runtime-settings.js";
 import {
   configuredReasoningEffort,
   configuredSupportsReasoningEffort,
   configuredSupportsPromptCacheKey,
-  normalizeReasoningEffort,
-  runtimeSettingsEnv
-} from "../dist/src/runtime/runtime-settings.js";
+  normalizeReasoningEffort
+} from "../dist/src/kit/model/model-settings.js";
 import { ensurePiRetryDefaults } from "../dist/src/runtime/model-retry.js";
 import { piShellEnvironment } from "../dist/src/platform/project-shell.js";
 import { resolveModelRole, roleConnectionEnv } from "../dist/src/runtime/role-models.js";

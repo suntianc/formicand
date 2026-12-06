@@ -10,7 +10,7 @@ import type {
   ModelRoleSnapshot,
   ResolvedModelRole
 } from "../runtime/role-models.js";
-import type { PiThinkingLevel } from "../runtime/runtime-settings.js";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import {
   builtinAgentSettings,
   modelRoleSnapshot,

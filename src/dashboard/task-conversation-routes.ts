@@ -1,4 +1,4 @@
-import { RequestInputError } from "../domain/request-input-error.js";
+import { RequestInputError } from "../kit/request-input-error.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { basename, join } from "node:path";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
@@ -18,7 +18,7 @@ import {
   stripReferencesBlock,
   type ComposerReference
 } from "../runtime/composer-references.js";
-import { normalizeReasoningEffort } from "../runtime/runtime-settings.js";
+import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
 import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";

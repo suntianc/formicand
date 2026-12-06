@@ -5,9 +5,9 @@ import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createFormicandModel } from "../dist/src/runtime/model-profile.js";
-import { createModelStreams } from "../dist/src/runtime/model-provider.js";
-import { trimModelsDev, useModelsDevTable } from "../dist/src/runtime/models-dev.js";
+import { createFormicandModel } from "../dist/src/kit/model/model-profile.js";
+import { createModelStreams } from "../dist/src/kit/model/model-provider.js";
+import { trimModelsDev, useModelsDevTable } from "../dist/src/kit/model/models-dev.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
 const exec = promisify(execFile);

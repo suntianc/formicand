@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableModels } from "../dist/src/runtime/model-catalog.js";
+import { availableModels } from "../dist/src/kit/model/model-catalog.js";
 import {
   applyEndpointLimits,
   autoLimitFields,
   endpointLimits,
   outputLimit
-} from "../dist/src/runtime/model-limits.js";
-import { parseConnectionProfile } from "../dist/src/runtime/connection-profile.js";
+} from "../dist/src/kit/model/model-limits.js";
+import { parseConnectionProfile } from "../dist/src/kit/model/connection-profile.js";
 
 /**
  * A model's context window, largest output and image input from its `/models`
