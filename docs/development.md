@@ -29,6 +29,7 @@ src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
 src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录
+agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status），数据在 ~/.formicand-agent
 src/tools/              文件、命令、后台任务、联网等工具的实现
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配
