@@ -1,6 +1,10 @@
 import { mkdir } from "node:fs/promises";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { controlAddress, listenControl } from "./control.js";
+import { loadIdentity, type AgentIdentity } from "./identity.js";
+import { PairingCodes } from "./pairing.js";
+import { openSecretStore } from "./secrets.js";
+import { tailscaleName } from "./tailscale.js";
 
 export interface AgentStatus {
   app: "formicand-agent";
@@ -31,9 +35,26 @@ export async function startAgentService(options: { home: string; version: string
     startedAt: new Date().toISOString(),
     home: options.home
   };
-  const server = await listenControl(address, (request, response) => {
+  const store = await openSecretStore(options.home);
+  // Read from the keychain when first needed, not at every start.
+  let identity: Promise<AgentIdentity> | undefined;
+  const pairing = new PairingCodes();
+  async function handle(request: IncomingMessage, response: ServerResponse) {
     if (request.method === "GET" && request.url === "/status") json(response, 200, status);
-    else json(response, 404, { error: "没有这个接口" });
+    else if (request.method === "POST" && request.url === "/pairing") {
+      identity ??= loadIdentity(store).catch((error: unknown) => {
+        identity = undefined;
+        throw error;
+      });
+      const [self, host] = await Promise.all([identity, tailscaleName()]);
+      json(response, 200, pairing.issue(self, host));
+    } else json(response, 404, { error: "没有这个接口" });
+  }
+  const server = await listenControl(address, (request, response) => {
+    handle(request, response).catch((error: unknown) => {
+      console.error(error);
+      json(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    });
   });
   return {
     status,

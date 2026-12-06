@@ -4,6 +4,8 @@ import { RequestInputError } from "../src/kit/request-input-error.js";
 import { AgentAlreadyRunningError, AgentNotRunningError, controlAddress, controlRequest } from "./control.js";
 import { dropInheritedSettings } from "./environment.js";
 import { agentHome } from "./home.js";
+import { PAIRING_MINUTES, type PairingOffer } from "./pairing.js";
+import { terminalQr } from "./qr.js";
 import { changedAgentModel, MODEL_KEY, readAgentModel, saveAgentModel } from "./model.js";
 import { openSecretStore, type SecretStoreKind } from "./secrets.js";
 import { startAgentService, type AgentStatus } from "./service.js";
@@ -16,7 +18,8 @@ const USAGE = `用法：formicand-agent <命令>
   model set     设置模型连接，随后输入 Key（不显示）
                   --base-url <地址>  --model <模型>  --api <接口格式>
                   已设置过的项可以不写
-  model show    查看模型连接`;
+  model show    查看模型连接
+  pair          生成配对码（需要服务在运行）`;
 
 const STORE_NAMES: Record<SecretStoreKind, string> = {
   keychain: "系统钥匙串",
@@ -87,6 +90,15 @@ async function showModel(home: string) {
 Key：${saved ? `已保存在${STORE_NAMES[store.kind]}` : "未设置"}`);
 }
 
+async function pair(home: string) {
+  const offer = (await controlRequest(controlAddress(home), "/pairing", "POST")) as PairingOffer;
+  if (process.stdout.isTTY) console.log(terminalQr(offer.code));
+  console.log(`配对码（${String(PAIRING_MINUTES)} 分钟内有效）：
+${offer.code}
+本机指纹：${offer.fingerprint}
+${"name" in offer.host ? `机器名：${offer.host.name}` : `${offer.host.missing}：配对码里不带机器名，配对时要手动填地址`}`);
+}
+
 async function main(args: string[]) {
   const home = agentHome();
   const [command, action, ...rest] = args;
@@ -94,6 +106,7 @@ async function main(args: string[]) {
   else if (command === "status") await status(home);
   else if (command === "model" && action === "set") await setModel(home, rest);
   else if (command === "model" && action === "show") await showModel(home);
+  else if (command === "pair" && args.length === 1) await pair(home);
   else {
     console.error(USAGE);
     process.exitCode = 2;
