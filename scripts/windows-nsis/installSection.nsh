@@ -1,6 +1,6 @@
 ; Only the installer includes this wrapper. An empty, newly selected directory
-; has no running installed binaries. Preserve the upstream check on upgrades,
-; repairs, nonempty destinations and if anything appeared after customInit.
+; has no running installed binaries. Stop this installation's processes on
+; upgrades, repairs, nonempty destinations and if anything appeared after customInit.
 !macro customCheckAppRunning
   StrCpy $0 1
   ${If} $formicandFreshInstall == 1
@@ -10,8 +10,9 @@
     ${DirState} "$INSTDIR" $0
   ${EndIf}
   ${If} $0 != 0
-    !insertmacro IS_POWERSHELL_AVAILABLE
-    !insertmacro _CHECK_APP_RUNNING
+    ; Upstream declares $pid for its own check when this macro is defined this late.
+    ${GetProcessInfo} 0 $pid $1 $2 $3 $4
+    !insertmacro formicandStopInstalledProcesses $pid
   ${EndIf}
 !macroend
 

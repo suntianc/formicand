@@ -35,9 +35,9 @@ src/domain/             领域类型
 src/gui/、src/security/ 浏览器、窗口操作和执行权限
 scripts/browser-handoff/extension/  两个平台共用的浏览器扩展，_locales/ 保存界面翻译；browser-extension/ 保留 macOS 加载入口
 desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome 应用商店版和随包扩展的本机通信宿主
-scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项
+scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项；安装、卸载前停止从安装目录启动的进程（包括退出窗口后常驻的后端），卸载有文件删不掉时保留卸载登记并返回失败
 scripts/windows-nsis/installer.nsh  Windows 首次安装时在目标卷解压并移动顶层文件和目录
-scripts/windows-nsis/installSection.nsh  空目录首次安装的进程检查，覆盖安装沿用上游检查
+scripts/windows-nsis/installSection.nsh  空目录首次安装跳过进程检查，其余情况停止本安装的进程
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本

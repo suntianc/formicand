@@ -1,5 +1,58 @@
 !define FORMICAND_HANDOFF_DIR "$INSTDIR\resources\browser-handoff"
 
+; Processes started from this installation's files, never the running setup
+; program. The upstream check reads .Count from the pipeline result, which is
+; empty for a single match, so a lone resident backend kept the files open.
+; Exit 0 when none run, 10 when some run, 11 when they did not stop.
+!define FORMICAND_OWNED_PROCESSES `$$ErrorActionPreference = 'Stop'; $$d = $$env:FORMICAND_INSTALL_DIR.TrimEnd('\') + '\'; $$o = [int]$$env:FORMICAND_INSTALL_OWNER; $$q = { Get-CimInstance Win32_Process | Where-Object { $$_.ProcessId -ne $$o -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) } };`
+!define FORMICAND_POWERSHELL `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command`
+!define FORMICAND_FIND_OWNED `${FORMICAND_POWERSHELL} "${FORMICAND_OWNED_PROCESSES} if (@(& $$q).Count) { exit 10 }; exit 0"`
+; Wait until the processes are gone so their executable and module handles are closed.
+!define FORMICAND_STOP_OWNED `${FORMICAND_POWERSHELL} "${FORMICAND_OWNED_PROCESSES} for ($$i = 0; $$i -lt 40; $$i++) { $$p = @(& $$q); if (!$$p.Count) { exit 0 }; foreach ($$x in $$p) { Stop-Process -Id $$x.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 250 }; exit 11"`
+
+!macro formicandProcessEnvironment owner
+  System::Call 'kernel32::SetEnvironmentVariable(t "FORMICAND_INSTALL_OWNER", t "${owner}")'
+  System::Call 'kernel32::SetEnvironmentVariable(t "FORMICAND_INSTALL_DIR", t "$INSTDIR")'
+  ; A setup program started from PowerShell 7 passes on its module path, which
+  ; hides Windows PowerShell's own cmdlets.
+  System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
+!macroend
+
+; The desktop window leaves its backend running on exit, so an uninstall or
+; upgrade usually finds that one process holding Formicand.exe and its modules.
+!macro formicandStopInstalledProcesses owner
+  !insertmacro formicandProcessEnvironment "${owner}"
+  nsExec::Exec `${FORMICAND_FIND_OWNED}`
+  Pop $R0
+  ${If} $R0 == 10
+    ${IfNot} ${isUpdated}
+      ${IfNot} ${Cmd} `MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK`
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${EndIf}
+    DetailPrint "$(appClosing)"
+    ${Do}
+      nsExec::Exec `${FORMICAND_STOP_OWNED}`
+      Pop $R0
+      ${If} $R0 == 0
+        ${Break}
+      ${EndIf}
+      DetailPrint "Formicand processes did not stop ($R0)"
+      ${IfNot} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY`
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${Loop}
+  ${ElseIf} $R0 != 0
+    ; Without a process list, stop this product's executable by name as upstream does.
+    DetailPrint "Formicand could not list running processes ($R0)"
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C taskkill /F /IM "${APP_EXECUTABLE_FILENAME}" /FI "PID ne ${owner}" /FI "USERNAME eq %USERNAME%"`
+    Pop $R0
+    Sleep 2000
+  ${EndIf}
+!macroend
+
 !ifndef BUILD_UNINSTALLER
   Var formicandFreshInstall
   !macro customInit
@@ -59,3 +112,71 @@
     !insertmacro removeFormicandHost "Microsoft\Edge"
   ${EndIf}
 !macroend
+
+!ifdef BUILD_UNINSTALLER
+  !macro customCheckAppRunning
+    System::Call 'kernel32::GetCurrentProcessId()i.r1'
+    !insertmacro formicandStopInstalledProcesses $1
+  !macroend
+
+  ; An uninstaller run in place cannot delete itself; anything else left behind was in use.
+  !macro formicandRemainingEntry result
+    StrCpy ${result} ""
+    ClearErrors
+    FindFirst $R1 $R2 "$INSTDIR\*"
+    ${DoUntil} ${Errors}
+      ${If} $R2 != "."
+      ${AndIf} $R2 != ".."
+      ${AndIf} $R2 != "${UNINSTALL_FILENAME}"
+        StrCpy ${result} $R2
+        ${Break}
+      ${EndIf}
+      FindNext $R1 $R2
+    ${Loop}
+    FindClose $R1
+  !macroend
+
+  ; Upstream removal, then a check: RMDir /r reports nothing, and the section
+  ; would go on to delete the uninstall entry and exit 0 over files still in use.
+  !macro customRemoveFiles
+    ${Do}
+      ; A browser may restart its host from this installation before the
+      ; registration above is removed.
+      System::Call 'kernel32::GetCurrentProcessId()i.r1'
+      !insertmacro formicandProcessEnvironment $1
+      nsExec::Exec `${FORMICAND_STOP_OWNED}`
+      Pop $R0
+      ${If} ${isUpdated}
+        CreateDirectory "$PLUGINSDIR\old-install"
+        Push ""
+        Call un.atomicRMDir
+        Pop $R0
+        ${If} $R0 != 0
+          DetailPrint "File is busy, aborting: $R0"
+          Push ""
+          Call un.restoreFiles
+          Pop $R0
+          Abort `Can't rename "$INSTDIR" to "$PLUGINSDIR\old-install".`
+        ${EndIf}
+      ${EndIf}
+      SetOutPath $TEMP
+      RMDir /r $INSTDIR
+      !insertmacro formicandRemainingEntry $R0
+      ${If} $R0 == ""
+        ${Break}
+      ${EndIf}
+      DetailPrint "Formicand could not remove $INSTDIR\$R0"
+      ; One-click uninstall turns silent after its prompts; still ask unless /S was given.
+      ClearErrors
+      ${GetParameters} $R1
+      ${GetOptions} $R1 "/S" $R2
+      ${If} ${Errors}
+      ${AndIf} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" IDRETRY`
+        ${Continue}
+      ${EndIf}
+      ; Keep the uninstall entry so the remaining files can still be removed.
+      SetErrorLevel 1
+      Quit
+    ${Loop}
+  !macroend
+!endif

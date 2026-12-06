@@ -17,13 +17,43 @@ const layouts = {
   linux: ["linux-unpacked", "formicand", "resources/app"]
 };
 
-export async function runPackagedSmoke() {
+async function packagedApp() {
   const layout = layouts[process.platform];
   if (!layout) throw new Error(`Unsupported desktop smoke platform: ${process.platform}`);
   const [directory, executable, application] = layout;
   const candidate = resolve(process.env.FORMICAND_DESKTOP_APP || join(".tmp/release", directory));
-  const executablePath = join(candidate, executable);
-  const appRoot = await realpath(join(candidate, application));
+  return {
+    executablePath: join(candidate, executable),
+    appRoot: await realpath(join(candidate, application))
+  };
+}
+
+/**
+ * Quit the installed desktop the way a person does and leave its backend running,
+ * so an uninstall can be checked against that resident process.
+ */
+export async function leaveResidentBackend(record) {
+  const { executablePath } = await packagedApp();
+  const root = await mkdtemp(join(tmpdir(), "formicand-resident-"));
+  const data = join(root, "data");
+  const native = await electron.launch({
+    executablePath,
+    env: desktopSmokeEnvironment({ data }),
+    timeout: 90000
+  });
+  try {
+    const page = await dashboardWindow(native);
+    await expect(page.locator("#composer-input")).toBeAttached({ timeout: 90000 });
+  } finally {
+    await quitDesktop(native);
+  }
+  const instance = JSON.parse(await readFile(join(data, "runtime", "backend-instance.json"), "utf8"));
+  process.kill(instance.pid, 0);
+  await writeFile(record, JSON.stringify({ root, pid: instance.pid }));
+}
+
+export async function runPackagedSmoke() {
+  const { executablePath, appRoot } = await packagedApp();
   const manifest = JSON.parse(await readFile(join(appRoot, "package.json"), "utf8"));
   assert.deepEqual(manifest.formicandDesktopTarget, { platform: process.platform, arch: process.arch });
   const helpers = (await readdir(join(appRoot, "dist/src/gui"))).filter((name) =>
