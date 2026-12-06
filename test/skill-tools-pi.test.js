@@ -131,7 +131,7 @@ test(
     assert.equal(questions.length, 1);
     assert.equal(questions[0].question, "安装技能：fixture-skill");
     assert.deepEqual(questions[0].options, ["确认安装", "拒绝"]);
-    assert.deepEqual(questions[0].recommended, [1], "a timeout does not install");
+    assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
     assert.deepEqual(questions[0].proposal, {
       kind: "skill",
       source: "../source/fixture-skill",
@@ -181,7 +181,7 @@ test(
     assert.equal(questions.length, 1);
     assert.equal(questions[0].question, "从索引移除技能：fixture-skill");
     assert.deepEqual(questions[0].options, ["确认移除", "拒绝"]);
-    assert.deepEqual(questions[0].recommended, [1], "a timeout changes nothing");
+    assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
     assert.deepEqual(questions[0].proposal, {
       kind: "skill_removal",
       action: "remove",

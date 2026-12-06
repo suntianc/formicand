@@ -164,7 +164,7 @@ test(
     assert.equal(questions.length, 1);
     assert.equal(questions[0].question, "添加 MCP 服务：fixture-echo");
     assert.deepEqual(questions[0].options, ["确认添加", "拒绝"]);
-    assert.deepEqual(questions[0].recommended, [1], "a timeout adds nothing");
+    assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
     assert.deepEqual(questions[0].proposal, {
       kind: "mcp",
       name: "fixture-echo",
@@ -238,7 +238,7 @@ test(
     assert.equal(questions.length, 1);
     assert.equal(questions[0].question, "删除 MCP 服务：fixture-echo");
     assert.deepEqual(questions[0].options, ["确认删除", "拒绝"]);
-    assert.deepEqual(questions[0].recommended, [1], "a timeout keeps it");
+    assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
     assert.deepEqual(questions[0].proposal, {
       kind: "mcp_removal",
       name: "fixture-echo",
