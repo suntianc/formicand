@@ -124,7 +124,12 @@ export function configuredContextWindow(env: NodeJS.ProcessEnv = process.env): n
   );
 }
 
-function positiveCappedEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, cap: number): number {
+export function positiveCappedEnv(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: number,
+  cap: number
+): number {
   const raw = env[name];
   if (raw === undefined || raw.trim() === "") return fallback;
   const value = Number(raw);

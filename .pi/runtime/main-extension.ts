@@ -365,6 +365,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       ? parseMainRequestModel(process.env.FORMICAND_MAIN_RETRY_MODEL)
       : createFormicandModel({
           baseUrl,
+          connectionId: process.env.FORMICAND_CONNECTION_ID,
           api: configuredModelApi(runtimeEnv),
           model: modelId,
           maxTokens: configuredMainMaxTokens(runtimeEnv),

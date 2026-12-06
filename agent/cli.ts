@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { AgentAlreadyRunningError, AgentNotRunningError, controlAddress, controlRequest } from "./control.js";
+import { dropInheritedSettings } from "./environment.js";
 import { agentHome } from "./home.js";
 import { startAgentService, type AgentStatus } from "./service.js";
 
@@ -46,6 +47,7 @@ async function main(command: string | undefined) {
   }
 }
 
+dropInheritedSettings(process.env);
 main(process.argv[2]).catch((error: unknown) => {
   if (error instanceof AgentAlreadyRunningError || error instanceof AgentNotRunningError)
     console.error(error.message);

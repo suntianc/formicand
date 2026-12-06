@@ -12,10 +12,7 @@ import { modelsDevModel } from "./models-dev.js";
 import { requestBaseUrl } from "./connection-profile.js";
 
 /** Distinguish service/account contexts even when both advertise the same model ID. */
-export function formicandProviderId(
-  baseUrl: string,
-  connectionId = process.env.FORMICAND_CONNECTION_ID
-): string {
+export function formicandProviderId(baseUrl: string, connectionId: string | undefined): string {
   if (!connectionId) return "formicand-glm"; // Existing CLI integrations retain their provider name.
   const endpoint = requestBaseUrl(baseUrl);
   return `formicand-${createHash("sha256")
@@ -27,7 +24,8 @@ export function formicandProviderId(
 /** Main, delegated sessions and connection probes use the same provider declaration. */
 export function createFormicandModel(options: {
   baseUrl: string;
-  connectionId?: string;
+  /** The saved connection; undefined keeps the provider name older sessions recorded. */
+  connectionId: string | undefined;
   api?: FormicandModelApi;
   model?: string;
   maxTokens?: number;
