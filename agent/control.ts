@@ -78,15 +78,30 @@ export async function listenControl(address: string, handler: RequestListener): 
   return server;
 }
 
-export function controlRequest(address: string, path: string): Promise<unknown> {
+/** The service answers failures with {"error": "..."}; anything else is shown as it came. */
+function serviceError(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown };
+    if (typeof parsed.error === "string") return parsed.error;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return body;
+}
+
+export function controlRequest(
+  address: string,
+  path: string,
+  method: "GET" | "POST" = "GET"
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const outgoing = request({ socketPath: address, path, method: "GET" }, (response) => {
+    const outgoing = request({ socketPath: address, path, method }, (response) => {
       let body = "";
       response.setEncoding("utf8");
       response.on("data", (chunk: string) => (body += chunk));
       response.on("end", () => {
         if (response.statusCode !== 200) {
-          reject(new Error(`personal Agent 返回 ${String(response.statusCode)}：${body}`));
+          reject(new Error(`personal Agent 返回 ${String(response.statusCode)}：${serviceError(body)}`));
           return;
         }
         try {

@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { access, constants, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findExecutable } from "./executable.js";
 
 /** Where the secrets of one data home live; each data home keeps its own. */
 export type SecretStoreKind = "keychain" | "windows" | "secret-tool" | "file";
@@ -173,19 +174,6 @@ function secretToolStore(home: string, command: string): SecretStore {
   };
 }
 
-async function onPath(command: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    const candidate = join(directory, command);
-    try {
-      await access(candidate, constants.X_OK);
-      return candidate;
-    } catch (error) {
-      if (!notFound(error) && (error as NodeJS.ErrnoException).code !== "EACCES") throw error;
-    }
-  }
-  return undefined;
-}
-
 /**
  * The system keychain where there is one: macOS keychain, Windows data
  * protection, a Linux desktop keyring. Containers and machines without a
@@ -212,6 +200,6 @@ export async function openSecretStore(
       (data) => runHelper(host, ["secret", "protect"], data),
       (data) => runHelper(host, ["secret", "unprotect"], data)
     );
-  const secretTool = env.DBUS_SESSION_BUS_ADDRESS ? await onPath("secret-tool", env) : undefined;
+  const secretTool = env.DBUS_SESSION_BUS_ADDRESS ? await findExecutable("secret-tool", env) : undefined;
   return secretTool ? secretToolStore(home, secretTool) : fileStore("file", home, "", plain, plain);
 }

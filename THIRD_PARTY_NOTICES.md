@@ -62,6 +62,10 @@ HTTP proxy transport uses `undici` 8.13.1 under the [MIT license](https://github
 
 PNG cropping and resizing use the pure JavaScript `pngjs` `7.0.0` package, distributed as a App production dependency with its complete [MIT license](https://registry.npmjs.org/pngjs/-/pngjs-7.0.0.tgz). Source: [pngjs v7.0.0](https://github.com/pngjs/pngjs/tree/v7.0.0). `@types/pngjs` `6.0.5` is a development-only type dependency.
 
+personal Agent 的配对二维码使用零依赖的 `uqr` `0.1.3` 编码，随生产依赖分发，保留其完整 [MIT 许可证](https://registry.npmjs.org/uqr/-/uqr-0.1.3.tgz)。来源为 [unjs/uqr](https://github.com/unjs/uqr)。
+
+The personal Agent encodes its pairing QR codes with the dependency-free `uqr` `0.1.3` package, distributed as a production dependency with its complete [MIT license](https://registry.npmjs.org/uqr/-/uqr-0.1.3.tgz). Source: [unjs/uqr](https://github.com/unjs/uqr).
+
 项目数据的 PostgreSQL 适配器使用 `pg`（node-postgres）`8.23.1`，随 App 生产依赖分发，保留其 [MIT 许可证](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz)。来源为 [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1)。数据库连接属于运行配置，源码和发行包不包含真实数据库凭据。
 
 The project data PostgreSQL adapter uses `pg` (node-postgres) `8.23.1`, distributed as a App production dependency with its [MIT license](https://registry.npmjs.org/pg/-/pg-8.23.1.tgz). Source: [node-postgres v8.23.1](https://github.com/brianc/node-postgres/tree/v8.23.1). Database connections are runtime configuration; the source and released packages carry no real database credential.
