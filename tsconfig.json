@@ -11,5 +11,5 @@
     "sourceMap": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "web/assets/agent-names.js"]
+  "include": ["src/**/*.ts", "agent/**/*.ts", "test/**/*.ts", "web/assets/agent-names.js"]
 }

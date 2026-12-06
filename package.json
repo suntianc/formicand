@@ -15,7 +15,7 @@
     "test:perf": "playwright test --config playwright.perf.config.js",
     "check:js": "tsc -p tsconfig.checked-js.json",
     "check:extensions": "tsc -p tsconfig.extensions.json",
-    "lint": "eslint src web desktop scripts .pi e2e --max-warnings=0",
+    "lint": "eslint src agent web desktop scripts .pi e2e --max-warnings=0",
     "desktop:pack": "npm run desktop:prepare && node scripts/package-desktop.mjs pack",
     "desktop:dist": "npm run desktop:prepare && node scripts/package-desktop.mjs dist",
     "test:desktop": "npm run build:full && node scripts/desktop-smoke.mjs",

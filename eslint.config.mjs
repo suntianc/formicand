@@ -234,7 +234,7 @@ export default [
     rules: { "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }] }
   },
   {
-    files: ["src/**/*.ts", ".pi/**/*.ts"],
+    files: ["src/**/*.ts", ".pi/**/*.ts", "agent/**/*.ts"],
     languageOptions: { parser: tseslint.parser, globals: globals.node },
     rules: {
       "no-debugger": "error",
@@ -245,7 +245,7 @@ export default [
     plugins: { "@typescript-eslint": tseslint.plugin }
   },
   {
-    files: ["src/**/*.ts", ".pi/**/*.ts"],
+    files: ["src/**/*.ts", ".pi/**/*.ts", "agent/**/*.ts"],
     languageOptions: {
       parserOptions: { project: "./tsconfig.extensions.json", tsconfigRootDir: import.meta.dirname }
     },
@@ -259,7 +259,14 @@ export default [
     }
   },
   {
-    files: ["src/**/*.ts", ".pi/**/*.ts", "web/**/*.js", "desktop/**/*.cjs", "scripts/**/*.mjs"],
+    files: [
+      "src/**/*.ts",
+      ".pi/**/*.ts",
+      "agent/**/*.ts",
+      "web/**/*.js",
+      "desktop/**/*.cjs",
+      "scripts/**/*.mjs"
+    ],
     rules: { "no-restricted-syntax": ["error", ...discardedErrors] }
   },
   {
@@ -344,7 +351,14 @@ export default [
     }
   },
   {
-    files: ["src/**/*.ts", ".pi/**/*.ts", "scripts/**/*.mjs", "web/**/*.js", "desktop/**/*.cjs"],
+    files: [
+      "src/**/*.ts",
+      ".pi/**/*.ts",
+      "agent/**/*.ts",
+      "scripts/**/*.mjs",
+      "web/**/*.js",
+      "desktop/**/*.cjs"
+    ],
     plugins: { formicand: formicandRules },
     rules: { "formicand/pi-import-boundary": "error" }
   },
@@ -362,7 +376,7 @@ export default [
     rules: { "formicand/application-boundary": "error" }
   },
   {
-    files: ["src/**/*.ts", ".pi/**/*.ts"],
+    files: ["src/**/*.ts", ".pi/**/*.ts", "agent/**/*.ts"],
     rules: { "@typescript-eslint/no-unused-vars": ["error", { args: "none", varsIgnorePattern: "^_" }] }
   },
   {

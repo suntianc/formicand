@@ -1,0 +1,107 @@
+import { createHash } from "node:crypto";
+import { chmod, unlink } from "node:fs/promises";
+import { createServer, request, type RequestListener, type Server } from "node:http";
+import { connect } from "node:net";
+import { join } from "node:path";
+
+/**
+ * Local commands reach the running service through a Unix socket in its data
+ * home, or a named pipe on Windows. Only the owning user can open either, so
+ * this channel needs no token; nothing on it is reachable over the network.
+ */
+export function controlAddress(home: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") {
+    const address = join(home, "agent.sock");
+    // Unix socket paths are capped near 104 bytes and a longer one is silently cut short.
+    if (Buffer.byteLength(address) > 103) throw new Error(`personal Agent 数据目录的路径太长：${home}`);
+    return address;
+  }
+  // Windows paths are case-insensitive: one data home must name one pipe.
+  const id = createHash("sha256").update(home.toLowerCase()).digest("hex").slice(0, 24);
+  return `\\\\.\\pipe\\formicand-agent-${id}`;
+}
+
+export class AgentAlreadyRunningError extends Error {}
+export class AgentNotRunningError extends Error {}
+
+function code(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException).code;
+}
+
+function listen(server: Server, address: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(address, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+}
+
+/** Whether a live service answers on the address. */
+function answers(address: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(address);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", (error) => {
+      if (code(error) === "ECONNREFUSED" || code(error) === "ENOENT") resolve(false);
+      else reject(error);
+    });
+  });
+}
+
+/**
+ * Holding the control address is what makes a service the only one for its
+ * data home: the address stays taken while its owner lives.
+ */
+export async function listenControl(address: string, handler: RequestListener): Promise<Server> {
+  const server = createServer(handler);
+  try {
+    await listen(server, address);
+  } catch (error) {
+    if (code(error) !== "EADDRINUSE") throw error;
+    if (await answers(address)) throw new AgentAlreadyRunningError("这个数据目录已有 personal Agent 在运行");
+    // A killed service leaves its Unix socket file behind; nothing answers it, so it can be replaced.
+    await unlink(address);
+    await listen(server, address);
+  }
+  try {
+    // The data home may already exist with wider permissions; the socket itself stays the owner's.
+    if (!address.startsWith("\\\\.\\pipe\\")) await chmod(address, 0o600);
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+  return server;
+}
+
+export function controlRequest(address: string, path: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const outgoing = request({ socketPath: address, path, method: "GET" }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (body += chunk));
+      response.on("end", () => {
+        if (response.statusCode !== 200) {
+          reject(new Error(`personal Agent 返回 ${String(response.statusCode)}：${body}`));
+          return;
+        }
+        try {
+          resolve(JSON.parse(body));
+        } catch (error) {
+          reject(new Error(`personal Agent 返回的不是 JSON：${String(error)}`));
+        }
+      });
+      response.on("error", reject);
+    });
+    outgoing.once("error", (error) => {
+      if (code(error) === "ECONNREFUSED" || code(error) === "ENOENT")
+        reject(new AgentNotRunningError("personal Agent 没有运行"));
+      else reject(error);
+    });
+    outgoing.end();
+  });
+}

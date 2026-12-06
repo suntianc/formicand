@@ -68,14 +68,14 @@ test("capability packages, Formicand and the personal Agent never import each ot
     ["web/app.js", "../agent/server.js", 1],
     ["scripts/start-pi.mjs", "../agent/server.js", 1],
     // The personal Agent uses capability packages and its own code only.
-    ["agent/server.ts", "./brain.js", 0],
-    ["agent/server.ts", "../src/kit/model/model-profile.js", 0],
-    ["agent/server.ts", "../dist/src/kit/model/model-profile.js", 0],
-    ["agent/server.ts", "../src/runtime/runtime-settings.js", 1],
-    ["agent/server.ts", "../src/dashboard/application.js", 1],
-    ["agent/server.ts", "../dist/src/workspace/workspace-store.js", 1],
-    ["agent/server.ts", "../.pi/runtime/helpers.ts", 1],
-    ["agent/server.ts", "../web/app.js", 1]
+    ["agent/service.ts", "./brain.js", 0],
+    ["agent/service.ts", "../src/kit/model/model-profile.js", 0],
+    ["agent/service.ts", "../dist/src/kit/model/model-profile.js", 0],
+    ["agent/service.ts", "../src/runtime/runtime-settings.js", 1],
+    ["agent/service.ts", "../src/dashboard/application.js", 1],
+    ["agent/service.ts", "../dist/src/workspace/workspace-store.js", 1],
+    ["agent/service.ts", "../.pi/runtime/helpers.ts", 1],
+    ["agent/service.ts", "../web/app.js", 1]
   ];
   for (const [file, target, expected] of cases) {
     const source = `import { example } from "${target}";`;

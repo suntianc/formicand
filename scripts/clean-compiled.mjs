@@ -30,7 +30,7 @@ export async function cleanCompiled(root = repositoryRoot) {
       }
     }
   }
-  for (const directory of ["dist/src", "dist/test", "dist/web"]) await visit(directory);
+  for (const directory of ["dist/src", "dist/agent", "dist/test", "dist/web"]) await visit(directory);
   return removed.sort();
 }
 
