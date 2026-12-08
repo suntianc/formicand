@@ -28,10 +28,10 @@ scripts/                构建、打包、开发启动、测试和文档检查
 src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
-src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录
+src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录；session/ 是上下文换窗：交接摘要请求、交接页（各应用传入自己的记录）、清旧工具结果和大结果存档，由各自的 Pi 扩展注册
 agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status|pair|chat），数据在 ~/.formicand-agent。pair 向运行中的服务要配对码：本机长期 X25519 公钥、5 分钟内有效的一次性口令、Tailscale 机器名，终端里同时画出二维码
 agent/native/           personal Agent 的原生程序：macOS 用 Swift 存取钥匙串（formicand-agent-host），菜单栏图标 formicand-agent-menu 点开配对窗口（agent/window/ 的页面，经本机通道向服务要数据，--background 只显示图标）；Windows 用 C# 调系统数据保护，托盘图标 formicand-agent-menu.exe 用 WebView2 打开同一个页面（构建时按版本和 SHA-512 从 nuget.org 下载 WebView2 SDK，缓存在 .tmp/webview2）。由 npm run build:agent-host 编到 dist/agent/native；Linux 用 secret-tool，没有钥匙串时（含 FORMICAND_AGENT_SECRET_STORE=file）存成只有本用户可读的文件。node dist/agent/cli.js model set|show 设置和查看模型连接，Key 不落 model.json
-agent/brain/            personal Agent 的大脑：服务拉起并看管一个 Pi 进程（RPC 模式，--continue 接着 ~/.formicand-agent/brain/sessions 里最新的会话），进程崩了从 1 秒起翻倍等待后重启，换模型等当前一轮结束再重启；所有消息排队进这一个会话，外面套 <message from via at> 标明来源和时间。模型和 Key 经环境变量交给 extension.ts 注册，Key 读完就从环境里删掉；不加载 Pi 自己发现的扩展、技能和上下文文件，暂时不给工具。服务接口 GET /brain、GET /brain/events（每行一个 JSON 的事件流）、POST /brain/messages，chat 命令走这几个接口
+agent/brain/            personal Agent 的大脑：服务拉起并看管一个 Pi 进程（RPC 模式，--continue 接着 ~/.formicand-agent/brain/sessions 里最新的会话），进程崩了从 1 秒起翻倍等待后重启，换模型等当前一轮结束再重启；所有消息排队进这一个会话，外面套 <message from via at> 标明来源和时间。模型和 Key 经环境变量交给 extension.ts 注册，Key 读完就从环境里删掉；上下文快满时用能力包的换窗交接，交接页是模型写的总结加收到的原话；不加载 Pi 自己发现的扩展、技能和上下文文件，暂时不给工具。服务接口 GET /brain、GET /brain/events（每行一个 JSON 的事件流）、POST /brain/messages，chat 命令走这几个接口
 src/tools/              文件、命令、后台任务、联网等工具的实现
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配

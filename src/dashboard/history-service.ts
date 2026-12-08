@@ -8,7 +8,7 @@ import {
   type HistoryRead,
   type HistorySearch
 } from "../runtime/session-history.js";
-import { sessionDataDirectory } from "../runtime/session-tool-results.js";
+import { sessionDataDirectory } from "../kit/session/tool-results.js";
 import { HttpError } from "./http.js";
 
 interface ProjectSession {

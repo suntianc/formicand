@@ -4,7 +4,7 @@ import { atomicWrite } from "../storage/atomic-file.js";
 import { writeJsonSnapshot } from "../storage/snapshot-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { latestWindow, windowDetails } from "./session-handoff.js";
+import { latestWindow, windowDetails } from "../kit/session/context-handoff.js";
 
 /**
  * The current Task state Main's runtime adds as a text block to the newest

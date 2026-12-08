@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deleteProvider } from "../dist/src/runtime/model-providers.js";
-import { withFallbackModel } from "../dist/src/runtime/session-summary.js";
+import { withFallbackModel } from "../dist/src/kit/session/handoff-summary.js";
 import { extractTitle } from "../dist/src/runtime/session-title.js";
 import {
   parseUtilityModel,

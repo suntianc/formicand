@@ -1,7 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { MODEL_KEY, readAgentModel } from "../model.js";
 import type { SecretStore } from "../secrets.js";
@@ -39,6 +40,13 @@ interface Waiting {
   source: MessageSource;
   at: Date;
 }
+
+/**
+ * Pi's own settings for the brain, written at each start: retry a failed
+ * model request five times, and prepare the smallest cut when the window
+ * fills, so the extension's handoff decides what stays.
+ */
+const PI_SETTINGS = `${JSON.stringify({ retry: { maxRetries: 5 }, compaction: { keepRecentTokens: 1 } }, null, 2)}\n`;
 
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 5 * 60_000;
@@ -118,6 +126,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     await Promise.all(
       Object.values(launch.paths).map((path) => mkdir(path, { recursive: true, mode: 0o700 }))
     );
+    await writeFile(join(launch.paths.piDirectory, "settings.json"), PI_SETTINGS, { mode: 0o600 });
     this.setState("starting");
     const child = spawn(process.execPath, launch.args, {
       cwd: launch.cwd,

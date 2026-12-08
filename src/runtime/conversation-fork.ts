@@ -3,7 +3,7 @@ import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { currentMainSession } from "./main-message-edit.js";
 import { mainContextPaths, persistMainSessionContext } from "./main-context.js";
-import { copyToolResultArchives, sessionDataDirectory } from "./session-tool-results.js";
+import { copyToolResultArchives, sessionDataDirectory } from "../kit/session/tool-results.js";
 
 /**
  * Copy one conversation's history, up to and including one reply, into

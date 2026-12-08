@@ -5,7 +5,7 @@ import {
   archivedToolResultPath,
   readArchivedToolResult,
   type ArchivedToolResult
-} from "./session-tool-results.js";
+} from "../kit/session/tool-results.js";
 
 export type HistoryRole = "user" | "assistant" | "toolResult" | "custom";
 export const HISTORY_PAGE_CHARS = 16_000;

@@ -1,21 +1,27 @@
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
-import { truncateToolText } from "./tool-output.js";
+import { truncateToolText } from "../tool-output.js";
 
 /**
  * The model-written part of a context window handoff.
  *
  * When a window is replaced, the model summarizes the conversation it is
  * leaving: requests, constraints, decisions, files, errors, what is done and
- * what comes next. The program keeps what records already hold exactly (the
- * user's own messages, the development record, outstanding work, the session
- * notes) and places them beside the summary, so the summary need not repeat
- * them. Modeled on Claude Code's compaction prompt and Codex's handoff.
+ * what comes next. The application keeps what its records already hold
+ * exactly (the user's own messages, and whatever else it tracks) and places
+ * them beside the summary, so the summary need not repeat them. Modeled on
+ * Claude Code's compaction prompt and Codex's handoff.
  */
 
 export const SUMMARY_SYSTEM_PROMPT =
   "You write the handoff summary for an agent whose context window is being replaced. Do not continue the conversation, answer its questions or call tools. Output only the analysis and the summary.";
 
-export const SUMMARY_INSTRUCTIONS = `Write a handoff summary of the conversation above for the same agent, which continues the work in a new context window. Next to your summary it will see the user's messages verbatim, the development record, outstanding delegated work and questions, and its own session notes, so do not copy those; record what only the conversation shows.
+/**
+ * What the model is asked for. `records` names what the new window shows
+ * beside the summary, such as "the user's messages verbatim".
+ */
+export const summaryInstructions = (
+  records: string
+) => `Write a handoff summary of the conversation above for the same agent, which continues the work in a new context window. Next to your summary it will see ${records}, so do not copy those; record what only the conversation shows.
 
 First think it through in <analysis> tags: go through the conversation in order and note each request and correction from the user, what was done, the decisions and their reasons, the files involved, and the errors and how they were fixed. Check that nothing the next step depends on is missing.
 
@@ -30,10 +36,6 @@ Then write the summary in <summary> tags with these sections:
 8. Next step: the next action, in line with the user's latest request. Quote the latest messages where it removes doubt. Omit this section when the work is finished.
 
 Be concise. Keep exact identifiers, numbers and error messages.`;
-
-/** The opening of a new window's first message: what it is and where the rest lives. */
-export const HANDOFF_INTRO =
-  "This session continues from an earlier context window. The summary below covers the earlier work; the full earlier conversation and tool results remain available through search_history and read_history. Continue from where the work stopped without redoing what is done.";
 
 /** The summary block from the model's reply; the analysis is discarded. */
 export function extractSummary(reply: string): string | undefined {
@@ -60,6 +62,8 @@ export async function writeHandoffSummary(
   transcript: string,
   contextWindow: number,
   complete: SummaryCompletion,
+  /** From `summaryInstructions`. */
+  instructions: string,
   signal?: AbortSignal
 ): Promise<string | undefined> {
   try {
@@ -75,7 +79,7 @@ export async function writeHandoffSummary(
             content: [
               {
                 type: "text",
-                text: `<conversation>\n${conversation}\n</conversation>\n\n${SUMMARY_INSTRUCTIONS}`
+                text: `<conversation>\n${conversation}\n</conversation>\n\n${instructions}`
               }
             ],
             timestamp: Date.now()

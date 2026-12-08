@@ -105,6 +105,7 @@ Pi 包（`@earendil-works/pi-*`）的运行时导入只允许出现在持有 Pi 
 - 目录：`.pi/`（扩展和工具）、`scripts/`（启动器）。
 - 模型配置：`src/kit/model/connection-test.ts`、`src/kit/model/model-cache.ts`、`src/kit/model/model-levels.ts`、`src/kit/model/model-profile.ts`、`src/kit/model/model-provider.ts`、`src/runtime/main-request-retry.ts`、`src/runtime/model-request-recording.ts`、`src/runtime/role-completion.ts`。
 - Main 会话文件读写（Main 不在运行时由后端改写会话，用于编辑重发、分叉和离线换窗）：`src/runtime/conversation-fork.ts`、`src/runtime/main-message-edit.ts`。
+- 上下文窗口（两个应用的 Pi 扩展共用的换窗交接、清旧工具结果和大结果存档）：`src/kit/session/context-windows.ts`。
 
 Pi 包内部深路径（例如 `@earendil-works/pi-ai/api/...`）只允许模型配置模块导入。这样升级 Pi 时，只需排查清单里的模块。
 

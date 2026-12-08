@@ -6,7 +6,7 @@ import {
   readMessageVersions,
   versionRuntimeEvents
 } from "../runtime/main-message-edit.js";
-import { conversationWindows } from "../runtime/session-handoff.js";
+import { conversationWindows } from "../kit/session/context-handoff.js";
 import {
   messagesWithRuntimeHistory,
   orderStartupSteering,

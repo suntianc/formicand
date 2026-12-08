@@ -25,7 +25,9 @@ export const piDependencyBoundary = {
       "src/runtime/role-completion.ts"
     ],
     // Main 会话文件读写：后端在 Main 未运行时改写 Pi 会话文件。
-    mainSessionFiles: ["src/runtime/conversation-fork.ts", "src/runtime/main-message-edit.ts"]
+    mainSessionFiles: ["src/runtime/conversation-fork.ts", "src/runtime/main-message-edit.ts"],
+    // 上下文窗口：两个应用的 Pi 扩展共用的换窗交接、清旧工具结果和大结果存档。
+    contextWindows: ["src/kit/session/context-windows.ts"]
   }
 };
 

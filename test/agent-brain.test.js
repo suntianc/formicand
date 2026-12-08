@@ -6,7 +6,10 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { controlAddress, controlRequest } from "../dist/agent/control.js";
+import { createServer } from "node:http";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
+import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
+import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 
 const cli = resolve("dist/agent/cli.js");
 // A short root: Unix socket paths are capped near 104 bytes, and test temp roots are long.
@@ -111,6 +114,75 @@ test("the brain keeps one session for the owner's messages and continues it afte
     child.kill("SIGTERM");
     assert.equal(await exited, 0);
     assert.throws(() => process.kill(after, 0), { code: "ESRCH" });
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/** A Chat Completions service whose replies report the token usage `reply` gives. */
+async function usageModel(reply) {
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const body = JSON.parse(await readFixtureRequestBody(request));
+    requests.push(body);
+    const { text, promptTokens } = reply(body, requests.length);
+    const chunk = (value) =>
+      `data: ${JSON.stringify({ id: "u", object: "chat.completion.chunk", created: 1, model: body.model, ...value })}\n\n`;
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(
+      chunk({ choices: [{ index: 0, delta: { content: text }, finish_reason: null }] }) +
+        chunk({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) +
+        chunk({
+          choices: [],
+          usage: { prompt_tokens: promptTokens, completion_tokens: 10, total_tokens: promptTokens + 10 }
+        }) +
+        "data: [DONE]\n\n"
+    );
+  });
+  const port = await listenOnFixtureHttpPort(server);
+  return {
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    requests,
+    close: () => new Promise((resolve) => server.close(resolve))
+  };
+}
+
+test("a full window hands over to a new one with a summary and the messages", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const summaryRequest = (body) => /handoff summary/.test(body.messages[0].content);
+  // The first reply fills the default 256K window; the summary request gets a summary.
+  const model = await usageModel((body, count) =>
+    summaryRequest(body)
+      ? { text: "<analysis>…</analysis><summary>主人在问天气。</summary>", promptTokens: 1_000 }
+      : { text: `回答 ${count}`, promptTokens: count === 1 ? 250_000 : 2_000 }
+  );
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "unknown-model",
+      apiKey: "sk-brain"
+    });
+    await chat(env, ["今天天气怎么样"]);
+    await chat(env, ["那明天呢"]);
+    assert.equal(model.requests.filter(summaryRequest).length, 1);
+    const last = model.requests.at(-1);
+    const page = last.messages.find((message) => message.role === "user").content[0].text;
+    assert.match(page, /# Context window handoff\n\nThis conversation continues/);
+    assert.match(page, /## Summary\n主人在问天气。/);
+    assert.match(page, /## User messages\nUser #1\n<message from="owner"[^>]*>\n今天天气怎么样/);
+    assert.match(userTexts(last).at(-1), /那明天呢/);
   } finally {
     child.kill("SIGKILL");
     await exited;

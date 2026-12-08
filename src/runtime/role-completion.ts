@@ -4,7 +4,7 @@ import { createModels, createProvider } from "@earendil-works/pi-ai";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { createFormicandModel } from "../kit/model/model-profile.js";
 import type { ResolvedModelRole } from "./role-models.js";
-import type { SummaryCompletion } from "./session-summary.js";
+import type { SummaryCompletion } from "../kit/session/handoff-summary.js";
 
 /**
  * One request to a resolved role's model from the Dashboard itself, for work

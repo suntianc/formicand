@@ -1,4 +1,4 @@
-import type { SummaryCompletion } from "./session-summary.js";
+import type { SummaryCompletion } from "../kit/session/handoff-summary.js";
 
 /**
  * A short title for a new conversation, written by a model from its first

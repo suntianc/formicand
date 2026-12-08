@@ -15,7 +15,7 @@ import { cuaProgressFixture } from "./cua-progress-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
 import { protocolStream } from "./model-protocol-fixture.mjs";
 import { mainInputPath, saveMainInput } from "../dist/src/runtime/main-continuation.js";
-import { SUMMARY_SYSTEM_PROMPT } from "../dist/src/runtime/session-summary.js";
+import { SUMMARY_SYSTEM_PROMPT } from "../dist/src/kit/session/handoff-summary.js";
 import { createImageArchive } from "../dist/src/tools/image-archive.js";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { withoutMainState } from "./fixtures/main-state.mjs";

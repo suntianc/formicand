@@ -12,7 +12,7 @@ import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
 import { projectExecutionIsAlive } from "../workspace/project-execution.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
 import type { roleCompletion } from "../runtime/role-completion.js";
-import { withFallbackModel, type SummaryModel } from "../runtime/session-summary.js";
+import { withFallbackModel, type SummaryModel } from "../kit/session/handoff-summary.js";
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { now, type TaskRecord } from "../domain/types.js";
 import { type RunServicePorts, type SerializeTask } from "./run-service-contracts.js";
