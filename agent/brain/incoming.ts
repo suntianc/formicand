@@ -1,0 +1,38 @@
+import { RequestInputError } from "../../src/kit/request-input-error.js";
+
+/**
+ * Where a message came from. The brain keeps one session for everyone, so
+ * every message carries its source; for now only the owner talks to it.
+ */
+export interface MessageSource {
+  from: "owner";
+  /** How the owner reached it: the local `chat` command, the window or a paired client. */
+  via: "terminal";
+}
+
+export const MAX_MESSAGE_CHARS = 32_000;
+
+export function parseMessageText(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new RequestInputError("消息不能为空");
+  if (value.length > MAX_MESSAGE_CHARS)
+    throw new RequestInputError(`消息太长，最多 ${String(MAX_MESSAGE_CHARS)} 个字`);
+  return value;
+}
+
+function localTime(date: Date): string {
+  const offset = -date.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const pad = (value: number) => String(Math.floor(Math.abs(value))).padStart(2, "0");
+  const local = new Date(date.getTime() + offset * 60_000).toISOString().slice(0, 16).replace("T", " ");
+  return `${local} ${sign}${pad(offset / 60)}:${pad(offset % 60)}`;
+}
+
+/**
+ * The text the brain sees: the message in an envelope naming its source and
+ * time. A closing tag inside the text is broken up so it cannot end the
+ * envelope early.
+ */
+export function envelope(text: string, source: MessageSource, at: Date): string {
+  const body = text.replace(/<\/message/gi, "<\\/message");
+  return `<message from="${source.from}" via="${source.via}" at="${localTime(at)}">\n${body}\n</message>`;
+}

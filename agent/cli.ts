@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
+import { chat } from "./chat.js";
 import { AgentAlreadyRunningError, AgentNotRunningError, controlAddress, controlRequest } from "./control.js";
 import { dropInheritedSettings } from "./environment.js";
 import { agentHome } from "./home.js";
@@ -15,6 +17,7 @@ const USAGE = `用法：formicand-agent <命令>
 
   serve         启动 personal Agent 常驻服务
   status        查看服务是否在运行
+  chat [消息]   和 personal Agent 对话；带消息只问这一句（需要服务在运行）
   model set     设置模型连接，随后输入 Key（不显示）
                   --base-url <地址>  --model <模型>  --api <接口格式>
                   已设置过的项可以不写
@@ -36,6 +39,11 @@ async function version(): Promise<string> {
 }
 
 async function serve(home: string) {
+  // The model catalog's daily copy lives in this application's own data home.
+  process.env.FORMICAND_MODEL_CATALOG_CACHE = join(home, "models-dev.json");
+  // Another catalog address, or none for offline hosts and tests.
+  const catalog = process.env.FORMICAND_AGENT_MODEL_CATALOG_URL;
+  if (catalog !== undefined) process.env.FORMICAND_MODEL_CATALOG_URL = catalog;
   const service = await startAgentService({ home, version: await version() });
   console.log(`personal Agent ${service.status.version} 已启动：${home}`);
   const stop = () => {
@@ -104,6 +112,7 @@ async function main(args: string[]) {
   const [command, action, ...rest] = args;
   if (command === "serve") await serve(home);
   else if (command === "status") await status(home);
+  else if (command === "chat") await chat(home, args.slice(1));
   else if (command === "model" && action === "set") await setModel(home, rest);
   else if (command === "model" && action === "show") await showModel(home);
   else if (command === "pair" && args.length === 1) await pair(home);

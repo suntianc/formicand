@@ -89,34 +89,90 @@ function serviceError(body: string): string {
   return body;
 }
 
+function notRunning(error: Error): Error {
+  return code(error) === "ECONNREFUSED" || code(error) === "ENOENT"
+    ? new AgentNotRunningError("personal Agent 没有运行")
+    : error;
+}
+
 export function controlRequest(
   address: string,
   path: string,
-  method: "GET" | "POST" = "GET"
+  method: "GET" | "POST" | "PUT" = "GET",
+  body?: Record<string, unknown>
 ): Promise<unknown> {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const outgoing = request({ socketPath: address, path, method }, (response) => {
-      let body = "";
+    const outgoing = request(
+      {
+        socketPath: address,
+        path,
+        method,
+        ...(payload === undefined
+          ? {}
+          : {
+              headers: {
+                "content-type": "application/json",
+                "content-length": Buffer.byteLength(payload)
+              }
+            })
+      },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => (text += chunk));
+        response.on("end", () => {
+          if (response.statusCode !== 200) {
+            reject(new Error(`personal Agent 返回 ${String(response.statusCode)}：${serviceError(text)}`));
+            return;
+          }
+          try {
+            resolve(JSON.parse(text));
+          } catch (error) {
+            reject(new Error(`personal Agent 返回的不是 JSON：${String(error)}`));
+          }
+        });
+        response.on("error", reject);
+      }
+    );
+    outgoing.once("error", (error) => reject(notRunning(error)));
+    outgoing.end(payload);
+  });
+}
+
+/**
+ * Follow a stream of JSON lines from the service. `done` settles when the
+ * service ends the stream or `close` is called.
+ */
+export function controlEvents(address: string, path: string, onEvent: (event: unknown) => void) {
+  let close = () => {};
+  const done = new Promise<void>((resolve, reject) => {
+    const outgoing = request({ socketPath: address, path }, (response) => {
+      if (response.statusCode !== 200) {
+        reject(new Error(`personal Agent 返回 ${String(response.statusCode)}`));
+        response.resume();
+        return;
+      }
+      let buffer = "";
       response.setEncoding("utf8");
-      response.on("data", (chunk: string) => (body += chunk));
-      response.on("end", () => {
-        if (response.statusCode !== 200) {
-          reject(new Error(`personal Agent 返回 ${String(response.statusCode)}：${serviceError(body)}`));
-          return;
-        }
-        try {
-          resolve(JSON.parse(body));
-        } catch (error) {
-          reject(new Error(`personal Agent 返回的不是 JSON：${String(error)}`));
+      response.on("data", (chunk: string) => {
+        buffer += chunk;
+        let end: number;
+        while ((end = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, end);
+          buffer = buffer.slice(end + 1);
+          if (line) onEvent(JSON.parse(line));
         }
       });
+      response.on("end", resolve);
       response.on("error", reject);
     });
-    outgoing.once("error", (error) => {
-      if (code(error) === "ECONNREFUSED" || code(error) === "ENOENT")
-        reject(new AgentNotRunningError("personal Agent 没有运行"));
-      else reject(error);
-    });
+    outgoing.once("error", (error) => reject(notRunning(error)));
     outgoing.end();
+    close = () => {
+      outgoing.destroy();
+      resolve();
+    };
   });
+  return { done, close: () => close() };
 }

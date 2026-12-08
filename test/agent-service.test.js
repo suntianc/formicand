@@ -143,7 +143,12 @@ test("the window reads, saves and tests the model through the service", async ()
   const { createServer } = await import("node:http");
   const root = await shortRoot();
   const home = join(root, "home");
-  const env = { ...process.env, FORMICAND_AGENT_HOME: home, FORMICAND_AGENT_SECRET_STORE: "file" };
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
   // A model service that refuses every key, and remembers which key it saw.
   const seen = [];
   const models = createServer((request, response) => {

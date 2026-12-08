@@ -1,5 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Brain, type BrainEvent } from "./brain/brain.js";
+import { parseMessageText } from "./brain/incoming.js";
 import { controlAddress, listenControl } from "./control.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
@@ -75,6 +77,21 @@ async function modelInput(request: IncomingMessage) {
   return { changes, key: body.apiKey };
 }
 
+/**
+ * The brain's events as they happen, one JSON object per line, starting with
+ * its state. The stream stays open until the caller leaves.
+ */
+function streamEvents(brain: Brain, response: ServerResponse) {
+  response.writeHead(200, {
+    "content-type": "application/x-ndjson; charset=utf-8",
+    "cache-control": "no-store"
+  });
+  const write = (event: BrainEvent) => response.write(`${JSON.stringify(event)}\n`);
+  write({ type: "state", ...brain.status() });
+  brain.on("event", write);
+  response.once("close", () => brain.off("event", write));
+}
+
 /** The resident service. Only one runs per data home; a second start is refused. */
 export async function startAgentService(options: { home: string; version: string }): Promise<AgentService> {
   const address = controlAddress(options.home);
@@ -90,6 +107,7 @@ export async function startAgentService(options: { home: string; version: string
   // Read from the keychain when first needed, not at every start.
   let identity: Promise<AgentIdentity> | undefined;
   const pairing = new PairingCodes();
+  const brain = new Brain(options.home, store);
   async function handle(request: IncomingMessage, response: ServerResponse) {
     if (request.method === "GET" && request.url === "/status") json(response, 200, status);
     else if (request.method === "GET" && request.url === "/model") {
@@ -99,6 +117,7 @@ export async function startAgentService(options: { home: string; version: string
       const { changes, key } = await modelInput(request);
       const model = await changedAgentModel(options.home, changes);
       await saveAgentModel(options.home, store, model, key);
+      brain.reload();
       json(response, 200, { model, hasKey: true, keyStore: store.kind });
     } else if (request.method === "POST" && request.url === "/model/test") {
       const { changes, key } = await modelInput(request);
@@ -111,6 +130,11 @@ export async function startAgentService(options: { home: string; version: string
       const [self, host] = await Promise.all([identity, tailscaleName()]);
       const offer = pairing.issue(self, host);
       json(response, 200, { ...offer, qrSvg: svgQr(offer.code) });
+    } else if (request.method === "GET" && request.url === "/brain") json(response, 200, brain.status());
+    else if (request.method === "GET" && request.url === "/brain/events") streamEvents(brain, response);
+    else if (request.method === "POST" && request.url === "/brain/messages") {
+      const text = parseMessageText((await readBody(request)).text);
+      json(response, 200, brain.send(text, { from: "owner", via: "terminal" }));
     } else json(response, 404, { error: "没有这个接口" });
   }
   const server = await listenControl(address, (request, response) => {
@@ -126,11 +150,18 @@ export async function startAgentService(options: { home: string; version: string
       }
     });
   });
+  void brain.start();
   return {
     status,
-    close: () =>
-      new Promise((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      })
+    async close() {
+      // Open event streams would hold the server open.
+      server.closeAllConnections();
+      await Promise.all([
+        brain.close(),
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        })
+      ]);
+    }
   };
 }
