@@ -1,6 +1,6 @@
 import { firstMainExchange } from "../runtime/main-message-edit.js";
 import type { ResolvedModelRole } from "../runtime/role-models.js";
-import { withFallbackModel } from "../runtime/session-summary.js";
+import { withFallbackModel } from "../kit/session/handoff-summary.js";
 import { writeSessionTitle } from "../runtime/session-title.js";
 import type { TaskLocation } from "./workspace-directory.js";
 

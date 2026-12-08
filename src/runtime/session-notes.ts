@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
-import { sessionDataDirectory } from "./session-tool-results.js";
+import { sessionDataDirectory } from "../kit/session/tool-results.js";
 
 export function sessionNotesPath(session: ExtensionContext["sessionManager"]): string | undefined {
   if (!session.getSessionFile()) return;

@@ -4,7 +4,7 @@ import {
   MAIN_RUNTIME_CONTEXT_OPEN,
   type MainContextState
 } from "../../dist/src/runtime/main-context.js";
-import { limitToolContent } from "../../dist/src/runtime/tool-output.js";
+import { limitToolContent } from "../../dist/src/kit/tool-output.js";
 
 interface MainPromptState {
   runtime: MainContextState;

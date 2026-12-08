@@ -11,7 +11,7 @@ import {
   sessionNotesPath,
   writeSessionNotes
 } from "../../../dist/src/runtime/session-notes.js";
-import { sessionDataDirectory } from "../../../dist/src/runtime/session-tool-results.js";
+import { sessionDataDirectory } from "../../../dist/src/kit/session/tool-results.js";
 
 export const SESSION_HISTORY_TOOLS = ["session_notes", "search_history", "read_history"] as const;
 

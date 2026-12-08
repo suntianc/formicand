@@ -1,8 +1,7 @@
 import type { SessionEntry, SessionManager, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { copyFile, link, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { atomicWrite } from "../storage/atomic-file.js";
 
 const ARCHIVE_DIRECTORY = "tool-results";
 const ARCHIVE_REFERENCE =
@@ -24,9 +23,24 @@ export function sessionDataDirectory(
   return file ? dirname(file) : session.getSessionDir();
 }
 
+/** The archive appears whole or not at all: written aside, synced, then linked into place. */
 export async function archiveToolResult(directory: string, result: ArchivedToolResult): Promise<string> {
   const path = `${ARCHIVE_DIRECTORY}/${randomUUID()}.json`;
-  await atomicWrite(join(directory, path), JSON.stringify(result), { mode: 0o600, exclusive: true });
+  const target = join(directory, path);
+  await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+  const temporary = `${target}.tmp-${String(process.pid)}`;
+  try {
+    const handle = await open(temporary, "wx", 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(result), "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await link(temporary, target);
+  } finally {
+    await rm(temporary, { force: true });
+  }
   return path;
 }
 

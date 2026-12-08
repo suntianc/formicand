@@ -1,4 +1,4 @@
-import { writeHandoffSummary, type SummaryCompletion } from "./session-summary.js";
+import { writeHandoffSummary, type SummaryCompletion } from "../kit/session/handoff-summary.js";
 import {
   beginMessageEditTransaction,
   recordMessageEditBranch,
@@ -14,7 +14,8 @@ import { readTaskRuntimeEvents } from "./conversation-history.js";
 import { historyFileIdentity } from "./conversation-page.js";
 import { mainContextPaths, persistMainSessionContext } from "./main-context.js";
 import { mainContextUsagePath, type SessionContextUsage } from "./session-context-usage.js";
-import { recentContextTail, sessionHandoff, type HandoffScope } from "./session-handoff.js";
+import { recentContextTail } from "../kit/session/context-handoff.js";
+import { SUMMARY_INSTRUCTIONS, sessionHandoff, type HandoffScope } from "./session-handoff.js";
 import { readMainInput, mainInputPath, type MainInput } from "./main-continuation.js";
 import { readTaskInput, type InputFile } from "../workspace/input-store.js";
 import { LocalWorkspaceStore } from "../workspace/workspace-store.js";
@@ -352,7 +353,8 @@ export async function compactStoredMainSession(
     (await writeHandoffSummary(
       serializeConversation(convertToLlm(projection.messages)),
       summarize.contextWindow,
-      summarize.complete
+      summarize.complete,
+      SUMMARY_INSTRUCTIONS
     ));
   const draft = await sessionHandoff({
     session,
