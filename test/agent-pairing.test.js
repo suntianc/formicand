@@ -120,16 +120,23 @@ test(
 test("without a connected Tailscale the code leaves the name out and says why", { skip: !unix }, async () => {
   await withRoot(async (root) => {
     const env = { PATH: root };
-    assert.deepEqual(await tailscaleName({ platform: "linux", env }), { missing: "没有找到 Tailscale" });
+    assert.deepEqual(await tailscaleName({ platform: "linux", env }), {
+      missing: "没有找到 Tailscale",
+      installed: false
+    });
     await fakeTailscale(root, { BackendState: "NeedsLogin", Self: { DNSName: "" } });
     assert.deepEqual(await tailscaleName({ platform: "linux", env }), {
-      missing: "Tailscale 没有连上（NeedsLogin）"
+      missing: "Tailscale 没有连上（NeedsLogin）",
+      installed: true
     });
     await fakeTailscale(root, { BackendState: "Running", Self: { DNSName: "box.example.ts.net." } });
     assert.deepEqual(await tailscaleName({ platform: "linux", env }), { name: "box.example.ts.net" });
 
     const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
-    const offer = new PairingCodes().issue(await loadIdentity(store), { missing: "没有找到 Tailscale" });
+    const offer = new PairingCodes().issue(await loadIdentity(store), {
+      missing: "没有找到 Tailscale",
+      installed: false
+    });
     assert.equal(new URL(offer.code).searchParams.has("h"), false);
   });
 });

@@ -62,8 +62,8 @@ test("capability packages, Formicand and the personal Agent never import each ot
     ["src/kit/model/model-profile.ts", "../../../scripts/data-home.cjs", 1],
     ["src/kit/model/model-profile.ts", "../../../agent/server.js", 1],
     // Formicand uses capability packages but never the personal Agent.
-    ["src/runtime/model-connection.ts", "../kit/model/model-profile.js", 0],
-    ["src/runtime/model-connection.ts", "../../agent/server.js", 1],
+    ["src/runtime/role-completion.ts", "../kit/model/model-profile.js", 0],
+    ["src/runtime/role-completion.ts", "../../agent/server.js", 1],
     [".pi/runtime/main-extension.ts", "../../dist/agent/server.js", 1],
     ["web/app.js", "../agent/server.js", 1],
     ["scripts/start-pi.mjs", "../agent/server.js", 1],

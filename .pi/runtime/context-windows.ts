@@ -24,7 +24,7 @@ import {
   writeHandoffSummary,
   type SummaryModel
 } from "../../dist/src/runtime/session-summary.js";
-import { roleCompletion } from "../../dist/src/runtime/model-connection.js";
+import { roleCompletion } from "../../dist/src/runtime/role-completion.js";
 import { resolveUtilityModel } from "../../dist/src/runtime/utility-model.js";
 import { loadConfig } from "./helpers.ts";
 

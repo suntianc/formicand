@@ -11,7 +11,7 @@ import { InboxStore } from "../runtime/scheduler.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
 import { projectExecutionIsAlive } from "../workspace/project-execution.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
-import type { roleCompletion } from "../runtime/model-connection.js";
+import type { roleCompletion } from "../runtime/role-completion.js";
 import { withFallbackModel, type SummaryModel } from "../runtime/session-summary.js";
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { now, type TaskRecord } from "../domain/types.js";
@@ -215,7 +215,7 @@ export function createTaskRunControl({
           ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {}),
           taskModel: task.model
         });
-        const { roleCompletion } = await import("../runtime/model-connection.js");
+        const { roleCompletion } = await import("../runtime/role-completion.js");
         const compacted = await compactStoredMainSession(
           session,
           {

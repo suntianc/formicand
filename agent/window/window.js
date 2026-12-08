@@ -7,61 +7,162 @@ const $ = (id) => document.getElementById(id);
 const mac = window.webkit?.messageHandlers?.agent;
 const native = mac ?? window.chrome?.webview;
 
-async function request(path, method = "GET") {
-  const response = await fetch(path, { method });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || `请求失败（${response.status}）`);
-  return body;
+const STORE_NAMES = {
+  keychain: "系统钥匙串",
+  windows: "Windows 数据保护",
+  "secret-tool": "系统密钥环",
+  file: "本机文件"
+};
+const API_NAMES = {
+  "openai-completions": "Chat Completions",
+  "openai-responses": "Responses",
+  "anthropic-messages": "Anthropic"
+};
+
+class RequestError extends Error {
+  constructor(message, field) {
+    super(message);
+    this.field = field;
+  }
 }
+
+async function request(path, method = "GET", body) {
+  const response = await fetch(path, {
+    method,
+    ...(body === undefined
+      ? {}
+      : { body: JSON.stringify(body), headers: { "content-type": "application/json" } })
+  });
+  const answer = await response.json();
+  if (!response.ok) throw new RequestError(answer.error || `请求失败（${response.status}）`, answer.field);
+  return answer;
+}
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+/** Replace an element's content with an icon and text. */
+function show(element, name, text) {
+  element.replaceChildren(icon(name), text);
+}
+
+// Service
+
+function showOffline(reason) {
+  $("state").className = "dot down";
+  $("state-text").textContent = "未运行";
+  $("version").textContent = "";
+  $("offline-reason").textContent = /没有运行/.test(reason) ? "连不上本机的控制接口" : reason;
+  $("offline").hidden = false;
+  $("pairing-card").hidden = true;
+  $("pairing-error").hidden = true;
+  $("tailscale-warning").hidden = true;
+  $("tailscale").hidden = false;
+  $("tailscale").className = "card tailscale waiting";
+  $("tailscale-name").textContent = "等待服务启动";
+  stopCountdown();
+}
+
+function showOnline(status) {
+  $("state").className = "dot ok";
+  $("state-text").textContent = "运行中";
+  $("version").textContent = `v${status.version}`;
+  $("offline").hidden = true;
+}
+
+// Pairing
 
 let expires = 0;
 let ticking;
 let renewing;
 
-function showOffline(reason) {
-  $("state").className = "dot down";
-  $("version").textContent = "";
-  $("offline-reason").textContent = reason;
-  $("offline").hidden = false;
-  $("online").hidden = true;
+function stopCountdown() {
+  clearInterval(ticking);
+  ticking = undefined;
+}
+
+function showExpired() {
+  stopCountdown();
+  $("pairing-card").classList.add("expired");
+  $("renew").hidden = false;
+  $("copy").disabled = true;
+  $("countdown").className = "pill expired-pill";
+  show($("countdown"), "timer-off", "已过期");
 }
 
 function countdown() {
   const left = expires - Date.now();
   if (left <= 0) {
-    renew();
+    showExpired();
     return;
   }
   const seconds = Math.ceil(left / 1000);
-  $("countdown").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} 后失效`;
+  $("countdown").className = seconds <= 60 ? "pill warn" : "pill";
+  show(
+    $("countdown"),
+    "timer",
+    `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`
+  );
+}
+
+function showTailscale(host) {
+  const named = "name" in host;
+  $("tailscale").hidden = !named;
+  $("tailscale").className = "card tailscale";
+  $("tailscale-warning").hidden = named;
+  if (named) {
+    $("tailscale-name").textContent = host.name;
+    $("tailscale-name").title = host.name;
+  } else {
+    $("tailscale-title").textContent = host.installed ? "Tailscale 未连接" : "未检测到 Tailscale";
+    $("tailscale-detail").textContent = host.installed
+      ? "配对时需在客户端手动填写本机地址"
+      : "安装并登录后自动填入地址，或配对时手动填写";
+    $("tailscale-warning").title = host.missing;
+  }
+}
+
+function resetCopy() {
+  $("copy").className = "copy";
+  $("copy").disabled = false;
+  show($("copy"), "copy", "复制");
 }
 
 function renew() {
   renewing ??= request("/api/pairing", "POST")
     .then((offer) => {
+      const token = new URL(offer.code).searchParams.get("t") ?? "";
       $("pairing-error").hidden = true;
+      $("pairing-card").hidden = false;
+      $("pairing-card").classList.remove("expired");
+      $("renew").hidden = true;
       $("qr").innerHTML = offer.qrSvg;
-      $("code").textContent = offer.code;
+      $("code").textContent = `formicand-agent://…${token.slice(-4)}`;
       $("code").title = offer.code;
+      $("code").dataset.code = offer.code;
       $("fingerprint").textContent = offer.fingerprint;
-      $("tailscale").textContent =
-        "name" in offer.host
-          ? `Tailscale：${offer.host.name}`
-          : `${offer.host.missing}，配对时需要手动填地址`;
-      $("tailscale").className = "name" in offer.host ? "row quiet" : "row warning";
+      resetCopy();
+      showTailscale(offer.host);
       expires = Date.parse(offer.expiresAt);
-      clearInterval(ticking);
+      stopCountdown();
       ticking = setInterval(countdown, 1000);
       countdown();
     })
     .catch((error) => {
-      expires = 0;
-      clearInterval(ticking);
-      $("qr").innerHTML = "";
-      $("code").textContent = "";
-      $("countdown").textContent = "";
-      $("pairing-error").textContent = error.message;
+      if (error instanceof TypeError || /没有运行/.test(error.message)) {
+        showOffline(error.message);
+        return;
+      }
+      stopCountdown();
+      $("pairing-card").hidden = true;
       $("pairing-error").hidden = false;
+      show($("pairing-error"), "circle-alert", error.message);
     })
     .finally(() => {
       renewing = undefined;
@@ -76,9 +177,167 @@ async function permissions() {
   $("permissions").hidden = false;
   for (const row of document.querySelectorAll("[data-permission]")) {
     const ok = granted[row.dataset.permission] === true;
-    row.querySelector(".permission-state").textContent = ok ? "已允许" : "未允许";
-    row.querySelector(".permission-state").className = `permission-state ${ok ? "quiet" : "warning"}`;
+    const state = row.querySelector(".permission-state");
+    state.textContent = ok ? "已允许" : "未允许";
+    state.className = ok ? "permission-state granted" : "permission-state";
     row.querySelector("button").hidden = ok;
+  }
+}
+
+// Model
+
+let saved = { model: null, hasKey: false, keyStore: "file" };
+let busy = false;
+/** Edits not yet saved survive the window closing and opening again. */
+let dirty = false;
+
+function chosenApi() {
+  return document.querySelector("[data-api][aria-checked='true']")?.dataset.api ?? "openai-completions";
+}
+
+function chooseApi(api) {
+  for (const button of document.querySelectorAll("[data-api]"))
+    button.setAttribute("aria-checked", String(button.dataset.api === api));
+}
+
+function formValues() {
+  const key = $("api-key").value.trim();
+  return {
+    api: chosenApi(),
+    baseUrl: $("base-url").value.trim(),
+    model: $("model-name").value.trim(),
+    ...(key ? { apiKey: key } : {})
+  };
+}
+
+function clearFieldErrors() {
+  for (const field of document.querySelectorAll("[data-field]")) {
+    field.classList.remove("invalid");
+    field.querySelector(".field-error").hidden = true;
+  }
+}
+
+function showFieldError(name, message) {
+  const field = document.querySelector(`[data-field="${name}"]`);
+  if (!field) return false;
+  field.classList.add("invalid");
+  field.querySelector(".field-error").textContent = message;
+  field.querySelector(".field-error").hidden = false;
+  return true;
+}
+
+/** The banner at rest: whether a model is set up. */
+function restingBanner() {
+  const banner = $("model-banner");
+  if (saved.model && saved.hasKey) {
+    banner.className = "banner configured";
+    const api = document.createElement("span");
+    api.className = "extra api";
+    api.textContent = API_NAMES[saved.model.api];
+    banner.replaceChildren(icon("circle-check"), "模型连接已配置", api);
+  } else {
+    banner.className = "banner warn";
+    show(banner, "triangle-alert", "尚未配置模型连接");
+  }
+}
+
+function keyStoreBadge() {
+  const typed = $("api-key").value.trim() !== "";
+  const name = STORE_NAMES[saved.keyStore] ?? saved.keyStore;
+  $("key-store").className = saved.hasKey && !typed ? "key-store saved" : "key-store";
+  $("key-store").lastElementChild.textContent = saved.hasKey ? name : `将存于${name}`;
+  $("api-key").placeholder = saved.hasKey ? "已保存，输入新 Key 替换" : "sk-...";
+}
+
+function updateButtons() {
+  const values = formValues();
+  const complete =
+    values.baseUrl !== "" && values.model !== "" && (saved.hasKey || values.apiKey !== undefined);
+  $("test").disabled = busy || !complete;
+  $("save").disabled = busy || !complete;
+}
+
+function fillModel(answer) {
+  saved = answer;
+  dirty = false;
+  $("model-dot").hidden = Boolean(answer.model && answer.hasKey);
+  chooseApi(answer.model?.api ?? "openai-completions");
+  $("base-url").value = answer.model?.baseUrl ?? "";
+  $("model-name").value = answer.model?.model ?? "";
+  $("api-key").value = "";
+  clearFieldErrors();
+  keyStoreBadge();
+  restingBanner();
+  updateButtons();
+}
+
+async function loadModel() {
+  if (dirty || busy) return;
+  try {
+    fillModel(await request("/api/model"));
+  } catch (error) {
+    $("model-banner").className = "banner danger";
+    show($("model-banner"), "circle-alert", error.message);
+  }
+}
+
+/** Any edit drops the last result. */
+function edited() {
+  dirty = true;
+  $("saved").hidden = true;
+  clearFieldErrors();
+  restingBanner();
+  keyStoreBadge();
+  updateButtons();
+}
+
+async function modelAction(button, working, run) {
+  busy = true;
+  const label = button.textContent;
+  button.textContent = working;
+  $("saved").hidden = true;
+  clearFieldErrors();
+  updateButtons();
+  try {
+    await run();
+  } catch (error) {
+    const banner = $("model-banner");
+    banner.className = "banner danger";
+    if (error.field && showFieldError(error.field, error.message))
+      show(banner, "circle-alert", `${button.id === "save" ? "保存" : "测试"}失败：请检查输入项`);
+    else show(banner, "circle-alert", error.message);
+  } finally {
+    busy = false;
+    button.textContent = label;
+    updateButtons();
+  }
+}
+
+function testModel() {
+  return modelAction($("test"), "测试中…", async () => {
+    const result = await request("/api/model/test", "POST", formValues());
+    const banner = $("model-banner");
+    banner.className = "banner ok";
+    const time = document.createElement("span");
+    time.className = "extra";
+    time.textContent = `${result.durationMs} ms`;
+    banner.replaceChildren(icon("circle-check"), "连接正常", time);
+  });
+}
+
+function saveModel() {
+  return modelAction($("save"), "保存中…", async () => {
+    fillModel(await request("/api/model", "PUT", formValues()));
+    $("saved").hidden = false;
+  });
+}
+
+// Window
+
+function selectTab(name) {
+  for (const tab of ["pairing", "model"]) {
+    $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
+    $(tab).hidden = tab !== name;
   }
 }
 
@@ -90,27 +349,47 @@ async function refresh() {
     showOffline(error.message);
     return;
   }
-  $("state").className = "dot ok";
-  $("version").textContent = status.version;
-  $("offline").hidden = true;
-  $("online").hidden = false;
-  await Promise.all([renew(), permissions()]);
+  showOnline(status);
+  await Promise.all([renew(), permissions(), loadModel()]);
 }
 
-// The native program calls these when the popover opens and closes.
+// The native program calls these when the window opens and closes.
 window.agentShown = refresh;
-window.agentHidden = () => clearInterval(ticking);
+window.agentHidden = stopCountdown;
 
+$("tab-pairing").addEventListener("click", () => selectTab("pairing"));
+$("tab-model").addEventListener("click", () => selectTab("model"));
 $("retry").addEventListener("click", refresh);
 $("renew").addEventListener("click", renew);
 $("copy").addEventListener("click", () => {
-  native?.postMessage({ action: "copy", text: $("code").textContent });
-  $("copy").textContent = "已复制";
-  setTimeout(() => ($("copy").textContent = "复制"), 1500);
+  native?.postMessage({ action: "copy", text: $("code").dataset.code });
+  $("copy").className = "copy done";
+  show($("copy"), "check", "已复制");
+  setTimeout(() => {
+    if (!$("copy").disabled) resetCopy();
+  }, 1500);
 });
 for (const row of document.querySelectorAll("[data-permission]"))
   row.querySelector("button").addEventListener("click", () => {
     native?.postMessage({ action: "openSettings", pane: row.dataset.permission });
   });
+for (const button of document.querySelectorAll("[data-api]"))
+  button.addEventListener("click", () => {
+    chooseApi(button.dataset.api);
+    edited();
+  });
+for (const input of ["base-url", "model-name", "api-key"]) $(input).addEventListener("input", edited);
+$("reveal").addEventListener("click", () => {
+  const hidden = $("api-key").type === "password";
+  $("api-key").type = hidden ? "text" : "password";
+  $("reveal").setAttribute("aria-label", hidden ? "隐藏 Key" : "显示 Key");
+  $("reveal").replaceChildren(icon(hidden ? "eye-off" : "eye"));
+});
+$("model-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!$("save").disabled) saveModel();
+});
+$("test").addEventListener("click", testModel);
+$("save").addEventListener("click", saveModel);
 
 refresh();

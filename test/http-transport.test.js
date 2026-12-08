@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proxyEnvironment, createHttpTransport } from "../dist/src/kit/model/http-transport.js";
-import { testModelConnection } from "../dist/src/runtime/model-connection.js";
+import { testModelConnection } from "../dist/src/kit/model/connection-test.js";
 import { availableModelIds } from "../dist/src/kit/model/model-catalog.js";
 import { runtimeSettingsEnv } from "../dist/src/runtime/runtime-settings.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";

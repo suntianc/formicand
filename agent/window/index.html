@@ -11,54 +11,216 @@
     <script src="window.js" defer></script>
   </head>
   <body>
-    <header>
-      <span id="state" class="dot" aria-hidden="true"></span>
-      <h1>Formicand Agent</h1>
-      <span id="version" class="quiet"></span>
+    <!-- Lucide icons (ISC), see THIRD_PARTY_NOTICES.md -->
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-timer" viewBox="0 0 24 24">
+        <line x1="10" x2="14" y1="2" y2="2" />
+        <line x1="12" x2="15" y1="14" y2="11" />
+        <circle cx="12" cy="14" r="8" />
+      </symbol>
+      <symbol id="i-timer-off" viewBox="0 0 24 24">
+        <path d="M10 2h4" />
+        <path d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7" />
+        <path d="M7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2" />
+        <path d="m2 2 20 20" />
+        <path d="M12 12v-2" />
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+        <path d="M2 12h20" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+        <path d="M21 3v5h-5" />
+        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+        <path d="M8 16H3v5" />
+      </symbol>
+      <symbol id="i-circle-alert" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <line x1="12" x2="12" y1="8" y2="12" />
+        <line x1="12" x2="12.01" y1="16" y2="16" />
+      </symbol>
+      <symbol id="i-circle-check" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-triangle-alert" viewBox="0 0 24 24">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 7h10v10" />
+        <path d="M7 17 17 7" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24">
+        <path
+          d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"
+        />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24">
+        <path
+          d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"
+        />
+        <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+        <path
+          d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"
+        />
+        <path d="m2 2 20 20" />
+      </symbol>
+    </svg>
+
+    <header class="bar">
+      <div class="service">
+        <span id="state" class="dot" aria-hidden="true"></span>
+        <span id="state-text" class="service-text">连接中</span>
+        <span id="version" class="mono version"></span>
+      </div>
+      <div class="tabs" role="tablist" aria-label="页面">
+        <button id="tab-pairing" type="button" role="tab" aria-selected="true" aria-controls="pairing">
+          配对
+        </button>
+        <button id="tab-model" type="button" role="tab" aria-selected="false" aria-controls="model">
+          模型<span id="model-dot" class="tab-dot" hidden aria-label="未配置"></span>
+        </button>
+      </div>
     </header>
 
-    <section id="offline" hidden>
-      <p id="offline-reason"></p>
-      <button id="retry" type="button">重试</button>
-    </section>
-
-    <main id="online" hidden>
-      <section id="pairing" aria-label="配对">
-        <div id="qr" role="img" aria-label="配对二维码"></div>
-        <p id="pairing-error" class="warning" hidden></p>
-        <div class="row">
-          <code id="code"></code>
-          <button id="copy" type="button">复制</button>
+    <main id="pairing" class="page" role="tabpanel" aria-labelledby="tab-pairing">
+      <section id="offline" class="offline" hidden>
+        <span class="badge-icon"
+          ><svg class="icon"><use href="#i-circle-alert" /></svg
+        ></span>
+        <div class="offline-text">
+          <h2>Personal Agent 未运行</h2>
+          <p id="offline-reason"></p>
         </div>
-        <div class="row quiet">
-          <span id="countdown"></span>
-          <button id="renew" type="button" class="link">换一个</button>
-        </div>
-        <div class="row quiet">
-          <span>指纹</span>
-          <span id="fingerprint" class="mono"></span>
-        </div>
-        <p id="tailscale" class="row"></p>
+        <button id="retry" type="button" class="primary">
+          <svg class="icon"><use href="#i-refresh" /></svg>重新连接
+        </button>
       </section>
 
-      <section aria-labelledby="devices-title">
-        <h2 id="devices-title">已配对设备</h2>
-        <p class="quiet">还没有设备</p>
+      <section id="pairing-card" class="card pairing" aria-label="扫码配对" hidden>
+        <div class="qr-box">
+          <div id="qr" class="qr" role="img" aria-label="配对二维码"></div>
+          <button id="renew" type="button" class="primary small renew" hidden>
+            <svg class="icon"><use href="#i-refresh" /></svg>重新生成
+          </button>
+        </div>
+        <div class="pairing-info">
+          <div class="title-row">
+            <h2>扫码配对</h2>
+            <span id="countdown" class="pill"></span>
+          </div>
+          <div id="code-box" class="code-box">
+            <span id="code" class="mono"></span>
+            <button id="copy" type="button" class="copy"></button>
+          </div>
+          <p class="fingerprint"><span>指纹</span><span id="fingerprint" class="mono"></span></p>
+        </div>
+      </section>
+      <p id="pairing-error" class="banner danger" hidden></p>
+
+      <section id="tailscale" class="card tailscale" hidden>
+        <span class="tailscale-label"
+          ><svg class="icon"><use href="#i-globe" /></svg>Tailscale</span
+        >
+        <span id="tailscale-name" class="tailscale-name mono"></span>
+      </section>
+      <section id="tailscale-warning" class="notice warn" hidden>
+        <svg class="icon"><use href="#i-triangle-alert" /></svg>
+        <div>
+          <strong id="tailscale-title"></strong>
+          <p id="tailscale-detail"></p>
+        </div>
       </section>
 
-      <section id="permissions" aria-labelledby="permissions-title" hidden>
-        <h2 id="permissions-title">电脑操作权限</h2>
-        <div class="row" data-permission="accessibility">
-          <span>辅助功能</span>
-          <span class="permission-state"></span>
-          <button type="button" class="link">去设置</button>
-        </div>
-        <div class="row" data-permission="screenRecording">
-          <span>屏幕录制</span>
-          <span class="permission-state"></span>
-          <button type="button" class="link">去设置</button>
+      <section id="permissions" class="group" aria-labelledby="permissions-title" hidden>
+        <h3 id="permissions-title">Mac 权限</h3>
+        <div class="card list">
+          <div class="permission" data-permission="accessibility">
+            <span class="name">辅助功能</span>
+            <span class="permission-state"></span>
+            <button type="button" class="secondary small">
+              去设置<svg class="icon"><use href="#i-arrow-up-right" /></svg>
+            </button>
+          </div>
+          <div class="permission" data-permission="screenRecording">
+            <span class="name">屏幕录制</span>
+            <span class="permission-state"></span>
+            <button type="button" class="secondary small">
+              去设置<svg class="icon"><use href="#i-arrow-up-right" /></svg>
+            </button>
+          </div>
         </div>
       </section>
+    </main>
+
+    <main id="model" class="page" role="tabpanel" aria-labelledby="tab-model" hidden>
+      <p id="model-banner" class="banner"></p>
+      <form id="model-form" class="card form" novalidate>
+        <div class="field">
+          <span class="label" id="api-label">接口格式</span>
+          <div class="segments" role="radiogroup" aria-labelledby="api-label">
+            <button type="button" role="radio" data-api="openai-completions">Chat Completions</button>
+            <button type="button" role="radio" data-api="openai-responses">Responses</button>
+            <button type="button" role="radio" data-api="anthropic-messages">Anthropic</button>
+          </div>
+        </div>
+        <label class="field" data-field="baseUrl">
+          <span class="label">模型地址</span>
+          <span class="input">
+            <input
+              id="base-url"
+              class="mono"
+              type="url"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="https://api.openai.com/v1"
+          /></span>
+          <span class="field-error" hidden></span>
+        </label>
+        <label class="field" data-field="model">
+          <span class="label">模型名称</span>
+          <span class="input">
+            <input id="model-name" class="mono" spellcheck="false" autocomplete="off" placeholder="gpt-5.4"
+          /></span>
+          <span class="field-error" hidden></span>
+        </label>
+        <div class="field" data-field="apiKey">
+          <div class="label-row">
+            <label class="label" for="api-key">API Key</label>
+            <span id="key-store" class="key-store"
+              ><svg class="icon"><use href="#i-lock" /></svg><span></span
+            ></span>
+          </div>
+          <div class="input key">
+            <input id="api-key" class="mono" type="password" spellcheck="false" autocomplete="off" />
+            <button id="reveal" type="button" class="reveal" aria-label="显示 Key">
+              <svg class="icon"><use href="#i-eye" /></svg>
+            </button>
+          </div>
+          <span class="field-error" hidden></span>
+        </div>
+      </form>
+      <footer class="actions">
+        <span id="saved" class="saved" hidden
+          ><svg class="icon"><use href="#i-check" /></svg>已保存</span
+        >
+        <button id="test" type="button" class="secondary">测试连接</button>
+        <button id="save" type="button" class="primary">保存</button>
+      </footer>
     </main>
   </body>
 </html>

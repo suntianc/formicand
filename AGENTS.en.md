@@ -63,7 +63,7 @@ Avoid unnecessary secondary labels, explanations, helper copy, descriptions and 
 A runtime import of a Pi package (`@earendil-works/pi-*`) is allowed only where the Pi process is owned; every other module uses `import type`. The allowlist is the explicit one in the [ESLint rule](eslint.config.mjs) `formicand/pi-import-boundary`, and the [boundary regression](test/architecture-boundaries.test.js) keeps this section in sync with it:
 
 - Directories: `.pi/` (extension and tools) and `scripts/` (launchers).
-- Model configuration: `src/kit/model/model-cache.ts`, `src/kit/model/model-levels.ts`, `src/kit/model/model-profile.ts`, `src/kit/model/model-provider.ts`, `src/runtime/main-request-retry.ts`, `src/runtime/model-connection.ts`, `src/runtime/model-request-recording.ts`.
+- Model configuration: `src/kit/model/connection-test.ts`, `src/kit/model/model-cache.ts`, `src/kit/model/model-levels.ts`, `src/kit/model/model-profile.ts`, `src/kit/model/model-provider.ts`, `src/runtime/main-request-retry.ts`, `src/runtime/model-request-recording.ts`, `src/runtime/role-completion.ts`.
 - Main session file writes (the backend rewrites a session while Main is not running, for edit-and-resend, forks and offline handoff): `src/runtime/conversation-fork.ts`, `src/runtime/main-message-edit.ts`.
 
 Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong to model configuration modules only, so a Pi upgrade only has to review the modules on this list.
