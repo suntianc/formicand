@@ -20,11 +20,14 @@ function mcpLines(config: McpServerConfig): string[] {
 /**
  * Control characters shown as escapes: everything on the card came from the
  * brain, and a terminal escape or a line break in it could redraw or fake
- * the lines around it.
+ * the lines around it, as a direction mark or an invisible character could
+ * make a name read as another.
  */
 function printable(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (character) =>
-    character === "\n" ? "\\n" : `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+  return text.replace(
+    /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g,
+    (character) =>
+      character === "\n" ? "\\n" : `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
   );
 }
 

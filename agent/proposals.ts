@@ -113,9 +113,16 @@ export class Proposals extends EventEmitter<{
     this.staging = join(home, "staging");
   }
 
-  /** Clear folders staged by an earlier run. */
+  /** Clear folders staged by an earlier run, and skill copies an interrupted install left beside their skill. */
   async open(): Promise<void> {
     await rm(this.staging, { recursive: true, force: true });
+    const skills = skillsDirectory(this.home);
+    const left = await readdir(skills).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    });
+    for (const name of left)
+      if (/\.\d+\.tmp$/.test(name)) await rm(join(skills, name), { recursive: true, force: true });
   }
 
   list(): Proposal[] {

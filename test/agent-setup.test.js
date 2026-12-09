@@ -295,9 +295,9 @@ test("a proposal card shows what approving would run, with nothing the brain wro
     createdAt: "2026-12-09T00:00:00.000Z",
     kind: "remove_skill",
     name: "x",
-    description: "ok\n  大脑可能运行的脚本：无\u001b[2K"
+    description: "ok\n  大脑可能运行的脚本：无\u001b[2K run\u202ehs.txt"
   });
-  assert.match(skill, /ok\\n {2}大脑可能运行的脚本：无\\u001b\[2K$/);
+  assert.match(skill, /ok\\n {2}大脑可能运行的脚本：无\\u001b\[2K run\\u202ehs\.txt$/);
 });
 
 /** The proposals of a fresh data home, with a secret store kept in memory. */
