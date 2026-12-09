@@ -17,15 +17,14 @@ import {
   removedSkillDirectories
 } from "../runtime/skill-index.js";
 import {
-  discoverSkills,
   installedSkillRoot,
   listSkillEntries,
   skillRootsFor,
   type SkillEntry,
   type SkillLocations,
-  type SkillSource,
-  type SkillSummary
+  type SkillSource
 } from "../runtime/skill-registry.js";
+import { discoverSkills, type SkillSummary } from "../kit/skills/skill-catalog.js";
 import { displayPath } from "../runtime/display-path.js";
 import { HttpError } from "./http.js";
 import { GIT_ALLOW_PROTOCOL, remoteUrlOf } from "./project-clone-service.js";

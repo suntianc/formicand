@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { MCP_EXPOSURES } from "../runtime/mcp-config.js";
+import { MCP_EXPOSURES } from "../kit/mcp/mcp-config.js";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import type { McpService } from "./mcp-service.js";
 

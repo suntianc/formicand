@@ -1,11 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formicandHome } from "../../scripts/data-home.cjs";
+import { readMcpServers } from "../../dist/src/runtime/mcp-config.js";
 import {
   enabledMcpServers,
   piMcpServerConfig,
-  readMcpServers,
   type McpServerConfig
-} from "../../dist/src/runtime/mcp-config.js";
+} from "../../dist/src/kit/mcp/mcp-config.js";
 
 /**
  * Keep this process's MCP servers in step with `~/.formicand/mcp.json`.

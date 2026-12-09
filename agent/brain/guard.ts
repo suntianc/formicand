@@ -3,6 +3,7 @@ import { resolve, sep } from "node:path";
 import { containsFilePath } from "../../src/kit/file-path.js";
 import { callStrings, namedPaths } from "../../src/kit/path-mentions.js";
 import { processKillRefusal } from "../../src/kit/process-kill.js";
+import { skillsDirectory } from "./installed.js";
 
 /**
  * Keeps the brain's tools out of the personal Agent's own data.
@@ -11,7 +12,9 @@ import { processKillRefusal } from "../../src/kit/process-kill.js";
  * this name), the pairing identity, the settings and the brain's sessions;
  * nothing the owner asks for needs them, and a model that reads its own key
  * can hand it to anyone who messages it. Only the brain's working folder
- * inside the home stays reachable.
+ * inside the home stays reachable, and the installed skills, which tools may
+ * read and run but the file tools may not change: a skill changes only
+ * through a proposal the owner approves.
  *
  * Like Formicand's guard this is NOT a sandbox: commands run as the owner, and
  * one that builds a path at run time (`cd ..` then a relative name, variables,
@@ -29,9 +32,13 @@ const RELATIVE_CLIMB = /(?:^|[\s'"`=:;|&<>()])(\.\.(?:[\\/][^\s'"`;|&<>()]*)?)/g
 export function ownDataReason(path: string, work: string): string {
   return (
     `${path} is the personal Agent's own data (its model key, pairing, settings and sessions); tools may not read, list, change or run it. ` +
-    `Nothing the owner asks for needs it. Work in ${work} or in the owner's own folders.`
+    `Nothing the owner asks for needs it. Work in ${work} or in the owner's own folders. ` +
+    "Installed skills may be read and run; they change only through install_skill and remove_skill."
   );
 }
+
+/** Pi's tools that change files; installed skills are closed to them. */
+const FILE_WRITERS = new Set(["edit", "write"]);
 
 /** The reason to refuse one brain tool call, or undefined when it may run. */
 export function brainToolRefusal(
@@ -42,7 +49,11 @@ export function brainToolRefusal(
   userHome: string = homedir()
 ): string | undefined {
   const root = resolve(home);
-  const allowed = (target: string) => !containsFilePath(root, target) || containsFilePath(work, target);
+  const skills = FILE_WRITERS.has(toolName) ? undefined : skillsDirectory(root);
+  const allowed = (target: string) =>
+    !containsFilePath(root, target) ||
+    containsFilePath(work, target) ||
+    (skills !== undefined && containsFilePath(skills, target));
   for (const text of callStrings(input)) {
     // A path into the working folder may spell the home; the rest of the text is checked without it.
     let rest = text;

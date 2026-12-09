@@ -6,22 +6,42 @@ import { sessionHandoff } from "../../src/kit/session/context-handoff.js";
 import { registerContextWindows, registerToolResultTrim } from "../../src/kit/session/context-windows.js";
 import { summaryInstructions } from "../../src/kit/session/handoff-summary.js";
 import { shellTools } from "../../src/kit/shell-tools.js";
+import { skillCatalogPrompt } from "../../src/kit/skills/skill-catalog.js";
 import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
 import { brainToolRefusal } from "./guard.js";
-import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
 import {
   BRAIN_CONNECTION,
   BRAIN_HOME_ENV,
   BRAIN_KEY_ENV,
+  BRAIN_MCP_SECRETS_ENV,
   BRAIN_MODEL_ENV,
   brainPaths,
   type BrainModel
 } from "./launch.js";
+import { registerBrainMcp } from "./mcp.js";
+import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
+import { registerSetupTools } from "./setup-tools.js";
+import { brainSkills, registerSkillTool } from "./skills.js";
 
 /** Pi's own tools the brain works with; on Windows the shell is PowerShell where bash is missing. */
 const BRAIN_TOOLS = ["read", "bash", "edit", "write", "grep", "find"];
-/** The extension's tools: they reach the web or the memory folder by themselves, never a path the model names. */
-const OWN_TOOLS = ["search", "visit", "memory"];
+/**
+ * The extension's tools: they reach the web, the memory folder, the installed
+ * skills or the service by themselves, never a path in the data home the
+ * model names; the service checks the folders proposed for install.
+ */
+const OWN_TOOLS = [
+  "search",
+  "visit",
+  "memory",
+  "load_skill",
+  "install_skill",
+  "remove_skill",
+  "add_mcp_server",
+  "remove_mcp_server"
+];
+/** Tools Pi's MCP support adds, kept when the brain sets its tools. */
+const MCP_TOOL = /^(mcp__|tool_search$|list_mcp_resources$|list_mcp_resource_templates$|read_mcp_resource$)/;
 
 /** The first paragraph of a new context window. */
 const HANDOFF_INTRO =
@@ -30,21 +50,24 @@ const HANDOFF_INTRO =
 /**
  * The brain's Pi extension: it declares the one model the service chose,
  * gives it Pi's shell and file tools behind the guard that keeps them out of
- * the Agent's own data, web search and its memory, and replaces Pi's
+ * the Agent's own data, web search, its memory, the skills and MCP servers
+ * the owner approved and the tools that propose more, and replaces Pi's
  * compaction with the kit's handoff windows, so the one long session never
  * runs out of room. Pi loads it only
  * because the service names it on the command line.
  */
-export default function brainExtension(pi: ExtensionAPI) {
+export default async function brainExtension(pi: ExtensionAPI) {
   const saved = process.env[BRAIN_MODEL_ENV];
   const apiKey = process.env[BRAIN_KEY_ENV];
   const home = process.env[BRAIN_HOME_ENV];
+  const mcpSecrets = process.env[BRAIN_MCP_SECRETS_ENV] ?? "";
   if (!saved || !apiKey || !home) throw new Error("personal Agent 的大脑只能由它的服务启动");
-  // Commands the brain runs inherit this environment: the key stays with the
-  // provider, and nothing points them at the data home.
+  // Commands the brain runs inherit this environment: the keys stay with the
+  // provider and the MCP servers, and nothing points them at the data home.
   delete process.env[BRAIN_MODEL_ENV];
   delete process.env[BRAIN_KEY_ENV];
   delete process.env[BRAIN_HOME_ENV];
+  delete process.env[BRAIN_MCP_SECRETS_ENV];
   delete process.env.FORMICAND_AGENT_HOME;
   const { work } = brainPaths(home);
   const settings = JSON.parse(saved) as BrainModel;
@@ -71,8 +94,14 @@ export default function brainExtension(pi: ExtensionAPI) {
   // Exa's public endpoint needs no key.
   registerWebSearchTools(pi, { provider: "exa" });
   registerMemoryTool(pi, memories);
+  const skills = await brainSkills(home);
+  registerSkillTool(pi, skills);
+  registerSetupTools(pi, home, work);
+  for (const problem of await registerBrainMcp(pi, home, mcpSecrets))
+    console.error(`MCP 服务未能注册：${problem}`);
   pi.on("session_start", () => {
-    pi.setActiveTools([...shellTools(BRAIN_TOOLS), ...OWN_TOOLS]);
+    const mcp = pi.getActiveTools().filter((name) => MCP_TOOL.test(name));
+    pi.setActiveTools([...shellTools(BRAIN_TOOLS), ...OWN_TOOLS, ...mcp]);
   });
   pi.on("tool_call", (event) => {
     if (OWN_TOOLS.includes(event.toolName)) return undefined;
@@ -88,9 +117,15 @@ export default function brainExtension(pi: ExtensionAPI) {
   // Read once per process, so the prompt a provider caches stays the same;
   // memories saved later are in the conversation, and each handoff page lists them again.
   let promptMemory: Promise<string> | undefined;
+  // Skills change only through an install, which starts the brain again.
+  const catalog = skillCatalogPrompt(skills);
   pi.on("before_agent_start", async (event) => {
     const index = await (promptMemory ??= memoryText());
-    return index ? { systemPrompt: `${event.systemPrompt}\n\n## Memory\n\n${index}` } : undefined;
+    const sections = [
+      ...(catalog ? [`## Skills\n\n${catalog}`] : []),
+      ...(index ? [`## Memory\n\n${index}`] : [])
+    ];
+    return sections.length ? { systemPrompt: [event.systemPrompt, ...sections].join("\n\n") } : undefined;
   });
   registerToolResultTrim(pi);
   registerContextWindows(pi, {

@@ -4,7 +4,7 @@ import { basename, join, resolve } from "node:path";
 import { readInputDocument } from "../../../dist/src/workspace/input-reader.js";
 import { publishTaskArtifact } from "../../../dist/src/workspace/artifact-store.js";
 import { browseWorkspace } from "../../../dist/src/tools/workspace-browse.js";
-import { createLoadSkillTool, type SkillMetadata } from "../../../dist/src/runtime/skill-registry.js";
+import { createLoadSkillTool, type SkillMetadata } from "../../../dist/src/kit/skills/skill-catalog.js";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
 import { browseWorkspaceParameters } from "./browse-workspace.ts";

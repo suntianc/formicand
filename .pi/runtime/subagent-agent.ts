@@ -19,11 +19,8 @@ import {
   type SubagentRole
 } from "../../dist/src/runtime/subagent-roles.js";
 import { capabilityProvider, parseCapabilityGrants } from "../../dist/src/runtime/capability-provider.js";
-import {
-  processSkillLocations,
-  resolveSkillCatalog,
-  skillCatalogPrompt
-} from "../../dist/src/runtime/skill-registry.js";
+import { processSkillLocations, resolveSkillCatalog } from "../../dist/src/runtime/skill-registry.js";
+import { skillCatalogPrompt } from "../../dist/src/kit/skills/skill-catalog.js";
 import { piSkill } from "./skills.ts";
 import { configuredWebTools } from "../../dist/src/runtime/web-search-config.js";
 import { attachmentCapabilityProvider } from "../../dist/src/workspace/attachment-capabilities.js";

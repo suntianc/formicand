@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { atomicWrite } from "../storage/atomic-file.js";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { mainContextPaths } from "./main-context.js";
-import { skillCatalogPrompt, type SkillMetadata } from "./skill-registry.js";
+import { skillCatalogPrompt, type SkillMetadata } from "../kit/skills/skill-catalog.js";
 
 /**
  * The parts of Main's system prompt that come from the user's settings.

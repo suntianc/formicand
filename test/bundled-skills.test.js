@@ -9,7 +9,7 @@ import {
   discoverSkills,
   createLoadSkillTool,
   skillCatalogPrompt
-} from "../dist/src/runtime/skill-registry.js";
+} from "../dist/src/kit/skills/skill-catalog.js";
 import { checkDocumentation } from "../scripts/check-docs.mjs";
 import { builtinAgentDefaults } from "../dist/src/runtime/role-models.js";
 

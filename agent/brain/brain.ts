@@ -7,6 +7,7 @@ import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { MODEL_KEY, readAgentModel } from "../model.js";
 import type { SecretStore } from "../secrets.js";
 import { envelope, type MessageSource } from "./incoming.js";
+import { MCP_SECRETS_KEY } from "./installed.js";
 import { brainLaunch, brainModel } from "./launch.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 
@@ -127,12 +128,16 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private async launch(): Promise<void> {
     if (this.closing || this.child) return;
     clearTimeout(this.retryTimer);
-    const [model, key] = await Promise.all([readAgentModel(this.home), this.store.get(MODEL_KEY)]);
+    const [model, key, mcpSecrets] = await Promise.all([
+      readAgentModel(this.home),
+      this.store.get(MODEL_KEY),
+      this.store.get(MCP_SECRETS_KEY)
+    ]);
     if (!model || key === undefined) {
       this.setState("unconfigured");
       return;
     }
-    const launch = brainLaunch(this.home, brainModel(model), key);
+    const launch = brainLaunch(this.home, brainModel(model), key, mcpSecrets);
     await Promise.all(
       Object.values(launch.paths).map((path) => mkdir(path, { recursive: true, mode: 0o700 }))
     );
@@ -316,7 +321,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     return { stopped: true };
   }
 
-  /** The saved model changed: start again with it once the running turn ends. */
+  /** The saved model, skills or MCP servers changed: start again with them once the running turn ends. */
   reload() {
     if (this.closing) return;
     if (!this.child) {

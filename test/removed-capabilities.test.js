@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { createLoadSkillTool, discoverSkills } from "../dist/src/runtime/skill-registry.js";
+import { createLoadSkillTool, discoverSkills } from "../dist/src/kit/skills/skill-catalog.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { RETIRED_GUARDIAN_SWITCH } from "./retired-guardian-switch.mjs";
 

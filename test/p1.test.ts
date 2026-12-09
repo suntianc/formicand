@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWebTools } from "../src/kit/web/web-tools.js";
 import { browseWorkspace } from "../src/tools/workspace-browse.js";
-import { createLoadSkillTool, discoverSkills, skillCatalogPrompt } from "../src/runtime/skill-registry.js";
+import { createLoadSkillTool, discoverSkills, skillCatalogPrompt } from "../src/kit/skills/skill-catalog.js";
 
 async function main(): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "formicand-p1-"));
