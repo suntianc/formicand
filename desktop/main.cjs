@@ -49,7 +49,7 @@ const { isDashboardUrl, assertTrustedSender, externalNavigationUrl } = require("
 const { desktopPaths, prepareDesktopData } = require("./paths.cjs");
 const { createRetryableStorage } = require("./retryable-storage.cjs");
 const { createSessionCredentialStore } = require("./session-credentials.cjs");
-const { createPersonalAgentHost, PERSONAL_AGENT_PREFIX } = require("./personal-agent.cjs");
+const { createPersonalAgentHost, personalAgentRoute } = require("./personal-agent.cjs");
 const { createSessionTransport } = require("./session-transport.cjs");
 const { createDesktopNotifications } = require("./notifications.cjs");
 const { createDesktopTray } = require("./tray.cjs");
@@ -539,6 +539,7 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
   }
   if (action === "cancel-pairing") return personalAgent.cancelPairing();
   if (action === "forget") return personalAgent.forget();
+  if (action === "reset") return personalAgent.reset();
   throw new Error("未知的 personal Agent 操作");
 });
 ipcMain.handle("formicand:notify", async (event, value) => {
@@ -757,12 +758,10 @@ if (owner)
         getOrigin: () => selectedBackend?.url || backend?.url,
         authorizeRequest: (request) => sessionTransport.authorize(request),
         // Only the main window holds the capability, so only it reaches the personal Agent.
-        route: (request, url) => {
-          if (url.pathname !== PERSONAL_AGENT_PREFIX && !url.pathname.startsWith(`${PERSONAL_AGENT_PREFIX}/`))
-            return undefined;
-          if (!sessionTransport.verify(request)) return new Response(null, { status: 403 });
-          return personalAgent.forward(request, url);
-        }
+        route: personalAgentRoute({
+          verify: (request) => sessionTransport.verify(request),
+          forward: (request, url) => personalAgent.forward(request, url)
+        })
       });
       composerDrafts = createComposerDraftStore(userData);
       await composerDrafts.load();

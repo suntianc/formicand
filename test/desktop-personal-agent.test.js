@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -8,10 +8,11 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { deviceName, LinkError } from "../dist/src/kit/link/link.js";
+import { keyFingerprint } from "../dist/src/kit/link/noise.js";
 import { formatPairingCode, parsePairingCode } from "../dist/src/kit/link/pairing-code.js";
 
 const require = createRequire(import.meta.url);
-const { createPersonalAgentHost } = require("../desktop/personal-agent.cjs");
+const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
 const { createSessionTransport } = require("../desktop/session-transport.cjs");
 const { createBundledWebHandler } = require("../desktop/bundled-web.cjs");
 
@@ -166,7 +167,7 @@ test(
       assert.equal((await desktop.status()).pairing, true);
       await control(home, "/pairing/answer", "POST", { id: asked.id, allow: true });
       const result = await paired;
-      assert.equal(result.fingerprint, (await control(home, "/status")).fingerprint ?? result.fingerprint);
+      assert.equal(result.fingerprint, keyFingerprint(parsePairingCode(code).agentKey));
 
       const status = await desktop.forward(...page("/status"));
       assert.equal(status.status, 200);
@@ -266,12 +267,13 @@ test("only a request with the window's capability reaches the personal Agent rou
     root: "/nonexistent",
     getOrigin: () => "http://127.0.0.1:4100",
     fetch: () => Promise.resolve(new Response("network")),
-    route: (request, url) => {
-      if (!url.pathname.startsWith("/personal-agent/")) return undefined;
-      if (!transport.verify(request)) return new Response(null, { status: 403 });
-      forwarded.push(url.pathname);
-      return new Response("agent");
-    }
+    route: personalAgentRoute({
+      verify: (request) => transport.verify(request),
+      forward: (_request, url) => {
+        forwarded.push(url.pathname);
+        return new Response("agent");
+      }
+    })
   });
   const get = (path, headers = {}) => handler(new Request(`http://127.0.0.1:4100${path}`, { headers }));
   assert.equal((await get("/personal-agent/status")).status, 403);
@@ -289,5 +291,38 @@ test("only a request with the window's capability reaches the personal Agent rou
     "network"
   );
   assert.equal(await (await get("/api/x")).text(), "network");
+  assert.equal(await (await get("/personal-agentx")).text(), "network");
+  assert.equal((await get("/personal-agent")).status, 403);
   assert.deepEqual(forwarded, ["/personal-agent/status"]);
+});
+
+test("a record or key that can no longer be used is set aside by a reset", async () => {
+  const root = await shortRoot();
+  try {
+    const storage = fakeStorage();
+    let retries = 0;
+    storage.retry = () => (retries += 1);
+    const desktop = createPersonalAgentHost({ userData: root, appRoot: process.cwd(), storage });
+    const { fingerprint } = await desktop.identity();
+    // A helper that failed earlier is started again before the key is first used.
+    assert.equal(retries, 1);
+
+    // The system store no longer opens the key, as after a keychain reset.
+    const later = createPersonalAgentHost({ userData: root, appRoot: process.cwd(), storage });
+    storage.decryptString = () => Promise.reject(new Error("bad decrypt"));
+    await assert.rejects(later.identity(), /已无法解密，请重置这台设备的配对/);
+    await later.reset();
+    storage.decryptString = (bytes) => Promise.resolve(bytes.toString().slice("sealed:".length));
+    assert.notEqual((await later.identity()).fingerprint, fingerprint);
+    assert.equal((await readdir(root)).filter((name) => name.includes(".reset-")).length, 1);
+
+    // A damaged record says so in the status instead of failing it.
+    await writeFile(join(root, "personal-agent.json"), "{");
+    const status = await later.status();
+    assert.match(status.problem, /已损坏，请重置/);
+    await later.reset();
+    assert.deepEqual(await later.status(), { device: null, agent: null, pairing: false });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

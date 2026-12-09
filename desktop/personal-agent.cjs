@@ -12,6 +12,11 @@ const REQUEST_HEADERS = ["accept", "content-type", "last-event-id"];
 const RESPONSE_HEADERS = ["content-type", "cache-control"];
 const MAX_CODE = 4096;
 
+const UNUSABLE = "personal_agent_record_unusable";
+/** A record or key that cannot be used again; `reset` sets it aside so the device can pair afresh. */
+const unusable = (message) =>
+  Object.assign(new Error(`${message}，请重置这台设备的配对后重新配对`), { code: UNUSABLE });
+
 function json(status, error) {
   return new Response(JSON.stringify({ error }), {
     status,
@@ -82,15 +87,15 @@ function createPersonalAgentHost({
       raw = await fs.readFile(file, "utf8");
     } catch (error) {
       if (error.code === "ENOENT") return { version: 1 };
-      throw new Error("personal Agent 的配对记录无法读取");
+      throw new Error("personal Agent 的配对记录无法读取", { cause: error });
     }
     let value;
     try {
       value = JSON.parse(raw);
     } catch {
-      throw new Error("personal Agent 的配对记录已损坏，请恢复备份或删除后重新配对");
+      throw unusable("personal Agent 的配对记录已损坏");
     }
-    if (!validRecord(value)) throw new Error("personal Agent 的配对记录格式无效");
+    if (!validRecord(value)) throw unusable("personal Agent 的配对记录格式无效");
     return value;
   }
 
@@ -119,36 +124,42 @@ function createPersonalAgentHost({
     if (deviceKey) return deviceKey;
     const k = await kit();
     const record = await read();
+    // A keychain helper that failed earlier stays failed until it is started again.
+    await storage.retry?.();
     if (record.device) {
-      await encryptionAvailable();
       let raw;
       try {
-        raw = Buffer.from(
-          await storage.decryptString(Buffer.from(record.device.ciphertext, "base64")),
-          "base64url"
-        );
-      } catch (error) {
-        if (error.code === "keychain_helper_failed")
-          throw new Error("系统密钥存储暂时无法读取，请检查系统授权后重试");
-        throw new Error("这台设备的密钥已无法解密，需要删除配对记录后重新配对");
+        await encryptionAvailable();
+        try {
+          raw = Buffer.from(
+            await storage.decryptString(Buffer.from(record.device.ciphertext, "base64")),
+            "base64url"
+          );
+        } catch (error) {
+          if (error.code === "keychain_helper_failed")
+            throw new Error("系统密钥存储暂时无法读取，请检查系统授权后重试", { cause: error });
+          throw unusable("这台设备的密钥已无法解密");
+        }
       } finally {
         await storage.release?.();
       }
       const privateKey = k.privateKeyFromRaw(raw);
       if (k.keyFingerprint(k.rawPublicKey(privateKey)) !== record.device.fingerprint)
-        throw new Error("这台设备的密钥和配对记录不符，需要删除配对记录后重新配对");
+        throw unusable("这台设备的密钥和配对记录不符");
       deviceKey = { privateKey, fingerprint: record.device.fingerprint };
       return deviceKey;
     }
-    await encryptionAvailable();
     const raw = randomBytes(32);
     const privateKey = k.privateKeyFromRaw(raw);
     const publicKey = k.rawPublicKey(privateKey);
     let ciphertext;
     try {
-      ciphertext = (await storage.encryptString(raw.toString("base64url"))).toString("base64");
-    } catch {
-      throw new Error("系统密钥存储无法保存这台设备的密钥，请检查系统授权后重试");
+      await encryptionAvailable();
+      try {
+        ciphertext = (await storage.encryptString(raw.toString("base64url"))).toString("base64");
+      } catch (error) {
+        throw new Error("系统密钥存储无法保存这台设备的密钥，请检查系统授权后重试", { cause: error });
+      }
     } finally {
       await storage.release?.();
     }
@@ -190,7 +201,13 @@ function createPersonalAgentHost({
 
   return {
     async status() {
-      const record = await serial(read);
+      let record;
+      try {
+        record = await serial(read);
+      } catch (error) {
+        if (error.code !== UNUSABLE) throw error;
+        return { device: null, agent: null, pairing: pairing !== undefined, problem: error.message };
+      }
       return {
         device: record.device ? { fingerprint: record.device.fingerprint } : null,
         agent: record.agent
@@ -240,6 +257,8 @@ function createPersonalAgentHost({
         };
         try {
           await serial(async () => {
+            // Forgetting or resetting while the owner answered wins over the answer.
+            controller.signal.throwIfAborted();
             const record = await read();
             await write({ ...record, agent });
           });
@@ -291,6 +310,26 @@ function createPersonalAgentHost({
       return { removed };
     },
 
+    /**
+     * Start over when the record or the device key can no longer be used. The
+     * record is kept beside the new one for recovery; the Agent still lists the
+     * old device until its owner removes it.
+     */
+    async reset() {
+      pairing?.abort();
+      client?.close();
+      client = undefined;
+      closedReason = undefined;
+      await serial(async () => {
+        deviceKey = undefined;
+        try {
+          await fs.rename(file, `${file}.reset-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      });
+    },
+
     /** Pass one request from the main window to the Agent, streaming the answer back. */
     async forward(request, url) {
       const target = url.pathname.slice(PERSONAL_AGENT_PREFIX.length) + url.search;
@@ -319,12 +358,20 @@ function createPersonalAgentHost({
       } catch (error) {
         return json(502, `连不上 personal Agent：${error.message}`);
       }
-      const answer = new Headers({ "x-content-type-options": "nosniff" });
+      // The answer shares the window's origin, so it is never a document that could run.
+      const answer = new Headers({
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox"
+      });
       for (const name of RESPONSE_HEADERS) {
         const value = response.headers[name];
         if (typeof value === "string") answer.set(name, value);
       }
-      if (request.method === "HEAD" || response.status === 204 || response.status === 304) {
+      if (response.status < 200 || response.status > 599) {
+        response.body.destroy();
+        return json(502, `personal Agent 回了无效的状态码 ${String(response.status)}`);
+      }
+      if (request.method === "HEAD" || [204, 205, 304].includes(response.status)) {
         response.body.resume();
         return new Response(null, { status: response.status, headers: answer });
       }
@@ -339,4 +386,17 @@ function createPersonalAgentHost({
   };
 }
 
-module.exports = { createPersonalAgentHost, PERSONAL_AGENT_PREFIX };
+/**
+ * The protocol handler's route to the personal Agent: only a request carrying
+ * the main window's capability gets through.
+ */
+function personalAgentRoute({ verify, forward }) {
+  return (request, url) => {
+    if (url.pathname !== PERSONAL_AGENT_PREFIX && !url.pathname.startsWith(`${PERSONAL_AGENT_PREFIX}/`))
+      return undefined;
+    if (!verify(request)) return new Response(null, { status: 403 });
+    return forward(request, url);
+  };
+}
+
+module.exports = { createPersonalAgentHost, personalAgentRoute, PERSONAL_AGENT_PREFIX };

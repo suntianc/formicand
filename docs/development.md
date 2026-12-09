@@ -43,7 +43,7 @@ scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps
 scripts/windows-nsis/installer.nsh  Windows 首次安装时在目标卷解压并移动顶层文件和目录
 scripts/windows-nsis/installSection.nsh  空目录首次安装跳过进程检查，其余情况停止本安装的进程
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
-desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、取消、解除）
+desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、取消、解除，记录或密钥不能用时重置）
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
 scripts/windows-package-dependencies.mjs  Windows 目录包中纯 JS 依赖的 ASAR 归档与模块入口

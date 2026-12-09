@@ -320,6 +320,7 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     pair: (code) => ipcRenderer.invoke("formicand:personal-agent", "pair", code),
     cancelPairing: () => ipcRenderer.invoke("formicand:personal-agent", "cancel-pairing"),
     forget: () => ipcRenderer.invoke("formicand:personal-agent", "forget"),
+    reset: () => ipcRenderer.invoke("formicand:personal-agent", "reset"),
     onPairing: (handler) => {
       if (typeof handler !== "function") return () => {};
       const listener = (_event, value) => handler(value);
