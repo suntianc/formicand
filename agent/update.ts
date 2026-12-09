@@ -18,7 +18,14 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
-import { installedVersion, pointCurrent, pruneVersions } from "./linux-install.js";
+import {
+  installedVersion,
+  pointCurrent,
+  PREVIOUS,
+  pruneVersions,
+  ROLLED_BACK,
+  SERVICE_NAME
+} from "./linux-install.js";
 
 /**
  * The personal Agent keeps itself current from the GitHub releases that also
@@ -27,13 +34,20 @@ import { installedVersion, pointCurrent, pruneVersions } from "./linux-install.j
  * and puts it in place the way this install allows:
  *
  * - Linux (installed by scripts/agent-install.sh, run by its systemd user
- *   service): unpack beside the running version, point `current` at it and
- *   exit; the service starts the new one.
+ *   service): unpack beside the running version, run its self-check, point
+ *   `current` at it and `previous` at the running one, and exit; the service
+ *   starts the new one. If that keeps failing, systemd gives up and its
+ *   rollback service points `current` back (linux-install.ts).
  * - Mac (Formicand Agent.app, its service started by the App): unpack beside
- *   the App, check it is signed by the same certificate, exit with
- *   UPDATE_EXIT_CODE so the App quits, and swap the bundles once it has.
+ *   the App, check it is signed by the same certificate and passes its
+ *   self-check, exit with UPDATE_EXIT_CODE so the App quits, and swap the
+ *   bundles once it has.
  * - Windows (installed by the setup program): run the Agent's own setup
  *   silently, which stops the running copy, replaces it and starts it again.
+ *
+ * The version being put in place is recorded first; a start that finds it
+ * running a lower version records that one as failed, so it is not tried
+ * again on its own.
  *
  * Any other copy (a checkout, an ad hoc Mac build, a container) only reports
  * that a newer version exists. Downloads wait for no one; putting a version in
@@ -164,7 +178,7 @@ export function newestRelease(
 /** How this copy can put a new version in place, or why it cannot. */
 export type Installation =
   | { kind: "linux"; root: string }
-  | { kind: "mac"; bundle: string; requirement: string }
+  | { kind: "mac"; bundle: string; requirement: string; appPid: number }
   | { kind: "windows"; root: string }
   | { kind: "manual"; reason: string };
 
@@ -188,6 +202,16 @@ async function present(path: string): Promise<boolean> {
   }
 }
 
+/** The text of a file, or undefined when there is none. */
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 export type Exec = (command: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
 const run: Exec = (command, args) => exec(command, args, { maxBuffer: 4 * 1024 * 1024 });
 
@@ -197,6 +221,8 @@ export async function detectInstallation(options: {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
   exec?: Exec;
+  /** This process's control groups, which name the systemd unit that started it; read from /proc by default. */
+  cgroup?: () => Promise<string | undefined>;
 }): Promise<Installation> {
   const { appRoot, platform, env } = options;
   if (platform === "linux") {
@@ -204,31 +230,42 @@ export async function detectInstallation(options: {
     if (!installed || !(await present(join(installed.root, "current"))))
       return { kind: "manual", reason: "不是用安装脚本装的" };
     // Only a service its systemd unit restarts comes back after handing over.
-    if (!env.INVOCATION_ID) return { kind: "manual", reason: "不是由 systemd 用户服务启动的" };
+    const groups = await (options.cgroup ?? (() => readOptional("/proc/self/cgroup")))();
+    if (!groups?.includes(`/${SERVICE_NAME}`))
+      return { kind: "manual", reason: "不是由 systemd 用户服务启动的" };
     if (!(await writable(installed.root))) return { kind: "manual", reason: "安装目录不可写" };
     return { kind: "linux", root: installed.root };
   }
   if (platform === "darwin") {
     if (!appRoot.endsWith(".app/Contents/Resources/app"))
       return { kind: "manual", reason: "不是从 Formicand Agent.app 运行的" };
-    if (env.FORMICAND_AGENT_SUPERVISOR !== "app")
+    // The App names itself, so the swap waits for that process and no other.
+    const appPid = Number(env.FORMICAND_AGENT_APP_PID);
+    if (env.FORMICAND_AGENT_SUPERVISOR !== "app" || !Number.isSafeInteger(appPid) || appPid <= 1)
       return { kind: "manual", reason: "不是由 Formicand Agent.app 启动的" };
     const bundle = resolve(appRoot, "../../..");
     if (bundle.includes("/AppTranslocation/") || bundle.startsWith("/Volumes/"))
       return { kind: "manual", reason: "App 还在下载位置或安装盘里，先拖进“应用程序”" };
     if (!(await writable(bundle)) || !(await writable(dirname(bundle))))
       return { kind: "manual", reason: "App 所在目录不可写" };
-    const { stdout, stderr } = await (options.exec ?? run)("/usr/bin/codesign", [
-      "--display",
-      "--requirements",
-      "-",
-      bundle
-    ]);
-    const requirement = /^designated => (.+)$/m.exec(`${stdout}\n${stderr}`)?.[1]?.trim();
+    let signature: { stdout: string; stderr: string };
+    try {
+      signature = await (options.exec ?? run)("/usr/bin/codesign", [
+        "--display",
+        "--requirements",
+        "-",
+        bundle
+      ]);
+    } catch (error) {
+      // codesign exits non-zero for an unsigned bundle.
+      if (typeof (error as { code?: unknown }).code !== "number") throw error;
+      return { kind: "manual", reason: "App 没有签名" };
+    }
+    const requirement = /^designated => (.+)$/m.exec(`${signature.stdout}\n${signature.stderr}`)?.[1]?.trim();
     // An ad hoc signature names only its own code hash, which no other build can satisfy.
     if (!requirement || requirement.startsWith("cdhash "))
       return { kind: "manual", reason: "App 没有用发版证书签名" };
-    return { kind: "mac", bundle, requirement };
+    return { kind: "mac", bundle, requirement, appPid };
   }
   if (platform === "win32") {
     const root = dirname(appRoot);
@@ -246,13 +283,18 @@ export async function detectInstallation(options: {
 /**
  * Runs detached once the service has exited ($1 the App's pid, $2 the App,
  * $3 the staging folder, $4 the archive, $5 the failure record, $6 the
- * version): waits for the App to quit, swaps the bundles by rename and opens
- * the new App, which starts the new service. If the swap fails it puts the
- * old App back, records the version so it is not tried again on its own, and
- * opens the old App.
+ * version): waits up to two minutes for the App to quit, swaps the bundles by
+ * rename and opens the new App, which starts the new service. If the App does
+ * not quit, or the swap fails, it keeps (or puts back) the old App, records
+ * the version so it is not tried again on its own, and opens the old App.
  */
 export const MAC_SWAP_SCRIPT = [
-  'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do sleep 0.1; done',
+  "waited=0",
+  'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do',
+  "  waited=$((waited + 1))",
+  '  if [ "$waited" -gt 1200 ]; then printf \'%s\\n\' "$6" > "$5"; rm -rf "$3"; exit 1; fi',
+  "  sleep 0.1",
+  "done",
   'if mv "$2" "$3/previous.app"; then',
   '  if mv "$3/Formicand Agent.app" "$2"; then',
   '    rm -f "$4"',
@@ -270,7 +312,7 @@ export type UpdateState = "idle" | "checking" | "downloading" | "ready" | "insta
 
 export interface UpdateStatus {
   current: string;
-  /** Whether a downloaded version goes in place on its own when the brain is idle. */
+  /** Whether a newer version is downloaded and put in place on its own, when the brain is idle. */
   auto: boolean;
   /** Whether this copy can replace itself; otherwise only a newer version is reported. */
   automatic: boolean;
@@ -298,11 +340,16 @@ export interface UpdaterOptions {
   idle: () => boolean;
   /** Ends the service with this exit status; its supervisor takes over from there. */
   restart: (code: number) => void;
-  /** Starts the next version's program detached; replaced in tests. */
-  launch?: (command: string, args: string[]) => void;
+  /** Starts a program detached and resolves once it is running; replaced in tests. */
+  launch?: (command: string, args: string[]) => Promise<void>;
+  /** How long a new Linux version runs before the one it replaced may go. */
+  confirmMs?: number;
 }
 
 const PREFERENCES = "update.json";
+const CONFIRM_MS = 2 * 60_000;
+/** A Windows setup that has not replaced this service by then did not work. */
+const SETUP_MS = 10 * 60_000;
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -314,12 +361,15 @@ async function sha256File(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-function launchDetached(command: string, args: string[]) {
-  const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
-  child.on("error", (error) => {
-    console.error(`[update] 没能启动 ${basename(command)}：${error.message}`);
+function launchDetached(command: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+    child.once("error", reject);
   });
-  child.unref();
 }
 
 export class Updater {
@@ -331,14 +381,16 @@ export class Updater {
   private error: string | undefined;
   private timer: NodeJS.Timeout | undefined;
   private checking: Promise<void> | undefined;
-  private downloading: Promise<string> | undefined;
+  private downloading: { version: string; file: Promise<string> } | undefined;
   private downloaded: { version: string; file: string } | undefined;
+  /** Set once a version starts going in place; nothing else is put in place after it. */
+  private applying = false;
   private readonly abort = new AbortController();
   private readonly platform: NodeJS.Platform;
   private readonly arch: string;
   private readonly fetch: typeof fetch;
   private readonly exec: Exec;
-  private readonly launch: (command: string, args: string[]) => void;
+  private readonly launch: (command: string, args: string[]) => Promise<void>;
   private readonly releasesUrl: string;
   private closed = false;
 
@@ -361,7 +413,16 @@ export class Updater {
     return join(this.updates, "failed");
   }
 
-  /** Reads the owner's setting, clears what an earlier update left and, for an install that can replace itself, starts checking. */
+  /** The version being put in place, written before handing over. */
+  private get attemptFile() {
+    return join(this.updates, "attempt");
+  }
+
+  /**
+   * Reads the owner's setting, settles what an earlier update left (its
+   * outcome and leftovers) and, for an install that can replace itself,
+   * starts checking.
+   */
   async open(): Promise<void> {
     try {
       const saved = JSON.parse(await readFile(join(this.options.home, PREFERENCES), "utf8")) as {
@@ -371,8 +432,43 @@ export class Updater {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
     }
+    await this.settleAttempt();
     await this.clearLeftovers();
     if (this.options.installation.kind !== "manual" && this.releasesUrl) this.schedule(FIRST_CHECK_MS);
+  }
+
+  /** A version recorded as going in place that this copy is not running, or that Linux rolled back, failed. */
+  private async settleAttempt() {
+    const attempt = (await readOptional(this.attemptFile))?.trim();
+    if (attempt) {
+      if ((compareVersions(this.options.version, attempt) ?? 0) < 0)
+        await this.recordFailure(attempt, `上次更新到 ${attempt} 没有成功，已留在 ${this.options.version}`);
+      await rm(this.attemptFile, { force: true });
+    }
+    const installation = this.options.installation;
+    if (installation.kind !== "linux") return;
+    const rolledBack = (await readOptional(join(installation.root, ROLLED_BACK)))?.trim();
+    if (rolledBack) {
+      await this.recordFailure(rolledBack, `新版本 ${rolledBack} 起不来，已退回 ${this.options.version}`);
+      await rm(join(installation.root, ROLLED_BACK), { force: true });
+    }
+    // A new version that keeps running for a while no longer needs the way back.
+    if (await present(join(installation.root, PREVIOUS))) {
+      const confirm = setTimeout(() => {
+        rm(join(installation.root, PREVIOUS), { force: true }).catch((error: unknown) => {
+          console.error(`[update] 清除退回记录失败：${errorText(error)}`);
+        });
+      }, this.options.confirmMs ?? CONFIRM_MS);
+      confirm.unref();
+    }
+  }
+
+  private async recordFailure(version: string, message: string) {
+    console.error(`[update] ${message}`);
+    this.state = "failed";
+    this.error = message;
+    await mkdir(this.updates, { recursive: true, mode: 0o700 });
+    await writeFile(this.failedFile, `${version}\n`);
   }
 
   private async clearLeftovers() {
@@ -393,7 +489,7 @@ export class Updater {
 
   private schedule(ms: number) {
     clearTimeout(this.timer);
-    if (this.closed) return;
+    if (this.closed || this.applying) return;
     this.timer = setTimeout(() => {
       this.check().then(
         () => this.schedule(CHECK_EVERY_MS),
@@ -429,17 +525,22 @@ export class Updater {
     return this.status();
   }
 
-  /** Looks for a newer release; with automatic updates on, downloads it and puts it in place when the brain is idle. */
-  async check(): Promise<UpdateStatus> {
+  private lookupOnce(): Promise<void> {
     if (!this.releasesUrl) throw new RequestInputError("这个服务关掉了检查更新");
     this.checking ??= this.lookup().finally(() => {
       this.checking = undefined;
     });
-    await this.checking;
+    return this.checking;
+  }
+
+  /** Looks for a newer release; with automatic updates on, downloads it and puts it in place when the brain is idle. */
+  async check(): Promise<UpdateStatus> {
+    await this.lookupOnce();
     const latest = this.latest;
     if (
       latest?.package &&
       this.auto &&
+      !this.applying &&
       this.options.installation.kind !== "manual" &&
       !(await this.failedBefore(latest.version))
     )
@@ -479,17 +580,13 @@ export class Updater {
   }
 
   private async failedBefore(version: string): Promise<boolean> {
-    try {
-      return (await readFile(this.failedFile, "utf8")).trim() === version;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-      throw error;
-    }
+    return (await readOptional(this.failedFile))?.trim() === version;
   }
 
   /** Puts the newest version in place now, whatever the brain is doing; the owner asked for it. */
   async install(): Promise<UpdateStatus> {
-    await this.check();
+    if (this.applying) return this.status();
+    await this.lookupOnce();
     const latest = this.latest;
     if (!latest) return this.status();
     const installation = this.options.installation;
@@ -501,27 +598,33 @@ export class Updater {
       throw new RequestInputError(`${latest.version} 没有这个系统的更新包，请到发布页查看：${latest.page}`);
     await rm(this.failedFile, { force: true });
     const file = await this.download(latest);
-    this.state = "installing";
     // Answer the request before the service goes away.
-    setTimeout(() => {
-      this.apply(latest.version, file).catch((error: unknown) => {
-        this.fail(latest.version, error);
-      });
-    }, 200).unref();
+    this.startApply(latest.version, file, 200);
     return this.status();
   }
 
-  private download(release: AvailableRelease): Promise<string> {
-    if (this.downloaded?.version === release.version) return Promise.resolve(this.downloaded.file);
-    this.downloading ??= this.fetchPackage(release).finally(() => {
-      this.downloading = undefined;
-    });
-    return this.downloading;
+  /** The package of a release, downloaded once; a download of another version finishes first. */
+  private async download(release: AvailableRelease): Promise<string> {
+    for (;;) {
+      if (this.downloaded?.version === release.version) return this.downloaded.file;
+      if (this.downloading?.version === release.version) return this.downloading.file;
+      if (!this.downloading) break;
+      await Promise.allSettled([this.downloading.file]);
+    }
+    const file = this.fetchPackage(release);
+    const entry = { version: release.version, file };
+    this.downloading = entry;
+    try {
+      return await file;
+    } finally {
+      if (this.downloading === entry) this.downloading = undefined;
+    }
   }
 
   private async fetchPackage(release: AvailableRelease): Promise<string> {
     const pkg = release.package;
     if (!pkg) throw new Error(`${release.version} 没有这个系统的更新包`);
+    this.downloaded = undefined;
     this.state = "downloading";
     this.progress = { received: 0 };
     try {
@@ -535,7 +638,7 @@ export class Updater {
       const digest = expected[1].toLowerCase();
       await mkdir(this.updates, { recursive: true, mode: 0o700 });
       for (const name of await readdir(this.updates))
-        if (name !== pkg.name && name !== "failed")
+        if (![pkg.name, "failed", "attempt"].includes(name))
           await rm(join(this.updates, name), { recursive: true, force: true });
       const file = join(this.updates, pkg.name);
       if ((await present(file)) && (await sha256File(file)) === digest)
@@ -594,7 +697,7 @@ export class Updater {
 
   private finishDownload(release: AvailableRelease, file: string): string {
     this.downloaded = { version: release.version, file };
-    this.state = "ready";
+    if (!this.applying) this.state = "ready";
     this.progress = undefined;
     this.error = undefined;
     return file;
@@ -602,6 +705,7 @@ export class Updater {
 
   /** Puts the downloaded version in place once the brain has no turn running. */
   private whenIdle() {
+    if (this.applying) return;
     clearTimeout(this.timer);
     const ready = this.downloaded;
     if (this.closed || !ready || !this.auto || this.state !== "ready") {
@@ -615,23 +719,43 @@ export class Updater {
       this.timer.unref();
       return;
     }
+    this.startApply(ready.version, ready.file, 0);
+  }
+
+  /** The one place a version starts going in place; later requests see it under way. */
+  private startApply(version: string, file: string, delayMs: number) {
+    if (this.applying) return;
+    this.applying = true;
     this.state = "installing";
-    this.apply(ready.version, ready.file).catch((error: unknown) => {
-      this.fail(ready.version, error);
-    });
+    clearTimeout(this.timer);
+    setTimeout(() => {
+      this.apply(version, file).catch((error: unknown) => {
+        this.fail(version, error);
+      });
+    }, delayMs).unref();
   }
 
   private fail(version: string, error: unknown) {
-    console.error(`[update] 换上 ${version} 失败：${errorText(error)}`);
-    this.state = "failed";
-    this.error = `换上 ${version} 失败：${errorText(error)}`;
+    this.applying = false;
     // Not tried again on its own; the owner can still ask for it.
-    mkdir(this.updates, { recursive: true })
-      .then(() => writeFile(this.failedFile, `${version}\n`))
-      .catch((record: unknown) => {
-        console.error(`[update] 记录失败的版本时出错：${errorText(record)}`);
-      });
+    Promise.all([
+      this.recordFailure(version, `换上 ${version} 失败：${errorText(error)}`),
+      rm(this.attemptFile, { force: true })
+    ]).catch((record: unknown) => {
+      console.error(`[update] 记录失败的版本时出错：${errorText(record)}`);
+    });
     this.schedule(CHECK_EVERY_MS);
+  }
+
+  /** Runs a version's own command line once, before anything switches to it; it must answer with its version. */
+  private async selfCheck(node: string, appRoot: string, version: string) {
+    const { stdout } = await this.exec(node, [join(appRoot, "dist/agent/cli.js"), "self-check"]);
+    if (stdout.trim() !== version) throw new Error(`新版本自检没有通过（${stdout.trim() || "没有输出"}）`);
+  }
+
+  private async recordAttempt(version: string) {
+    await mkdir(this.updates, { recursive: true, mode: 0o700 });
+    await writeFile(this.attemptFile, `${version}\n`);
   }
 
   private async apply(version: string, file: string) {
@@ -645,7 +769,11 @@ export class Updater {
       await this.checkVersion(join(partial, "app/package.json"), version);
       await rm(join(versions, version), { recursive: true, force: true });
       await rename(partial, join(versions, version));
+      await this.selfCheck(join(versions, version, "node/bin/node"), join(versions, version, "app"), version);
       const running = basename(await readlink(join(installation.root, "current")));
+      await this.recordAttempt(version);
+      // The way back if the new version keeps failing to start; see linux-install.ts.
+      await pointCurrent(installation.root, running, PREVIOUS);
       await pointCurrent(installation.root, version);
       // The new version and the one it replaces; older ones go.
       await pruneVersions(installation.root, [version, running]);
@@ -653,6 +781,8 @@ export class Updater {
       console.log(`[update] 已换上 ${version}，服务重启`);
       this.options.restart(0);
     } else if (installation.kind === "mac") {
+      // The App that started this service must still be the one to quit.
+      if (process.ppid !== installation.appPid) throw new Error("拉起服务的 App 已经不在了");
       const stage = await mkdtemp(join(dirname(installation.bundle), MAC_STAGE_PREFIX));
       try {
         await this.exec("/usr/bin/ditto", ["-x", "-k", file, stage]);
@@ -673,27 +803,37 @@ export class Updater {
           join(next, "Contents/Info.plist")
         ]);
         if (stdout.trim() !== version) throw new Error("更新包里的版本不对");
+        await this.selfCheck(
+          join(next, "Contents/Resources/node/bin/node"),
+          join(next, "Contents/Resources/app"),
+          version
+        );
+        await this.recordAttempt(version);
+        await this.launch("/bin/sh", [
+          "-c",
+          MAC_SWAP_SCRIPT,
+          "formicand-agent-update",
+          String(installation.appPid),
+          installation.bundle,
+          stage,
+          file,
+          this.failedFile,
+          version
+        ]);
       } catch (error) {
         await rm(stage, { recursive: true, force: true });
         throw error;
       }
-      this.launch("/bin/sh", [
-        "-c",
-        MAC_SWAP_SCRIPT,
-        "formicand-agent-update",
-        String(process.ppid),
-        installation.bundle,
-        stage,
-        file,
-        this.failedFile,
-        version
-      ]);
       console.log(`[update] 已准备好 ${version}，App 退出后换上`);
       this.options.restart(UPDATE_EXIT_CODE);
     } else if (installation.kind === "windows") {
+      await this.recordAttempt(version);
       // The setup program stops this service and its tray program, replaces them and starts the tray again.
-      this.launch(file, ["/S"]);
+      await this.launch(file, ["/S"]);
       console.log(`[update] 正在安装 ${version}`);
+      setTimeout(() => {
+        this.fail(version, new Error("安装程序没有完成"));
+      }, SETUP_MS).unref();
     }
   }
 

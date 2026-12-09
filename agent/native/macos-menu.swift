@@ -184,6 +184,7 @@ final class ServiceKeeper {
     // The service replaces this App only when the App started it, and asks it to quit by its exit status.
     var environment = ProcessInfo.processInfo.environment
     environment["FORMICAND_AGENT_SUPERVISOR"] = "app"
+    environment["FORMICAND_AGENT_APP_PID"] = String(ProcessInfo.processInfo.processIdentifier)
     child.environment = environment
     child.terminationHandler = { [weak self] ended in
       let updating = ended.terminationReason == .exit && ended.terminationStatus == updateExitCode

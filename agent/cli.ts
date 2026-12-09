@@ -15,7 +15,7 @@ import { changedAgentModel, MODEL_KEY, readAgentModel, saveAgentModel } from "./
 import { openSecretStore, type SecretStoreKind } from "./secrets.js";
 import { startAgentService, type AgentStatus } from "./service.js";
 import { readHiddenLine } from "./terminal.js";
-import { setupLinux, uninstallLinux } from "./linux-install.js";
+import { rollbackLinux, setupLinux, uninstallLinux } from "./linux-install.js";
 import type { UpdateStatus } from "./update.js";
 
 const USAGE = `用法：formicand-agent <命令>
@@ -32,7 +32,7 @@ const USAGE = `用法：formicand-agent <命令>
   update        现在更新到最新版本（需要服务在运行）
   update check  只检查有没有新版本
   update auto on|off
-                打开或关掉自动更新（默认打开：空闲时自动换上新版本）
+                打开或关掉自动更新（默认打开：自动下载，空闲时换上；关掉后只提醒）
   uninstall     Linux：停掉并删除服务和程序，数据目录保留`;
 
 const STORE_NAMES: Record<SecretStoreKind, string> = {
@@ -185,6 +185,13 @@ async function setup() {
   console.log(lines.join("\n"));
 }
 
+/** Run by the Linux rollback service with the version before a failed update. */
+async function rollback() {
+  if (process.platform !== "linux") throw new RequestInputError("rollback 只用于 Linux");
+  const failed = await rollbackLinux({ appRoot: appRoot() });
+  console.log(failed ? `${failed} 起不来，已退回 ${await version()}` : "没有要退回的更新");
+}
+
 async function uninstall() {
   if (process.platform !== "linux")
     throw new RequestInputError(
@@ -206,6 +213,9 @@ async function main(args: string[]) {
   else if (command === "update") await update(home, args.slice(1));
   else if (command === "setup" && args.length === 1) await setup();
   else if (command === "uninstall" && args.length === 1) await uninstall();
+  else if (command === "rollback" && args.length === 1) await rollback();
+  // An update runs the new version this way before switching to it: every module loads and the version answers.
+  else if (command === "self-check" && args.length === 1) console.log(await version());
   else {
     console.error(USAGE);
     process.exitCode = 2;

@@ -5,7 +5,13 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setupLinux, uninstallLinux } from "../dist/agent/linux-install.js";
+import {
+  rollbackLinux,
+  rollbackUnit,
+  serviceUnit,
+  setupLinux,
+  uninstallLinux
+} from "../dist/agent/linux-install.js";
 import {
   agentPackageName,
   compareVersions,
@@ -94,13 +100,30 @@ async function linuxInstall(root, version) {
 test("only a copy its supervisor brings back replaces itself", async (t) => {
   const root = await temporary(t);
   const appRoot = await linuxInstall(root, "0.1.0");
-  assert.deepEqual(await detectInstallation({ appRoot, platform: "linux", env: { INVOCATION_ID: "x" } }), {
-    kind: "linux",
-    root
-  });
+  assert.deepEqual(
+    await detectInstallation({
+      appRoot,
+      platform: "linux",
+      env: {},
+      cgroup: async () =>
+        "0::/user.slice/user-1000.slice/user@1000.service/app.slice/formicand-agent.service\n"
+    }),
+    {
+      kind: "linux",
+      root
+    }
+  );
   assert.equal((await detectInstallation({ appRoot, platform: "linux", env: {} })).kind, "manual");
   assert.equal(
-    (await detectInstallation({ appRoot: root, platform: "linux", env: { INVOCATION_ID: "x" } })).kind,
+    (
+      await detectInstallation({
+        appRoot: root,
+        platform: "linux",
+        env: {},
+        cgroup: async () =>
+          "0::/user.slice/user-1000.slice/user@1000.service/app.slice/formicand-agent.service\n"
+      })
+    ).kind,
     "manual"
   );
   assert.match(
@@ -140,7 +163,8 @@ async function linuxPackage(work, version) {
   await mkdir(join(source, "app"), { recursive: true });
   await mkdir(join(source, "node/bin"), { recursive: true });
   await writeFile(join(source, "app/package.json"), JSON.stringify({ version }));
-  await writeFile(join(source, "node/bin/node"), "#!/bin/sh\n");
+  // The new version's self-check answers with its version.
+  await writeFile(join(source, "node/bin/node"), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
   const archive = join(work, `${version}.tar.gz`);
   execFileSync("tar", ["-czf", archive, "-C", source, "node", "app"]);
   return readFile(archive);
@@ -191,7 +215,8 @@ test("a Linux install unpacks the checked package beside itself, points current 
   assert.equal(JSON.parse(await readFile(join(root, "current/app/package.json"), "utf8")).version, "0.2.0");
   // The new version and the one it replaced stay; older ones and the download go.
   assert.deepEqual((await readdir(join(root, "versions"))).sort(), ["0.1.0", "0.2.0"]);
-  assert.deepEqual(await readdir(join(home, "updates")), []);
+  // What is left is the record the new version reads at its start.
+  assert.deepEqual(await readdir(join(home, "updates")), ["attempt"]);
 });
 
 test("a package that differs from its published SHA-256 is refused and nothing changes", async (t) => {
@@ -295,7 +320,9 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
     fetch: github.fetch,
     idle: () => true,
     restart: () => assert.fail("the setup program stops the service itself"),
-    launch: (command, args) => launched.push([command, args])
+    launch: async (command, args) => {
+      launched.push([command, args]);
+    }
   });
   t.after(() => windows.close());
   await windows.install();
@@ -320,18 +347,22 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
     installation: {
       kind: "mac",
       bundle: join(applications, "Formicand Agent.app"),
-      requirement: 'certificate leaf = H"abc"'
+      requirement: 'certificate leaf = H"abc"',
+      appPid: process.ppid
     },
     platform: "darwin",
     arch: "arm64",
     fetch: mac.fetch,
     exec: async (command, args) => {
       commands.push([command, ...args]);
-      return { stdout: command === "/usr/bin/plutil" ? "0.2.0\n" : "", stderr: "" };
+      const answers = command === "/usr/bin/plutil" || command.endsWith("/node");
+      return { stdout: answers ? "0.2.0\n" : "", stderr: "" };
     },
     idle: () => true,
     restart: (code) => restarts.push(code),
-    launch: (command, args) => macLaunched.push([command, args])
+    launch: async (command, args) => {
+      macLaunched.push([command, args]);
+    }
   });
   t.after(() => updater.close());
   await updater.install();
@@ -339,8 +370,14 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
   assert.deepEqual(restarts, [UPDATE_EXIT_CODE]);
   assert.deepEqual(
     commands.map(([command]) => command),
-    ["/usr/bin/ditto", "/usr/bin/codesign", "/usr/bin/plutil"]
+    [
+      "/usr/bin/ditto",
+      "/usr/bin/codesign",
+      "/usr/bin/plutil",
+      join(commands[0][4], "Formicand Agent.app/Contents/Resources/node/bin/node")
+    ]
   );
+  assert.equal((await readFile(join(work, "mac", "updates", "attempt"), "utf8")).trim(), "0.2.0");
   assert.ok(commands[1].includes('-R=certificate leaf = H"abc"'));
   const [[shell, args]] = macLaunched;
   assert.equal(shell, "/bin/sh");
@@ -384,9 +421,16 @@ test("Linux setup installs the command and the login service for this user, and 
     )
   );
   assert.match(unit, /^Restart=always$/m);
+  // Giving up on a version that keeps failing starts the rollback, which setup also writes.
+  assert.match(unit, /^OnFailure=formicand-agent-rollback\.service$/m);
+  assert.match(
+    await readFile(join(home, ".config/systemd/user/formicand-agent-rollback.service"), "utf8"),
+    / rollback$/m
+  );
   assert.deepEqual(commands, [
     "systemctl --user show-environment",
     "systemctl --user daemon-reload",
+    "systemctl --user reset-failed formicand-agent.service",
     "systemctl --user enable formicand-agent.service",
     "systemctl --user restart formicand-agent.service"
   ]);
@@ -421,4 +465,179 @@ test("Linux setup installs the command and the login service for this user, and 
     ".local/bin",
     ".local/share"
   ]);
+});
+
+test("one update goes in place once, however many ways it is asked for", async (t) => {
+  const work = await temporary(t);
+  const exe = "formicand-agent-0.2.0-win-x64-setup.exe";
+  const github = fakeGithub([release("0.2.0", { name: exe })], {
+    [download("v0.2.0", exe)]: "setup",
+    [download("v0.2.0", `${exe}.sha256`)]: `${sha256("setup")}  ${exe}\n`
+  });
+  const launched = [];
+  const updater = new Updater({
+    home: work,
+    version: "0.1.0",
+    repository,
+    installation: { kind: "windows", root: join(work, "install") },
+    platform: "win32",
+    arch: "x64",
+    fetch: github.fetch,
+    idle: () => true,
+    restart: () => assert.fail("no restart on Windows"),
+    launch: async (command, args) => {
+      launched.push([command, args]);
+    }
+  });
+  t.after(() => updater.close());
+  // Automatic updates are on and the brain is idle, so the check's own download would also put it in place.
+  await Promise.all([updater.check(), updater.install(), updater.install()]);
+  await until(() => launched.length >= 1);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.equal(launched.length, 1);
+  assert.equal((await updater.install()).state, "installing");
+  assert.equal(launched.length, 1);
+});
+
+test("a start below the version it was updating to records that version as failed", async (t) => {
+  const home = await temporary(t);
+  await mkdir(join(home, "updates"));
+  await writeFile(join(home, "updates", "attempt"), "0.2.0\n");
+  const options = {
+    home,
+    repository,
+    installation: { kind: "manual", reason: "test" },
+    releasesUrl: "",
+    idle: () => true,
+    restart: () => assert.fail("no restart")
+  };
+  const failed = new Updater({ ...options, version: "0.1.0" });
+  await failed.open();
+  assert.equal(failed.status().state, "failed");
+  assert.match(failed.status().error, /上次更新到 0\.2\.0 没有成功/);
+  assert.equal((await readFile(join(home, "updates", "failed"), "utf8")).trim(), "0.2.0");
+  assert.deepEqual((await readdir(join(home, "updates"))).sort(), ["failed"]);
+
+  await writeFile(join(home, "updates", "attempt"), "0.2.0\n");
+  const reached = new Updater({ ...options, version: "0.2.0" });
+  await reached.open();
+  assert.equal(reached.status().state, "idle");
+  assert.deepEqual((await readdir(join(home, "updates"))).sort(), ["failed"]);
+});
+
+test("the Mac service hands over only while the App that started it still runs", async (t) => {
+  const work = await temporary(t);
+  const zip = "formicand-agent-0.2.0-mac-arm64.zip";
+  const github = fakeGithub([release("0.2.0", { name: zip })], {
+    [download("v0.2.0", zip)]: "zip",
+    [download("v0.2.0", `${zip}.sha256`)]: `${sha256("zip")}  ${zip}\n`
+  });
+  await mkdir(join(work, "Formicand Agent.app"));
+  const updater = new Updater({
+    home: join(work, "home"),
+    version: "0.1.0",
+    repository,
+    installation: { kind: "mac", bundle: join(work, "Formicand Agent.app"), requirement: "r", appPid: 1 },
+    platform: "darwin",
+    arch: "arm64",
+    fetch: github.fetch,
+    exec: async () => assert.fail("nothing is unpacked"),
+    idle: () => true,
+    restart: () => assert.fail("no restart"),
+    launch: async () => assert.fail("no swap")
+  });
+  t.after(() => updater.close());
+  await updater.install();
+  await until(() => updater.status().state === "failed");
+  assert.match(updater.status().error, /拉起服务的 App 已经不在了/);
+  assert.deepEqual(await readdir(work), ["Formicand Agent.app", "home"]);
+});
+
+test("a Linux update keeps the way back until the new version has kept running, and the rollback takes it", async (t) => {
+  const work = await temporary(t);
+  const root = join(work, "install");
+  const home = join(work, "home");
+  await linuxInstall(root, "0.1.0");
+  const bytes = await linuxPackage(work, "0.2.0");
+  const name = "formicand-agent-0.2.0-linux-x64.tar.gz";
+  const github = fakeGithub([release("0.2.0")], {
+    [download("v0.2.0", name)]: bytes,
+    [download("v0.2.0", `${name}.sha256`)]: `${sha256(bytes)}  ${name}\n`
+  });
+  const { updater, restarts } = linuxUpdater(t, { home, root, github });
+  await updater.install();
+  await until(() => restarts.length === 1);
+  assert.equal(await readlink(join(root, "previous")), join("versions", "0.1.0"));
+  assert.equal(await readlink(join(root, "current")), join("versions", "0.2.0"));
+
+  // The new version keeps failing; systemd starts the rollback with the previous version's program.
+  const commands = [];
+  const failed = await rollbackLinux({
+    appRoot: join(root, "versions", "0.1.0", "app"),
+    run: async (command, args) => {
+      commands.push([command, ...args].join(" "));
+    }
+  });
+  assert.equal(failed, "0.2.0");
+  assert.equal(await readlink(join(root, "current")), join("versions", "0.1.0"));
+  await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
+  assert.deepEqual(commands, [
+    "systemctl --user reset-failed formicand-agent.service",
+    "systemctl --user start formicand-agent.service"
+  ]);
+  assert.equal(
+    await rollbackLinux({ appRoot: join(root, "versions", "0.1.0", "app"), run: async () => {} }),
+    undefined
+  );
+
+  // The old version, started again, records the version it went back from.
+  const back = new Updater({
+    home,
+    version: "0.1.0",
+    repository,
+    installation: { kind: "linux", root },
+    releasesUrl: "",
+    idle: () => true,
+    restart: () => assert.fail("no restart")
+  });
+  t.after(() => back.close());
+  await back.open();
+  assert.match(back.status().error, /新版本 0\.2\.0 起不来，已退回 0\.1\.0/);
+  assert.equal((await readFile(join(home, "updates", "failed"), "utf8")).trim(), "0.2.0");
+  await assert.rejects(lstat(join(root, "rolled-back")), { code: "ENOENT" });
+
+  // A new version that keeps running drops the way back.
+  await linuxInstall(root, "0.2.0");
+  execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
+  const kept = new Updater({
+    home,
+    version: "0.2.0",
+    repository,
+    installation: { kind: "linux", root },
+    releasesUrl: "",
+    idle: () => true,
+    restart: () => assert.fail("no restart"),
+    confirmMs: 20
+  });
+  t.after(() => kept.close());
+  await kept.open();
+  await until(() => {
+    try {
+      execFileSync("test", ["-L", join(root, "previous")]);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+});
+
+test("the rollback service runs the previous version only while one is kept", () => {
+  // systemd would expand $ and % in a path.
+  assert.match(serviceUnit("/srv/o$x%y"), /^ExecStart="\/srv\/o\$\$x%%y\/current\/node\/bin\/node"/m);
+  const unit = rollbackUnit("/srv/owner/.local/share/formicand-agent");
+  assert.match(unit, /^ConditionPathExists=\/srv\/owner\/\.local\/share\/formicand-agent\/previous$/m);
+  assert.match(
+    unit,
+    /^ExecStart="\/srv\/owner\/\.local\/share\/formicand-agent\/previous\/node\/bin\/node" ".*\/previous\/app\/dist\/agent\/cli\.js" rollback$/m
+  );
 });

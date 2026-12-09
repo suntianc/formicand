@@ -93,11 +93,17 @@ async function stageAgentPackages(built, directory, platform, version, prereleas
   const found = [];
   for (const name of names) if (await exists(join(built, name))) found.push(name);
   if (!found.length) return [];
+  // Until the Agent's Windows setups are signed, a stable release goes out without them.
+  if (platform === "win32" && !prerelease) {
+    console.warn(
+      "Formicand Agent's Windows setup programs are not signed yet; this stable release leaves them out"
+    );
+    return [];
+  }
   if (found.length !== names.length)
     throw new Error(
       "Formicand Agent packages are incomplete: " + names.filter((n) => !found.includes(n)).join(", ")
     );
-  if (platform === "win32") allowUnsignedAgent(prerelease);
   const staged = [];
   for (const name of names) {
     await checkChecksum(built, await fingerprint(built, name));

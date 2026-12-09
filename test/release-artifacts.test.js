@@ -666,7 +666,7 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
   await assert.rejects(verifyReleaseArtifacts(options), /Mac archive differs from the DMG provenance/);
 });
 
-test("a stable release refuses the Agent's Windows setup programs until they are signed", async (t) => {
+test("a stable release leaves the Agent's unsigned Windows setup programs out and still ships Formicand", async (t) => {
   const f = await fixture(t, { stable: true });
   await mkdir(join(f.root, ".git", "info"), { recursive: true });
   await writeFile(join(f.root, ".git", "info", "exclude"), "/.tmp/\n");
@@ -689,13 +689,19 @@ test("a stable release refuses the Agent's Windows setup programs until they are
     signer: "a".repeat(40),
     timestampSigner: "b".repeat(40)
   };
-  await assert.rejects(
-    stageDesktopInstaller({
-      ...f.options,
-      platform: "win32",
-      arch: "x64",
-      readWindowsSignature: async () => signed
-    }),
-    /not signed yet; only a prerelease carries them/
-  );
+  await stageDesktopInstaller({
+    ...f.options,
+    platform: "win32",
+    arch: "x64",
+    readWindowsSignature: async () => signed
+  });
+  const receipt = join(f.root, "release", installer + ".build.json");
+  const record = JSON.parse(await readFile(receipt, "utf8"));
+  assert.equal(record.agentFiles, undefined);
+  const manifest = await writeReleaseArtifacts(f.options);
+  assert.ok(!manifest.artifacts.some(({ name }) => name.endsWith("setup.exe")));
+  // A receipt that lists them anyway is refused.
+  record.agentFiles = [];
+  await writeFile(receipt, JSON.stringify(record));
+  await assert.rejects(inspectReleaseArtifacts(f.options), /differ from the expected set/);
 });

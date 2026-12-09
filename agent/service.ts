@@ -253,7 +253,12 @@ export async function startAgentService(options: {
     });
   });
   // Only the copy that holds the socket clears an earlier update's leftovers and checks for new ones.
-  await updater.open();
+  try {
+    await updater.open();
+  } catch (error) {
+    // An update problem must not keep the Agent from running; it shows in the update status.
+    console.error("[update] 更新模块没能准备好：", error);
+  }
   void brain.start();
   return {
     status,
