@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import {
   access,
   constants,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -207,6 +208,17 @@ async function present(path: string): Promise<boolean> {
   }
 }
 
+/** Whether a link (or file) is there itself, wherever it points. */
+async function linked(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 /** The text of a file, or undefined when there is none. */
 async function readOptional(path: string): Promise<string | undefined> {
   try {
@@ -304,7 +316,7 @@ export const MAC_SWAP_SCRIPT = [
   'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do',
   "  waited=$((waited + 1))",
   '  if [ "$waited" = 1200 ]; then printf \'%s\\n\' "$6" > "$5"; rm -rf "$3"; fi',
-  "  sleep 0.1",
+  '  if [ "$waited" -gt 1200 ]; then sleep 5; else sleep 0.1; fi',
   "done",
   'if [ "$waited" -ge 1200 ]; then exec /usr/bin/open "$2"; fi',
   'if mv "$2" "$3/previous.app"; then',
@@ -360,6 +372,7 @@ export interface UpdaterOptions {
 
 const PREFERENCES = "update.json";
 const CONFIRM_MS = 2 * 60_000;
+const STALE_TRIAL_MS = 24 * 60 * 60_000;
 /** A Windows setup that has not replaced this service by then did not work. */
 const SETUP_MS = 10 * 60_000;
 
@@ -456,13 +469,19 @@ export class Updater {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
     }
-    await this.settleAttempt();
-    await this.clearLeftovers();
     const installation = this.options.installation;
-    // A version may change the units and scripts setup wrote; an update brings those changes too.
-    if (installation.kind === "linux" && (await writeLinuxFiles(installation.paths)))
-      await this.exec("systemctl", ["--user", "daemon-reload"]);
+    // Checking goes ahead whatever the steps below run into.
     if (installation.kind !== "manual" && this.releasesUrl) this.schedule(FIRST_CHECK_MS);
+    try {
+      await this.settleAttempt();
+      await this.clearLeftovers();
+      // A version may change the units and scripts setup wrote; an update brings those changes too.
+      if (installation.kind === "linux" && (await writeLinuxFiles(installation.paths)))
+        await this.exec("systemctl", ["--user", "daemon-reload"]);
+    } catch (error) {
+      this.error = `更新的准备工作出错：${errorText(error)}`;
+      throw error;
+    }
   }
 
   /** A version recorded as going in place that this copy is not running, or that Linux rolled back, failed. */
@@ -481,23 +500,25 @@ export class Updater {
       await this.recordFailure(rolledBack, `新版本 ${rolledBack} 起不来，已退回 ${this.options.version}`);
       await rm(join(root, ROLLED_BACK), { force: true });
     }
-    // A new version that has run for a while, over one start or several, no longer needs the way back.
-    if (!(await present(join(root, PREVIOUS)))) return;
-    const confirmMs = this.options.confirmMs ?? CONFIRM_MS;
-    const since = Date.parse((await readOptional(join(root, TRIAL)))?.trim() ?? "");
-    if (Number.isNaN(since)) await writeFile(join(root, TRIAL), `${new Date().toISOString()}\n`);
-    const left = Number.isNaN(since) ? confirmMs : confirmMs - (Date.now() - since);
+    // A new version that has run for two minutes in one go no longer needs the way back.
+    const previous = join(root, PREVIOUS);
+    if (!(await linked(previous))) return;
     const confirm = async () => {
-      await rm(join(root, PREVIOUS), { force: true });
+      await rm(previous, { force: true });
       await rm(join(root, TRIAL), { force: true });
     };
-    if (left <= 0) await confirm();
-    else
-      this.later(() => {
-        confirm().catch((error: unknown) => {
-          console.error(`[update] 清除退回记录失败：${errorText(error)}`);
-        });
-      }, left);
+    const since = Date.parse((await readOptional(join(root, TRIAL)))?.trim() ?? "");
+    if (Number.isNaN(since)) await writeFile(join(root, TRIAL), `${new Date().toISOString()}\n`);
+    // A way back to a version that is gone, or one kept for a day, is no way back.
+    if (!(await present(previous)) || Date.now() - since > STALE_TRIAL_MS) {
+      await confirm();
+      return;
+    }
+    this.later(() => {
+      confirm().catch((error: unknown) => {
+        console.error(`[update] 清除退回记录失败：${errorText(error)}`);
+      });
+    }, this.options.confirmMs ?? CONFIRM_MS);
   }
 
   private async recordFailure(version: string, message: string) {

@@ -113,13 +113,15 @@ ExecStart=/bin/sh ${unitWord(join(root, RECOVER))}
 
 /**
  * Goes back with the previous version's own program while an update keeps
- * it, or else starts the service again after a pause.
+ * a working one; otherwise, or when that fails, starts the service again
+ * after a pause.
  */
 export function recoverScript(root: string): string {
   return `#!/bin/sh
 root=${shellQuote(root)}
-if [ -L "$root/${PREVIOUS}" ]; then
-  exec "$root/${PREVIOUS}/node/bin/node" "$root/${PREVIOUS}/app/dist/agent/cli.js" rollback
+previous="$root/${PREVIOUS}"
+if [ -x "$previous/node/bin/node" ] && "$previous/node/bin/node" "$previous/app/dist/agent/cli.js" rollback; then
+  exit 0
 fi
 sleep 30
 systemctl --user reset-failed ${SERVICE_NAME}
@@ -128,24 +130,28 @@ exec systemctl --user start ${SERVICE_NAME}
 }
 
 /**
+ * Writes a file only when its text changes, through a rename, so a shell
+ * already reading the old script keeps reading it whole.
+ */
+async function replaceFile(path: string, text: string, mode: number): Promise<boolean> {
+  if ((await readOptional(path)) === text) return false;
+  await mkdir(dirname(path), { recursive: true });
+  const next = `${path}.${String(process.pid)}.new`;
+  await writeFile(next, text, { mode });
+  await rename(next, path);
+  return true;
+}
+
+/**
  * Writes the command, the two units and the recovery script for `root`,
  * returning whether a unit changed (so systemd must reload them).
  */
 export async function writeLinuxFiles(paths: LinuxPaths): Promise<boolean> {
-  await mkdir(dirname(paths.command), { recursive: true });
-  await writeFile(paths.command, launcherScript(paths.root), { mode: 0o755 });
-  await writeFile(join(paths.root, RECOVER), recoverScript(paths.root), { mode: 0o755 });
-  await mkdir(dirname(paths.unit), { recursive: true });
-  let changed = false;
-  for (const [path, text] of [
-    [paths.unit, serviceUnit(paths.root)],
-    [paths.rollback, rollbackUnit(paths.root)]
-  ] as const) {
-    if ((await readOptional(path)) === text) continue;
-    await writeFile(path, text);
-    changed = true;
-  }
-  return changed;
+  await replaceFile(paths.command, launcherScript(paths.root), 0o755);
+  await replaceFile(join(paths.root, RECOVER), recoverScript(paths.root), 0o755);
+  const unit = await replaceFile(paths.unit, serviceUnit(paths.root), 0o644);
+  const rollback = await replaceFile(paths.rollback, rollbackUnit(paths.root), 0o644);
+  return unit || rollback;
 }
 
 async function readOptional(path: string): Promise<string | undefined> {

@@ -666,24 +666,34 @@ test("a Linux update keeps the way back until the new version has kept running, 
     }
   });
 
-  // Several short runs add up: a start after the trial time has passed drops it at once.
+  // A way back kept for over a day, or to a version that is gone, is dropped at the next start.
+  const startAgain = async () => {
+    const again = new Updater({
+      home,
+      version: "0.2.0",
+      repository,
+      installation: linuxInstallation(root),
+      exec: linuxExec(),
+      releasesUrl: "",
+      idle: () => true,
+      restart: () => assert.fail("no restart"),
+      confirmMs: 60_000
+    });
+    t.after(() => again.close());
+    await again.open();
+  };
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
-  await writeFile(join(root, "trial-started"), new Date(Date.now() - 60_000).toISOString());
-  const later = new Updater({
-    home,
-    version: "0.2.0",
-    repository,
-    installation: linuxInstallation(root),
-    exec: linuxExec(),
-    releasesUrl: "",
-    idle: () => true,
-    restart: () => assert.fail("no restart"),
-    confirmMs: 30_000
-  });
-  t.after(() => later.close());
-  await later.open();
+  await writeFile(join(root, "trial-started"), new Date(Date.now() - 90_000).toISOString());
+  await startAgain();
+  // Short runs do not add up to a confirmation.
+  assert.equal(await readlink(join(root, "previous")), join("versions", "0.1.0"));
+  await writeFile(join(root, "trial-started"), new Date(Date.now() - 2 * 86_400_000).toISOString());
+  await startAgain();
   await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
   await assert.rejects(lstat(join(root, "trial-started")), { code: "ENOENT" });
+  execFileSync("ln", ["-sfn", join("versions", "0.0.1"), join(root, "previous")]);
+  await startAgain();
+  await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
 
   // A rollback that finds this version already current only starts the service again.
   execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "current")]);
@@ -732,6 +742,8 @@ test("each start writes the units and scripts this version needs, reloading syst
   assert.equal(await readFile(join(root, "recover.sh"), "utf8"), recoverScript(root));
   await open();
   assert.deepEqual(systemctl, ["--user daemon-reload"]);
+  // Written through a rename, nothing half-written is left beside them.
+  assert.ok(!(await readdir(root)).some((name) => name.endsWith(".new")));
 });
 
 test("a service that keeps failing goes back while an update keeps the previous version, and is retried otherwise", async (t) => {
@@ -756,12 +768,31 @@ test("a service that keeps failing goes back while an update keeps the previous 
   await writeFile(join(work, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
   await writeFile(join(root, "recover.sh"), recoverScript(root));
   const env = { ...process.env, PATH: `${join(work, "bin")}:${process.env.PATH}` };
-  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
-  execFileSync("ln", ["-s", join("versions", "0.1.0"), join(root, "previous")]);
-  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
-  assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
+  const lines = async () => {
+    const text = (await readFile(log, "utf8")).trim().split("\n");
+    await rm(log);
+    return text;
+  };
+  const retried = [
     "systemctl --user reset-failed formicand-agent.service",
-    "systemctl --user start formicand-agent.service",
-    `previous ${join(root, "previous", "app", "dist", "agent", "cli.js")} rollback`
-  ]);
+    "systemctl --user start formicand-agent.service"
+  ];
+  const rollback = `previous ${join(root, "previous", "app", "dist", "agent", "cli.js")} rollback`;
+  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
+  assert.deepEqual(await lines(), retried);
+  // A link to a version that is gone is retried like no link at all.
+  execFileSync("ln", ["-s", join("versions", "0.0.1"), join(root, "previous")]);
+  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
+  assert.deepEqual(await lines(), retried);
+  execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
+  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
+  assert.deepEqual(await lines(), [rollback]);
+  // A rollback that fails still leaves the service retried.
+  await writeFile(
+    join(root, "versions", "0.1.0", "node", "bin", "node"),
+    `#!/bin/sh\necho "previous $*" >> '${log}'\nexit 1\n`,
+    { mode: 0o755 }
+  );
+  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
+  assert.deepEqual(await lines(), [rollback, ...retried]);
 });
