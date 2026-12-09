@@ -101,7 +101,9 @@ test("the brain keeps one session for the owner's messages and continues it afte
             ...(first.tools.some((tool) => tool.function.name === "bash") ? ["bash"] : [])
           ]
         : ["read", "bash", "edit", "write", "grep", "find"]
-      ).sort()
+      )
+        .concat(["search", "visit", "memory"])
+        .sort()
     );
     assert.match(
       userTexts(first)[0],
@@ -190,6 +192,13 @@ test("a full window hands over to a new one with a summary and the messages", as
       ? { text: "<analysis>…</analysis><summary>主人在问天气。</summary>", promptTokens: 1_000 }
       : { text: `回答 ${count}`, promptTokens: count === 1 ? 250_000 : 2_000 }
   );
+  const { writeMemory } = await import("../dist/src/kit/memory/memory-store.js");
+  await writeMemory(join(home, "memory"), {
+    name: "owner-city",
+    type: "user",
+    description: "主人住在杭州",
+    body: "主人住在杭州。"
+  });
   const { child, exited } = await startService(env);
   try {
     await controlRequest(controlAddress(home), "/model", "PUT", {
@@ -199,12 +208,17 @@ test("a full window hands over to a new one with a summary and the messages", as
       apiKey: "sk-brain"
     });
     await chat(env, ["今天天气怎么样"]);
+    assert.match(
+      model.requests[0].messages[0].content,
+      /## Memory\n\nMemories you saved[^]*- owner-city \[user, [\d-]+\] 主人住在杭州/
+    );
     await chat(env, ["那明天呢"]);
     assert.equal(model.requests.filter(summaryRequest).length, 1);
     const last = model.requests.at(-1);
     const page = last.messages.find((message) => message.role === "user").content[0].text;
     assert.match(page, /# Context window handoff\n\nThis conversation continues/);
     assert.match(page, /## Summary\n主人在问天气。/);
+    assert.match(page, /## Memory\nMemories you saved[^]*- owner-city \[user, [\d-]+\] 主人住在杭州/);
     assert.match(page, /## User messages\nUser #1\n<message from="owner"[^>]*>\n今天天气怎么样/);
     assert.match(userTexts(last).at(-1), /那明天呢/);
   } finally {
@@ -367,3 +381,57 @@ test(
     assert.equal(refused("bash", { command: "ls ../../../.." }), undefined);
   }
 );
+
+test("a memory the brain saves is in its prompt after a restart", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const save = {
+    name: "memory",
+    arguments: {
+      action: "write",
+      name: "owner-coffee",
+      type: "user",
+      description: "主人只喝美式",
+      body: "主人只喝美式咖啡，不加糖。"
+    }
+  };
+  const model = await modelProtocolFixture("openai-completions", (body) =>
+    /记住/.test(userTexts(body).at(-1)) && toolResults(body).length === 0 ? save : { text: "好的" }
+  );
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-brain"
+    });
+    await chat(env, ["记住我只喝美式"]);
+    assert.doesNotMatch(model.requests[0].body.messages[0].content, /## Memory/);
+    assert.match(toolResults(model.requests[1].body)[0], /"name":"owner-coffee"/);
+    assert.match(
+      await readFile(join(home, "memory", "owner-coffee.md"), "utf8"),
+      /type: "user"[^]*主人只喝美式咖啡，不加糖。/
+    );
+
+    const { pid } = await brainWhen(home, (status) => status.state === "ready");
+    process.kill(pid, "SIGKILL");
+    await brainWhen(home, (status) => status.state === "ready" && status.pid !== pid);
+    await chat(env, ["我喝什么"]);
+    assert.match(
+      model.requests.at(-1).body.messages[0].content,
+      /## Memory\n\nMemories you saved[^]*Memories \[1\/80\]:\n- owner-coffee \[user, [\d-]+\] 主人只喝美式/
+    );
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,4 +1,4 @@
-import type { RuntimeTool } from "./tool.js";
+import type { RuntimeTool } from "../kit/tool.js";
 
 /** Serializable grants survive queue recovery; providers live outside the coordinator. */
 export interface CapabilityGrant {

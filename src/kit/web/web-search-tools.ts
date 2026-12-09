@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createWebTools, type WebToolOptions } from "../../../dist/src/tools/web-tools.js";
+import { createWebTools, type WebToolOptions } from "./web-tools.js";
 
 /**
  * Register `search` and `visit`.
@@ -9,11 +9,12 @@ import { createWebTools, type WebToolOptions } from "../../../dist/src/tools/web
  * search is off. Main passes a function read at every call: its tools stay
  * declared whatever the setting, so switching search on or off never changes the
  * tool list a provider caches the conversation's prefix under; while it is off
- * the tools fail, and the settings update tells the model so.
+ * the tools fail with `offMessage`, and the settings update tells the model so.
  */
 export function registerWebSearchTools(
   pi: ExtensionAPI,
-  options: WebToolOptions | undefined | (() => WebToolOptions | undefined)
+  options: WebToolOptions | undefined | (() => WebToolOptions | undefined),
+  offMessage = "Web search is off."
 ) {
   const current = typeof options === "function" ? options : () => options;
   const initial = current();
@@ -25,8 +26,7 @@ export function registerWebSearchTools(
     : undefined;
   const toolsNow = () => {
     const latest = current();
-    if (!latest)
-      throw new Error("Web search is off in Formicand's settings. The user can switch it on there.");
+    if (!latest) throw new Error(offMessage);
     if (built?.options !== latest) built = { options: latest, tools: createWebTools(latest) };
     return built.tools;
   };

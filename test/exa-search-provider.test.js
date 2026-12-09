@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
-import { createWebTools } from "../dist/src/tools/web-tools.js";
-import { normalizeExaSources } from "../dist/src/tools/exa-search-provider.js";
+import { createWebTools } from "../dist/src/kit/web/web-tools.js";
+import { normalizeExaSources } from "../dist/src/kit/web/exa-search-provider.js";
 
 async function fixture(t, handle, { sse = false } = {}) {
   const keys = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];

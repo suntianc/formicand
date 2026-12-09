@@ -4,7 +4,7 @@ import { z } from "zod";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { formicandHome } from "../../scripts/data-home.cjs";
 import { projectTrustDecision } from "./project-trust.js";
-import { parseSkillFrontmatter } from "./skill-frontmatter.js";
+import { parseSkillFrontmatter } from "../kit/skill-frontmatter.js";
 
 /**
  * Custom Agents: Markdown files whose header names the Agent, tells Main when

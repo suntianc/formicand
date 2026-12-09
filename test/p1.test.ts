@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWebTools } from "../src/tools/web-tools.js";
+import { createWebTools } from "../src/kit/web/web-tools.js";
 import { browseWorkspace } from "../src/tools/workspace-browse.js";
 import { createLoadSkillTool, discoverSkills, skillCatalogPrompt } from "../src/runtime/skill-registry.js";
 

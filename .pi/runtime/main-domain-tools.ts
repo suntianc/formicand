@@ -13,7 +13,7 @@ import { registerBrowserHandoff } from "./tools/browser-handoff.ts";
 import { registerBrowserTools } from "./tools/browser-use.ts";
 import { createCuaDispatcher } from "./tools/cua-dispatch.ts";
 import { registerCuaScriptTools } from "./tools/cua-script.ts";
-import { registerWebSearchTools } from "./tools/web-search.ts";
+import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
 import { registerSearchTools } from "./tools/file-search.ts";
 import { registerImageTools } from "./tools/images.ts";
 import type { FormicandToolContext } from "./extension.ts";
@@ -40,7 +40,11 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   registerImageTools(cuaBridge.capturePi, toolContext);
   registerSearchTools(pi, projectDirectory);
   // Read at every call: the search setting can change between turns.
-  registerWebSearchTools(pi, () => toolContext.web);
+  registerWebSearchTools(
+    pi,
+    () => toolContext.web,
+    "Web search is off in Formicand's settings. The user can switch it on there."
+  );
   let browserTools: ReturnType<typeof registerBrowserTools> | undefined;
   registerComputerTools(cuaBridge.capturePi, taskId, taskWorkspace, (active) =>
     browserTools?.setHandoffCursorSuppressed(active)

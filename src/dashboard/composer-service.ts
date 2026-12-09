@@ -15,7 +15,7 @@ import {
   type SkillSource,
   type SkillSummary
 } from "../runtime/skill-registry.js";
-import { parseSkillFrontmatter } from "../runtime/skill-frontmatter.js";
+import { parseSkillFrontmatter } from "../kit/skill-frontmatter.js";
 import { agentLocations, availableAgents } from "../runtime/agent-definitions.js";
 import { createProjectFileIndex, type ProjectFileIndex } from "../workspace/project-file-index.js";
 

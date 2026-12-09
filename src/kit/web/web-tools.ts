@@ -1,6 +1,6 @@
 import { isIP } from "node:net";
-import type { RuntimeTool } from "../runtime/tool.js";
-import { sanitizeRecording } from "../storage/model-request-recorder.js";
+import type { RuntimeTool } from "../tool.js";
+import { sanitizeRecording } from "../redact.js";
 import { createExaSearchProvider } from "./exa-search-provider.js";
 import type { SearchProvider } from "./search-provider.js";
 import { withWebDeadline } from "./web-request.js";

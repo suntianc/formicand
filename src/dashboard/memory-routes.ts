@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { MEMORY_TYPES } from "../runtime/memory-store.js";
+import { MEMORY_TYPES } from "../kit/memory/memory-store.js";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import type { MemoryService } from "./memory-service.js";
 

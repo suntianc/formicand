@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createHttpTransport } from "../kit/model/http-transport.js";
-import { sanitizeRecording } from "../storage/model-request-recorder.js";
+import { createHttpTransport } from "../model/http-transport.js";
+import { sanitizeRecording } from "../redact.js";
 import type { SearchProvider, WebSource } from "./search-provider.js";
 
 export const EXA_MCP_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";

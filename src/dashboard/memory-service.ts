@@ -1,14 +1,11 @@
+import { MEMORY_LIMITS, memoryIndex, MemoryError, type MemoryInput } from "../kit/memory/memory-store.js";
 import {
   deleteMemory,
   listMemories,
-  MEMORY_LIMITS,
-  memoryIndex,
-  MemoryError,
   projectMemoryEnabled,
   readMemory,
   setProjectMemoryEnabled,
   writeMemory,
-  type MemoryInput,
   type MemoryTarget
 } from "../runtime/memory-store.js";
 import { HttpError } from "./http.js";
