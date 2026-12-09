@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { BrowserHandoff } from "../dist/src/gui/browser-handoff.js";
+import { BrowserHandoff } from "../dist/src/kit/browser/windows-browser-handoff.js";
 
 async function until(read, accept, label) {
   const end = Date.now() + 10000;

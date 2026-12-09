@@ -11,7 +11,7 @@ import {
   utimes,
   writeFile
 } from "node:fs/promises";
-import { readUploads } from "../dist/src/gui/browser-handoff-files.js";
+import { readUploads } from "../dist/src/kit/browser/browser-handoff-files.js";
 import { PassThrough } from "node:stream";
 import { once } from "node:events";
 import { createConnection } from "node:net";
@@ -23,7 +23,7 @@ import {
   handoffFrame,
   handoffPipe,
   receiveHandoffFrames
-} from "../dist/src/gui/browser-handoff.js";
+} from "../dist/src/kit/browser/windows-browser-handoff.js";
 
 test("the Windows handoff validates screenshot, coordinate, file and dialog commands", () => {
   const pageId = "6ab0b650-190b-4bd6-bf5f-627133ff012a",

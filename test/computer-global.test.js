@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createComputerHostRequest } from "../dist/src/dashboard/computer-host-service.js";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 
 const target = {
   pid: 11,

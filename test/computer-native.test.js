@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { PNG } from "pngjs";
-import { MacComputerDriver } from "../dist/src/gui/macos-driver.js";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { MacComputerDriver } from "../dist/src/kit/computer/macos-driver.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 
 test(
   "native computer driver saves Chinese/Emoji/long/multiline input in an isolated app; movement refuses stale input",

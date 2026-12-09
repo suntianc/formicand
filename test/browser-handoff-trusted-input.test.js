@@ -7,8 +7,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
-import { BrowserHandoff as MacHandoff, handoffInput } from "../dist/src/gui/macos-browser-handoff.js";
-import { BrowserHandoff as WindowsHandoff, handoffCommand } from "../dist/src/gui/browser-handoff.js";
+import { BrowserHandoff as MacHandoff, handoffInput } from "../dist/src/kit/browser/macos-browser-handoff.js";
+import {
+  BrowserHandoff as WindowsHandoff,
+  handoffCommand
+} from "../dist/src/kit/browser/windows-browser-handoff.js";
 import { registerTestBrowserHost } from "./fixtures/windows-browser-host.mjs";
 import installer from "../desktop/browser-handoff.cjs";
 

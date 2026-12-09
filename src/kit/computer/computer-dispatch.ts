@@ -3,7 +3,7 @@ import { computerAction, ComputerUseError } from "./computer-action.js";
 import { DEFAULT_AX_ELEMENTS } from "./accessibility.js";
 import type { ComputerDriver, ComputerFrame, ComputerWindow } from "./computer-driver.js";
 import type { ComputerObservations, ComputerSession } from "./computer-observation.js";
-import { blockedWindowReason } from "../security/window-blocklist.js";
+import { blockedWindowReason } from "./window-blocklist.js";
 export function abortAfterDispatch(signal: AbortSignal): never {
   const reason = signal.reason as Error;
   if (reason instanceof ComputerUseError)

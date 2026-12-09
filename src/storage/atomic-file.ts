@@ -2,11 +2,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { link, mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
-import {
-  isWindowsSharingError,
-  replaceOpenFile,
-  replaceOpenFileSync
-} from "../platform/replace-open-file.js";
+import { isWindowsSharingError, replaceOpenFile, replaceOpenFileSync } from "../kit/replace-open-file.js";
 
 async function replaceFile(temporary: string, path: string): Promise<void> {
   try {

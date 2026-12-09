@@ -20,7 +20,7 @@ For changes affecting multiple desktop platforms, use the [cross-platform workfl
 | `src/cli/`                                      | Desktop backend CLI                                                         | [Code map](docs/development.md#代码地图)          |
 | `src/dashboard/`                                | Local HTTP/SSE, composition and Run orchestration                           | [Service](src/dashboard/AGENTS.md)                |
 | `src/runtime/`                                  | Task/Run, scheduling, recovery, models and Pi sessions                      | [Runtime](src/runtime/AGENTS.md)                  |
-| `src/gui/`, `src/security/`                     | Native interaction, window access and execution permissions                 | [Window access](docs/en/README.md#native-windows) |
+| `src/gui/`, `src/security/`                     | Native helper programs and execution permissions                            | [Window access](docs/en/README.md#native-windows) |
 | `src/kit/`                                      | Capability packages shared by both applications; import no application code | [Code map](docs/development.md#代码地图)          |
 | `agent/`                                        | The personal Agent application; imports only `src/kit/`                     | [Code map](docs/development.md#代码地图)          |
 | `src/domain/`, `src/storage/`, `src/workspace/` | Domain types, persistence, workspaces and artifacts                         | [Data layout](docs/development.md#数据布局)       |
@@ -73,13 +73,14 @@ Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong t
 
 When a change touches a path below, the program will not merge it on Main's own checks: it needs an independent Reviewer. One path per row (a file or a directory; `*` matches within one name), read as of the version the development started from.
 
-| Path                            | Reason                                                           |
-| ------------------------------- | ---------------------------------------------------------------- |
-| `src/storage`                   | persistent formats and migrations                                |
-| `src/workspace/*-repository.ts` | project data reads and writes                                    |
-| `src/dashboard/*-routes.ts`     | HTTP interfaces                                                  |
-| `desktop`                       | desktop host, IPC and backend lifecycle                          |
-| `src/security`                  | execution permissions, host credentials and the window blocklist |
+| Path                                   | Reason                                     |
+| -------------------------------------- | ------------------------------------------ |
+| `src/storage`                          | persistent formats and migrations          |
+| `src/workspace/*-repository.ts`        | project data reads and writes              |
+| `src/dashboard/*-routes.ts`            | HTTP interfaces                            |
+| `desktop`                              | desktop host, IPC and backend lifecycle    |
+| `src/security`                         | execution permissions and host credentials |
+| `src/kit/computer/window-blocklist.ts` | the window blocklist                       |
 
 ## Verification and delivery
 

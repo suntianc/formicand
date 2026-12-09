@@ -1,4 +1,4 @@
-import type { ComputerDriver, ComputerUse } from "../gui/computer-use.js";
+import type { ComputerDriver, ComputerUse } from "../kit/computer/computer-use.js";
 import { HttpError } from "./http.js";
 
 export function createComputerHostRequest(computer: ComputerUse, driver: () => ComputerDriver) {

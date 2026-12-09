@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { BrowserUseError } from "../kit/browser/browser-error.js";
+
+export { BrowserUseError };
 
 const text = z.string().min(1).max(2048);
 const timeout = z.number().int().min(1).max(30_000).optional();
@@ -133,17 +136,6 @@ export const browserInputs = {
   browser_close: z.object({ pageId: text.optional() }).strict()
 };
 export type BrowserOperation = keyof typeof browserInputs;
-
-export class BrowserUseError extends Error {
-  constructor(
-    readonly errorCode: string,
-    message: string,
-    readonly dispatchStatus: "not_sent" | "sent" | "unknown" = "not_sent",
-    readonly requiresObservation = false
-  ) {
-    super(message);
-  }
-}
 
 export function browserUrl(input: string): string {
   let url: URL;

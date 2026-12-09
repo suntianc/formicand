@@ -20,7 +20,7 @@
 | `src/cli/`                                      | 桌面后端命令入口                           | [代码地图](docs/development.md#代码地图) |
 | `src/dashboard/`                                | 本地 HTTP/SSE、服务装配和 Run 编排         | [服务指引](src/dashboard/AGENTS.md)      |
 | `src/runtime/`                                  | Task/Run、调度、恢复、模型与 Pi 会话       | [运行时指引](src/runtime/AGENTS.md)      |
-| `src/gui/`、`src/security/`                     | 原生交互、窗口访问与执行权限               | [窗口访问](README.zh-CN.md#操作本机窗口) |
+| `src/gui/`、`src/security/`                     | 原生小程序与执行权限                       | [窗口访问](README.zh-CN.md#操作本机窗口) |
 | `src/kit/`                                      | 两个应用共用的能力包，不导入应用代码       | [代码地图](docs/development.md#代码地图) |
 | `agent/`                                        | personal Agent 独立应用，只导入 `src/kit/` | [代码地图](docs/development.md#代码地图) |
 | `src/domain/`、`src/storage/`、`src/workspace/` | 领域类型、事件、工作区与产出物             | [数据布局](docs/development.md#数据布局) |
@@ -113,13 +113,14 @@ Pi 包内部深路径（例如 `@earendil-works/pi-ai/api/...`）只允许模型
 
 改动碰到下表的路径时，程序不接受 Main 只靠自查合入，必须有独立 Reviewer。一行一个路径（文件或目录，`*` 匹配一段名字里的任意字符），规则以开发开始时的版本为准。
 
-| 路径                            | 原因                             |
-| ------------------------------- | -------------------------------- |
-| `src/storage`                   | 持久格式与迁移                   |
-| `src/workspace/*-repository.ts` | 项目数据的读写                   |
-| `src/dashboard/*-routes.ts`     | HTTP 接口                        |
-| `desktop`                       | 桌面宿主、IPC 与后端生命周期     |
-| `src/security`                  | 执行权限、宿主凭据与窗口禁止名单 |
+| 路径                                   | 原因                         |
+| -------------------------------------- | ---------------------------- |
+| `src/storage`                          | 持久格式与迁移               |
+| `src/workspace/*-repository.ts`        | 项目数据的读写               |
+| `src/dashboard/*-routes.ts`            | HTTP 接口                    |
+| `desktop`                              | 桌面宿主、IPC 与后端生命周期 |
+| `src/security`                         | 执行权限与宿主凭据           |
+| `src/kit/computer/window-blocklist.ts` | 窗口禁止名单                 |
 
 ## 本地验证与交付
 

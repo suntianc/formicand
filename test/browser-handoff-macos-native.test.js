@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
-import { BrowserHandoff, handoffInput } from "../dist/src/gui/macos-browser-handoff.js";
+import { BrowserHandoff, handoffInput } from "../dist/src/kit/browser/macos-browser-handoff.js";
 import installer from "../desktop/browser-handoff.cjs";
 
 test(

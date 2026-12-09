@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { WindowsComputerTransport } from "../dist/src/gui/windows-transport.js";
+import { WindowsComputerTransport } from "../dist/src/kit/computer/windows-transport.js";
 
 if (process.platform !== "win32") throw new Error("Windows required");
 const transport = new WindowsComputerTransport(resolve("dist/src/gui/formicand-computer-use.exe"));

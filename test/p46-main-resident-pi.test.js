@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { createConnection } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { test } from "node:test";
-import { handoffFrame, handoffPipe } from "../dist/src/gui/browser-handoff.js";
+import { handoffFrame, handoffPipe } from "../dist/src/kit/browser/windows-browser-handoff.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { MacComputerDriver } from "../dist/src/gui/macos-driver.js";
+import { MacComputerDriver } from "../dist/src/kit/computer/macos-driver.js";
 
 test("native subprocess error envelopes preserve dispatch certainty; aborted sent requests remain unknown", async (t) => {
   if (process.platform !== "darwin") {
@@ -84,7 +84,7 @@ test("native subprocess error envelopes preserve dispatch certainty; aborted sen
 });
 
 test("capture host keeps observation and overlapping projections in one process and retires after the last stream", async () => {
-  const { MacCaptureHost } = await import("../dist/src/gui/macos-share-process.js");
+  const { MacCaptureHost } = await import("../dist/src/kit/computer/macos-share-process.js");
   const root = await mkdtemp(join(tmpdir(), "formicand-capture-protocol-"));
   const executable = join(root, "helper.cjs");
   const log = join(root, "requests.jsonl");
@@ -156,7 +156,7 @@ lines.on("line", line => {
 });
 
 test("a capture macOS holds back tells the Agent to stop retrying", async () => {
-  const { MacCaptureHost } = await import("../dist/src/gui/macos-share-process.js");
+  const { MacCaptureHost } = await import("../dist/src/kit/computer/macos-share-process.js");
   const root = await mkdtemp(join(tmpdir(), "formicand-capture-stalled-"));
   const executable = join(root, "helper.cjs");
   const broker = new MacCaptureHost(executable, 150);

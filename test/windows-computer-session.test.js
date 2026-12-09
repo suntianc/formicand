@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 const target = { pid: 2, windowId: 3, bundleId: "fixture:1", application: "Editor", title: "Local draft" };
 test("concurrent selection of blocked Windows terminals denies each target without dispatch", async () => {
   const terminals = ["cmd.exe", "powershell.exe", "WindowsTerminal.exe"].map((application, i) => ({

@@ -4,55 +4,42 @@ import { createInterface } from "node:readline";
 import type { Socket } from "node:net";
 import { ComputerUseError } from "./computer-action.js";
 
-export interface CuaReply {
+export interface ToolReply {
   isError?: boolean;
   structuredContent?: Record<string, unknown>;
+  content?: { type: string; data?: string; mimeType?: string; text?: string }[];
+}
+
+export interface StdioToolOptions {
+  /** Shown in errors, such as "Cua Driver". */
+  name: string;
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+  /** Error codes the server reports before it delivers any input, and what they mean to ComputerUse. */
+  refusals?: Record<string, string>;
 }
 interface Waiter {
   resolve(value: unknown): void;
   reject(error: Error): void;
 }
 
-/** Errors Cua Driver reports before it delivers any input. */
-const REFUSALS: Record<string, string> = {
-  background_unavailable: "background_unavailable",
-  target_focus_unconfirmed: "background_unavailable",
-  target_occluded: "background_unavailable",
-  window_minimized: "target_changed",
-  window_id_not_found: "target_changed",
-  window_target_not_found: "target_changed",
-  window_owner_pid_mismatch: "target_changed",
-  point_outside_window: "invalid_argument",
-  invalid_arguments: "invalid_argument",
-  permission_denied: "permission_denied"
-};
-
 /**
- * One resident `cua-driver mcp --direct --embedded` process. Embedded mode
- * leaves macOS privacy grants with the app that started this backend, so the
- * driver needs no permission of its own. Cancelling a call ends the process:
- * a later call starts a fresh one rather than queue behind input in flight.
+ * One resident MCP server over stdio that drives the desktop, such as Cua
+ * Driver or computer-use-linux. Cancelling a call ends the process: a later
+ * call starts a fresh one rather than queue behind input in flight.
  */
-export class MacCuaClient {
+export class StdioToolClient {
   private child?: ChildProcessByStdio<Writable, Readable, null>;
   private ready?: Promise<void>;
   private sequence = 0;
   private readonly waiting = new Map<number, Waiter>();
-  constructor(
-    private readonly executable: string,
-    private readonly home?: string
-  ) {}
+  constructor(private readonly options: StdioToolOptions) {}
 
   private start() {
-    const child = spawn(this.executable, ["mcp", "--direct", "--embedded", "--no-overlay"], {
+    const child = spawn(this.options.command, this.options.args, {
       stdio: ["pipe", "pipe", "ignore"],
-      env: {
-        ...process.env,
-        DO_NOT_TRACK: "1",
-        CUA_DRIVER_RS_TELEMETRY_ENABLED: "0",
-        CUA_DRIVER_RS_UPDATE_CHECK: "0",
-        ...(this.home && { CUA_DRIVER_RS_HOME: this.home })
-      }
+      env: { ...process.env, ...this.options.env }
     });
     this.child = child;
     // An idle driver never keeps the backend alive; a pending call holds its own timer.
@@ -66,7 +53,7 @@ export class MacCuaClient {
       this.drop(child, new ComputerUseError(503, error.message, "driver_unavailable"))
     );
     child.once("exit", () =>
-      this.drop(child, new ComputerUseError(502, "Cua Driver 已退出", "cua_disconnected"))
+      this.drop(child, new ComputerUseError(502, `${this.options.name} 已退出`, "driver_disconnected"))
     );
     createInterface({ input: child.stdout }).on("line", (line) => {
       if (this.child !== child) return;
@@ -86,7 +73,9 @@ export class MacCuaClient {
         waiter.reject(
           new ComputerUseError(
             502,
-            typeof message.error?.message === "string" ? message.error.message : "Cua Driver 返回无效响应",
+            typeof message.error?.message === "string"
+              ? message.error.message
+              : `${this.options.name} 返回无效响应`,
             "invalid_driver_response"
           )
         );
@@ -111,7 +100,8 @@ export class MacCuaClient {
 
   private send(method: string, params: unknown) {
     const child = this.child;
-    if (!child) return Promise.reject(new ComputerUseError(502, "Cua Driver 已退出", "cua_disconnected"));
+    if (!child)
+      return Promise.reject(new ComputerUseError(502, `${this.options.name} 已退出`, "driver_disconnected"));
     const id = ++this.sequence;
     return new Promise<unknown>((resolve, reject) => {
       this.waiting.set(id, { resolve, reject });
@@ -120,7 +110,7 @@ export class MacCuaClient {
   }
 
   /**
-   * Run one tool. A refusal Cua reports as `effect: "refused"` sent nothing;
+   * Run one tool. A refusal reported as `effect: "refused"` sent nothing;
    * any other failure of an input tool leaves delivery unknown.
    */
   async call(
@@ -129,12 +119,12 @@ export class MacCuaClient {
     signal: AbortSignal,
     acting: boolean,
     timeoutMs = 15_000
-  ): Promise<CuaReply> {
+  ): Promise<ToolReply> {
     signal.throwIfAborted();
     const uncertain = acting ? "unknown" : "not_sent";
     const work = (async () => {
       await (this.ready ?? this.start());
-      return (await this.send("tools/call", { name, arguments: args })) as CuaReply;
+      return (await this.send("tools/call", { name, arguments: args })) as ToolReply;
     })();
     let timer: NodeJS.Timeout | undefined;
     let stop: (() => void) | undefined;
@@ -160,12 +150,12 @@ export class MacCuaClient {
         );
       signal.addEventListener("abort", stop, { once: true });
     });
-    let reply: CuaReply;
+    let reply: ToolReply;
     try {
       reply = await Promise.race([work, ended]);
     } catch (error) {
       if (failure) throw failure;
-      if (error instanceof ComputerUseError && error.errorCode === "cua_disconnected")
+      if (error instanceof ComputerUseError && error.errorCode === "driver_disconnected")
         throw new ComputerUseError(502, error.message, error.errorCode, uncertain, acting);
       throw error;
     } finally {
@@ -177,12 +167,14 @@ export class MacCuaClient {
     if (reply.isError === true) {
       const result = reply.structuredContent ?? {};
       const code = typeof result.code === "string" ? result.code : "";
-      const refused = result.effect === "refused" || !acting || code in REFUSALS;
-      const reason = typeof result.reason === "string" ? result.reason.slice(0, 300) : "";
+      const refusals = this.options.refusals ?? {};
+      const refused = result.effect === "refused" || !acting || code in refusals;
+      const said = result.reason ?? result.message;
+      const reason = typeof said === "string" ? said.slice(0, 300) : "";
       throw new ComputerUseError(
         409,
-        "Cua Driver 未完成操作" + (code ? `（${code}）` : "") + (reason ? "：" + reason : ""),
-        REFUSALS[code] ?? (code.startsWith("stale_") ? "stale_observation" : "native_rejected"),
+        `${this.options.name} 未完成操作` + (code ? `（${code}）` : "") + (reason ? "：" + reason : ""),
+        refusals[code] ?? (code.startsWith("stale_") ? "stale_observation" : "native_rejected"),
         refused ? "not_sent" : "unknown",
         true
       );
@@ -202,7 +194,7 @@ export class MacCuaClient {
   close() {
     const child = this.child;
     if (!child) return;
-    this.drop(child, new ComputerUseError(502, "Cua Driver 已退出", "cua_disconnected"));
+    this.drop(child, new ComputerUseError(502, `${this.options.name} 已退出`, "driver_disconnected"));
     child.kill("SIGKILL");
   }
 }

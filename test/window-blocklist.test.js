@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedApplicationReason, blockedWindowReason } from "../dist/src/security/window-blocklist.js";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { blockedApplicationReason, blockedWindowReason } from "../dist/src/kit/computer/window-blocklist.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 
 const terminal = {
   pid: 11,
@@ -39,7 +39,21 @@ test("local terminals, secret stores, authorization dialogs and Formicand are of
     // A console window reports the program running in it, so its class decides.
     { bundleId: "win:1:2:3:ConsoleWindowClass", application: "wsl.exe" },
     { bundleId: "win:1:2:3:ConsoleWindowClass", application: "ssh.exe" },
-    { bundleId: "win:1:2:3:mintty", application: "bash.exe" }
+    { bundleId: "win:1:2:3:mintty", application: "bash.exe" },
+    // The personal Agent's own windows, which may come from programs outside an app bundle.
+    { bundleId: "", application: "formicand-agent-menu" },
+    { bundleId: "win:1:2:3:x", application: "formicand-agent-menu.exe" },
+    { bundleId: "io.github.suntianc.formicand.agent", application: "Formicand Agent" },
+    // Linux: the app ID, its last segment, a terminal the backend recognised, Formicand by prefix,
+    // and terminals the list misses by name.
+    { bundleId: "linux:org.gnome.ptyxis", application: "org.gnome.Ptyxis" },
+    { bundleId: "linux:com.example.keepassxc", application: "com.example.KeePassXC" },
+    { bundleId: "linux-terminal:com.example.shell", application: "com.example.shell" },
+    { bundleId: "linux:formicand-agent", application: "formicand-agent" },
+    { bundleId: "linux:st", application: "st" },
+    { bundleId: "linux:mate-terminal", application: "mate-terminal" },
+    { bundleId: "linux:io.elementary.terminal", application: "io.elementary.terminal" },
+    { bundleId: "linux:org.gnome.seahorse.application", application: "org.gnome.seahorse.Application" }
   ])
     assert.ok(blockedWindowReason(window), JSON.stringify(window));
   for (const window of [
@@ -48,7 +62,9 @@ test("local terminals, secret stores, authorization dialogs and Formicand are of
     { bundleId: "com.google.Chrome", application: "Google Chrome" },
     { bundleId: "win:1:2:3:Chrome_WidgetWin_1", application: "chrome.exe" },
     { bundleId: "io.github.suntianc.formicandish", application: "Other" },
-    { bundleId: "win:1:2:3:x", application: "constructor" }
+    { bundleId: "win:1:2:3:x", application: "constructor" },
+    { bundleId: "linux:org.gnome.texteditor", application: "org.gnome.TextEditor" },
+    { bundleId: "linux:firefox", application: "firefox" }
   ])
     assert.equal(blockedWindowReason(window), undefined, JSON.stringify(window));
   assert.equal(blockedWindowReason(terminal), "本机终端");

@@ -1,4 +1,7 @@
-import { browserHandoffDirectory } from "../../../dist/src/platform/browser-handoff.js";
+import {
+  browserHandoffDirectory,
+  supportsWindowsBrowserHandoff
+} from "../../../dist/src/kit/browser/handoff-locations.js";
 import { runBackendUrl } from "../../../dist/src/runtime/run-backend-endpoint.js";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -7,7 +10,6 @@ import { join } from "node:path";
 import { selectTaskToolGroups } from "../../../dist/src/runtime/task-tool-selection.js";
 import { LocalWorkspaceStore, TaskNotFound } from "../../../dist/src/workspace/workspace-store.js";
 import { resolveCapabilities } from "../../../dist/src/runtime/task-capabilities.js";
-import { supportsWindowsBrowserHandoff } from "../../../dist/src/platform/windows-browser-handoff.js";
 import { errorMessage } from "../helpers.ts";
 import { SESSION_HISTORY_TOOLS } from "./session-history.ts";
 import { whenMissing } from "../../../dist/src/platform/missing-file.js";

@@ -1,5 +1,5 @@
 import type { ExecutionPermissions } from "../security/execution-permissions.js";
-import type { GuiAction, GuiProvider } from "./contracts.js";
+import type { GuiAction, GuiProvider } from "../kit/computer/contracts.js";
 export interface GuiAudit {
   taskId: string;
   providerId: string;

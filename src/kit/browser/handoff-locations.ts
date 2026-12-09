@@ -1,4 +1,12 @@
 import { join } from "node:path";
+import { homedir } from "node:os";
+
+/** macOS: the native messaging host lists the receivers that Tasks and the personal Agent publish here. */
+export function browserHandoffDirectory() {
+  if (process.platform === "darwin")
+    return join(homedir(), "Library", "Application Support", "Formicand", "BrowserHandoff", "receivers");
+  return undefined;
+}
 
 export const supportsWindowsBrowserHandoff = process.platform === "win32";
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createComputerPlatform } from "../dist/src/platform/computer-use.js";
-import { MacComputerDriver } from "../dist/src/gui/macos-driver.js";
+import { createComputerPlatform } from "../dist/src/kit/computer/computer-platform.js";
+import { MacComputerDriver } from "../dist/src/kit/computer/macos-driver.js";
 
 test("the execution host selects its window driver", async () => {
   assert.ok(createComputerPlatform(".", "darwin", "arm64").driver instanceof MacComputerDriver);

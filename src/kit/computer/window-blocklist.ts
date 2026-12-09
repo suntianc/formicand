@@ -1,8 +1,8 @@
 /**
  * Desktop applications the Agent never observes or operates, whatever the request or a page says.
  * Local terminals run commands outside the Agent's own command permissions; password managers,
- * the keychain and system authorization dialogs hold or release secrets; Formicand's own windows
- * would let the Agent approve itself. A web terminal is a page and follows the browser rules.
+ * the keychain and system authorization dialogs hold or release secrets; Formicand's and the
+ * personal Agent's own windows would let the Agent approve itself. A web terminal is a page and follows the browser rules.
  */
 type Category = "terminal" | "passwords" | "keychain" | "authorization" | "formicand";
 
@@ -101,11 +101,62 @@ const APPLICATION_NAMES = new Map<string, Category>(
     "1password 7": "passwords",
     "keychain access": "keychain",
     钥匙串访问: "keychain",
-    "formicand dev": "formicand"
+    "formicand dev": "formicand",
+    "formicand agent": "formicand"
+  })
+);
+
+/**
+ * Linux windows are named by app ID (Wayland) or WM class (X11), lower case; the driver also marks
+ * any window it finds a terminal program behind. The last dot segment of an app ID is matched too.
+ */
+const LINUX_APPLICATIONS = new Map<string, Category>(
+  Object.entries({
+    "org.gnome.terminal": "terminal",
+    "gnome-terminal-server": "terminal",
+    "org.gnome.console": "terminal",
+    kgx: "terminal",
+    "org.gnome.ptyxis": "terminal",
+    "org.kde.konsole": "terminal",
+    konsole: "terminal",
+    kitty: "terminal",
+    alacritty: "terminal",
+    "org.wezfurlong.wezterm": "terminal",
+    foot: "terminal",
+    footclient: "terminal",
+    xterm: "terminal",
+    urxvt: "terminal",
+    "xfce4-terminal": "terminal",
+    tilix: "terminal",
+    "com.gexperts.tilix": "terminal",
+    terminator: "terminal",
+    "com.mitchellh.ghostty": "terminal",
+    "com.system76.cosmicterm": "terminal",
+    st: "terminal",
+    guake: "terminal",
+    tilda: "terminal",
+    yakuake: "terminal",
+    "org.kde.yakuake": "terminal",
+    "com.raggesilver.blackbox": "terminal",
+    "org.keepassxc.keepassxc": "passwords",
+    keepassxc: "passwords",
+    "1password": "passwords",
+    bitwarden: "passwords",
+    "com.bitwarden.desktop": "passwords",
+    "org.gnome.seahorse.application": "keychain",
+    seahorse: "keychain",
+    "org.kde.kwalletmanager5": "keychain",
+    "org.kde.kwalletmanager": "keychain",
+    "polkit-gnome-authentication-agent-1": "authorization",
+    "org.kde.polkit-kde-authentication-agent-1": "authorization",
+    "gcr-prompter": "authorization",
+    "org.gnome.shell.portal-helper": "authorization"
   })
 );
 
 const FORMICAND_BUNDLE = "io.github.suntianc.formicand";
+/** The personal Agent's own programs, which may run outside an app bundle; matched by name on every platform. */
+const AGENT_PROGRAMS = new Set(["formicand agent", "formicand-agent-menu", "formicand-agent-host"]);
 /** A console window belongs to the program running in it (wsl, ssh, python), so its class decides. */
 const WINDOWS_CONSOLE_CLASSES = new Set([
   "consolewindowclass",
@@ -124,6 +175,19 @@ const executable = (application: string) =>
 function category(window: { bundleId: string; application: string }): Category | undefined {
   const bundle = window.bundleId.toLowerCase();
   if (bundle === FORMICAND_BUNDLE || bundle.startsWith(FORMICAND_BUNDLE + ".")) return "formicand";
+  if (AGENT_PROGRAMS.has(executable(window.application))) return "formicand";
+  if (bundle.startsWith("linux-terminal:")) return "terminal";
+  if (bundle.startsWith("linux:")) {
+    const application = bundle.slice("linux:".length);
+    return (
+      LINUX_APPLICATIONS.get(application) ??
+      LINUX_APPLICATIONS.get(application.split(".").at(-1) ?? "") ??
+      (application.startsWith("formicand") ? "formicand" : undefined) ??
+      // Terminals the list misses (mate-terminal, lxterminal, qterminal, terminology, …) nearly all say so.
+      // This also blocks other apps with "term" in their ID, on purpose: blocking too much is the safe side.
+      (application.includes("term") ? "terminal" : undefined)
+    );
+  }
   // Windows identities look like win:<pid>:<started>:<thread>:<class>; the application is the executable.
   if (bundle.startsWith("win:")) {
     const windowClass = bundle.split(":").slice(4).join(":");
@@ -146,6 +210,7 @@ export function blockedApplicationReason(app: string) {
   const found =
     category({ bundleId: name, application: name }) ??
     WINDOWS_EXECUTABLES.get(name) ??
+    LINUX_APPLICATIONS.get(name) ??
     APPLICATION_NAMES.get(name);
   return found && LABELS[found];
 }
