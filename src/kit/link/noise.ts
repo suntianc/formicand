@@ -55,7 +55,12 @@ export function keyFingerprint(raw: Uint8Array): string {
 function dh(privateKey: KeyObject, raw: Buffer): Buffer {
   if (raw.length !== KEY) throw new NoiseError("对方的公钥长度不对");
   const publicKey = createPublicKey({ key: Buffer.concat([SPKI_PREFIX, raw]), format: "der", type: "spki" });
-  return diffieHellman({ privateKey, publicKey });
+  try {
+    return diffieHellman({ privateKey, publicKey });
+  } catch (error) {
+    // A low-order point gives an all-zero secret, which OpenSSL refuses: the peer sent a bad key.
+    throw new NoiseError("对方的公钥不可用", { cause: error });
+  }
 }
 
 const sha256 = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest();

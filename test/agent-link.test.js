@@ -567,6 +567,9 @@ test("a stream that piles up unread data drops the link", async () => {
 test("names that could mislead the owner are refused", () => {
   const hello = (name) => Buffer.from(JSON.stringify({ v: 1, name }));
   assert.equal(parseHello(hello("  My Mac  ")).name, "My Mac");
+  // Emoji joined with the zero-width joiner, and names counted by character, not UTF-16 unit.
+  assert.equal(parseHello(hello("小明的 iPhone 👨‍💻")).name, "小明的 iPhone 👨‍💻");
+  assert.equal(parseHello(hello("😀".repeat(64))).name.length, 128);
   for (const name of ["", "a\nb", "evil\u202egnp", "zero\u200bwidth", "x".repeat(65), "b\ufeffom"])
     assert.throws(() => parseHello(hello(name)), LinkError, JSON.stringify(name));
 });
@@ -590,5 +593,41 @@ test("device records written at once keep the latest change", async () => {
     );
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a device with an unfit name hears why, and a bad key gets no answer and no error", async () => {
+  const results = [];
+  const agent = await agentSide(
+    () => ({ v: 1, state: "ready", version: "t" }),
+    (result) => results.push(result)
+  );
+  const errors = [];
+  const logged = console.error;
+  console.error = (...args) => errors.push(args);
+  try {
+    await assert.rejects(
+      dialLink({
+        host: "127.0.0.1",
+        port: agent.port,
+        agentKey: agent.key.raw,
+        deviceKey: keyPair().privateKey,
+        hello: { name: "evil\u202egnp" }
+      }),
+      /设备名须为/
+    );
+    // 96 zero bytes: an all-zero ephemeral key, which X25519 turns into an all-zero secret.
+    const raw = connect({ host: "127.0.0.1", port: agent.port });
+    raw.on("error", () => {});
+    const message = Buffer.alloc(98);
+    message.writeUInt16BE(96);
+    raw.write(message);
+    await new Promise((resolve) => raw.once("close", resolve));
+    await waitFor(() => results.length === 2);
+    assert.deepEqual(results, [undefined, undefined]);
+    assert.deepEqual(errors, []);
+  } finally {
+    console.error = logged;
+    agent.close();
   }
 });

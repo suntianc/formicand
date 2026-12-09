@@ -84,14 +84,16 @@ function parseJson(data: Buffer, what: string): Record<string, unknown> {
 }
 
 // Control characters would let a name forge lines in the window or the terminal.
-// Bidi and zero-width marks would let a name read differently from what it is.
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+// Bidi and zero-width marks would let a name read differently from what it is; the
+// zero-width joiner stays, as emoji such as 👨‍💻 in a phone's name are made with it.
+const CONTROL_CHARACTERS =
+  /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 
 export function parseHello(data: Buffer): Hello {
   const value = parseJson(data, "设备的问候");
   if (typeof value.v !== "number") throw new LinkError("设备没有说协议版本");
   const name = typeof value.name === "string" ? value.name.trim() : "";
-  if (!name || name.length > MAX_NAME || CONTROL_CHARACTERS.test(name))
+  if (!name || Array.from(name).length > MAX_NAME || CONTROL_CHARACTERS.test(name))
     throw new LinkError(`设备名须为 1 到 ${String(MAX_NAME)} 个字，不含控制字符`);
   if (value.token !== undefined && (typeof value.token !== "string" || value.token.length > MAX_TOKEN))
     throw new LinkError("配对口令格式不对");
@@ -238,7 +240,8 @@ export class LinkStream extends Duplex {
   receive(type: number, data: Buffer) {
     if (type === DATA) {
       this.push(data);
-      if (this.readableLength > MAX_STREAM_BUFFER)
+      // Only the Agent guards itself; a device reads what it asked for at its own pace.
+      if (!this.link.opener && this.readableLength > MAX_STREAM_BUFFER)
         this.link.close(new LinkError("对方发来的数据积压太多，连接已断开"));
     } else if (type === END) {
       this.gotEnd = true;
@@ -271,7 +274,7 @@ export class Link extends EventEmitter<{
   constructor(
     private readonly socket: Socket,
     transport: Transport,
-    private readonly opener: boolean,
+    readonly opener: boolean,
     reader: MessageReader,
     pending: Buffer[]
   ) {
@@ -425,8 +428,16 @@ export async function acceptLink(
     if (rest.length) throw new LinkError("握手完成前不能发数据");
     const responder = new Responder({ prologue: PROLOGUE, staticKey: options.staticKey });
     const first = responder.readFirst(message);
-    const arrival: Arrival = { remoteStatic: first.remoteStatic, hello: parseHello(first.payload) };
-    const welcome = await options.decide(arrival);
+    let arrival: Arrival | undefined;
+    let welcome: Welcome;
+    try {
+      arrival = { remoteStatic: first.remoteStatic, hello: parseHello(first.payload) };
+      welcome = await options.decide(arrival);
+    } catch (error) {
+      // The device proved it knows this Agent's key, so it hears what was wrong with its hello.
+      if (arrival || !(error instanceof LinkError)) throw error;
+      welcome = { v: LINK_VERSION, state: "refused", reason: error.message };
+    }
     // The device may have left while the answer was being decided.
     if (socket.destroyed) return undefined;
     const { message: reply, transport } = responder.writeSecond(Buffer.from(JSON.stringify(welcome)));
@@ -435,6 +446,7 @@ export async function acceptLink(
       return undefined;
     }
     socket.write(framed(reply));
+    if (!arrival) return undefined;
     return { link: new Link(socket, transport, false, reader, []), arrival, welcome };
   } catch (error) {
     socket.destroy();
@@ -495,7 +507,9 @@ export async function dialLink(options: {
     const { payload, transport } = initiator.readSecond(answer.message);
     const welcome = parseWelcome(payload);
     if (welcome.state === "refused") throw new LinkError(welcome.reason);
-    return { link: new Link(socket, transport, true, reader, answer.rest), welcome };
+    const link = new Link(socket, transport, true, reader, answer.rest);
+    if (link.closed) throw new LinkError("连接在握手刚完成时断开了");
+    return { link, welcome };
   } catch (error) {
     socket.destroy();
     throw error;
