@@ -184,6 +184,7 @@ function category(window: { bundleId: string; application: string }): Category |
       LINUX_APPLICATIONS.get(application.split(".").at(-1) ?? "") ??
       (application.startsWith("formicand") ? "formicand" : undefined) ??
       // Terminals the list misses (mate-terminal, lxterminal, qterminal, terminology, …) nearly all say so.
+      // This also blocks other apps with "term" in their ID, on purpose: blocking too much is the safe side.
       (application.includes("term") ? "terminal" : undefined)
     );
   }
