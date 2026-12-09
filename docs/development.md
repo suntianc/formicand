@@ -349,6 +349,10 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 Mac 的 DMG 里同时放 `Formicand.app` 和 `Formicand Agent.app`，拖哪个装哪个。`node scripts/package-agent-mac.mjs` 单独打出 `.tmp/release/mac-arm64/Formicand Agent.app`：主程序是菜单栏图标 formicand-agent-menu，Resources 下是 `scripts/stage-agent.mjs` 备好的 `node/`（按版本和 SHA-256 从 nodejs.org 下载，缓存在 `.tmp/agent-node`）和 `app/`（编好的服务、能力包、窗口小程序和服务导入到的 npm 包），签名方式跟 Formicand 一致。App 首次打开时登记为登录项，之后登录时只放图标、拉起服务；服务停了按 1 秒起翻倍、最多 1 分钟的间隔重启，退出 App 时一起停掉，日志写在数据目录的 `logs/service.log`。
 
+Windows 上 `npm run desktop:dist` 之后运行 `npm run agent:package:windows`，生成 `release/Formicand-<版本>-win-x64-setup.exe`：一个带勾选页的安装程序（`scripts/windows-setup/setup.nsi`，用 electron-builder 下载的 makensis 编译），勾 Formicand 就静默运行里面带的 Formicand 安装包（它仍是 Formicand 自动更新下载的那个文件），勾 Formicand Agent 就把 `node\`、`app\` 装到 `%LOCALAPPDATA%\Programs\Formicand Agent`，带自己的卸载程序、开始菜单快捷方式和登录启动项，没有可用的浏览器扩展本机通信程序时用 `app\browser-handoff\install.ps1` 登记。托盘程序在安装版里同样拉起和看管服务（退出时直接结束服务进程），右键可关登录启动。
+
+Linux 上运行 `npm run agent:package:linux`（要有 `dpkg-deb` 和 `rpmbuild`），生成 `release/formicand-agent_<版本>_<架构>.deb` 和 `release/formicand-agent-<版本>.<架构>.rpm`：文件装到 `/opt/formicand-agent`，命令是 `/usr/bin/formicand-agent`，systemd 用户服务 `formicand-agent.service` 装好后对所有用户启用、登录即启动；没人登录也要运行的服务器对该用户开 `loginctl enable-linger`。这三种 Agent 安装包还没接进发版流程。
+
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
 
 Windows 首次安装时，安装器确认没有已注册的旧版、目标目录为空或尚未创建后，跳过 PowerShell 进程扫描。覆盖安装仍会检查正在运行的程序。首次解压前再次检查目录，调用支持 LZMA 的系统 `tar.exe` 解压到目标卷，检查退出码后通过重命名将文件和目录移到位。系统缺少对应解码器、已有安装、自动更新和目标目录含有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次启动前逐文件核对目录包的 SHA-256，并记录每轮安装耗时。

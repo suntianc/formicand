@@ -66,6 +66,13 @@ const NATIVE_FILES = {
   linux: []
 };
 
+/** Files placed elsewhere in the app folder, per platform: Windows registers the extension's host from these. */
+const PLACED_FILES = {
+  darwin: [],
+  win32: [{ from: "scripts/browser-handoff", to: "browser-handoff" }],
+  linux: []
+};
+
 /** Leftovers of the build that an install never reads. */
 const SKIPPED = /\.(?:map|tsbuildinfo|d\.ts|sha256)$|(?:^|\/)\.staging(?:\/|$)/;
 
@@ -179,6 +186,8 @@ export async function stageAgent({
       filter: (source) => !SKIPPED.test(source.replaceAll("\\", "/"))
     });
   }
+  for (const { from, to } of PLACED_FILES[platform])
+    await cp(join(root, from), join(app, to), { recursive: true });
   // Only what the service needs from package.json: its version and module type.
   await writeFile(
     join(app, "package.json"),
