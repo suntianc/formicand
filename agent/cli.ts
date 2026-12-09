@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
+import { ensureBrowserHost } from "./browser-host.js";
 import { chat } from "./chat.js";
 import { AgentAlreadyRunningError, AgentNotRunningError, controlAddress, controlRequest } from "./control.js";
 import { dropInheritedSettings } from "./environment.js";
@@ -16,6 +18,7 @@ import { readHiddenLine } from "./terminal.js";
 const USAGE = `用法：formicand-agent <命令>
 
   serve         启动 personal Agent 常驻服务
+                  --browser-host  Mac 上没有可用的浏览器扩展本机通信程序时登记它
   status        查看服务是否在运行
   chat [消息]   和 personal Agent 对话；带消息只问这一句（需要服务在运行）
   model set     设置模型连接，随后输入 Key（不显示）
@@ -38,7 +41,9 @@ async function version(): Promise<string> {
   return pkg.version;
 }
 
-async function serve(home: string) {
+async function serve(home: string, args: string[]) {
+  const browserHost = args.includes("--browser-host");
+  if (args.some((arg) => arg !== "--browser-host")) throw new RequestInputError(USAGE);
   // The model catalog's daily copy lives in this application's own data home.
   process.env.FORMICAND_MODEL_CATALOG_CACHE = join(home, "models-dev.json");
   // Another catalog address, or none for offline hosts and tests.
@@ -46,6 +51,14 @@ async function serve(home: string) {
   if (catalog !== undefined) process.env.FORMICAND_MODEL_CATALOG_URL = catalog;
   const service = await startAgentService({ home, version: await version() });
   console.log(`personal Agent ${service.status.version} 已启动：${home}`);
+  // The installed Mac App asks for the browser extension's host, which only Formicand's App registered before.
+  if (browserHost && process.platform === "darwin")
+    ensureBrowserHost(homedir()).then(
+      (wrote) => {
+        if (wrote) console.log("已登记浏览器扩展的本机通信程序");
+      },
+      (error: unknown) => console.error("登记浏览器扩展的本机通信程序失败：", error)
+    );
   const stop = () => {
     service.close().then(
       () => process.exit(0),
@@ -110,7 +123,7 @@ ${"name" in offer.host ? `机器名：${offer.host.name}` : `${offer.host.missin
 async function main(args: string[]) {
   const home = agentHome();
   const [command, action, ...rest] = args;
-  if (command === "serve") await serve(home);
+  if (command === "serve") await serve(home, args.slice(1));
   else if (command === "status") await status(home);
   else if (command === "chat") await chat(home, args.slice(1));
   else if (command === "model" && action === "set") await setModel(home, rest);
