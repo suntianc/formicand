@@ -359,7 +359,14 @@ window.agentHidden = stopCountdown;
 
 $("tab-pairing").addEventListener("click", () => selectTab("pairing"));
 $("tab-model").addEventListener("click", () => selectTab("model"));
-$("retry").addEventListener("click", refresh);
+// The App's native program starts its service on request; a service run by hand only gets looked at again.
+$("retry").addEventListener("click", async () => {
+  native?.postMessage({ action: "startService" });
+  $("retry").disabled = true;
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  $("retry").disabled = false;
+  await refresh();
+});
 $("renew").addEventListener("click", renew);
 $("copy").addEventListener("click", () => {
   native?.postMessage({ action: "copy", text: $("code").dataset.code });

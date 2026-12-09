@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import ServiceManagement
 import WebKit
 
 // The personal Agent's menu bar icon on macOS. Clicking it opens the pairing
@@ -12,8 +13,15 @@ import WebKit
 // exact code of the program that keeps the secrets, and the window changes
 // far more often.
 //
+// Inside Formicand Agent.app it is the App's main program and also keeps the
+// Node service running: it starts Contents/Resources/node/bin/node with the
+// service from Contents/Resources/app, restarts it when it stops, stops it on
+// quit, and opens at login through the system's login items. Run from a
+// checkout (dist/agent/native) it only shows the icon and the window; the
+// service is started by hand.
+//
 //   formicand-agent-menu               opens the window once started
-//   formicand-agent-menu --background  only shows the icon (start at login)
+//   formicand-agent-menu --background  only shows the icon
 
 let scheme = "formicand-agent-ui"
 
@@ -87,6 +95,122 @@ func serviceRequest(method: String, path: String, body: Data) throws -> (Int, Da
   return (status, response[split.upperBound...])
 }
 
+/** The folder holding dist/agent: Resources/app in the App, the checkout when run from dist/agent/native. */
+func appRoot() -> URL {
+  if Bundle.main.bundleURL.pathExtension == "app" {
+    return Bundle.main.resourceURL!.appendingPathComponent("app")
+  }
+  let executable = Bundle.main.executableURL!.resolvingSymlinksInPath()
+  return executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+}
+
+/** Whether something answers on the service's socket. */
+func serviceAnswers() -> Bool {
+  do {
+    _ = try serviceRequest(method: "GET", path: "/status", body: Data())
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Keeps the App's own Node service running. It starts one only when nothing
+ * answers on the socket, so a service started from the terminal is left
+ * alone; a service that stops is started again after a wait that doubles up
+ * to a minute and resets once it has run for a minute.
+ */
+final class ServiceKeeper {
+  let node: URL
+  let entry: URL
+  private var process: Process?
+  private var stopping = false
+  private var failures = 0
+  private var startedAt = Date()
+  private var timer: Timer?
+
+  init?(root: URL) {
+    guard Bundle.main.bundleURL.pathExtension == "app",
+      let node = Bundle.main.resourceURL?.appendingPathComponent("node/bin/node"),
+      FileManager.default.isExecutableFile(atPath: node.path)
+    else { return nil }
+    self.node = node
+    self.entry = root.appendingPathComponent("dist/agent/cli.js")
+  }
+
+  func start() {
+    ensureRunning()
+    // A service started elsewhere may stop later; look again now and then.
+    timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.ensureRunning() }
+  }
+
+  /** Starts the service unless it, or another copy, is already up. */
+  func ensureRunning() {
+    guard !stopping, process == nil else { return }
+    DispatchQueue.global(qos: .utility).async {
+      let running = serviceAnswers()
+      DispatchQueue.main.async { if !running { self.launch() } }
+    }
+  }
+
+  private func logFile() -> FileHandle? {
+    let logs = URL(fileURLWithPath: agentHome()).appendingPathComponent("logs")
+    try? FileManager.default.createDirectory(
+      at: logs, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let file = logs.appendingPathComponent("service.log")
+    if !FileManager.default.fileExists(atPath: file.path) {
+      FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
+    }
+    let handle = try? FileHandle(forWritingTo: file)
+    handle?.seekToEndOfFile()
+    return handle
+  }
+
+  private func launch() {
+    guard !stopping, process == nil else { return }
+    let child = Process()
+    child.executableURL = node
+    // The App also stands in for Formicand's App as the browser extension's host when that is missing.
+    child.arguments = [entry.path, "serve", "--browser-host"]
+    child.currentDirectoryURL = URL(fileURLWithPath: agentHome()).deletingLastPathComponent()
+    if let log = logFile() {
+      child.standardOutput = log
+      child.standardError = log
+    }
+    child.terminationHandler = { [weak self] _ in
+      DispatchQueue.main.async { self?.stopped() }
+    }
+    do {
+      try child.run()
+      process = child
+      startedAt = Date()
+    } catch {
+      NSLog("Formicand Agent: 无法启动服务：\(error.localizedDescription)")
+      stopped()
+    }
+  }
+
+  private func stopped() {
+    process = nil
+    guard !stopping else { return }
+    failures = Date().timeIntervalSince(startedAt) > 60 ? 0 : failures + 1
+    let wait = min(60.0, pow(2.0, Double(max(failures - 1, 0))))
+    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.ensureRunning() }
+  }
+
+  /** Stops the service it started and waits briefly for it to close its sessions. */
+  func stop() {
+    stopping = true
+    timer?.invalidate()
+    guard let child = process, child.isRunning else { return }
+    child.terminate()
+    let deadline = Date().addingTimeInterval(10)
+    while child.isRunning && Date() < deadline { usleep(50_000) }
+    if child.isRunning { kill(child.processIdentifier, SIGKILL) }
+  }
+}
+
 func jsonError(_ message: String) -> Data {
   (try? JSONSerialization.data(withJSONObject: ["error": message])) ?? Data()
 }
@@ -156,9 +280,13 @@ final class PageHandler: NSObject, WKURLSchemeHandler {
 
 /** Small things the page cannot do itself from a custom scheme. */
 final class PageActions: NSObject, WKScriptMessageHandler {
+  var keeper: ServiceKeeper?
+
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
     guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
     switch action {
+    case "startService":
+      keeper?.ensureRunning()
     case "copy":
       guard let text = body["text"] as? String else { return }
       NSPasteboard.general.clearContents()
@@ -182,10 +310,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private let popover = NSPopover()
   private var webView: WKWebView!
   private let actions = PageActions()
+  private var keeper: ServiceKeeper?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    let executable = Bundle.main.executableURL!.resolvingSymlinksInPath()
-    let pages = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("window")
+    let root = appRoot()
+    let pages = root.appendingPathComponent("dist/agent/window")
+    keeper = ServiceKeeper(root: root)
+    actions.keeper = keeper
+    keeper?.start()
     let configuration = WKWebViewConfiguration()
     configuration.setURLSchemeHandler(PageHandler(root: pages), forURLScheme: scheme)
     configuration.userContentController.add(actions, name: "agent")
@@ -209,16 +341,57 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     button.action = #selector(clicked)
     button.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
-    if !CommandLine.arguments.contains("--background") {
+    if keeper != nil {
+      // The App opens at login without a window; the first start also turns that on and shows it.
+      let defaults = UserDefaults.standard
+      if !defaults.bool(forKey: "started") {
+        defaults.set(true, forKey: "started")
+        if SMAppService.mainApp.status == .notRegistered { try? SMAppService.mainApp.register() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.show() }
+      }
+    } else if !CommandLine.arguments.contains("--background") {
       // Wait a moment for the menu bar to place the icon before anchoring to it.
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.show() }
+    }
+  }
+
+  /** Opening the App again from Finder or Launchpad shows the window. */
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    show()
+    return false
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    keeper?.stop()
+  }
+
+  @objc private func toggleLogin() {
+    do {
+      if SMAppService.mainApp.status == .enabled {
+        try SMAppService.mainApp.unregister()
+      } else {
+        try SMAppService.mainApp.register()
+      }
+    } catch {
+      let alert = NSAlert()
+      alert.messageText = "没能更改登录时启动"
+      alert.informativeText = error.localizedDescription
+      alert.runModal()
     }
   }
 
   @objc private func clicked() {
     if NSApp.currentEvent?.type == .rightMouseUp {
       let menu = NSMenu()
-      menu.addItem(NSMenuItem(title: "退出菜单栏图标", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+      if keeper != nil {
+        let login = NSMenuItem(title: "登录时启动", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
+        menu.addItem(.separator())
+      }
+      let quit = keeper == nil ? "退出菜单栏图标" : "退出 Formicand Agent"
+      menu.addItem(NSMenuItem(title: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
       statusItem.menu = menu
       statusItem.button?.performClick(nil)
       statusItem.menu = nil

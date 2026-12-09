@@ -7,12 +7,19 @@
 // It is a separate program from formicand-agent-host, which seals secrets, so
 // window changes never touch the code that handles them.
 //
+// Installed (node\node.exe four folders up, next to app\), it also keeps the
+// Node service running: it starts the service when nothing answers on the
+// pipe, restarts it when it stops, stops it on quit, and opens at login
+// through the user's Run key. Run from a checkout it only shows the icon and
+// the window; the service is started by hand.
+//
 //   formicand-agent-menu.exe               opens the window once started
 //   formicand-agent-menu.exe --background  only shows the icon (start at login)
 //
 // Written for the C# 5 compiler that comes with Windows.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
@@ -22,6 +29,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -40,7 +48,7 @@ sealed class Reply
 static class Service
 {
     /// The data home the Node service uses; keep in step with agent/home.ts.
-    static string Home()
+    public static string Home()
     {
         var named = Environment.GetEnvironmentVariable("FORMICAND_AGENT_HOME");
         var home = string.IsNullOrEmpty(named)
@@ -108,8 +116,196 @@ static class Service
     }
 }
 
+/// Keeps the installed copy's Node service running. It starts one only when
+/// nothing answers on the pipe, so a service started from a terminal is left
+/// alone; a service that stops is started again after a wait that doubles up
+/// to a minute and resets once it has run for a minute.
+sealed class Keeper
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string RunName = "Formicand Agent";
+    readonly string node;
+    readonly string entry;
+    readonly string app;
+    readonly Timer timer = new Timer { Interval = 30000 };
+    Process child;
+    bool stopping;
+    bool checking;
+    int failures;
+    DateTime startedAt;
+
+    Keeper(string node, string app)
+    {
+        this.node = node;
+        this.app = app;
+        entry = Path.Combine(app, "dist", "agent", "cli.js");
+        timer.Tick += delegate { EnsureRunning(); };
+    }
+
+    /// The keeper of an installed copy, or null when run from a checkout.
+    public static Keeper Installed()
+    {
+        var native = Path.GetDirectoryName(Application.ExecutablePath);
+        var app = Path.GetFullPath(Path.Combine(native, "..", "..", ".."));
+        var node = Path.GetFullPath(Path.Combine(app, "..", "node", "node.exe"));
+        if (!File.Exists(node)) return null;
+        return new Keeper(node, app);
+    }
+
+    public void Start()
+    {
+        EnsureRunning();
+        timer.Start();
+        Task.Run(() => EnsureBrowserHost()).ContinueWith(task =>
+        {
+            if (task.IsFaulted) Log("登记浏览器扩展的本机通信程序失败：" + task.Exception.GetBaseException().Message);
+        });
+    }
+
+    static string LogFile()
+    {
+        var logs = Path.Combine(Service.Home(), "logs");
+        Directory.CreateDirectory(logs);
+        return Path.Combine(logs, "service.log");
+    }
+
+    static void Log(string line)
+    {
+        try { File.AppendAllText(LogFile(), line + Environment.NewLine, Encoding.UTF8); }
+        catch (IOException) { /* The service holds the log for a moment; the line is dropped. */ }
+    }
+
+    /// The browser extension's host is shared with Formicand. Register this copy's only when no working
+    /// one is in place, such as after Formicand was removed; Formicand's own registration stays.
+    void EnsureBrowserHost()
+    {
+        using (var key = Registry.CurrentUser.OpenSubKey(
+            @"Software\Google\Chrome\NativeMessagingHosts\com.formicand.browser_handoff"))
+        {
+            var manifest = key == null ? null : key.GetValue("") as string;
+            if (!string.IsNullOrEmpty(manifest) && File.Exists(manifest)) return;
+        }
+        var script = Path.Combine(app, "browser-handoff", "install.ps1");
+        var info = new ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -InstalledApp")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        using (var process = Process.Start(info))
+        {
+            process.WaitForExit(120000);
+            if (process.HasExited && process.ExitCode != 0) Log("登记浏览器扩展的本机通信程序失败：退出码 " + process.ExitCode);
+        }
+    }
+
+    /// Starts the service unless it, or another copy, is already up.
+    public void EnsureRunning()
+    {
+        if (stopping || checking || (child != null && !child.HasExited)) return;
+        checking = true;
+        Task.Run(() => Service.Request("GET", "/status", new byte[0]).Status == 200)
+            .ContinueWith(task =>
+            {
+                checking = false;
+                if (task.IsFaulted || !task.Result) Launch();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    void Launch()
+    {
+        if (stopping || (child != null && !child.HasExited)) return;
+        var log = LogFile();
+        var info = new ProcessStartInfo(node, "\"" + entry + "\" serve")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = Path.GetDirectoryName(node)
+        };
+        var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        var gate = new object();
+        DataReceivedEventHandler write = (sender, e) =>
+        {
+            if (e.Data == null) return;
+            lock (gate)
+                try { File.AppendAllText(log, e.Data + Environment.NewLine, Encoding.UTF8); }
+                catch (IOException) { /* Another writer holds the log for a moment; the line is dropped. */ }
+        };
+        process.OutputDataReceived += write;
+        process.ErrorDataReceived += write;
+        var ui = TaskScheduler.FromCurrentSynchronizationContext();
+        process.Exited += delegate { Task.Factory.StartNew(Stopped, System.Threading.CancellationToken.None, TaskCreationOptions.None, ui); };
+        try
+        {
+            process.Start();
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            File.AppendAllText(log, "无法启动服务：" + error.Message + Environment.NewLine, Encoding.UTF8);
+            Stopped();
+            return;
+        }
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        child = process;
+        startedAt = DateTime.UtcNow;
+    }
+
+    void Stopped()
+    {
+        child = null;
+        if (stopping) return;
+        failures = (DateTime.UtcNow - startedAt).TotalSeconds > 60 ? 0 : failures + 1;
+        var wait = Math.Min(60.0, Math.Pow(2, Math.Max(failures - 1, 0)));
+        var again = new Timer { Interval = (int)(wait * 1000) };
+        again.Tick += delegate
+        {
+            again.Stop();
+            again.Dispose();
+            EnsureRunning();
+        };
+        again.Start();
+    }
+
+    /// Stops the service it started.
+    public void Stop()
+    {
+        stopping = true;
+        timer.Stop();
+        var process = child;
+        if (process == null || process.HasExited) return;
+        try
+        {
+            process.Kill();
+            process.WaitForExit(10000);
+        }
+        catch (InvalidOperationException) { /* It stopped on its own meanwhile. */ }
+    }
+
+    public static bool OpensAtLogin
+    {
+        get
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(RunKey))
+                return key != null && key.GetValue(RunName) != null;
+        }
+        set
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(RunKey))
+                if (value) key.SetValue(RunName, "\"" + Application.ExecutablePath + "\" --background");
+                else key.DeleteValue(RunName, false);
+        }
+    }
+}
+
 sealed class PopupForm : Form
 {
+    public Keeper Keeper;
     const string Origin = "https://formicand-agent.invalid";
     readonly WebView2 view = new WebView2();
     readonly string pages;
@@ -245,9 +441,11 @@ sealed class PopupForm : Form
         var message = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
         object action;
         object text;
-        if (message != null && message.TryGetValue("action", out action) && (action as string) == "copy"
-            && message.TryGetValue("text", out text) && text is string)
+        if (message == null || !message.TryGetValue("action", out action)) return;
+        if ((action as string) == "copy" && message.TryGetValue("text", out text) && text is string)
             Clipboard.SetText((string)text);
+        else if ((action as string) == "startService" && Keeper != null)
+            Keeper.EnsureRunning();
     }
 
     /// Next to the tray: above a bottom taskbar, below a top one, beside a side one.
@@ -288,6 +486,9 @@ static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var popup = new PopupForm();
+        var keeper = Keeper.Installed();
+        popup.Keeper = keeper;
+        if (keeper != null) keeper.Start();
         var icon = new NotifyIcon
         {
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
@@ -295,9 +496,18 @@ static class Program
             Visible = true
         };
         var menu = new ContextMenuStrip();
-        menu.Items.Add("退出托盘图标", null, delegate
+        if (keeper != null)
+        {
+            var login = new ToolStripMenuItem("登录时启动");
+            login.Click += delegate { Keeper.OpensAtLogin = !Keeper.OpensAtLogin; };
+            menu.Opening += delegate { login.Checked = Keeper.OpensAtLogin; };
+            menu.Items.Add(login);
+            menu.Items.Add(new ToolStripSeparator());
+        }
+        menu.Items.Add(keeper == null ? "退出托盘图标" : "退出 Formicand Agent", null, delegate
         {
             icon.Visible = false;
+            if (keeper != null) keeper.Stop();
             Application.Exit();
         });
         icon.ContextMenuStrip = menu;

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { releaseMetadata, validateRelease, releaseRepository } from "./release-metadata.mjs";
+import { packageAgentMac } from "./package-agent-mac.mjs";
 import {
   macPackagingArguments,
   macPackagingEnvironment,
@@ -86,6 +87,9 @@ const update = {
   sha256: await sha256Of(archive)
 };
 await writeFile(`${archive}.sha256`, `${update.sha256}  ${update.name}\n`);
+// One DMG carries both Apps; the owner drags whichever they want to Applications.
+console.log("Building Formicand Agent.app");
+const agent = await packageAgentMac();
 const staging = await mkdtemp(join(tmpdir(), "formicand-dmg-staging-"));
 const output = resolve(`release/Formicand-${version}-mac-arm64.dmg`);
 await mkdir(resolve("release"), { recursive: true });
@@ -95,6 +99,7 @@ try {
     recursive: true,
     verbatimSymlinks: true
   });
+  await cp(agent.appPath, join(staging, "Formicand Agent.app"), { recursive: true, verbatimSymlinks: true });
   await symlink("/Applications", join(staging, "Applications"));
   console.log("Creating and verifying DMG with macOS hdiutil");
   await exec(
