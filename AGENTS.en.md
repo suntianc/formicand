@@ -73,13 +73,14 @@ Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong t
 
 When a change touches a path below, the program will not merge it on Main's own checks: it needs an independent Reviewer. One path per row (a file or a directory; `*` matches within one name), read as of the version the development started from.
 
-| Path                            | Reason                                                           |
-| ------------------------------- | ---------------------------------------------------------------- |
-| `src/storage`                   | persistent formats and migrations                                |
-| `src/workspace/*-repository.ts` | project data reads and writes                                    |
-| `src/dashboard/*-routes.ts`     | HTTP interfaces                                                  |
-| `desktop`                       | desktop host, IPC and backend lifecycle                          |
-| `src/security`                  | execution permissions, host credentials and the window blocklist |
+| Path                                   | Reason                                     |
+| -------------------------------------- | ------------------------------------------ |
+| `src/storage`                          | persistent formats and migrations          |
+| `src/workspace/*-repository.ts`        | project data reads and writes              |
+| `src/dashboard/*-routes.ts`            | HTTP interfaces                            |
+| `desktop`                              | desktop host, IPC and backend lifecycle    |
+| `src/security`                         | execution permissions and host credentials |
+| `src/kit/computer/window-blocklist.ts` | the window blocklist                       |
 
 ## Verification and delivery
 

@@ -113,13 +113,14 @@ Pi 包内部深路径（例如 `@earendil-works/pi-ai/api/...`）只允许模型
 
 改动碰到下表的路径时，程序不接受 Main 只靠自查合入，必须有独立 Reviewer。一行一个路径（文件或目录，`*` 匹配一段名字里的任意字符），规则以开发开始时的版本为准。
 
-| 路径                            | 原因                             |
-| ------------------------------- | -------------------------------- |
-| `src/storage`                   | 持久格式与迁移                   |
-| `src/workspace/*-repository.ts` | 项目数据的读写                   |
-| `src/dashboard/*-routes.ts`     | HTTP 接口                        |
-| `desktop`                       | 桌面宿主、IPC 与后端生命周期     |
-| `src/security`                  | 执行权限、宿主凭据与窗口禁止名单 |
+| 路径                                   | 原因                         |
+| -------------------------------------- | ---------------------------- |
+| `src/storage`                          | 持久格式与迁移               |
+| `src/workspace/*-repository.ts`        | 项目数据的读写               |
+| `src/dashboard/*-routes.ts`            | HTTP 接口                    |
+| `desktop`                              | 桌面宿主、IPC 与后端生命周期 |
+| `src/security`                         | 执行权限与宿主凭据           |
+| `src/kit/computer/window-blocklist.ts` | 窗口禁止名单                 |
 
 ## 本地验证与交付
 
