@@ -4,7 +4,8 @@ import { createInterface } from "node:readline";
 /**
  * Stands in for `computer-use-linux mcp`: answers its tools with the shapes
  * v0.7.67 returns, and appends each tools/call to LINUX_FIXTURE_LOG as one
- * JSON line. LINUX_FIXTURE_REFUSE names a tool that answers ok: false.
+ * JSON line. LINUX_FIXTURE_REFUSE names a tool that answers ok: false;
+ * LINUX_FIXTURE_UNFOCUSED=1 keeps the editor without the focus.
  */
 const log = process.env.LINUX_FIXTURE_LOG;
 const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -14,7 +15,8 @@ const editor = {
   app_id: "org.gnome.TextEditor",
   pid: 4242,
   bounds: { x: 100, y: 50, width: 800, height: 600 },
-  focused: true,
+  // LINUX_FIXTURE_UNFOCUSED: the owner switched away, and raising the window did not take the focus back.
+  focused: process.env.LINUX_FIXTURE_UNFOCUSED !== "1",
   hidden: false,
   client_type: "wayland",
   backend: "gnome-shell-extension"

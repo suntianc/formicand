@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { controlAddress, controlRequest } from "../dist/agent/control.js";
+import { controlAddress, controlExchange, controlRequest } from "../dist/agent/control.js";
 import { startAgentService } from "../dist/agent/service.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
@@ -176,4 +176,64 @@ test("a window operation the service refuses reaches the brain with its status a
   assert.equal(refused.errorCode, "window_blocked");
   assert.equal(refused.dispatchStatus, "not_sent");
   assert.match(refused.error, /本机终端/);
+});
+
+test("windows go back to the owner when the brain restarts, and an operation stops when its caller hangs up", async (t) => {
+  const root = await mkdtemp(process.platform === "win32" ? join(tmpdir(), "fa-") : "/tmp/fa-");
+  const home = join(root, "home");
+  const model = await modelProtocolFixture("openai-completions", () => ({ text: "好" }));
+  const driver = fixtureDriver([]);
+  let observing;
+  const aborted = new Promise((resolve) => {
+    driver.observe = (_window, signal) => {
+      observing?.();
+      signal.addEventListener("abort", () => resolve(true), { once: true });
+      return new Promise(() => {});
+    };
+  });
+  const service = await startAgentService({ home, version: "0.0.0-test", computerDriver: driver });
+  t.after(async () => {
+    await service.close();
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  const address = controlAddress(home);
+  const connect = (name) =>
+    controlRequest(address, "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: name,
+      apiKey: "sk-brain"
+    });
+  await connect("protocol-fixture");
+  await until(async () => (await controlRequest(address, "/brain")).state === "ready");
+  const { session } = await controlRequest(address, "/computer/select", "POST", {
+    pid: target.pid,
+    windowId: target.windowId,
+    mode: "control"
+  });
+  assert.equal(session.state, "active");
+
+  // An observation whose caller goes away is cancelled in the driver.
+  const caller = new AbortController();
+  const started = new Promise((resolve) => (observing = resolve));
+  const request = controlExchange(
+    address,
+    "/computer/observe",
+    "POST",
+    { sessionId: session.sessionId },
+    caller.signal
+  ).catch((error) => error);
+  await started;
+  caller.abort();
+  assert.equal(await aborted, true);
+  await request;
+
+  // Another model restarts the brain, which hands the window back.
+  await connect("protocol-fixture-2");
+  const released = await until(async () => {
+    const current = (await controlRequest(address, "/computer")).session;
+    return current.state !== "active" && current;
+  });
+  assert.equal(released.sessionId, session.sessionId);
 });

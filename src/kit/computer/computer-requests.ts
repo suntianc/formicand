@@ -1,4 +1,4 @@
-import { ComputerUse, ComputerUseError } from "./computer-use.js";
+import { ComputerUse, ComputerUseError, type ComputerRequestEpoch } from "./computer-use.js";
 
 /** What the computer tools ask the desktop owner for, whatever carries the request. */
 export const COMPUTER_OPERATIONS = [
@@ -15,14 +15,17 @@ export type ComputerOperation = (typeof COMPUTER_OPERATIONS)[number];
 
 type Body = Record<string, unknown>;
 
-/** Runs one posted computer operation for a Task after its request epoch was taken. */
+/**
+ * Runs one posted computer operation for a Task. The epoch is taken before the body is read, so a
+ * release while the request was arriving refuses it.
+ */
 export async function runComputerOperation(
   computer: ComputerUse,
   taskId: string,
   operation: ComputerOperation,
   body: Body,
   signal: AbortSignal,
-  epoch = computer.requestEpoch(taskId)
+  epoch: ComputerRequestEpoch
 ): Promise<unknown> {
   if (operation === "discover") {
     computer.assertRequestEpoch(taskId, epoch);

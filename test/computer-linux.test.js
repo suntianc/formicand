@@ -87,13 +87,43 @@ test("a Linux window is observed with its AT-SPI controls and operated through t
   const sent = (await calls()).filter((call) => !["list_windows", "get_app_state"].includes(call.name));
   const target = { window_id: 4_294_967_301, pid: 4242 };
   assert.deepEqual(sent, [
+    // Pressing a control goes through accessibility, not the focus.
     { name: "perform_action", args: { element_identifier: ":1.40/org/a11y/atspi/accessible/7", ...target } },
+    // Input through the focus or pointer raises the window first.
+    { name: "activate_window", args: target },
     // Screenshot pixels at scale 0.5 are window-relative points twice as far.
     { name: "click", args: { ...target, x: 80, y: 60, relative: true, button: "left" } },
+    { name: "activate_window", args: target },
     { name: "type_text", args: { ...target, text: "你好" } },
+    // The Enter after typing is checked on its own.
+    { name: "activate_window", args: target },
     { name: "press_key", args: { ...target, key: "Enter" } },
+    { name: "activate_window", args: target },
     { name: "press_key", args: { ...target, key: "Control+s" } }
   ]);
+});
+
+test("Linux typing, keys and clicks are not sent when the window does not hold the focus", async (t) => {
+  const { computer, calls } = await desktop(t, { LINUX_FIXTURE_UNFOCUSED: "1" });
+  const session = await computer.select("task", 4242, 4_294_967_301, "control");
+  for (const action of [
+    { type: "type", text: "rm -rf ~", keys: ["Enter"] },
+    { type: "key", keys: ["Enter"] },
+    { type: "click", x: 1, y: 1, button: "left" },
+    { type: "scroll", x: 1, y: 1, direction: "down", amount: 5 }
+  ]) {
+    const observed = await computer.observe("task", session.sessionId);
+    await assert.rejects(computer.act("task", session.sessionId, observed.observationId, action), (error) => {
+      assert.equal(error.errorCode, "window_not_focused");
+      assert.equal(error.dispatchStatus, "not_sent");
+      return true;
+    });
+  }
+  const sent = (await calls()).map((call) => call.name);
+  assert.deepEqual(
+    sent.filter((name) => !["list_windows", "get_app_state", "activate_window"].includes(name)),
+    []
+  );
 });
 
 test("a Linux action the desktop refuses reports that input may have gone out", async (t) => {

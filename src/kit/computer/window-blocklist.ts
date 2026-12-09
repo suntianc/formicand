@@ -132,6 +132,12 @@ const LINUX_APPLICATIONS = new Map<string, Category>(
     terminator: "terminal",
     "com.mitchellh.ghostty": "terminal",
     "com.system76.cosmicterm": "terminal",
+    st: "terminal",
+    guake: "terminal",
+    tilda: "terminal",
+    yakuake: "terminal",
+    "org.kde.yakuake": "terminal",
+    "com.raggesilver.blackbox": "terminal",
     "org.keepassxc.keepassxc": "passwords",
     keepassxc: "passwords",
     "1password": "passwords",
@@ -176,7 +182,9 @@ function category(window: { bundleId: string; application: string }): Category |
     return (
       LINUX_APPLICATIONS.get(application) ??
       LINUX_APPLICATIONS.get(application.split(".").at(-1) ?? "") ??
-      (application.startsWith("formicand") ? "formicand" : undefined)
+      (application.startsWith("formicand") ? "formicand" : undefined) ??
+      // Terminals the list misses (mate-terminal, lxterminal, qterminal, terminology, …) nearly all say so.
+      (application.includes("term") ? "terminal" : undefined)
     );
   }
   // Windows identities look like win:<pid>:<started>:<thread>:<class>; the application is the executable.

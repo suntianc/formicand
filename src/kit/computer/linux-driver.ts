@@ -15,6 +15,8 @@ interface LinuxWindow {
   pid?: number | null;
   bounds?: { x?: number | null; y?: number | null; width: number; height: number } | null;
   hidden?: boolean;
+  /** Whether it holds the keyboard focus; input that goes through focus or the pointer needs it. */
+  focused?: boolean;
   /** Present on terminal windows: the program behind them. */
   terminal?: unknown;
 }
@@ -256,6 +258,22 @@ export class LinuxComputerDriver implements ComputerDriver {
     };
   }
 
+  /** Raises the window and confirms it holds the focus, or refuses before any input goes out. */
+  private async focus(target: ComputerWindow, signal: AbortSignal) {
+    const raised = structured(await this.client.call("activate_window", this.target(target), signal, false));
+    const listed = structured(await this.client.call("list_windows", {}, signal, false));
+    const windows = Array.isArray(listed.windows) ? (listed.windows as LinuxWindow[]) : [];
+    const current = windows.find((window) => window.window_id === target.windowId);
+    if (raised.ok === false || current?.focused !== true)
+      throw new ComputerUseError(
+        409,
+        "目标窗口没有拿到键盘焦点，输入没有发出；请重新观察后再试",
+        "window_not_focused",
+        "not_sent",
+        true
+      );
+  }
+
   async act(target: ComputerWindow, action: GuiAction, _frame: ComputerFrame, signal: AbortSignal) {
     const window = this.target(target);
     // Screenshot pixels of the window crop; the server takes them divided by the capture scale.
@@ -265,6 +283,10 @@ export class LinuxComputerDriver implements ComputerDriver {
     };
     const call = (name: string, args: Record<string, unknown>, timeoutMs?: number) =>
       this.client.call(name, { ...window, ...args }, signal, true, timeoutMs);
+    // Typing, keys, clicks and scrolls land wherever the focus and pointer are, so the target is raised
+    // and must hold the focus first: otherwise they could reach a terminal the owner switched to.
+    if (["click", "double_click", "scroll", "type", "key"].includes(action.type))
+      await this.focus(target, signal);
     let reply: ToolReply;
     if (action.type === "click")
       reply = await call("click", { ...point(action.x, action.y), button: action.button });
