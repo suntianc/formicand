@@ -9,6 +9,7 @@ import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { shellTools } from "../../src/kit/shell-tools.js";
 import { skillCatalogPrompt } from "../../src/kit/skills/skill-catalog.js";
 import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
+import { COMPUTER_TOOLS, registerComputer } from "./computer.js";
 import { brainToolRefusal } from "./guard.js";
 import {
   BRAIN_CONNECTION,
@@ -29,8 +30,9 @@ import { brainSkills, registerSkillTool } from "./skills.js";
 const BRAIN_TOOLS = ["read", "bash", "edit", "write", "grep", "find"];
 /**
  * The extension's tools: they reach the web, the memory folder, the installed
- * skills or the service by themselves, never a path in the data home the
- * model names; the service checks the folders proposed for install.
+ * skills, the desktop, the owner's browser or the service by themselves,
+ * never a path in the data home the model names; the service checks the
+ * folders proposed for install, and browser uploads read only the working folder.
  */
 const OWN_TOOLS = [
   "search",
@@ -40,7 +42,9 @@ const OWN_TOOLS = [
   "install_skill",
   "remove_skill",
   "add_mcp_server",
-  "remove_mcp_server"
+  "remove_mcp_server",
+  ...COMPUTER_TOOLS,
+  "browser_handoff"
 ];
 /** Tools Pi's MCP support adds, kept when the brain sets its tools. */
 const MCP_TOOL = /^(mcp__|tool_search$|list_mcp_resources$|list_mcp_resource_templates$|read_mcp_resource$)/;
@@ -53,7 +57,8 @@ const HANDOFF_INTRO =
  * The brain's Pi extension: it declares the one model the service chose,
  * gives it Pi's shell and file tools behind the guard that keeps them out of
  * the Agent's own data, web search, its memory, the skills and MCP servers
- * the owner approved and the tools that propose more, and replaces Pi's
+ * the owner approved and the tools that propose more, the desktop's windows
+ * and the owner's browser, and replaces Pi's
  * compaction with the kit's handoff windows, so the one long session never
  * runs out of room. Pi loads it only
  * because the service names it on the command line.
@@ -99,6 +104,7 @@ export default async function brainExtension(pi: ExtensionAPI) {
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);
   registerSetupTools(pi, home, work);
+  registerComputer(pi, home, work);
   for (const problem of await registerBrainMcp(pi, home, mcpSecrets))
     console.error(`MCP 服务未能注册：${problem}`);
   // A failing server's error can echo the secret it was started with.
@@ -115,7 +121,9 @@ export default async function brainExtension(pi: ExtensionAPI) {
     );
   pi.on("session_start", () => {
     const mcp = pi.getActiveTools().filter((name) => MCP_TOOL.test(name));
-    pi.setActiveTools([...shellTools(BRAIN_TOOLS), ...OWN_TOOLS, ...mcp]);
+    // browser_handoff exists only where the extension's host does (macOS and Windows).
+    const own = OWN_TOOLS.filter((name) => pi.getAllTools().some((tool) => tool.name === name));
+    pi.setActiveTools([...shellTools(BRAIN_TOOLS), ...own, ...mcp]);
   });
   pi.on("tool_call", (event) => {
     if (OWN_TOOLS.includes(event.toolName)) return undefined;

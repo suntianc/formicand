@@ -95,12 +95,14 @@ function notRunning(error: Error): Error {
     : error;
 }
 
-export function controlRequest(
+/** One request to the service: its status and the text it answered. Aborting drops the connection. */
+export function controlExchange(
   address: string,
   path: string,
   method: "GET" | "POST" | "PUT" = "GET",
-  body?: Record<string, unknown>
-): Promise<unknown> {
+  body?: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<{ status: number; text: string }> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = request(
@@ -108,6 +110,7 @@ export function controlRequest(
         socketPath: address,
         path,
         method,
+        signal,
         ...(payload === undefined
           ? {}
           : {
@@ -121,23 +124,29 @@ export function controlRequest(
         let text = "";
         response.setEncoding("utf8");
         response.on("data", (chunk: string) => (text += chunk));
-        response.on("end", () => {
-          if (response.statusCode !== 200) {
-            reject(new Error(`personal Agent 返回 ${String(response.statusCode)}：${serviceError(text)}`));
-            return;
-          }
-          try {
-            resolve(JSON.parse(text));
-          } catch (error) {
-            reject(new Error(`personal Agent 返回的不是 JSON：${String(error)}`));
-          }
-        });
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, text }));
         response.on("error", reject);
       }
     );
     outgoing.once("error", (error) => reject(notRunning(error)));
     outgoing.end(payload);
   });
+}
+
+/** A request the service must answer with 200 and JSON; anything else is an error naming why. */
+export async function controlRequest(
+  address: string,
+  path: string,
+  method: "GET" | "POST" | "PUT" = "GET",
+  body?: Record<string, unknown>
+): Promise<unknown> {
+  const { status, text } = await controlExchange(address, path, method, body);
+  if (status !== 200) throw new Error(`personal Agent 返回 ${String(status)}：${serviceError(text)}`);
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`personal Agent 返回的不是 JSON：${String(error)}`, { cause: error });
+  }
 }
 
 /**

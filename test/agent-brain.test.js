@@ -110,7 +110,17 @@ test("the brain keeps one session for the owner's messages and continues it afte
           "install_skill",
           "remove_skill",
           "add_mcp_server",
-          "remove_mcp_server"
+          "remove_mcp_server",
+          "computer_status",
+          "computer_discover",
+          "computer_open_app",
+          "computer_select",
+          "computer_release",
+          "computer_observe",
+          "computer_wait",
+          "computer_act",
+          // The browser extension's native host exists on macOS and Windows.
+          ...(process.platform === "darwin" || process.platform === "win32" ? ["browser_handoff"] : [])
         ])
         .sort()
     );

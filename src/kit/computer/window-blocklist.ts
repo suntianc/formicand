@@ -1,8 +1,8 @@
 /**
  * Desktop applications the Agent never observes or operates, whatever the request or a page says.
  * Local terminals run commands outside the Agent's own command permissions; password managers,
- * the keychain and system authorization dialogs hold or release secrets; Formicand's own windows
- * would let the Agent approve itself. A web terminal is a page and follows the browser rules.
+ * the keychain and system authorization dialogs hold or release secrets; Formicand's and the
+ * personal Agent's own windows would let the Agent approve itself. A web terminal is a page and follows the browser rules.
  */
 type Category = "terminal" | "passwords" | "keychain" | "authorization" | "formicand";
 
@@ -101,11 +101,14 @@ const APPLICATION_NAMES = new Map<string, Category>(
     "1password 7": "passwords",
     "keychain access": "keychain",
     钥匙串访问: "keychain",
-    "formicand dev": "formicand"
+    "formicand dev": "formicand",
+    "formicand agent": "formicand"
   })
 );
 
 const FORMICAND_BUNDLE = "io.github.suntianc.formicand";
+/** The personal Agent's own programs, which may run outside an app bundle; matched by name on every platform. */
+const AGENT_PROGRAMS = new Set(["formicand agent", "formicand-agent-menu", "formicand-agent-host"]);
 /** A console window belongs to the program running in it (wsl, ssh, python), so its class decides. */
 const WINDOWS_CONSOLE_CLASSES = new Set([
   "consolewindowclass",
@@ -124,6 +127,7 @@ const executable = (application: string) =>
 function category(window: { bundleId: string; application: string }): Category | undefined {
   const bundle = window.bundleId.toLowerCase();
   if (bundle === FORMICAND_BUNDLE || bundle.startsWith(FORMICAND_BUNDLE + ".")) return "formicand";
+  if (AGENT_PROGRAMS.has(executable(window.application))) return "formicand";
   // Windows identities look like win:<pid>:<started>:<thread>:<class>; the application is the executable.
   if (bundle.startsWith("win:")) {
     const windowClass = bundle.split(":").slice(4).join(":");

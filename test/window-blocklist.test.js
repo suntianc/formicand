@@ -39,7 +39,11 @@ test("local terminals, secret stores, authorization dialogs and Formicand are of
     // A console window reports the program running in it, so its class decides.
     { bundleId: "win:1:2:3:ConsoleWindowClass", application: "wsl.exe" },
     { bundleId: "win:1:2:3:ConsoleWindowClass", application: "ssh.exe" },
-    { bundleId: "win:1:2:3:mintty", application: "bash.exe" }
+    { bundleId: "win:1:2:3:mintty", application: "bash.exe" },
+    // The personal Agent's own windows, which may come from programs outside an app bundle.
+    { bundleId: "", application: "formicand-agent-menu" },
+    { bundleId: "win:1:2:3:x", application: "formicand-agent-menu.exe" },
+    { bundleId: "io.github.suntianc.formicand.agent", application: "Formicand Agent" }
   ])
     assert.ok(blockedWindowReason(window), JSON.stringify(window));
   for (const window of [

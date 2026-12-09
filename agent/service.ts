@@ -2,7 +2,9 @@ import { mkdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
+import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { controlAddress, listenControl } from "./control.js";
+import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
 import {
@@ -110,7 +112,12 @@ function streamEvents(brain: Brain, proposals: Proposals, response: ServerRespon
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 
 /** The resident service. Only one runs per data home; a second start is refused. */
-export async function startAgentService(options: { home: string; version: string }): Promise<AgentService> {
+export async function startAgentService(options: {
+  home: string;
+  version: string;
+  /** The window driver; by default the native one for this platform. */
+  computerDriver?: ComputerDriver;
+}): Promise<AgentService> {
   const address = controlAddress(options.home);
   await mkdir(options.home, { recursive: true, mode: 0o700 });
   const status: AgentStatus = {
@@ -127,7 +134,23 @@ export async function startAgentService(options: { home: string; version: string
   const brain = new Brain(options.home, store);
   const proposals = new Proposals(options.home, store);
   await proposals.open();
+  const computer = openComputer(options.home, options.computerDriver);
+  // Windows go back to the owner when a turn ends or the brain stops, as a Formicand Task's do when its run settles.
+  brain.on("event", (event) => {
+    if (event.type === "settled" || (event.type === "state" && event.state !== "ready"))
+      computer.finishTask(BRAIN_TASK);
+  });
   async function handle(request: IncomingMessage, response: ServerResponse) {
+    if (
+      await handleComputer(
+        computer,
+        request,
+        response,
+        () => readBody(request),
+        (code, body) => json(response, code, body)
+      )
+    )
+      return;
     if (request.method === "GET" && request.url === "/status") json(response, 200, status);
     else if (request.method === "GET" && request.url === "/model") {
       const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
@@ -199,6 +222,7 @@ export async function startAgentService(options: { home: string; version: string
     async close() {
       // Open event streams would hold the server open.
       server.closeAllConnections();
+      computer.releaseSessions();
       await Promise.all([
         brain.close(),
         new Promise<void>((resolve, reject) => {
