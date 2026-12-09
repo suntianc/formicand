@@ -100,6 +100,12 @@ export function parseHello(data: Buffer): Hello {
   return { v: value.v, name, ...(value.token === undefined ? {} : { token: value.token }) };
 }
 
+/** A name a device can say in its hello: whatever the Agent would refuse is taken out. */
+export function deviceName(raw: string, fallback = "Formicand"): string {
+  const cleaned = raw.replace(new RegExp(CONTROL_CHARACTERS.source, "g"), "").replace(/\s+/g, " ").trim();
+  return Array.from(cleaned).slice(0, MAX_NAME).join("").trim() || fallback;
+}
+
 export function parseWelcome(data: Buffer): Welcome {
   const value = parseJson(data, "personal Agent 的回复");
   if (typeof value.v !== "number") throw new LinkError("personal Agent 没有说协议版本");

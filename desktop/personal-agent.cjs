@@ -1,0 +1,342 @@
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { randomBytes, randomUUID } = require("node:crypto");
+const { Readable } = require("node:stream");
+const { pathToFileURL } = require("node:url");
+
+/** Requests from the main window under this path go to the paired personal Agent. */
+const PERSONAL_AGENT_PREFIX = "/personal-agent";
+const MAX_BODY = 32 * 1024 * 1024;
+const REQUEST_HEADERS = ["accept", "content-type", "last-event-id"];
+const RESPONSE_HEADERS = ["content-type", "cache-control"];
+const MAX_CODE = 4096;
+
+function json(status, error) {
+  return new Response(JSON.stringify({ error }), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff" }
+  });
+}
+
+function validRecord(value) {
+  const text = (item) => typeof item === "string" && item.length > 0 && item.length <= 512;
+  if (value?.version !== 1) return false;
+  if (
+    value.device !== undefined &&
+    !(text(value.device.publicKey) && text(value.device.fingerprint) && text(value.device.ciphertext))
+  )
+    return false;
+  if (value.agent === undefined) return true;
+  const { agent } = value;
+  return (
+    value.device !== undefined &&
+    text(agent.publicKey) &&
+    text(agent.fingerprint) &&
+    (agent.host === null || text(agent.host)) &&
+    Number.isInteger(agent.port) &&
+    agent.port > 0 &&
+    agent.port < 65536 &&
+    text(agent.pairedAt)
+  );
+}
+
+/**
+ * The desktop's side of a personal Agent: this device's key, kept encrypted by
+ * the system key store; the Agent it paired with; and the link that carries the
+ * main window's requests to it. The page never sees the key.
+ */
+function createPersonalAgentHost({
+  userData,
+  appRoot,
+  storage,
+  linuxKeyring = false,
+  hostname = os.hostname
+}) {
+  const file = path.join(userData, "personal-agent.json");
+  let modules;
+  const kit = async () => {
+    if (!modules) {
+      const load = (name) => import(pathToFileURL(path.join(appRoot, "dist/src/kit/link", name)).href);
+      const loaded = await Promise.all(["client.js", "link.js", "noise.js", "pairing-code.js"].map(load));
+      modules = Object.assign({}, ...loaded);
+    }
+    return modules;
+  };
+  let queue = Promise.resolve();
+  const serial = (action) => {
+    // eslint-disable-next-line no-restricted-syntax -- queue holds the previous operation whose rejection was already returned to its own caller; the queue only orders access
+    const next = queue.catch(() => {}).then(action);
+    queue = next;
+    return next;
+  };
+  let deviceKey;
+  let client;
+  let pairing;
+  /** Why the Agent last ended the link itself, as when it removed this device. */
+  let closedReason;
+
+  async function read() {
+    let raw;
+    try {
+      raw = await fs.readFile(file, "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return { version: 1 };
+      throw new Error("personal Agent 的配对记录无法读取");
+    }
+    let value;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      throw new Error("personal Agent 的配对记录已损坏，请恢复备份或删除后重新配对");
+    }
+    if (!validRecord(value)) throw new Error("personal Agent 的配对记录格式无效");
+    return value;
+  }
+
+  async function write(value) {
+    await fs.mkdir(userData, { recursive: true, mode: 0o700 });
+    const temporary = `${file}.tmp-${randomUUID()}`;
+    try {
+      await fs.writeFile(temporary, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+      await fs.rename(temporary, file);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+
+  async function encryptionAvailable() {
+    const available = await storage.isEncryptionAvailable();
+    // Electron can report working encryption on Linux with a hard-coded fallback key.
+    const keyring =
+      !linuxKeyring ||
+      ["gnome_libsecret", "kwallet", "kwallet5", "kwallet6"].includes(storage.getSelectedStorageBackend());
+    if (!available || !keyring) throw new Error("系统密钥存储不可用，无法保存这台设备的密钥");
+  }
+
+  /** This device's key, made on first use. Runs inside `serial`. */
+  async function ensureDevice() {
+    if (deviceKey) return deviceKey;
+    const k = await kit();
+    const record = await read();
+    if (record.device) {
+      await encryptionAvailable();
+      let raw;
+      try {
+        raw = Buffer.from(
+          await storage.decryptString(Buffer.from(record.device.ciphertext, "base64")),
+          "base64url"
+        );
+      } catch (error) {
+        if (error.code === "keychain_helper_failed")
+          throw new Error("系统密钥存储暂时无法读取，请检查系统授权后重试");
+        throw new Error("这台设备的密钥已无法解密，需要删除配对记录后重新配对");
+      } finally {
+        await storage.release?.();
+      }
+      const privateKey = k.privateKeyFromRaw(raw);
+      if (k.keyFingerprint(k.rawPublicKey(privateKey)) !== record.device.fingerprint)
+        throw new Error("这台设备的密钥和配对记录不符，需要删除配对记录后重新配对");
+      deviceKey = { privateKey, fingerprint: record.device.fingerprint };
+      return deviceKey;
+    }
+    await encryptionAvailable();
+    const raw = randomBytes(32);
+    const privateKey = k.privateKeyFromRaw(raw);
+    const publicKey = k.rawPublicKey(privateKey);
+    let ciphertext;
+    try {
+      ciphertext = (await storage.encryptString(raw.toString("base64url"))).toString("base64");
+    } catch {
+      throw new Error("系统密钥存储无法保存这台设备的密钥，请检查系统授权后重试");
+    } finally {
+      await storage.release?.();
+    }
+    record.device = {
+      publicKey: publicKey.toString("base64url"),
+      fingerprint: k.keyFingerprint(publicKey),
+      ciphertext
+    };
+    await write(record);
+    deviceKey = { privateKey, fingerprint: record.device.fingerprint };
+    return deviceKey;
+  }
+
+  function attach(next) {
+    client = next;
+    closedReason = undefined;
+    next.on("closed", (reason) => {
+      if (client === next) closedReason = reason;
+    });
+  }
+
+  /** The client for the paired Agent, or undefined when there is none. */
+  async function current() {
+    if (client) return client;
+    const record = await serial(read);
+    if (!record.agent) return undefined;
+    const k = await kit();
+    const { privateKey } = await serial(ensureDevice);
+    if (!client) {
+      const address = {
+        host: record.agent.host ?? k.LOOPBACK,
+        port: record.agent.port,
+        agentKey: Buffer.from(record.agent.publicKey, "base64url")
+      };
+      attach(new k.AgentClient(address, privateKey, k.deviceName(hostname())));
+    }
+    return client;
+  }
+
+  return {
+    async status() {
+      const record = await serial(read);
+      return {
+        device: record.device ? { fingerprint: record.device.fingerprint } : null,
+        agent: record.agent
+          ? {
+              fingerprint: record.agent.fingerprint,
+              host: record.agent.host,
+              port: record.agent.port,
+              pairedAt: record.agent.pairedAt,
+              version: client?.version ?? null,
+              connected: client?.connected ?? false,
+              closed: closedReason ?? null
+            }
+          : null,
+        pairing: pairing !== undefined
+      };
+    },
+
+    /** This device's fingerprint, for the owner to compare with what the Agent shows. */
+    async identity() {
+      const { fingerprint } = await serial(ensureDevice);
+      return { fingerprint };
+    },
+
+    /** Pair with the Agent a code names; `onPending` hears when the owner is being asked. */
+    async pair(text, onPending) {
+      if (typeof text !== "string" || !text.trim() || text.length > MAX_CODE) throw new Error("请粘贴配对码");
+      if (pairing) throw new Error("正在配对，请等这一次完成或先取消");
+      const controller = new AbortController();
+      pairing = controller;
+      try {
+        const k = await kit();
+        const code = k.parsePairingCode(text);
+        const { privateKey } = await serial(ensureDevice);
+        const next = await k.pairDevice({
+          code,
+          deviceKey: privateKey,
+          name: k.deviceName(hostname()),
+          onPending,
+          signal: controller.signal
+        });
+        const agent = {
+          publicKey: code.agentKey.toString("base64url"),
+          fingerprint: k.keyFingerprint(code.agentKey),
+          host: code.host ?? null,
+          port: code.port,
+          pairedAt: new Date().toISOString()
+        };
+        try {
+          await serial(async () => {
+            const record = await read();
+            await write({ ...record, agent });
+          });
+        } catch (error) {
+          next.close();
+          throw error;
+        }
+        client?.close();
+        attach(next);
+        return { fingerprint: agent.fingerprint, version: next.version ?? null };
+      } finally {
+        if (pairing === controller) pairing = undefined;
+      }
+    },
+
+    cancelPairing() {
+      pairing?.abort();
+    },
+
+    /**
+     * Forget the paired Agent. The Agent is asked to remove this device first;
+     * `removed` is false when it could not be reached, and the owner removes the
+     * device there.
+     */
+    async forget() {
+      pairing?.abort();
+      const record = await serial(read);
+      if (!record.agent) return { removed: true };
+      let removed = false;
+      try {
+        const reached = await current();
+        const response = await reached.exchange({
+          method: "DELETE",
+          path: `/devices/${encodeURIComponent(record.device.fingerprint)}`
+        });
+        response.body.resume();
+        removed = response.status < 300 || response.status === 404;
+        // eslint-disable-next-line no-restricted-syntax -- an Agent that cannot be reached is reported as removed: false, and the owner removes the device on the Agent
+      } catch {
+        removed = false;
+      }
+      client?.close();
+      client = undefined;
+      closedReason = undefined;
+      await serial(async () => {
+        const { agent: _agent, ...rest } = await read();
+        await write(rest);
+      });
+      return { removed };
+    },
+
+    /** Pass one request from the main window to the Agent, streaming the answer back. */
+    async forward(request, url) {
+      const target = url.pathname.slice(PERSONAL_AGENT_PREFIX.length) + url.search;
+      if (!target.startsWith("/")) return json(404, "没有这个接口");
+      let reached;
+      try {
+        reached = await current();
+      } catch (error) {
+        return json(502, error.message);
+      }
+      if (!reached) return json(409, "还没有配对 personal Agent");
+      let body;
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        if (Number(request.headers.get("content-length")) > MAX_BODY) return json(413, "请求内容太大");
+        body = Buffer.from(await request.arrayBuffer());
+        if (body.length > MAX_BODY) return json(413, "请求内容太大");
+      }
+      const headers = {};
+      for (const name of REQUEST_HEADERS) {
+        const value = request.headers.get(name);
+        if (value !== null) headers[name] = value;
+      }
+      let response;
+      try {
+        response = await reached.exchange({ method: request.method, path: target, headers, body });
+      } catch (error) {
+        return json(502, `连不上 personal Agent：${error.message}`);
+      }
+      const answer = new Headers({ "x-content-type-options": "nosniff" });
+      for (const name of RESPONSE_HEADERS) {
+        const value = response.headers[name];
+        if (typeof value === "string") answer.set(name, value);
+      }
+      if (request.method === "HEAD" || response.status === 204 || response.status === 304) {
+        response.body.resume();
+        return new Response(null, { status: response.status, headers: answer });
+      }
+      return new Response(Readable.toWeb(response.body), { status: response.status, headers: answer });
+    },
+
+    close() {
+      pairing?.abort();
+      client?.close();
+      client = undefined;
+    }
+  };
+}
+
+module.exports = { createPersonalAgentHost, PERSONAL_AGENT_PREFIX };

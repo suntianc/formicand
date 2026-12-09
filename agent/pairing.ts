@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { formatPairingCode } from "../src/kit/link/pairing-code.js";
 import type { AgentIdentity } from "./identity.js";
 import type { TailscaleName } from "./tailscale.js";
 
@@ -39,14 +40,13 @@ export class PairingCodes {
     const token = randomBytes(16).toString("base64url");
     const expires = now + PAIRING_MINUTES * 60_000;
     this.current = { token, expires };
-    const code = new URL("formicand-agent://pair");
-    code.searchParams.set("v", "1");
-    code.searchParams.set("k", identity.publicKey);
-    code.searchParams.set("t", token);
-    if ("name" in host) code.searchParams.set("h", host.name);
-    if (port !== undefined) code.searchParams.set("p", String(port));
     return {
-      code: code.href,
+      code: formatPairingCode({
+        publicKey: identity.publicKey,
+        token,
+        ...("name" in host ? { host: host.name } : {}),
+        ...(port === undefined ? {} : { port })
+      }),
       fingerprint: identity.fingerprint,
       expiresAt: new Date(expires).toISOString(),
       host

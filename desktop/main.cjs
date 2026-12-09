@@ -49,6 +49,7 @@ const { isDashboardUrl, assertTrustedSender, externalNavigationUrl } = require("
 const { desktopPaths, prepareDesktopData } = require("./paths.cjs");
 const { createRetryableStorage } = require("./retryable-storage.cjs");
 const { createSessionCredentialStore } = require("./session-credentials.cjs");
+const { createPersonalAgentHost, PERSONAL_AGENT_PREFIX } = require("./personal-agent.cjs");
 const { createSessionTransport } = require("./session-transport.cjs");
 const { createDesktopNotifications } = require("./notifications.cjs");
 const { createDesktopTray } = require("./tray.cjs");
@@ -84,6 +85,7 @@ if (background) prepareBackgroundApp(app);
 let backend,
   mainWindow,
   clientSessions,
+  personalAgent,
   paths,
   startupPromise,
   appearance,
@@ -524,6 +526,21 @@ ipcMain.on("formicand:initial-state", (event) => {
     event.returnValue = null;
   }
 });
+ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
+  trust(event);
+  if (!personalAgent) throw new Error("Formicand 还在启动");
+  if (action === "status") return personalAgent.status();
+  if (action === "identity") return personalAgent.identity();
+  if (action === "pair") {
+    const sender = event.sender;
+    return personalAgent.pair(input, (expiresAt) => {
+      if (!sender.isDestroyed()) sender.send("formicand:personal-agent-pairing", { expiresAt });
+    });
+  }
+  if (action === "cancel-pairing") return personalAgent.cancelPairing();
+  if (action === "forget") return personalAgent.forget();
+  throw new Error("未知的 personal Agent 操作");
+});
 ipcMain.handle("formicand:notify", async (event, value) => {
   trust(event);
   return desktopNotifications.notify(value);
@@ -727,12 +744,25 @@ if (owner)
       language.register();
       paths = desktopPaths(profile.appRoot, userData);
       await prepareDesktopData(paths, app.getVersion());
+      personalAgent = createPersonalAgentHost({
+        userData,
+        appRoot: paths.appRoot,
+        storage: credentialStorage,
+        linuxKeyring: process.platform === "linux"
+      });
       await installBundledWeb({
         session: session.defaultSession,
         net,
         root: path.join(paths.appRoot, "web"),
         getOrigin: () => selectedBackend?.url || backend?.url,
-        authorizeRequest: (request) => sessionTransport.authorize(request)
+        authorizeRequest: (request) => sessionTransport.authorize(request),
+        // Only the main window holds the capability, so only it reaches the personal Agent.
+        route: (request, url) => {
+          if (url.pathname !== PERSONAL_AGENT_PREFIX && !url.pathname.startsWith(`${PERSONAL_AGENT_PREFIX}/`))
+            return undefined;
+          if (!sessionTransport.verify(request)) return new Response(null, { status: 403 });
+          return personalAgent.forward(request, url);
+        }
       });
       composerDrafts = createComposerDraftStore(userData);
       await composerDrafts.load();
@@ -835,6 +865,7 @@ app.on("before-quit", (event) => {
     await computerTargets
       .dispose()
       .catch((error) => console.warn("退出时撤销窗口访问授权失败", error.message));
+    personalAgent?.close();
     await credentialStorage.close?.();
     desktopTray?.dispose();
     updateTrace?.mark("quit");
