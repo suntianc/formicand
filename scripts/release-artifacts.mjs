@@ -74,6 +74,69 @@ async function windowsCodeFile(directory, version) {
   return name;
 }
 
+/**
+ * Formicand Agent's packages that each native build adds beside the desktop installer: on Windows the setup
+ * program with a choice and the Agent's own setup that its updates run, on Linux the archive the install
+ * script and updates unpack. They are not Authenticode-signed yet, so only a prerelease carries them.
+ */
+const agentPackages = {
+  win32: (version) => [
+    `Formicand-${version}-win-x64-setup.exe`,
+    `formicand-agent-${version}-win-x64-setup.exe`
+  ],
+  linux: (version) => [`formicand-agent-${version}-linux-x64.tar.gz`]
+};
+
+/** Copies the Agent's packages and their checksums from the build folder; all of them or none. */
+async function stageAgentPackages(built, directory, platform, version, prerelease) {
+  const names = agentPackages[platform](version);
+  const found = [];
+  for (const name of names) if (await exists(join(built, name))) found.push(name);
+  if (!found.length) return [];
+  if (found.length !== names.length)
+    throw new Error(
+      "Formicand Agent packages are incomplete: " + names.filter((n) => !found.includes(n)).join(", ")
+    );
+  if (platform === "win32") allowUnsignedAgent(prerelease);
+  const staged = [];
+  for (const name of names) {
+    await checkChecksum(built, await fingerprint(built, name));
+    await copyFile(join(built, name), join(directory, name));
+    await copyFile(join(built, name + ".sha256"), join(directory, name + ".sha256"));
+    staged.push(await fingerprint(directory, name));
+  }
+  return staged;
+}
+
+function allowUnsignedAgent(prerelease) {
+  if (!prerelease)
+    throw new Error(
+      "Formicand Agent's Windows setup programs are not signed yet; only a prerelease carries them"
+    );
+}
+
+/** The Agent packages a receipt lists, checked against the files and their checksums. */
+async function agentArtifacts(directory, record, platform, version, prerelease) {
+  if (record.agentFiles === undefined) return [];
+  const names = agentPackages[platform](version);
+  if (
+    !Array.isArray(record.agentFiles) ||
+    record.agentFiles.length !== names.length ||
+    record.agentFiles.some((file, index) => file?.name !== names[index])
+  )
+    throw new Error("Formicand Agent packages differ from the expected set: " + platform);
+  if (platform === "win32") allowUnsignedAgent(prerelease);
+  const artifacts = [];
+  for (const file of record.agentFiles) {
+    const actual = await fingerprint(directory, file.name);
+    if (actual.sha256 !== file.sha256 || actual.size !== file.size)
+      throw new Error("Formicand Agent package differs from its provenance: " + file.name);
+    await checkChecksum(directory, actual);
+    artifacts.push(actual, await fingerprint(directory, file.name + ".sha256"));
+  }
+  return artifacts;
+}
+
 /** The updater downloads what the update file names and checks it against the SHA-512 listed there. */
 function checkUpdateInfo(text, version, name, digest) {
   const values = (key) =>
@@ -192,6 +255,7 @@ export async function stageDesktopInstaller({
   if (signed) verifyWindowsSignature(signature, artifact.sha256);
   await writeFile(join(directory, name + ".sha256"), `${artifact.sha256}  ${name}\n`);
   for (const file of updateFiles) await copyFile(join(built, file), join(directory, file));
+  const agentFiles = await stageAgentPackages(built, directory, platform, source.version, source.prerelease);
   checkUpdateInfo(
     await readFile(join(directory, updateFiles[0]), "utf8"),
     source.version,
@@ -209,6 +273,7 @@ export async function stageDesktopInstaller({
         arch,
         ...artifact,
         updateFiles: updates,
+        ...(agentFiles.length ? { agentFiles } : {}),
         ...(signature ? { authenticode: signature } : {}),
         ...(codeSignature ? { codeAuthenticode: codeSignature } : {}),
         ...(platform === "win32" && !signed ? { windowsSigning: "unsigned" } : {})
@@ -354,6 +419,9 @@ export async function inspectReleaseArtifacts({
       name,
       await sha512(join(directory, name))
     );
+    artifacts.push(
+      ...(await agentArtifacts(directory, record, platform, metadata.version, metadata.prerelease))
+    );
   }
 
   if (hasSigning) {
@@ -387,6 +455,19 @@ export async function inspectReleaseArtifacts({
     build.update.size !== lookup(archive).size
   )
     throw new Error("DMG provenance differs from the clean release tag or artifact");
+  // Formicand Agent.app, also in the DMG, updates from its own archive.
+  if (build.agentUpdate !== undefined) {
+    const name = "formicand-agent-" + metadata.version + "-mac-arm64.zip";
+    const agent = await fingerprint(directory, name);
+    if (
+      build.agentUpdate?.name !== name ||
+      build.agentUpdate.sha256 !== agent.sha256 ||
+      build.agentUpdate.size !== agent.size
+    )
+      throw new Error("Formicand Agent's Mac archive differs from the DMG provenance");
+    await checkChecksum(directory, agent);
+    artifacts.push(agent, await fingerprint(directory, name + ".sha256"));
+  }
   return {
     schemaVersion: 1,
     version: metadata.version,
@@ -402,23 +483,35 @@ export async function inspectReleaseArtifacts({
 function downloadTable(manifest, macNotice) {
   const url = (name) => releaseAssetUrl(manifest.source.repository, manifest.source.tag, name);
   const has = (name) => manifest.artifacts.some((artifact) => artifact.name === name);
+  const unsigned = "安装包未签名（测试版）：SmartScreen 提示“未知发布者”时，点“更多信息 → 仍要运行”。";
+  const agentDmg = has(`formicand-agent-${manifest.version}-mac-arm64.zip`)
+    ? "里面有 Formicand 和 Formicand Agent 两个 App，拖哪个装哪个。"
+    : "";
+  const choice = `Formicand-${manifest.version}-win-x64-setup.exe`;
   const rows = [
     [
       "macOS 14+（Apple Silicon）",
       `Formicand-${manifest.version}-mac-arm64.dmg`,
-      "打开后拖进“应用程序”。" + macNotice
+      "打开后拖进“应用程序”。" + agentDmg + macNotice
     ],
-    [
-      "Windows 10 / 11 x64",
-      `Formicand-${manifest.version}-win-x64.exe`,
-      manifest.windows?.signing === "unsigned"
-        ? "安装包未签名（测试版）：SmartScreen 提示“未知发布者”时，点“更多信息 → 仍要运行”。"
-        : "安装包有 Authenticode 签名。"
-    ],
+    has(choice)
+      ? ["Windows 10 / 11 x64", choice, "可选装 Formicand、Formicand Agent 或两个都装。" + unsigned]
+      : [
+          "Windows 10 / 11 x64",
+          `Formicand-${manifest.version}-win-x64.exe`,
+          manifest.windows?.signing === "unsigned" ? unsigned : "安装包有 Authenticode 签名。"
+        ],
     [
       "Linux x64（实验性）",
       `Formicand-${manifest.version}-linux-x64.AppImage`,
       "下载后运行 `chmod +x`；放在可写的目录才能 App 内更新。"
+    ],
+    [
+      "Linux x64 · Formicand Agent",
+      `formicand-agent-${manifest.version}-linux-x64.tar.gz`,
+      "用一条命令装到当前用户目录，不用 sudo，之后自动更新：`curl -fsSL https://raw.githubusercontent.com/" +
+        manifest.source.repository +
+        "/main/scripts/agent-install.sh \\| sh`"
     ]
   ].filter(([, name]) => has(name));
   return [
@@ -426,7 +519,7 @@ function downloadTable(manifest, macNotice) {
     "| --- | --- | --- |",
     ...rows.map(([platform, name, note]) => `| ${platform} | [${name}](${url(name)}) | ${note} |`),
     "",
-    "同名 `.sha256` 是校验值。`.zip`、`.cab`、`.blockmap`、`latest*.yml` 供 App 内更新使用，不用手动下载。"
+    "同名 `.sha256` 是校验值。`.zip`、`.cab`、`.blockmap`、`latest*.yml` 和 Mac、Windows 的 `formicand-agent-*` 供自动更新使用，不用手动下载。"
   ].join("\n");
 }
 

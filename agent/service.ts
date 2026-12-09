@@ -1,5 +1,7 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
@@ -20,6 +22,7 @@ import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
 import { openSecretStore } from "./secrets.js";
 import { tailscaleName } from "./tailscale.js";
+import { detectInstallation, githubRepository, Updater } from "./update.js";
 
 export interface AgentStatus {
   app: "formicand-agent";
@@ -117,6 +120,8 @@ export async function startAgentService(options: {
   version: string;
   /** The window driver; by default the native one for this platform. */
   computerDriver?: ComputerDriver;
+  /** Ends the process with this exit status after an update is put in place; by default updates only download. */
+  restart?: (code: number) => void;
 }): Promise<AgentService> {
   const address = controlAddress(options.home);
   await mkdir(options.home, { recursive: true, mode: 0o700 });
@@ -135,6 +140,28 @@ export async function startAgentService(options: {
   const proposals = new Proposals(options.home, store);
   await proposals.open();
   const computer = openComputer(options.home, options.computerDriver);
+  // The folder holding dist/agent: a checkout, or an installed copy's app folder.
+  const appRoot = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
+  const updater = new Updater({
+    home: options.home,
+    version: options.version,
+    repository: githubRepository(
+      JSON.parse(await readFile(join(appRoot, "package.json"), "utf8")) as Parameters<
+        typeof githubRepository
+      >[0]
+    ),
+    installation: options.restart
+      ? await detectInstallation({ appRoot, platform: process.platform, env: process.env })
+      : { kind: "manual", reason: "这个服务不能自己重启" },
+    ...(process.env.FORMICAND_AGENT_RELEASES_URL === undefined
+      ? {}
+      : { releasesUrl: process.env.FORMICAND_AGENT_RELEASES_URL }),
+    idle: () => {
+      const brainNow = brain.status();
+      return !brainNow.busy && brainNow.queued === 0;
+    },
+    restart: (code) => options.restart?.(code)
+  });
   // Windows go back to the owner when a turn ends or the brain stops, as a Formicand Task's do when its run settles.
   brain.on("event", (event) => {
     if (event.type === "settled" || (event.type === "state" && event.state !== "ready"))
@@ -172,6 +199,15 @@ export async function startAgentService(options: {
       const [self, host] = await Promise.all([identity, tailscaleName()]);
       const offer = pairing.issue(self, host);
       json(response, 200, { ...offer, qrSvg: svgQr(offer.code) });
+    } else if (request.method === "GET" && request.url === "/update") json(response, 200, updater.status());
+    else if (request.method === "POST" && request.url === "/update/check")
+      json(response, 200, await updater.check());
+    else if (request.method === "POST" && request.url === "/update/install")
+      json(response, 200, await updater.install());
+    else if (request.method === "PUT" && request.url === "/update") {
+      const body = await readBody(request);
+      if (typeof body.auto !== "boolean") throw new RequestInputError("auto 须为 true 或 false");
+      json(response, 200, await updater.setAuto(body.auto));
     } else if (request.method === "GET" && request.url === "/brain") json(response, 200, brain.status());
     else if (request.method === "GET" && request.url === "/brain/events")
       streamEvents(brain, proposals, response);
@@ -216,12 +252,15 @@ export async function startAgentService(options: {
       }
     });
   });
+  // Only the copy that holds the socket clears an earlier update's leftovers and checks for new ones.
+  await updater.open();
   void brain.start();
   return {
     status,
     async close() {
       // Open event streams would hold the server open.
       server.closeAllConnections();
+      updater.close();
       computer.releaseSessions();
       await Promise.all([
         brain.close(),

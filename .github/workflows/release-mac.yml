@@ -55,6 +55,8 @@ jobs:
         env:
           WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+      - name: Build Formicand Agent packages
+        run: npm run agent:package:${{ matrix.target == 'win32' && 'windows' || 'linux' }}
       - run: node scripts/release-artifacts.mjs --stage-desktop
         env:
           # Without a Windows certificate a prerelease ships the installer unsigned; a stable tag still fails.
@@ -64,6 +66,7 @@ jobs:
           name: desktop-installer-${{ matrix.target }}
           path: |
             release/Formicand-*
+            release/formicand-agent-*
             release/latest*.yml
           if-no-files-found: error
   package:
@@ -154,6 +157,8 @@ jobs:
             ${{ steps.release.outputs.checksum }}
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.zip
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.zip.sha256
+            release/formicand-agent-${{ steps.release.outputs.version }}-mac-arm64.zip
+            release/formicand-agent-${{ steps.release.outputs.version }}-mac-arm64.zip.sha256
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.dmg.build.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json
             release/Formicand-${{ steps.release.outputs.version }}-mac-arm64.signing.json.sha256

@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -13,22 +15,39 @@ async function makensis() {
   return getMakeNsisPath(undefined, undefined);
 }
 
-/** The command line that builds the setup program; exported for its test. */
+/** The command line that builds a setup program; without `formicandSetup`, Formicand Agent's own. Exported for its test. */
 export function setupDefines({ version, output, formicandSetup, agentStage, icon }) {
   return [
     `-DVERSION=${version}`,
     `-DOUTFILE=${output}`,
-    `-DFORMICAND_SETUP=${formicandSetup}`,
+    ...(formicandSetup ? [`-DFORMICAND_SETUP=${formicandSetup}`] : []),
     `-DAGENT_STAGE=${agentStage}`,
     `-DICON=${icon}`
   ];
 }
 
+/** The setup program with a choice, and the Agent's own that its updates download. */
+export const windowsSetupNames = (version) => ({
+  choice: `Formicand-${version}-win-x64-setup.exe`,
+  agent: `formicand-agent-${version}-win-x64-setup.exe`
+});
+
+async function writeChecksum(path, name) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  const sha256 = hash.digest("hex");
+  await writeFile(`${path}.sha256`, `${sha256}  ${name}\n`);
+  return sha256;
+}
+
 /**
- * Builds release/Formicand-<version>-win-x64-setup.exe, the setup program
- * that lets the owner choose Formicand, Formicand Agent or both. Run after
- * `npm run desktop:dist` on Windows x64: it embeds the Formicand installer
- * that build made, which also stays the file Formicand's updates download.
+ * Builds two setup programs in .tmp/release, each with its SHA-256:
+ * Formicand-<version>-win-x64-setup.exe lets the owner choose Formicand,
+ * Formicand Agent or both, and formicand-agent-<version>-win-x64-setup.exe
+ * installs only the Agent, which is what an installed Agent runs silently
+ * to update. Run after `npm run desktop:dist` on Windows x64: the first
+ * embeds the Formicand installer that build made, which also stays the file
+ * Formicand's updates download.
  */
 export async function packageWindowsSetup(root = process.cwd()) {
   if (process.platform !== "win32" || process.arch !== "x64")
@@ -37,29 +56,35 @@ export async function packageWindowsSetup(root = process.cwd()) {
   const formicandSetup = resolve(root, `.tmp/release/Formicand-${version}-win-x64.exe`);
   await access(formicandSetup);
   const stage = await stageAgent({ output: resolve(root, ".tmp/agent-stage/win32-x64"), root });
-  const output = resolve(root, `release/Formicand-${version}-win-x64-setup.exe`);
-  await mkdir(resolve(root, "release"), { recursive: true });
+  const names = windowsSetupNames(version);
+  await mkdir(resolve(root, ".tmp/release"), { recursive: true });
   const nsis = await makensis();
-  const { stdout } = await exec(
-    nsis.path,
-    [
-      "-V2",
-      ...setupDefines({
-        version,
-        output,
-        formicandSetup,
-        agentStage: join(stage.app, ".."),
-        icon: resolve(root, "build/formicand.ico")
-      }),
-      resolve(root, "scripts/windows-setup/setup.nsi")
-    ],
-    { env: { ...process.env, ...nsis.env }, maxBuffer: 16 * 1024 * 1024 }
-  );
-  if (stdout.trim()) console.log(stdout.trim());
-  return { output, version };
+  const built = {};
+  for (const [kind, name] of Object.entries(names)) {
+    const output = resolve(root, ".tmp/release", name);
+    const { stdout } = await exec(
+      nsis.path,
+      [
+        "-V2",
+        ...setupDefines({
+          version,
+          output,
+          ...(kind === "choice" ? { formicandSetup } : {}),
+          agentStage: join(stage.app, ".."),
+          icon: resolve(root, "build/formicand.ico")
+        }),
+        resolve(root, "scripts/windows-setup/setup.nsi")
+      ],
+      { env: { ...process.env, ...nsis.env }, maxBuffer: 16 * 1024 * 1024 }
+    );
+    if (stdout.trim()) console.log(stdout.trim());
+    await writeChecksum(output, name);
+    built[kind] = output;
+  }
+  return { ...built, version };
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const built = await packageWindowsSetup();
-  console.log(`Windows 安装程序：${built.output}`);
+  console.log(`Windows 安装程序：\n${built.choice}\n${built.agent}`);
 }

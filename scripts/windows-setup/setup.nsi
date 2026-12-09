@@ -3,10 +3,13 @@
 ; as they are) and Formicand Agent (the personal Agent: Node, the service and
 ; its tray program, in its own folder with its own uninstaller).
 ;
+; The same script without FORMICAND_SETUP builds Formicand Agent's own setup
+; program, which the installed Agent downloads and runs silently to update.
+;
 ; scripts/package-windows-setup.mjs passes:
 ;   VERSION          the release version
 ;   OUTFILE          the setup program to write
-;   FORMICAND_SETUP  Formicand's installer
+;   FORMICAND_SETUP  Formicand's installer (only in the setup with a choice)
 ;   AGENT_STAGE      the staged node\ and app\ folders
 ;   ICON             the brand icon
 
@@ -28,16 +31,22 @@ ManifestDPIAware true
 ; Processes started from the Agent's folder: its tray program and Node service.
 !define STOP_AGENT `${POWERSHELL} -Command "$$d = $$env:FORMICAND_AGENT_DIR.TrimEnd('\') + '\'; for ($$i = 0; $$i -lt 40; $$i++) { $$p = @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) }); if (!$$p.Count) { exit 0 }; foreach ($$x in $$p) { Stop-Process -Id $$x.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 250 }; exit 11"`
 
-Name "Formicand ${VERSION}"
+!ifdef FORMICAND_SETUP
+  Name "Formicand ${VERSION}"
+!else
+  Name "Formicand Agent ${VERSION}"
+!endif
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\Formicand Agent"
 BrandingText "Formicand ${VERSION}"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
-!define MUI_COMPONENTSPAGE_NODESC
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ComponentsLeave
-!insertmacro MUI_PAGE_COMPONENTS
+!ifdef FORMICAND_SETUP
+  !define MUI_COMPONENTSPAGE_NODESC
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ComponentsLeave
+  !insertmacro MUI_PAGE_COMPONENTS
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -67,6 +76,7 @@ FunctionEnd
   Pop $0
 !macroend
 
+!ifdef FORMICAND_SETUP
 Section "Formicand" SecFormicand
   SetOutPath "$PLUGINSDIR"
   File "/oname=formicand-setup.exe" "${FORMICAND_SETUP}"
@@ -79,6 +89,7 @@ Section "Formicand" SecFormicand
   ${EndIf}
   Delete "$PLUGINSDIR\formicand-setup.exe"
 SectionEnd
+!endif
 
 Section "Formicand Agent" SecAgent
   !insertmacro stopAgent
@@ -88,6 +99,8 @@ Section "Formicand Agent" SecAgent
     Quit
   ${EndIf}
   ; A new version replaces the program folders whole; the data home is elsewhere and stays.
+  ; An update keeps the owner's choice about opening at login.
+  ReadRegStr $2 HKCU "${AGENT_KEY}" "DisplayVersion"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\node"
   SetOutPath "$INSTDIR"
@@ -104,7 +117,9 @@ Section "Formicand Agent" SecAgent
   WriteRegDWORD HKCU "${AGENT_KEY}" "NoRepair" 1
   CreateShortCut "$SMPROGRAMS\${AGENT_NAME}.lnk" "${MENU_EXE}"
   ; Opens at login with only the tray icon; the tray menu can turn this off.
-  WriteRegStr HKCU "${RUN_KEY}" "${AGENT_NAME}" '"${MENU_EXE}" --background'
+  ${If} $2 == ""
+    WriteRegStr HKCU "${RUN_KEY}" "${AGENT_NAME}" '"${MENU_EXE}" --background'
+  ${EndIf}
   ; The extension's host is shared with Formicand: register it only when no working one is in place.
   ReadRegStr $0 HKCU "Software\Google\Chrome\NativeMessagingHosts\com.formicand.browser_handoff" ""
   ${If} $0 == ""
@@ -124,6 +139,7 @@ Section "Formicand Agent" SecAgent
   ${EndIf}
 SectionEnd
 
+!ifdef FORMICAND_SETUP
 Function ComponentsLeave
   ${IfNot} ${SectionIsSelected} ${SecFormicand}
   ${AndIfNot} ${SectionIsSelected} ${SecAgent}
@@ -131,6 +147,7 @@ Function ComponentsLeave
     Abort
   ${EndIf}
 FunctionEnd
+!endif
 
 Function un.onInit
   SetShellVarContext current

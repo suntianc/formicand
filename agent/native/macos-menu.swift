@@ -121,6 +121,9 @@ func serviceAnswers() -> Bool {
  * alone; a service that stops is started again after a wait that doubles up
  * to a minute and resets once it has run for a minute.
  */
+/** The exit status with which the service asks the App to quit so an update can replace it (agent/update.ts). */
+let updateExitCode: Int32 = 75
+
 final class ServiceKeeper {
   let node: URL
   let entry: URL
@@ -178,8 +181,21 @@ final class ServiceKeeper {
       child.standardOutput = log
       child.standardError = log
     }
-    child.terminationHandler = { [weak self] _ in
-      DispatchQueue.main.async { self?.stopped() }
+    // The service replaces this App only when the App started it, and asks it to quit by its exit status.
+    var environment = ProcessInfo.processInfo.environment
+    environment["FORMICAND_AGENT_SUPERVISOR"] = "app"
+    child.environment = environment
+    child.terminationHandler = { [weak self] ended in
+      let updating = ended.terminationReason == .exit && ended.terminationStatus == updateExitCode
+      DispatchQueue.main.async {
+        if updating {
+          // A detached script swaps in the new App once this one has quit, then opens it.
+          self?.stopping = true
+          NSApp.terminate(nil)
+        } else {
+          self?.stopped()
+        }
+      }
     }
     do {
       try child.run()

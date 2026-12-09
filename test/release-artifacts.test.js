@@ -595,3 +595,107 @@ test("the release draft check loads only Node built-ins and repository scripts, 
   await visit(join(scripts, "release-draft.mjs"));
   assert.ok(seen.size > 1);
 });
+
+test("Formicand Agent's packages travel with each platform's build, checked against their checksums", async (t) => {
+  const f = await fixture(t);
+  await mkdir(join(f.root, ".git", "info"), { recursive: true });
+  await writeFile(join(f.root, ".git", "info", "exclude"), "/.tmp/\n");
+  const staging = join(f.root, ".tmp/release");
+  await mkdir(staging, { recursive: true });
+  const put = async (name, bytes) => {
+    await writeFile(join(staging, name), bytes);
+    await writeFile(join(staging, name + ".sha256"), hash(bytes) + "  " + name + "\n");
+  };
+  for (const [platform, suffix, info] of [
+    ["win32", "win-x64.exe", "latest.yml"],
+    ["linux", "linux-x64.AppImage", "latest-linux.yml"]
+  ]) {
+    const installer = `Formicand-${version}-${suffix}`;
+    await writeFile(join(staging, installer), "installer fixture");
+    const digest = createHash("sha512").update("installer fixture").digest("base64");
+    await writeFile(
+      join(staging, info),
+      `version: ${version}\nfiles:\n  - url: ${installer}\n    sha512: ${digest}\n    size: 17\npath: ${installer}\nsha512: ${digest}\n`
+    );
+  }
+  const stage = (platform) =>
+    stageDesktopInstaller({
+      ...f.options,
+      platform,
+      arch: "x64",
+      windowsUnsigned: true,
+      readWindowsSignature: () => assert.fail("unsigned")
+    });
+  const choice = `Formicand-${version}-win-x64-setup.exe`;
+  const agentSetup = `formicand-agent-${version}-win-x64-setup.exe`;
+  const tarball = `formicand-agent-${version}-linux-x64.tar.gz`;
+  await put(choice, "setup with a choice");
+  await assert.rejects(stage("win32"), /packages are incomplete: formicand-agent-/);
+  await put(agentSetup, "agent setup");
+  await writeFile(join(staging, agentSetup + ".sha256"), hash("other") + "  " + agentSetup + "\n");
+  await assert.rejects(stage("win32"), /checksum does not match/);
+  await put(agentSetup, "agent setup");
+  await stage("win32");
+  await put(tarball, "agent archive");
+  await stage("linux");
+  const zip = `formicand-agent-${version}-mac-arm64.zip`;
+  await writeFile(join(f.root, "release", zip), "agent app archive");
+  await f.checksum(zip);
+  await f.pack({ agentUpdate: { name: zip, size: 17, sha256: hash("agent app archive") } });
+
+  const options = { ...f.options, requireDesktopInstallers: true };
+  const manifest = await writeReleaseArtifacts(options);
+  const verified = await verifyReleaseArtifacts(options);
+  for (const name of [choice, agentSetup, tarball, zip])
+    for (const file of [name, name + ".sha256"]) assert.ok(verified.files.includes(file), file);
+  const notes = await readFile(manifest.notesPath, "utf8");
+  assert.match(notes, /里面有 Formicand 和 Formicand Agent 两个 App/);
+  assert.match(
+    notes,
+    new RegExp(`\\| Windows 10 / 11 x64 \\| \\[${choice.replaceAll(".", "\\.")}\\]\\(.*\\) \\| 可选装`)
+  );
+  assert.match(
+    notes,
+    /\| Linux x64 · Formicand Agent \| .*`curl -fsSL https:\/\/raw\.githubusercontent\.com\/fixture-owner\/formicand\/main\/scripts\/agent-install\.sh \\\| sh` \|/
+  );
+
+  await writeFile(join(f.root, "release", tarball), "changed archive");
+  await assert.rejects(verifyReleaseArtifacts(options), /differs from its provenance/);
+  await writeFile(join(f.root, "release", tarball), "agent archive");
+  await writeFile(join(f.root, "release", zip), "changed agent app");
+  await assert.rejects(verifyReleaseArtifacts(options), /Mac archive differs from the DMG provenance/);
+});
+
+test("a stable release refuses the Agent's Windows setup programs until they are signed", async (t) => {
+  const f = await fixture(t, { stable: true });
+  await mkdir(join(f.root, ".git", "info"), { recursive: true });
+  await writeFile(join(f.root, ".git", "info", "exclude"), "/.tmp/\n");
+  const staging = join(f.root, ".tmp/release");
+  await mkdir(staging, { recursive: true });
+  const installer = "Formicand-0.1.2-win-x64.exe";
+  await writeFile(join(staging, installer), "installer fixture");
+  const digest = createHash("sha512").update("installer fixture").digest("base64");
+  await writeFile(
+    join(staging, "latest.yml"),
+    `version: 0.1.2\nfiles:\n  - url: ${installer}\n    sha512: ${digest}\n    size: 17\npath: ${installer}\nsha512: ${digest}\n`
+  );
+  for (const name of ["Formicand-0.1.2-win-x64-setup.exe", "formicand-agent-0.1.2-win-x64-setup.exe"]) {
+    await writeFile(join(staging, name), name);
+    await writeFile(join(staging, name + ".sha256"), hash(name) + "  " + name + "\n");
+  }
+  const signed = {
+    status: "Valid",
+    sha256: hash("installer fixture"),
+    signer: "a".repeat(40),
+    timestampSigner: "b".repeat(40)
+  };
+  await assert.rejects(
+    stageDesktopInstaller({
+      ...f.options,
+      platform: "win32",
+      arch: "x64",
+      readWindowsSignature: async () => signed
+    }),
+    /not signed yet; only a prerelease carries them/
+  );
+});
