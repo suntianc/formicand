@@ -13,6 +13,8 @@ export const BRAIN_MODEL_ENV = "FORMICAND_AGENT_BRAIN_MODEL";
 export const BRAIN_KEY_ENV = "FORMICAND_AGENT_BRAIN_KEY";
 /** The data home, which the extension keeps the brain's tools out of. */
 export const BRAIN_HOME_ENV = "FORMICAND_AGENT_BRAIN_HOME";
+/** The secrets of the installed MCP servers, as stored; the extension fills them in and drops the variable. */
+export const BRAIN_MCP_SECRETS_ENV = "FORMICAND_AGENT_BRAIN_MCP_SECRETS";
 
 /** What the extension needs to declare the brain's model to Pi. */
 export interface BrainModel extends AgentModel {
@@ -60,12 +62,12 @@ const sourceFile = (relative: string) => fileURLToPath(new URL(relative, import.
 
 /**
  * One brain process: Pi in RPC mode, continuing the latest session, with
- * nothing of Pi's own discovery. Its model, prompt and tools come only from
- * the personal Agent's extension and prompt; a file left in its working
- * folder or Pi directory adds nothing. Commands and relative paths start in
- * the working folder.
+ * nothing of Pi's own discovery. Its model, prompt, tools and MCP servers come
+ * only from the personal Agent's extension and prompt; a file left in its
+ * working folder adds nothing, and its Pi directory is in the data home, out
+ * of the tools' reach. Commands and relative paths start in the working folder.
  */
-export function brainLaunch(home: string, model: BrainModel, key: string) {
+export function brainLaunch(home: string, model: BrainModel, key: string, mcpSecrets = "") {
   const paths = brainPaths(home);
   const args = [
     piEntry(),
@@ -77,9 +79,13 @@ export function brainLaunch(home: string, model: BrainModel, key: string) {
     "--no-prompt-templates",
     "--no-themes",
     "--no-context-files",
-    "--no-mcp",
     "--extension",
     sourceFile("./extension.js"),
+    // --no-extensions also drops Pi's built-in ones; these connect the approved MCP servers.
+    "--extension",
+    "builtin:mcp",
+    "--extension",
+    "builtin:tool-search",
     "--provider",
     formicandProviderId(model.baseUrl, BRAIN_CONNECTION),
     "--model",
@@ -99,7 +105,8 @@ export function brainLaunch(home: string, model: BrainModel, key: string) {
     PI_OFFLINE: "1",
     [BRAIN_MODEL_ENV]: JSON.stringify(model),
     [BRAIN_KEY_ENV]: key,
-    [BRAIN_HOME_ENV]: home
+    [BRAIN_HOME_ENV]: home,
+    [BRAIN_MCP_SECRETS_ENV]: mcpSecrets
   };
   return { args, env, cwd: paths.work, paths };
 }

@@ -1,6 +1,6 @@
 import { RequestInputError } from "../kit/request-input-error.js";
 import type { HumanRequest, McpOutcome } from "../runtime/human.js";
-import { fillMcpSecrets, mcpSecretValues } from "../runtime/mcp-secrets.js";
+import { fillMcpSecrets, mcpSecretValues } from "../kit/mcp/mcp-secrets.js";
 import { HttpError } from "./http.js";
 import type { McpService } from "./mcp-service.js";
 

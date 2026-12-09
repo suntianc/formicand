@@ -5,7 +5,7 @@ import { atomicWrite, syncDirectory } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { InboxStore } from "./scheduler.js";
 import type { AgentDefinition } from "./agent-definitions.js";
-import type { McpServerConfig } from "./mcp-config.js";
+import type { McpServerConfig } from "../kit/mcp/mcp-config.js";
 
 /**
  * `pending` means Main is blocked on the person; a question has no deadline,

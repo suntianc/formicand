@@ -15,7 +15,8 @@ import {
   type AgentDefinition,
   type AgentEntry
 } from "../runtime/agent-definitions.js";
-import { enabledMcpServers, readMcpServers } from "../runtime/mcp-config.js";
+import { readMcpServers } from "../runtime/mcp-config.js";
+import { enabledMcpServers } from "../kit/mcp/mcp-config.js";
 import {
   decideProjectTrust,
   projectDefinitionFolders,
@@ -23,7 +24,8 @@ import {
   type ProjectTrust
 } from "../runtime/project-trust.js";
 import { removedSkillDirectories } from "../runtime/skill-index.js";
-import { discoverSkills, listSkillEntries, skillRootsFor } from "../runtime/skill-registry.js";
+import { listSkillEntries, skillRootsFor } from "../runtime/skill-registry.js";
+import { discoverSkills } from "../kit/skills/skill-catalog.js";
 import { displayPath } from "../runtime/display-path.js";
 import type { FormicandConfig } from "../runtime/config.js";
 import {

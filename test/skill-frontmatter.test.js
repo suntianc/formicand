@@ -7,7 +7,7 @@ import {
   createLoadSkillTool,
   discoverSkills,
   skillCatalogPrompt
-} from "../dist/src/runtime/skill-registry.js";
+} from "../dist/src/kit/skills/skill-catalog.js";
 
 async function discover(t, files) {
   const root = await mkdtemp(join(tmpdir(), "formicand-skill-frontmatter-"));

@@ -6,8 +6,11 @@ import { RequestInputError } from "../../src/kit/request-input-error.js";
  */
 export interface MessageSource {
   from: "owner";
-  /** How the owner reached it: the local `chat` command, the window or a paired client. */
-  via: "terminal";
+  /**
+   * How the owner reached it: the local `chat` command, or their answer to a
+   * proposal, which the service writes down for them.
+   */
+  via: "terminal" | "confirmation";
 }
 
 export const MAX_MESSAGE_CHARS = 32_000;

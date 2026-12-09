@@ -3,12 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  createLoadSkillTool,
-  listSkillEntries,
-  resolveSkillCatalog,
-  skillRootsFor
-} from "../dist/src/runtime/skill-registry.js";
+import { listSkillEntries, resolveSkillCatalog, skillRootsFor } from "../dist/src/runtime/skill-registry.js";
+import { createLoadSkillTool } from "../dist/src/kit/skills/skill-catalog.js";
 import { removeSkillFromIndex, restoreSkillToIndex } from "../dist/src/runtime/skill-index.js";
 import {
   decideProjectTrust,

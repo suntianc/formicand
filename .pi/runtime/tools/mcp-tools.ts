@@ -1,8 +1,8 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { McpProposal, McpRemovalProposal } from "../../../dist/src/runtime/human.js";
-import { parseMcpServer, sameMcpServerName } from "../../../dist/src/runtime/mcp-config.js";
-import { mcpSecretLabels } from "../../../dist/src/runtime/mcp-secrets.js";
+import { parseMcpServer, sameMcpServerName } from "../../../dist/src/kit/mcp/mcp-config.js";
+import { mcpSecretLabels } from "../../../dist/src/kit/mcp/mcp-secrets.js";
 import { requestMainPromptRefresh } from "../../../dist/src/runtime/main-prompt-snapshot.js";
 import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";

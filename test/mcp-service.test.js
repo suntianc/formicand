@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { createMcpService } from "../dist/src/dashboard/mcp-service.js";
-import { enabledMcpServers, parseMcpImport, readMcpServers } from "../dist/src/runtime/mcp-config.js";
+import { readMcpServers } from "../dist/src/runtime/mcp-config.js";
+import { enabledMcpServers, parseMcpImport } from "../dist/src/kit/mcp/mcp-config.js";
 
 const echo = { command: process.execPath, args: [resolve("test/fixtures/mcp-echo-server.mjs")] };
 

@@ -1,20 +1,12 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ComposerReference, ResolvedReference } from "../runtime/composer-references.js";
-import {
-  enabledMcpServers,
-  isHttpServer,
-  readMcpServers,
-  type McpServerConfig
-} from "../runtime/mcp-config.js";
+import { readMcpServers } from "../runtime/mcp-config.js";
+import { enabledMcpServers, isHttpServer, type McpServerConfig } from "../kit/mcp/mcp-config.js";
 import { projectTrustDecision } from "../runtime/project-trust.js";
 import { removedSkillDirectories } from "../runtime/skill-index.js";
-import {
-  listSkillEntries,
-  skillRootsFor,
-  type SkillSource,
-  type SkillSummary
-} from "../runtime/skill-registry.js";
+import { listSkillEntries, skillRootsFor, type SkillSource } from "../runtime/skill-registry.js";
+import type { SkillSummary } from "../kit/skills/skill-catalog.js";
 import { parseSkillFrontmatter } from "../kit/skill-frontmatter.js";
 import { agentLocations, availableAgents } from "../runtime/agent-definitions.js";
 import { createProjectFileIndex, type ProjectFileIndex } from "../workspace/project-file-index.js";

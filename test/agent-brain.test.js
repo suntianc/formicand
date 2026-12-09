@@ -102,7 +102,16 @@ test("the brain keeps one session for the owner's messages and continues it afte
           ]
         : ["read", "bash", "edit", "write", "grep", "find"]
       )
-        .concat(["search", "visit", "memory"])
+        .concat([
+          "search",
+          "visit",
+          "memory",
+          "load_skill",
+          "install_skill",
+          "remove_skill",
+          "add_mcp_server",
+          "remove_mcp_server"
+        ])
         .sort()
     );
     assert.match(
@@ -252,7 +261,7 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
       name: "bash",
       arguments: {
         command:
-          'pwd && printf 你好 > note.txt && echo "key=${FORMICAND_AGENT_BRAIN_KEY-none} home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none}"'
+          'pwd && printf 你好 > note.txt && echo "key=${FORMICAND_AGENT_BRAIN_KEY-none} home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none} mcp=${FORMICAND_AGENT_BRAIN_MCP_SECRETS-none}"'
       }
     },
     { name: "read", arguments: { path: "../../model.json" } },
@@ -281,7 +290,7 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
     assert.equal(results.length, 4);
     // Commands start in the working folder, and their environment carries neither the key nor the home.
     assert.match(results[0], /\/home\/brain\/work\n/);
-    assert.match(results[0], /key=none home=none\/none model=none/);
+    assert.match(results[0], /key=none home=none\/none model=none mcp=none/);
     assert.equal(await readFile(join(home, "brain", "work", "note.txt"), "utf8"), "你好");
     assert.match(results[1], /\.\.\/\.\.\/model\.json is the personal Agent's own data/);
     assert.match(results[2], /secrets is the personal Agent's own data/);
@@ -379,6 +388,15 @@ test(
     assert.match(refused("bash", { command: "cd .. && ls" }), /\.\. is the personal Agent's own data/);
     assert.equal(refused("bash", { command: "ls ~/Documents && cat ./notes.md" }), undefined);
     assert.equal(refused("bash", { command: "ls ../../../.." }), undefined);
+    // Installed skills may be read and run, never changed by the file tools.
+    const skill = join(home, "skills", "pdf", "SKILL.md");
+    assert.equal(refused("read", { path: skill }), undefined);
+    assert.equal(
+      refused("bash", { command: `python3 ${join(home, "skills", "pdf", "scripts", "run.py")}` }),
+      undefined
+    );
+    assert.match(refused("edit", { path: skill, edits: [] }), /change only through install_skill/);
+    assert.match(refused("write", { path: "../../skills/pdf/SKILL.md", content: "x" }), /own data/);
   }
 );
 

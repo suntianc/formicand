@@ -14,6 +14,7 @@ import {
   testAgentModel
 } from "./model.js";
 import { PairingCodes } from "./pairing.js";
+import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
 import { openSecretStore } from "./secrets.js";
 import { tailscaleName } from "./tailscale.js";
@@ -77,20 +78,36 @@ async function modelInput(request: IncomingMessage) {
   return { changes, key: body.apiKey };
 }
 
+/** What the event stream carries besides the brain's own events. */
+export type ProposalEvent =
+  { type: "proposal"; proposal: Proposal } | { type: "proposal-closed"; id: string; approved: boolean };
+
 /**
  * The brain's events as they happen, one JSON object per line, starting with
- * its state. The stream stays open until the caller leaves.
+ * its state, and proposals as they are made and answered. The stream stays
+ * open until the caller leaves.
  */
-function streamEvents(brain: Brain, response: ServerResponse) {
+function streamEvents(brain: Brain, proposals: Proposals, response: ServerResponse) {
   response.writeHead(200, {
     "content-type": "application/x-ndjson; charset=utf-8",
     "cache-control": "no-store"
   });
-  const write = (event: BrainEvent) => response.write(`${JSON.stringify(event)}\n`);
+  const write = (event: BrainEvent | ProposalEvent) => response.write(`${JSON.stringify(event)}\n`);
+  const proposed = (proposal: Proposal) => write({ type: "proposal", proposal });
+  const closed = ({ id, approved }: { id: string; approved: boolean }) =>
+    write({ type: "proposal-closed", id, approved });
   write({ type: "state", ...brain.status() });
   brain.on("event", write);
-  response.once("close", () => brain.off("event", write));
+  proposals.on("proposal", proposed);
+  proposals.on("closed", closed);
+  response.once("close", () => {
+    brain.off("event", write);
+    proposals.off("proposal", proposed);
+    proposals.off("closed", closed);
+  });
 }
+
+const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 
 /** The resident service. Only one runs per data home; a second start is refused. */
 export async function startAgentService(options: { home: string; version: string }): Promise<AgentService> {
@@ -108,6 +125,8 @@ export async function startAgentService(options: { home: string; version: string
   let identity: Promise<AgentIdentity> | undefined;
   const pairing = new PairingCodes();
   const brain = new Brain(options.home, store);
+  const proposals = new Proposals(options.home, store);
+  await proposals.open();
   async function handle(request: IncomingMessage, response: ServerResponse) {
     if (request.method === "GET" && request.url === "/status") json(response, 200, status);
     else if (request.method === "GET" && request.url === "/model") {
@@ -131,13 +150,35 @@ export async function startAgentService(options: { home: string; version: string
       const offer = pairing.issue(self, host);
       json(response, 200, { ...offer, qrSvg: svgQr(offer.code) });
     } else if (request.method === "GET" && request.url === "/brain") json(response, 200, brain.status());
-    else if (request.method === "GET" && request.url === "/brain/events") streamEvents(brain, response);
+    else if (request.method === "GET" && request.url === "/brain/events")
+      streamEvents(brain, proposals, response);
     else if (request.method === "POST" && request.url === "/brain/messages") {
       const text = parseMessageText((await readBody(request)).text);
       json(response, 200, brain.send(text, { from: "owner", via: "terminal" }));
     } else if (request.method === "POST" && request.url === "/brain/stop")
       json(response, 200, await brain.stop());
-    else json(response, 404, { error: "没有这个接口" });
+    else if (request.method === "GET" && request.url === "/proposals")
+      json(response, 200, { proposals: proposals.list() });
+    else if (request.method === "POST" && request.url === "/proposals")
+      json(response, 200, await proposals.propose(await readBody(request)));
+    else if (request.method === "POST" && PROPOSAL_ANSWER.test(request.url ?? "")) {
+      const id = PROPOSAL_ANSWER.exec(request.url ?? "")?.[1] ?? "";
+      const body = await readBody(request);
+      if (typeof body.approve !== "boolean") throw new RequestInputError("approve 须为 true 或 false");
+      const answer = await proposals.answer(id, body.approve, body.secrets);
+      // The brain starts again to see the change before it reads the answer.
+      if (answer.changed) brain.reload();
+      // The answer stands once applied; a brain that cannot take the message now only misses hearing it.
+      let message: string | null = null;
+      try {
+        message = brain.send(answer.message, { from: "owner", via: "confirmation" }).id;
+      } catch (error) {
+        console.error(
+          `[proposals] 答复已生效，但没能告诉大脑：${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      json(response, 200, { approved: answer.approved, message });
+    } else json(response, 404, { error: "没有这个接口" });
   }
   const server = await listenControl(address, (request, response) => {
     handle(request, response).catch((error: unknown) => {

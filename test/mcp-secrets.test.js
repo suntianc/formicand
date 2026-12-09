@@ -5,7 +5,7 @@ import {
   mcpSecretLabels,
   mcpSecretValues,
   withoutMcpSecrets
-} from "../dist/src/runtime/mcp-secrets.js";
+} from "../dist/src/kit/mcp/mcp-secrets.js";
 
 const config = {
   url: "https://example.test/mcp?key={{secret:KEY}}",

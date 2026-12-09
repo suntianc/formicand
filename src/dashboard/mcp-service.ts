@@ -7,22 +7,20 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
   isHttpServer,
-  mcpConfigPath,
   parseMcpImport,
   parseMcpServer,
   piMcpServerConfig,
-  readMcpServers,
   sameMcpServerName,
-  writeMcpServers,
   DEFAULT_MCP_EXPOSURE,
   type McpExposure,
   type McpServerConfig,
   type McpServerRecord
-} from "../runtime/mcp-config.js";
+} from "../kit/mcp/mcp-config.js";
+import { mcpConfigPath, readMcpServers, writeMcpServers } from "../runtime/mcp-config.js";
 import { atomicWrite } from "../storage/atomic-file.js";
 import { displayPath } from "../runtime/display-path.js";
 import type { McpOutcome } from "../runtime/human.js";
-import { withoutMcpSecrets } from "../runtime/mcp-secrets.js";
+import { withoutMcpSecrets } from "../kit/mcp/mcp-secrets.js";
 import { HttpError } from "./http.js";
 
 export type McpState = "connected" | "needs-auth" | "failed" | "disabled" | "unchecked" | "invalid";

@@ -1,5 +1,5 @@
 import type { Skill } from "@earendil-works/pi-coding-agent";
-import type { SkillMetadata } from "../../dist/src/runtime/skill-registry.js";
+import type { SkillMetadata } from "../../dist/src/kit/skills/skill-catalog.js";
 
 /** A Formicand catalog entry in the shape Pi's prompt formatter expects. */
 export function piSkill(skill: SkillMetadata): Skill {
