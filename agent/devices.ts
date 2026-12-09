@@ -1,0 +1,97 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { keyFingerprint } from "../src/kit/link/noise.js";
+import { replaceFile } from "../src/kit/replace-file.js";
+
+/** A device the owner allowed to connect. Its key is what it proves on every connection. */
+export interface Device {
+  /** The fingerprint of its key, which also names it. */
+  id: string;
+  name: string;
+  /** The raw X25519 public key, base64url. */
+  publicKey: string;
+  pairedAt: string;
+  lastSeenAt: string;
+}
+
+function isDevice(value: unknown): value is Device {
+  if (typeof value !== "object" || value === null) return false;
+  const device = value as Record<string, unknown>;
+  return ["id", "name", "publicKey", "pairedAt", "lastSeenAt"].every(
+    (field) => typeof device[field] === "string"
+  );
+}
+
+/**
+ * The paired devices, kept in `devices.json` in the data home. It holds only
+ * public keys, so a copy of it lets no one pose as a device.
+ */
+export class Devices {
+  private devices: Device[] = [];
+  private readonly file: string;
+
+  constructor(home: string) {
+    this.file = join(home, "devices.json");
+  }
+
+  async open() {
+    let text: string;
+    try {
+      text = await readFile(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    const saved = JSON.parse(text) as { devices?: unknown };
+    if (!Array.isArray(saved.devices) || !saved.devices.every(isDevice))
+      throw new Error(`已配对设备的记录损坏：${this.file}`);
+    this.devices = saved.devices;
+  }
+
+  private async save() {
+    await replaceFile(this.file, `${JSON.stringify({ devices: this.devices }, null, 2)}\n`, { mode: 0o600 });
+  }
+
+  list(): Device[] {
+    return this.devices.map((device) => ({ ...device }));
+  }
+
+  byKey(publicKey: Buffer): Device | undefined {
+    const key = publicKey.toString("base64url");
+    return this.devices.find((device) => device.publicKey === key);
+  }
+
+  /** Pair a device, or rename it if its key is already here. */
+  async add(publicKey: Buffer, name: string, now = new Date()): Promise<Device> {
+    const at = now.toISOString();
+    const existing = this.byKey(publicKey);
+    const device: Device = existing
+      ? { ...existing, name, lastSeenAt: at }
+      : {
+          id: keyFingerprint(publicKey),
+          name,
+          publicKey: publicKey.toString("base64url"),
+          pairedAt: at,
+          lastSeenAt: at
+        };
+    this.devices = [...this.devices.filter((other) => other.id !== device.id), device];
+    await this.save();
+    return { ...device };
+  }
+
+  async seen(id: string, now = new Date()) {
+    const device = this.devices.find((other) => other.id === id);
+    if (!device) return;
+    device.lastSeenAt = now.toISOString();
+    await this.save();
+  }
+
+  /** Forget a device; whether it was here. */
+  async remove(id: string): Promise<boolean> {
+    const kept = this.devices.filter((device) => device.id !== id);
+    if (kept.length === this.devices.length) return false;
+    this.devices = kept;
+    await this.save();
+    return true;
+  }
+}

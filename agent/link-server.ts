@@ -1,0 +1,266 @@
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import type { Server as HttpServer } from "node:http";
+import { BlockList, createServer, type Server, type Socket } from "node:net";
+import { acceptLink, LINK_VERSION, type Arrival, type Link, type Welcome } from "../src/kit/link/link.js";
+import { keyFingerprint } from "../src/kit/link/noise.js";
+import type { Device, Devices } from "./devices.js";
+import type { AgentIdentity } from "./identity.js";
+import type { PairingCodes } from "./pairing.js";
+
+/** The port paired devices connect to, on loopback and the machine's tailnet addresses. */
+export const LINK_PORT = 47821;
+/** How long the owner has to allow a device that brought a valid pairing code. */
+export const APPROVAL_MS = 2 * 60_000;
+/** Connections still in their handshake, and links open, at most. */
+const MAX_HANDSHAKES = 16;
+const MAX_LINKS = 32;
+
+/** The port from FORMICAND_AGENT_LINK_PORT, for tests and a machine where the usual one is taken. */
+export function linkPort(env: NodeJS.ProcessEnv): number {
+  const value = env.FORMICAND_AGENT_LINK_PORT;
+  if (value === undefined || value === "") return LINK_PORT;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new Error(`FORMICAND_AGENT_LINK_PORT 须为 0 到 65535 的整数：${value}`);
+  return port;
+}
+
+const PEERS = new BlockList();
+PEERS.addSubnet("127.0.0.0", 8, "ipv4");
+PEERS.addAddress("::1", "ipv6");
+// Tailscale's address ranges.
+PEERS.addSubnet("100.64.0.0", 10, "ipv4");
+PEERS.addSubnet("fd7a:115c:a1e0::", 48, "ipv6");
+
+/**
+ * Whether a peer address is this machine or on the tailnet. The listeners are
+ * bound only to such addresses already; this holds even if one is not.
+ */
+export function allowedPeer(address: string | undefined): boolean {
+  if (!address) return false;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (mapped?.[1]) return PEERS.check(mapped[1], "ipv4");
+  return PEERS.check(address, address.includes(":") ? "ipv6" : "ipv4");
+}
+
+/** A device waiting for the owner to allow it. */
+export interface PairingRequest {
+  id: string;
+  name: string;
+  fingerprint: string;
+  expiresAt: string;
+}
+
+function listenOn(server: Server, host: string, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen({ host, port, exclusive: true }, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+}
+
+/**
+ * Accepts paired devices. A device the Agent knows gets in at once; one with a
+ * valid pairing code waits until the owner allows it on this machine; anyone
+ * else is turned away. A link's requests go to `http`, which answers them as
+ * coming from `deviceOf(request.socket)`.
+ */
+export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] }> {
+  private readonly servers = new Map<string, Server>();
+  private boundPort: number | undefined;
+  private handshakes = 0;
+  private readonly links = new Map<Link, string>();
+  private readonly socketDevices = new WeakMap<object, Device>();
+  private waiting:
+    { request: PairingRequest; publicKey: Buffer; link?: Link; timer: NodeJS.Timeout } | undefined;
+
+  constructor(
+    private readonly options: {
+      identity: () => Promise<AgentIdentity>;
+      devices: Devices;
+      pairing: PairingCodes;
+      version: string;
+      http: HttpServer;
+      port: number;
+    }
+  ) {
+    super();
+  }
+
+  /** The port the listeners share, once the first is bound. */
+  get port(): number | undefined {
+    return this.boundPort;
+  }
+
+  /** Listen on loopback and these addresses; addresses no longer named are let go. */
+  async setAddresses(addresses: string[]) {
+    const wanted = new Set(["127.0.0.1", ...addresses]);
+    for (const [host, server] of this.servers)
+      if (!wanted.has(host)) {
+        server.close();
+        this.servers.delete(host);
+      }
+    for (const host of wanted) {
+      if (this.servers.has(host)) continue;
+      const server = createServer((socket) => this.arrive(socket));
+      try {
+        // The first listener picks the port (any free one for 0); the rest share it.
+        await listenOn(server, host, this.boundPort ?? this.options.port);
+      } catch (error) {
+        console.error(
+          `[link] 没能在 ${host} 上监听：${error instanceof Error ? error.message : String(error)}`
+        );
+        continue;
+      }
+      const address = server.address();
+      if (typeof address === "object" && address) this.boundPort = address.port;
+      this.servers.set(host, server);
+    }
+  }
+
+  private arrive(socket: Socket) {
+    socket.on("error", () => {
+      // Errors end the socket; acceptLink and the link report what matters.
+    });
+    if (
+      !allowedPeer(socket.remoteAddress) ||
+      this.handshakes >= MAX_HANDSHAKES ||
+      this.links.size >= MAX_LINKS
+    ) {
+      socket.destroy();
+      return;
+    }
+    this.handshakes += 1;
+    void this.options
+      .identity()
+      .then((identity) =>
+        acceptLink(socket, { staticKey: identity.privateKey, decide: (arrival) => this.decide(arrival) })
+      )
+      .then((accepted) => {
+        if (accepted) this.admit(accepted.link, accepted.welcome);
+      })
+      .catch((error: unknown) => {
+        socket.destroy();
+        console.error("[link] 处理连接失败：", error);
+      })
+      .finally(() => {
+        this.handshakes -= 1;
+      });
+  }
+
+  private refuse(reason: string): Welcome {
+    return { v: LINK_VERSION, state: "refused", reason };
+  }
+
+  private async decide({ remoteStatic, hello }: Arrival): Promise<Welcome> {
+    if (hello.v !== LINK_VERSION)
+      return this.refuse(
+        `协议版本不一致（设备 ${String(hello.v)}，personal Agent ${String(LINK_VERSION)}），请把两边升级到最新版本`
+      );
+    const known = this.options.devices.byKey(remoteStatic);
+    if (known) {
+      await this.options.devices.seen(known.id);
+      return { v: LINK_VERSION, state: "ready", version: this.options.version };
+    }
+    if (hello.token === undefined) return this.refuse("这台设备没有配对，或已被移除，请用新的配对码重新配对");
+    if (this.waiting) return this.refuse("另一台设备正在等待确认，请稍后再试");
+    if (!this.options.pairing.accept(hello.token))
+      return this.refuse("配对码不对、已用过或已过期，请在 personal Agent 上生成新的配对码");
+    const request: PairingRequest = {
+      id: randomUUID(),
+      name: hello.name,
+      fingerprint: keyFingerprint(remoteStatic),
+      expiresAt: new Date(Date.now() + APPROVAL_MS).toISOString()
+    };
+    const timer = setTimeout(
+      () => void this.settle(request.id, false, "等待确认超时，请重新配对"),
+      APPROVAL_MS
+    );
+    this.waiting = { request, publicKey: Buffer.from(remoteStatic), timer };
+    this.emit("request", request);
+    return { v: LINK_VERSION, state: "pending", expiresAt: request.expiresAt };
+  }
+
+  private admit(link: Link, welcome: Welcome) {
+    const device = this.options.devices.byKey(link.remoteStatic);
+    if (welcome.state === "ready" && device) {
+      this.open(link, device);
+      return;
+    }
+    const waiting = this.waiting;
+    if (!waiting?.publicKey.equals(link.remoteStatic)) {
+      link.closeWith("配对请求已失效");
+      return;
+    }
+    waiting.link = link;
+    // Nothing is answered before the owner allows it.
+    const refuse = (stream: { destroy(): void }) => stream.destroy();
+    link.on("stream", refuse);
+    link.once("close", () => {
+      link.off("stream", refuse);
+      // A device that leaves while waiting withdraws its request.
+      if (this.waiting === waiting) void this.settle(waiting.request.id, false);
+    });
+  }
+
+  private open(link: Link, device: Device) {
+    this.links.set(link, device.id);
+    link.on("stream", (stream) => {
+      this.socketDevices.set(stream, device);
+      this.options.http.emit("connection", stream);
+    });
+    link.once("close", () => this.links.delete(link));
+  }
+
+  /** The device a request on a link came from; undefined for a local one. */
+  deviceOf(socket: object): Device | undefined {
+    return this.socketDevices.get(socket);
+  }
+
+  /** The request waiting for the owner, if any. */
+  get request(): PairingRequest | null {
+    return this.waiting ? { ...this.waiting.request } : null;
+  }
+
+  /** The owner's answer; false when that request is no longer waiting. */
+  async answer(id: string, allow: boolean): Promise<boolean> {
+    if (this.waiting?.request.id !== id) return false;
+    await this.settle(id, allow, allow ? undefined : "personal Agent 拒绝了这次配对");
+    return true;
+  }
+
+  private async settle(id: string, allow: boolean, reason?: string) {
+    const waiting = this.waiting;
+    if (waiting?.request.id !== id) return;
+    this.waiting = undefined;
+    clearTimeout(waiting.timer);
+    this.emit("request", null);
+    const link = waiting.link;
+    if (!allow || !link || link.closed) {
+      if (link && !link.closed) link.closeWith(reason ?? "配对没有完成");
+      return;
+    }
+    const device = await this.options.devices.add(waiting.publicKey, waiting.request.name);
+    link.removeAllListeners("stream");
+    this.open(link, device);
+    link.control({ type: "paired" });
+  }
+
+  /** Close every link of a removed device at once. */
+  disconnect(id: string) {
+    for (const [link, device] of this.links) if (device === id) link.closeWith("这台设备已被移除");
+  }
+
+  close() {
+    if (this.waiting) {
+      clearTimeout(this.waiting.timer);
+      this.waiting = undefined;
+    }
+    for (const link of this.links.keys()) link.close();
+    for (const server of this.servers.values()) server.close();
+    this.servers.clear();
+  }
+}

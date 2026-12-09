@@ -1,0 +1,473 @@
+import type { KeyObject } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { connect, type Socket } from "node:net";
+import { Duplex } from "node:stream";
+import {
+  Initiator,
+  MAX_MESSAGE,
+  MAX_PLAINTEXT,
+  NoiseError,
+  Responder,
+  type CipherState,
+  type Transport
+} from "./noise.js";
+
+/**
+ * The encrypted link between a paired device and the personal Agent: a TCP
+ * connection, a Noise IK handshake, then streams multiplexed over it. Each
+ * stream carries one HTTP exchange, so the Agent answers a device with the
+ * same handlers its local control socket uses.
+ *
+ * On the wire every message is a 2-byte big-endian length and that many bytes,
+ * as the Noise spec suggests. After the handshake each message decrypts to a
+ * frame: a type byte, a 4-byte stream id, and data.
+ */
+export const LINK_VERSION = 1;
+const PROLOGUE = Buffer.from(`formicand-agent-link/${String(LINK_VERSION)}`);
+
+const OPEN = 1;
+const DATA = 2;
+const END = 3;
+const RESET = 4;
+const CONTROL = 5;
+const HEADER = 5;
+const MAX_DATA = MAX_PLAINTEXT - HEADER;
+/** Streams one link may have open at once. */
+export const MAX_STREAMS = 64;
+/** How long a side waits for the other's handshake message. */
+export const HANDSHAKE_MS = 10_000;
+const MAX_NAME = 64;
+const MAX_TOKEN = 64;
+
+export class LinkError extends Error {}
+
+/** What a device says in the first handshake message. */
+export interface Hello {
+  v: number;
+  /** The device's name, shown to the owner when it asks to pair. */
+  name: string;
+  /** The token from a pairing code, when the device is not paired yet. */
+  token?: string;
+}
+
+/** The Agent's answer in the second handshake message. */
+export type Welcome =
+  | { v: number; state: "ready"; version: string }
+  | { v: number; state: "pending"; expiresAt: string }
+  | { v: number; state: "refused"; reason: string };
+
+/** Messages on the link itself rather than in a stream. */
+export type Control = { type: "paired" } | { type: "closed"; reason: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseJson(data: Buffer, what: string): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = JSON.parse(data.toString("utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new LinkError(`${what}不是 JSON`);
+    throw error;
+  }
+  if (!isRecord(value)) throw new LinkError(`${what}须为 JSON 对象`);
+  return value;
+}
+
+// Control characters would let a name forge lines in the window or the terminal.
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
+export function parseHello(data: Buffer): Hello {
+  const value = parseJson(data, "设备的问候");
+  if (typeof value.v !== "number") throw new LinkError("设备没有说协议版本");
+  const name = typeof value.name === "string" ? value.name.trim() : "";
+  if (!name || name.length > MAX_NAME || CONTROL_CHARACTERS.test(name))
+    throw new LinkError(`设备名须为 1 到 ${String(MAX_NAME)} 个字，不含控制字符`);
+  if (value.token !== undefined && (typeof value.token !== "string" || value.token.length > MAX_TOKEN))
+    throw new LinkError("配对口令格式不对");
+  return { v: value.v, name, ...(value.token === undefined ? {} : { token: value.token }) };
+}
+
+export function parseWelcome(data: Buffer): Welcome {
+  const value = parseJson(data, "personal Agent 的回复");
+  if (typeof value.v !== "number") throw new LinkError("personal Agent 没有说协议版本");
+  if (value.state === "ready" && typeof value.version === "string")
+    return { v: value.v, state: "ready", version: value.version };
+  if (value.state === "pending" && typeof value.expiresAt === "string")
+    return { v: value.v, state: "pending", expiresAt: value.expiresAt };
+  if (value.state === "refused" && typeof value.reason === "string")
+    return { v: value.v, state: "refused", reason: value.reason };
+  throw new LinkError("personal Agent 的回复格式不对");
+}
+
+function parseControl(data: Buffer): Control {
+  const value = parseJson(data, "连接消息");
+  if (value.type === "paired") return { type: "paired" };
+  if (value.type === "closed" && typeof value.reason === "string")
+    return { type: "closed", reason: value.reason };
+  throw new LinkError("连接消息格式不对");
+}
+
+/** Splits a byte stream into length-prefixed messages. */
+class MessageReader {
+  private buffer: Buffer = Buffer.alloc(0);
+
+  push(chunk: Buffer): Buffer[] {
+    this.buffer = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : chunk;
+    const messages: Buffer[] = [];
+    while (this.buffer.length >= 2) {
+      const length = this.buffer.readUInt16BE(0);
+      if (this.buffer.length < 2 + length) break;
+      messages.push(this.buffer.subarray(2, 2 + length));
+      this.buffer = this.buffer.subarray(2 + length);
+    }
+    return messages;
+  }
+}
+
+function framed(message: Buffer): Buffer {
+  if (message.length > MAX_MESSAGE) throw new LinkError("消息太长");
+  const head = Buffer.alloc(2);
+  head.writeUInt16BE(message.length);
+  return Buffer.concat([head, message]);
+}
+
+/** The next whole message on a socket before the link takes it over, within the handshake time. */
+function readOneMessage(socket: Socket, reader: MessageReader): Promise<{ message: Buffer; rest: Buffer[] }> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      finish();
+      reject(new LinkError("握手超时"));
+    }, HANDSHAKE_MS);
+    const onData = (chunk: Buffer) => {
+      const messages = reader.push(chunk);
+      if (messages.length === 0) return;
+      const [message, ...rest] = messages;
+      finish();
+      socket.pause();
+      resolve({ message, rest });
+    };
+    const onEnd = () => {
+      finish();
+      reject(new LinkError("对方在握手时断开了"));
+    };
+    const onError = (error: Error) => {
+      finish();
+      reject(error);
+    };
+    function finish() {
+      clearTimeout(timer);
+      socket.off("data", onData);
+      socket.off("end", onEnd);
+      socket.off("close", onEnd);
+      socket.off("error", onError);
+    }
+    socket.on("data", onData);
+    socket.once("end", onEnd);
+    socket.once("close", onEnd);
+    socket.once("error", onError);
+    socket.resume();
+  });
+}
+
+/** One stream of a link, usable wherever Node takes a socket. */
+export class LinkStream extends Duplex {
+  private sentEnd = false;
+  private gotEnd = false;
+  private reset = false;
+
+  constructor(
+    private readonly link: Link,
+    readonly id: number
+  ) {
+    super({ allowHalfOpen: true });
+  }
+
+  // HTTP code calls these on sockets; a stream has no TCP options to set.
+  setNoDelay() {
+    return this;
+  }
+  setKeepAlive() {
+    return this;
+  }
+  setTimeout() {
+    return this;
+  }
+
+  override _read() {
+    // Data is pushed as frames arrive; there is no flow control on a stream.
+  }
+
+  override _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void) {
+    const pieces: Buffer[] = [];
+    for (let at = 0; at < chunk.length; at += MAX_DATA) pieces.push(chunk.subarray(at, at + MAX_DATA));
+    this.link.sendFrames(
+      pieces.map((piece) => [DATA, this.id, piece]),
+      callback
+    );
+  }
+
+  override _final(callback: (error?: Error | null) => void) {
+    this.sentEnd = true;
+    this.link.sendFrames([[END, this.id, Buffer.alloc(0)]], callback);
+  }
+
+  override _destroy(error: Error | null, callback: (error?: Error | null) => void) {
+    // A stream torn down before both sides ended tells the other side to drop it too.
+    if (!this.reset && !(this.sentEnd && this.gotEnd) && !this.link.closed)
+      this.link.sendFrames([[RESET, this.id, Buffer.alloc(0)]], () => {});
+    this.link.forget(this.id);
+    callback(error);
+  }
+
+  /** @internal */
+  receive(type: number, data: Buffer) {
+    if (type === DATA) this.push(data);
+    else if (type === END) {
+      this.gotEnd = true;
+      this.push(null);
+    } else if (type === RESET) {
+      this.reset = true;
+      this.destroy(new LinkError("对方中止了这个请求"));
+    }
+  }
+}
+
+/**
+ * A finished handshake's connection. The device side opens streams; the Agent
+ * side hears them as "stream" events. "control" carries link messages and
+ * "close" fires once, with the reason when there is one.
+ */
+export class Link extends EventEmitter<{
+  stream: [LinkStream];
+  control: [Control];
+  close: [Error | undefined];
+}> {
+  private readonly streams = new Map<number, LinkStream>();
+  private nextId: number;
+  private readonly send: CipherState;
+  private readonly receive: CipherState;
+  closed = false;
+  /** The other side's static public key. */
+  readonly remoteStatic: Buffer;
+
+  constructor(
+    private readonly socket: Socket,
+    transport: Transport,
+    private readonly opener: boolean,
+    reader: MessageReader,
+    pending: Buffer[]
+  ) {
+    super();
+    this.send = transport.send;
+    this.receive = transport.receive;
+    this.remoteStatic = transport.remoteStatic;
+    // The device opens odd ids, so ids from the two sides never meet.
+    this.nextId = opener ? 1 : 2;
+    socket.setKeepAlive(true, 30_000);
+    socket.on("data", (chunk: Buffer) => {
+      for (const message of reader.push(chunk)) this.onMessage(message);
+    });
+    socket.on("error", (error) => this.close(error));
+    socket.on("close", () => this.close());
+    for (const message of pending) this.onMessage(message);
+    socket.resume();
+  }
+
+  private onMessage(message: Buffer) {
+    if (this.closed) return;
+    let frame: Buffer;
+    try {
+      frame = this.receive.decrypt(message);
+    } catch (error) {
+      this.close(error instanceof Error ? error : new LinkError(String(error)));
+      return;
+    }
+    if (frame.length < HEADER) {
+      this.close(new LinkError("收到的帧太短"));
+      return;
+    }
+    const type = frame[0];
+    const id = frame.readUInt32BE(1);
+    const data = frame.subarray(HEADER);
+    if (type === CONTROL) {
+      let control: Control;
+      try {
+        control = parseControl(data);
+      } catch (error) {
+        this.close(error instanceof Error ? error : new LinkError(String(error)));
+        return;
+      }
+      this.emit("control", control);
+      return;
+    }
+    if (type === OPEN) {
+      // Only the other side's ids, never one in use, and only so many at once.
+      if (id % 2 !== (this.opener ? 0 : 1) || this.streams.has(id) || this.streams.size >= MAX_STREAMS) {
+        this.sendFrames([[RESET, id, Buffer.alloc(0)]], () => {});
+        return;
+      }
+      const stream = new LinkStream(this, id);
+      this.streams.set(id, stream);
+      this.emit("stream", stream);
+      return;
+    }
+    // Frames for a stream already gone are late and dropped.
+    this.streams.get(id)?.receive(type, data);
+  }
+
+  /** @internal Encrypt and send frames in order; the callback runs once the socket took them. */
+  sendFrames(frames: [number, number, Buffer][], callback: (error?: Error | null) => void) {
+    if (this.closed) {
+      callback(new LinkError("连接已断开"));
+      return;
+    }
+    let ok = true;
+    for (const [type, id, data] of frames) {
+      const frame = Buffer.alloc(HEADER + data.length);
+      frame[0] = type;
+      frame.writeUInt32BE(id, 1);
+      data.copy(frame, HEADER);
+      ok = this.socket.write(framed(this.send.encrypt(frame)));
+    }
+    if (ok) callback();
+    else this.socket.once("drain", () => callback());
+  }
+
+  /** @internal */
+  forget(id: number) {
+    this.streams.delete(id);
+  }
+
+  /** A new stream; only the side that dialed opens them. */
+  openStream(): LinkStream {
+    if (!this.opener) throw new LinkError("只有设备一侧能发起请求");
+    if (this.closed) throw new LinkError("连接已断开");
+    if (this.streams.size >= MAX_STREAMS) throw new LinkError("同时进行的请求太多");
+    const id = this.nextId;
+    this.nextId += 2;
+    const stream = new LinkStream(this, id);
+    this.streams.set(id, stream);
+    this.sendFrames([[OPEN, id, Buffer.alloc(0)]], () => {});
+    return stream;
+  }
+
+  control(message: Control) {
+    this.sendFrames([[CONTROL, 0, Buffer.from(JSON.stringify(message))]], () => {});
+  }
+
+  /** Tell the other side why, then close. */
+  closeWith(reason: string) {
+    if (this.closed) return;
+    this.control({ type: "closed", reason });
+    this.socket.end();
+    this.close(new LinkError(reason));
+  }
+
+  close(error?: Error) {
+    if (this.closed) return;
+    this.closed = true;
+    for (const stream of this.streams.values()) stream.destroy(error ?? new LinkError("连接已断开"));
+    this.streams.clear();
+    this.socket.destroy();
+    this.emit("close", error);
+  }
+}
+
+/** The Agent's side of a new connection: who it is, what it asked, and how to answer. */
+export interface Arrival {
+  remoteStatic: Buffer;
+  hello: Hello;
+}
+
+/**
+ * Run the Agent's half of the handshake on an accepted socket. `decide` sees
+ * the device's key and hello and picks the welcome; a refused device gets the
+ * reason and the socket closes. Anything that fails the handshake closes the
+ * socket with no answer, so a stranger learns nothing.
+ */
+export async function acceptLink(
+  socket: Socket,
+  options: { staticKey: KeyObject; decide: (arrival: Arrival) => Promise<Welcome> | Welcome }
+): Promise<{ link: Link; arrival: Arrival; welcome: Welcome } | undefined> {
+  const reader = new MessageReader();
+  try {
+    const { message, rest } = await readOneMessage(socket, reader);
+    if (rest.length) throw new LinkError("握手完成前不能发数据");
+    const responder = new Responder({ prologue: PROLOGUE, staticKey: options.staticKey });
+    const first = responder.readFirst(message);
+    const arrival: Arrival = { remoteStatic: first.remoteStatic, hello: parseHello(first.payload) };
+    const welcome = await options.decide(arrival);
+    const { message: reply, transport } = responder.writeSecond(Buffer.from(JSON.stringify(welcome)));
+    if (welcome.state === "refused") {
+      socket.end(framed(reply));
+      return undefined;
+    }
+    socket.write(framed(reply));
+    return { link: new Link(socket, transport, false, reader, []), arrival, welcome };
+  } catch (error) {
+    socket.destroy();
+    if (error instanceof LinkError || error instanceof NoiseError) return undefined;
+    // A socket that dropped mid-handshake is no fault of ours either.
+    if (typeof (error as NodeJS.ErrnoException).code === "string") return undefined;
+    throw error;
+  }
+}
+
+/** Connect to an Agent and run the device's half of the handshake. */
+export async function dialLink(options: {
+  host: string;
+  port: number;
+  /** The Agent's raw public key, from the pairing code. */
+  agentKey: Buffer;
+  deviceKey: KeyObject;
+  hello: Omit<Hello, "v">;
+}): Promise<{ link: Link; welcome: Welcome & { state: "ready" | "pending" } }> {
+  const socket = connect({ host: options.host, port: options.port });
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new LinkError(`连不上 ${options.host}:${String(options.port)}：超时`));
+    }, HANDSHAKE_MS);
+    socket.once("connect", () => {
+      clearTimeout(timer);
+      socket.off("error", onError);
+      resolve();
+    });
+    const onError = (error: Error) => {
+      clearTimeout(timer);
+      reject(
+        new LinkError(`连不上 ${options.host}:${String(options.port)}：${error.message}`, { cause: error })
+      );
+    };
+    socket.once("error", onError);
+  });
+  const reader = new MessageReader();
+  try {
+    const initiator = new Initiator({
+      prologue: PROLOGUE,
+      staticKey: options.deviceKey,
+      remoteStatic: options.agentKey
+    });
+    socket.write(
+      framed(initiator.writeFirst(Buffer.from(JSON.stringify({ v: LINK_VERSION, ...options.hello }))))
+    );
+    let answer: { message: Buffer; rest: Buffer[] };
+    try {
+      answer = await readOneMessage(socket, reader);
+    } catch (error) {
+      // An Agent that cannot read the first message closes without a word: its key is not the one in the code.
+      if (error instanceof LinkError && error.message === "对方在握手时断开了")
+        throw new LinkError("对方没有接受握手：配对码里的公钥和这台 personal Agent 不符", { cause: error });
+      throw error;
+    }
+    const { payload, transport } = initiator.readSecond(answer.message);
+    const welcome = parseWelcome(payload);
+    if (welcome.state === "refused") throw new LinkError(welcome.reason);
+    return { link: new Link(socket, transport, true, reader, answer.rest), welcome };
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  }
+}

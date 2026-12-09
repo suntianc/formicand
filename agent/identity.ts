@@ -1,10 +1,5 @@
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  generateKeyPairSync,
-  type KeyObject
-} from "node:crypto";
+import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
+import { keyFingerprint, rawPublicKey } from "../src/kit/link/noise.js";
 import type { SecretStore } from "./secrets.js";
 
 export const IDENTITY_KEY = "identity-key";
@@ -23,14 +18,8 @@ export interface AgentIdentity {
 }
 
 function identityOf(privateKey: KeyObject): AgentIdentity {
-  const raw = createPublicKey(privateKey).export({ format: "jwk" }).x;
-  if (!raw) throw new Error("X25519 公钥缺少 x");
-  const digest = createHash("sha256").update(Buffer.from(raw, "base64url")).digest("hex");
-  return {
-    privateKey,
-    publicKey: raw,
-    fingerprint: [0, 4, 8, 12].map((start) => digest.slice(start, start + 4)).join("-")
-  };
+  const raw = rawPublicKey(privateKey);
+  return { privateKey, publicKey: raw.toString("base64url"), fingerprint: keyFingerprint(raw) };
 }
 
 /** The saved identity, created and saved on first use. */

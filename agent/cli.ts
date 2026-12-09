@@ -2,12 +2,15 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { ensureBrowserHost } from "./browser-host.js";
 import { chat } from "./chat.js";
 import { AgentAlreadyRunningError, AgentNotRunningError, controlAddress, controlRequest } from "./control.js";
+import type { Device } from "./devices.js";
 import { dropInheritedSettings } from "./environment.js";
+import type { PairingRequest } from "./link-server.js";
 import { agentHome } from "./home.js";
 import { PAIRING_MINUTES, type PairingOffer } from "./pairing.js";
 import { terminalQr } from "./qr.js";
@@ -28,7 +31,11 @@ const USAGE = `用法：formicand-agent <命令>
                   --base-url <地址>  --model <模型>  --api <接口格式>
                   已设置过的项可以不写
   model show    查看模型连接
-  pair          生成配对码（需要服务在运行）
+  pair          生成配对码（需要服务在运行）；在终端里会等设备来请求，问你是否允许
+                  --wait  输入不是终端时也等
+  devices       查看已配对设备
+  devices remove <指纹>
+                移除一台设备，它正连着也会立刻断开
   update        现在更新到最新版本（需要服务在运行）
   update check  只检查有没有新版本
   update auto on|off
@@ -127,13 +134,74 @@ async function showModel(home: string) {
 Key：${saved ? `已保存在${STORE_NAMES[store.kind]}` : "未设置"}`);
 }
 
-async function pair(home: string) {
-  const offer = (await controlRequest(controlAddress(home), "/pairing", "POST")) as PairingOffer;
+type DeviceList = { devices: Omit<Device, "publicKey">[]; request: PairingRequest | null };
+
+const POLL_MS = 1000;
+
+async function pair(home: string, args: string[]) {
+  const wait = args.includes("--wait") || process.stdin.isTTY;
+  if (args.some((arg) => arg !== "--wait")) throw new RequestInputError(USAGE);
+  const address = controlAddress(home);
+  const offer = (await controlRequest(address, "/pairing", "POST")) as PairingOffer;
   if (process.stdout.isTTY) console.log(terminalQr(offer.code));
   console.log(`配对码（${String(PAIRING_MINUTES)} 分钟内有效）：
 ${offer.code}
 本机指纹：${offer.fingerprint}
 ${"name" in offer.host ? `机器名：${offer.host.name}` : `${offer.host.missing}：配对码里不带机器名，配对时要手动填地址`}`);
+  if (!new URL(offer.code).searchParams.has("p"))
+    console.log("personal Agent 没能打开连接端口，设备暂时连不进来；请看服务日志");
+  if (!wait) return;
+  // Without a window, the owner allows or turns down the device here.
+  console.log("等待设备请求配对…（Ctrl+C 结束）");
+  const expires = Date.parse(offer.expiresAt);
+  let asking: PairingRequest | null = null;
+  while (!asking) {
+    if (Date.now() >= expires) throw new RequestInputError("配对码已过期，没有设备来请求");
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    asking = ((await controlRequest(address, "/devices")) as DeviceList).request;
+  }
+  const prompt = createInterface({ input: process.stdin, output: process.stderr });
+  let reply: string;
+  try {
+    reply = await prompt.question(
+      `${asking.name} 请求配对\n设备指纹：${asking.fingerprint}（和设备上显示的核对一致再允许）\n允许配对？[y/N] `
+    );
+  } finally {
+    prompt.close();
+  }
+  const allow = /^y(?:es)?$/i.test(reply.trim());
+  const { answered } = (await controlRequest(address, "/pairing/answer", "POST", {
+    id: asking.id,
+    allow
+  })) as { answered: boolean };
+  if (!answered) throw new RequestInputError("这个请求已经失效（设备离开了，或等待超时）");
+  console.log(allow ? `已允许 ${asking.name}` : `已拒绝 ${asking.name}`);
+}
+
+function shortTime(iso: string): string {
+  return new Date(iso).toLocaleString("zh-CN", { hour12: false }).replace(/:\d\d$/, "");
+}
+
+async function devices(home: string, args: string[]) {
+  const address = controlAddress(home);
+  if (args.length === 0) {
+    const { devices: list } = (await controlRequest(address, "/devices")) as DeviceList;
+    if (!list.length) {
+      console.log("还没有已配对设备");
+      return;
+    }
+    for (const device of list)
+      console.log(
+        `${device.name}\n  指纹 ${device.id}  配对于 ${shortTime(device.pairedAt)}  最近连接 ${shortTime(device.lastSeenAt)}`
+      );
+    return;
+  }
+  const [action, id, ...extra] = args;
+  if (action !== "remove" || !id || extra.length) throw new RequestInputError(USAGE);
+  if (!/^[0-9a-f]{4}(?:-[0-9a-f]{4}){3}$/.test(id))
+    throw new RequestInputError("指纹格式不对，应像 9f4a-2b18-e7c3-01d5；用 formicand-agent devices 查看");
+  await controlRequest(address, `/devices/${encodeURIComponent(id)}`, "DELETE");
+  console.log(`已移除 ${id}，它要再连需要重新配对`);
 }
 
 function describeUpdate(update: UpdateStatus): string {
@@ -209,7 +277,8 @@ async function main(args: string[]) {
   else if (command === "chat") await chat(home, args.slice(1));
   else if (command === "model" && action === "set") await setModel(home, rest);
   else if (command === "model" && action === "show") await showModel(home);
-  else if (command === "pair" && args.length === 1) await pair(home);
+  else if (command === "pair") await pair(home, args.slice(1));
+  else if (command === "devices") await devices(home, args.slice(1));
   else if (command === "update") await update(home, args.slice(1));
   else if (command === "setup" && args.length === 1) await setup();
   else if (command === "uninstall" && args.length === 1) await uninstall();
