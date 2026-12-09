@@ -195,3 +195,23 @@ test("the window reads, saves and tests the model through the service", async ()
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("the update commands reach the running service, and a copy that cannot replace itself says why", async () => {
+  const root = await shortRoot();
+  const env = { ...userEnvironment(root), FORMICAND_AGENT_RELEASES_URL: "" };
+  const { child, exited } = await startService(env);
+  const update = (...args) => promisify(execFile)(process.execPath, [cli, "update", ...args], { env });
+  try {
+    const { stdout } = await update("auto", "off");
+    assert.match(stdout, /当前版本 \d+\.\d+\.\d+/);
+    assert.match(stdout, /这个副本不能自己更新：/);
+    assert.match(stdout, /自动更新：关/);
+    assert.match((await update("auto", "on")).stdout, /自动更新：开/);
+    await assert.rejects(update("check"), (error) => /关掉了检查更新/.test(error.stderr));
+    await assert.rejects(update("sideways"), (error) => /用法：formicand-agent/.test(error.stderr));
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+    await rm(root, { recursive: true, force: true });
+  }
+});

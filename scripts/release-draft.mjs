@@ -48,12 +48,14 @@ export async function readReleaseDraft({ repository, tag, commandRunner = execut
 
 function checkExistingPlatformAssets(release, manifest) {
   const prefix = `Formicand-${manifest.version}-`;
+  const agent = `formicand-agent-${manifest.version}-`;
   for (const { name } of release.assets) {
     if (
       ((name.startsWith(prefix) &&
-        /^(?:win-x64-code\.cab|(?:win-x64\.exe|linux-x64\.AppImage)(?:\.sha256|\.build\.json|\.blockmap)?)$/.test(
+        /^(?:win-x64-code\.cab|win-x64-setup\.exe(?:\.sha256)?|(?:win-x64\.exe|linux-x64\.AppImage)(?:\.sha256|\.build\.json|\.blockmap)?)$/.test(
           name.slice(prefix.length)
         )) ||
+        name.startsWith(agent) ||
         /^latest(?:-linux)?\.yml$/.test(name)) &&
       !manifest.files.includes(name)
     )

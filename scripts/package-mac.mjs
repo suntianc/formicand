@@ -90,6 +90,16 @@ await writeFile(`${archive}.sha256`, `${update.sha256}  ${update.name}\n`);
 // One DMG carries both Apps; the owner drags whichever they want to Applications.
 console.log("Building Formicand Agent.app");
 const agent = await packageAgentMac();
+// An installed Formicand Agent.app updates from this archive, checked the same way as Formicand's.
+const agentArchive = resolve(`release/formicand-agent-${version}-mac-arm64.zip`);
+await rm(agentArchive, { force: true });
+await exec("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", agent.appPath, agentArchive]);
+const agentUpdate = {
+  name: agentArchive.split("/").at(-1),
+  size: (await stat(agentArchive)).size,
+  sha256: await sha256Of(agentArchive)
+};
+await writeFile(`${agentArchive}.sha256`, `${agentUpdate.sha256}  ${agentUpdate.name}\n`);
 const staging = await mkdtemp(join(tmpdir(), "formicand-dmg-staging-"));
 const output = resolve(`release/Formicand-${version}-mac-arm64.dmg`);
 await mkdir(resolve("release"), { recursive: true });
@@ -136,7 +146,8 @@ try {
           repository: releaseRepository(pkg.repository),
           name,
           sha256,
-          update
+          update,
+          agentUpdate
         },
         null,
         2

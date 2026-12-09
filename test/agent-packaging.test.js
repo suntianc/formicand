@@ -56,28 +56,22 @@ test("Formicand Agent.app is a menu bar App under Formicand's bundle prefix with
   assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Formicand Agent<\/string>/);
 });
 
-test("the Linux packages run the bundled Node from /opt and start the service per user at login", async () => {
-  const { debControl, INSTALL_ROOT, LAUNCHER, rpmSpec, SERVICE_UNIT } =
-    await import("../scripts/package-agent-linux.mjs");
-  assert.equal(INSTALL_ROOT, "/opt/formicand-agent");
-  assert.match(
-    LAUNCHER,
-    /^exec \/opt\/formicand-agent\/node\/bin\/node \/opt\/formicand-agent\/app\/dist\/agent\/cli\.js "\$@"$/m
+test("each platform's Agent package is named as the installed service looks for it", async () => {
+  const { agentPackageName } = await import("../dist/agent/update.js");
+  const { linuxPackageName } = await import("../scripts/package-agent-linux.mjs");
+  const { windowsSetupNames } = await import("../scripts/package-windows-setup.mjs");
+  assert.equal(linuxPackageName("0.1.0-beta.2", "x64"), agentPackageName("0.1.0-beta.2", "linux", "x64"));
+  assert.equal(linuxPackageName("0.1.0-beta.2", "arm64"), agentPackageName("0.1.0-beta.2", "linux", "arm64"));
+  assert.equal(windowsSetupNames("0.1.0-beta.2").agent, agentPackageName("0.1.0-beta.2", "win32", "x64"));
+  const mac = await readFile("scripts/package-mac.mjs", "utf8");
+  assert.ok(mac.includes("release/formicand-agent-${version}-mac-arm64.zip"));
+  assert.equal(
+    agentPackageName("0.1.0-beta.2", "darwin", "arm64"),
+    "formicand-agent-0.1.0-beta.2-mac-arm64.zip"
   );
-  assert.match(SERVICE_UNIT, /^ExecStart=\/usr\/bin\/formicand-agent serve$/m);
-  assert.match(SERVICE_UNIT, /^WantedBy=default\.target$/m);
-  // A prerelease sorts before its release in both package managers.
-  const control = debControl({ version: "0.1.0-beta.2", arch: "x64", installedKiB: 10 });
-  assert.match(control, /^Version: 0\.1\.0~beta\.2$/m);
-  assert.match(control, /^Architecture: amd64$/m);
-  const spec = rpmSpec({ version: "0.1.0-beta.2", arch: "arm64", files: ["/opt/formicand-agent"] });
-  assert.match(spec, /^Version: 0\.1\.0$/m);
-  assert.match(spec, /^Release: 0\.beta\.2$/m);
-  assert.match(spec, /^BuildArch: aarch64$/m);
-  // The bundled Node is shipped as built: no stripping and no dependencies inferred from it.
-  assert.match(spec, /^AutoReqProv: no$/m);
-  assert.match(spec, /systemctl --global enable formicand-agent\.service/);
-  assert.match(spec, /if \[ "\$1" = 0 \]; then\nif command -v systemctl/);
+  // The install script finds and unpacks the same archive.
+  const script = await readFile("scripts/agent-install.sh", "utf8");
+  assert.ok(script.includes('name="formicand-agent-$version-linux-$arch.tar.gz"'));
 });
 
 test("the Windows setup program receives every value its script reads", async () => {
@@ -90,6 +84,12 @@ test("the Windows setup program receives every value its script reads", async ()
     agentStage: "s",
     icon: "i"
   }).map((define) => /^-D([A-Z_]+)=/.exec(define)[1]);
+  // Without Formicand's installer the same script builds the Agent's own setup program.
+  assert.ok(
+    !setupDefines({ version: "1", output: "o", agentStage: "s", icon: "i" }).some((define) =>
+      define.startsWith("-DFORMICAND_SETUP=")
+    )
+  );
   for (const name of new Set([...script.matchAll(/\$\{([A-Z_]+)\}/g)].map((match) => match[1])))
     if (
       !/^(AGENT_NAME|AGENT_KEY|RUN_KEY|MENU_EXE|HOST_MANIFEST|POWERSHELL|STOP_AGENT|LANG_[A-Z]+|SecFormicand|SecAgent|If|IfNot|AndIfNot|OrIfNot|EndIf|Else|Silent|FileExists|SectionIsSelected)$/.test(

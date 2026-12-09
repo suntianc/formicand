@@ -188,11 +188,18 @@ export async function stageAgent({
   }
   for (const { from, to } of PLACED_FILES[platform])
     await cp(join(root, from), join(app, to), { recursive: true });
-  // Only what the service needs from package.json: its version and module type.
+  // Only what the service needs from package.json: its version, module type and where its updates come from.
   await writeFile(
     join(app, "package.json"),
     JSON.stringify(
-      { name: "formicand-agent", version: pkg.version, private: true, type: pkg.type, license: pkg.license },
+      {
+        name: "formicand-agent",
+        version: pkg.version,
+        private: true,
+        type: pkg.type,
+        license: pkg.license,
+        repository: pkg.repository
+      },
       null,
       2
     ) + "\n"

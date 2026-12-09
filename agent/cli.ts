@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { ensureBrowserHost } from "./browser-host.js";
@@ -14,6 +15,8 @@ import { changedAgentModel, MODEL_KEY, readAgentModel, saveAgentModel } from "./
 import { openSecretStore, type SecretStoreKind } from "./secrets.js";
 import { startAgentService, type AgentStatus } from "./service.js";
 import { readHiddenLine } from "./terminal.js";
+import { rollbackLinux, setupLinux, uninstallLinux } from "./linux-install.js";
+import type { UpdateStatus } from "./update.js";
 
 const USAGE = `用法：formicand-agent <命令>
 
@@ -25,7 +28,12 @@ const USAGE = `用法：formicand-agent <命令>
                   --base-url <地址>  --model <模型>  --api <接口格式>
                   已设置过的项可以不写
   model show    查看模型连接
-  pair          生成配对码（需要服务在运行）`;
+  pair          生成配对码（需要服务在运行）
+  update        现在更新到最新版本（需要服务在运行）
+  update check  只检查有没有新版本
+  update auto on|off
+                打开或关掉自动更新（默认打开：自动下载，空闲时换上；关掉后只提醒）
+  uninstall     Linux：停掉并删除服务和程序，数据目录保留`;
 
 const STORE_NAMES: Record<SecretStoreKind, string> = {
   keychain: "系统钥匙串",
@@ -49,7 +57,20 @@ async function serve(home: string, args: string[]) {
   // Another catalog address, or none for offline hosts and tests.
   const catalog = process.env.FORMICAND_AGENT_MODEL_CATALOG_URL;
   if (catalog !== undefined) process.env.FORMICAND_MODEL_CATALOG_URL = catalog;
-  const service = await startAgentService({ home, version: await version() });
+  let stopping = false;
+  // An update put in place ends the service with the status its supervisor acts on.
+  const stop = (code = 0) => {
+    if (stopping) return;
+    stopping = true;
+    service.close().then(
+      () => process.exit(code),
+      (error: unknown) => {
+        console.error(error);
+        process.exit(1);
+      }
+    );
+  };
+  const service = await startAgentService({ home, version: await version(), restart: stop });
   console.log(`personal Agent ${service.status.version} 已启动：${home}`);
   // The installed Mac App asks for the browser extension's host, which only Formicand's App registered before.
   if (browserHost && process.platform === "darwin")
@@ -59,17 +80,12 @@ async function serve(home: string, args: string[]) {
       },
       (error: unknown) => console.error("登记浏览器扩展的本机通信程序失败：", error)
     );
-  const stop = () => {
-    service.close().then(
-      () => process.exit(0),
-      (error: unknown) => {
-        console.error(error);
-        process.exit(1);
-      }
-    );
-  };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  process.once("SIGINT", () => {
+    stop();
+  });
+  process.once("SIGTERM", () => {
+    stop();
+  });
 }
 
 async function status(home: string) {
@@ -120,6 +136,71 @@ ${offer.code}
 ${"name" in offer.host ? `机器名：${offer.host.name}` : `${offer.host.missing}：配对码里不带机器名，配对时要手动填地址`}`);
 }
 
+function describeUpdate(update: UpdateStatus): string {
+  const lines = [`当前版本 ${update.current}`];
+  if (update.latest) lines.push(`最新版本 ${update.latest.version}：${update.latest.page}`);
+  else if (update.checkedAt) lines.push("已是最新版本");
+  if (update.state === "downloading") lines.push("正在下载新版本");
+  if (update.state === "ready") lines.push("新版本已下载，服务空闲时换上");
+  if (update.state === "installing") lines.push("正在换上新版本，服务会自动重启");
+  if (update.error) lines.push(update.error);
+  if (!update.automatic && update.reason) lines.push(`这个副本不能自己更新：${update.reason}`);
+  lines.push(`自动更新：${update.auto ? "开" : "关"}`);
+  return lines.join("\n");
+}
+
+async function update(home: string, args: string[]) {
+  const address = controlAddress(home);
+  const words = args.join(" ");
+  let result: UpdateStatus;
+  if (words === "") result = (await controlRequest(address, "/update/install", "POST")) as UpdateStatus;
+  else if (words === "check")
+    result = (await controlRequest(address, "/update/check", "POST")) as UpdateStatus;
+  else if (words === "auto on" || words === "auto off")
+    result = (await controlRequest(address, "/update", "PUT", { auto: words === "auto on" })) as UpdateStatus;
+  else throw new RequestInputError(USAGE);
+  console.log(describeUpdate(result));
+}
+
+/** The app folder this command runs from: dist/agent is two levels in. */
+const appRoot = () => fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
+
+async function setup() {
+  if (process.platform !== "linux") throw new RequestInputError("setup 只用于 Linux 安装");
+  const done = await setupLinux({ appRoot: appRoot(), env: process.env, home: homedir() });
+  const lines = [`Formicand Agent ${done.version} 已装好：${done.paths.root}`];
+  if (done.service) lines.push("后台服务已启动，以后登录时自动启动，并在空闲时自动更新。");
+  else
+    lines.push(
+      "这台机器没有 systemd 用户服务，后台服务没有自动启动；请自己运行：formicand-agent serve（这样运行不会自动更新，新版本要重新运行安装命令）。"
+    );
+  if (!done.onPath)
+    lines.push(
+      `${join(homedir(), ".local/bin")} 不在 PATH 里，把它加进 shell 配置，或直接运行 ${done.paths.command}。`
+    );
+  lines.push(
+    "下一步设置模型：formicand-agent model set",
+    "服务器上没人登录也要运行时：loginctl enable-linger（没有 polkit 时加 sudo 并写上用户名）"
+  );
+  console.log(lines.join("\n"));
+}
+
+/** Run by the Linux rollback service with the version before a failed update. */
+async function rollback() {
+  if (process.platform !== "linux") throw new RequestInputError("rollback 只用于 Linux");
+  const failed = await rollbackLinux({ appRoot: appRoot() });
+  console.log(failed ? `${failed} 起不来，已退回 ${await version()}` : "没有要退回的更新");
+}
+
+async function uninstall() {
+  if (process.platform !== "linux")
+    throw new RequestInputError(
+      "uninstall 只用于 Linux；Mac 把 App 拖进废纸篓，Windows 在“已安装的应用”里卸载"
+    );
+  const paths = await uninstallLinux({ env: process.env, home: homedir() });
+  console.log(`已删除服务、命令和程序（${paths.root}）。数据目录 ${agentHome()} 保留，不要了可以自己删掉。`);
+}
+
 async function main(args: string[]) {
   const home = agentHome();
   const [command, action, ...rest] = args;
@@ -129,6 +210,12 @@ async function main(args: string[]) {
   else if (command === "model" && action === "set") await setModel(home, rest);
   else if (command === "model" && action === "show") await showModel(home);
   else if (command === "pair" && args.length === 1) await pair(home);
+  else if (command === "update") await update(home, args.slice(1));
+  else if (command === "setup" && args.length === 1) await setup();
+  else if (command === "uninstall" && args.length === 1) await uninstall();
+  else if (command === "rollback" && args.length === 1) await rollback();
+  // An update runs the new version this way before switching to it: every module loads and the version answers.
+  else if (command === "self-check" && args.length === 1) console.log(await version());
   else {
     console.error(USAGE);
     process.exitCode = 2;
