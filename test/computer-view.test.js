@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createComputerView, outline } from "../.pi/runtime/tools/computer-view.ts";
+import { createComputerView, outline } from "../dist/src/kit/computer/computer-view.js";
 
 const el = (elementId, fields = {}) => ({
   elementId,
