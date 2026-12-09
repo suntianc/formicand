@@ -256,7 +256,7 @@ export async function startAgentService(options: {
   try {
     await updater.open();
   } catch (error) {
-    // An update problem must not keep the Agent from running; it shows in the update status.
+    // An update problem must not keep the Agent from running; the log keeps it.
     console.error("[update] 更新模块没能准备好：", error);
   }
   void brain.start();

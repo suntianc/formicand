@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -10,11 +10,14 @@ import { promisify } from "node:util";
  * service that starts it at login. The service replaces itself by unpacking
  * the next version beside the others and pointing `current` at it, with
  * `previous` naming the version it replaced. If the new version keeps
- * failing to start, systemd gives up on the service and starts the rollback
- * service, which runs the previous version's `rollback` command: `current`
- * goes back, the failed version is written to `rolled-back` for the service
- * to record, and the service starts again. A new version that keeps running
- * removes `previous` (agent/update.ts).
+ * failing to start, systemd gives up on the service and starts the recovery
+ * service (recover.sh): with `previous` kept it runs that version's
+ * `rollback` command (`current` goes back, the failed version is written to
+ * `rolled-back` for the service to record, the service starts again);
+ * otherwise it waits half a minute and starts the service again, so a
+ * service that fails for another reason keeps being retried. A new version
+ * that has run for two minutes removes `previous`, and each start rewrites
+ * these files when a version changes them (agent/update.ts).
  */
 
 export interface LinuxPaths {
@@ -34,6 +37,9 @@ export const ROLLBACK_NAME = "formicand-agent-rollback.service";
 export const PREVIOUS = "previous";
 /** Beside `current`: the version the rollback went back from, for the service to record as failed. */
 export const ROLLED_BACK = "rolled-back";
+/** Beside `current`: when the version an update put in place first started, while `previous` is kept. */
+export const TRIAL = "trial-started";
+const RECOVER = "recover.sh";
 
 export function linuxPaths(env: NodeJS.ProcessEnv, home: string): LinuxPaths {
   const data = env.XDG_DATA_HOME || join(home, ".local/share");
@@ -94,16 +100,61 @@ WantedBy=default.target
 `;
 }
 
-/** Runs only while an update's previous version is kept, and with that version's own program. */
+/** Started by systemd when the service keeps failing; see recoverScript. */
 export function rollbackUnit(root: string): string {
   return `[Unit]
-Description=Formicand Agent: go back to the version before an update that keeps failing
-ConditionPathExists=${unitPath(join(root, PREVIOUS))}
+Description=Formicand Agent: recover a service that keeps failing to start
 
 [Service]
 Type=oneshot
-ExecStart=${unitWord(node(root, PREVIOUS))} ${unitWord(cli(root, PREVIOUS))} rollback
+ExecStart=/bin/sh ${unitWord(join(root, RECOVER))}
 `;
+}
+
+/**
+ * Goes back with the previous version's own program while an update keeps
+ * it, or else starts the service again after a pause.
+ */
+export function recoverScript(root: string): string {
+  return `#!/bin/sh
+root=${shellQuote(root)}
+if [ -L "$root/${PREVIOUS}" ]; then
+  exec "$root/${PREVIOUS}/node/bin/node" "$root/${PREVIOUS}/app/dist/agent/cli.js" rollback
+fi
+sleep 30
+systemctl --user reset-failed ${SERVICE_NAME}
+exec systemctl --user start ${SERVICE_NAME}
+`;
+}
+
+/**
+ * Writes the command, the two units and the recovery script for `root`,
+ * returning whether a unit changed (so systemd must reload them).
+ */
+export async function writeLinuxFiles(paths: LinuxPaths): Promise<boolean> {
+  await mkdir(dirname(paths.command), { recursive: true });
+  await writeFile(paths.command, launcherScript(paths.root), { mode: 0o755 });
+  await writeFile(join(paths.root, RECOVER), recoverScript(paths.root), { mode: 0o755 });
+  await mkdir(dirname(paths.unit), { recursive: true });
+  let changed = false;
+  for (const [path, text] of [
+    [paths.unit, serviceUnit(paths.root)],
+    [paths.rollback, rollbackUnit(paths.root)]
+  ] as const) {
+    if ((await readOptional(path)) === text) continue;
+    await writeFile(path, text);
+    changed = true;
+  }
+  return changed;
+}
+
+async function readOptional(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
 async function linkedVersion(root: string, link = "current"): Promise<string | undefined> {
@@ -169,17 +220,12 @@ export async function setupLinux(options: {
   const previous = await linkedVersion(paths.root);
   await pointCurrent(paths.root, installed.version);
   // An install by hand settles any update in progress.
-  await rm(join(paths.root, PREVIOUS), { force: true });
-  await rm(join(paths.root, ROLLED_BACK), { force: true });
+  for (const name of [PREVIOUS, ROLLED_BACK, TRIAL]) await rm(join(paths.root, name), { force: true });
   await pruneVersions(
     paths.root,
     [installed.version, previous].filter((name): name is string => name !== undefined)
   );
-  await mkdir(dirname(paths.command), { recursive: true });
-  await writeFile(paths.command, launcherScript(paths.root), { mode: 0o755 });
-  await mkdir(dirname(paths.unit), { recursive: true });
-  await writeFile(paths.unit, serviceUnit(paths.root));
-  await writeFile(paths.rollback, rollbackUnit(paths.root));
+  await writeLinuxFiles(paths);
   const service = await userSystemd(run);
   if (service) {
     await run("systemctl", ["--user", "daemon-reload"]);
@@ -202,13 +248,17 @@ export async function rollbackLinux(options: { appRoot: string; run?: Run }): Pr
   if (!installed) throw new Error("rollback 只能从安装的版本里运行");
   const run = options.run ?? runCommand;
   const failed = await linkedVersion(installed.root);
-  if (failed === undefined || failed === installed.version) return undefined;
-  await writeFile(join(installed.root, ROLLED_BACK), `${failed}\n`);
-  await pointCurrent(installed.root, installed.version);
+  const back = failed !== undefined && failed !== installed.version;
+  if (back) {
+    await writeFile(join(installed.root, ROLLED_BACK), `${failed}\n`);
+    await pointCurrent(installed.root, installed.version);
+  }
+  // Already on this version (an update stopped between its two links): only the service needs starting.
   await rm(join(installed.root, PREVIOUS), { force: true });
+  await rm(join(installed.root, TRIAL), { force: true });
   await run("systemctl", ["--user", "reset-failed", SERVICE_NAME]);
   await run("systemctl", ["--user", "start", SERVICE_NAME]);
-  return failed;
+  return back ? failed : undefined;
 }
 
 async function exists(path: string): Promise<boolean> {

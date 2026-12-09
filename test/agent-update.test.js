@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { promisify } from "node:util";
 import {
+  recoverScript,
   rollbackLinux,
   rollbackUnit,
   serviceUnit,
@@ -105,12 +107,18 @@ test("only a copy its supervisor brings back replaces itself", async (t) => {
       appRoot,
       platform: "linux",
       env: {},
+      home: "/srv/owner",
       cgroup: async () =>
         "0::/user.slice/user-1000.slice/user@1000.service/app.slice/formicand-agent.service\n"
     }),
     {
       kind: "linux",
-      root
+      paths: {
+        root,
+        command: "/srv/owner/.local/bin/formicand-agent",
+        unit: "/srv/owner/.config/systemd/user/formicand-agent.service",
+        rollback: "/srv/owner/.config/systemd/user/formicand-agent-rollback.service"
+      }
     }
   );
   assert.equal((await detectInstallation({ appRoot, platform: "linux", env: {} })).kind, "manual");
@@ -170,16 +178,40 @@ async function linuxPackage(work, version) {
   return readFile(archive);
 }
 
-function linuxUpdater(t, { home, root, github, idle = () => true, version = "0.1.0" }) {
+/** A Linux installation whose command and units live in a user folder beside the install. */
+const linuxInstallation = (root) => {
+  const user = join(root, "..", "user");
+  return {
+    kind: "linux",
+    paths: {
+      root,
+      command: join(user, "bin/formicand-agent"),
+      unit: join(user, "systemd/formicand-agent.service"),
+      rollback: join(user, "systemd/formicand-agent-rollback.service")
+    }
+  };
+};
+
+/** Runs tar and the self-check for real; systemctl calls are only recorded. */
+function linuxExec(systemctl = []) {
+  return async (command, args) => {
+    if (command !== "systemctl") return promisify(execFile)(command, args);
+    systemctl.push(args.join(" "));
+    return { stdout: "", stderr: "" };
+  };
+}
+
+function linuxUpdater(t, { home, root, github, idle = () => true, version = "0.1.0", systemctl }) {
   const restarts = [];
   const updater = new Updater({
     home,
     version,
     repository,
-    installation: { kind: "linux", root },
+    installation: linuxInstallation(root),
     platform: "linux",
     arch: "x64",
     fetch: github.fetch,
+    exec: linuxExec(systemctl),
     idle,
     restart: (code) => restarts.push(code)
   });
@@ -425,8 +457,9 @@ test("Linux setup installs the command and the login service for this user, and 
   assert.match(unit, /^OnFailure=formicand-agent-rollback\.service$/m);
   assert.match(
     await readFile(join(home, ".config/systemd/user/formicand-agent-rollback.service"), "utf8"),
-    / rollback$/m
+    /^ExecStart=\/bin\/sh ".*\/recover\.sh"$/m
   );
+  assert.equal((await lstat(join(root, "recover.sh"))).mode & 0o777, 0o755);
   assert.deepEqual(commands, [
     "systemctl --user show-environment",
     "systemctl --user daemon-reload",
@@ -595,7 +628,8 @@ test("a Linux update keeps the way back until the new version has kept running, 
     home,
     version: "0.1.0",
     repository,
-    installation: { kind: "linux", root },
+    installation: linuxInstallation(root),
+    exec: linuxExec(),
     releasesUrl: "",
     idle: () => true,
     restart: () => assert.fail("no restart")
@@ -613,7 +647,8 @@ test("a Linux update keeps the way back until the new version has kept running, 
     home,
     version: "0.2.0",
     repository,
-    installation: { kind: "linux", root },
+    installation: linuxInstallation(root),
+    exec: linuxExec(),
     releasesUrl: "",
     idle: () => true,
     restart: () => assert.fail("no restart"),
@@ -621,6 +656,7 @@ test("a Linux update keeps the way back until the new version has kept running, 
   });
   t.after(() => kept.close());
   await kept.open();
+  assert.ok(Date.parse((await readFile(join(root, "trial-started"), "utf8")).trim()) <= Date.now());
   await until(() => {
     try {
       execFileSync("test", ["-L", join(root, "previous")]);
@@ -629,15 +665,103 @@ test("a Linux update keeps the way back until the new version has kept running, 
       return true;
     }
   });
+
+  // Several short runs add up: a start after the trial time has passed drops it at once.
+  execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
+  await writeFile(join(root, "trial-started"), new Date(Date.now() - 60_000).toISOString());
+  const later = new Updater({
+    home,
+    version: "0.2.0",
+    repository,
+    installation: linuxInstallation(root),
+    exec: linuxExec(),
+    releasesUrl: "",
+    idle: () => true,
+    restart: () => assert.fail("no restart"),
+    confirmMs: 30_000
+  });
+  t.after(() => later.close());
+  await later.open();
+  await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
+  await assert.rejects(lstat(join(root, "trial-started")), { code: "ENOENT" });
+
+  // A rollback that finds this version already current only starts the service again.
+  execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "current")]);
+  execFileSync("ln", ["-sfn", join("versions", "0.1.0"), join(root, "previous")]);
+  commands.length = 0;
+  assert.equal(
+    await rollbackLinux({
+      appRoot: join(root, "versions", "0.1.0", "app"),
+      run: async (command, args) => {
+        commands.push([command, ...args].join(" "));
+      }
+    }),
+    undefined
+  );
+  await assert.rejects(lstat(join(root, "previous")), { code: "ENOENT" });
+  assert.deepEqual(commands, [
+    "systemctl --user reset-failed formicand-agent.service",
+    "systemctl --user start formicand-agent.service"
+  ]);
 });
 
-test("the rollback service runs the previous version only while one is kept", () => {
+test("each start writes the units and scripts this version needs, reloading systemd only on a change", async (t) => {
+  const work = await temporary(t);
+  const root = join(work, "install");
+  await linuxInstall(root, "0.1.0");
+  const systemctl = [];
+  const open = async () => {
+    const updater = new Updater({
+      home: join(work, "home"),
+      version: "0.1.0",
+      repository,
+      installation: linuxInstallation(root),
+      exec: linuxExec(systemctl),
+      releasesUrl: "",
+      idle: () => true,
+      restart: () => assert.fail("no restart")
+    });
+    t.after(() => updater.close());
+    await updater.open();
+  };
+  await open();
+  assert.deepEqual(systemctl, ["--user daemon-reload"]);
+  const { paths } = linuxInstallation(root);
+  assert.equal(await readFile(paths.unit, "utf8"), serviceUnit(root));
+  assert.equal(await readFile(paths.rollback, "utf8"), rollbackUnit(root));
+  assert.equal(await readFile(join(root, "recover.sh"), "utf8"), recoverScript(root));
+  await open();
+  assert.deepEqual(systemctl, ["--user daemon-reload"]);
+});
+
+test("a service that keeps failing goes back while an update keeps the previous version, and is retried otherwise", async (t) => {
   // systemd would expand $ and % in a path.
   assert.match(serviceUnit("/srv/o$x%y"), /^ExecStart="\/srv\/o\$\$x%%y\/current\/node\/bin\/node"/m);
-  const unit = rollbackUnit("/srv/owner/.local/share/formicand-agent");
-  assert.match(unit, /^ConditionPathExists=\/srv\/owner\/\.local\/share\/formicand-agent\/previous$/m);
-  assert.match(
-    unit,
-    /^ExecStart="\/srv\/owner\/\.local\/share\/formicand-agent\/previous\/node\/bin\/node" ".*\/previous\/app\/dist\/agent\/cli\.js" rollback$/m
+  assert.match(serviceUnit("/srv/owner"), /^OnFailure=formicand-agent-rollback\.service$/m);
+  assert.match(rollbackUnit("/srv/o$x"), /^ExecStart=\/bin\/sh "\/srv\/o\$\$x\/recover\.sh"$/m);
+  // The script itself, run with stand-ins for the previous version's program and systemctl.
+  const work = await temporary(t);
+  const root = join(work, "it's here");
+  await mkdir(join(root, "versions", "0.1.0", "node", "bin"), { recursive: true });
+  await mkdir(join(work, "bin"));
+  const log = join(work, "log");
+  await writeFile(
+    join(root, "versions", "0.1.0", "node", "bin", "node"),
+    `#!/bin/sh\necho "previous $*" >> '${log}'\n`,
+    { mode: 0o755 }
   );
+  await writeFile(join(work, "bin", "systemctl"), `#!/bin/sh\necho "systemctl $*" >> '${log}'\n`, {
+    mode: 0o755
+  });
+  await writeFile(join(work, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+  await writeFile(join(root, "recover.sh"), recoverScript(root));
+  const env = { ...process.env, PATH: `${join(work, "bin")}:${process.env.PATH}` };
+  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
+  execFileSync("ln", ["-s", join("versions", "0.1.0"), join(root, "previous")]);
+  execFileSync("/bin/sh", [join(root, "recover.sh")], { env });
+  assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
+    "systemctl --user reset-failed formicand-agent.service",
+    "systemctl --user start formicand-agent.service",
+    `previous ${join(root, "previous", "app", "dist", "agent", "cli.js")} rollback`
+  ]);
 });

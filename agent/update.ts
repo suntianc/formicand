@@ -13,6 +13,7 @@ import {
   rm,
   writeFile
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -20,11 +21,15 @@ import { promisify } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import {
   installedVersion,
+  linuxPaths,
+  type LinuxPaths,
   pointCurrent,
   PREVIOUS,
   pruneVersions,
   ROLLED_BACK,
-  SERVICE_NAME
+  SERVICE_NAME,
+  TRIAL,
+  writeLinuxFiles
 } from "./linux-install.js";
 
 /**
@@ -177,7 +182,7 @@ export function newestRelease(
 
 /** How this copy can put a new version in place, or why it cannot. */
 export type Installation =
-  | { kind: "linux"; root: string }
+  | { kind: "linux"; paths: LinuxPaths }
   | { kind: "mac"; bundle: string; requirement: string; appPid: number }
   | { kind: "windows"; root: string }
   | { kind: "manual"; reason: string };
@@ -223,6 +228,7 @@ export async function detectInstallation(options: {
   exec?: Exec;
   /** This process's control groups, which name the systemd unit that started it; read from /proc by default. */
   cgroup?: () => Promise<string | undefined>;
+  home?: string;
 }): Promise<Installation> {
   const { appRoot, platform, env } = options;
   if (platform === "linux") {
@@ -234,7 +240,10 @@ export async function detectInstallation(options: {
     if (!groups?.includes(`/${SERVICE_NAME}`))
       return { kind: "manual", reason: "不是由 systemd 用户服务启动的" };
     if (!(await writable(installed.root))) return { kind: "manual", reason: "安装目录不可写" };
-    return { kind: "linux", root: installed.root };
+    return {
+      kind: "linux",
+      paths: { ...linuxPaths(env, options.home ?? homedir()), root: installed.root }
+    };
   }
   if (platform === "darwin") {
     if (!appRoot.endsWith(".app/Contents/Resources/app"))
@@ -283,18 +292,21 @@ export async function detectInstallation(options: {
 /**
  * Runs detached once the service has exited ($1 the App's pid, $2 the App,
  * $3 the staging folder, $4 the archive, $5 the failure record, $6 the
- * version): waits up to two minutes for the App to quit, swaps the bundles by
- * rename and opens the new App, which starts the new service. If the App does
- * not quit, or the swap fails, it keeps (or puts back) the old App, records
- * the version so it is not tried again on its own, and opens the old App.
+ * version): waits for the App to quit, swaps the bundles by rename and opens
+ * the new App, which starts the new service. If the swap fails it puts the
+ * old App back, records the version so it is not tried again on its own, and
+ * opens the old App. An App still running after two minutes keeps its
+ * bundle: the version is recorded, the staging folder goes, and the old App
+ * is opened again once it does quit.
  */
 export const MAC_SWAP_SCRIPT = [
   "waited=0",
   'while s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s#Z}" = "$s" ]; do',
   "  waited=$((waited + 1))",
-  '  if [ "$waited" -gt 1200 ]; then printf \'%s\\n\' "$6" > "$5"; rm -rf "$3"; exit 1; fi',
+  '  if [ "$waited" = 1200 ]; then printf \'%s\\n\' "$6" > "$5"; rm -rf "$3"; fi',
   "  sleep 0.1",
   "done",
+  'if [ "$waited" -ge 1200 ]; then exec /usr/bin/open "$2"; fi',
   'if mv "$2" "$3/previous.app"; then',
   '  if mv "$3/Formicand Agent.app" "$2"; then',
   '    rm -f "$4"',
@@ -385,6 +397,8 @@ export class Updater {
   private downloaded: { version: string; file: string } | undefined;
   /** Set once a version starts going in place; nothing else is put in place after it. */
   private applying = false;
+  /** One-off timers besides the check schedule, cleared on close. */
+  private readonly timers = new Set<NodeJS.Timeout>();
   private readonly abort = new AbortController();
   private readonly platform: NodeJS.Platform;
   private readonly arch: string;
@@ -403,6 +417,16 @@ export class Updater {
     this.releasesUrl =
       options.releasesUrl ??
       `https://api.github.com/repos/${options.repository.owner}/${options.repository.repo}/releases?per_page=20`;
+  }
+
+  /** Runs `run` once after `ms` unless the updater has closed by then. */
+  private later(run: () => void, ms: number) {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      if (!this.closed) run();
+    }, ms);
+    timer.unref();
+    this.timers.add(timer);
   }
 
   private get updates() {
@@ -434,7 +458,11 @@ export class Updater {
     }
     await this.settleAttempt();
     await this.clearLeftovers();
-    if (this.options.installation.kind !== "manual" && this.releasesUrl) this.schedule(FIRST_CHECK_MS);
+    const installation = this.options.installation;
+    // A version may change the units and scripts setup wrote; an update brings those changes too.
+    if (installation.kind === "linux" && (await writeLinuxFiles(installation.paths)))
+      await this.exec("systemctl", ["--user", "daemon-reload"]);
+    if (installation.kind !== "manual" && this.releasesUrl) this.schedule(FIRST_CHECK_MS);
   }
 
   /** A version recorded as going in place that this copy is not running, or that Linux rolled back, failed. */
@@ -447,20 +475,29 @@ export class Updater {
     }
     const installation = this.options.installation;
     if (installation.kind !== "linux") return;
-    const rolledBack = (await readOptional(join(installation.root, ROLLED_BACK)))?.trim();
+    const root = installation.paths.root;
+    const rolledBack = (await readOptional(join(root, ROLLED_BACK)))?.trim();
     if (rolledBack) {
       await this.recordFailure(rolledBack, `新版本 ${rolledBack} 起不来，已退回 ${this.options.version}`);
-      await rm(join(installation.root, ROLLED_BACK), { force: true });
+      await rm(join(root, ROLLED_BACK), { force: true });
     }
-    // A new version that keeps running for a while no longer needs the way back.
-    if (await present(join(installation.root, PREVIOUS))) {
-      const confirm = setTimeout(() => {
-        rm(join(installation.root, PREVIOUS), { force: true }).catch((error: unknown) => {
+    // A new version that has run for a while, over one start or several, no longer needs the way back.
+    if (!(await present(join(root, PREVIOUS)))) return;
+    const confirmMs = this.options.confirmMs ?? CONFIRM_MS;
+    const since = Date.parse((await readOptional(join(root, TRIAL)))?.trim() ?? "");
+    if (Number.isNaN(since)) await writeFile(join(root, TRIAL), `${new Date().toISOString()}\n`);
+    const left = Number.isNaN(since) ? confirmMs : confirmMs - (Date.now() - since);
+    const confirm = async () => {
+      await rm(join(root, PREVIOUS), { force: true });
+      await rm(join(root, TRIAL), { force: true });
+    };
+    if (left <= 0) await confirm();
+    else
+      this.later(() => {
+        confirm().catch((error: unknown) => {
           console.error(`[update] 清除退回记录失败：${errorText(error)}`);
         });
-      }, this.options.confirmMs ?? CONFIRM_MS);
-      confirm.unref();
-    }
+      }, left);
   }
 
   private async recordFailure(version: string, message: string) {
@@ -475,9 +512,9 @@ export class Updater {
     const installation = this.options.installation;
     if (installation.kind === "linux") {
       // Unfinished unpacks only; the version this one replaced stays for going back.
-      const versions = await readdir(join(installation.root, "versions"));
+      const versions = await readdir(join(installation.paths.root, "versions"));
       await pruneVersions(
-        installation.root,
+        installation.paths.root,
         versions.filter((name) => !name.startsWith("."))
       );
     } else if (installation.kind === "mac") {
@@ -728,11 +765,11 @@ export class Updater {
     this.applying = true;
     this.state = "installing";
     clearTimeout(this.timer);
-    setTimeout(() => {
+    this.later(() => {
       this.apply(version, file).catch((error: unknown) => {
         this.fail(version, error);
       });
-    }, delayMs).unref();
+    }, delayMs);
   }
 
   private fail(version: string, error: unknown) {
@@ -761,7 +798,8 @@ export class Updater {
   private async apply(version: string, file: string) {
     const installation = this.options.installation;
     if (installation.kind === "linux") {
-      const versions = join(installation.root, "versions");
+      const root = installation.paths.root;
+      const versions = join(root, "versions");
       const partial = join(versions, `.${version}.partial`);
       await rm(partial, { recursive: true, force: true });
       await mkdir(partial, { recursive: true });
@@ -770,13 +808,14 @@ export class Updater {
       await rm(join(versions, version), { recursive: true, force: true });
       await rename(partial, join(versions, version));
       await this.selfCheck(join(versions, version, "node/bin/node"), join(versions, version, "app"), version);
-      const running = basename(await readlink(join(installation.root, "current")));
+      const running = basename(await readlink(join(root, "current")));
       await this.recordAttempt(version);
       // The way back if the new version keeps failing to start; see linux-install.ts.
-      await pointCurrent(installation.root, running, PREVIOUS);
-      await pointCurrent(installation.root, version);
+      await rm(join(root, TRIAL), { force: true });
+      await pointCurrent(root, running, PREVIOUS);
+      await pointCurrent(root, version);
       // The new version and the one it replaces; older ones go.
-      await pruneVersions(installation.root, [version, running]);
+      await pruneVersions(root, [version, running]);
       await rm(file, { force: true });
       console.log(`[update] 已换上 ${version}，服务重启`);
       this.options.restart(0);
@@ -831,9 +870,9 @@ export class Updater {
       // The setup program stops this service and its tray program, replaces them and starts the tray again.
       await this.launch(file, ["/S"]);
       console.log(`[update] 正在安装 ${version}`);
-      setTimeout(() => {
+      this.later(() => {
         this.fail(version, new Error("安装程序没有完成"));
-      }, SETUP_MS).unref();
+      }, SETUP_MS);
     }
   }
 
@@ -845,6 +884,8 @@ export class Updater {
   close() {
     this.closed = true;
     clearTimeout(this.timer);
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
     this.abort.abort();
   }
 }
