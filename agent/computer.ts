@@ -12,6 +12,9 @@ import { ComputerUse, type ComputerDriver } from "../src/kit/computer/computer-u
 /** The brain is the one caller; window sessions are held in its name. */
 export const BRAIN_TASK = "brain";
 
+/** On Linux, computer-use-linux (agent-sh) from PATH operates the desktop session. */
+const LINUX_COMMAND = "computer-use-linux";
+
 /** The app folder, whose dist/src/gui holds the native window helpers built with it. */
 const APP_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -23,7 +26,14 @@ const APP_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export function openComputer(home: string, driver?: ComputerDriver): ComputerUse {
   const computer = new ComputerUse(
     driver ??
-      createComputerPlatform(APP_ROOT, undefined, undefined, undefined, join(home, "cua-driver")).driver
+      createComputerPlatform(
+        APP_ROOT,
+        undefined,
+        undefined,
+        undefined,
+        join(home, "cua-driver"),
+        LINUX_COMMAND
+      ).driver
   );
   // Nothing else has to connect first: the service runs on the desktop it operates.
   computer.connect(true);

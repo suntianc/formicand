@@ -106,6 +106,48 @@ const APPLICATION_NAMES = new Map<string, Category>(
   })
 );
 
+/**
+ * Linux windows are named by app ID (Wayland) or WM class (X11), lower case; the driver also marks
+ * any window it finds a terminal program behind. The last dot segment of an app ID is matched too.
+ */
+const LINUX_APPLICATIONS = new Map<string, Category>(
+  Object.entries({
+    "org.gnome.terminal": "terminal",
+    "gnome-terminal-server": "terminal",
+    "org.gnome.console": "terminal",
+    kgx: "terminal",
+    "org.gnome.ptyxis": "terminal",
+    "org.kde.konsole": "terminal",
+    konsole: "terminal",
+    kitty: "terminal",
+    alacritty: "terminal",
+    "org.wezfurlong.wezterm": "terminal",
+    foot: "terminal",
+    footclient: "terminal",
+    xterm: "terminal",
+    urxvt: "terminal",
+    "xfce4-terminal": "terminal",
+    tilix: "terminal",
+    "com.gexperts.tilix": "terminal",
+    terminator: "terminal",
+    "com.mitchellh.ghostty": "terminal",
+    "com.system76.cosmicterm": "terminal",
+    "org.keepassxc.keepassxc": "passwords",
+    keepassxc: "passwords",
+    "1password": "passwords",
+    bitwarden: "passwords",
+    "com.bitwarden.desktop": "passwords",
+    "org.gnome.seahorse.application": "keychain",
+    seahorse: "keychain",
+    "org.kde.kwalletmanager5": "keychain",
+    "org.kde.kwalletmanager": "keychain",
+    "polkit-gnome-authentication-agent-1": "authorization",
+    "org.kde.polkit-kde-authentication-agent-1": "authorization",
+    "gcr-prompter": "authorization",
+    "org.gnome.shell.portal-helper": "authorization"
+  })
+);
+
 const FORMICAND_BUNDLE = "io.github.suntianc.formicand";
 /** The personal Agent's own programs, which may run outside an app bundle; matched by name on every platform. */
 const AGENT_PROGRAMS = new Set(["formicand agent", "formicand-agent-menu", "formicand-agent-host"]);
@@ -128,6 +170,15 @@ function category(window: { bundleId: string; application: string }): Category |
   const bundle = window.bundleId.toLowerCase();
   if (bundle === FORMICAND_BUNDLE || bundle.startsWith(FORMICAND_BUNDLE + ".")) return "formicand";
   if (AGENT_PROGRAMS.has(executable(window.application))) return "formicand";
+  if (bundle.startsWith("linux-terminal:")) return "terminal";
+  if (bundle.startsWith("linux:")) {
+    const application = bundle.slice("linux:".length);
+    return (
+      LINUX_APPLICATIONS.get(application) ??
+      LINUX_APPLICATIONS.get(application.split(".").at(-1) ?? "") ??
+      (application.startsWith("formicand") ? "formicand" : undefined)
+    );
+  }
   // Windows identities look like win:<pid>:<started>:<thread>:<class>; the application is the executable.
   if (bundle.startsWith("win:")) {
     const windowClass = bundle.split(":").slice(4).join(":");
@@ -150,6 +201,7 @@ export function blockedApplicationReason(app: string) {
   const found =
     category({ bundleId: name, application: name }) ??
     WINDOWS_EXECUTABLES.get(name) ??
+    LINUX_APPLICATIONS.get(name) ??
     APPLICATION_NAMES.get(name);
   return found && LABELS[found];
 }
