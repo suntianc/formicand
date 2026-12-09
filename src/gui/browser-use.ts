@@ -24,7 +24,7 @@ import {
   type BrowserObservationMode,
   type BrowserOperation
 } from "./browser-contracts.js";
-import { maxDownloadBytes, saveTaskDownload } from "./task-download.js";
+import { maxDownloadBytes, saveTaskDownload } from "../kit/browser/task-download.js";
 
 export interface BrowserUseOptions {
   taskDirectory: string;

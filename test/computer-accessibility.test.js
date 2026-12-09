@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PNG } from "pngjs";
 import { setTimeout as delay } from "node:timers/promises";
-import { ComputerUse, ComputerUseError, computerAction } from "../dist/src/gui/computer-use.js";
+import { ComputerUse, ComputerUseError, computerAction } from "../dist/src/kit/computer/computer-use.js";
 
 const target = {
   pid: 100,

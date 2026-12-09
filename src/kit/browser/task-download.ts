@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
-import { BrowserUseError } from "./browser-contracts.js";
+import { BrowserUseError } from "./browser-error.js";
 
 export const maxDownloadBytes = 20 * 1024 * 1024;
 

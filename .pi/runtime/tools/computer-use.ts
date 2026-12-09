@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { RuntimeToolResult } from "../helpers.ts";
 import { errorMessage } from "../helpers.ts";
-import { supportsWindowsBrowserHandoff } from "../../../dist/src/platform/windows-browser-handoff.js";
+import { supportsWindowsBrowserHandoff } from "../../../dist/src/kit/browser/handoff-locations.js";
 import { createVisualFeedback } from "./visual-feedback.ts";
 import { createComputerView, type ViewRequest } from "./computer-view.ts";
 

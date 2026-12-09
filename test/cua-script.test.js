@@ -4,7 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CuaScriptController, CUA_SCRIPT_LIMITS } from "../dist/src/tools/cua-script.js";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 
 const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const imageRef = "img_11111111-1111-4111-8111-111111111111";

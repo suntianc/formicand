@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedApplicationReason, blockedWindowReason } from "../dist/src/security/window-blocklist.js";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { blockedApplicationReason, blockedWindowReason } from "../dist/src/kit/computer/window-blocklist.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 
 const terminal = {
   pid: 11,

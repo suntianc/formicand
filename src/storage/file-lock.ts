@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, stat, writeFile, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { isWindowsSharingError } from "../platform/replace-open-file.js";
+import { isWindowsSharingError } from "../kit/replace-open-file.js";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 

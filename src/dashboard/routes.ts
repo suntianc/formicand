@@ -24,7 +24,7 @@ import { MainRequestSnapshotError } from "../storage/main-request-store.js";
 import { InputStore } from "../workspace/input-store.js";
 import { handleUploadRequest } from "./upload-routes.js";
 import { handleComputerRequest } from "./computer-routes.js";
-import type { ComputerUse } from "../gui/computer-use.js";
+import type { ComputerUse } from "../kit/computer/computer-use.js";
 
 import type { createWebSearchSettings } from "./web-search-settings.js";
 import type { createModelSettings } from "./model-settings.js";

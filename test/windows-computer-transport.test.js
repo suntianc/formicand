@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WindowsComputerTransport } from "../dist/src/gui/windows-transport.js";
-import { ComputerUse } from "../dist/src/gui/computer-use.js";
+import { WindowsComputerTransport } from "../dist/src/kit/computer/windows-transport.js";
+import { ComputerUse } from "../dist/src/kit/computer/computer-use.js";
 
 function fixture() {
   const source = `const rl=require("node:readline").createInterface({input:process.stdin});

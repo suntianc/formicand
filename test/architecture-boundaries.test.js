@@ -51,6 +51,16 @@ async function applicationReports(filePath, source) {
   return result.messages.filter((message) => message.ruleId === "formicand/application-boundary");
 }
 
+test("GUI drivers remain independent of application persistence and CLI hosts", async () => {
+  for (const target of ["../../dashboard/routes.js", "../../cli/formicand.js"]) {
+    assert.equal(
+      (await applicationReports("src/kit/computer/macos-driver.ts", `import { example } from "${target}";`))
+        .length,
+      1
+    );
+  }
+});
+
 test("capability packages, Formicand and the personal Agent never import each other", async () => {
   const cases = [
     // Capability packages import only capability packages.
@@ -120,15 +130,6 @@ test("HTTP routers cannot launch processes and run orchestration cannot write HT
       .length,
     0
   );
-});
-
-test("GUI drivers remain independent of application persistence and CLI hosts", async () => {
-  for (const target of ["../dashboard/routes.js", "../cli/formicand.js"]) {
-    assert.equal(
-      (await imports("src/gui/macos-driver.ts", `import { example } from "${target}";`)).length,
-      1
-    );
-  }
 });
 
 test("Pi runtime imports are rejected outside the allowed areas", async () => {

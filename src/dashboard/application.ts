@@ -55,9 +55,9 @@ import { ProjectDataRuntime } from "../workspace/project-data-service.js";
 import { createProjectDevelopmentService } from "./project-development-service.js";
 import { createSubagentBackend } from "./subagent-backend.js";
 import { attachmentGrants } from "../workspace/attachment-capabilities.js";
-import { ComputerUse, ComputerUseError } from "../gui/computer-use.js";
-import type { ComputerDriver } from "../gui/computer-use.js";
-import { createComputerPlatform } from "../platform/computer-use.js";
+import { ComputerUse, ComputerUseError } from "../kit/computer/computer-use.js";
+import type { ComputerDriver } from "../kit/computer/computer-use.js";
+import { createComputerPlatform } from "../kit/computer/computer-platform.js";
 
 import { createTaskConversationService } from "./task-conversation-service.js";
 import { createComputerHostRequest } from "./computer-host-service.js";

@@ -1,8 +1,8 @@
 import { release } from "node:os";
 import { resolve } from "node:path";
-import { ComputerUseError, type ComputerDriver } from "../gui/computer-use.js";
-import { MacComputerDriver } from "../gui/macos-driver.js";
-import { WindowsComputerDriver, unavailable } from "../gui/windows-driver.js";
+import { ComputerUseError, type ComputerDriver } from "./computer-use.js";
+import { MacComputerDriver } from "./macos-driver.js";
+import { WindowsComputerDriver, unavailable } from "./windows-driver.js";
 
 export function createComputerPlatform(
   projectRoot: string,

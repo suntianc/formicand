@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ComputerUse, computerAction } from "../dist/src/gui/computer-use.js";
+import { ComputerUse, computerAction } from "../dist/src/kit/computer/computer-use.js";
 
 const target = {
   pid: 100,

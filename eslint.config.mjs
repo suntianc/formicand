@@ -281,7 +281,10 @@ export default [
     files: ["src/**/*.ts", ".pi/**/*.ts"],
     ignores: [
       "src/platform/**",
-      "src/gui/macos-driver.ts",
+      "src/kit/computer/macos-driver.ts",
+      "src/kit/computer/computer-platform.ts",
+      "src/kit/browser/handoff-locations.ts",
+      "src/kit/replace-open-file.ts",
       "src/kit/shell-tools.ts",
       "src/runtime/agent-wake.ts",
       "src/runtime/process-identity.ts",

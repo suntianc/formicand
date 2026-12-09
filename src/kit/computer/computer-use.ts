@@ -4,7 +4,7 @@ import { waitForObservation } from "./computer-wait.js";
 import { dispatchComputerAction, abortAfterDispatch } from "./computer-dispatch.js";
 import { ComputerSharing, includesWindow } from "./computer-sharing.js";
 import { randomUUID } from "node:crypto";
-import { blockedApplicationReason, blockedWindowReason } from "../security/window-blocklist.js";
+import { blockedApplicationReason, blockedWindowReason } from "./window-blocklist.js";
 import { computerAction, ComputerUseError } from "./computer-action.js";
 import {
   accessibilityObservation,

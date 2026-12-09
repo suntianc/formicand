@@ -28,7 +28,7 @@ scripts/                构建、打包、开发启动、测试和文档检查
 src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
-src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录；session/ 是上下文换窗：交接摘要请求、交接页（各应用传入自己的记录）、清旧工具结果和大结果存档，由各自的 Pi 扩展注册；另有按本机挑选命令工具（shell-tools）、找出工具调用里写到某个目录的路径（path-mentions）和拒绝按进程名杀进程（process-kill），两个应用的工具守卫共用；web/ 是联网搜索和读网页（Exa，结果去掉密钥用 redact），memory/ 是按目录存的记忆文件和索引（Formicand 分用户级和项目级两个目录，personal Agent 只有一个），skills/ 是在给定目录里找技能、写给模型的技能目录和 load_skill，mcp/ 是 MCP 服务条目的格式校验、读写 mcpServers 文件和 {{secret:LABEL}} 密钥占位，replace-file 是先写旁边的文件再整体替换，skill-frontmatter 读技能和记忆文件开头的设置，tool 是工具的通用接口
+src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录；session/ 是上下文换窗：交接摘要请求、交接页（各应用传入自己的记录）、清旧工具结果和大结果存档，由各自的 Pi 扩展注册；另有按本机挑选命令工具（shell-tools）、找出工具调用里写到某个目录的路径（path-mentions）和拒绝按进程名杀进程（process-kill），两个应用的工具守卫共用；web/ 是联网搜索和读网页（Exa，结果去掉密钥用 redact），memory/ 是按目录存的记忆文件和索引（Formicand 分用户级和项目级两个目录，personal Agent 只有一个），skills/ 是在给定目录里找技能、写给模型的技能目录和 load_skill，mcp/ 是 MCP 服务条目的格式校验、读写 mcpServers 文件和 {{secret:LABEL}} 密钥占位，replace-file 是先写旁边的文件再整体替换，skill-frontmatter 读技能和记忆文件开头的设置，tool 是工具的通用接口；computer/ 是窗口观察和操作（窗口会话、Mac 和 Windows 驱动、按平台装配驱动、禁止名单），browser/ 是浏览器扩展接管的接收端、本机通信宿主和下载保存
 agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status|pair|chat），数据在 ~/.formicand-agent。pair 向运行中的服务要配对码：本机长期 X25519 公钥、5 分钟内有效的一次性口令、Tailscale 机器名，终端里同时画出二维码
 agent/native/           personal Agent 的原生程序：macOS 用 Swift 存取钥匙串（formicand-agent-host），菜单栏图标 formicand-agent-menu 点开配对窗口（agent/window/ 的页面，经本机通道向服务要数据，--background 只显示图标）；Windows 用 C# 调系统数据保护，托盘图标 formicand-agent-menu.exe 用 WebView2 打开同一个页面（构建时按版本和 SHA-512 从 nuget.org 下载 WebView2 SDK，缓存在 .tmp/webview2）。由 npm run build:agent-host 编到 dist/agent/native；Linux 用 secret-tool，没有钥匙串时（含 FORMICAND_AGENT_SECRET_STORE=file）存成只有本用户可读的文件。node dist/agent/cli.js model set|show 设置和查看模型连接，Key 不落 model.json
 agent/brain/            personal Agent 的大脑：服务拉起并看管一个 Pi 进程（RPC 模式，--continue 接着 ~/.formicand-agent/brain/sessions 里最新的会话），进程崩了从 1 秒起翻倍等待后重启，换模型等当前一轮结束再重启；所有消息排队进这一个会话，外面套 <message from via at> 标明来源和时间。模型和 Key 经环境变量交给 extension.ts 注册，Key 读完就从环境里删掉；上下文快满时用能力包的换窗交接，交接页是模型写的总结加收到的原话；不加载 Pi 自己发现的扩展、技能和上下文文件。工具是 Pi 自带的命令行和读、改、写、搜索文件（命令从 brain/work 开始），加上能力包的联网搜索、读网页，memory.ts 的记忆（数据目录 memory/ 下一级，索引在每次进程启动时放进系统提示词，换窗时写进交接页），skills.ts 的已装技能（数据目录 skills/，技能目录随进程启动放进系统提示词，load_skill 读全文），mcp.ts 接已装的 MCP 服务（数据目录 mcp.json，密钥是占位，值在钥匙串里，经环境变量交给扩展填进去后删掉）；setup-tools.ts 的 install_skill、remove_skill、add_mcp_server、remove_mcp_server 只向服务提申请（agent/proposals.ts：技能文件夹在提出时复制到 staging/，答复前什么都不改，申请只存在内存里，60 分钟过期），chat 由程序打出申请内容（proposal-card.ts），主人在 chat 里答 y/n，密钥输入时不显示、随答复直交服务；确认后服务改好、让大脑重启，再把答复作为主人的消息（via="confirmation"）发给大脑；guard.ts 对命令和文件工具拒绝点名数据目录（绝对路径、~ 和 $HOME 写法、从 work 往上的 .. 路径、本应用的名字）和按进程名杀进程的调用，已装技能可读可运行、编辑和写入工具不能改（命令行改它拦不住），不是沙箱。服务接口 GET /brain、GET /brain/events（每行一个 JSON 的事件流，含每次用工具和申请的提出与答复）、POST /brain/messages、POST /brain/stop（停下正在跑的这一轮）、GET /proposals、POST /proposals、POST /proposals/:id/answer，chat 命令走这几个接口，Ctrl+C 停下这一轮
@@ -36,7 +36,7 @@ src/tools/              文件、命令、后台任务等工具的实现（联�
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配
 src/domain/             领域类型
-src/gui/、src/security/ 浏览器、窗口操作和执行权限
+src/gui/、src/security/ 独立浏览器、窗口操作的原生小程序和执行权限（窗口操作和浏览器接管的代码在 src/kit/）
 scripts/browser-handoff/extension/  两个平台共用的浏览器扩展，_locales/ 保存界面翻译；browser-extension/ 保留 macOS 加载入口
 desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome 应用商店版和随包扩展的本机通信宿主
 scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项；安装、卸载前停止从安装目录启动的进程（包括退出窗口后常驻的后端），卸载有文件删不掉时保留卸载登记并返回失败
@@ -46,7 +46,7 @@ scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
 scripts/windows-package-dependencies.mjs  Windows 目录包中纯 JS 依赖的 ASAR 归档与模块入口
-src/platform/computer-use.ts 执行后端按平台装配窗口驱动
+src/kit/computer/computer-platform.ts 按平台装配窗口驱动
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
 .pi/runtime/            Pi 生命周期装配、进程命名和按领域分的工具
@@ -76,7 +76,7 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 | 桌面动效                   | [播放选择](../web/assets/ui/native-motion.js)、[动效桥](../desktop/motion.cjs)、[macOS 图层](../desktop/motion.mm)、[Windows 图层](../desktop/windows-motion/motion.cpp)                                                                                                                                                                                       |
 | 桌面窗口、IPC、退出        | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[标题栏主题](../desktop/system-theme.cjs)、[三端窗口策略](../desktop/window-policy.cjs)                                                                                                                                                                                                        |
 | 后端与维护入口             | [桌面后端](../src/cli/backend.ts)、[项目台账维护](../scripts/project-data.mjs)                                                                                                                                                                                                                                                                                 |
-| 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/gui/computer-use.ts)、[Windows 标签页交接](../src/gui/browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts)                                                       |
+| 浏览器和窗口操作           | [browser-use](../src/gui/browser-use.ts)、[computer-use](../src/kit/computer/computer-use.ts)、[Windows 标签页交接](../src/kit/browser/windows-browser-handoff.ts)、[浏览器扩展](../scripts/browser-handoff/extension/manifest.json)、[输入格式](../src/gui/browser-contracts.ts)、[Pi 工具](../.pi/runtime/tools/browser-use.ts)                              |
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                                                                       |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                                                                           |
 
@@ -86,11 +86,11 @@ Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 
 
 工作页的 [后端连接](../web/assets/controllers/work-backend.js) 维护目录事件和轮询。[会话视图](../web/assets/controllers/conversation-view.js) 调用 [轮次渲染和缓存](../web/assets/controllers/conversation-rounds.js)、[虚拟滚动](../web/assets/controllers/conversation-viewport.js) 与 [流式更新](../web/assets/controllers/conversation-stream-view.js)。[文件抽屉](../web/assets/controllers/artifact-controller.js) 持有当前任务的预览状态，[内容渲染](../web/assets/controllers/artifact-preview-content.js) 和 [抽屉交互](../web/assets/controllers/artifact-drawer-interactions.js) 分别处理文件格式和用户操作。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 展示当前后端的卡片和资源读数，[观测数据](../web/assets/controllers/observe-data.js) 复用其会话和目录事件。
 
-[项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询与票据写入逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/gui/computer-use.ts) 管理授权与操作队列，[观察](../src/gui/computer-observation.ts)、[等待](../src/gui/computer-wait.ts) 和 [动作投递](../src/gui/computer-dispatch.ts) 在该队列内执行。
+[项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询与票据写入逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/kit/computer/computer-use.ts) 管理授权与操作队列，[观察](../src/kit/computer/computer-observation.ts)、[等待](../src/kit/computer/computer-wait.ts) 和 [动作投递](../src/kit/computer/computer-dispatch.ts) 在该队列内执行。
 
-两端的接收端共用[后台输入格式](../src/gui/browser-handoff-input.ts)及[上传和下载处理](../src/gui/browser-handoff-files.ts)。Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识；扩展和客户端都不提供结束控制，停 Agent 靠停任务。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
+两端的接收端共用[后台输入格式](../src/kit/browser/browser-handoff-input.ts)及[上传和下载处理](../src/kit/browser/browser-handoff-files.ts)。Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识；扩展和客户端都不提供结束控制，停 Agent 靠停任务。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
 
-macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩展和 Chrome 应用商店版的 Native Messaging 来源。macOS 的[通信宿主](../src/gui/browser-handoff-host.ts)也校验调用来源。
+macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩展和 Chrome 应用商店版的 Native Messaging 来源。macOS 的[通信宿主](../src/kit/browser/browser-handoff-host.ts)也校验调用来源。
 
 改的时候：
 
@@ -102,13 +102,13 @@ macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩
 
 三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper 和 Cua Driver；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
 
-Windows 安装包的 [窗口驱动](../src/gui/windows-driver.ts) 通过私有管道绑定目标。原生适配器保留窗口身份、关闭通知和显式还原；[Cua Driver 客户端](../src/gui/windows-helper/src/cua.rs) 通过 stdio MCP 获取目标截图与辅助功能树，并以后台模式投递输入。会话释放时回收驱动及其子进程。同一适配器显示可拖动的会话状态悬浮框，并在 Cua 动作回执后绘制虚拟光标。构建脚本校验固定版 Windows x64 产物与许可证的 SHA-256。
+Windows 安装包的 [窗口驱动](../src/kit/computer/windows-driver.ts) 通过私有管道绑定目标。原生适配器保留窗口身份、关闭通知和显式还原；[Cua Driver 客户端](../src/gui/windows-helper/src/cua.rs) 通过 stdio MCP 获取目标截图与辅助功能树，并以后台模式投递输入。会话释放时回收驱动及其子进程。同一适配器显示可拖动的会话状态悬浮框，并在 Cua 动作回执后绘制虚拟光标。构建脚本校验固定版 Windows x64 产物与许可证的 SHA-256。
 
-macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口与控件后执行；点击、文字、按键、滚动、拖拽和菜单由 [Cua Driver 客户端](../src/gui/macos-cua.ts) 交给常驻的 `cua-driver mcp --direct --embedded` 后台投递，系统权限沿用桌面版。坐标动作先让 Cua 截一张小图建立坐标，并核对窗口位置和尺寸与观察一致；Agent 激活过的窗口改走前台投递。[暂存脚本](../scripts/stage-cua.mjs) 校验固定版 macOS 通用包的 SHA-256 并按本机架构裁剪。两个平台都关闭 Cua 的使用统计和更新检查。[共享选择器](../src/gui/macos-sharing.swift) 在同一进程中处理窗口投影和截图。[投影管理](../src/gui/computer-sharing.ts) 按需启动捕获并处理停止。两个平台都由桌面版连接执行后端（`POST /api/host/computer/connect` 长连接）开放窗口访问，连接断开即释放会话；macOS 另需屏幕录制和辅助功能两项系统权限。
+macOS 的控件动作和激活由 [Swift helper](../src/gui/macos-helper.swift) 校验目标窗口与控件后执行；点击、文字、按键、滚动、拖拽和菜单由 [Cua Driver 客户端](../src/kit/computer/macos-cua.ts) 交给常驻的 `cua-driver mcp --direct --embedded` 后台投递，系统权限沿用桌面版。坐标动作先让 Cua 截一张小图建立坐标，并核对窗口位置和尺寸与观察一致；Agent 激活过的窗口改走前台投递。[暂存脚本](../scripts/stage-cua.mjs) 校验固定版 macOS 通用包的 SHA-256 并按本机架构裁剪。两个平台都关闭 Cua 的使用统计和更新检查。[共享选择器](../src/gui/macos-sharing.swift) 在同一进程中处理窗口投影和截图。[投影管理](../src/kit/computer/computer-sharing.ts) 按需启动捕获并处理停止。两个平台都由桌面版连接执行后端（`POST /api/host/computer/connect` 长连接）开放窗口访问，连接断开即释放会话；macOS 另需屏幕录制和辅助功能两项系统权限。
 
 浏览器和窗口工具共用[截图反馈](../.pi/runtime/tools/visual-feedback.ts)。读取旧工具记录时，将观察中的布尔字段 `visualFeedback.delivered` 按新版的 `visualFeedback.imageIncluded` 解释；`cua_script` 汇总里的同名数字是图片数量。
 
-原生窗口观察和等待由 [ComputerUse](../src/gui/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，点击时箭头下压并扩散一圈波纹，会话释放时关闭。[辅助功能匹配](../src/gui/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
+原生窗口观察和等待由 [ComputerUse](../src/kit/computer/computer-use.ts) 按窗口会话管理续读位置，每段核对原生节点路径与身份。macOS 驱动在两次截图之间读取 AX 网页正文，ComputerUse 用两帧 PNG 的哈希与正文状态判定可读性。`computer_wait` 在同一轮扫描中跨段匹配。实际桌面的 [Agent 指针](../src/gui/macos-cursor.swift) 由会话持有的显示进程复用同一个面板，在动作间保留位置，点击时箭头下压并扩散一圈波纹，会话释放时关闭。[辅助功能匹配](../src/kit/computer/accessibility.ts) 在采集结果上判断条件，按命中位置裁剪工具反馈并保留可操作的控件 ID。
 
 桌面能力的归属见[跨平台架构决定](adr/0004-desktop-platform-capabilities.md)。桌面主窗口从[窗口策略](../desktop/window-policy.cjs)取得标题栏、菜单和材质。可信主窗口从 `formicand:initial-state` 启动快照的 `capabilities` 字段取得[宿主能力](../desktop/host-capabilities.cjs)，包括实际托盘、通知、原生动效、文件打开方式、窗口材质与应用版本。preload 将标题栏模式、系统按钮位置和布局写入 `data-title-bar`、`data-controls-side` 和 `data-titlebar-layout`。窗口访问能力由所连后端的 `/api/computer/status` 提供。
 
@@ -140,7 +140,7 @@ Agent 的命令工具按[平台命令工具](../src/kit/shell-tools.ts)决定：
 桌面 App (desktop/ + web/) ── HTTP / SSE ──→ 后端 src/dashboard/ ──→ 运行时 src/runtime/
                                                │                    ├→ Main 进程（Pi，常驻）
                                                │                    └→ 子代理进程（Pi，每个工作项一个）
-                                               ├→ 窗口操作 src/gui/、权限 src/security/
+                                               ├→ 窗口操作 src/kit/computer/、权限 src/security/
                                                └→ 任务数据 src/workspace/、存储 src/storage/、类型 src/domain/
 ```
 
@@ -150,17 +150,17 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 ### 各层职责
 
-| 层         | 负责                                           | 主要入口                                                                                                                                          |
-| ---------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 后端宿主   | 后端启动、进程认领与信号                       | [桌面后端](../src/cli/backend.ts)                                                                                                                 |
-| 页面       | 导航、展示、草稿、SSE 订阅和用户交互           | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[UI](../web/assets/ui/)                                                          |
-| 后端       | 服务装配、HTTP/SSE 路由、Main 进程的启动和停止 | [application](../src/dashboard/application.ts)、[routes](../src/dashboard/routes.ts)、[Run 服务](../src/dashboard/run-service.ts)                 |
-| 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts) |
-| 进程宿主   | 子进程组、防重复启动、限时关闭                 | [ProcessHost](../src/runtime/process-host.ts)                                                                                                     |
-| Pi 接入    | Pi hook、工具注册、上下文装配                  | [扩展入口](../.pi/extensions/formicand.ts)、[runtime](../.pi/runtime/extension.ts)、[tools](../.pi/runtime/tools/)                                |
-| 窗口与权限 | 窗口会话、观察和动作、串行队列、执行权限       | [ComputerUse](../src/gui/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/security/window-blocklist.ts)      |
-| 数据       | 任务数据、附件、产出物、事件、文件锁、项目数据 | [工作区](../src/workspace/)、[存储](../src/storage/)、[领域类型](../src/domain/)                                                                  |
-| 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存       | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                 |
+| 层         | 负责                                           | 主要入口                                                                                                                                                  |
+| ---------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 后端宿主   | 后端启动、进程认领与信号                       | [桌面后端](../src/cli/backend.ts)                                                                                                                         |
+| 页面       | 导航、展示、草稿、SSE 订阅和用户交互           | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[UI](../web/assets/ui/)                                                                  |
+| 后端       | 服务装配、HTTP/SSE 路由、Main 进程的启动和停止 | [application](../src/dashboard/application.ts)、[routes](../src/dashboard/routes.ts)、[Run 服务](../src/dashboard/run-service.ts)                         |
+| 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts)         |
+| 进程宿主   | 子进程组、防重复启动、限时关闭                 | [ProcessHost](../src/runtime/process-host.ts)                                                                                                             |
+| Pi 接入    | Pi hook、工具注册、上下文装配                  | [扩展入口](../.pi/extensions/formicand.ts)、[runtime](../.pi/runtime/extension.ts)、[tools](../.pi/runtime/tools/)                                        |
+| 窗口与权限 | 窗口会话、观察和动作、串行队列、执行权限       | [ComputerUse](../src/kit/computer/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/kit/computer/window-blocklist.ts) |
+| 数据       | 任务数据、附件、产出物、事件、文件锁、项目数据 | [工作区](../src/workspace/)、[存储](../src/storage/)、[领域类型](../src/domain/)                                                                          |
+| 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存       | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                         |
 
 ## 进程与生命周期
 

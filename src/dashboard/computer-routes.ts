@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, readJsonBody, responseSignal, sendJson } from "./http.js";
-import { ComputerUse, ComputerUseError } from "../gui/computer-use.js";
+import { ComputerUse, ComputerUseError } from "../kit/computer/computer-use.js";
 
 /** Tasks select, use and release windows while a desktop host is connected. */
 export async function handleComputerRequest(

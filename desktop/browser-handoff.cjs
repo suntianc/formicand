@@ -36,7 +36,7 @@ async function installBrowserHandoff({
   const support = path.join(home, "Library", "Application Support");
   const root = path.join(support, "Formicand", "BrowserHandoff");
   const launcher = path.join(root, "browser-host");
-  const worker = path.join(appRoot, "dist", "src", "gui", "browser-handoff-host.js");
+  const worker = path.join(appRoot, "dist", "src", "kit", "browser", "browser-handoff-host.js");
   await fs.access(worker);
   const runtime = backendExecutable(executable, "darwin", appRoot);
   await publish(

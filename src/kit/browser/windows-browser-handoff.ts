@@ -4,7 +4,7 @@ import { mkdir, readFile, unlink } from "node:fs/promises";
 import { createServer, type Socket, type Server } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
-import { atomicWrite } from "../storage/atomic-file.js";
+import { replaceFile } from "../replace-file.js";
 import { expectDownload, handoffMedia, pageInput } from "./browser-handoff-input.js";
 import {
   readUploads,
@@ -221,7 +221,7 @@ export class BrowserHandoff {
     return this.registrationUpdate;
   }
   private register(label: string, exclusive: boolean) {
-    return atomicWrite(
+    return replaceFile(
       join(this.directory, this.id + ".json"),
       JSON.stringify({
         automatic: true,

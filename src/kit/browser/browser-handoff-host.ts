@@ -4,7 +4,7 @@ import { watch } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
-import { processIsAlive } from "../runtime/process-identity.js";
+import { processIsAlive } from "../process-alive.js";
 import { extensionOrigins, readMessages, receiverSchema, writeMessage } from "./browser-handoff-wire.js";
 
 async function receiver(directory: string, id: string) {

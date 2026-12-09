@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
-import { browserHandoffDirectory } from "../../../dist/src/platform/browser-handoff.js";
-import { BrowserHandoff, handoffInput } from "../../../dist/src/gui/macos-browser-handoff.js";
+import { browserHandoffDirectory } from "../../../dist/src/kit/browser/handoff-locations.js";
+import { BrowserHandoff, handoffInput } from "../../../dist/src/kit/browser/macos-browser-handoff.js";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
