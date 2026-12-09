@@ -65,7 +65,7 @@ A runtime import of a Pi package (`@earendil-works/pi-*`) is allowed only where 
 - Directories: `.pi/` (extension and tools) and `scripts/` (launchers).
 - Model configuration: `src/kit/model/connection-test.ts`, `src/kit/model/model-cache.ts`, `src/kit/model/model-levels.ts`, `src/kit/model/model-profile.ts`, `src/kit/model/model-provider.ts`, `src/runtime/main-request-retry.ts`, `src/runtime/model-request-recording.ts`, `src/runtime/role-completion.ts`.
 - Main session file writes (the backend rewrites a session while Main is not running, for edit-and-resend, forks and offline handoff): `src/runtime/conversation-fork.ts`, `src/runtime/main-message-edit.ts`.
-- Context windows (handoff windows, clearing old tool results and archiving large ones, shared by both applications' Pi extensions): `src/kit/session/context-windows.ts`.
+- What both applications' Pi extensions share (handoff windows, clearing old tool results and archiving large ones, and picking this machine's shell tools): `src/kit/session/context-windows.ts`, `src/kit/shell-tools.ts`.
 
 Package-internal subpaths (for example `@earendil-works/pi-ai/api/...`) belong to model configuration modules only, so a Pi upgrade only has to review the modules on this list.
 

@@ -28,10 +28,10 @@ scripts/                构建、打包、开发启动、测试和文档检查
 src/cli/                桌面后端命令入口
 src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
-src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录；session/ 是上下文换窗：交接摘要请求、交接页（各应用传入自己的记录）、清旧工具结果和大结果存档，由各自的 Pi 扩展注册
+src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录；session/ 是上下文换窗：交接摘要请求、交接页（各应用传入自己的记录）、清旧工具结果和大结果存档，由各自的 Pi 扩展注册；另有按本机挑选命令工具（shell-tools）、找出工具调用里写到某个目录的路径（path-mentions）和拒绝按进程名杀进程（process-kill），两个应用的工具守卫共用
 agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status|pair|chat），数据在 ~/.formicand-agent。pair 向运行中的服务要配对码：本机长期 X25519 公钥、5 分钟内有效的一次性口令、Tailscale 机器名，终端里同时画出二维码
 agent/native/           personal Agent 的原生程序：macOS 用 Swift 存取钥匙串（formicand-agent-host），菜单栏图标 formicand-agent-menu 点开配对窗口（agent/window/ 的页面，经本机通道向服务要数据，--background 只显示图标）；Windows 用 C# 调系统数据保护，托盘图标 formicand-agent-menu.exe 用 WebView2 打开同一个页面（构建时按版本和 SHA-512 从 nuget.org 下载 WebView2 SDK，缓存在 .tmp/webview2）。由 npm run build:agent-host 编到 dist/agent/native；Linux 用 secret-tool，没有钥匙串时（含 FORMICAND_AGENT_SECRET_STORE=file）存成只有本用户可读的文件。node dist/agent/cli.js model set|show 设置和查看模型连接，Key 不落 model.json
-agent/brain/            personal Agent 的大脑：服务拉起并看管一个 Pi 进程（RPC 模式，--continue 接着 ~/.formicand-agent/brain/sessions 里最新的会话），进程崩了从 1 秒起翻倍等待后重启，换模型等当前一轮结束再重启；所有消息排队进这一个会话，外面套 <message from via at> 标明来源和时间。模型和 Key 经环境变量交给 extension.ts 注册，Key 读完就从环境里删掉；上下文快满时用能力包的换窗交接，交接页是模型写的总结加收到的原话；不加载 Pi 自己发现的扩展、技能和上下文文件，暂时不给工具。服务接口 GET /brain、GET /brain/events（每行一个 JSON 的事件流）、POST /brain/messages，chat 命令走这几个接口
+agent/brain/            personal Agent 的大脑：服务拉起并看管一个 Pi 进程（RPC 模式，--continue 接着 ~/.formicand-agent/brain/sessions 里最新的会话），进程崩了从 1 秒起翻倍等待后重启，换模型等当前一轮结束再重启；所有消息排队进这一个会话，外面套 <message from via at> 标明来源和时间。模型和 Key 经环境变量交给 extension.ts 注册，Key 读完就从环境里删掉；上下文快满时用能力包的换窗交接，交接页是模型写的总结加收到的原话；不加载 Pi 自己发现的扩展、技能和上下文文件。工具是 Pi 自带的命令行和读、改、写、搜索文件，命令从 brain/work 开始；guard.ts 拒绝点名数据目录（绝对路径、~ 和 $HOME 写法、从 work 往上的 .. 路径、本应用的名字）和按进程名杀进程的调用，不是沙箱。服务接口 GET /brain、GET /brain/events（每行一个 JSON 的事件流，含每次用工具）、POST /brain/messages、POST /brain/stop（停下正在跑的这一轮），chat 命令走这几个接口，Ctrl+C 停下这一轮
 src/tools/              文件、命令、后台任务、联网等工具的实现
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配
@@ -132,7 +132,7 @@ Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scr
 
 运行时的子进程组规则见[进程组](../src/platform/process-group.ts)。在 Windows 上，[后台作业](../src/tools/jobs.ts)通过[独立进程](../src/platform/windows-job-worker.ts)隐藏命令窗口。启动作业的 Agent 退出后，命令继续写入原日志，后续 Agent 可核验进程身份并终止[从启动时归入同一 Windows Job Object 的所有进程](../src/platform/windows-job-object.ts)。旧作业记录沿用[按进程树停止](../src/platform/windows-job-tree.ts)的方式。文件系统的原子写入和快照分别由[原子写入](../src/storage/atomic-file.ts)与[快照](../src/storage/snapshot-file.ts)负责。验证、桌面打包和源码更新通过[同一 npm 启动入口](../scripts/npm-command.mjs)选择可执行文件与参数。桌面打包入口见[打包和发布](#打包和发布)。
 
-Agent 的命令工具按[平台命令工具](../src/platform/shell-tools.ts)决定：Windows 上凡是授予 `bash` 的地方同时提供 PowerShell，本机找不到 bash 时只提供 PowerShell。PowerShell 命令的写入目标由[PowerShell 写入解析](../src/tools/powershell-writes.ts)交给与 bash 相同的受保护路径规则。
+Agent 的命令工具按[平台命令工具](../src/kit/shell-tools.ts)决定：Windows 上凡是授予 `bash` 的地方同时提供 PowerShell，本机找不到 bash 时只提供 PowerShell。PowerShell 命令的写入目标由[PowerShell 写入解析](../src/tools/powershell-writes.ts)交给与 bash 相同的受保护路径规则。
 
 ## 架构
 

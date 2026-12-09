@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
-import { containsFilePath, resolveFileTarget } from "./file-path.js";
+import { containsFilePath } from "../kit/file-path.js";
+import { resolveFileTarget } from "./file-path.js";
 import { readWorkspaceText, searchWorkspaceText } from "./workspace-text.js";
 
 /**

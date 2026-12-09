@@ -61,7 +61,7 @@ import { registerMemoryTool } from "./tools/memory.ts";
 import { createProjectLedgerClient } from "../../dist/src/runtime/project-ledger-client.js";
 import { CORE_TOOLS, registerCapabilityTools } from "./tools/capabilities.ts";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
-import { shellTools } from "./shell-tools.ts";
+import { shellTools } from "../../dist/src/kit/shell-tools.js";
 import { registerFormicandProvider } from "./provider.ts";
 import { registerSessionContext } from "./session-context.ts";
 import { registerContextWindows } from "./context-windows.ts";

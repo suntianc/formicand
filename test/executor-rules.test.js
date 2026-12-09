@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { executorReportText, parseExecutorReport } from "../dist/src/runtime/executor-report.js";
-import { processKillRefusal } from "../dist/src/tools/process-kill.js";
+import { processKillRefusal } from "../dist/src/kit/process-kill.js";
 
 test("killing by name is refused, stopping a started PID is not", () => {
   const refused = (command) => processKillRefusal("bash", { command })?.path;

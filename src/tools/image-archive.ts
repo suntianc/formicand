@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { link, lstat, mkdir, open, opendir, realpath, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { withFileLock } from "../storage/file-lock.js";
-import { containsFilePath } from "./file-path.js";
+import { containsFilePath } from "../kit/file-path.js";
 import {
   assertImageActive,
   DEFAULT_MAX_IMAGE_BYTES,

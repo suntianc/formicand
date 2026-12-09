@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { controlAddress, controlRequest } from "../dist/agent/control.js";
+import { controlAddress, controlEvents, controlRequest } from "../dist/agent/control.js";
 import { createServer } from "node:http";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
@@ -49,6 +49,16 @@ async function brainWhen(home, ready) {
   throw new Error("the brain never reached the expected state");
 }
 
+/** The text of each tool result a request carries, in order. */
+const toolResults = (body) =>
+  body.messages
+    .filter((message) => message.role === "tool")
+    .map((message) =>
+      typeof message.content === "string"
+        ? message.content
+        : message.content.map((part) => part.text).join("")
+    );
+
 const userTexts = (body) =>
   body.messages.filter((message) => message.role === "user").map((message) => message.content[0].text);
 
@@ -78,7 +88,21 @@ test("the brain keeps one session for the owner's messages and continues it afte
     assert.equal((await chat(env, ["你好"])).stdout, "回答 1\n");
     const first = model.requests[0].body;
     assert.match(first.messages[0].content, /owner's personal Agent/);
-    assert.equal(first.tools, undefined, "no tools before 2.4");
+    assert.deepEqual(
+      first.tools.map((tool) => tool.function.name).sort(),
+      (process.platform === "win32"
+        ? [
+            "read",
+            "edit",
+            "write",
+            "grep",
+            "find",
+            "powershell",
+            ...(first.tools.some((tool) => tool.function.name === "bash") ? ["bash"] : [])
+          ]
+        : ["read", "bash", "edit", "write", "grep", "find"]
+      ).sort()
+    );
     assert.match(
       userTexts(first)[0],
       /^<message from="owner" via="terminal" at="[^"]+">\n你好\n<\/message>$/
@@ -199,3 +223,147 @@ test("a message is wrapped with its source, and cannot close the wrapping early"
   assert.throws(() => parseMessageText("  "), /不能为空/);
   assert.throws(() => parseMessageText("x".repeat(32_001)), /太长/);
 });
+
+test("the brain works in its own folder with Pi's tools, which stay out of its data", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const steps = [
+    {
+      name: "bash",
+      arguments: {
+        command:
+          'pwd && printf 你好 > note.txt && echo "key=${FORMICAND_AGENT_BRAIN_KEY-none} home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none}"'
+      }
+    },
+    { name: "read", arguments: { path: "../../model.json" } },
+    { name: "bash", arguments: { command: `ls ${join(home, "secrets")}` } },
+    { name: "bash", arguments: { command: "pkill -f node" } },
+    { text: "做完了" }
+  ];
+  const model = await modelProtocolFixture(
+    "openai-completions",
+    (_body, requests) => steps[requests.length - 1]
+  );
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-brain-secret"
+    });
+    const { stdout, stderr } = await chat(env, ["记一下"]);
+    assert.equal(stdout, "做完了\n");
+    assert.match(stderr, /› bash：pwd && printf 你好 > note\.txt && echo/);
+    assert.match(stderr, /› read：\.\.\/\.\.\/model\.json/);
+
+    const results = toolResults(model.requests.at(-1).body);
+    assert.equal(results.length, 4);
+    // Commands start in the working folder, and their environment carries neither the key nor the home.
+    assert.match(results[0], /\/home\/brain\/work\n/);
+    assert.match(results[0], /key=none home=none\/none model=none/);
+    assert.equal(await readFile(join(home, "brain", "work", "note.txt"), "utf8"), "你好");
+    assert.match(results[1], /\.\.\/\.\.\/model\.json is the personal Agent's own data/);
+    assert.match(results[2], /secrets is the personal Agent's own data/);
+    assert.match(results[3], /pkill stops every process with that name/);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("stopping a turn ends its command and lets the next message run", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const marker = "47.125";
+  const model = await modelProtocolFixture("openai-completions", (body) =>
+    /慢慢来/.test(userTexts(body).at(-1)) && toolResults(body).length === 0
+      ? { name: "bash", arguments: { command: `sleep ${marker}` } }
+      : { text: "好的" }
+  );
+  const { child, exited } = await startService(env);
+  const address = controlAddress(home);
+  const seen = [];
+  let notify = () => {};
+  const events = controlEvents(address, "/brain/events", (event) => {
+    seen.push(event);
+    notify();
+  });
+  const until = (match) =>
+    new Promise((resolve) => {
+      const check = () => {
+        const found = seen.find(match);
+        if (found) resolve(found);
+      };
+      notify = check;
+      check();
+    });
+  try {
+    await controlRequest(address, "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-brain"
+    });
+    await brainWhen(home, (status) => status.state === "ready");
+    assert.deepEqual(await controlRequest(address, "/brain/stop", "POST"), { stopped: false });
+    const { id } = await controlRequest(address, "/brain/messages", "POST", { text: "慢慢来" });
+    await until((event) => event.type === "tool" && event.id === id);
+    const started = Date.now();
+    assert.deepEqual(await controlRequest(address, "/brain/stop", "POST"), { stopped: true });
+    await until((event) => event.type === "settled" && event.id === id);
+    assert.ok(Date.now() - started < 10_000, "the stopped turn settles without waiting for the command");
+    if (process.platform !== "win32") {
+      const { stdout } = await promisify(execFile)("ps", ["-axo", "command"]);
+      assert.doesNotMatch(stdout, new RegExp(`sleep ${marker.replace(".", "\\.")}`));
+    }
+
+    assert.equal((await chat(env, ["还在吗"])).stdout, "好的\n");
+  } finally {
+    events.close();
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test(
+  "the brain's guard refuses its own data however a call names it",
+  { skip: process.platform === "win32" && "POSIX paths" },
+  async () => {
+    const { brainToolRefusal } = await import("../dist/agent/brain/guard.js");
+    const userHome = "/srv/owner";
+    const home = "/srv/owner/.formicand-agent";
+    const work = join(home, "brain", "work");
+    const refused = (toolName, input) => brainToolRefusal(toolName, input, home, work, userHome);
+    assert.match(refused("read", { path: join(home, "secrets", "model-key") }), /own data/);
+    assert.match(refused("bash", { command: "cat ~/.formicand-agent/model.json" }), /own data/);
+    assert.match(refused("bash", { command: "cat $HOME/.formicand-agent/model.json" }), /own data/);
+    assert.match(
+      refused("read", { path: "../sessions/x.jsonl" }),
+      /\.\.\/sessions\/x\.jsonl is the personal Agent's own data/
+    );
+    assert.match(refused("bash", { command: "formicand-agent model set" }), /own data/);
+    assert.match(refused("bash", { command: "killall node" }), /killall stops every process/);
+    assert.equal(refused("write", { path: "notes/today.md", content: "x" }), undefined);
+    assert.equal(refused("write", { path: join(work, "a.txt"), content: "x" }), undefined);
+    assert.match(refused("bash", { command: "cd .. && ls" }), /\.\. is the personal Agent's own data/);
+    assert.equal(refused("bash", { command: "ls ~/Documents && cat ./notes.md" }), undefined);
+    assert.equal(refused("bash", { command: "ls ../../../.." }), undefined);
+  }
+);

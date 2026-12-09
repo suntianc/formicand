@@ -29,6 +29,7 @@ export type BrainEvent =
   | ({ type: "state" } & BrainStatus)
   | { type: "message"; id: string; source: MessageSource; text: string; at: string }
   | { type: "text"; id: string; delta: string }
+  | { type: "tool"; id: string; name: string; target: string }
   | { type: "reply"; id: string; text: string }
   | { type: "notice"; id: string; text: string }
   | { type: "error"; id: string; message: string }
@@ -54,6 +55,15 @@ const LAST_RETRY_MS = 5 * 60_000;
 const STABLE_MS = 60_000;
 const STOP_GRACE_MS = 10_000;
 const STDERR_TAIL = 4_000;
+const TOOL_TARGET_CHARS = 200;
+
+/** What a tool call works on, in one line: its command, path or pattern. */
+function toolTarget(args: unknown): string {
+  const fields = (args ?? {}) as Record<string, unknown>;
+  const value = [fields.command, fields.path, fields.pattern].find((item) => typeof item === "string");
+  const line = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return line.length > TOOL_TARGET_CHARS ? `${line.slice(0, TOOL_TARGET_CHARS)}…` : line;
+}
 
 function assistantText(message: Record<string, unknown>): string {
   const content = message.content;
@@ -269,6 +279,13 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       const update = record.assistantMessageEvent as { type?: unknown; delta?: unknown } | undefined;
       if (update?.type === "text_delta" && typeof update.delta === "string")
         this.publish({ type: "text", id: current.id, delta: update.delta });
+    } else if (record.type === "tool_execution_start") {
+      this.publish({
+        type: "tool",
+        id: current.id,
+        name: String(record.toolName),
+        target: toolTarget(record.args)
+      });
     } else if (record.type === "message_end") {
       const message = record.message as Record<string, unknown>;
       if (message.role !== "assistant") return;
@@ -286,6 +303,17 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
         text: `模型请求失败，第 ${String(record.attempt)} 次重试：${String(record.errorMessage)}`
       });
     } else if (record.type === "agent_settled") this.settled(current.id);
+  }
+
+  /**
+   * Stop the running turn: the model request or command in progress ends and
+   * the turn settles; messages queued behind it still run.
+   */
+  async stop(): Promise<{ stopped: boolean }> {
+    const rpc = this.rpc;
+    if (!this.current || !rpc) return { stopped: false };
+    await rpc.command("abort");
+    return { stopped: true };
   }
 
   /** The saved model changed: start again with it once the running turn ends. */
