@@ -30,6 +30,19 @@
         <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
       </symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-smartphone" viewBox="0 0 24 24">
+        <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+        <path d="M12 18h.01" />
+      </symbol>
+      <symbol id="i-tablet" viewBox="0 0 24 24">
+        <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
+        <line x1="12" x2="12.01" y1="18" y2="18" />
+      </symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24">
+        <path
+          d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"
+        />
+      </symbol>
       <symbol id="i-globe" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="10" />
         <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
@@ -146,6 +159,14 @@
         </div>
       </section>
 
+      <section id="devices" class="group" aria-labelledby="devices-title">
+        <div class="group-head">
+          <h3 id="devices-title">已配对设备</h3>
+          <span id="device-count" class="count"></span>
+        </div>
+        <div id="device-list" class="card list devices"></div>
+      </section>
+
       <section id="permissions" class="group" aria-labelledby="permissions-title" hidden>
         <h3 id="permissions-title">Mac 权限</h3>
         <div class="card list">
@@ -166,6 +187,22 @@
         </div>
       </section>
     </main>
+
+    <dialog id="request" class="request" aria-labelledby="request-title">
+      <div class="request-title">
+        <span class="request-icon"
+          ><svg class="icon"><use id="request-icon" href="#i-laptop" /></svg
+        ></span>
+        <h2 id="request-title"></h2>
+      </div>
+      <p class="request-fingerprint">
+        <span>设备指纹</span><span id="request-fingerprint" class="mono"></span>
+      </p>
+      <div class="request-actions">
+        <button id="request-deny" type="button" class="secondary">拒绝</button>
+        <button id="request-allow" type="button" class="primary">允许配对</button>
+      </div>
+    </dialog>
 
     <main id="model" class="page" role="tabpanel" aria-labelledby="tab-model" hidden>
       <p id="model-banner" class="banner"></p>

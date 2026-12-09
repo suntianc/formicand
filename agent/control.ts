@@ -99,7 +99,7 @@ function notRunning(error: Error): Error {
 export function controlExchange(
   address: string,
   path: string,
-  method: "GET" | "POST" | "PUT" = "GET",
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
   body?: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<{ status: number; text: string }> {
@@ -137,7 +137,7 @@ export function controlExchange(
 export async function controlRequest(
   address: string,
   path: string,
-  method: "GET" | "POST" | "PUT" = "GET",
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
   body?: Record<string, unknown>
 ): Promise<unknown> {
   const { status, text } = await controlExchange(address, path, method, body);

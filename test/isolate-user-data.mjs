@@ -39,6 +39,8 @@ writeFileSync(
 );
 process.env.FORMICAND_HOME = home;
 process.env.FORMICAND_CONFIG = join(home, "config.json");
+// Agent services started by tests take any free port, never the one a real personal Agent listens on.
+process.env.FORMICAND_AGENT_LINK_PORT = "0";
 process.env.PI_OFFLINE = "1";
 process.env.PI_TELEMETRY = "0";
 writeFileSync(process.env.FORMICAND_CONFIG, "{}\n", { mode: 0o600 });

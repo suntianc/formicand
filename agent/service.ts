@@ -1,11 +1,12 @@
 import { mkdir, readFile } from "node:fs/promises";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { controlAddress, listenControl } from "./control.js";
+import { Devices } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
@@ -17,6 +18,7 @@ import {
   saveAgentModel,
   testAgentModel
 } from "./model.js";
+import { LinkServer, linkPort } from "./link-server.js";
 import { PairingCodes } from "./pairing.js";
 import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
@@ -113,6 +115,38 @@ function streamEvents(brain: Brain, proposals: Proposals, response: ServerRespon
 }
 
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
+const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
+
+/**
+ * What a paired device may ask over its link. Issuing pairing codes and
+ * answering a device that wants to pair stay with this machine, as do the
+ * routes the brain's own tools call.
+ */
+const DEVICE_ROUTES: [string, RegExp][] = [
+  ["GET", /^\/status$/],
+  ["GET", /^\/model$/],
+  ["PUT", /^\/model$/],
+  ["POST", /^\/model\/test$/],
+  ["GET", /^\/update$/],
+  ["PUT", /^\/update$/],
+  ["POST", /^\/update\/(?:check|install)$/],
+  ["GET", /^\/brain$/],
+  ["GET", /^\/brain\/events$/],
+  ["POST", /^\/brain\/messages$/],
+  ["POST", /^\/brain\/stop$/],
+  ["GET", /^\/proposals$/],
+  ["POST", PROPOSAL_ANSWER],
+  ["GET", /^\/devices$/],
+  // Every paired device is the owner's, so any of them may remove any other, as on this machine.
+  ["DELETE", DEVICE]
+];
+
+function deviceMay(request: IncomingMessage): boolean {
+  return DEVICE_ROUTES.some(([method, path]) => request.method === method && path.test(request.url ?? ""));
+}
+
+/** How often the tailnet addresses are looked at again, as Tailscale may come up after the Agent. */
+const ADDRESS_REFRESH_MS = 30_000;
 
 /** The resident service. Only one runs per data home; a second start is refused. */
 export async function startAgentService(options: {
@@ -135,7 +169,14 @@ export async function startAgentService(options: {
   const store = await openSecretStore(options.home);
   // Read from the keychain when first needed, not at every start.
   let identity: Promise<AgentIdentity> | undefined;
+  const loadSelf = () =>
+    (identity ??= loadIdentity(store).catch((error: unknown) => {
+      identity = undefined;
+      throw error;
+    }));
   const pairing = new PairingCodes();
+  const devices = new Devices(options.home);
+  await devices.open();
   const brain = new Brain(options.home, store);
   const proposals = new Proposals(options.home, store);
   await proposals.open();
@@ -167,15 +208,36 @@ export async function startAgentService(options: {
     if (event.type === "settled" || (event.type === "state" && event.state !== "ready"))
       computer.finishTask(BRAIN_TASK);
   });
+  /**
+   * The model fields of a request. A device that points the model at another
+   * address must bring the key for it: the saved key is never sent somewhere
+   * a paired device chose, so a lost device cannot walk off with it.
+   */
+  async function modelRequest(request: IncomingMessage, fromDevice: boolean) {
+    const input = await modelInput(request);
+    if (fromDevice && input.changes.baseUrl !== undefined && !input.key?.trim()) {
+      const saved = await readAgentModel(options.home);
+      if (input.changes.baseUrl !== saved?.baseUrl)
+        throw new ModelFieldError("apiKey", "从设备改模型地址时要同时填写 API Key");
+    }
+    return input;
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse) {
+    const device = link.deviceOf(request.socket);
+    if (device && !deviceMay(request)) {
+      json(response, 404, { error: "没有这个接口" });
+      return;
+    }
     if (
-      await handleComputer(
+      !device &&
+      (await handleComputer(
         computer,
         request,
         response,
         () => readBody(request),
         (code, body) => json(response, code, body)
-      )
+      ))
     )
       return;
     if (request.method === "GET" && request.url === "/status") json(response, 200, status);
@@ -183,22 +245,39 @@ export async function startAgentService(options: {
       const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
       json(response, 200, { model: model ?? null, hasKey: key !== undefined, keyStore: store.kind });
     } else if (request.method === "PUT" && request.url === "/model") {
-      const { changes, key } = await modelInput(request);
+      const { changes, key } = await modelRequest(request, device !== undefined);
       const model = await changedAgentModel(options.home, changes);
       await saveAgentModel(options.home, store, model, key);
       brain.reload();
       json(response, 200, { model, hasKey: true, keyStore: store.kind });
     } else if (request.method === "POST" && request.url === "/model/test") {
-      const { changes, key } = await modelInput(request);
+      const { changes, key } = await modelRequest(request, device !== undefined);
       json(response, 200, await testAgentModel(store, await changedAgentModel(options.home, changes), key));
     } else if (request.method === "POST" && request.url === "/pairing") {
-      identity ??= loadIdentity(store).catch((error: unknown) => {
-        identity = undefined;
-        throw error;
-      });
-      const [self, host] = await Promise.all([identity, tailscaleName()]);
-      const offer = pairing.issue(self, host);
+      const [self, host] = await Promise.all([loadSelf(), tailscaleName()]);
+      await link.setAddresses("name" in host ? host.addresses : []);
+      const offer = pairing.issue(self, host, link.port);
       json(response, 200, { ...offer, qrSvg: svgQr(offer.code) });
+    } else if (request.method === "POST" && request.url === "/pairing/answer") {
+      const body = await readBody(request);
+      if (typeof body.id !== "string" || typeof body.allow !== "boolean")
+        throw new RequestInputError("须给出请求的 id 和 allow（true 或 false）");
+      json(response, 200, { answered: await link.answer(body.id, body.allow) });
+    } else if (request.method === "GET" && request.url === "/devices")
+      json(response, 200, {
+        devices: devices.list().map(({ publicKey: _key, ...shown }) => shown),
+        request: link.request
+      });
+    else if (request.method === "DELETE" && DEVICE.test(request.url ?? "")) {
+      const id = DEVICE.exec(request.url ?? "")?.[1] ?? "";
+      if (!(await devices.remove(id))) {
+        json(response, 404, { error: "没有这台设备" });
+        return;
+      }
+      // A device removing itself hears the answer before its link closes.
+      json(response, 200, { removed: id });
+      // Its links close once the answer is on its way, even if the asker has already gone.
+      setImmediate(() => link.disconnect(id));
     } else if (request.method === "GET" && request.url === "/update") json(response, 200, updater.status());
     else if (request.method === "POST" && request.url === "/update/check")
       json(response, 200, await updater.check());
@@ -213,7 +292,7 @@ export async function startAgentService(options: {
       streamEvents(brain, proposals, response);
     else if (request.method === "POST" && request.url === "/brain/messages") {
       const text = parseMessageText((await readBody(request)).text);
-      json(response, 200, brain.send(text, { from: "owner", via: "terminal" }));
+      json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }));
     } else if (request.method === "POST" && request.url === "/brain/stop")
       json(response, 200, await brain.stop());
     else if (request.method === "GET" && request.url === "/proposals")
@@ -239,7 +318,7 @@ export async function startAgentService(options: {
       json(response, 200, { approved: answer.approved, message });
     } else json(response, 404, { error: "没有这个接口" });
   }
-  const server = await listenControl(address, (request, response) => {
+  const serve = (request: IncomingMessage, response: ServerResponse) => {
     handle(request, response).catch((error: unknown) => {
       if (error instanceof RequestInputError)
         json(response, 400, {
@@ -251,7 +330,26 @@ export async function startAgentService(options: {
         json(response, 500, { error: error instanceof Error ? error.message : String(error) });
       }
     });
+  };
+  // Paired devices' requests arrive on their links and are answered like local ones, within DEVICE_ROUTES.
+  const remote = createServer(serve);
+  const link = new LinkServer({
+    identity: loadSelf,
+    devices,
+    pairing,
+    version: options.version,
+    http: remote,
+    port: linkPort(process.env)
   });
+  const server = await listenControl(address, serve);
+  await link.setAddresses([]);
+  const refreshAddresses = () =>
+    tailscaleName()
+      .then((host) => link.setAddresses("name" in host ? host.addresses : []))
+      .catch((error: unknown) => console.error("[link] 没能更新 Tailscale 地址：", error));
+  void refreshAddresses();
+  const addressTimer = setInterval(() => void refreshAddresses(), ADDRESS_REFRESH_MS);
+  addressTimer.unref();
   // Only the copy that holds the socket clears an earlier update's leftovers and checks for new ones.
   try {
     await updater.open();
@@ -263,6 +361,9 @@ export async function startAgentService(options: {
   return {
     status,
     async close() {
+      clearInterval(addressTimer);
+      link.close();
+      remote.closeAllConnections();
       // Open event streams would hold the server open.
       server.closeAllConnections();
       updater.close();

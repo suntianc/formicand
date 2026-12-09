@@ -29,8 +29,11 @@ async function tailscaleCommand(
   }
 }
 
-/** The name, or why there is none; `installed` tells a missing Tailscale from one that is not connected. */
-export type TailscaleName = { name: string } | { missing: string; installed: boolean };
+/**
+ * The name and this machine's tailnet addresses, or why there are none;
+ * `installed` tells a missing Tailscale from one that is not connected.
+ */
+export type TailscaleName = { name: string; addresses: string[] } | { missing: string; installed: boolean };
 
 /** This machine's name on the owner's tailnet, which paired devices use to reach it. */
 export async function tailscaleName(
@@ -50,10 +53,15 @@ export async function tailscaleName(
     const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
     return { missing: `Tailscale 没有回应：${reason}`, installed: true };
   }
-  const status = JSON.parse(stdout) as { BackendState?: unknown; Self?: { DNSName?: unknown } };
+  const status = JSON.parse(stdout) as {
+    BackendState?: unknown;
+    Self?: { DNSName?: unknown; TailscaleIPs?: unknown };
+  };
   if (status.BackendState !== "Running")
     return { missing: `Tailscale 没有连上（${String(status.BackendState)}）`, installed: true };
   const name = status.Self?.DNSName;
   if (typeof name !== "string" || !name) return { missing: "Tailscale 没有给出本机名字", installed: true };
-  return { name: name.replace(/\.$/, "") };
+  const ips = status.Self?.TailscaleIPs;
+  const addresses = Array.isArray(ips) ? ips.filter((ip): ip is string => typeof ip === "string") : [];
+  return { name: name.replace(/\.$/, ""), addresses };
 }

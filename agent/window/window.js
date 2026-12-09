@@ -67,6 +67,9 @@ function showOffline(reason) {
   $("tailscale").className = "card tailscale waiting";
   $("tailscale-name").textContent = "等待服务启动";
   stopCountdown();
+  stopPolling();
+  showDevicesWaiting("服务启动后显示已配对设备");
+  showRequest(null);
 }
 
 function showOnline(status) {
@@ -332,6 +335,187 @@ function saveModel() {
   });
 }
 
+// Paired devices
+
+const DEVICE_POLL_MS = 2000;
+let polling;
+let removing;
+let devicesShown = "";
+let shownRequest;
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(className, text, onClick) {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function deviceIcon(name) {
+  if (/iphone|android|phone|手机/i.test(name)) return "smartphone";
+  if (/ipad|tablet|平板/i.test(name)) return "tablet";
+  return "laptop";
+}
+
+function day(iso) {
+  const date = new Date(iso);
+  return `${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function lastSeen(iso) {
+  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "刚刚连接";
+  if (minutes < 60) return `最近 ${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `最近 ${hours} 小时前` : `最近 ${Math.floor(hours / 24)} 天前`;
+}
+
+function deviceRow(device) {
+  const row = element("div", "device");
+  const text = element("div", "device-text");
+  if (removing === device.id) {
+    row.classList.add("confirm");
+    text.append(
+      element("span", "device-name", `移除 ${device.name}？`),
+      element("span", "device-meta", "移除后需重新扫码配对")
+    );
+    const cancel = button("secondary small", "取消", () => {
+      removing = undefined;
+      renderDevices(lastDevices, true);
+    });
+    const confirm = button("danger small", "移除", async () => {
+      confirm.disabled = true;
+      cancel.disabled = true;
+      try {
+        await request(`/api/devices/${device.id}`, "DELETE");
+      } catch (error) {
+        showDevicesError(error.message);
+      }
+      removing = undefined;
+      await loadDevices();
+    });
+    row.append(text, cancel, confirm);
+    return row;
+  }
+  const badge = element("span", "device-icon");
+  badge.append(icon(deviceIcon(device.name)));
+  text.append(
+    element("span", "device-name", device.name),
+    element("span", "device-meta", `配对 ${day(device.pairedAt)} · ${lastSeen(device.lastSeenAt)}`)
+  );
+  const remove = button("remove", "移除", () => {
+    removing = device.id;
+    renderDevices(lastDevices, true);
+    $("device-list").querySelector(".device.confirm .secondary")?.focus();
+  });
+  remove.setAttribute("aria-label", `移除 ${device.name}`);
+  row.append(badge, text, remove);
+  return row;
+}
+
+let lastDevices = [];
+
+/** Draw the list again only when what it shows changed, so a focused button keeps its focus. */
+function renderDevices(devices, force = false) {
+  lastDevices = devices;
+  if (removing && !devices.some((device) => device.id === removing)) removing = undefined;
+  const shown = JSON.stringify([
+    removing,
+    devices.map((device) => [device.id, device.name, device.pairedAt, lastSeen(device.lastSeenAt)])
+  ]);
+  if (!force && shown === devicesShown) return;
+  devicesShown = shown;
+  $("device-count").textContent = devices.length ? `${devices.length} 台` : "";
+  const list = $("device-list");
+  if (!devices.length) {
+    const empty = element("div", "devices-empty");
+    empty.append(icon("smartphone"), "还没有已配对设备");
+    list.replaceChildren(empty);
+    return;
+  }
+  list.replaceChildren(...devices.map(deviceRow));
+}
+
+function showDevicesWaiting(text) {
+  devicesShown = "";
+  $("device-count").textContent = "";
+  $("device-list").replaceChildren(element("div", "devices-waiting", text));
+}
+
+function showDevicesError(message) {
+  $("pairing-error").hidden = false;
+  show($("pairing-error"), "circle-alert", message);
+}
+
+function showRequest(asking) {
+  const dialog = $("request");
+  if (!asking) {
+    shownRequest = undefined;
+    if (dialog.open) dialog.close();
+    return;
+  }
+  if (shownRequest === asking.id) return;
+  shownRequest = asking.id;
+  $("request-title").textContent = `${asking.name} 请求配对`;
+  $("request-fingerprint").textContent = asking.fingerprint;
+  $("request-icon").setAttribute("href", `#i-${deviceIcon(asking.name)}`);
+  $("request-allow").disabled = false;
+  $("request-deny").disabled = false;
+  if (!dialog.open) dialog.showModal();
+  // The safe answer has the focus, so a stray Enter does not let a device in.
+  $("request-deny").focus();
+}
+
+async function answerRequest(allow) {
+  const id = shownRequest;
+  if (!id) return;
+  $("request-allow").disabled = true;
+  $("request-deny").disabled = true;
+  try {
+    await request("/api/pairing/answer", "POST", { id, allow });
+  } catch (error) {
+    showDevicesError(error.message);
+  }
+  showRequest(null);
+  // The code that brought this device is spent either way.
+  await Promise.all([loadDevices(), renew()]);
+}
+
+async function loadDevices() {
+  try {
+    const answer = await request("/api/devices");
+    renderDevices(answer.devices);
+    showRequest(answer.request);
+  } catch (error) {
+    if (error instanceof TypeError || /没有运行/.test(error.message)) {
+      showDevicesWaiting("服务启动后显示已配对设备");
+      showRequest(null);
+      return;
+    }
+    showDevicesError(error.message);
+  }
+}
+
+function startPolling() {
+  if (polling) return;
+  const tick = async () => {
+    await loadDevices();
+    if (polling) polling = setTimeout(tick, DEVICE_POLL_MS);
+  };
+  polling = setTimeout(tick, 0);
+}
+
+function stopPolling() {
+  clearTimeout(polling);
+  polling = undefined;
+}
+
 // Window
 
 function selectTab(name) {
@@ -350,12 +534,16 @@ async function refresh() {
     return;
   }
   showOnline(status);
+  startPolling();
   await Promise.all([renew(), permissions(), loadModel()]);
 }
 
 // The native program calls these when the window opens and closes.
 window.agentShown = refresh;
-window.agentHidden = stopCountdown;
+window.agentHidden = () => {
+  stopCountdown();
+  stopPolling();
+};
 
 $("tab-pairing").addEventListener("click", () => selectTab("pairing"));
 $("tab-model").addEventListener("click", () => selectTab("model"));
@@ -368,6 +556,13 @@ $("retry").addEventListener("click", async () => {
   await refresh();
 });
 $("renew").addEventListener("click", renew);
+$("request-allow").addEventListener("click", () => answerRequest(true));
+$("request-deny").addEventListener("click", () => answerRequest(false));
+// Escape turns the device down rather than leaving it waiting behind a closed dialog.
+$("request").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  answerRequest(false);
+});
 $("copy").addEventListener("click", () => {
   native?.postMessage({ action: "copy", text: $("code").dataset.code });
   $("copy").className = "copy done";

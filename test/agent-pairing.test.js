@@ -130,14 +130,28 @@ test("without a connected Tailscale the code leaves the name out and says why", 
       installed: true
     });
     await fakeTailscale(root, { BackendState: "Running", Self: { DNSName: "box.example.ts.net." } });
-    assert.deepEqual(await tailscaleName({ platform: "linux", env }), { name: "box.example.ts.net" });
+    assert.deepEqual(await tailscaleName({ platform: "linux", env }), {
+      name: "box.example.ts.net",
+      addresses: []
+    });
+    await fakeTailscale(root, {
+      BackendState: "Running",
+      Self: { DNSName: "box.example.ts.net.", TailscaleIPs: ["100.101.102.103", "fd7a:115c:a1e0::1", 7] }
+    });
+    assert.deepEqual(await tailscaleName({ platform: "linux", env }), {
+      name: "box.example.ts.net",
+      addresses: ["100.101.102.103", "fd7a:115c:a1e0::1"]
+    });
 
     const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
-    const offer = new PairingCodes().issue(await loadIdentity(store), {
-      missing: "没有找到 Tailscale",
-      installed: false
-    });
+    const offer = new PairingCodes().issue(
+      await loadIdentity(store),
+      { missing: "没有找到 Tailscale", installed: false },
+      undefined
+    );
     assert.equal(new URL(offer.code).searchParams.has("h"), false);
+    // An Agent that could not listen leaves the port out too.
+    assert.equal(new URL(offer.code).searchParams.has("p"), false);
   });
 });
 
@@ -145,19 +159,20 @@ test("a pairing token is good once, within its minutes, and only while it is the
   await withRoot(async (root) => {
     const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
     const identity = await loadIdentity(store);
-    const host = { name: "box.example.ts.net" };
+    const host = { name: "box.example.ts.net", addresses: [] };
     const codes = new PairingCodes();
     const now = Date.parse("2026-12-06T10:00:00Z");
     const token = (offer) => new URL(offer.code).searchParams.get("t");
 
-    const first = codes.issue(identity, host, now);
+    const first = codes.issue(identity, host, 47821, now);
     assert.equal(first.expiresAt, "2026-12-06T10:05:00.000Z");
+    assert.equal(new URL(first.code).searchParams.get("p"), "47821");
     assert.equal(codes.accept("wrong", now), false);
     assert.equal(codes.accept(token(first), now + 1000), true);
     assert.equal(codes.accept(token(first), now + 2000), false);
 
-    const stale = codes.issue(identity, host, now);
-    const latest = codes.issue(identity, host, now);
+    const stale = codes.issue(identity, host, 47821, now);
+    const latest = codes.issue(identity, host, 47821, now);
     assert.equal(codes.accept(token(stale), now), false);
     assert.equal(codes.accept(token(latest), now + 5 * 60_000), false);
   });

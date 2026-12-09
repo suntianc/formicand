@@ -29,7 +29,13 @@ export interface PairingOffer {
 export class PairingCodes {
   private current: { token: string; expires: number } | undefined;
 
-  issue(identity: AgentIdentity, host: TailscaleName, now = Date.now()): PairingOffer {
+  /** A new code; `port` is where devices connect, absent when the Agent could not listen. */
+  issue(
+    identity: AgentIdentity,
+    host: TailscaleName,
+    port: number | undefined,
+    now = Date.now()
+  ): PairingOffer {
     const token = randomBytes(16).toString("base64url");
     const expires = now + PAIRING_MINUTES * 60_000;
     this.current = { token, expires };
@@ -38,6 +44,7 @@ export class PairingCodes {
     code.searchParams.set("k", identity.publicKey);
     code.searchParams.set("t", token);
     if ("name" in host) code.searchParams.set("h", host.name);
+    if (port !== undefined) code.searchParams.set("p", String(port));
     return {
       code: code.href,
       fingerprint: identity.fingerprint,
