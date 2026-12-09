@@ -32,7 +32,7 @@ src/kit/                两个应用共用的能力包，不导入任何应用�
 agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status|pair|chat），数据在 ~/.formicand-agent。pair 向运行中的服务要配对码：本机长期 X25519 公钥、5 分钟内有效的一次性口令、Tailscale 机器名，终端里同时画出二维码
 agent/native/           personal Agent 的原生程序：macOS 用 Swift 存取钥匙串（formicand-agent-host），菜单栏图标 formicand-agent-menu 点开配对窗口（agent/window/ 的页面，经本机通道向服务要数据，--background 只显示图标）；Windows 用 C# 调系统数据保护，托盘图标 formicand-agent-menu.exe 用 WebView2 打开同一个页面（构建时按版本和 SHA-512 从 nuget.org 下载 WebView2 SDK，缓存在 .tmp/webview2）。由 npm run build:agent-host 编到 dist/agent/native；Linux 用 secret-tool，没有钥匙串时（含 FORMICAND_AGENT_SECRET_STORE=file）存成只有本用户可读的文件。node dist/agent/cli.js model set|show 设置和查看模型连接，Key 不落 model.json
 agent/brain/            personal Agent 的大脑：服务拉起并看管一个 Pi 进程（RPC 模式，--continue 接着 ~/.formicand-agent/brain/sessions 里最新的会话），进程崩了从 1 秒起翻倍等待后重启，换模型等当前一轮结束再重启；所有消息排队进这一个会话，外面套 <message from via at> 标明来源和时间。模型和 Key 经环境变量交给 extension.ts 注册，Key 读完就从环境里删掉；上下文快满时用能力包的换窗交接，交接页是模型写的总结加收到的原话；不加载 Pi 自己发现的扩展、技能和上下文文件。工具是 Pi 自带的命令行和读、改、写、搜索文件（命令从 brain/work 开始），加上能力包的联网搜索、读网页，以及 memory.ts 的记忆（数据目录 memory/ 下一级，索引在每次进程启动时放进系统提示词，换窗时写进交接页）；guard.ts 对命令和文件工具拒绝点名数据目录（绝对路径、~ 和 $HOME 写法、从 work 往上的 .. 路径、本应用的名字）和按进程名杀进程的调用，不是沙箱。服务接口 GET /brain、GET /brain/events（每行一个 JSON 的事件流，含每次用工具）、POST /brain/messages、POST /brain/stop（停下正在跑的这一轮），chat 命令走这几个接口，Ctrl+C 停下这一轮
-src/tools/              文件、命令、后台任务、联网等工具的实现
+src/tools/              文件、命令、后台任务等工具的实现（联网在 src/kit/web/）
 src/workspace/          任务数据、附件、产出物、项目和项目数据服务
 src/storage/            事件文件、文件锁、项目数据库适配
 src/domain/             领域类型

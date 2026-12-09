@@ -76,7 +76,7 @@ export async function createMainPromptSources(
   /**
    * Apply the saved search configuration when the settings are read.
    *
-   * The tools stay declared either way (tools/web-search.ts); they use the
+   * The tools stay declared either way (src/kit/web/web-search-tools.ts); they use the
    * provider set here and fail while it is off. `enabled: false` keeps a reused
    * prompt's choice to have no search.
    */

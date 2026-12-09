@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseSkillFrontmatter } from "../skill-frontmatter.js";
 
@@ -50,13 +50,24 @@ export class MemoryError extends Error {
   }
 }
 
-/** How a memory file is replaced; the default writes a sibling file and renames it over. */
+/** How a memory file is replaced; the default writes and syncs a sibling file, then renames it over. */
 export type MemoryFileWriter = (file: string, content: string, options: { mode: number }) => Promise<void>;
 
 const replaceFile: MemoryFileWriter = async (file, content, options) => {
   const staged = `${file}.${randomUUID()}.tmp`;
-  await writeFile(staged, content, options);
-  await rename(staged, file);
+  try {
+    const handle = await open(staged, "w", options.mode);
+    try {
+      await handle.writeFile(content, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await rename(staged, file);
+  } catch (error) {
+    await rm(staged, { force: true });
+    throw error;
+  }
 };
 
 function fileFor(directory: string, name: string): string {
