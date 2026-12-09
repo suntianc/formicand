@@ -12,8 +12,9 @@ import type { PairingCodes } from "./pairing.js";
 export const LINK_PORT = 47821;
 /** How long the owner has to allow a device that brought a valid pairing code. */
 export const APPROVAL_MS = 2 * 60_000;
-/** Connections still in their handshake, and links open, at most. */
+/** Connections still in their handshake, overall and from one address, and links open, at most. */
 const MAX_HANDSHAKES = 16;
+const MAX_HANDSHAKES_PER_PEER = 4;
 const MAX_LINKS = 32;
 
 /** The port from FORMICAND_AGENT_LINK_PORT, for tests and a machine where the usual one is taken. */
@@ -72,6 +73,8 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
   private readonly servers = new Map<string, Server>();
   private boundPort: number | undefined;
   private handshakes = 0;
+  private readonly peerHandshakes = new Map<string, number>();
+  private addressing: Promise<void> = Promise.resolve();
   private readonly links = new Map<Link, string>();
   private readonly socketDevices = new WeakMap<object, Device>();
   private waiting:
@@ -95,8 +98,14 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
     return this.boundPort;
   }
 
-  /** Listen on loopback and these addresses; addresses no longer named are let go. */
-  async setAddresses(addresses: string[]) {
+  /** Listen on loopback and these addresses; addresses no longer named are let go. Calls run one at a time. */
+  setAddresses(addresses: string[]): Promise<void> {
+    const run = this.addressing.then(() => this.bind(addresses));
+    this.addressing = run;
+    return run;
+  }
+
+  private async bind(addresses: string[]) {
     const wanted = new Set(["127.0.0.1", ...addresses]);
     for (const [host, server] of this.servers)
       if (!wanted.has(host)) {
@@ -125,29 +134,48 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
     socket.on("error", () => {
       // Errors end the socket; acceptLink and the link report what matters.
     });
+    const peer = socket.remoteAddress;
+    const fromPeer = this.peerHandshakes.get(peer ?? "") ?? 0;
     if (
-      !allowedPeer(socket.remoteAddress) ||
+      !peer ||
+      !allowedPeer(peer) ||
       this.handshakes >= MAX_HANDSHAKES ||
+      fromPeer >= MAX_HANDSHAKES_PER_PEER ||
       this.links.size >= MAX_LINKS
     ) {
       socket.destroy();
       return;
     }
     this.handshakes += 1;
+    this.peerHandshakes.set(peer, fromPeer + 1);
+    // The request this connection started, if any, so a device that leaves before it is answered withdraws it.
+    let asked: string | undefined;
     void this.options
       .identity()
       .then((identity) =>
-        acceptLink(socket, { staticKey: identity.privateKey, decide: (arrival) => this.decide(arrival) })
+        acceptLink(socket, {
+          staticKey: identity.privateKey,
+          decide: async (arrival) => {
+            const welcome = await this.decide(arrival);
+            if (welcome.state === "pending") asked = this.waiting?.request.id;
+            return welcome;
+          }
+        })
       )
       .then((accepted) => {
         if (accepted) this.admit(accepted.link, accepted.welcome);
+        else if (asked) void this.settle(asked, false);
       })
       .catch((error: unknown) => {
         socket.destroy();
+        if (asked) void this.settle(asked, false);
         console.error("[link] 处理连接失败：", error);
       })
       .finally(() => {
         this.handshakes -= 1;
+        const left = (this.peerHandshakes.get(peer) ?? 1) - 1;
+        if (left > 0) this.peerHandshakes.set(peer, left);
+        else this.peerHandshakes.delete(peer);
       });
   }
 
@@ -186,6 +214,11 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
 
   private admit(link: Link, welcome: Welcome) {
     const device = this.options.devices.byKey(link.remoteStatic);
+    if (link.closed) {
+      if (welcome.state === "pending" && this.waiting?.publicKey.equals(link.remoteStatic))
+        void this.settle(this.waiting.request.id, false);
+      return;
+    }
     if (welcome.state === "ready" && device) {
       this.open(link, device);
       return;
@@ -207,6 +240,7 @@ export class LinkServer extends EventEmitter<{ request: [PairingRequest | null] 
   }
 
   private open(link: Link, device: Device) {
+    if (link.closed) return;
     this.links.set(link, device.id);
     link.on("stream", (stream) => {
       this.socketDevices.set(stream, device);

@@ -34,8 +34,16 @@ const HEADER = 5;
 const MAX_DATA = MAX_PLAINTEXT - HEADER;
 /** Streams one link may have open at once. */
 export const MAX_STREAMS = 64;
-/** How long a side waits for the other's handshake message. */
+/** How long a device waits for the Agent's answer, which may need a disk write first. */
 export const HANDSHAKE_MS = 10_000;
+/** How long the Agent waits for a connection's first message: a stranger holds a slot no longer. */
+export const FIRST_MESSAGE_MS = 5_000;
+/** Data a stream may hold unread before the link is dropped: there is no flow control per stream. */
+export const MAX_STREAM_BUFFER = 4 * 1024 * 1024;
+/** How long a closing side lets its last words reach the other before it drops the socket. */
+const CLOSE_GRACE_MS = 1_000;
+/** Socket failures that only mean the other side went away. */
+const DROPPED = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "ECONNABORTED", "ERR_STREAM_DESTROYED"]);
 const MAX_NAME = 64;
 const MAX_TOKEN = 64;
 
@@ -76,7 +84,8 @@ function parseJson(data: Buffer, what: string): Record<string, unknown> {
 }
 
 // Control characters would let a name forge lines in the window or the terminal.
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+// Bidi and zero-width marks would let a name read differently from what it is.
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 
 export function parseHello(data: Buffer): Hello {
   const value = parseJson(data, "设备的问候");
@@ -133,13 +142,17 @@ function framed(message: Buffer): Buffer {
   return Buffer.concat([head, message]);
 }
 
-/** The next whole message on a socket before the link takes it over, within the handshake time. */
-function readOneMessage(socket: Socket, reader: MessageReader): Promise<{ message: Buffer; rest: Buffer[] }> {
+/** The next whole message on a socket before the link takes it over, within `timeout`. */
+function readOneMessage(
+  socket: Socket,
+  reader: MessageReader,
+  timeout: number
+): Promise<{ message: Buffer; rest: Buffer[] }> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       finish();
       reject(new LinkError("握手超时"));
-    }, HANDSHAKE_MS);
+    }, timeout);
     const onData = (chunk: Buffer) => {
       const messages = reader.push(chunk);
       if (messages.length === 0) return;
@@ -223,8 +236,11 @@ export class LinkStream extends Duplex {
 
   /** @internal */
   receive(type: number, data: Buffer) {
-    if (type === DATA) this.push(data);
-    else if (type === END) {
+    if (type === DATA) {
+      this.push(data);
+      if (this.readableLength > MAX_STREAM_BUFFER)
+        this.link.close(new LinkError("对方发来的数据积压太多，连接已断开"));
+    } else if (type === END) {
       this.gotEnd = true;
       this.push(null);
     } else if (type === RESET) {
@@ -265,6 +281,11 @@ export class Link extends EventEmitter<{
     this.remoteStatic = transport.remoteStatic;
     // The device opens odd ids, so ids from the two sides never meet.
     this.nextId = opener ? 1 : 2;
+    // A socket that dropped while the handshake finished would never say so again.
+    if (socket.destroyed) {
+      this.closed = true;
+      return;
+    }
     socket.setKeepAlive(true, 30_000);
     socket.on("data", (chunk: Buffer) => {
       for (const message of reader.push(chunk)) this.onMessage(message);
@@ -357,22 +378,29 @@ export class Link extends EventEmitter<{
     this.sendFrames([[CONTROL, 0, Buffer.from(JSON.stringify(message))]], () => {});
   }
 
-  /** Tell the other side why, then close. */
+  /** Tell the other side why, then close, giving what was already sent time to arrive. */
   closeWith(reason: string) {
     if (this.closed) return;
     this.control({ type: "closed", reason });
-    this.socket.end();
-    this.close(new LinkError(reason));
+    this.close(new LinkError(reason), true);
   }
 
-  close(error?: Error) {
+  close(error?: Error, graceful = false) {
     if (this.closed) return;
     this.closed = true;
     for (const stream of this.streams.values()) stream.destroy(error ?? new LinkError("连接已断开"));
     this.streams.clear();
-    this.socket.destroy();
+    if (graceful) endSoon(this.socket);
+    else this.socket.destroy();
     this.emit("close", error);
   }
+}
+
+/** End a socket and drop it shortly after, whether or not the other side closes its half. */
+function endSoon(socket: Socket, last?: Buffer) {
+  if (last) socket.end(last);
+  else socket.end();
+  setTimeout(() => socket.destroy(), CLOSE_GRACE_MS).unref();
 }
 
 /** The Agent's side of a new connection: who it is, what it asked, and how to answer. */
@@ -393,15 +421,17 @@ export async function acceptLink(
 ): Promise<{ link: Link; arrival: Arrival; welcome: Welcome } | undefined> {
   const reader = new MessageReader();
   try {
-    const { message, rest } = await readOneMessage(socket, reader);
+    const { message, rest } = await readOneMessage(socket, reader, FIRST_MESSAGE_MS);
     if (rest.length) throw new LinkError("握手完成前不能发数据");
     const responder = new Responder({ prologue: PROLOGUE, staticKey: options.staticKey });
     const first = responder.readFirst(message);
     const arrival: Arrival = { remoteStatic: first.remoteStatic, hello: parseHello(first.payload) };
     const welcome = await options.decide(arrival);
+    // The device may have left while the answer was being decided.
+    if (socket.destroyed) return undefined;
     const { message: reply, transport } = responder.writeSecond(Buffer.from(JSON.stringify(welcome)));
     if (welcome.state === "refused") {
-      socket.end(framed(reply));
+      endSoon(socket, framed(reply));
       return undefined;
     }
     socket.write(framed(reply));
@@ -410,7 +440,7 @@ export async function acceptLink(
     socket.destroy();
     if (error instanceof LinkError || error instanceof NoiseError) return undefined;
     // A socket that dropped mid-handshake is no fault of ours either.
-    if (typeof (error as NodeJS.ErrnoException).code === "string") return undefined;
+    if (DROPPED.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw error;
   }
 }
@@ -455,7 +485,7 @@ export async function dialLink(options: {
     );
     let answer: { message: Buffer; rest: Buffer[] };
     try {
-      answer = await readOneMessage(socket, reader);
+      answer = await readOneMessage(socket, reader, HANDSHAKE_MS);
     } catch (error) {
       // An Agent that cannot read the first message closes without a word: its key is not the one in the code.
       if (error instanceof LinkError && error.message === "对方在握手时断开了")

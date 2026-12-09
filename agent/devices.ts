@@ -29,6 +29,7 @@ function isDevice(value: unknown): value is Device {
 export class Devices {
   private devices: Device[] = [];
   private readonly file: string;
+  private writing: Promise<void> = Promise.resolve();
 
   constructor(home: string) {
     this.file = join(home, "devices.json");
@@ -48,8 +49,16 @@ export class Devices {
     this.devices = saved.devices;
   }
 
-  private async save() {
-    await replaceFile(this.file, `${JSON.stringify({ devices: this.devices }, null, 2)}\n`, { mode: 0o600 });
+  /**
+   * Writes run one after another, each taking the list as it is when its turn
+   * comes, so a slower write never puts back what a later change removed.
+   */
+  private save(): Promise<void> {
+    const write = () =>
+      replaceFile(this.file, `${JSON.stringify({ devices: this.devices }, null, 2)}\n`, { mode: 0o600 });
+    const run = this.writing.then(write, write);
+    this.writing = run;
+    return run;
   }
 
   list(): Device[] {

@@ -3,13 +3,15 @@ import { execFile, spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { Devices } from "../dist/agent/devices.js";
 import { allowedPeer } from "../dist/agent/link-server.js";
 import { linkRequest } from "../dist/src/kit/link/http.js";
-import { dialLink } from "../dist/src/kit/link/link.js";
+import { acceptLink, dialLink, LinkError, MAX_STREAM_BUFFER, parseHello } from "../dist/src/kit/link/link.js";
 import {
   CipherState,
   Initiator,
@@ -264,6 +266,21 @@ test(
         Array.from({ length: 8 }, () => linkRequest(link, { path: "/devices" }))
       );
       assert.ok(many.every((answer) => answer.status === 200));
+      // Pointing the model elsewhere from a device needs the key for it; the saved key never follows.
+      const moved = await linkRequest(link, {
+        method: "PUT",
+        path: "/model",
+        body: { baseUrl: "https://elsewhere.example/v1", model: "m", api: "openai-completions" }
+      });
+      assert.equal(moved.status, 400);
+      assert.equal(JSON.parse(moved.text).field, "apiKey");
+      const tested = await linkRequest(link, {
+        method: "POST",
+        path: "/model/test",
+        body: { baseUrl: "https://elsewhere.example/v1", model: "m", api: "openai-completions" }
+      });
+      assert.equal(tested.status, 400);
+      assert.equal(JSON.parse(tested.text).field, "apiKey");
       // Pairing stays with this machine.
       assert.equal((await linkRequest(link, { method: "POST", path: "/pairing" })).status, 404);
       assert.equal(
@@ -299,6 +316,21 @@ test(
         dial({ port: code.port, agentKey: keyPair().raw, deviceKey: phone.privateKey, hello: { name: "x" } }),
         /公钥和这台 personal Agent 不符/
       );
+
+      // One address cannot hold every handshake slot: its fifth waiting connection is dropped at once.
+      const idle = [];
+      for (let count = 0; count < 4; count += 1) {
+        const socket = connect({ host: "127.0.0.1", port: code.port });
+        socket.on("error", () => {});
+        idle.push(socket);
+        await new Promise((resolve) => socket.once("connect", resolve));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const fifth = connect({ host: "127.0.0.1", port: code.port });
+      fifth.on("error", () => {});
+      await new Promise((resolve) => fifth.once("close", resolve));
+      for (const socket of idle) socket.destroy();
+      await new Promise((resolve) => setTimeout(resolve, 100));
 
       // The paired device comes back with its key alone.
       const again = await dial({
@@ -428,3 +460,135 @@ test(
     }
   }
 );
+
+/** An Agent side in this process: each connection runs acceptLink with `decide`. */
+async function agentSide(decide, onAccepted = () => {}) {
+  const key = keyPair();
+  const sockets = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+    acceptLink(socket, { staticKey: key.privateKey, decide }).then(onAccepted);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { key, sockets, port: server.address().port, close: () => server.close() };
+}
+
+test("a device that leaves while the Agent decides gets no link left open", async () => {
+  let release;
+  const accepted = [];
+  const agent = await agentSide(
+    () => new Promise((resolve) => (release = () => resolve({ v: 1, state: "ready", version: "t" }))),
+    (result) => accepted.push(result)
+  );
+  try {
+    const dialing = dialLink({
+      host: "127.0.0.1",
+      port: agent.port,
+      agentKey: agent.key.raw,
+      deviceKey: keyPair().privateKey,
+      hello: { name: "x" }
+    });
+    await waitFor(() => release);
+    agent.sockets[0].resetAndDestroy();
+    await waitFor(() => agent.sockets[0].destroyed);
+    release();
+    await assert.rejects(dialing);
+    await waitFor(() => accepted.length === 1);
+    assert.equal(accepted[0], undefined);
+  } finally {
+    agent.close();
+  }
+});
+
+test("a refused device is dropped even if it never closes its side", async () => {
+  const agent = await agentSide(() => ({ v: 1, state: "refused", reason: "no" }));
+  try {
+    await assert.rejects(
+      dialLink({
+        host: "127.0.0.1",
+        port: agent.port,
+        agentKey: agent.key.raw,
+        deviceKey: keyPair().privateKey,
+        hello: { name: "x" }
+      }),
+      /no/
+    );
+    // A raw client that keeps its half open after sending a valid first message.
+    const raw = connect({ host: "127.0.0.1", port: agent.port, allowHalfOpen: true });
+    const device = keyPair();
+    const { Initiator: Start } = await import("../dist/src/kit/link/noise.js");
+    const first = new Start({
+      prologue: Buffer.from("formicand-agent-link/1"),
+      staticKey: device.privateKey,
+      remoteStatic: agent.key.raw
+    }).writeFirst(Buffer.from(JSON.stringify({ v: 1, name: "x" })));
+    const head = Buffer.alloc(2);
+    head.writeUInt16BE(first.length);
+    raw.write(Buffer.concat([head, first]));
+    raw.on("data", () => {});
+    await waitFor(() => agent.sockets[1]?.destroyed);
+    raw.destroy();
+  } finally {
+    agent.close();
+  }
+});
+
+test("a stream that piles up unread data drops the link", async () => {
+  let serverLink;
+  const agent = await agentSide(
+    () => ({ v: 1, state: "ready", version: "t" }),
+    (result) => {
+      serverLink = result.link;
+      // The Agent never reads this stream.
+      serverLink.on("stream", (stream) => stream.on("error", () => {}));
+    }
+  );
+  try {
+    const { link } = await dialLink({
+      host: "127.0.0.1",
+      port: agent.port,
+      agentKey: agent.key.raw,
+      deviceKey: keyPair().privateKey,
+      hello: { name: "x" }
+    });
+    await waitFor(() => serverLink);
+    const closed = nextEvent(serverLink, "close");
+    const stream = link.openStream();
+    stream.on("error", () => {});
+    stream.write(Buffer.alloc(MAX_STREAM_BUFFER + 70_000));
+    const [error] = await closed;
+    assert.match(error.message, /积压/);
+    link.close();
+  } finally {
+    agent.close();
+  }
+});
+
+test("names that could mislead the owner are refused", () => {
+  const hello = (name) => Buffer.from(JSON.stringify({ v: 1, name }));
+  assert.equal(parseHello(hello("  My Mac  ")).name, "My Mac");
+  for (const name of ["", "a\nb", "evil\u202egnp", "zero\u200bwidth", "x".repeat(65), "b\ufeffom"])
+    assert.throws(() => parseHello(hello(name)), LinkError, JSON.stringify(name));
+});
+
+test("device records written at once keep the latest change", async () => {
+  const root = await shortRoot();
+  try {
+    const devices = new Devices(root);
+    await devices.open();
+    const a = keyPair();
+    const b = keyPair();
+    await devices.add(a.raw, "A");
+    const added = await devices.add(b.raw, "B");
+    // A connection marks A seen while the owner removes B: B must stay gone.
+    await Promise.all([devices.seen(keyFingerprint(a.raw)), devices.remove(added.id)]);
+    const again = new Devices(root);
+    await again.open();
+    assert.deepEqual(
+      again.list().map((device) => device.name),
+      ["A"]
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

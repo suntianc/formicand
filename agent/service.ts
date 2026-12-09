@@ -137,6 +137,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/proposals$/],
   ["POST", PROPOSAL_ANSWER],
   ["GET", /^\/devices$/],
+  // Every paired device is the owner's, so any of them may remove any other, as on this machine.
   ["DELETE", DEVICE]
 ];
 
@@ -207,6 +208,21 @@ export async function startAgentService(options: {
     if (event.type === "settled" || (event.type === "state" && event.state !== "ready"))
       computer.finishTask(BRAIN_TASK);
   });
+  /**
+   * The model fields of a request. A device that points the model at another
+   * address must bring the key for it: the saved key is never sent somewhere
+   * a paired device chose, so a lost device cannot walk off with it.
+   */
+  async function modelRequest(request: IncomingMessage, fromDevice: boolean) {
+    const input = await modelInput(request);
+    if (fromDevice && input.changes.baseUrl !== undefined && !input.key?.trim()) {
+      const saved = await readAgentModel(options.home);
+      if (input.changes.baseUrl !== saved?.baseUrl)
+        throw new ModelFieldError("apiKey", "从设备改模型地址时要同时填写 API Key");
+    }
+    return input;
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const device = link.deviceOf(request.socket);
     if (device && !deviceMay(request)) {
@@ -229,13 +245,13 @@ export async function startAgentService(options: {
       const [model, key] = await Promise.all([readAgentModel(options.home), store.get(MODEL_KEY)]);
       json(response, 200, { model: model ?? null, hasKey: key !== undefined, keyStore: store.kind });
     } else if (request.method === "PUT" && request.url === "/model") {
-      const { changes, key } = await modelInput(request);
+      const { changes, key } = await modelRequest(request, device !== undefined);
       const model = await changedAgentModel(options.home, changes);
       await saveAgentModel(options.home, store, model, key);
       brain.reload();
       json(response, 200, { model, hasKey: true, keyStore: store.kind });
     } else if (request.method === "POST" && request.url === "/model/test") {
-      const { changes, key } = await modelInput(request);
+      const { changes, key } = await modelRequest(request, device !== undefined);
       json(response, 200, await testAgentModel(store, await changedAgentModel(options.home, changes), key));
     } else if (request.method === "POST" && request.url === "/pairing") {
       const [self, host] = await Promise.all([loadSelf(), tailscaleName()]);
@@ -259,8 +275,9 @@ export async function startAgentService(options: {
         return;
       }
       // A device removing itself hears the answer before its link closes.
-      response.once("finish", () => link.disconnect(id));
       json(response, 200, { removed: id });
+      // Its links close once the answer is on its way, even if the asker has already gone.
+      setImmediate(() => link.disconnect(id));
     } else if (request.method === "GET" && request.url === "/update") json(response, 200, updater.status());
     else if (request.method === "POST" && request.url === "/update/check")
       json(response, 200, await updater.check());
