@@ -7,7 +7,8 @@ import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { MODEL_KEY, readAgentModel } from "../model.js";
 import type { SecretStore } from "../secrets.js";
 import { envelope, type MessageSource } from "./incoming.js";
-import { MCP_SECRETS_KEY } from "./installed.js";
+import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
+import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { brainLaunch, brainModel } from "./launch.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 
@@ -154,7 +155,10 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     this.rpc = rpc;
     const startedAt = Date.now();
     let stderr = "";
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    // Pi's MCP errors can echo a server's secret; the log and the exit reason never show it.
+    const secretValues = mcpSecretValues(parseMcpSecrets(mcpSecrets));
+    child.stderr.setEncoding("utf8").on("data", (raw: string) => {
+      const chunk = withoutMcpSecrets(raw, secretValues);
       stderr = (stderr + chunk).slice(-STDERR_TAIL);
       for (const line of chunk.split("\n")) if (line.trim()) console.error(`[brain] ${line}`);
     });

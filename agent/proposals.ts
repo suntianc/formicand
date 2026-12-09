@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
-import { cp, lstat, mkdir, readdir, rm, stat } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { containsFilePath } from "../src/kit/file-path.js";
 import {
@@ -61,7 +61,11 @@ function field(body: Record<string, unknown>, name: string): string {
   return value.trim();
 }
 
-/** Every file under a folder, relative to it, without `.git`; refused past the size limits. */
+/**
+ * Every file under a folder, relative to it, without `.git`; refused past the
+ * size limits or at any symbolic link, whose target could change after the
+ * owner looked, or lead an installed skill into the data home.
+ */
 async function folderFiles(root: string): Promise<string[]> {
   const files: string[] = [];
   let bytes = 0;
@@ -69,6 +73,8 @@ async function folderFiles(root: string): Promise<string[]> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (entry.name === ".git") continue;
       const path = join(directory, entry.name);
+      if (entry.isSymbolicLink())
+        throw new RequestInputError(`技能文件夹里不能有符号链接：${relative(root, path)}`);
       if (entry.isDirectory()) await walk(path);
       else {
         files.push(relative(root, path));
@@ -149,7 +155,7 @@ export class Proposals extends EventEmitter<{
     if (kind === "install_skill") return this.stageSkills(id, field(body, "folder"));
     if (kind === "remove_skill") {
       const name = field(body, "name");
-      const skill = (await discoverSkills([skillsDirectory(this.home)])).find((found) => found.name === name);
+      const skill = (await folderSkills(skillsDirectory(this.home))).find((found) => found.name === name);
       if (!skill) throw new RequestInputError(`没有装名为 ${name} 的技能`);
       return { kind, name, description: skill.description };
     }
@@ -183,25 +189,26 @@ export class Proposals extends EventEmitter<{
 
   private async stageSkills(id: string, folder: string): Promise<ProposalBody> {
     if (!isAbsolute(folder)) throw new RequestInputError("folder 须为绝对路径");
-    const { work } = brainPaths(this.home);
-    if (containsFilePath(this.home, folder) && !containsFilePath(work, folder))
-      throw new RequestInputError("只能从大脑的工作目录或主人自己的文件夹安装技能");
-    const info = await stat(folder).catch((error: unknown) => {
+    const outsideHome = (path: string, home: string) =>
+      !containsFilePath(home, path) || containsFilePath(brainPaths(home).work, path);
+    const refused = () => new RequestInputError("只能从大脑的工作目录或主人自己的文件夹安装技能");
+    if (!outsideHome(folder, this.home)) throw refused();
+    // Where the folder really is, links in its path followed, decides as well.
+    const real = await realpath(folder).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT")
         throw new RequestInputError(`文件夹不存在：${folder}`);
       throw error;
     });
-    if (!info.isDirectory()) throw new RequestInputError(`不是文件夹：${folder}`);
-    await folderFiles(folder);
-    const staged = join(this.staging, id, basename(folder) || "skills");
+    if (!outsideHome(real, await realpath(this.home))) throw refused();
+    if (!(await lstat(real)).isDirectory()) throw new RequestInputError(`不是文件夹：${folder}`);
+    await folderFiles(real);
+    const staged = join(this.staging, id, basename(real) || "skills");
     await mkdir(join(this.staging, id), { recursive: true, mode: 0o700 });
     try {
-      await cp(folder, staged, {
-        recursive: true,
-        verbatimSymlinks: true,
-        filter: (source) => basename(source) !== ".git"
-      });
-      const found = await discoverSkills([staged]);
+      await cp(real, staged, { recursive: true, filter: (source) => basename(source) !== ".git" });
+      // The copy is checked again: the folder may have changed while it was copied.
+      await folderFiles(staged);
+      const found = await folderSkills(staged);
       if (found.length === 0) throw new RequestInputError("这里没有找到技能（需要包含 SKILL.md 的文件夹）");
       const invalid = found.find((skill) => !SKILL_NAME.test(skill.name));
       if (invalid) throw new RequestInputError(`技能名称不能用作文件夹名：${invalid.name}`);
@@ -245,7 +252,15 @@ export class Proposals extends EventEmitter<{
         message: `I declined proposal #${id} (${describe(proposal)}). Nothing was changed; do not propose it again unless I ask.`
       };
     }
-    const message = await this.apply(proposal, secrets);
+    // Taken out while it is applied, so a second answer cannot apply it again.
+    this.pending.delete(id);
+    let message: string;
+    try {
+      message = await this.apply(proposal, secrets);
+    } catch (error) {
+      this.pending.set(id, proposal);
+      throw error;
+    }
     this.close(proposal, true);
     return { proposal, approved, changed: true, message };
   }
@@ -256,16 +271,20 @@ export class Proposals extends EventEmitter<{
       if (secrets !== undefined) throw new RequestInputError("安装技能不用填密钥");
       const root = skillsDirectory(this.home);
       await mkdir(root, { recursive: true, mode: 0o700 });
-      for (const skill of await discoverSkills([proposal.staged])) {
+      for (const skill of await folderSkills(proposal.staged)) {
+        // Copied beside the old one first, so a failed copy leaves the installed skill as it was.
         const into = join(root, skill.name);
+        const fresh = `${into}.${proposal.id}.tmp`;
+        await rm(fresh, { recursive: true, force: true });
+        await cp(skill.directory, fresh, { recursive: true });
         await rm(into, { recursive: true, force: true });
-        await cp(skill.directory, into, { recursive: true, verbatimSymlinks: true });
+        await rename(fresh, into);
       }
       return `${head} It is installed and your skill list has been reloaded; load a skill with load_skill before following it.`;
     }
     if (proposal.kind === "remove_skill") {
       if (secrets !== undefined) throw new RequestInputError("移除技能不用填密钥");
-      const skill = (await discoverSkills([skillsDirectory(this.home)])).find(
+      const skill = (await folderSkills(skillsDirectory(this.home))).find(
         (found) => found.name === proposal.name
       );
       if (skill) await rm(skill.directory, { recursive: true, force: true });
@@ -307,6 +326,15 @@ export class Proposals extends EventEmitter<{
     if (Object.keys(all).length > 0) await this.store.set(MCP_SECRETS_KEY, JSON.stringify(all));
     else await this.store.delete(MCP_SECRETS_KEY);
   }
+}
+
+/**
+ * The skills under a folder that are folders of their own: discovery also
+ * reads a loose `.md` file as a skill, whose folder is its parent's, which
+ * would install or remove the wrong folder.
+ */
+async function folderSkills(root: string) {
+  return (await discoverSkills([root])).filter((skill) => basename(skill.path) === "SKILL.md");
 }
 
 /** The proposal in a few words, for the brain. */

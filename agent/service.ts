@@ -168,8 +168,16 @@ export async function startAgentService(options: { home: string; version: string
       const answer = await proposals.answer(id, body.approve, body.secrets);
       // The brain starts again to see the change before it reads the answer.
       if (answer.changed) brain.reload();
-      const message = brain.send(answer.message, { from: "owner", via: "confirmation" });
-      json(response, 200, { approved: answer.approved, message: message.id });
+      // The answer stands once applied; a brain that cannot take the message now only misses hearing it.
+      let message: string | null = null;
+      try {
+        message = brain.send(answer.message, { from: "owner", via: "confirmation" }).id;
+      } catch (error) {
+        console.error(
+          `[proposals] 答复已生效，但没能告诉大脑：${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+      json(response, 200, { approved: answer.approved, message });
     } else json(response, 404, { error: "没有这个接口" });
   }
   const server = await listenControl(address, (request, response) => {

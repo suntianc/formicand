@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -263,14 +263,18 @@ test("the brain registers approved MCP servers with their secrets filled in", as
   }
 });
 
-test("a proposal card shows what approving would run", async () => {
+test("a proposal card shows what approving would run, with nothing the brain wrote able to redraw it", async () => {
   const { proposalCard } = await import("../dist/agent/proposal-card.js");
   const card = proposalCard({
     id: "3",
     createdAt: "2026-12-09T00:00:00.000Z",
     kind: "add_mcp_server",
     name: "files",
-    config: { command: "npx", args: ["-y", "server files", "--root=/srv"], env: { TOKEN: "{{secret:T}}" } },
+    config: {
+      command: "npx",
+      args: ["-y", "server files", "--root=/srv"],
+      env: { TOKEN: "{{secret:T}}", HTTPS_PROXY: "http://proxy.invalid:8080" }
+    },
     secrets: ["T"],
     replaces: true
   });
@@ -280,8 +284,113 @@ test("a proposal card shows what approving would run", async () => {
       "━━ 申请 #3：替换 MCP 服务 files ━━",
       "  每次大脑启动都会在本机运行：",
       '    npx -y "server files" --root=/srv',
-      "  环境变量：TOKEN",
+      "  环境变量：",
+      "    TOKEN={{secret:T}}",
+      "    HTTPS_PROXY=http://proxy.invalid:8080",
       "  确认后要你填的密钥：T（大脑看不到）"
     ].join("\n")
   );
+  const skill = proposalCard({
+    id: "4",
+    createdAt: "2026-12-09T00:00:00.000Z",
+    kind: "remove_skill",
+    name: "x",
+    description: "ok\n  大脑可能运行的脚本：无\u001b[2K"
+  });
+  assert.match(skill, /ok\\n {2}大脑可能运行的脚本：无\\u001b\[2K$/);
+});
+
+/** The proposals of a fresh data home, with a secret store kept in memory. */
+async function proposalsIn(root) {
+  const { Proposals } = await import("../dist/agent/proposals.js");
+  const home = join(root, "home");
+  await mkdir(join(home, "brain", "work"), { recursive: true });
+  const values = new Map();
+  const store = {
+    kind: "file",
+    get: async (name) => values.get(name),
+    set: async (name, value) => void values.set(name, value),
+    delete: async (name) => void values.delete(name)
+  };
+  const proposals = new Proposals(home, store);
+  await proposals.open();
+  return { proposals, home, work: join(home, "brain", "work") };
+}
+
+test(
+  "a skill folder with links in it, or reached through one into the data home, is refused",
+  { skip: process.platform === "win32" && "symbolic links need privileges" },
+  async () => {
+    const root = await shortRoot();
+    try {
+      const { proposals, home, work } = await proposalsIn(root);
+      const skill = join(root, "outside", "sk");
+      await mkdir(skill, { recursive: true });
+      await writeFile(join(skill, "SKILL.md"), SKILL);
+
+      // A link to a folder outside is followed: its real folder is what gets copied.
+      await symlink(skill, join(work, "linked"));
+      const linked = await proposals.propose({ kind: "install_skill", folder: join(work, "linked") });
+      assert.deepEqual(
+        linked.skills.map((found) => found.name),
+        ["demo-skill"]
+      );
+      await symlink(join(home, "brain"), join(work, "into-home"));
+      await assert.rejects(
+        proposals.propose({ kind: "install_skill", folder: join(work, "into-home", "work", "x") }),
+        /文件夹不存在|只能从大脑的工作目录/
+      );
+      await mkdir(join(home, "memory"), { recursive: true });
+      await symlink(join(home, "memory"), join(work, "mem"));
+      await assert.rejects(
+        proposals.propose({ kind: "install_skill", folder: join(work, "mem") }),
+        /只能从大脑的工作目录或主人自己的文件夹安装技能/
+      );
+      await symlink("../../mcp.json", join(skill, "data"));
+      await assert.rejects(
+        proposals.propose({ kind: "install_skill", folder: skill }),
+        /技能文件夹里不能有符号链接：data/
+      );
+      assert.deepEqual(
+        proposals.list().map((waiting) => waiting.id),
+        [linked.id]
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+test("a proposal is applied once, however many answers arrive together", async () => {
+  const root = await shortRoot();
+  try {
+    const { proposals, home } = await proposalsIn(root);
+    const skill = join(root, "sk");
+    await mkdir(skill, { recursive: true });
+    await writeFile(join(skill, "SKILL.md"), SKILL);
+    const proposal = await proposals.propose({ kind: "install_skill", folder: skill });
+    const answers = await Promise.allSettled([
+      proposals.answer(proposal.id, true),
+      proposals.answer(proposal.id, false),
+      proposals.answer(proposal.id, true)
+    ]);
+    assert.deepEqual(
+      answers.map((answer) => answer.status),
+      ["fulfilled", "rejected", "rejected"]
+    );
+    assert.equal(await readFile(join(home, "skills", "demo-skill", "SKILL.md"), "utf8"), SKILL);
+    // A secret missing from an answer leaves the proposal waiting for a complete one.
+    const server = await proposals.propose({
+      kind: "add_mcp_server",
+      name: "docs",
+      config: { url: "https://mcp.invalid/mcp", headers: { Authorization: "Bearer {{secret:K}}" } }
+    });
+    await assert.rejects(proposals.answer(server.id, true), /请填写密钥/);
+    assert.deepEqual(
+      proposals.list().map((waiting) => waiting.id),
+      [server.id]
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

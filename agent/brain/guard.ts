@@ -13,8 +13,10 @@ import { skillsDirectory } from "./installed.js";
  * nothing the owner asks for needs them, and a model that reads its own key
  * can hand it to anyone who messages it. Only the brain's working folder
  * inside the home stays reachable, and the installed skills, which tools may
- * read and run but the file tools may not change: a skill changes only
- * through a proposal the owner approves.
+ * read and run. The file tools may not change a skill; a command is not
+ * stopped from it (a skill's scripts must run, and a command that writes
+ * through the same path cannot be told apart), so a skill the owner approved
+ * stays as approved only as far as this guard reaches.
  *
  * Like Formicand's guard this is NOT a sandbox: commands run as the owner, and
  * one that builds a path at run time (`cd ..` then a relative name, variables,

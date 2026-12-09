@@ -5,6 +5,7 @@ import { createModelStreams } from "../../src/kit/model/model-provider.js";
 import { sessionHandoff } from "../../src/kit/session/context-handoff.js";
 import { registerContextWindows, registerToolResultTrim } from "../../src/kit/session/context-windows.js";
 import { summaryInstructions } from "../../src/kit/session/handoff-summary.js";
+import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { shellTools } from "../../src/kit/shell-tools.js";
 import { skillCatalogPrompt } from "../../src/kit/skills/skill-catalog.js";
 import { registerWebSearchTools } from "../../src/kit/web/web-search-tools.js";
@@ -18,6 +19,7 @@ import {
   brainPaths,
   type BrainModel
 } from "./launch.js";
+import { mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { registerBrainMcp } from "./mcp.js";
 import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
 import { registerSetupTools } from "./setup-tools.js";
@@ -99,6 +101,18 @@ export default async function brainExtension(pi: ExtensionAPI) {
   registerSetupTools(pi, home, work);
   for (const problem of await registerBrainMcp(pi, home, mcpSecrets))
     console.error(`MCP 服务未能注册：${problem}`);
+  // A failing server's error can echo the secret it was started with.
+  const secretValues = mcpSecretValues(parseMcpSecrets(mcpSecrets));
+  if (Object.keys(secretValues).length > 0)
+    pi.on("tool_result", (event) =>
+      MCP_TOOL.test(event.toolName)
+        ? {
+            content: event.content.map((part) =>
+              part.type === "text" ? { ...part, text: withoutMcpSecrets(part.text, secretValues) } : part
+            )
+          }
+        : undefined
+    );
   pi.on("session_start", () => {
     const mcp = pi.getActiveTools().filter((name) => MCP_TOOL.test(name));
     pi.setActiveTools([...shellTools(BRAIN_TOOLS), ...OWN_TOOLS, ...mcp]);

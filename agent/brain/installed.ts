@@ -41,3 +41,12 @@ export function parseMcpSecrets(text: string | undefined): McpSecrets {
     )
   );
 }
+
+/** Every stored secret value, keyed uniquely, for hiding them in text that may echo one. */
+export function mcpSecretValues(secrets: McpSecrets): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(secrets).flatMap(([server, values]) =>
+      Object.entries(values).map(([label, value]) => [`${server}/${label}`, value])
+    )
+  );
+}

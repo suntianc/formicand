@@ -1,18 +1,31 @@
 import { isHttpServer, type McpServerConfig } from "../src/kit/mcp/mcp-config.js";
 import type { Proposal } from "./proposals.js";
 
+/** Each name and value, one per line: a value decides where a secret goes or how the command runs. */
+function pairs(heading: string, values: Record<string, string> | undefined): string[] {
+  if (!values || Object.keys(values).length === 0) return [];
+  return [`  ${heading}：`, ...Object.entries(values).map(([name, value]) => `    ${name}=${value}`)];
+}
+
 function mcpLines(config: McpServerConfig): string[] {
-  if (isHttpServer(config))
-    return [
-      `  连接网址：${config.url}`,
-      ...(config.headers ? [`  请求头：${Object.keys(config.headers).join("、")}`] : [])
-    ];
+  if (isHttpServer(config)) return [`  连接网址：${config.url}`, ...pairs("请求头", config.headers)];
   return [
     "  每次大脑启动都会在本机运行：",
-    `    ${[config.command, ...(config.args ?? [])].map((part) => (/\s/.test(part) ? JSON.stringify(part) : part)).join(" ")}`,
+    `    ${[config.command, ...(config.args ?? [])].map((part) => (/\s/.test(part) || part === "" ? JSON.stringify(part) : part)).join(" ")}`,
     ...(config.cwd ? [`  运行目录：${config.cwd}`] : []),
-    ...(config.env ? [`  环境变量：${Object.keys(config.env).join("、")}`] : [])
+    ...pairs("环境变量", config.env)
   ];
+}
+
+/**
+ * Control characters shown as escapes: everything on the card came from the
+ * brain, and a terminal escape or a line break in it could redraw or fake
+ * the lines around it.
+ */
+function printable(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (character) =>
+    character === "\n" ? "\\n" : `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
 }
 
 /**
@@ -52,5 +65,5 @@ export function proposalCard(proposal: Proposal): string {
       "  它的密钥也会一起删除"
     );
   }
-  return lines.join("\n");
+  return lines.map(printable).join("\n");
 }

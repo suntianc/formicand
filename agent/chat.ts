@@ -103,6 +103,7 @@ export async function chat(home: string, words: string[]) {
       turn = current;
       try {
         current.id = await start();
+        if (!current.id) return;
         for (const event of early.splice(0)) if (event.id === current.id) show(event);
         await Promise.race([
           settled,
@@ -119,8 +120,10 @@ export async function chat(home: string, words: string[]) {
           ((await controlRequest(address, "/brain/messages", "POST", { text })) as { id: string }).id
       );
     const typedAhead: string[] = [];
+    // Kept so answers other than messages can be taken out again: Up must never bring back a secret.
+    const history: string[] = [];
     if (terminal) {
-      lines = createInterface({ input: process.stdin, output: output.stream, terminal: true });
+      lines = createInterface({ input: process.stdin, output: output.stream, terminal: true, history });
       const reader = lines;
       // A terminal's Ctrl+C reaches the line reader, not the process.
       reader.on("SIGINT", () => interrupt(() => reader.close()));
@@ -152,6 +155,11 @@ export async function chat(home: string, words: string[]) {
           if (hidden) {
             output.mask(false);
             process.stdout.write("\n");
+          }
+          // Only messages are recalled with Up; never a secret, nor a y or n.
+          if (kind !== "message") {
+            const at = history.indexOf(answer);
+            if (at >= 0) history.splice(at, 1);
           }
           resolve(answer);
         });
@@ -191,9 +199,10 @@ export async function chat(home: string, words: string[]) {
             const answered = (await controlRequest(address, `/proposals/${proposal.id}/answer`, "POST", {
               approve,
               ...(Object.keys(secrets).length ? { secrets } : {})
-            })) as { message: string };
+            })) as { message: string | null };
             console.log(approve ? "已确认。" : "已拒绝。");
-            return answered.message;
+            if (!answered.message) console.log("（大脑现在接不了消息，这次答复它暂时不知道。）");
+            return answered.message ?? "";
           });
         } catch (error) {
           later.add(proposal.id);
