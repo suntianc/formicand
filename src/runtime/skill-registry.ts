@@ -4,8 +4,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { formicandHome } from "../../scripts/data-home.cjs";
 import { projectAgentsSkillRoots, projectTrustDecision } from "./project-trust.js";
 import { removedSkillDirectories } from "./skill-index.js";
-import { parseSkillFrontmatter } from "./skill-frontmatter.js";
-import type { RuntimeTool } from "./tool.js";
+import { parseSkillFrontmatter } from "../kit/skill-frontmatter.js";
+import type { RuntimeTool } from "../kit/tool.js";
 import { whenMissing } from "../platform/missing-file.js";
 
 /** The skill catalog bundled with this install. */

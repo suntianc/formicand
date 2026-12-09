@@ -48,7 +48,7 @@ import { processKillRefusal } from "../../dist/src/kit/process-kill.js";
 import { parseTicketCriteria, type ExecutorReport } from "../../dist/src/runtime/executor-report.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
 import { registerLoadSkillTool } from "./tools/workspace.ts";
-import { registerWebSearchTools } from "./tools/web-search.ts";
+import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
 import { SubagentQuestionStore } from "../../dist/src/runtime/subagent-questions.js";
 import {
   agentDefinitionSchema,

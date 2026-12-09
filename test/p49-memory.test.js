@@ -7,14 +7,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
-import {
-  deleteMemory,
-  listMemories,
-  MEMORY_LIMITS,
-  memoryIndex,
-  readMemory,
-  writeMemory
-} from "../dist/src/runtime/memory-store.js";
+import { MEMORY_LIMITS, memoryIndex } from "../dist/src/kit/memory/memory-store.js";
+import { deleteMemory, listMemories, readMemory, writeMemory } from "../dist/src/runtime/memory-store.js";
 import { createMemoryTool } from "../dist/src/runtime/memory-tool.js";
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
 

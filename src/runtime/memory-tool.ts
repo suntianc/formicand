@@ -1,5 +1,5 @@
 import { createProjectLedgerClient } from "./project-ledger-client.js";
-import { MEMORY_LIMITS, MEMORY_TYPES } from "./memory-store.js";
+import { MEMORY_LIMITS, MEMORY_TYPES } from "../kit/memory/memory-store.js";
 
 export interface MemoryToolOptions {
   dashboardUrl: string;

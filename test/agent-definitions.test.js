@@ -12,7 +12,7 @@ import {
   resolveAgent,
   serializeAgentDefinition
 } from "../dist/src/runtime/agent-definitions.js";
-import { parseSkillFrontmatter } from "../dist/src/runtime/skill-frontmatter.js";
+import { parseSkillFrontmatter } from "../dist/src/kit/skill-frontmatter.js";
 import { createAgentService } from "../dist/src/dashboard/agent-service.js";
 import { decideProjectTrust } from "../dist/src/runtime/project-trust.js";
 import { writeMcpServers } from "../dist/src/runtime/mcp-config.js";
