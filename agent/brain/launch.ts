@@ -11,6 +11,8 @@ export const BRAIN_CONNECTION = "personal-agent-brain";
 export const BRAIN_MODEL_ENV = "FORMICAND_AGENT_BRAIN_MODEL";
 /** The key, read and removed by the extension before any tool can see it. */
 export const BRAIN_KEY_ENV = "FORMICAND_AGENT_BRAIN_KEY";
+/** The data home, which the extension keeps the brain's tools out of. */
+export const BRAIN_HOME_ENV = "FORMICAND_AGENT_BRAIN_HOME";
 
 /** What the extension needs to declare the brain's model to Pi. */
 export interface BrainModel extends AgentModel {
@@ -60,7 +62,8 @@ const sourceFile = (relative: string) => fileURLToPath(new URL(relative, import.
  * One brain process: Pi in RPC mode, continuing the latest session, with
  * nothing of Pi's own discovery. Its model, prompt and tools come only from
  * the personal Agent's extension and prompt; a file left in its working
- * folder or Pi directory adds nothing.
+ * folder or Pi directory adds nothing. Commands and relative paths start in
+ * the working folder.
  */
 export function brainLaunch(home: string, model: BrainModel, key: string) {
   const paths = brainPaths(home);
@@ -75,7 +78,6 @@ export function brainLaunch(home: string, model: BrainModel, key: string) {
     "--no-themes",
     "--no-context-files",
     "--no-mcp",
-    "--no-tools",
     "--extension",
     sourceFile("./extension.js"),
     "--provider",
@@ -96,7 +98,8 @@ export function brainLaunch(home: string, model: BrainModel, key: string) {
     PI_CODING_AGENT_DIR: paths.piDirectory,
     PI_OFFLINE: "1",
     [BRAIN_MODEL_ENV]: JSON.stringify(model),
-    [BRAIN_KEY_ENV]: key
+    [BRAIN_KEY_ENV]: key,
+    [BRAIN_HOME_ENV]: home
   };
   return { args, env, cwd: paths.work, paths };
 }

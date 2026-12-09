@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
-import { containsFilePath } from "./file-path.js";
+import { containsFilePath } from "../kit/file-path.js";
 import {
   createImageArchive,
   type ImageMapping,

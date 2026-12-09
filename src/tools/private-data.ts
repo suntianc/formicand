@@ -1,7 +1,8 @@
-import { containsFilePath } from "./file-path.js";
+import { containsFilePath } from "../kit/file-path.js";
+import { callStrings, namedPaths } from "../kit/path-mentions.js";
 import { protectedInstallRoot } from "./protected-paths.js";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { formicandHome } from "../../scripts/data-home.cjs";
 
 /**
@@ -44,9 +45,6 @@ const PRIVATE_NAMES = [
   "local-sessions.json"
 ];
 
-const PATH_TAIL = String.raw`[^\s'"\`;|&<>()]*`;
-const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 export interface PrivateDataRefusal {
   /** The path as the model wrote it. */
   path: string;
@@ -59,32 +57,6 @@ export function privateDataReason(path: string): string {
     `${path} is Formicand's own data (credentials, settings, sessions and databases); agents may not read, list or use it. ` +
     `Nothing a task needs is there. If a Formicand tool refused because something is not configured, stop and ask the user to set it up.`
   );
-}
-
-/** Every string inside a tool call's input. */
-function strings(value: unknown, found: string[] = []): string[] {
-  if (typeof value === "string") found.push(value);
-  else if (Array.isArray(value)) for (const item of value) strings(item, found);
-  else if (value && typeof value === "object") for (const item of Object.values(value)) strings(item, found);
-  return found;
-}
-
-/** The ways a call can spell the data home: absolute, and through `~` or `$HOME` when it sits in the home folder. */
-function spellings(
-  home: string,
-  userHome: string
-): Array<{ prefix: string; expand: (rest: string) => string }> {
-  const forms = [{ prefix: home, expand: (rest: string) => home + rest }];
-  // On the current drive Windows also accepts a rooted path without its drive letter.
-  if (sep === "\\" && /^[A-Z]:/i.test(home) && resolve(home.slice(2)) === home)
-    forms.push({ prefix: home.slice(2), expand: (rest: string) => home + rest });
-  const inside = relative(userHome, home);
-  if (inside && !inside.startsWith("..") && !isAbsolute(inside)) {
-    const tail = inside.split(sep).join("/");
-    for (const lead of ["~/", "$HOME/", "${HOME}/"])
-      forms.push({ prefix: lead + tail, expand: (rest: string) => join(userHome, inside) + rest });
-  }
-  return forms;
 }
 
 function reachable(home: string, target: string): boolean {
@@ -103,29 +75,10 @@ export function privateDataRefusal(
   const root = resolve(home);
   for (const { spelled, target } of namedPaths(input, root, userHome))
     if (!reachable(root, target)) return refusal(spelled);
-  for (const text of strings(input))
+  for (const text of callStrings(input))
     for (const name of PRIVATE_NAMES)
       if ((sep === "\\" ? text.toLowerCase() : text).includes(name)) return refusal(name);
   return undefined;
-}
-
-/** Every path inside `root` a tool call names, as written and resolved. */
-function* namedPaths(
-  input: unknown,
-  root: string,
-  userHome: string
-): Generator<{ spelled: string; target: string }> {
-  const forms = spellings(root, userHome);
-  for (const text of strings(input))
-    for (const { prefix, expand } of forms) {
-      const windows = sep === "\\";
-      const base = windows ? prefix.split(/[\\/]/).map(escape).join("[\\\\/]") : escape(prefix);
-      const boundary = windows ? String.raw`[\\/\s'"\`;|&<>()]` : String.raw`[/\s'"\`;|&<>()]`;
-      const start = windows && /^[\\/]/.test(prefix) ? "(?<![\\w:/\\\\.-])" : "";
-      const pattern = new RegExp(`${start}${base}(?=$|${boundary})(${PATH_TAIL})`, windows ? "gi" : "g");
-      for (const match of text.matchAll(pattern))
-        yield { spelled: match[0], target: resolve(expand(match[1])) };
-    }
 }
 
 function refusal(path: string): PrivateDataRefusal {

@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { containsFilePath, resolveFileTarget, resolveProtectedTarget } from "./file-path.js";
+import { containsFilePath } from "../kit/file-path.js";
+import { resolveFileTarget, resolveProtectedTarget } from "./file-path.js";
 
 /**
  * Where this harness is installed.

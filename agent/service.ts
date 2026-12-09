@@ -135,7 +135,9 @@ export async function startAgentService(options: { home: string; version: string
     else if (request.method === "POST" && request.url === "/brain/messages") {
       const text = parseMessageText((await readBody(request)).text);
       json(response, 200, brain.send(text, { from: "owner", via: "terminal" }));
-    } else json(response, 404, { error: "没有这个接口" });
+    } else if (request.method === "POST" && request.url === "/brain/stop")
+      json(response, 200, await brain.stop());
+    else json(response, 404, { error: "没有这个接口" });
   }
   const server = await listenControl(address, (request, response) => {
     handle(request, response).catch((error: unknown) => {

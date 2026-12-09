@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { platformShellTools } from "../dist/src/platform/shell-tools.js";
+import { platformShellTools } from "../dist/src/kit/shell-tools.js";
 import { protectedCallRefusal } from "../dist/src/tools/protected-call.js";
 import { configuredProtectedPaths } from "../dist/src/tools/protected-paths.js";
-import { processKillRefusal } from "../dist/src/tools/process-kill.js";
+import { processKillRefusal } from "../dist/src/kit/process-kill.js";
 
 test("Windows Agents get PowerShell wherever bash is granted, and bash only when it exists", () => {
   const granted = ["read", "bash", "edit", "write", "load_skill"];

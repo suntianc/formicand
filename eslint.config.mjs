@@ -26,8 +26,8 @@ export const piDependencyBoundary = {
     ],
     // Main 会话文件读写：后端在 Main 未运行时改写 Pi 会话文件。
     mainSessionFiles: ["src/runtime/conversation-fork.ts", "src/runtime/main-message-edit.ts"],
-    // 上下文窗口：两个应用的 Pi 扩展共用的换窗交接、清旧工具结果和大结果存档。
-    contextWindows: ["src/kit/session/context-windows.ts"]
+    // 两个应用的 Pi 扩展共用的部分：换窗交接、清旧工具结果和大结果存档，以及按本机挑选命令工具。
+    sharedExtension: ["src/kit/session/context-windows.ts", "src/kit/shell-tools.ts"]
   }
 };
 
@@ -282,6 +282,7 @@ export default [
     ignores: [
       "src/platform/**",
       "src/gui/macos-driver.ts",
+      "src/kit/shell-tools.ts",
       "src/runtime/agent-wake.ts",
       "src/runtime/process-identity.ts",
       "src/storage/atomic-file.ts",

@@ -1,5 +1,5 @@
 import { lstat, readlink, realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 
 /** Resolve existing ancestors, including a not-yet-created file's parent. */
 export async function resolveFileTarget(path: string): Promise<string> {
@@ -64,9 +64,4 @@ export async function resolveProtectedTarget(path: string): Promise<string> {
 
 function pathComponents(path: string): string[] {
   return path.split(sep === "\\" ? /[\\/]+/ : /\/+/).filter(Boolean);
-}
-
-export function containsFilePath(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
