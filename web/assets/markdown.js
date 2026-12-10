@@ -112,8 +112,8 @@ function renderBlocks(source, options) {
         const tailOpen = Boolean(options.openTailFence && lineIndex === lines.length - 1);
         output.push(
           tailOpen
-            ? streamingCodeBlock(codeInfo, codeLines.join("\n"))
-            : fencedBlock(codeInfo, codeLines.join("\n"))
+            ? streamingCodeBlock(codeInfo, codeLines.join("\n"), options)
+            : fencedBlock(codeInfo, codeLines.join("\n"), options)
         );
         codeLines = null;
         codeInfo = codeFence = "";
@@ -206,8 +206,8 @@ function renderBlocks(source, options) {
   if (codeLines)
     output.push(
       options.openTailFence || options.streaming
-        ? streamingCodeBlock(codeInfo, codeLines.join("\n"))
-        : fencedBlock(codeInfo, codeLines.join("\n"))
+        ? streamingCodeBlock(codeInfo, codeLines.join("\n"), options)
+        : fencedBlock(codeInfo, codeLines.join("\n"), options)
     );
   flushParagraph();
   flushList();

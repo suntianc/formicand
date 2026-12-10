@@ -37,6 +37,7 @@ import { createAddProjectController } from "./assets/controllers/add-project.js"
 import { createHumanQuestions } from "./assets/human-questions.js";
 import { installComputerUse } from "./assets/controllers/computer-use.js";
 import { installCodeBlockActions } from "./assets/ui/code-blocks.js";
+import { installGenuiBlocks } from "./assets/ui/genui-blocks.js";
 import { installSelectionGlide, installMotion } from "./assets/ui/motion.js";
 import { createComposerMenu } from "./assets/controllers/composer-menu.js";
 
@@ -340,6 +341,7 @@ installCodeBlockActions(document, {
     if (!openFileReference(path, line)) showToast(ui("项目里找不到这个文件"));
   }
 });
+installGenuiBlocks(document);
 const runControl = createRunControl({
   state,
   $,

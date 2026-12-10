@@ -296,6 +296,24 @@ html[data-theme] :is(.thinking-spinner, .workflow-progress-spinner).ant-mark {
   }
 }
 
+/* Interactive reply views (genui.css). */
+@keyframes genui-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes genui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes genui-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+
 /* Apply before scripts load. An explicit app preference overrides the OS. */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-reduced-motion="off"]) {

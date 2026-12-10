@@ -11,7 +11,8 @@ import {
   copyFile,
   symlink,
   realpath,
-  rename
+  rename,
+  readdir
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -236,10 +237,15 @@ test("quick verify prepares real web assets from a clean checkout", async () => 
       "web/assets/mermaid/generated/LICENSE.txt",
       "web/assets/markdown/generated/dependencies.js",
       "web/assets/markdown/generated/shell/app.js",
-      "web/assets/markdown/generated/shell/english.js",
       "web/assets/markdown/generated/shell/shell.css"
     ])
       assert.ok((await readFile(join(root, path))).length > 0, path);
+    // Chunks carry a content hash in their names.
+    const shell = await readdir(join(root, "web/assets/markdown/generated/shell"));
+    assert.ok(
+      shell.some((name) => /^english-[A-Z0-9]+\.js$/.test(name)),
+      shell.join(", ")
+    );
     await rename(join(root, "node_modules"), join(root, "node_modules-disabled"));
     const missing = spawnSync(process.execPath, [join(realRoot, "scripts/verify.mjs")], {
       cwd: realRoot,
