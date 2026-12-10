@@ -100,7 +100,7 @@ function keychainStore(home: string, host: string): SecretStore {
 }
 
 /** Write a file only this user can read, replacing any older one in one step. */
-async function writePrivate(file: string, data: Buffer) {
+export async function writePrivate(file: string, data: Buffer) {
   const staged = `${file}.${String(process.pid)}.tmp`;
   await writeFile(staged, data, { mode: 0o600 });
   await rename(staged, file);

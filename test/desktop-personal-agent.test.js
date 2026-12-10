@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -288,6 +288,10 @@ test("the desktop finds the Agent on this machine and joins it without a code", 
       result.fingerprint,
       keyFingerprint(parsePairingCode(stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0]).agentKey)
     );
+    // The Agent also wrote what it answered into its data home, which only this user can write.
+    const written = JSON.parse(await readFile(join(home, "local-join.json"), "utf8"));
+    assert.equal(keyFingerprint(Buffer.from(written.publicKey, "base64url")), result.fingerprint);
+    assert.equal((await stat(join(home, "local-join.json"))).mode & 0o777, 0o600);
     const status = await desktop.status();
     assert.equal(status.agent.host, null);
     assert.equal(status.agent.connected, true);
@@ -331,6 +335,63 @@ test("the desktop finds the Agent on this machine and joins it without a code", 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test(
+  "the desktop joins on this machine only an Agent that can and that is this user's own",
+  { skip: !unix },
+  async () => {
+    const root = await shortRoot();
+    const home = join(root, "home");
+    await mkdir(home, { mode: 0o700 });
+    // Something else answering on the channel: what it says is set per case.
+    let answers;
+    const server = createServer((incoming, response) => {
+      const answer = answers[incoming.url];
+      if (answer === "hang") return;
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
+    });
+    await new Promise((done) => server.listen(join(home, "agent.sock"), done));
+    const desktop = createPersonalAgentHost({
+      userData: join(root, "desktop"),
+      appRoot: process.cwd(),
+      storage: fakeStorage(),
+      hostname: () => "Test Mac",
+      agentHome: home
+    });
+    const status = { app: "formicand-agent", version: "0.1.0", features: ["chat", "devices"] };
+    const joined = {
+      device: { id: "x", name: "Test Mac" },
+      agent: { publicKey: key, fingerprint: "x" },
+      port: 9
+    };
+    try {
+      // An Agent too old to add this device is left to the pairing code.
+      answers = { "/status": status };
+      assert.deepEqual(await desktop.local(), { running: false });
+      answers = { "/status": { ...status, features: [...status.features, "local-join"] } };
+      assert.equal((await desktop.local()).running, true);
+
+      // Leaving the dialog stops a join the Agent has not answered, and the next one can start.
+      answers["/devices"] = "hang";
+      const waiting = desktop.pairLocal();
+      setTimeout(() => desktop.cancelPairing(), 50);
+      await assert.rejects(waiting, { name: "AbortError" });
+
+      // An answer the Agent did not also write into its data home is not this user's Agent.
+      answers["/devices"] = joined;
+      await assert.rejects(desktop.pairLocal(), /不是这台电脑上你自己的/);
+      await writeFile(join(home, "local-join.json"), JSON.stringify({ publicKey: key, port: 10 }));
+      await assert.rejects(desktop.pairLocal(), /不是这台电脑上你自己的/);
+      answers["/devices"] = { ...joined, port: 0 };
+      await assert.rejects(desktop.pairLocal(), /连接信息无效/);
+      assert.equal((await desktop.status()).agent, null);
+    } finally {
+      desktop.close();
+      server.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 test("a device key is not made without a working system key store", async () => {
   const root = await shortRoot();

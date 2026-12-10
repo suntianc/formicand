@@ -448,7 +448,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
           app: "formicand-agent",
           version: "99.0.0",
           api: 1,
-          features: ["chat", "proposals", "model", "devices", "update"]
+          features: ["chat", "proposals", "model", "devices", "update", "local-join"]
         }
       })
     );

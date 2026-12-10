@@ -11,8 +11,10 @@ const MAX_BODY = 32 * 1024 * 1024;
 const REQUEST_HEADERS = ["accept", "content-type", "last-event-id"];
 const RESPONSE_HEADERS = ["content-type", "cache-control"];
 const MAX_CODE = 4096;
-/** How long the Agent on this machine has to answer through its local channel. */
-const LOCAL_MS = 2000;
+/** How long the Agent on this machine has to say it runs, before the pairing dialog opens. */
+const LOCAL_STATUS_MS = 1000;
+/** Adding this device may first wait for the owner to let the Agent read its key from the keychain. */
+const LOCAL_JOIN_MS = 60_000;
 
 const UNUSABLE = "personal_agent_record_unusable";
 /** A record or key that cannot be used again; `reset` sets it aside so the device can pair afresh. */
@@ -179,21 +181,25 @@ function createPersonalAgentHost({
     return deviceKey;
   }
 
+  async function localHome() {
+    return agentHome ?? (await kit()).agentHome(process.env);
+  }
+
   /**
    * One request to the Agent on this machine through its local channel, which
    * only this user can open; undefined when no Agent answers there.
    */
-  async function localRequest(path, method = "GET", body) {
+  async function localRequest(path, signal, method = "GET", body) {
     const k = await kit();
-    const address = k.controlAddress(agentHome ?? k.agentHome(process.env));
+    const address = k.controlAddress(await localHome());
     let answer;
     try {
-      answer = await k.controlExchange(address, path, method, body, AbortSignal.timeout(LOCAL_MS));
+      answer = await k.controlExchange(address, path, method, body, signal);
     } catch (error) {
       // Not running, or a channel this user may not open (another user's Agent).
       if (error instanceof k.AgentNotRunningError || ["EACCES", "EPERM"].includes(error.code))
         return undefined;
-      if (error.name === "TimeoutError" || error.name === "AbortError")
+      if (signal.reason?.name === "TimeoutError")
         throw new Error("本机的 personal Agent 没有回应", { cause: error });
       throw error;
     }
@@ -208,6 +214,23 @@ function createPersonalAgentHost({
         typeof value?.error === "string" ? value.error : `本机的 personal Agent 返回 ${String(answer.status)}`
       );
     return value;
+  }
+
+  /**
+   * The Agent writes its key and port into its own data home as it adds this
+   * device. Another user can create the named pipe first on Windows, but cannot
+   * write there, so an answer that differs is not this user's Agent.
+   */
+  async function checkLocalJoin(publicKey, port) {
+    const k = await kit();
+    let written;
+    try {
+      written = JSON.parse(await fs.readFile(k.localJoinFile(await localHome()), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    }
+    if (written?.publicKey !== publicKey || written?.port !== port)
+      throw new Error("本机通道上回应的不是这台电脑上你自己的 personal Agent");
   }
 
   /** Keep a newly paired Agent, unless forgetting or resetting came in meanwhile. */
@@ -323,8 +346,10 @@ function createPersonalAgentHost({
 
     /** The personal Agent running on this machine for this user, if any. */
     async local() {
-      const status = await localRequest("/status");
-      if (status?.app !== "formicand-agent") return { running: false };
+      const status = await localRequest("/status", AbortSignal.timeout(LOCAL_STATUS_MS));
+      // An older Agent has no way to add this device; the dialog asks for a code instead.
+      if (status?.app !== "formicand-agent" || !status.features?.includes?.("local-join"))
+        return { running: false };
       return { running: true, version: typeof status.version === "string" ? status.version : null };
     },
 
@@ -341,10 +366,12 @@ function createPersonalAgentHost({
         const k = await kit();
         const { privateKey } = await serial(ensureDevice);
         const name = k.deviceName(hostname());
-        const answer = await localRequest("/devices", "POST", {
-          publicKey: k.rawPublicKey(privateKey).toString("base64url"),
-          name
-        });
+        const answer = await localRequest(
+          "/devices",
+          AbortSignal.any([controller.signal, AbortSignal.timeout(LOCAL_JOIN_MS)]),
+          "POST",
+          { publicKey: k.rawPublicKey(privateKey).toString("base64url"), name }
+        );
         if (!answer) throw new Error("这台电脑上没有在运行的 personal Agent");
         const agentKey = Buffer.from(String(answer.agent?.publicKey), "base64url");
         if (
@@ -354,13 +381,19 @@ function createPersonalAgentHost({
           answer.port > 65535
         )
           throw new Error("本机的 personal Agent 给出的连接信息无效");
+        await checkLocalJoin(answer.agent.publicKey, answer.port);
         const next = new k.AgentClient({ host: k.LOOPBACK, port: answer.port, agentKey }, privateKey, name);
+        const stop = () => next.close();
+        controller.signal.addEventListener("abort", stop, { once: true });
         try {
           // The link proves the Agent holds that key before anything is kept.
           await next.connect();
         } catch (error) {
           next.close();
+          controller.signal.throwIfAborted();
           throw new Error(`连不上本机的 personal Agent：${error.message}`, { cause: error });
+        } finally {
+          controller.signal.removeEventListener("abort", stop);
         }
         const agent = {
           publicKey: agentKey.toString("base64url"),

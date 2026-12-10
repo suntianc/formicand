@@ -6,7 +6,7 @@ import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { listenControl } from "./control.js";
-import { controlAddress } from "../src/kit/link/local.js";
+import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
 import { Devices } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
 import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/api.js";
@@ -25,7 +25,7 @@ import { LinkServer, linkPort } from "./link-server.js";
 import { PairingCodes } from "./pairing.js";
 import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
-import { openSecretStore } from "./secrets.js";
+import { openSecretStore, writePrivate } from "./secrets.js";
 import { tailscaleName } from "./tailscale.js";
 import { detectInstallation, githubRepository, Updater, type UpdateStatus } from "./update.js";
 
@@ -297,17 +297,23 @@ export async function startAgentService(options: {
         if (error instanceof LinkError) throw new RequestInputError(error.message);
         throw error;
       }
-      if (link.port === undefined) {
+      const port = link.port;
+      if (port === undefined) {
         json(response, 503, { error: "personal Agent 没能在本机监听设备连接" });
         return;
       }
       // The key first, so a keychain that refuses leaves no device behind.
       const self = await loadSelf();
       const device = await devices.add(publicKey, name);
+      await writePrivate(
+        localJoinFile(options.home),
+        Buffer.from(JSON.stringify({ publicKey: self.publicKey, port }))
+      );
+      console.error(`[link] 本机桌面端已接入：${device.name}（${device.id}）`);
       json(response, 200, {
         device: { id: device.id, name: device.name },
         agent: { publicKey: self.publicKey, fingerprint: self.fingerprint },
-        port: link.port,
+        port,
         version: options.version
       });
     } else if (request.method === "GET" && request.url === "/devices")

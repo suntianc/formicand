@@ -25,6 +25,16 @@ export function controlAddress(home: string, platform: NodeJS.Platform = process
   return `\\\\.\\pipe\\formicand-agent-${id}`;
 }
 
+/**
+ * Where the Agent writes its key and device port when it adds this machine's
+ * desktop. A data home is the user's own, so a desktop that reads the same here
+ * as the channel answered knows it is not another user's server on a named
+ * pipe, which anyone on Windows may create first.
+ */
+export function localJoinFile(home: string): string {
+  return join(home, "local-join.json");
+}
+
 export class AgentNotRunningError extends Error {}
 
 function code(error: unknown): string | undefined {
