@@ -15,6 +15,7 @@ import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
 import {
   changedAgentModel,
+  listAgentModels,
   MODEL_KEY,
   ModelFieldError,
   readAgentModel,
@@ -141,6 +142,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/model$/],
   ["PUT", /^\/model$/],
   ["POST", /^\/model\/test$/],
+  ["POST", /^\/model\/list$/],
   ["GET", /^\/update$/],
   ["PUT", /^\/update$/],
   ["POST", /^\/update\/(?:check|install)$/],
@@ -268,6 +270,9 @@ export async function startAgentService(options: {
       await saveAgentModel(options.home, store, model, key);
       brain.reload();
       json(response, 200, { model, hasKey: true, keyStore: store.kind });
+    } else if (request.method === "POST" && request.url === "/model/list") {
+      const { changes, key } = await modelRequest(request, device !== undefined);
+      json(response, 200, await listAgentModels(options.home, store, changes, key));
     } else if (request.method === "POST" && request.url === "/model/test") {
       const { changes, key } = await modelRequest(request, device !== undefined);
       json(response, 200, await testAgentModel(store, await changedAgentModel(options.home, changes), key));

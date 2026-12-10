@@ -6,18 +6,7 @@ import { createModal } from "../ui/modal.js";
 import { agentName } from "./personal-agent-view.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
-
-const API_NAMES = {
-  "openai-completions": "Chat Completions",
-  "openai-responses": "Responses",
-  "anthropic-messages": "Anthropic"
-};
-const STORE_NAMES = {
-  keychain: "系统钥匙串",
-  windows: "Windows 数据保护",
-  "secret-tool": "系统密钥环",
-  file: "本机文件"
-};
+import { installModelForm, modelGroupMarkup } from "./personal-agent-model.js";
 
 const row = (label, value) =>
   `<div class="settings-row"><span class="settings-row-label">${label}</span><span class="pa-settings-value">${value}</span></div>`;
@@ -117,21 +106,8 @@ export function installPersonalAgentSettings({
       .join("")}</div></div>`;
   }
 
-  function modelMarkup() {
-    if (!model)
-      return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">模型</h2></div><p class="pa-settings-muted">连上 personal Agent 后显示。</p></div>`;
-    const api = model.model?.api ?? "openai-completions";
-    const store = ui(STORE_NAMES[model.keyStore] ?? model.keyStore);
-    return ui`<form class="settings-group pa-model" data-pa-model><div class="settings-group-head"><h2 class="settings-group-title">模型</h2>${model.model && model.hasKey ? `<span class="settings-chip">${esc(API_NAMES[api])}</span>` : `<span class="settings-chip is-warn">${ui("尚未配置")}</span>`}</div><div class="pa-model-fields"><div class="settings-row"><span class="settings-row-label" id="pa-api-label">接口格式</span><div class="settings-segmented" role="radiogroup" aria-labelledby="pa-api-label">${Object.entries(
-      API_NAMES
-    )
-      .map(
-        ([value, name]) =>
-          `<button type="button" role="radio" data-pa-api="${value}" aria-checked="${value === api}">${name}</button>`
-      )
-      .join(
-        ""
-      )}</div></div><label class="settings-field" data-pa-field="baseUrl">模型地址<input name="baseUrl" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" value="${esc(model.model?.baseUrl ?? "")}"><small class="pa-field-error" hidden></small></label><label class="settings-field" data-pa-field="model">模型名称<input name="model" spellcheck="false" autocomplete="off" value="${esc(model.model?.model ?? "")}"><small class="pa-field-error" hidden></small></label><label class="settings-field" data-pa-field="apiKey">API Key<input name="apiKey" type="password" spellcheck="false" autocomplete="off" placeholder="${esc(model.hasKey ? ui`已保存在 personal Agent 的${store}，输入新 Key 替换` : ui`将存于 personal Agent 的${store}`)}"><small class="pa-field-error" hidden></small></label></div><div class="pa-model-actions"><p class="pa-model-result" data-pa-model-result role="status"></p><button type="button" class="app-button is-secondary" data-pa-model-test>测试连接</button><button type="submit" class="app-button is-primary" data-pa-model-save>保存</button></div></form>`;
+  function modelMarkup(canList) {
+    return modelGroupMarkup(model, { canList, listed: modelForm.listed() });
   }
 
   function leaveMarkup() {
@@ -159,7 +135,7 @@ export function installPersonalAgentSettings({
       connection +
       versionMarkup() +
       (offers("devices") ? devices : "") +
-      (offers("model") ? modelMarkup() : "") +
+      (offers("model") ? modelMarkup(offers("model-list")) : "") +
       leaveMarkup();
     frame(page(connectionMarkup(status), devicesMarkup(null)));
     const [devices, loaded] = await Promise.allSettled([
@@ -194,71 +170,17 @@ export function installPersonalAgentSettings({
     }
   }
 
-  function modelValues(form) {
-    const values = {
-      api: form.querySelector('[data-pa-api][aria-checked="true"]')?.dataset.paApi ?? "openai-completions",
-      baseUrl: form.elements.baseUrl.value.trim(),
-      model: form.elements.model.value.trim()
-    };
-    const key = form.elements.apiKey.value.trim();
-    return key ? { ...values, apiKey: key } : values;
-  }
-
-  async function modelAction(form, save) {
-    const result = form.querySelector("[data-pa-model-result]");
-    for (const field of form.querySelectorAll("[data-pa-field]")) {
-      field.classList.remove("is-invalid");
-      field.querySelector(".pa-field-error").hidden = true;
+  const modelForm = installModelForm(panel, {
+    client,
+    showToast,
+    onSaved: async (saved) => {
+      model = saved;
+      await render();
+      onChanged();
     }
-    result.textContent = save ? ui("正在保存…") : ui("正在测试…");
-    result.className = "pa-model-result";
-    const buttons = form.querySelectorAll("button");
-    for (const button of buttons) button.disabled = true;
-    try {
-      if (save) {
-        model = await client.request("/model", { method: "PUT", body: modelValues(form) });
-        await render();
-        showToast(ui("模型设置已保存，大脑会在当前一轮结束后换上"), { tone: "success" });
-        onChanged();
-        return;
-      }
-      const tested = await client.request("/model/test", { method: "POST", body: modelValues(form) });
-      result.textContent = ui`连接正常 · ${tested.durationMs} ms`;
-      result.classList.add("is-ok");
-    } catch (error) {
-      const field = error.field && form.querySelector(`[data-pa-field="${error.field}"]`);
-      if (field) {
-        field.classList.add("is-invalid");
-        const note = field.querySelector(".pa-field-error");
-        note.textContent = error.message;
-        note.hidden = false;
-        result.textContent = "";
-      } else {
-        result.textContent = error.message;
-        result.classList.add("is-error");
-      }
-    } finally {
-      for (const button of buttons) button.disabled = false;
-    }
-  }
-
-  panel.addEventListener("submit", (event) => {
-    const form = event.target.closest("[data-pa-model]");
-    if (!form) return;
-    event.preventDefault();
-    void modelAction(form, true);
   });
+
   panel.addEventListener("click", (event) => {
-    const api = event.target.closest("[data-pa-api]");
-    if (api) {
-      for (const button of panel.querySelectorAll("[data-pa-api]"))
-        button.setAttribute("aria-checked", String(button === api));
-      return;
-    }
-    if (event.target.closest("[data-pa-model-test]")) {
-      void modelAction(event.target.closest("[data-pa-model]"), false);
-      return;
-    }
     if (event.target.closest("[data-pa-pair]")) {
       openPairing();
       return;

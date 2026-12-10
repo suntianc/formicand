@@ -1,0 +1,255 @@
+import { icon } from "../ui/icons.js";
+import { ui } from "../ui/language.js";
+import { escapeHtml as esc } from "../ui/html.js";
+import { PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
+import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
+import { capabilityTags } from "./model-provider-view.js";
+
+const STORE_NAMES = {
+  keychain: "系统钥匙串",
+  windows: "Windows 数据保护",
+  "secret-tool": "系统密钥环",
+  file: "本机文件"
+};
+
+const trimmed = (url) =>
+  String(url || "")
+    .trim()
+    .replace(/\/+$/, "");
+
+/** The preset whose address this is, so a saved connection shows its provider. */
+export function presetFor(baseUrl) {
+  const address = trimmed(baseUrl);
+  return address ? PROVIDER_PRESETS.find((preset) => trimmed(preset.baseUrl) === address) : undefined;
+}
+
+function listMarkup(listed, chosen) {
+  if (!listed) return "";
+  if (listed.error) return `<p class="provider-check-result" role="alert">${esc(listed.error)}</p>`;
+  if (!listed.models.length)
+    return `<p class="provider-check-result" role="status">${esc(ui("没有读到模型列表，直接填写模型名称即可"))}</p>`;
+  return `<div class="settings-rows provider-model-rows pa-model-list" role="listbox" aria-label="${esc(ui("模型列表"))}">${listed.models
+    .map((model) => {
+      const selected = model.id === chosen;
+      return `<button type="button" class="provider-model-row pa-model-option" role="option" aria-selected="${selected}" data-pa-pick="${esc(model.id)}"><span class="provider-model-text"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span><span class="model-tags">${capabilityTags(model)}</span><span class="settings-row-spacer"></span><span class="pa-model-check" aria-hidden="true">${selected ? icon("check") : ""}</span></button>`;
+    })
+    .join("")}</div>`;
+}
+
+/**
+ * The Agent's one model connection, laid out as a provider on Formicand's
+ * model page: the provider's mark and a preset to fill the address and
+ * format, the key with a check that reads the provider's models to pick from,
+ * then test and save.
+ */
+export function modelGroupMarkup(model, { canList = false, listed = null } = {}) {
+  const head = ui`<div class="settings-group-head"><h2 class="settings-group-title">模型</h2></div>`;
+  if (!model)
+    return `<div class="settings-group">${head}<p class="pa-settings-muted">${esc(ui("连上 personal Agent 后显示。"))}</p></div>`;
+  const saved = model.model;
+  const api = saved?.api ?? "openai-completions";
+  const baseUrl = saved?.baseUrl ?? "";
+  const preset = presetFor(baseUrl);
+  const configured = Boolean(saved && model.hasKey);
+  const store = ui(STORE_NAMES[model.keyStore] ?? model.keyStore);
+  const preview = requestPreview(baseUrl, api);
+  return `<form class="settings-group pa-model" data-pa-model novalidate>${head}<div class="settings-rows pa-model-card"><div class="provider-card">
+    <div class="provider-head">
+      <span data-pa-logo>${providerLogo({ preset: preset?.id }, 36, saved?.model)}</span>
+      <select class="settings-select pa-model-preset" data-pa-preset aria-label="${esc(ui("供应商"))}"><option value=""${preset ? "" : " selected"}>${esc(ui("自定义"))}</option>${PROVIDER_PRESETS.map(
+        (item) =>
+          `<option value="${esc(item.id)}"${item.id === preset?.id ? " selected" : ""}>${esc(ui(item.name))}</option>`
+      ).join("")}</select>
+      <span class="settings-row-spacer"></span>
+      <span class="provider-head-state"><span class="provider-dot is-${configured ? "ok" : "warn"}" aria-hidden="true"></span>${esc(configured ? ui("已配置") : ui("尚未配置"))}</span>
+    </div>
+    <div class="provider-field" data-pa-field="apiKey">
+      <label class="provider-field-label" for="pa-api-key">API Key<small>${esc(model.hasKey ? ui`已保存在 personal Agent 的${store}` : ui`将存于 personal Agent 的${store}`)}</small></label>
+      <span class="provider-input-row">
+        <span class="provider-input"><input id="pa-api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(model.hasKey ? ui("已保存，留空保留原密钥") : ui("填写 API Key"))}"><button type="button" class="provider-input-icon" data-pa-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
+        ${canList ? `<button type="button" class="app-button is-secondary" data-pa-model-list>${icon("plug")}<span>${esc(ui("检查"))}</span></button>` : ""}
+      </span>
+      <small class="pa-field-error" hidden></small>
+    </div>
+    <div class="provider-field" data-pa-field="baseUrl">
+      <label class="provider-field-label" for="pa-base-url">${esc(ui("API 地址"))}</label>
+      <span class="provider-input"><input id="pa-base-url" name="baseUrl" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" value="${esc(baseUrl)}"></span>
+      <small class="provider-preview" data-pa-preview>${esc(preview ? ui`请求地址：${preview}` : "")}</small>
+      <small class="pa-field-error" hidden></small>
+    </div>
+    <div class="provider-field" data-pa-field="api">
+      <span class="provider-field-label" id="pa-api-label">${esc(ui("接口格式"))}</span>
+      <div class="settings-segmented" role="radiogroup" aria-labelledby="pa-api-label">${Object.entries(
+        API_LABELS
+      )
+        .map(
+          ([id, label]) =>
+            `<button type="button" role="radio" data-pa-api="${id}" aria-checked="${api === id}">${esc(label)}</button>`
+        )
+        .join("")}</div>
+      <small class="pa-field-error" hidden></small>
+    </div>
+    <div class="provider-field" data-pa-field="model">
+      <label class="provider-field-label" for="pa-model-name">${esc(ui("模型"))}</label>
+      <span class="provider-input"><input id="pa-model-name" name="model" spellcheck="false" autocomplete="off" value="${esc(saved?.model ?? "")}"></span>
+      <small class="pa-field-error" hidden></small>
+      <div data-pa-model-listed>${listMarkup(listed, saved?.model)}</div>
+    </div>
+    <div class="provider-save">
+      <span class="pa-model-result" data-pa-model-result role="status"></span>
+      <span class="settings-row-spacer"></span>
+      <button type="button" class="app-button is-secondary" data-pa-model-test>${esc(ui("测试连接"))}</button>
+      <button type="submit" class="app-button is-primary" data-pa-model-save>${esc(ui("保存"))}</button>
+    </div>
+  </div></div></form>`;
+}
+
+/**
+ * What the model group does: a preset fills the address and format, the
+ * check reads the provider's models with the key typed (or the saved one)
+ * and a picked model fills the name; test and save go to the Agent, and a
+ * field it refuses is marked under that field.
+ */
+export function installModelForm(panel, { client, onSaved, showToast }) {
+  let listed = null;
+  const form = () => panel.querySelector("[data-pa-model]");
+
+  function values(current) {
+    const result = {
+      api: current.querySelector('[data-pa-api][aria-checked="true"]')?.dataset.paApi ?? "openai-completions",
+      baseUrl: current.elements.baseUrl.value.trim(),
+      model: current.elements.model.value.trim()
+    };
+    const key = current.elements.apiKey.value.trim();
+    return key ? { ...result, apiKey: key } : result;
+  }
+
+  /** The mark, name and request address follow what is typed. */
+  function paintHead(current) {
+    const { api, baseUrl, model } = values(current);
+    const preset = presetFor(baseUrl);
+    current.querySelector("[data-pa-logo]").innerHTML = providerLogo({ preset: preset?.id }, 36, model);
+    current.querySelector("[data-pa-preset]").value = preset?.id ?? "";
+    const preview = requestPreview(baseUrl, api);
+    current.querySelector("[data-pa-preview]").textContent = preview ? ui`请求地址：${preview}` : "";
+  }
+
+  function paintList(current) {
+    current.querySelector("[data-pa-model-listed]").innerHTML = listMarkup(listed, values(current).model);
+  }
+
+  function clearErrors(current) {
+    for (const field of current.querySelectorAll("[data-pa-field]")) {
+      field.classList.remove("is-invalid");
+      field.querySelector(".pa-field-error").hidden = true;
+    }
+  }
+
+  function showError(current, error, result) {
+    const field = error.field && current.querySelector(`[data-pa-field="${error.field}"]`);
+    if (field) {
+      field.classList.add("is-invalid");
+      const note = field.querySelector(".pa-field-error");
+      note.textContent = error.message;
+      note.hidden = false;
+      return;
+    }
+    result.textContent = error.message;
+    result.classList.add("is-error");
+  }
+
+  async function act(current, action) {
+    const result = current.querySelector("[data-pa-model-result]");
+    clearErrors(current);
+    result.className = "pa-model-result";
+    result.textContent = { save: ui("正在保存…"), test: ui("正在测试…"), list: ui("正在读取模型列表…") }[
+      action
+    ];
+    const buttons = [...current.querySelectorAll("button, select")];
+    for (const button of buttons) button.disabled = true;
+    try {
+      if (action === "save") {
+        const saved = await client.request("/model", { method: "PUT", body: values(current) });
+        listed = null;
+        await onSaved(saved);
+        showToast(ui("模型设置已保存，大脑会在当前一轮结束后换上"), { tone: "success" });
+        return;
+      }
+      if (action === "list") {
+        const { model: _model, ...endpoint } = values(current);
+        listed = await client.request("/model/list", { method: "POST", body: endpoint });
+        result.textContent = "";
+        paintList(current);
+        return;
+      }
+      const tested = await client.request("/model/test", { method: "POST", body: values(current) });
+      result.textContent = ui`连接正常 · ${tested.durationMs} ms`;
+      result.classList.add("is-ok");
+    } catch (error) {
+      result.textContent = "";
+      showError(current, error, result);
+    } finally {
+      for (const button of buttons) if (button.isConnected) button.disabled = false;
+    }
+  }
+
+  panel.addEventListener("submit", (event) => {
+    const current = event.target.closest("[data-pa-model]");
+    if (!current) return;
+    event.preventDefault();
+    void act(current, "save");
+  });
+  panel.addEventListener("input", (event) => {
+    const current = event.target.closest("[data-pa-model]");
+    if (!current) return;
+    if (event.target.name === "baseUrl" || event.target.name === "model") paintHead(current);
+    if (event.target.name === "model" && listed) paintList(current);
+  });
+  panel.addEventListener("change", (event) => {
+    const select = event.target.closest("[data-pa-preset]");
+    if (!select) return;
+    const current = select.closest("[data-pa-model]");
+    const preset = presetById(select.value);
+    if (!preset) return;
+    current.elements.baseUrl.value = preset.baseUrl;
+    for (const button of current.querySelectorAll("[data-pa-api]"))
+      button.setAttribute("aria-checked", String(button.dataset.paApi === preset.api));
+    // Another provider's models are not this one's.
+    listed = null;
+    paintList(current);
+    paintHead(current);
+  });
+  panel.addEventListener("click", (event) => {
+    const current = event.target.closest("[data-pa-model]");
+    if (!current) return;
+    const api = event.target.closest("[data-pa-api]");
+    if (api) {
+      for (const button of current.querySelectorAll("[data-pa-api]"))
+        button.setAttribute("aria-checked", String(button === api));
+      paintHead(current);
+      return;
+    }
+    const reveal = event.target.closest("[data-pa-reveal]");
+    if (reveal) {
+      const input = current.elements.apiKey;
+      input.type = input.type === "password" ? "text" : "password";
+      reveal.innerHTML = icon(input.type === "password" ? "eye" : "eye-off");
+      return;
+    }
+    const pick = event.target.closest("[data-pa-pick]");
+    if (pick) {
+      current.elements.model.value = pick.dataset.paPick;
+      paintHead(current);
+      paintList(current);
+      return;
+    }
+    if (event.target.closest("[data-pa-model-list]")) void act(current, "list");
+    else if (event.target.closest("[data-pa-model-test]")) void act(current, "test");
+  });
+
+  return {
+    /** The models read last, kept across the page's repaints until saved or the provider changes. */
+    listed: () => listed,
+    form
+  };
+}

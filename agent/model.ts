@@ -40,11 +40,10 @@ function parseBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
-function parseModel(input: { baseUrl?: unknown; model?: unknown; api?: unknown }): AgentModel {
+/** Where a connection goes and how it speaks, without the model. */
+function parseEndpoint(input: { baseUrl?: unknown; api?: unknown }): Omit<AgentModel, "model"> {
   if (typeof input.baseUrl !== "string" || !input.baseUrl.trim())
     throw new ModelFieldError("baseUrl", "请填写模型地址");
-  if (typeof input.model !== "string" || !input.model.trim())
-    throw new ModelFieldError("model", "请填写模型名称");
   let api: FormicandModelApi;
   try {
     api = normalizeModelApi(input.api);
@@ -52,7 +51,14 @@ function parseModel(input: { baseUrl?: unknown; model?: unknown; api?: unknown }
     if (error instanceof RequestInputError) throw new ModelFieldError("api", error.message);
     throw error;
   }
-  return { baseUrl: parseBaseUrl(input.baseUrl.trim()), model: input.model.trim(), api };
+  return { baseUrl: parseBaseUrl(input.baseUrl.trim()), api };
+}
+
+function parseModel(input: { baseUrl?: unknown; model?: unknown; api?: unknown }): AgentModel {
+  const endpoint = parseEndpoint(input);
+  if (typeof input.model !== "string" || !input.model.trim())
+    throw new ModelFieldError("model", "请填写模型名称");
+  return { ...endpoint, model: input.model.trim() };
 }
 
 /** undefined until the owner sets a model. */
@@ -117,4 +123,50 @@ export async function testAgentModel(store: SecretStore, model: AgentModel, key:
     ...model,
     apiKey: await modelKey(store, key)
   });
+}
+
+/** A model a connection offers, with what the provider or models.dev says it can do. */
+export interface ListedModel {
+  id: string;
+  name?: string;
+  reasoning?: boolean;
+  images?: boolean;
+  contextWindow?: number;
+}
+
+/**
+ * The models a connection offers, read from its `/models` listing with the
+ * key typed in, else the saved one. Empty when the listing cannot be read;
+ * the model is then typed by name.
+ */
+export async function listAgentModels(
+  home: string,
+  store: SecretStore,
+  changes: { baseUrl?: unknown; api?: unknown },
+  key: string | undefined
+): Promise<{ models: ListedModel[] }> {
+  const endpoint = parseEndpoint({ ...(await readAgentModel(home)), ...changes });
+  const [{ availableModels }, { modelsDevModel }] = await Promise.all([
+    import("../src/kit/model/model-catalog.js"),
+    import("../src/kit/model/models-dev.js")
+  ]);
+  const listed = await availableModels({ ...endpoint, apiKey: await modelKey(store, key), model: "" });
+  return {
+    models: listed
+      .filter((entry) => entry.id)
+      .map((entry) => {
+        const known = modelsDevModel(endpoint.baseUrl, entry.id);
+        const name = entry.name ?? known?.name;
+        const facts = {
+          reasoning: entry.levels ? entry.levels.some((level) => level !== "off") : known?.reasoning,
+          images: entry.limits?.images ?? known?.images,
+          contextWindow: entry.limits?.contextWindow ?? known?.contextWindow
+        };
+        return {
+          id: entry.id,
+          ...(name && name !== entry.id ? { name } : {}),
+          ...Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined))
+        };
+      })
+  };
 }
