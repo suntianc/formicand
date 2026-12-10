@@ -13,7 +13,7 @@ import WebKit
 // exact code of the program that keeps the secrets, and the window changes
 // far more often.
 //
-// Inside Formicand Queen.app (蚁后) it is the App's main program and also keeps the
+// Inside Formicand Queen.app it is the App's main program and also keeps the
 // Node service running: it starts Contents/Resources/node/bin/node with the
 // service from Contents/Resources/app, restarts it when it stops, stops it on
 // quit, and opens at login through the system's login items. Run from a
@@ -325,7 +325,7 @@ final class PageActions: NSObject, WKScriptMessageHandler {
 }
 
 /// The App's name in the menu bar and its menu.
-let appName = "蚁后"
+let appName = "Formicand Queen"
 
 /// The menu bar icon: the crown of web/assets/brand/queen-icon.svg as one solid
 /// line, drawn here so it stays sharp at any scale. A template image, so the
@@ -440,7 +440,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menu.addItem(login)
         menu.addItem(.separator())
       }
-      let quit = keeper == nil ? "退出菜单栏图标" : "退出\(appName)"
+      let quit = keeper == nil ? "退出菜单栏图标" : "退出 \(appName)"
       menu.addItem(NSMenuItem(title: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
       statusItem.menu = menu
       statusItem.button?.performClick(nil)

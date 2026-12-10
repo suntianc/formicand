@@ -491,7 +491,7 @@ function downloadTable(manifest, macNotice) {
   const has = (name) => manifest.artifacts.some((artifact) => artifact.name === name);
   const unsigned = "安装包未签名（测试版）：SmartScreen 提示“未知发布者”时，点“更多信息 → 仍要运行”。";
   const agentDmg = has(`formicand-agent-${manifest.version}-mac-arm64.zip`)
-    ? "里面有 Formicand 和蚁后（Formicand Queen，personal Agent）两个 App，拖哪个装哪个。"
+    ? "里面有 Formicand 和 Formicand Queen（personal Agent）两个 App，拖哪个装哪个。"
     : "";
   const choice = `Formicand-${manifest.version}-win-x64-setup.exe`;
   const rows = [

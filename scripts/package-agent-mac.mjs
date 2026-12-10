@@ -12,14 +12,12 @@ const exec = promisify(execFile);
 /** The App's bundle ID; the window blocklist keeps the brain off everything under Formicand's prefix. */
 export const AGENT_BUNDLE_ID = "io.github.suntianc.formicand.agent";
 /**
- * The personal Agent's App on the Mac is named 蚁后 (Formicand Queen). The
- * bundle ID, the program inside, the formicand-agent command and the data home
+ * The personal Agent's App on the Mac is named Formicand Queen in every
+ * language. The bundle ID, the program inside, the formicand-agent command and the data home
  * keep their names, so its permissions, keychain items and pairings stay.
  */
 export const AGENT_APP_NAME = "Formicand Queen";
 const AGENT_EXECUTABLE = "Formicand Agent";
-/** What Finder, Launchpad and the menu bar show, by the system's language. */
-const LOCALIZED_NAMES = { "zh-Hans": "蚁后", "zh-Hant": "蟻后", en: AGENT_APP_NAME };
 
 const escapeXml = (value) =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -49,8 +47,6 @@ export function agentInfoPlist(version) {
 <plist version="1.0">
 <dict>
 ${lines.join("\n")}
-  <key>LSHasLocalizedDisplayName</key>
-  <true/>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
@@ -58,12 +54,6 @@ ${lines.join("\n")}
 </dict>
 </plist>
 `;
-}
-
-/** InfoPlist.strings for one language: the App's name there. */
-export function agentInfoPlistStrings(name) {
-  const quoted = JSON.stringify(name);
-  return `CFBundleDisplayName = ${quoted};\nCFBundleName = ${quoted};\n`;
 }
 
 /**
@@ -97,13 +87,6 @@ export async function packageAgentMac(root = process.cwd()) {
     work: icons
   });
   await writeFile(join(contents, "Info.plist"), agentInfoPlist(stage.version));
-  for (const [language, name] of Object.entries(LOCALIZED_NAMES)) {
-    await mkdir(join(contents, "Resources", `${language}.lproj`), { recursive: true });
-    await writeFile(
-      join(contents, "Resources", `${language}.lproj`, "InfoPlist.strings"),
-      agentInfoPlistStrings(name)
-    );
-  }
   await writeFile(join(contents, "PkgInfo"), "APPL????");
 
   const packaging = macPackagingEnvironment();
