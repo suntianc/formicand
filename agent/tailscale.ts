@@ -46,6 +46,9 @@ export async function tailscaleName(
   let stdout: string;
   try {
     ({ stdout } = await promisify(execFile)(command, ["status", "--json"], {
+      // The Mac App's command acts as the CLI only when it sees a terminal or this;
+      // started from the menu bar App it would try to open its window instead.
+      env: { ...env, TAILSCALE_BE_CLI: "1" },
       timeout: 5000,
       windowsHide: true
     }));
@@ -53,10 +56,15 @@ export async function tailscaleName(
     const reason = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
     return { missing: `Tailscale 没有回应：${reason}`, installed: true };
   }
-  const status = JSON.parse(stdout) as {
-    BackendState?: unknown;
-    Self?: { DNSName?: unknown; TailscaleIPs?: unknown };
-  };
+  let status: { BackendState?: unknown; Self?: { DNSName?: unknown; TailscaleIPs?: unknown } };
+  try {
+    status = JSON.parse(stdout) as typeof status;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    // It answered with a sentence instead of its status; say what it said.
+    const said = stdout.trim().split("\n")[0]?.slice(0, 200) || "空输出";
+    return { missing: `Tailscale 没有回应：${said}`, installed: true };
+  }
   if (status.BackendState !== "Running")
     return { missing: `Tailscale 没有连上（${String(status.BackendState)}）`, installed: true };
   const name = status.Self?.DNSName;
