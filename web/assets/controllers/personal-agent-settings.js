@@ -33,7 +33,6 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
   navItem.hidden = !client.available;
   let generation = 0;
   let model = null;
-  let modelDirty = false;
 
   const confirmPanel = document.createElement("div");
   confirmPanel.className = "modal-backdrop app-dialog-backdrop";
@@ -124,7 +123,7 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
     frame(connectionMarkup(status) + devicesMarkup(null) + modelMarkup() + leaveMarkup());
     const [devices, loaded] = await Promise.allSettled([
       client.request("/devices"),
-      modelDirty ? Promise.resolve(model) : client.request("/model")
+      client.request("/model")
     ]);
     if (current !== generation) return;
     if (loaded.status === "fulfilled") model = loaded.value;
@@ -161,7 +160,6 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
     try {
       if (save) {
         model = await client.request("/model", { method: "PUT", body: modelValues(form) });
-        modelDirty = false;
         await render();
         showToast(ui("模型设置已保存，大脑会在当前一轮结束后换上"), { tone: "success" });
         onChanged();
@@ -187,9 +185,6 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
     }
   }
 
-  panel.addEventListener("input", (event) => {
-    if (event.target.closest("[data-pa-model]")) modelDirty = true;
-  });
   panel.addEventListener("submit", (event) => {
     const form = event.target.closest("[data-pa-model]");
     if (!form) return;
@@ -201,7 +196,6 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
     if (api) {
       for (const button of panel.querySelectorAll("[data-pa-api]"))
         button.setAttribute("aria-checked", String(button === api));
-      modelDirty = true;
       return;
     }
     if (event.target.closest("[data-pa-model-test]")) {
@@ -249,7 +243,6 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
                 detail: ui("请在 personal Agent 上移除这台设备")
               });
             model = null;
-            modelDirty = false;
             onChanged();
             await render();
           } catch (error) {

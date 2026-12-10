@@ -1,10 +1,11 @@
-import { test, expect } from "./renderer-test.js";
+import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { execFile, spawn } from "node:child_process";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
@@ -75,27 +76,27 @@ async function hostServer(host, nonce) {
     verify: (incoming) => incoming.headers.get("x-formicand-desktop-nonce") === nonce(),
     forward: (incoming, url) => host.forward(incoming, url)
   });
-  const server = createServer(async (incoming, outgoing) => {
+  const server = createServer((incoming, outgoing) => {
+    relay(incoming, outgoing).catch((error) => {
+      // The page dropping a request it no longer wants (a reload, a stream it closed) is not a failure.
+      if (incoming.destroyed || outgoing.destroyed) return;
+      console.error("[host]", error);
+      outgoing.destroy(error);
+    });
+  });
+  async function relay(incoming, outgoing) {
     const url = new URL(incoming.url, "http://127.0.0.1");
     const chunks = [];
     for await (const chunk of incoming) chunks.push(chunk);
     const body = ["GET", "HEAD"].includes(incoming.method) ? undefined : Buffer.concat(chunks);
-    let answer;
-    try {
-      answer = await route(
-        new Request(url, { method: incoming.method, headers: incoming.headers, body }),
-        url
-      );
-    } catch (error) {
-      console.error("[host]", error);
-      return outgoing.writeHead(500).end(JSON.stringify({ error: error.message }));
-    }
+    const answer = await route(
+      new Request(url, { method: incoming.method, headers: incoming.headers, body }),
+      url
+    );
     outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
     if (!answer.body) return outgoing.end();
-    const stream = Readable.fromWeb(answer.body);
-    outgoing.once("close", () => stream.destroy());
-    stream.pipe(outgoing);
-  });
+    await pipeline(Readable.fromWeb(answer.body), outgoing);
+  }
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return { port: server.address().port, close: () => server.closeAllConnections() || server.close() };
 }
@@ -179,6 +180,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     page.on("console", (message) => {
       if (message.type() === "error") console.error("[page]", message.text());
     });
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId: "pa-work", goal: "pa-work" }
+    });
     await page.goto(dashboard.base);
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
 
@@ -248,6 +252,16 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await page.locator("#new-conversation").click();
     await expect(page.locator("#personal-agent-pane")).toBeHidden();
     await expect(page.locator("#conversation-pane")).toBeVisible();
+    // So does picking one in the sidebar; observing and coming back keeps the Agent's page.
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await page.locator('[data-entry-mode="observe"]').click();
+    await expect(page.locator(".observe-nav")).toBeVisible();
+    await page.locator('[data-entry-mode="work"]').click();
+    await expect(page.locator("#personal-agent-pane")).toBeVisible();
+    await page.locator('.conversation-item[data-task="pa-work"]').click();
+    await expect(page.locator("#personal-agent-pane")).toBeHidden();
+    await expect(page.locator("#conversation-pane")).toBeVisible();
+    await expect(page.locator("#app-layout")).not.toHaveAttribute("data-view", "personal-agent");
 
     // Settings: this device, the model without its key, and unpairing.
     await sidebar.locator(".pa-heading").hover();

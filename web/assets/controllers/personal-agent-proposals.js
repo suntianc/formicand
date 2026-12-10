@@ -9,10 +9,12 @@ import { escapeHtml } from "../ui/html.js";
  */
 export function printable(text) {
   return String(text).replace(
-    // eslint-disable-next-line no-control-regex -- these are the characters being escaped
-    /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g,
-    (character) =>
-      character === "\n" ? "\\n" : `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}]/gu,
+    (character) => {
+      if (character === "\n") return "\\n";
+      const point = character.codePointAt(0);
+      return point > 0xffff ? `\\u{${point.toString(16)}}` : `\\u${point.toString(16).padStart(4, "0")}`;
+    }
   );
 }
 const esc = (value) => escapeHtml(printable(value));
@@ -25,7 +27,7 @@ function pairs(heading, values) {
 
 function mcpDetail(config) {
   if (typeof config?.url === "string")
-    return `<dl class="pa-proposal-facts"><dt>${ui("连接网址")}</dt><dd><code>${esc(config.url)}</code></dd>${pairs(ui("请求头"), config.headers)}</dl>`;
+    return `<dl class="pa-proposal-facts"><dt>${ui("连接网址")}</dt><dd><code>${esc(config.url)}</code></dd>${pairs(ui("请求头"), config.headers)}${config.oauth ? `<dt>OAuth</dt><dd><code>${esc(JSON.stringify(config.oauth, null, 1))}</code></dd>` : ""}</dl>`;
   const command = [config.command, ...(config.args ?? [])]
     .map((part) => (/\s/.test(part) || part === "" ? JSON.stringify(part) : part))
     .join(" ");
@@ -65,9 +67,10 @@ function detail(proposal) {
  * A proposal as the owner sees it: written by the program from what the
  * Agent checked, so it shows what approving would do.
  */
-export function proposalMarkup(proposal) {
+export function proposalMarkup(proposal, { busy = false, error = "" } = {}) {
   const id = escapeHtml(proposal.id);
-  return `<form class="pa-proposal" data-pa-proposal="${id}" data-view-key="pa-proposal:${id}" aria-label="${escapeHtml(ui("待审批的申请"))}"><header class="pa-proposal-head"><span class="pa-proposal-chip">${icon("shield-check")}${ui("待审批")}</span><strong>${title(proposal)}</strong><span class="pa-proposal-id">#${id}</span></header><div class="pa-proposal-body">${detail(proposal)}</div><footer class="pa-proposal-actions"><p class="dialog-error" data-pa-proposal-error role="alert"></p><button type="button" class="app-button is-secondary" data-pa-answer="decline">${ui("拒绝")}</button><button type="button" class="app-button is-primary" data-pa-answer="approve">${icon("check")}${ui("批准")}</button></footer></form>`;
+  const off = busy ? " disabled" : "";
+  return `<form class="pa-proposal" data-pa-proposal="${id}" data-view-key="pa-proposal:${id}" aria-label="${escapeHtml(ui("待审批的申请"))}"><header class="pa-proposal-head"><span class="pa-proposal-chip">${icon("shield-check")}${ui("待审批")}</span><strong>${title(proposal)}</strong><span class="pa-proposal-id">#${id}</span></header><div class="pa-proposal-body">${detail(proposal)}</div><footer class="pa-proposal-actions"><p class="dialog-error" data-pa-proposal-error role="alert">${escapeHtml(error)}</p><button type="button" class="app-button is-secondary" data-pa-answer="decline"${off}>${ui("拒绝")}</button><button type="button" class="app-button is-primary" data-pa-answer="approve"${off}${busy ? ' aria-busy="true"' : ""}>${icon("check")}${ui("批准")}</button></footer></form>`;
 }
 
 /** The secrets an approval carries, or the first one left empty. */

@@ -73,7 +73,7 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button>`;
     } else {
       const name = paired ? agentName(paired) : "personal Agent";
-      body.innerHTML = ui`<div class="pa-pair-done">${icon("circle-check")}<span>已接入 ${esc(name)}，设备私钥只保存在这台电脑的系统钥匙串里。</span></div>`;
+      body.innerHTML = ui`<div class="pa-pair-done">${icon("circle-check")}<span>已接入 ${esc(name)}</span></div>`;
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>完成</button><button class="app-button is-primary" type="button" data-pa-pair-open>打开主会话</button>`;
     }
   }
@@ -94,7 +94,8 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
     paint();
     try {
       device ??= await client.identity();
-      if (current === epoch) paint();
+      if (current !== epoch) return;
+      paint();
       const result = await client.pair(code);
       if (current !== epoch) return;
       paired = { host: pending?.host ?? null, fingerprint: result.fingerprint };

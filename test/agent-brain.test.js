@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { controlAddress, controlEvents, controlRequest } from "../dist/agent/control.js";
+import { Transcript } from "../dist/agent/brain/transcript.js";
 import { createServer } from "node:http";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
@@ -255,6 +256,66 @@ test("a message is wrapped with its source, and cannot close the wrapping early"
   assert.equal(text.match(/<\/message>/g).length, 1);
   assert.throws(() => parseMessageText("  "), /不能为空/);
   assert.throws(() => parseMessageText("x".repeat(32_001)), /太长/);
+});
+
+test("a transcript left mid-turn by a crash is closed and repaired when read again", async () => {
+  const root = await mkdtemp(join(tmpdir(), "fa-transcript-"));
+  try {
+    const file = join(root, "transcript.jsonl");
+    const line = (value) => `${JSON.stringify(value)}\n`;
+    await writeFile(
+      file,
+      line({ type: "message", id: "a", source: { via: "client" }, text: "hi", at: "x", seq: 1 }) +
+        line({ type: "settled", id: "a", seq: 2 }) +
+        "null\n" +
+        line({ type: "message", id: "b", source: { via: "client" }, text: "go", at: "x", seq: 3 }) +
+        line({ type: "tool", id: "b", name: "bash", target: "ls", seq: 4 }) +
+        '{"type":"reply","id":"b","te'
+    );
+    const transcript = new Transcript(file);
+    await transcript.open();
+    assert.deepEqual(
+      transcript.list().map((event) => [event.seq, event.type, event.id]),
+      [
+        [1, "message", "a"],
+        [2, "settled", "a"],
+        [3, "message", "b"],
+        [4, "tool", "b"],
+        [5, "error", "b"],
+        [6, "settled", "b"]
+      ]
+    );
+    transcript.add({ type: "message", id: "c", source: { via: "client" }, text: "next", at: "x" });
+    await transcript.flush();
+    const again = new Transcript(file);
+    await again.open();
+    assert.deepEqual(
+      again.list().map((event) => event.seq),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "the torn line no longer swallows the next event, and turn c is closed too"
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a transcript past its size is written down to half of it, however few events that leaves", async () => {
+  const root = await mkdtemp(join(tmpdir(), "fa-transcript-"));
+  try {
+    const file = join(root, "transcript.jsonl");
+    const transcript = new Transcript(file);
+    await transcript.open();
+    const long = "x".repeat(300 * 1024);
+    for (let index = 0; index < 20; index += 1)
+      transcript.add({ type: "reply", id: `t${index}`, text: long });
+    await transcript.flush();
+    const size = (await stat(file)).size;
+    assert.ok(size <= 4 * 1024 * 1024, `file is ${size} bytes`);
+    assert.ok(transcript.list().length < 20);
+    assert.equal(transcript.list().at(-1).seq, 20);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("the transcript keeps each turn in order and outlives a restart", async () => {

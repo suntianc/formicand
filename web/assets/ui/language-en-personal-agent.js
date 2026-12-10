@@ -10,7 +10,6 @@ export default {
   "已收到配对请求，核对指纹后在那边点「允许配对」":
     " received the pairing request; check the fingerprints there, then choose Allow",
   已接入: "Connected to",
-  "，设备私钥只保存在这台电脑的系统钥匙串里。": ". The device key stays in this computer's system keychain.",
   打开主会话: "Open conversation",
   请粘贴配对码: "Paste the pairing code",
   连接网址: "URL",

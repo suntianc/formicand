@@ -43,8 +43,11 @@ export function createTurns() {
       const current = turn(event.id);
       if (event.type === "message")
         current.message = { text: event.text, via: event.source?.via, at: event.at, pending: false };
-      else if (event.type === "text") current.streaming += event.delta;
-      else if (event.type === "reply") {
+      else if (event.type === "text") {
+        // A turn's reply can be kept before its last pieces arrive from a stream that was replayed.
+        if (current.settled) return false;
+        current.streaming += event.delta;
+      } else if (event.type === "reply") {
         current.items.push({ kind: "reply", text: event.text });
         current.streaming = "";
       } else if (event.type === "tool")
@@ -119,8 +122,8 @@ function turnMarkup(turn) {
 
 /**
  * The personal Agent in the work sidebar and its one conversation in the
- * main column. The conversation follows the brain's event stream while it is
- * open; the kept history fills in what came before.
+ * main column. Both follow the brain's event stream while paired; the kept
+ * history fills in what came before.
  */
 export function createPersonalAgentView({
   $,
@@ -153,6 +156,8 @@ export function createPersonalAgentView({
   let offline = null;
   const turns = createTurns();
   const proposals = new Map();
+  /** Cards being answered or refused an answer, kept across repaints. */
+  const answering = new Map();
   /** Rendered settled turns, so streaming re-renders only the turn in progress. */
   const settledMarkup = new Map();
   let paintQueued = false;
@@ -197,6 +202,7 @@ export function createPersonalAgentView({
     if (!client.available) return;
     status = await client.status();
     if (!paired() && opened) close();
+    keepFollowing();
     renderSidebar();
     paintTopbar();
   }
@@ -263,7 +269,11 @@ export function createPersonalAgentView({
   function paintProposals() {
     const pending = [...proposals.values()];
     proposalsTray.hidden = pending.length === 0;
-    reconcileMarkup(proposalsTray, pending.map((proposal) => proposalMarkup(proposal)).join(""));
+    for (const id of answering.keys()) if (!proposals.has(id)) answering.delete(id);
+    reconcileMarkup(
+      proposalsTray,
+      pending.map((proposal) => proposalMarkup(proposal, answering.get(proposal.id))).join("")
+    );
     renderSidebar();
   }
   proposalsTray.addEventListener("click", (event) => {
@@ -277,30 +287,29 @@ export function createPersonalAgentView({
   async function answer(card, approve) {
     const id = card.dataset.paProposal;
     const proposal = proposals.get(id);
-    if (!proposal) return;
-    const buttons = card.querySelectorAll("button");
-    const error = card.querySelector("[data-pa-proposal-error]");
-    error.textContent = "";
+    if (!proposal || answering.get(id)?.busy) return;
     let secrets;
     if (approve) {
       secrets = proposalSecrets(card, proposal);
       if (secrets.missing) {
-        error.textContent = ui`请填写 ${secrets.missing}`;
+        answering.set(id, { error: ui`请填写 ${secrets.missing}` });
+        paintProposals();
         return;
       }
     }
-    for (const button of buttons) button.disabled = true;
+    answering.set(id, { busy: true });
+    paintProposals();
     try {
       await client.request(`/proposals/${encodeURIComponent(id)}/answer`, {
         method: "POST",
         body: approve ? { approve, ...(secrets.values ? { secrets: secrets.values } : {}) } : { approve }
       });
+      answering.delete(id);
       proposals.delete(id);
-      paintProposals();
     } catch (failure) {
-      error.textContent = failure.message;
-      for (const button of buttons) button.disabled = false;
+      answering.set(id, { error: failure.message });
     }
+    paintProposals();
   }
 
   function paintComposer() {
@@ -357,38 +366,57 @@ export function createPersonalAgentView({
     }
   }
 
-  /** Follow the stream, then fill in history and pending proposals; on loss, try again with backoff. */
+  /**
+   * Follow the stream while paired, so the sidebar shows work and proposals
+   * with the conversation closed. History and pending proposals are read once
+   * the stream has said its first word, so nothing falls between the two; on
+   * loss, try again with backoff.
+   */
   async function follow() {
     const controller = new AbortController();
     following = controller;
     const early = [];
     let loaded = false;
-    const streamed = client.follow((value) => (loaded ? event(value) : early.push(value)), {
-      signal: controller.signal
+    let ready;
+    const started = new Promise((resolve) => (ready = resolve));
+    const streamed = client.follow(
+      (value) => {
+        ready();
+        if (loaded) event(value);
+        else early.push(value);
+      },
+      { signal: controller.signal }
+    );
+    const ended = streamed.then(() => {
+      throw new Error(ui("personal Agent 关闭了连接"));
     });
     try {
+      await Promise.race([started, ended]);
       const [history, listed] = await Promise.race([
         Promise.all([client.request("/brain/history"), client.request("/proposals")]),
-        streamed.then(() => {
-          throw new Error(ui("personal Agent 关闭了连接"));
-        })
+        ended
       ]);
       turns.clear();
       settledMarkup.clear();
       proposals.clear();
       for (const kept of history.events) turns.apply(kept);
       for (const proposal of listed.proposals) proposals.set(proposal.id, proposal);
+      // What the stream sent before the last event history already holds is in history too.
+      const seen = early.findLastIndex(
+        (value) => typeof value.seq === "number" && value.seq <= turns.lastSeq
+      );
+      const replay = early.splice(0).filter((value, index) => index > seen || value.type !== "text");
       loaded = true;
-      for (const value of early.splice(0)) event(value);
+      for (const value of replay) event(value);
       offline = null;
       retryMs = FIRST_RETRY_MS;
       paintBanner();
       paintProposals();
+      paintTopbar();
       paintConversation();
       list.scrollTop = list.scrollHeight;
       paintComposer();
-      await streamed;
-      throw new Error(ui("personal Agent 关闭了连接"));
+      await ended;
     } catch (error) {
       controller.abort();
       if (following !== controller) return;
@@ -400,7 +428,7 @@ export function createPersonalAgentView({
       paintTopbar();
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
-        if (opened && !document.hidden) reconnect();
+        if (!document.hidden) reconnect();
       }, retryMs);
       retryMs = Math.min(retryMs * 2, LAST_RETRY_MS);
     }
@@ -411,11 +439,27 @@ export function createPersonalAgentView({
     following?.abort();
     following = undefined;
     refreshStatus().catch((error) => showToast(error.message));
-    void follow();
   }
   document.addEventListener("visibilitychange", () => {
-    if (opened && !document.hidden && !following) reconnect();
+    if (!document.hidden && !following) reconnect();
   });
+
+  /** Start following once paired; stop and forget the conversation once not. */
+  function keepFollowing() {
+    if (paired()) {
+      if (!following && !document.hidden) void follow();
+      return;
+    }
+    clearTimeout(retryTimer);
+    following?.abort();
+    following = undefined;
+    brain = null;
+    offline = null;
+    turns.clear();
+    settledMarkup.clear();
+    proposals.clear();
+    answering.clear();
+  }
 
   function open() {
     if (!paired()) return;
@@ -427,11 +471,14 @@ export function createPersonalAgentView({
     topbar.hidden = false;
     paintTopbar();
     renderSidebar();
-    if (!following) void follow();
+    paintBanner();
+    paintConversation();
+    list.scrollTop = list.scrollHeight;
+    paintComposer();
     input.focus({ preventScroll: true });
   }
 
-  /** Leave for a work conversation; the stream stops until the conversation is opened again. */
+  /** Leave for a work conversation; the stream keeps the sidebar current. */
   function close() {
     if (!opened) return;
     opened = false;
@@ -439,10 +486,6 @@ export function createPersonalAgentView({
     pane.hidden = true;
     conversationPane.hidden = false;
     topbar.hidden = true;
-    clearTimeout(retryTimer);
-    following?.abort();
-    following = undefined;
-    offline = null;
     renderSidebar();
   }
 

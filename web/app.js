@@ -377,7 +377,7 @@ const projectController = createProjectController({
   },
   isTaskVisible: () => true,
   isUnread: (taskId) => conversationReadState.isUnread(taskId),
-  selectConversation: (id) => workSessions.selectConversation(id),
+  selectConversation: (id) => selectConversation(id),
   conversationTitle,
   openTaskMenu: (node, taskId, options) => sessionMenu.open(node, taskId, options),
   quickTaskAction: (action, taskId) => {
