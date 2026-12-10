@@ -10,9 +10,9 @@ License links below point to versioned upstream files or npm source archives con
 
 ## Inter 界面字体 / Interface typeface
 
-应用随包分发 [Inter Variable](web/assets/fonts/InterVariable.woff2)，来自 [Inter](https://github.com/rsms/inter) 官方字体的 [inter-ui 4.1.1 npm 发行](https://registry.npmjs.org/inter-ui/-/inter-ui-4.1.1.tgz)（`variable/InterVariable.woff2`）。字体未经修改，SHA-256 为 `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`，支持 100–900 字重与光学字号。版权所有者为 The Inter Project Authors，适用 **SIL Open Font License 1.1**；完整[许可及版权声明](web/assets/fonts/Inter-LICENSE.txt)与字体一起保留。字体由本地加载，不增加运行时网络请求或 npm 依赖。
+应用随包分发 [Inter Variable](web/assets/fonts/InterVariable.woff2)，来自 [Inter](https://github.com/rsms/inter) 官方字体的 [inter-ui 4.1.1 npm 发行](https://registry.npmjs.org/inter-ui/-/inter-ui-4.1.1.tgz)（`variable/InterVariable.woff2`）。字体未经修改，SHA-256 为 `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`，支持 100–900 字重与光学字号。版权所有者为 The Inter Project Authors，适用 **SIL Open Font License 1.1**；完整[许可及版权声明](web/assets/fonts/Inter-LICENSE.txt)与字体一起保留。字体由本地加载，不增加运行时网络请求或 npm 依赖。personal Agent 的配对窗口在构建时复制同一个字体文件和许可。
 
-The application bundles the unmodified Inter Variable font from the linked `inter-ui 4.1.1` distribution of the official Inter typeface (`variable/InterVariable.woff2`), with the SHA-256 recorded above. It supports weights 100–900 and optical sizing. Copyright belongs to The Inter Project Authors under the **SIL Open Font License 1.1**; the complete license and copyright notice are retained alongside the font. The font loads locally without runtime network requests or additional npm dependencies.
+The application bundles the unmodified Inter Variable font from the linked `inter-ui 4.1.1` distribution of the official Inter typeface (`variable/InterVariable.woff2`), with the SHA-256 recorded above. It supports weights 100–900 and optical sizing. Copyright belongs to The Inter Project Authors under the **SIL Open Font License 1.1**; the complete license and copyright notice are retained alongside the font. The font loads locally without runtime network requests or additional npm dependencies. The personal Agent's pairing window copies the same font file and license at build time.
 
 ## Lucide 界面图标 / Interface icons
 
@@ -22,9 +22,9 @@ Interface icons (the `i-*` symbols in the shell, the menu icons in `icons.js`, a
 
 ## 模型供应商标志 / Model provider logos
 
-设置页「模型与角色」中的供应商标志（[web/assets/brand/providers/](web/assets/brand/providers/)）取自 [lobe-icons](https://github.com/lobehub/lobe-icons) 的 [`@lobehub/icons-static-svg` 1.103.0 npm 发行](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.103.0.tgz)，适用 **MIT** 许可，版权所有者为 LobeHub。文件仅去掉了 SVG 根元素的 `width`、`height`、`style` 属性，图形未改动。各标志是对应厂商的商标，仅用于标识用户自行配置的服务，不表示与这些厂商存在合作或获得其认可。设计稿使用的 PNG 由同一组 SVG 渲染生成（[design/assets/providers/](design/assets/providers/)）。
+设置页「模型与角色」和 personal Agent 模型设置（含其配对窗口）中的供应商标志（[web/assets/brand/providers/](web/assets/brand/providers/)）取自 [lobe-icons](https://github.com/lobehub/lobe-icons) 的 [`@lobehub/icons-static-svg` 1.103.0 npm 发行](https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.103.0.tgz)，适用 **MIT** 许可，版权所有者为 LobeHub。文件仅去掉了 SVG 根元素的 `width`、`height`、`style` 属性，图形未改动。各标志是对应厂商的商标，仅用于标识用户自行配置的服务，不表示与这些厂商存在合作或获得其认可。设计稿使用的 PNG 由同一组 SVG 渲染生成（[design/assets/providers/](design/assets/providers/)）。
 
-Provider logos on the Models & roles settings page come from the linked `@lobehub/icons-static-svg` 1.103.0 distribution of lobe-icons under the **MIT** license (copyright LobeHub). Only the root `width`, `height` and `style` attributes were removed; the artwork is unchanged. Each logo is its vendor's trademark, used only to identify a service the person configures, and implies no affiliation or endorsement. The design file's PNGs are rendered from the same SVGs.
+Provider logos on the Models & roles settings page and in the personal Agent's model settings (including its pairing window) come from the linked `@lobehub/icons-static-svg` 1.103.0 distribution of lobe-icons under the **MIT** license (copyright LobeHub). Only the root `width`, `height` and `style` attributes were removed; the artwork is unchanged. Each logo is its vendor's trademark, used only to identify a service the person configures, and implies no affiliation or endorsement. The design file's PNGs are rendered from the same SVGs.
 
 ## models.dev 模型资料 / Model catalog
 

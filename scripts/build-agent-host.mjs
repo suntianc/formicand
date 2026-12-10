@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, copyFile, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { writeWindowAssets } from "./agent-window-assets.mjs";
 
 // The personal Agent's native programs: the macOS keychain or Windows data
 // protection for its secrets, and on macOS the menu bar icon with the pairing
@@ -166,3 +167,4 @@ if (process.platform === "darwin") {
 // The pairing window's page, served by the menu bar program.
 await rm("dist/agent/window", { recursive: true, force: true });
 await cp("agent/window", "dist/agent/window", { recursive: true });
+await writeWindowAssets("dist/agent/window");

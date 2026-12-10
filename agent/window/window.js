@@ -16,8 +16,10 @@ const STORE_NAMES = {
 const API_NAMES = {
   "openai-completions": "Chat Completions",
   "openai-responses": "Responses",
-  "anthropic-messages": "Anthropic"
+  "anthropic-messages": "Anthropic Messages"
 };
+/** Formicand's provider presets, written next to this page by the build. */
+const PRESETS = window.providerPresets ?? [];
 
 class RequestError extends Error {
   constructor(message, field) {
@@ -213,6 +215,108 @@ function formValues() {
   };
 }
 
+// Provider and model list
+
+const trimmed = (url) => url.trim().replace(/\/+$/, "");
+
+/** The preset whose address this is, so a saved connection shows its provider. */
+function presetFor(baseUrl) {
+  const address = trimmed(baseUrl);
+  return address ? PRESETS.find((preset) => trimmed(preset.baseUrl) === address) : undefined;
+}
+
+function fillPresets() {
+  const custom = new Option("自定义", "");
+  $("preset").replaceChildren(custom, ...PRESETS.map((preset) => new Option(preset.name, preset.id)));
+}
+
+/** The provider's logo and menu follow the address typed. */
+function paintProvider() {
+  const preset = presetFor($("base-url").value);
+  $("preset").value = preset?.id ?? "";
+  const logo = $("provider-logo");
+  if (!preset) {
+    logo.className = "logo generic";
+    logo.replaceChildren(icon("cpu"));
+    return;
+  }
+  logo.className = preset.mono ? "logo mono" : "logo";
+  if (preset.mono) {
+    const mark = document.createElement("span");
+    mark.style.setProperty("--logo", `url("providers/${preset.logo}.svg")`);
+    logo.replaceChildren(mark);
+  } else {
+    const image = new Image();
+    image.src = `providers/${preset.logo}.svg`;
+    image.alt = "";
+    logo.replaceChildren(image);
+  }
+}
+
+/** The models the last check read, until the address or format changes. */
+let listed;
+
+const formatTokens = (value) =>
+  value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : `${Math.round(value / 1000)}K`;
+
+function tag(text, kind) {
+  const element = document.createElement("span");
+  element.className = kind ? `tag ${kind}` : "tag";
+  element.textContent = text;
+  return element;
+}
+
+function paintModels() {
+  const list = $("models");
+  const note = $("models-note");
+  list.hidden = !listed?.length;
+  note.hidden = listed === undefined || listed.length > 0;
+  note.textContent = "没有读到模型列表，直接填写模型名称即可";
+  if (!listed?.length) return list.replaceChildren();
+  const chosen = $("model-name").value.trim();
+  list.replaceChildren(
+    ...listed.map((model) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "model-option";
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(model.id === chosen));
+      option.dataset.model = model.id;
+      const text = document.createElement("span");
+      text.className = "model-text";
+      const name = document.createElement("span");
+      name.className = "model-label";
+      name.textContent = model.name || model.id;
+      text.append(name);
+      if (model.name) {
+        const id = document.createElement("span");
+        id.className = "model-id mono";
+        id.textContent = model.id;
+        text.append(id);
+      }
+      const tags = document.createElement("span");
+      tags.className = "tags";
+      if (model.reasoning) tags.append(tag("推理", "reasoning"));
+      if (model.images) tags.append(tag("视觉", "images"));
+      if (model.contextWindow) tags.append(tag(`${formatTokens(model.contextWindow)} 上下文`));
+      const check = document.createElement("span");
+      check.className = "model-check";
+      if (model.id === chosen) check.append(icon("check"));
+      option.append(text, tags, check);
+      return option;
+    })
+  );
+}
+
+function listModels() {
+  return modelAction($("list"), "读取中…", async () => {
+    // The name is not part of the listing; a key left out stays out of the JSON.
+    const { api, baseUrl, apiKey } = formValues();
+    listed = (await request("/api/model/list", "POST", { api, baseUrl, apiKey })).models;
+    paintModels();
+  });
+}
+
 function clearFieldErrors() {
   for (const field of document.querySelectorAll("[data-field]")) {
     field.classList.remove("invalid");
@@ -254,8 +358,9 @@ function keyStoreBadge() {
 
 function updateButtons() {
   const values = formValues();
-  const complete =
-    values.baseUrl !== "" && values.model !== "" && (saved.hasKey || values.apiKey !== undefined);
+  const keyed = saved.hasKey || values.apiKey !== undefined;
+  const complete = values.baseUrl !== "" && values.model !== "" && keyed;
+  $("list").disabled = busy || values.baseUrl === "" || !keyed;
   $("test").disabled = busy || !complete;
   $("save").disabled = busy || !complete;
 }
@@ -268,6 +373,9 @@ function fillModel(answer) {
   $("base-url").value = answer.model?.baseUrl ?? "";
   $("model-name").value = answer.model?.model ?? "";
   $("api-key").value = "";
+  listed = undefined;
+  paintProvider();
+  paintModels();
   clearFieldErrors();
   keyStoreBadge();
   restingBanner();
@@ -296,7 +404,7 @@ function edited() {
 
 async function modelAction(button, working, run) {
   busy = true;
-  const label = button.textContent;
+  const label = [...button.childNodes];
   button.textContent = working;
   $("saved").hidden = true;
   clearFieldErrors();
@@ -307,11 +415,15 @@ async function modelAction(button, working, run) {
     const banner = $("model-banner");
     banner.className = "banner danger";
     if (error.field && showFieldError(error.field, error.message))
-      show(banner, "circle-alert", `${button.id === "save" ? "保存" : "测试"}失败：请检查输入项`);
+      show(
+        banner,
+        "circle-alert",
+        `${{ save: "保存", test: "测试", list: "读取模型列表" }[button.id]}失败：请检查输入项`
+      );
     else show(banner, "circle-alert", error.message);
   } finally {
     busy = false;
-    button.textContent = label;
+    button.replaceChildren(...label);
     updateButtons();
   }
 }
@@ -578,9 +690,35 @@ for (const row of document.querySelectorAll("[data-permission]"))
 for (const button of document.querySelectorAll("[data-api]"))
   button.addEventListener("click", () => {
     chooseApi(button.dataset.api);
+    listed = undefined;
+    paintModels();
     edited();
   });
 for (const input of ["base-url", "model-name", "api-key"]) $(input).addEventListener("input", edited);
+$("base-url").addEventListener("input", () => {
+  listed = undefined;
+  paintProvider();
+  paintModels();
+});
+$("model-name").addEventListener("input", paintModels);
+$("preset").addEventListener("change", () => {
+  const preset = PRESETS.find((item) => item.id === $("preset").value);
+  if (!preset) return;
+  $("base-url").value = preset.baseUrl;
+  chooseApi(preset.api);
+  listed = undefined;
+  paintProvider();
+  paintModels();
+  edited();
+});
+$("list").addEventListener("click", listModels);
+$("models").addEventListener("click", (event) => {
+  const option = event.target.closest("[data-model]");
+  if (!option) return;
+  $("model-name").value = option.dataset.model;
+  paintModels();
+  edited();
+});
 $("reveal").addEventListener("click", () => {
   const hidden = $("api-key").type === "password";
   $("api-key").type = hidden ? "text" : "password";
@@ -594,4 +732,6 @@ $("model-form").addEventListener("submit", (event) => {
 $("test").addEventListener("click", testModel);
 $("save").addEventListener("click", saveModel);
 
+fillPresets();
+paintProvider();
 refresh();
