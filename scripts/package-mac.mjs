@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { releaseMetadata, validateRelease, releaseRepository } from "./release-metadata.mjs";
-import { packageAgentMac } from "./package-agent-mac.mjs";
+import { AGENT_APP_NAME, packageAgentMac } from "./package-agent-mac.mjs";
 import {
   macPackagingArguments,
   macPackagingEnvironment,
@@ -88,9 +88,9 @@ const update = {
 };
 await writeFile(`${archive}.sha256`, `${update.sha256}  ${update.name}\n`);
 // One DMG carries both Apps; the owner drags whichever they want to Applications.
-console.log("Building Formicand Agent.app");
+console.log(`Building ${AGENT_APP_NAME}.app`);
 const agent = await packageAgentMac();
-// An installed Formicand Agent.app updates from this archive, checked the same way as Formicand's.
+// An installed personal Agent App updates from this archive, checked the same way as Formicand's.
 const agentArchive = resolve(`release/formicand-agent-${version}-mac-arm64.zip`);
 await rm(agentArchive, { force: true });
 await exec("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", agent.appPath, agentArchive]);
@@ -109,7 +109,10 @@ try {
     recursive: true,
     verbatimSymlinks: true
   });
-  await cp(agent.appPath, join(staging, "Formicand Agent.app"), { recursive: true, verbatimSymlinks: true });
+  await cp(agent.appPath, join(staging, `${AGENT_APP_NAME}.app`), {
+    recursive: true,
+    verbatimSymlinks: true
+  });
   await symlink("/Applications", join(staging, "Applications"));
   console.log("Creating and verifying DMG with macOS hdiutil");
   await exec(

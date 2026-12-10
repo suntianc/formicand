@@ -461,7 +461,7 @@ export async function inspectReleaseArtifacts({
     build.update.size !== lookup(archive).size
   )
     throw new Error("DMG provenance differs from the clean release tag or artifact");
-  // Formicand Agent.app, also in the DMG, updates from its own archive.
+  // The personal Agent App, also in the DMG, updates from its own archive.
   if (build.agentUpdate !== undefined) {
     const name = "formicand-agent-" + metadata.version + "-mac-arm64.zip";
     const agent = await fingerprint(directory, name);
@@ -491,7 +491,7 @@ function downloadTable(manifest, macNotice) {
   const has = (name) => manifest.artifacts.some((artifact) => artifact.name === name);
   const unsigned = "安装包未签名（测试版）：SmartScreen 提示“未知发布者”时，点“更多信息 → 仍要运行”。";
   const agentDmg = has(`formicand-agent-${manifest.version}-mac-arm64.zip`)
-    ? "里面有 Formicand 和 Formicand Agent 两个 App，拖哪个装哪个。"
+    ? "里面有 Formicand 和蚁后（Formicand Queen，personal Agent）两个 App，拖哪个装哪个。"
     : "";
   const choice = `Formicand-${manifest.version}-win-x64-setup.exe`;
   const rows = [
