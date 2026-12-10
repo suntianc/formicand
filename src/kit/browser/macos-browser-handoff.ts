@@ -32,7 +32,8 @@ const groupName = z
   .trim()
   .min(1)
   .max(64)
-  .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
+  // JSON Schema carries no regex flags; explicit ranges also work in model-provider validators.
+  .regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/u)
   .optional()
   .describe(
     "Tab group title: short, descriptive, in the user's language (e.g. 收藏夹整理); later tabs reuse it"
