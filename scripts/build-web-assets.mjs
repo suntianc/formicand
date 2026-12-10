@@ -1,11 +1,13 @@
 import { build, context } from "esbuild";
-import { realpath } from "node:fs/promises";
+import { realpath, rm } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildMath } from "./build-math.mjs";
 
 const web = fileURLToPath(new URL("../web/", import.meta.url));
 await buildMath();
+// Hashed chunk names change with their contents; drop the previous build's.
+await rm(resolve(web, "assets/markdown/generated/shell"), { recursive: true, force: true });
 const options = {
   absWorkingDir: web,
   entryPoints: ["app.js", "shell.css"],
@@ -17,7 +19,8 @@ const options = {
   target: "esnext",
   charset: "utf8",
   minify: true,
-  chunkNames: "[name]",
+  // Shared chunks are all called "chunk"; the hash tells them apart.
+  chunkNames: "[name]-[hash]",
   logLevel: "info",
   plugins: [
     {

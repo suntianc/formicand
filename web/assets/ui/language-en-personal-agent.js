@@ -73,5 +73,11 @@ export default {
   "personal Agent 关闭了连接": "personal Agent closed the connection",
   "personal Agent 主会话": "personal Agent main conversation",
   "发给 personal Agent 的消息": "Message to personal Agent",
-  "给 personal Agent 发消息…": "Message personal Agent…"
+  "给 personal Agent 发消息…": "Message personal Agent…",
+  // Interactive views in replies.
+  这部分界面没能显示: "This part could not be shown",
+  查看原始内容: "Show source",
+  收起原始内容: "Hide source",
+  "已选：": "Chosen: ",
+  正在生成界面: "Building the view"
 };

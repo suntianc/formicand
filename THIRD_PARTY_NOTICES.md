@@ -112,6 +112,12 @@ App 文档预览使用 Marked 18.1.1（MIT）和 DOMPurify 3.4.17（Apache-2.0 O
 
 App document previews bundle Marked 18.1.1 (MIT) and DOMPurify 3.4.17 (Apache-2.0 OR MPL-2.0) as local browser assets, with their upstream licenses and no CDN dependency.
 
+## 回复里的交互图表 / Interactive reply charts
+
+personal Agent 回复里的交互界面用 [Vega](https://github.com/vega/vega) `6.4.0`、[Vega-Lite](https://github.com/vega/vega-lite) `6.5.0`、`vega-interpreter` `2.3.2` 和 `vega-tooltip` `1.1.1` 画图表，均采用 **BSD-3-Clause**，版权所有者为 University of Washington Interactive Data Lab 与 Vega 贡献者。它们带入的 Vega 子包同为 BSD-3-Clause；d3 系列模块、`internmap` 与 `topojson-client` 采用 ISC（`d3-ease` 为 BSD-3-Clause），版权所有者为 Mike Bostock 与 Observable。构建由 esbuild 把这些包未经修改地打进只在回复出现图表时才加载的本地资源，不依赖 CDN；各包的许可证见其锁定的 npm 发行（如 [vega-6.4.0.tgz](https://registry.npmjs.org/vega/-/vega-6.4.0.tgz)、[vega-lite-6.5.0.tgz](https://registry.npmjs.org/vega-lite/-/vega-lite-6.5.0.tgz)）。
+
+Interactive views in personal Agent replies draw charts with Vega 6.4.0, Vega-Lite 6.5.0, vega-interpreter 2.3.2 and vega-tooltip 1.1.1, all **BSD-3-Clause**, copyright the University of Washington Interactive Data Lab and Vega contributors. The Vega sub-packages they bring are BSD-3-Clause as well; the d3 modules, `internmap` and `topojson-client` are ISC (`d3-ease` is BSD-3-Clause), copyright Mike Bostock and Observable. esbuild bundles them unmodified into a local asset that loads only when a reply carries a chart, with no CDN; each package's license is in its locked npm distribution.
+
 ## Windows Computer Use helper
 
 The Windows desktop package distributes the Windows x64 executables of [Cua Driver 0.69.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.69.0) (MIT, Copyright (c) 2025 Cua AI, Inc.). The macOS desktop package distributes the `cua-driver` executable from the same release's universal macOS build, thinned to the package architecture. In both packages, its license and upstream third-party notices ship in `resources/licenses/cua-driver/`.

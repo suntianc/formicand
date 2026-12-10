@@ -113,7 +113,7 @@ function turnMarkup(turn) {
     flushTools(index);
     if (item.kind === "reply")
       parts.push(
-        `<article class="chat-message main" data-view-key="pa-reply:${esc(turn.id)}:${index}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(item.text)}</div></div></article>`
+        `<article class="chat-message main" data-view-key="pa-reply:${esc(turn.id)}:${index}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(item.text, { genui: true })}</div></div></article>`
       );
     else
       parts.push(
@@ -123,7 +123,8 @@ function turnMarkup(turn) {
   flushTools("end");
   if (turn.streaming)
     parts.push(
-      `<article class="chat-message main is-streaming" data-view-key="pa-stream:${esc(turn.id)}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(turn.streaming)}</div></div></article>`
+      // Keyed as the reply it becomes, so a view drawn while streaming stays when it settles.
+      `<article class="chat-message main is-streaming" data-view-key="pa-reply:${esc(turn.id)}:${turn.items.length}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(turn.streaming, { genui: true, streaming: true })}</div></div></article>`
     );
   else if (!turn.settled && message && !message.pending)
     parts.push(
@@ -349,17 +350,32 @@ export function createPersonalAgentView({
     if (!text.trim() || sendButton.disabled) return;
     sendButton.disabled = true;
     try {
-      const { id } = await client.request("/brain/messages", { method: "POST", body: { text } });
-      if (input.value === text) input.value = "";
-      turns.sent(id, text);
-      schedulePaint();
-      list.scrollTop = list.scrollHeight;
-    } catch (error) {
-      showToast(error.message);
+      if ((await post(text)) && input.value === text) input.value = "";
     } finally {
       paintComposer();
     }
   }
+
+  /** Send a message to the brain; false when it was refused, after saying why. */
+  async function post(text) {
+    try {
+      const { id } = await client.request("/brain/messages", { method: "POST", body: { text } });
+      turns.sent(id, text);
+      schedulePaint();
+      list.scrollTop = list.scrollHeight;
+      return true;
+    } catch (error) {
+      showToast(error.message);
+      return false;
+    }
+  }
+
+  // A button in a reply's view sends its choice as the owner's next message.
+  list.addEventListener("genui-send", (event) => {
+    const text = String(event.detail.text).trim();
+    if (!text || offline || brain?.state === "unconfigured") return;
+    event.detail.result = post(text);
+  });
 
   function event(value) {
     if (value.type === "state") {

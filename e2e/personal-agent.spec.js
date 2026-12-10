@@ -22,6 +22,45 @@ const storage = {
   getSelectedStorageBackend: () => "basic_text"
 };
 
+/** A reply view: a slider driving a number and a chart, a part the client does not know, and a choice to send. */
+const VIEW = {
+  state: { rate: 3 },
+  computed: { doubled: "rate * 2" },
+  body: [
+    { type: "slider", bind: "rate", label: "利率", min: 1, max: 10, step: 1 },
+    { type: "metric", label: "翻倍", value: "doubled", unit: "%" },
+    // Written as a template where an expression belongs; the client reads it as the expression.
+    { type: "metric", label: "原值", value: "{{rate}} 档", tone: "info" },
+    {
+      type: "chart",
+      height: 120,
+      spec: {
+        data: {
+          values: [
+            { 月份: "1月", 金额: 3 },
+            { 月份: "2月", 金额: 5 }
+          ]
+        },
+        transform: [{ calculate: "datum.金额 * rate", as: "合计" }],
+        mark: "bar",
+        encoding: {
+          x: { field: "月份", type: "nominal" },
+          y: { field: "合计", type: "quantitative" },
+          color: { condition: { test: "datum.月份 == '2月'", value: "warn" }, value: "info" }
+        }
+      }
+    },
+    { type: "sparkle" },
+    {
+      type: "row",
+      children: [
+        { type: "button", label: "就 {{rate}}%", send: "我选了 {{rate}}%" },
+        { type: "button", label: "再想想", send: "我再想想" }
+      ]
+    }
+  ]
+};
+
 function startService(env) {
   const child = spawn(process.execPath, [cli, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
   const exited = new Promise((done) => child.once("exit", done));
@@ -124,6 +163,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const text =
       typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
     if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
+    if (/画个图/.test(text))
+      return { text: `拖一拖看：\n\n\`\`\`ui\n${JSON.stringify(VIEW, null, 2)}\n\`\`\`` };
+    if (/我选了/.test(text)) return { text: "好，就按这个。" };
     return { text: "**你好**，我在。" };
   });
   const service = await startService(env);
@@ -177,8 +219,11 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
         }
       };
     });
+    const blocked = [];
     page.on("console", (message) => {
       if (message.type() === "error") console.error("[page]", message.text());
+      // The page is served under the desktop's script policy (no eval); reply views must draw within it.
+      if (/Content Security Policy/.test(message.text())) blocked.push(message.text());
     });
     await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
       data: { taskId: "pa-work", goal: "pa-work" }
@@ -224,6 +269,49 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
     await expect(conversation.locator(".chat-message.main")).toHaveText("你好，我在。");
 
+    // A reply's view: the slider drives the number and the chart, an unknown part stays a note.
+    await input.fill("画个图");
+    await input.press("Enter");
+    const view = conversation.locator(".genui-block .gu-root");
+    await expect(view).toBeVisible({ timeout: 30_000 });
+    const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
+    const original = view.locator(".gu-metric", { hasText: "原值" }).locator(".gu-metric-value");
+    await expect(metric).toHaveText("6%");
+    await expect(original).toHaveText("3 档");
+    const chart = view.locator(".gu-chart-host svg");
+    await expect(chart.locator(".mark-rect path")).toHaveCount(2);
+    await expect(view.locator(".gu-fallback")).toHaveCount(1);
+    await expect(view.locator(".gu-fallback")).toContainText("这部分界面没能显示");
+    const bars = await chart.innerHTML();
+    await view.getByLabel("利率").evaluate((slider) => {
+      slider.value = "5";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(metric).toHaveText("10%");
+    await expect(original).toHaveText("5 档");
+    await expect.poll(() => chart.innerHTML()).not.toBe(bars);
+    // Hovering a bar shows its fields, not the stack bounds the chart adds.
+    await chart.locator(".mark-rect path").last().hover();
+    const tip = page.locator("#vg-tooltip-element");
+    await expect(tip).toContainText("合计");
+    await expect(tip).not.toContainText("_start");
+    await page.mouse.move(0, 0);
+    // A theme change draws the view again with what the reader set.
+    await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+    await expect(view.getByLabel("利率")).toHaveValue("5");
+    await expect(metric).toHaveText("10%");
+    await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+    // The choice goes back as the owner's message and the buttons fold into what was chosen.
+    await view.getByRole("button", { name: "就 5%" }).click();
+    await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
+    await expect(view.getByRole("button", { name: "再想想" })).toHaveCount(0);
+    await expect(conversation.locator(".chat-message.user").last()).toHaveText("我选了 5%");
+    await expect(conversation.locator(".chat-message.main").last()).toHaveText("好，就按这个。", {
+      timeout: 30_000
+    });
+    await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
+    expect(blocked).toEqual([]);
+
     // A proposal is shown by the program and approved with its secret.
     await control(home, "/proposals", "POST", {
       kind: "add_mcp_server",
@@ -246,7 +334,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       timeout: 30_000
     });
     // The program's note to the brain is not shown as the owner's words.
-    await expect(conversation.locator(".chat-message.user")).toHaveCount(1);
+    await expect(conversation.locator(".chat-message.user")).toHaveCount(3);
 
     // Leaving for a work conversation puts the work column back.
     await page.locator("#new-conversation").click();

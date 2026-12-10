@@ -38,13 +38,18 @@ const DIFF_LANGUAGES = new Set(["diff", "patch"]);
 // eslint-disable-next-line no-control-regex -- ANSI 控制序列由 ESC 字符引入。
 const ANSI = /\u001b\[[0-9;?]*[A-Za-z]/;
 
-/** A fenced block, by its info string: language first, then an optional title. */
-export function fencedBlock(info, code) {
+/**
+ * A fenced block, by its info string: language first, then an optional title.
+ * `options.genui` lets a ```ui block become an interactive view; elsewhere it
+ * stays code.
+ */
+export function fencedBlock(info, code, options = {}) {
   const [language = "", ...rest] = String(info || "")
     .trim()
     .split(/\s+/);
   const kind = language.toLowerCase();
   const title = rest.join(" ");
+  if (kind === "ui" && options.genui) return genuiBlock(code);
   if (DIFF_LANGUAGES.has(kind)) return diffBlock(code, title);
   if (kind === "mermaid") return mermaidBlock(code);
   if (TERMINAL_LANGUAGES.has(kind) || ANSI.test(code)) return terminalBlock(code, title);
@@ -60,11 +65,27 @@ export function codeBlock(language, code) {
  * without syntax token spans, Mermaid renders or split-diff duplication, so
  * streaming does not allocate throwaway DOM or pollute caches per token.
  */
-export function streamingCodeBlock(info, code) {
+export function streamingCodeBlock(info, code, options = {}) {
   const [language = ""] = String(info || "")
     .trim()
     .split(/\s+/);
+  if (language.toLowerCase() === "ui" && options.genui)
+    return `<figure class="genui-block is-streaming">${genuiSkeleton()}</figure>`;
   return `<figure class="code-block is-streaming"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span></figcaption><pre><code class="language-${esc(language)}">${esc(code)}</code></pre></figure>`;
+}
+
+/* Interactive views ------------------------------------------------------- */
+
+/** Stands in while a ```ui block is written or its renderer loads; shows after 180ms. */
+const genuiSkeleton = () =>
+  `<div class="gu-skeleton" role="status" aria-label="${ui("正在生成界面")}"><span></span><span></span><span></span></div>`;
+
+/**
+ * A ```ui block: the JSON stays in the markup and ui/genui-blocks.js draws it.
+ * The source key keeps a drawn view, and what the reader set, across repaints.
+ */
+export function genuiBlock(code) {
+  return `<figure class="genui-block" data-genui data-ui-owned="${sourceKey(`ui\n${code}`)}"><div class="genui-canvas" data-genui-canvas>${genuiSkeleton()}</div><pre class="genui-source" data-genui-source hidden>${esc(code)}</pre></figure>`;
 }
 
 /* Terminal output -------------------------------------------------------- */

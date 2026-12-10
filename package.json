@@ -69,7 +69,11 @@
     "prettier": "^3.9.9",
     "resedit": "1.7.2",
     "typescript": "^5.7.2",
-    "typescript-eslint": "8.70.1"
+    "typescript-eslint": "8.70.1",
+    "vega": "6.4.0",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0",
+    "vega-tooltip": "1.1.1"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.6.1",
