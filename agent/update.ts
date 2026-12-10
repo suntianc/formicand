@@ -45,7 +45,7 @@ import {
  *   `current` at it and `previous` at the running one, and exit; the service
  *   starts the new one. If that keeps failing, systemd gives up and its
  *   rollback service points `current` back (linux-install.ts).
- * - Mac (Formicand Agent.app, its service started by the App): unpack beside
+ * - Mac (Formicand Queen.app, its service started by the App): unpack beside
  *   the App, check it is signed by the same certificate and passes its
  *   self-check, exit with UPDATE_EXIT_CODE so the App quits, and swap the
  *   bundles once it has.
@@ -61,8 +61,10 @@ import {
  * place waits until the brain has no turn running, unless the owner asks now.
  */
 
-/** The exit status that tells Formicand Agent.app to quit so its bundle can be replaced. */
+/** The exit status that tells the Mac App to quit so its bundle can be replaced. */
 export const UPDATE_EXIT_CODE = 75;
+/** The App inside the Mac update archive; scripts/package-agent-mac.mjs names it. */
+export const MAC_APP = "Formicand Queen.app";
 
 const FIRST_CHECK_MS = 60_000;
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
@@ -260,11 +262,11 @@ export async function detectInstallation(options: {
   }
   if (platform === "darwin") {
     if (!appRoot.endsWith(".app/Contents/Resources/app"))
-      return { kind: "manual", reason: "不是从 Formicand Agent.app 运行的" };
+      return { kind: "manual", reason: `不是从 ${MAC_APP} 运行的` };
     // The App names itself, so the swap waits for that process and no other.
     const appPid = Number(env.FORMICAND_AGENT_APP_PID);
     if (env.FORMICAND_AGENT_SUPERVISOR !== "app" || !Number.isSafeInteger(appPid) || appPid <= 1)
-      return { kind: "manual", reason: "不是由 Formicand Agent.app 启动的" };
+      return { kind: "manual", reason: `不是由 ${MAC_APP} 启动的` };
     const bundle = resolve(appRoot, "../../..");
     if (bundle.includes("/AppTranslocation/") || bundle.startsWith("/Volumes/"))
       return { kind: "manual", reason: "App 还在下载位置或安装盘里，先拖进“应用程序”" };
@@ -321,7 +323,7 @@ export const MAC_SWAP_SCRIPT = [
   "done",
   'if [ "$waited" -ge 1200 ]; then exec /usr/bin/open "$2"; fi',
   'if mv "$2" "$3/previous.app"; then',
-  '  if mv "$3/Formicand Agent.app" "$2"; then',
+  `  if mv "$3/${MAC_APP}" "$2"; then`,
   '    rm -f "$4"',
   '    /usr/bin/open "$2"',
   '    exec rm -rf "$3"',
@@ -872,7 +874,7 @@ export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
       const stage = await mkdtemp(join(dirname(installation.bundle), MAC_STAGE_PREFIX));
       try {
         await this.exec("/usr/bin/ditto", ["-x", "-k", file, stage]);
-        const next = join(stage, "Formicand Agent.app");
+        const next = join(stage, MAC_APP);
         await this.exec("/usr/bin/codesign", [
           "--verify",
           "--deep",

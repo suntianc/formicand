@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { agentInfoPlist, AGENT_BUNDLE_ID } from "../scripts/package-agent-mac.mjs";
+import {
+  AGENT_APP_NAME,
+  AGENT_BUNDLE_ID,
+  agentInfoPlist,
+  agentInfoPlistStrings
+} from "../scripts/package-agent-mac.mjs";
 import { AGENT_PACKAGES, dependencyClosure } from "../scripts/stage-agent.mjs";
 
 const lock = {
@@ -46,14 +51,21 @@ test("the packages the service imports are real dependencies and resolve in this
     assert.ok(!closure.includes(`node_modules/${name}`), name);
 });
 
-test("Formicand Agent.app is a menu bar App under Formicand's bundle prefix with a numeric short version", () => {
+test("the Mac App, 蚁后 (Formicand Queen), is a menu bar App under Formicand's bundle prefix with a numeric short version", async () => {
   const plist = agentInfoPlist("0.1.0-beta.2");
   assert.ok(AGENT_BUNDLE_ID.startsWith("io.github.suntianc.formicand."));
   assert.match(plist, new RegExp(`<key>CFBundleIdentifier</key>\\s*<string>${AGENT_BUNDLE_ID}</string>`));
   assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>0\.1\.0<\/string>/);
   assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>0\.1\.0-beta\.2<\/string>/);
   assert.match(plist, /<key>LSUIElement<\/key>\s*<true\/>/);
+  // The program inside keeps its name; Finder shows the App's name in the system's language.
   assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Formicand Agent<\/string>/);
+  assert.match(plist, /<key>CFBundleName<\/key>\s*<string>Formicand Queen<\/string>/);
+  assert.match(plist, /<key>LSHasLocalizedDisplayName<\/key>\s*<true\/>/);
+  assert.equal(agentInfoPlistStrings("蚁后"), 'CFBundleDisplayName = "蚁后";\nCFBundleName = "蚁后";\n');
+  // An installed App updates from an archive holding the App by this name.
+  const { MAC_APP } = await import("../dist/agent/update.js");
+  assert.equal(MAC_APP, `${AGENT_APP_NAME}.app`);
 });
 
 test("each platform's Agent package is named as the installed service looks for it", async () => {

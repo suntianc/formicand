@@ -136,7 +136,7 @@ test("only a copy its supervisor brings back replaces itself", async (t) => {
   );
   assert.match(
     (await detectInstallation({ appRoot: "/srv/owner/formicand", platform: "darwin", env: {} })).reason,
-    /Formicand Agent\.app/
+    /Formicand Queen\.app/
   );
   const windows = join(root, "win");
   await mkdir(join(windows, "node"), { recursive: true });
@@ -373,7 +373,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
     [download("v0.2.0", `${zip}.sha256`)]: `${sha256("zip")}  ${zip}\n`
   });
   const applications = join(work, "Applications");
-  await mkdir(join(applications, "Formicand Agent.app"), { recursive: true });
+  await mkdir(join(applications, "Formicand Queen.app"), { recursive: true });
   const commands = [];
   const restarts = [];
   const macLaunched = [];
@@ -383,7 +383,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
     repository,
     installation: {
       kind: "mac",
-      bundle: join(applications, "Formicand Agent.app"),
+      bundle: join(applications, "Formicand Queen.app"),
       requirement: 'certificate leaf = H"abc"',
       appPid: process.ppid
     },
@@ -411,7 +411,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
       "/usr/bin/ditto",
       "/usr/bin/codesign",
       "/usr/bin/plutil",
-      join(commands[0][4], "Formicand Agent.app/Contents/Resources/node/bin/node")
+      join(commands[0][4], "Formicand Queen.app/Contents/Resources/node/bin/node")
     ]
   );
   assert.equal((await readFile(join(work, "mac", "updates", "attempt"), "utf8")).trim(), "0.2.0");
@@ -419,7 +419,7 @@ test("Windows runs the Agent's own setup silently and Mac hands the swap to a sc
   const [[shell, args]] = macLaunched;
   assert.equal(shell, "/bin/sh");
   assert.equal(args[3], String(process.ppid));
-  assert.equal(args[4], join(applications, "Formicand Agent.app"));
+  assert.equal(args[4], join(applications, "Formicand Queen.app"));
   assert.ok(args[5].startsWith(join(applications, ".formicand-agent-update-")));
 });
 
@@ -570,12 +570,12 @@ test("the Mac service hands over only while the App that started it still runs",
     [download("v0.2.0", zip)]: "zip",
     [download("v0.2.0", `${zip}.sha256`)]: `${sha256("zip")}  ${zip}\n`
   });
-  await mkdir(join(work, "Formicand Agent.app"));
+  await mkdir(join(work, "Formicand Queen.app"));
   const updater = new Updater({
     home: join(work, "home"),
     version: "0.1.0",
     repository,
-    installation: { kind: "mac", bundle: join(work, "Formicand Agent.app"), requirement: "r", appPid: 1 },
+    installation: { kind: "mac", bundle: join(work, "Formicand Queen.app"), requirement: "r", appPid: 1 },
     platform: "darwin",
     arch: "arm64",
     fetch: github.fetch,
@@ -588,7 +588,7 @@ test("the Mac service hands over only while the App that started it still runs",
   await updater.install();
   await until(() => updater.status().state === "failed");
   assert.match(updater.status().error, /拉起服务的 App 已经不在了/);
-  assert.deepEqual(await readdir(work), ["Formicand Agent.app", "home"]);
+  assert.deepEqual(await readdir(work), ["Formicand Queen.app", "home"]);
 });
 
 test("a Linux update keeps the way back until the new version has kept running, and the rollback takes it", async (t) => {

@@ -13,7 +13,7 @@ import WebKit
 // exact code of the program that keeps the secrets, and the window changes
 // far more often.
 //
-// Inside Formicand Agent.app it is the App's main program and also keeps the
+// Inside Formicand Queen.app (蚁后) it is the App's main program and also keeps the
 // Node service running: it starts Contents/Resources/node/bin/node with the
 // service from Contents/Resources/app, restarts it when it stops, stops it on
 // quit, and opens at login through the system's login items. Run from a
@@ -203,7 +203,7 @@ final class ServiceKeeper {
       process = child
       startedAt = Date()
     } catch {
-      NSLog("Formicand Agent: 无法启动服务：\(error.localizedDescription)")
+      NSLog("\(appName)：无法启动服务：\(error.localizedDescription)")
       stopped()
     }
   }
@@ -322,6 +322,39 @@ final class PageActions: NSObject, WKScriptMessageHandler {
   }
 }
 
+/// The App's name in the menu bar and its menu.
+let appName = "蚁后"
+
+/// The menu bar icon: the crown of web/assets/brand/queen-icon.svg as one solid
+/// line, drawn here so it stays sharp at any scale. A template image, so the
+/// menu bar colours it.
+func crownImage() -> NSImage {
+  let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+    // The drawing is laid out on the icon's 128 grid; this frame is 17...111 of it.
+    let transform = NSAffineTransform()
+    transform.scale(by: 18 / 94)
+    transform.translateX(by: -17, yBy: -17)
+    transform.concat()
+    NSColor.black.set()
+    for (x, y, r) in [(30.0, 46.0, 8.0), (64.0, 34.0, 11.0), (98.0, 46.0, 8.0)] {
+      NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: r * 2, height: r * 2)).fill()
+    }
+    let outline = NSBezierPath()
+    outline.move(to: NSPoint(x: 30, y: 46))
+    for (x, y) in [(36.0, 94.0), (92.0, 94.0), (98.0, 46.0), (81.0, 70.0), (64.0, 34.0), (47.0, 70.0)] {
+      outline.line(to: NSPoint(x: x, y: y))
+    }
+    outline.close()
+    outline.lineWidth = 8
+    outline.lineJoinStyle = .round
+    outline.stroke()
+    return true
+  }
+  image.isTemplate = true
+  image.accessibilityDescription = appName
+  return image
+}
+
 final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private var statusItem: NSStatusItem!
   private let popover = NSPopover()
@@ -350,10 +383,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let button = statusItem.button!
-    let image = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right", accessibilityDescription: "Formicand Agent")
-    image?.isTemplate = true
-    button.image = image
-    button.toolTip = "Formicand Agent"
+    button.image = crownImage()
+    button.toolTip = appName
     button.target = self
     button.action = #selector(clicked)
     button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -407,7 +438,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menu.addItem(login)
         menu.addItem(.separator())
       }
-      let quit = keeper == nil ? "退出菜单栏图标" : "退出 Formicand Agent"
+      let quit = keeper == nil ? "退出菜单栏图标" : "退出\(appName)"
       menu.addItem(NSMenuItem(title: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
       statusItem.menu = menu
       statusItem.button?.performClick(nil)
