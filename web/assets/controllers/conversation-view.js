@@ -7,6 +7,7 @@ import { hydrateLinkPreviews } from "../link-previews.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { language, ui } from "../ui/language.js";
 import { confirmCopied, copyText } from "../ui/code-blocks.js";
+import { replyTime } from "../ui/time-format.js";
 import { createConversationProjection } from "./conversation-projection.js";
 import { assistantDisplayContent } from "../activity.js";
 import { isMachineTurn, groupConversationRounds } from "../conversation.js";
@@ -39,34 +40,6 @@ function queryInRoots(roots, selector) {
     if (root.querySelectorAll) for (const node of root.querySelectorAll(selector)) results.push(node);
   }
   return results;
-}
-
-const replyClock = new Intl.DateTimeFormat(language, {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23"
-});
-const replyDay = new Intl.DateTimeFormat(language, { month: "short", day: "numeric" });
-const replyFull = new Intl.DateTimeFormat(language, {
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-  weekday: "long",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23"
-});
-
-/** 18:50 today; the day too once it is not today. */
-function replyTime(timestamp, now = new Date()) {
-  const when = new Date(timestamp);
-  const today = when.toDateString() === now.toDateString();
-  return {
-    short: today ? replyClock.format(when) : `${replyDay.format(when)} ${replyClock.format(when)}`,
-    full: replyFull.format(when),
-    iso: when.toISOString()
-  };
 }
 
 /** Renders conversation history; networking and application windows are supplied by the page. */

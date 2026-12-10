@@ -24,6 +24,7 @@ export default {
   大脑可能运行的脚本: "Scripts the brain may run",
   它的密钥也会一起删除: "Its secrets are deleted too",
   待审批的申请: "Proposals awaiting approval",
+  这一轮没有完成: "This turn did not finish",
   待审批: "Awaiting approval",
   批准: "Approve",
   重置这台设备的配对: "Reset this device's pairing",

@@ -19,7 +19,19 @@ test("file references name a path with a known extension and an optional line", 
   assert.deepEqual(fileReference("web/app.js"), { path: "web/app.js", line: undefined });
   assert.deepEqual(fileReference("useChangeStages.ts (line 222)"), { path: "useChangeStages.ts", line: 222 });
   assert.deepEqual(fileReference("stages.json"), { path: "stages.json", line: undefined });
-  for (const text of ["console.log", "npm test", "obj.method", "v1.2", "x = 1", "foo()"])
+  // A numbered copy keeps its space and brackets; any other space is a command, not a name.
+  assert.deepEqual(fileReference("销售报表 (1).xlsx"), { path: "销售报表 (1).xlsx", line: undefined });
+  assert.deepEqual(fileReference("out/report(2).pdf:3"), { path: "out/report(2).pdf", line: 3 });
+  for (const text of [
+    "console.log",
+    "npm test",
+    "obj.method",
+    "v1.2",
+    "x = 1",
+    "foo()",
+    "python3 gen.py",
+    "a (b).py"
+  ])
     assert.equal(fileReference(text), undefined, text);
   assert.deepEqual(linkedFileReference("/repo/web/app.js#L12"), { path: "/repo/web/app.js", line: 12 });
   assert.equal(linkedFileReference("/repo/README"), undefined);

@@ -173,12 +173,14 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
   };
   const model = await modelProtocolFixture("openai-completions", (body) => {
     const last = body.messages.at(-1);
+    if (last.role === "tool") return { text: "目录看完了" };
     const text =
       typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
     if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
     if (/画个图/.test(text))
       return { text: `拖一拖看：\n\n\`\`\`ui\n${JSON.stringify(VIEW, null, 2)}\n\`\`\`` };
     if (/我选了/.test(text)) return { text: "好，就按这个。" };
+    if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
     return { text: "**你好**，我在。" };
   });
   let service = await startService(env);
@@ -287,13 +289,28 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.getByRole("button", { name: "主会话" }).click();
     await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
-    await expect(conversation.locator(".chat-message.main")).toHaveText("你好，我在。");
+    await expect(conversation.locator(".chat-message.main .markdown-body")).toHaveText("你好，我在。");
+
+    // A turn that used a tool folds its steps as Formicand does; opened, it lists the command.
+    await input.fill("看看目录");
+    await input.press("Enter");
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("目录看完了", {
+      timeout: 30_000
+    });
+    const steps = conversation.locator(".execution-history").last();
+    await expect(steps.locator("summary")).toContainText("用时");
+    await steps.locator("summary").click();
+    await expect(steps.locator(".process-segment")).toContainText("运行了 1 条命令");
+    await steps.locator(".process-segment > summary").click();
+    await expect(steps.locator(".tool-step")).toContainText("查看文件列表");
 
     // A reply's view: the slider drives the number and the chart, an unknown part stays a note.
     await input.fill("画个图");
     await input.press("Enter");
     const view = conversation.locator(".genui-block .gu-root");
     await expect(view).toBeVisible({ timeout: 30_000 });
+    // The settled turn draws its reply as Formicand does, with its actions under it.
+    await expect(conversation.locator(".chat-message.main").last().locator(".reply-actions")).toBeVisible();
     const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
     const original = view.locator(".gu-metric", { hasText: "原值" }).locator(".gu-metric-value");
     await expect(metric).toHaveText("6%");
@@ -326,9 +343,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
     await expect(view.getByRole("button", { name: "再想想" })).toHaveCount(0);
     await expect(conversation.locator(".chat-message.user").last()).toHaveText("我选了 5%");
-    await expect(conversation.locator(".chat-message.main").last()).toHaveText("好，就按这个。", {
-      timeout: 30_000
-    });
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText(
+      "好，就按这个。",
+      {
+        timeout: 30_000
+      }
+    );
     await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
     expect(blocked).toEqual([]);
 
@@ -350,11 +370,14 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await card.getByLabel("NOTES_TOKEN").fill("tok-1");
     await card.getByRole("button", { name: "批准" }).click();
     await expect(card).toBeHidden();
-    await expect(conversation.locator(".chat-message.main").last()).toHaveText("notes 已接好", {
-      timeout: 30_000
-    });
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText(
+      "notes 已接好",
+      {
+        timeout: 30_000
+      }
+    );
     // The program's note to the brain is not shown as the owner's words.
-    await expect(conversation.locator(".chat-message.user")).toHaveCount(3);
+    await expect(conversation.locator(".chat-message.user")).toHaveCount(4);
 
     // Leaving for a work conversation puts the work column back.
     await page.locator("#new-conversation").click();

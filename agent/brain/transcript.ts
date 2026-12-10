@@ -1,8 +1,9 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { replaceFile } from "../../src/kit/replace-file.js";
+import type { ActivityRecord } from "./activity.js";
 import type { MessageSource } from "./incoming.js";
 
-const TURN_TYPES = new Set(["message", "tool", "reply", "notice", "error", "settled"]);
+const TURN_TYPES = new Set(["message", "activity", "error", "settled"]);
 
 /** A line the service wrote: an object with a known type, a turn id and a number. */
 function isKept(value: unknown): value is KeptEvent {
@@ -18,20 +19,22 @@ function isKept(value: unknown): value is KeptEvent {
   );
 }
 
-/** What a turn leaves behind: the message, what it did and said, and that it ended. */
+/**
+ * What a turn leaves behind: the message, each step the brain took (what it
+ * thought, called and said, as Pi recorded it), and that it ended, stopped by
+ * the owner or not.
+ */
 export type TurnEvent =
   | { type: "message"; id: string; source: MessageSource; text: string; at: string }
-  | { type: "tool"; id: string; name: string; target: string }
-  | { type: "reply"; id: string; text: string }
-  | { type: "notice"; id: string; text: string }
+  | { type: "activity"; id: string; record: ActivityRecord }
   | { type: "error"; id: string; message: string }
-  | { type: "settled"; id: string };
+  | { type: "settled"; id: string; at: string; stopped?: true };
 
 /** A turn event as it was kept, numbered in the order it happened. */
 export type KeptEvent = TurnEvent & { seq: number };
 
-/** How many recent events a client is shown. */
-const KEPT_EVENTS = 400;
+/** How many recent events a client is shown: a turn takes a few for each step. */
+const KEPT_EVENTS = 3_000;
 /** Past this size the file is written again with only the recent events. */
 const REWRITE_BYTES = 4 * 1024 * 1024;
 
@@ -88,7 +91,7 @@ export class Transcript {
     }
     for (const id of open) {
       this.push({ type: "error", id, message: "上次运行在这一轮结束前退出了" });
-      this.push({ type: "settled", id });
+      this.push({ type: "settled", id, at: new Date().toISOString() });
     }
     if (unreadable || open.size || !text.endsWith("\n") || Buffer.byteLength(text) > REWRITE_BYTES) {
       this.rewrite();

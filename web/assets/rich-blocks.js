@@ -307,8 +307,9 @@ const OTHER_EXTENSIONS =
 const SPECIAL_FILENAMES =
   "makefile|dockerfile(?:\\.[\\p{L}\\p{N}_-]+)?|rakefile|gemfile|procfile|\\.(?:gitignore|gitattributes|gitmodules|dockerignore|npmignore|prettierignore|eslintignore|editorconfig|npmrc|nvmrc|prettierrc|eslintrc|env(?:\\.[\\p{L}\\p{N}_-]+)?)";
 const LINE_SUFFIX = "(?::(\\d+)(?:[-:]\\d+)?|\\s*\\((?:line|行|第)\\s*(\\d+)\\s*行?\\))";
+// A copy the system numbered, such as `报表 (1).xlsx`, is still a file name; other spaces read as a command.
 const FILE_REFERENCE = new RegExp(
-  `^((?:\\.{0,2}/)?(?:[\\p{L}\\p{N}_@.+-]+/)*(?:\\.?[\\p{L}\\p{N}_@+-][\\p{L}\\p{N}_@.+-]*\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS})|${SPECIAL_FILENAMES}))${LINE_SUFFIX}?$`,
+  `^((?:\\.{0,2}/)?(?:[\\p{L}\\p{N}_@.+-]+/)*(?:\\.?[\\p{L}\\p{N}_@+-][\\p{L}\\p{N}_@.+-]*(?: ?\\(\\d+\\))?\\.(?:${CODE_EXTENSIONS}|${OTHER_EXTENSIONS})|${SPECIAL_FILENAMES}))${LINE_SUFFIX}?$`,
   "iu"
 );
 const LINKED_BASENAME = new RegExp(

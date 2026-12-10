@@ -269,8 +269,18 @@ test("a transcript left mid-turn by a crash is closed and repaired when read aga
         line({ type: "settled", id: "a", seq: 2 }) +
         "null\n" +
         line({ type: "message", id: "b", source: { via: "client" }, text: "go", at: "x", seq: 3 }) +
-        line({ type: "tool", id: "b", name: "bash", target: "ls", seq: 4 }) +
-        '{"type":"reply","id":"b","te'
+        line({
+          type: "activity",
+          id: "b",
+          record: {
+            type: "tool_execution_start",
+            toolName: "bash",
+            args: { command: "ls" },
+            occurredAt: "x"
+          },
+          seq: 4
+        }) +
+        '{"type":"activity","id":"b","re'
     );
     const transcript = new Transcript(file);
     await transcript.open();
@@ -280,7 +290,7 @@ test("a transcript left mid-turn by a crash is closed and repaired when read aga
         [1, "message", "a"],
         [2, "settled", "a"],
         [3, "message", "b"],
-        [4, "tool", "b"],
+        [4, "activity", "b"],
         [5, "error", "b"],
         [6, "settled", "b"]
       ]
@@ -299,6 +309,56 @@ test("a transcript left mid-turn by a crash is closed and repaired when read aga
   }
 });
 
+test("a turn keeps Pi's steps without signatures, image bytes or outputs past their size", async () => {
+  const { activityRecord } = await import("../dist/agent/brain/activity.js");
+  const long = "x".repeat(10_000);
+  const end = activityRecord({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "想一想", thinkingSignature: "sig".repeat(1000) },
+        { type: "text", text: long },
+        { type: "toolCall", id: "c1", name: "write", arguments: { path: "a.md", content: long } }
+      ],
+      stopReason: "toolUse",
+      timestamp: 5,
+      usage: { input: 1 }
+    }
+  });
+  assert.equal(end.keep, true);
+  assert.match(end.record.occurredAt, /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual(end.record.message.content[0], { type: "thinking", thinking: "想一想" });
+  assert.equal(end.record.message.content[1].text, long, "what the brain said is kept whole");
+  assert.equal(end.record.message.content[2].arguments.content.length, 4_001);
+  assert.equal(end.record.message.usage, undefined);
+  const result = activityRecord({
+    type: "tool_execution_end",
+    toolCallId: "c1",
+    toolName: "read",
+    result: {
+      content: [
+        { type: "text", text: long },
+        { type: "image", mimeType: "image/png", data: "AAAA" }
+      ],
+      details: { truncation: {} }
+    },
+    isError: false
+  });
+  assert.deepEqual(result.record.result.content[1], { type: "image", mimeType: "image/png" });
+  assert.equal(result.record.result.content[0].text.length, 4_001);
+  assert.equal(result.record.result.details, undefined);
+  const delta = activityRecord({
+    type: "message_update",
+    message: { role: "assistant", content: [] },
+    assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "你", partial: { content: [] } }
+  });
+  assert.equal(delta.keep, false);
+  assert.deepEqual(delta.record.assistantMessageEvent, { type: "text_delta", contentIndex: 0, delta: "你" });
+  assert.equal(activityRecord({ type: "message_start", message: { role: "user" } }), undefined);
+  assert.equal(activityRecord({ type: "agent_start" }), undefined);
+});
+
 test("a transcript past its size is written down to half of it, however few events that leaves", async () => {
   const root = await mkdtemp(join(tmpdir(), "fa-transcript-"));
   try {
@@ -307,7 +367,15 @@ test("a transcript past its size is written down to half of it, however few even
     await transcript.open();
     const long = "x".repeat(300 * 1024);
     for (let index = 0; index < 20; index += 1)
-      transcript.add({ type: "reply", id: `t${index}`, text: long });
+      transcript.add({
+        type: "activity",
+        id: `t${index}`,
+        record: {
+          type: "message_end",
+          occurredAt: "x",
+          message: { role: "assistant", content: [{ type: "text", text: long }] }
+        }
+      });
     await transcript.flush();
     const size = (await stat(file)).size;
     assert.ok(size <= 4 * 1024 * 1024, `file is ${size} bytes`);
@@ -336,14 +404,28 @@ test("the transcript keeps each turn in order and outlives a restart", async () 
     const settings = { api: "openai-completions", baseUrl: model.baseUrl, model: "protocol-fixture" };
     await controlRequest(controlAddress(home), "/model", "PUT", { ...settings, apiKey: "sk-brain" });
     await chat(env, ["你好"]);
+    // Each step is kept as Pi recorded it; what the brain said is in its message's ending.
     const shape = ({ events }) =>
-      events.map(({ type, source, text, seq }) => [seq, type, source?.via ?? null, text ?? null]);
+      events.flatMap(({ type, source, text, record }) =>
+        type !== "activity"
+          ? [[type, source?.via ?? null, text ?? null]]
+          : record.type === "message_end"
+            ? [["reply", null, record.message.content.map((part) => part.text ?? "").join("")]]
+            : []
+      );
+    const numbered = ({ events }) => events.every((event, index) => event.seq === index + 1);
     const first = await controlRequest(controlAddress(home), "/brain/history");
     assert.deepEqual(shape(first), [
-      [1, "message", "terminal", "你好"],
-      [2, "reply", null, "回答 1"],
-      [3, "settled", null, null]
+      ["message", "terminal", "你好"],
+      ["reply", null, "回答 1"],
+      ["settled", null, null]
     ]);
+    assert.ok(numbered(first));
+    assert.deepEqual(
+      first.events.filter((event) => event.type === "activity").map((event) => event.record.type),
+      ["turn_start", "message_start", "message_end", "turn_end"],
+      "the pieces a message was written in are streamed, not kept"
+    );
     assert.equal(new Set(first.events.map((event) => event.id)).size, 1);
 
     service.child.kill("SIGTERM");
@@ -352,11 +434,13 @@ test("the transcript keeps each turn in order and outlives a restart", async () 
     assert.deepEqual(await controlRequest(controlAddress(home), "/brain/history"), first);
     await brainWhen(home, (status) => status.state === "ready");
     await chat(env, ["再来"]);
-    assert.deepEqual(shape(await controlRequest(controlAddress(home), "/brain/history")).slice(3), [
-      [4, "message", "terminal", "再来"],
-      [5, "reply", null, "回答 2"],
-      [6, "settled", null, null]
+    const second = await controlRequest(controlAddress(home), "/brain/history");
+    assert.deepEqual(shape(second).slice(3), [
+      ["message", "terminal", "再来"],
+      ["reply", null, "回答 2"],
+      ["settled", null, null]
     ]);
+    assert.ok(numbered(second));
   } finally {
     service.child.kill("SIGKILL");
     await service.exited;
@@ -463,10 +547,13 @@ test("stopping a turn ends its command and lets the next message run", async () 
     await brainWhen(home, (status) => status.state === "ready");
     assert.deepEqual(await controlRequest(address, "/brain/stop", "POST"), { stopped: false });
     const { id } = await controlRequest(address, "/brain/messages", "POST", { text: "慢慢来" });
-    await until((event) => event.type === "tool" && event.id === id);
+    await until(
+      (event) => event.type === "activity" && event.record.type === "tool_execution_start" && event.id === id
+    );
     const started = Date.now();
     assert.deepEqual(await controlRequest(address, "/brain/stop", "POST"), { stopped: true });
-    await until((event) => event.type === "settled" && event.id === id);
+    const settled = await until((event) => event.type === "settled" && event.id === id);
+    assert.equal(settled.stopped, true, "the turn says the owner stopped it");
     assert.ok(Date.now() - started < 10_000, "the stopped turn settles without waiting for the command");
     if (process.platform !== "win32") {
       const { stdout } = await promisify(execFile)("ps", ["-axo", "command"]);
