@@ -1,0 +1,293 @@
+import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { execFile, spawn } from "node:child_process";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
+import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
+
+const require = createRequire(import.meta.url);
+const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
+const cli = resolve("dist/agent/cli.js");
+
+/** Electron's safeStorage, sealed by prefix: the test only needs the round trip. */
+const storage = {
+  isEncryptionAvailable: () => Promise.resolve(true),
+  encryptString: (text) => Promise.resolve(Buffer.from(`sealed:${text}`)),
+  decryptString: (bytes) => Promise.resolve(bytes.toString().slice("sealed:".length)),
+  getSelectedStorageBackend: () => "basic_text"
+};
+
+function startService(env) {
+  const child = spawn(process.execPath, [cli, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const exited = new Promise((done) => child.once("exit", done));
+  return new Promise((done, fail) => {
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("已启动")) done({ child, exited });
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    child.once("exit", (code) => fail(new Error(`serve exited with ${code}: ${output}`)));
+  });
+}
+
+async function waitFor(check) {
+  for (let tries = 0; tries < 400; tries += 1) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  throw new Error("timed out");
+}
+
+function control(home, path, method = "GET", body) {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((done, fail) => {
+    const outgoing = request(
+      {
+        socketPath: join(home, "agent.sock"),
+        path,
+        method,
+        headers: payload ? { "content-type": "application/json" } : {}
+      },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+        response.on("end", () => done(JSON.parse(text)));
+      }
+    );
+    outgoing.once("error", fail);
+    outgoing.end(payload);
+  });
+}
+
+/**
+ * The desktop host's side of the page, over plain HTTP: the real route and
+ * host forward the page's `/personal-agent/…` requests and stream the replies,
+ * as the Electron protocol handler does.
+ */
+async function hostServer(host, nonce) {
+  const route = personalAgentRoute({
+    verify: (incoming) => incoming.headers.get("x-formicand-desktop-nonce") === nonce(),
+    forward: (incoming, url) => host.forward(incoming, url)
+  });
+  const server = createServer((incoming, outgoing) => {
+    relay(incoming, outgoing).catch((error) => {
+      // The page dropping a request it no longer wants (a reload, a stream it closed) is not a failure.
+      if (incoming.destroyed || outgoing.destroyed) return;
+      console.error("[host]", error);
+      outgoing.destroy(error);
+    });
+  });
+  async function relay(incoming, outgoing) {
+    const url = new URL(incoming.url, "http://127.0.0.1");
+    const chunks = [];
+    for await (const chunk of incoming) chunks.push(chunk);
+    const body = ["GET", "HEAD"].includes(incoming.method) ? undefined : Buffer.concat(chunks);
+    const answer = await route(
+      new Request(url, { method: incoming.method, headers: incoming.headers, body }),
+      url
+    );
+    outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
+    if (!answer.body) return outgoing.end();
+    await pipeline(Readable.fromWeb(answer.body), outgoing);
+  }
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return { port: server.address().port, close: () => server.closeAllConnections() || server.close() };
+}
+
+test("a desktop pairs with its personal Agent, talks to it, answers a proposal and unpairs", async ({
+  page
+}) => {
+  test.skip(process.platform === "win32", "the Agent's control socket is a Unix socket here");
+  test.setTimeout(120_000);
+  const root = await mkdtemp("/tmp/fpa-");
+  const home = join(root, "home");
+  // Tailscale is logged out: the code has no host and the desktop dials this machine.
+  await writeFile(join(root, "tailscale"), `#!/bin/sh\necho '{"BackendState":"NeedsLogin"}'\n`);
+  await chmod(join(root, "tailscale"), 0o755);
+  const env = {
+    ...process.env,
+    PATH: `${root}:/usr/bin:/bin`,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+    FORMICAND_AGENT_LINK_PORT: "0"
+  };
+  const model = await modelProtocolFixture("openai-completions", (body) => {
+    const last = body.messages.at(-1);
+    const text =
+      typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
+    if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
+    return { text: "**你好**，我在。" };
+  });
+  const service = await startService(env);
+  const host = createPersonalAgentHost({
+    userData: join(root, "desktop"),
+    appRoot: process.cwd(),
+    storage,
+    hostname: () => "Test Mac"
+  });
+  // The window's nonce, as the test renderer's preload made it.
+  let nonce;
+  const bridge = await hostServer(host, () => nonce);
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await control(home, "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-agent"
+    });
+    await page.exposeFunction("__personalAgent", (action, input) => {
+      if (action === "pair")
+        return host.pair(input, (notice) => page.evaluate((value) => window.__paPairing?.(value), notice));
+      if (action === "cancel-pairing") return host.cancelPairing();
+      return host[action]();
+    });
+    // Chromium asks before a page reaches a loopback port; the desktop's protocol handler needs no such step.
+    await page.context().grantPermissions(["local-network-access"]);
+    // The page's own `/personal-agent/…` requests reach the host, streamed as the protocol handler streams them.
+    await page.route("**/personal-agent/**", (route) => {
+      const url = new URL(route.request().url());
+      return route.continue({ url: `http://127.0.0.1:${bridge.port}${url.pathname}` });
+    });
+    await page.addInitScript(() => {
+      window.formicandDesktop = {
+        personalAgent: {
+          status: () => window.__personalAgent("status"),
+          identity: () => window.__personalAgent("identity"),
+          pair: (code) => window.__personalAgent("pair", code),
+          cancelPairing: () => window.__personalAgent("cancel-pairing"),
+          forget: () => window.__personalAgent("forget"),
+          reset: () => window.__personalAgent("reset"),
+          onPairing(handler) {
+            const before = window.__paPairing;
+            window.__paPairing = (value) => {
+              before?.(value);
+              handler(value);
+            };
+            return () => {};
+          }
+        }
+      };
+    });
+    page.on("console", (message) => {
+      if (message.type() === "error") console.error("[page]", message.text());
+    });
+    await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+      data: { taskId: "pa-work", goal: "pa-work" }
+    });
+    await page.goto(dashboard.base);
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+
+    // Not paired: the sidebar offers to connect.
+    const sidebar = page.locator("#personal-agent-sidebar");
+    await sidebar.getByRole("button", { name: "接入 personal Agent" }).click();
+    const dialog = page.getByRole("dialog", { name: "接入 personal Agent" });
+    await dialog.getByRole("button", { name: "发起配对" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("请粘贴配对码");
+    await dialog.getByLabel("配对码").fill("hello");
+    await dialog.getByRole("button", { name: "发起配对" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("不是 personal Agent 的配对码");
+
+    const { stdout } = await promisify(execFile)(process.execPath, [cli, "pair"], { env });
+    const code = stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0];
+    await dialog.getByLabel("配对码").fill(code);
+    await dialog.getByRole("button", { name: "发起配对" }).click();
+    // Both fingerprints are on screen while the owner is asked on the Agent.
+    await expect(dialog.getByRole("status")).toContainText("允许配对");
+    const asked = await waitFor(async () => (await control(home, "/devices")).request);
+    await expect(dialog.locator(".pa-fingerprints")).toContainText(asked.fingerprint);
+    await control(home, "/pairing/answer", "POST", { id: asked.id, allow: true });
+    await expect(dialog).toContainText("已接入 本机");
+    await dialog.getByRole("button", { name: "打开主会话" }).click();
+    await expect(dialog).toBeHidden();
+
+    // The conversation: the reply streams in as Markdown and the history keeps it.
+    await expect(page.locator("#topbar-personal-agent")).toBeVisible();
+    await expect(page.locator("#topbar-task")).toBeHidden();
+    const input = page.getByLabel("发给 personal Agent 的消息");
+    await input.fill("在吗");
+    await input.press("Enter");
+    const conversation = page.locator("#personal-agent-conversation");
+    await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
+    await expect(conversation.locator(".chat-message.main strong")).toHaveText("你好", { timeout: 30_000 });
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
+    await expect(conversation.locator(".chat-message.main")).toHaveText("你好，我在。");
+
+    // A proposal is shown by the program and approved with its secret.
+    await control(home, "/proposals", "POST", {
+      kind: "add_mcp_server",
+      name: "notes",
+      config: {
+        url: "https://mcp.example/notes",
+        headers: { Authorization: "Bearer {{secret:NOTES_TOKEN}}" }
+      }
+    });
+    const card = page.getByRole("form", { name: "待审批的申请" });
+    await expect(card).toContainText("接入 MCP 服务 notes");
+    await expect(card).toContainText("https://mcp.example/notes");
+    await expect(sidebar).toContainText("1 待审批");
+    await card.getByRole("button", { name: "批准" }).click();
+    await expect(card.getByRole("alert")).toHaveText("请填写 NOTES_TOKEN");
+    await card.getByLabel("NOTES_TOKEN").fill("tok-1");
+    await card.getByRole("button", { name: "批准" }).click();
+    await expect(card).toBeHidden();
+    await expect(conversation.locator(".chat-message.main").last()).toHaveText("notes 已接好", {
+      timeout: 30_000
+    });
+    // The program's note to the brain is not shown as the owner's words.
+    await expect(conversation.locator(".chat-message.user")).toHaveCount(1);
+
+    // Leaving for a work conversation puts the work column back.
+    await page.locator("#new-conversation").click();
+    await expect(page.locator("#personal-agent-pane")).toBeHidden();
+    await expect(page.locator("#conversation-pane")).toBeVisible();
+    // So does picking one in the sidebar; observing and coming back keeps the Agent's page.
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await page.locator('[data-entry-mode="observe"]').click();
+    await expect(page.locator(".observe-nav")).toBeVisible();
+    await page.locator('[data-entry-mode="work"]').click();
+    await expect(page.locator("#personal-agent-pane")).toBeVisible();
+    await page.locator('.conversation-item[data-task="pa-work"]').click();
+    await expect(page.locator("#personal-agent-pane")).toBeHidden();
+    await expect(page.locator("#conversation-pane")).toBeVisible();
+    await expect(page.locator("#app-layout")).not.toHaveAttribute("data-view", "personal-agent");
+
+    // Settings: this device, the model without its key, and unpairing.
+    await sidebar.locator(".pa-heading").hover();
+    await sidebar.getByRole("button", { name: "personal Agent 设置" }).click();
+    const settings = page.locator('[data-settings-panel="personal-agent"]');
+    await expect(settings).toContainText("端到端加密 · 已连接");
+    await expect(settings.locator(".pa-device")).toContainText("当前设备");
+    await expect(settings.getByLabel("模型名称")).toHaveValue("protocol-fixture");
+    await expect(settings.getByLabel("API Key")).toHaveValue("");
+    await settings.getByLabel("模型名称").fill("fixture-2");
+    await settings.getByRole("button", { name: "保存" }).click();
+    await expect.poll(async () => (await control(home, "/model")).model.model).toBe("fixture-2");
+    await settings.getByRole("button", { name: "取消配对" }).click();
+    await page
+      .getByRole("dialog", { name: "取消和 personal Agent 的配对？" })
+      .getByRole("button", { name: "取消配对" })
+      .click();
+    await expect(settings).toContainText("还没有接入 personal Agent。");
+    expect((await control(home, "/devices")).devices).toEqual([]);
+  } finally {
+    host.close();
+    bridge.close();
+    await dashboard.stop();
+    service.child.kill("SIGTERM");
+    await service.exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

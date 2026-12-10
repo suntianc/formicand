@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { controlAddress, controlEvents, controlRequest } from "../dist/agent/control.js";
+import { Transcript } from "../dist/agent/brain/transcript.js";
 import { createServer } from "node:http";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { readFixtureRequestBody } from "./http-request-body-fixture.mjs";
@@ -255,6 +256,113 @@ test("a message is wrapped with its source, and cannot close the wrapping early"
   assert.equal(text.match(/<\/message>/g).length, 1);
   assert.throws(() => parseMessageText("  "), /不能为空/);
   assert.throws(() => parseMessageText("x".repeat(32_001)), /太长/);
+});
+
+test("a transcript left mid-turn by a crash is closed and repaired when read again", async () => {
+  const root = await mkdtemp(join(tmpdir(), "fa-transcript-"));
+  try {
+    const file = join(root, "transcript.jsonl");
+    const line = (value) => `${JSON.stringify(value)}\n`;
+    await writeFile(
+      file,
+      line({ type: "message", id: "a", source: { via: "client" }, text: "hi", at: "x", seq: 1 }) +
+        line({ type: "settled", id: "a", seq: 2 }) +
+        "null\n" +
+        line({ type: "message", id: "b", source: { via: "client" }, text: "go", at: "x", seq: 3 }) +
+        line({ type: "tool", id: "b", name: "bash", target: "ls", seq: 4 }) +
+        '{"type":"reply","id":"b","te'
+    );
+    const transcript = new Transcript(file);
+    await transcript.open();
+    assert.deepEqual(
+      transcript.list().map((event) => [event.seq, event.type, event.id]),
+      [
+        [1, "message", "a"],
+        [2, "settled", "a"],
+        [3, "message", "b"],
+        [4, "tool", "b"],
+        [5, "error", "b"],
+        [6, "settled", "b"]
+      ]
+    );
+    transcript.add({ type: "message", id: "c", source: { via: "client" }, text: "next", at: "x" });
+    await transcript.flush();
+    const again = new Transcript(file);
+    await again.open();
+    assert.deepEqual(
+      again.list().map((event) => event.seq),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      "the torn line no longer swallows the next event, and turn c is closed too"
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a transcript past its size is written down to half of it, however few events that leaves", async () => {
+  const root = await mkdtemp(join(tmpdir(), "fa-transcript-"));
+  try {
+    const file = join(root, "transcript.jsonl");
+    const transcript = new Transcript(file);
+    await transcript.open();
+    const long = "x".repeat(300 * 1024);
+    for (let index = 0; index < 20; index += 1)
+      transcript.add({ type: "reply", id: `t${index}`, text: long });
+    await transcript.flush();
+    const size = (await stat(file)).size;
+    assert.ok(size <= 4 * 1024 * 1024, `file is ${size} bytes`);
+    assert.ok(transcript.list().length < 20);
+    assert.equal(transcript.list().at(-1).seq, 20);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the transcript keeps each turn in order and outlives a restart", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const model = await modelProtocolFixture("openai-completions", (_body, requests) => ({
+    text: `回答 ${requests.length}`
+  }));
+  let service = await startService(env);
+  try {
+    assert.deepEqual(await controlRequest(controlAddress(home), "/brain/history"), { events: [] });
+    const settings = { api: "openai-completions", baseUrl: model.baseUrl, model: "protocol-fixture" };
+    await controlRequest(controlAddress(home), "/model", "PUT", { ...settings, apiKey: "sk-brain" });
+    await chat(env, ["你好"]);
+    const shape = ({ events }) =>
+      events.map(({ type, source, text, seq }) => [seq, type, source?.via ?? null, text ?? null]);
+    const first = await controlRequest(controlAddress(home), "/brain/history");
+    assert.deepEqual(shape(first), [
+      [1, "message", "terminal", "你好"],
+      [2, "reply", null, "回答 1"],
+      [3, "settled", null, null]
+    ]);
+    assert.equal(new Set(first.events.map((event) => event.id)).size, 1);
+
+    service.child.kill("SIGTERM");
+    assert.equal(await service.exited, 0);
+    service = await startService(env);
+    assert.deepEqual(await controlRequest(controlAddress(home), "/brain/history"), first);
+    await brainWhen(home, (status) => status.state === "ready");
+    await chat(env, ["再来"]);
+    assert.deepEqual(shape(await controlRequest(controlAddress(home), "/brain/history")).slice(3), [
+      [4, "message", "terminal", "再来"],
+      [5, "reply", null, "回答 2"],
+      [6, "settled", null, null]
+    ]);
+  } finally {
+    service.child.kill("SIGKILL");
+    await service.exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("the brain works in its own folder with Pi's tools, which stay out of its data", async () => {

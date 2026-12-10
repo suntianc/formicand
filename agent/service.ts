@@ -132,6 +132,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["POST", /^\/update\/(?:check|install)$/],
   ["GET", /^\/brain$/],
   ["GET", /^\/brain\/events$/],
+  ["GET", /^\/brain\/history$/],
   ["POST", /^\/brain\/messages$/],
   ["POST", /^\/brain\/stop$/],
   ["GET", /^\/proposals$/],
@@ -178,6 +179,7 @@ export async function startAgentService(options: {
   const devices = new Devices(options.home);
   await devices.open();
   const brain = new Brain(options.home, store);
+  await brain.open();
   const proposals = new Proposals(options.home, store);
   await proposals.open();
   const computer = openComputer(options.home, options.computerDriver);
@@ -288,6 +290,8 @@ export async function startAgentService(options: {
       if (typeof body.auto !== "boolean") throw new RequestInputError("auto 须为 true 或 false");
       json(response, 200, await updater.setAuto(body.auto));
     } else if (request.method === "GET" && request.url === "/brain") json(response, 200, brain.status());
+    else if (request.method === "GET" && request.url === "/brain/history")
+      json(response, 200, { events: brain.history() });
     else if (request.method === "GET" && request.url === "/brain/events")
       streamEvents(brain, proposals, response);
     else if (request.method === "POST" && request.url === "/brain/messages") {

@@ -157,14 +157,20 @@ test(
       assert.equal(new URL(code).searchParams.get("h"), null);
 
       let pending;
-      const paired = desktop.pair(code, (expiresAt) => (pending = expiresAt));
+      const paired = desktop.pair(code, (notice) => (pending = notice));
       await assert.rejects(desktop.pair(code), /正在配对/);
       const asked = await waitFor(async () => (await control(home, "/devices")).request);
       // The owner sees the name the device could say and the fingerprint it shows.
       assert.equal(asked.name, "TestMac");
       assert.equal(asked.fingerprint, fingerprint);
       await waitFor(() => pending);
+      // The page shows the Agent's fingerprint beside its own while the owner decides.
+      assert.equal(pending.fingerprint, keyFingerprint(parsePairingCode(code).agentKey));
+      assert.equal(pending.host, null);
+      assert.ok(Date.parse(pending.expiresAt) > Date.now());
       assert.equal((await desktop.status()).pairing, true);
+      // History is a device route, so a client can show the conversation so far.
+      assert.equal((await desktop.forward(...page("/brain/history"))).status, 409);
       await control(home, "/pairing/answer", "POST", { id: asked.id, allow: true });
       const result = await paired;
       assert.equal(result.fingerprint, keyFingerprint(parsePairingCode(code).agentKey));
@@ -185,6 +191,7 @@ test(
       assert.equal(JSON.parse(Buffer.from(value).toString().split("\n")[0]).type, "state");
       await reader.cancel();
       assert.equal((await desktop.forward(...page("/model"))).status, 200);
+      assert.deepEqual(await (await desktop.forward(...page("/brain/history"))).json(), { events: [] });
       assert.equal((await desktop.status()).agent.connected, true);
 
       // After a restart the desktop dials again with the key it kept.

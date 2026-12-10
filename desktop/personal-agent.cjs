@@ -231,7 +231,11 @@ function createPersonalAgentHost({
       return { fingerprint };
     },
 
-    /** Pair with the Agent a code names; `onPending` hears when the owner is being asked. */
+    /**
+     * Pair with the Agent a code names. `onPending` hears when the owner is
+     * being asked, with the Agent's fingerprint to compare with the one its
+     * owner sees.
+     */
     async pair(text, onPending) {
       if (typeof text !== "string" || !text.trim() || text.length > MAX_CODE) throw new Error("请粘贴配对码");
       if (pairing) throw new Error("正在配对，请等这一次完成或先取消");
@@ -245,7 +249,8 @@ function createPersonalAgentHost({
           code,
           deviceKey: privateKey,
           name: k.deviceName(hostname()),
-          onPending,
+          onPending: (expiresAt) =>
+            onPending?.({ expiresAt, fingerprint: k.keyFingerprint(code.agentKey), host: code.host ?? null }),
           signal: controller.signal
         });
         const agent = {
