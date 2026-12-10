@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { AGENT_API, AGENT_FEATURES } from "../dist/src/kit/link/api.js";
 
 const cli = resolve("dist/agent/cli.js");
 // A short root: Unix socket paths are capped near 104 bytes, and test temp roots are long.
@@ -192,6 +194,49 @@ test("the window reads, saves and tests the model through the service", async ()
     child.kill("SIGKILL");
     await exited;
     await new Promise((resolve) => models.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the service says its routes' version and features, and its event stream says where updates stand", async () => {
+  const root = await shortRoot();
+  const env = { ...userEnvironment(root), FORMICAND_AGENT_RELEASES_URL: "" };
+  const socketPath = join(root, ".formicand-agent", "agent.sock");
+  const { child, exited } = await startService(env);
+  try {
+    const status = await new Promise((resolve, reject) => {
+      request({ socketPath, path: "/status" }, (response) => {
+        let text = "";
+        response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+        response.on("end", () => resolve(JSON.parse(text)));
+      })
+        .once("error", reject)
+        .end();
+    });
+    assert.equal(status.api, AGENT_API);
+    assert.deepEqual(status.features, [...AGENT_FEATURES]);
+    // The stream opens with the brain's state, then the updates'.
+    const opening = await new Promise((resolve, reject) => {
+      const outgoing = request({ socketPath, path: "/brain/events" }, (response) => {
+        let text = "";
+        response.setEncoding("utf8").on("data", (chunk) => {
+          text += chunk;
+          const lines = text.split("\n").filter(Boolean);
+          if (lines.length >= 2) {
+            outgoing.destroy();
+            resolve(lines.slice(0, 2).map((line) => JSON.parse(line)));
+          }
+        });
+      });
+      outgoing.once("error", reject).end();
+    });
+    assert.equal(opening[0].type, "state");
+    assert.equal(opening[1].type, "update");
+    assert.equal(opening[1].current, status.version);
+    assert.equal(opening[1].automatic, false);
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
     await rm(root, { recursive: true, force: true });
   }
 });

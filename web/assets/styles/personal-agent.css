@@ -117,6 +117,29 @@ html[data-theme] .pa-group .project-heading .project-settings {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.pa-banner.is-info {
+  border-color: var(--color-accent-soft);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.pa-banner-close {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+  transition:
+    background var(--motion-hover) var(--ease-standard),
+    color var(--motion-hover) var(--ease-standard);
+}
+.pa-banner-close:hover {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
 .pa-conversation {
   flex: 1;
   padding-block: 24px;
@@ -445,6 +468,24 @@ html[data-theme] .pa-group .project-heading .project-settings {
 .pa-link-state .ui-icon {
   width: 12px;
   height: 12px;
+}
+.pa-settings-value .settings-chip {
+  margin-left: 8px;
+}
+.pa-version-row {
+  gap: 12px;
+}
+.pa-version-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-2);
+  font: 13px/1.5 var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.pa-version-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 .pa-settings-muted {
   margin: 0;

@@ -5,6 +5,14 @@ import { renderMarkdown } from "../markdown.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
+import { upgradeNeeded } from "./personal-agent-client.js";
+import {
+  asksToUpgrade,
+  canUpgrade,
+  updateNote,
+  upgradeOutcome,
+  UPGRADE_WAIT_MS
+} from "./personal-agent-update.js";
 
 const STATUS_POLL_MS = 10_000;
 const FIRST_RETRY_MS = 2_000;
@@ -144,7 +152,9 @@ export function createPersonalAgentView({
   layout,
   openPairing,
   openSettings,
+  openAppUpdates = () => {},
   onOpen = () => {},
+  onVersion = () => {},
   showToast
 }) {
   const sidebar = $("#personal-agent-sidebar");
@@ -167,6 +177,17 @@ export function createPersonalAgentView({
   let retryMs = FIRST_RETRY_MS;
   let brain = null;
   let offline = null;
+  /** The Agent's `/status` from the last time it answered. */
+  let agentStatus = null;
+  /** "agent" or "client" when that side must be upgraded before anything else is asked. */
+  let mismatch = null;
+  /** Where the Agent's updates stand. */
+  let update = null;
+  /** An upgrade under way: the version it leaves, the one it goes to, and whether the Agent has gone away since. */
+  let upgrading = null;
+  let confirmingUpgrade = false;
+  /** The version whose reminder was closed. */
+  let dismissedUpdate = null;
   const turns = createTurns();
   const proposals = new Map();
   /** Cards being answered or refused an answer, kept across repaints. */
@@ -235,21 +256,101 @@ export function createPersonalAgentView({
       .classList.toggle("is-online", Boolean(status?.agent?.connected && !offline));
   }
 
+  function upgradeButton(label = ui("升级")) {
+    return `<button type="button" class="app-button is-primary" data-pa-upgrade>${esc(label)}</button>`;
+  }
+
   function paintBanner() {
     let markup = "";
-    if (offline)
+    let tone = "";
+    const target = update?.latest?.version ?? upgrading?.to ?? "";
+    if (upgrading) {
+      tone = "info";
+      const note =
+        update?.state === "downloading" ? updateNote(update) : ui`升级到 ${target}，完成后自动重连`;
+      markup = ui`<formicand-spinner class="conversation-activity" data-state="running" aria-hidden="true"></formicand-spinner><span class="pa-banner-copy"><strong>正在升级 personal Agent</strong><small>${esc(note)}</small></span>`;
+    } else if (offline)
       markup = ui`${icon("wifi-off")}<span class="pa-banner-copy"><strong>连不上 personal Agent</strong><small>${esc(offline)}</small></span><button type="button" class="app-button is-secondary" data-pa-retry>重试</button>`;
+    else if (mismatch === "client")
+      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>这台电脑上的 Formicand 需要升级</strong><small>${esc(ui`personal Agent 已是 ${agentStatus?.version ?? ""}，升级 Formicand 后才能继续使用`)}</small></span><button type="button" class="app-button is-secondary" data-pa-app-updates>检查更新</button>`;
+    else if (mismatch === "agent")
+      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>personal Agent 需要升级</strong><small>${esc(update && !update.automatic && update.reason ? ui`它不能自己升级：${update.reason}` : ui`它的版本 ${agentStatus?.version ?? ""} 比这台电脑上的 Formicand 旧`)}</small></span>${canUpgrade(update) ? upgradeButton() : ui`<button type="button" class="app-button is-secondary" data-pa-settings-open>查看</button>`}`;
     else if (brain?.state === "unconfigured")
       markup = ui`${icon("plug")}<span class="pa-banner-copy"><strong>personal Agent 还没有设置模型</strong></span><button type="button" class="app-button is-secondary" data-pa-model>去设置</button>`;
     else if (brain?.state === "restarting")
       markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>大脑正在重启</strong>${brain.problem ? `<small>${esc(brain.problem)}</small>` : ""}</span>`;
+    else if (asksToUpgrade(update) && dismissedUpdate !== target) {
+      tone = "info";
+      if (confirmingUpgrade)
+        markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>升级会打断正在进行的这一轮</strong><small>${esc(ui`personal Agent 会换上 ${target} 并重启`)}</small></span><button type="button" class="app-button is-secondary" data-pa-upgrade-cancel>取消</button>${upgradeButton(ui("打断并升级"))}`;
+      else
+        markup = ui`${icon("download")}<span class="pa-banner-copy"><strong>personal Agent 有新版本 ${esc(target)}</strong>${update.error ? `<small>${esc(update.error)}</small>` : !update.automatic && update.reason ? `<small>${esc(ui`它不能自己升级：${update.reason}`)}</small>` : ""}</span>${canUpgrade(update) ? upgradeButton() : ui`<button type="button" class="app-button is-secondary" data-pa-settings-open>查看</button>`}<button type="button" class="pa-banner-close" data-pa-update-dismiss aria-label="${esc(ui("关闭"))}">${icon("close")}</button>`;
+    }
     banner.hidden = !markup;
+    banner.classList.toggle("is-info", tone === "info");
     banner.innerHTML = markup;
   }
   banner.addEventListener("click", (event) => {
     if (event.target.closest("[data-pa-retry]")) reconnect();
-    else if (event.target.closest("[data-pa-model]")) openSettings();
+    else if (event.target.closest("[data-pa-model]") || event.target.closest("[data-pa-settings-open]"))
+      openSettings();
+    else if (event.target.closest("[data-pa-app-updates]")) openAppUpdates();
+    else if (event.target.closest("[data-pa-upgrade]")) void upgrade();
+    else if (event.target.closest("[data-pa-upgrade-cancel]")) {
+      confirmingUpgrade = false;
+      paintBanner();
+    } else if (event.target.closest("[data-pa-update-dismiss]")) {
+      dismissedUpdate = update?.latest?.version ?? null;
+      paintBanner();
+    }
   });
+
+  /** Repaint everything that shows the Agent's version or its updates. */
+  function paintVersion() {
+    paintBanner();
+    paintComposer();
+    onVersion();
+  }
+
+  /**
+   * Ask the Agent to put its newest version in place now. A turn in progress
+   * would be cut short, so the banner asks once more first; `confirmed` skips
+   * that for a caller that already asked.
+   */
+  async function upgrade({ confirmed = false } = {}) {
+    if (upgrading) return;
+    if (brain?.busy && !confirmed && !confirmingUpgrade) {
+      confirmingUpgrade = true;
+      paintBanner();
+      return;
+    }
+    confirmingUpgrade = false;
+    upgrading = {
+      from: agentStatus?.version ?? update?.current,
+      to: update?.latest?.version,
+      lost: false,
+      since: Date.now()
+    };
+    paintVersion();
+    try {
+      update = await client.request("/update/install", { method: "POST" });
+      // Nothing newer after all, or it could not start.
+      if (update.state !== "installing") upgrading = null;
+    } catch (error) {
+      upgrading = null;
+      showToast(error.message);
+    }
+    paintVersion();
+  }
+
+  /** Say how an upgrade ended, once the Agent's answers show it. */
+  function settleUpgrade() {
+    const outcome = upgradeOutcome(upgrading, agentStatus, update);
+    if (!outcome) return;
+    upgrading = null;
+    if (outcome.done) showToast(ui`personal Agent 已升级到 ${outcome.version}`, { tone: "success" });
+    else showToast(ui("personal Agent 没有升级成功"), { tone: "warn", detail: outcome.reason });
+  }
 
   function paintConversation() {
     paintQueued = false;
@@ -329,7 +430,8 @@ export function createPersonalAgentView({
   function paintComposer() {
     const busy = Boolean(brain?.busy);
     stopButton.hidden = !busy;
-    sendButton.disabled = !input.value.trim() || Boolean(offline) || brain?.state === "unconfigured";
+    sendButton.disabled =
+      !input.value.trim() || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
   }
   input.addEventListener("input", paintComposer);
   input.addEventListener("keydown", (event) => {
@@ -373,7 +475,7 @@ export function createPersonalAgentView({
   // A button in a reply's view sends its choice as the owner's next message.
   list.addEventListener("genui-send", (event) => {
     const text = String(event.detail.text).trim();
-    if (!text || offline || brain?.state === "unconfigured") return;
+    if (!text || offline || mismatch || brain?.state === "unconfigured") return;
     event.detail.result = post(text);
   });
 
@@ -383,6 +485,14 @@ export function createPersonalAgentView({
       paintBanner();
       paintComposer();
       renderSidebar();
+    } else if (value.type === "update") {
+      const { type: _type, ...current } = value;
+      update = current;
+      // An upgrade the Agent starts on its own is followed as one asked for here.
+      if (update.state === "installing" && !upgrading)
+        upgrading = { from: update.current, to: update.latest?.version, lost: false, since: Date.now() };
+      if (upgrading && update.state === "failed") settleUpgrade();
+      paintVersion();
     } else if (value.type === "proposal") {
       proposals.set(value.proposal.id, value.proposal);
       paintProposals();
@@ -410,20 +520,27 @@ export function createPersonalAgentView({
     following = controller;
     const early = [];
     let loaded = false;
-    let ready;
-    const started = new Promise((resolve) => (ready = resolve));
-    const streamed = client.follow(
-      (value) => {
-        ready();
-        if (loaded) event(value);
-        else early.push(value);
-      },
-      { signal: controller.signal }
-    );
-    const ended = streamed.then(() => {
-      throw new Error(ui("personal Agent 关闭了连接"));
-    });
     try {
+      agentStatus = await client.request("/status", { signal: controller.signal });
+      if (following !== controller) return;
+      mismatch = upgradeNeeded(agentStatus);
+      if (mismatch) {
+        await versionsDiffer(controller);
+        return;
+      }
+      let ready;
+      const started = new Promise((resolve) => (ready = resolve));
+      const streamed = client.follow(
+        (value) => {
+          ready();
+          if (loaded) event(value);
+          else early.push(value);
+        },
+        { signal: controller.signal }
+      );
+      const ended = streamed.then(() => {
+        throw new Error(ui("personal Agent 关闭了连接"));
+      });
       await Promise.race([started, ended]);
       const [history, listed] = await Promise.race([
         Promise.all([client.request("/brain/history"), client.request("/proposals")]),
@@ -444,7 +561,8 @@ export function createPersonalAgentView({
       for (const value of replay) event(value);
       offline = null;
       retryMs = FIRST_RETRY_MS;
-      paintBanner();
+      settleUpgrade();
+      paintVersion();
       paintProposals();
       paintTopbar();
       if (opened) {
@@ -458,16 +576,48 @@ export function createPersonalAgentView({
       if (following !== controller) return;
       following = undefined;
       offline = error.message;
-      paintBanner();
-      paintComposer();
+      if (upgrading) {
+        upgrading.lost = true;
+        if (Date.now() - upgrading.since > UPGRADE_WAIT_MS) {
+          upgrading = null;
+          showToast(ui("升级后没有重新连上 personal Agent"), { tone: "warn", detail: offline });
+        }
+      }
+      paintVersion();
       renderSidebar();
       paintTopbar();
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
         if (!document.hidden) reconnect();
       }, retryMs);
-      retryMs = Math.min(retryMs * 2, LAST_RETRY_MS);
+      // While an upgrade restarts the Agent, look often so the page is back as soon as it is.
+      retryMs = upgrading ? FIRST_RETRY_MS : Math.min(retryMs * 2, LAST_RETRY_MS);
     }
+  }
+
+  /**
+   * The Agent and this page speak different versions: only `/update` is asked,
+   * to offer the upgrade, and nothing is followed. The status poll looks again,
+   * so the page picks up once both match.
+   */
+  async function versionsDiffer(controller) {
+    const current =
+      mismatch === "agent" ? await client.request("/update", { signal: controller.signal }) : null;
+    if (following !== controller) return;
+    following = undefined;
+    update = current;
+    brain = null;
+    offline = null;
+    retryMs = FIRST_RETRY_MS;
+    turns.clear();
+    settledMarkup.clear();
+    proposals.clear();
+    answering.clear();
+    settleUpgrade();
+    paintVersion();
+    paintProposals();
+    paintTopbar();
+    if (opened) paintConversation();
   }
 
   function reconnect() {
@@ -491,12 +641,17 @@ export function createPersonalAgentView({
     following = undefined;
     brain = null;
     offline = null;
+    agentStatus = null;
+    mismatch = null;
+    update = null;
+    upgrading = null;
+    confirmingUpgrade = false;
     turns.clear();
     settledMarkup.clear();
     proposals.clear();
     answering.clear();
     paintProposals();
-    paintBanner();
+    paintVersion();
   }
 
   function open() {
@@ -531,6 +686,15 @@ export function createPersonalAgentView({
     open,
     close,
     isOpen: () => opened,
-    refresh: () => refreshStatus()
+    refresh: () => refreshStatus(),
+    upgrade,
+    /** The Agent's version and updates as this page last heard them, for the settings page. */
+    version: () => ({
+      agentStatus,
+      mismatch,
+      update,
+      upgrading: Boolean(upgrading),
+      busy: Boolean(brain?.busy)
+    })
   };
 }

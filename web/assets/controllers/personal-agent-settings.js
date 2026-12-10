@@ -4,6 +4,8 @@ import { escapeHtml as esc } from "../ui/html.js";
 import { formatStamp } from "../ui/time-format.js";
 import { createModal } from "../ui/modal.js";
 import { agentName } from "./personal-agent-view.js";
+import { agentOffers } from "./personal-agent-client.js";
+import { canUpgrade, updateNote } from "./personal-agent-update.js";
 
 const API_NAMES = {
   "openai-completions": "Chat Completions",
@@ -26,7 +28,15 @@ const row = (label, value) =>
  * pairing itself is read from and written to the Agent over the link; its
  * API key is only ever sent, never shown.
  */
-export function installPersonalAgentSettings({ host, client, openPairing, onChanged, showToast }) {
+export function installPersonalAgentSettings({
+  host,
+  client,
+  openPairing,
+  onChanged,
+  version = () => ({}),
+  upgrade = () => Promise.resolve(),
+  showToast
+}) {
   const panel = document.querySelector('[data-settings-panel="personal-agent"]');
   const navItem = document.querySelector('[data-settings-section="personal-agent"]');
   if (!panel || !navItem) return { open: () => {} };
@@ -70,7 +80,29 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
   function connectionMarkup(status) {
     const agent = status.agent;
     const online = agent.connected;
-    return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">${esc(agentName(agent))}</h2><span class="pa-link-state${online ? " is-online" : ""}">${icon(online ? "shield-check" : "wifi-off")}${online ? ui("端到端加密 · 已连接") : agent.closed ? esc(agent.closed) : ui("未连接")}</span></div><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${agent.version ? row(ui("版本"), esc(agent.version)) : ""}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>`;
+    return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">${esc(agentName(agent))}</h2><span class="pa-link-state${online ? " is-online" : ""}">${icon(online ? "shield-check" : "wifi-off")}${online ? ui("端到端加密 · 已连接") : agent.closed ? esc(agent.closed) : ui("未连接")}</span></div><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>`;
+  }
+
+  /** The Agent's version and its upgrades, as the conversation page last heard them. */
+  function versionMarkup() {
+    const { agentStatus, mismatch, update, upgrading } = version();
+    const head = ui`<div class="settings-group-head"><h2 class="settings-group-title">版本</h2></div>`;
+    if (!agentStatus)
+      return ui`<div class="settings-group" data-pa-version>${head}<p class="pa-settings-muted">连上 personal Agent 后显示。</p></div>`;
+    const chip = mismatch === "agent" ? `<span class="settings-chip is-warn">${ui("需要升级")}</span>` : "";
+    let note = upgrading ? ui("正在升级，完成后自动重连") : updateNote(update);
+    if (mismatch === "client") note = ui("这台电脑上的 Formicand 需要先升级");
+    else if (!upgrading && update && !update.automatic && update.reason)
+      note = [note, ui`它不能自己升级：${update.reason}`].filter(Boolean).join(" · ");
+    const actions =
+      update && !upgrading
+        ? `<span class="pa-version-actions"><button type="button" class="app-button is-secondary" data-pa-update-check${update.state === "checking" || update.state === "downloading" ? " disabled" : ""}>${ui("检查更新")}</button>${canUpgrade(update) ? `<button type="button" class="app-button is-primary" data-pa-upgrade>${esc(ui`升级到 ${update.latest.version}`)}</button>` : ""}</span>`
+        : "";
+    const auto =
+      update?.automatic && !mismatch
+        ? `<div class="settings-row"><span class="settings-row-label" id="pa-update-auto-label">${ui("自动升级")}</span><button class="ui-switch" type="button" role="switch" data-pa-update-auto aria-checked="${update.auto}" aria-labelledby="pa-update-auto-label"></button></div>`
+        : "";
+    return `<div class="settings-group" data-pa-version>${head}<div class="settings-rows">${row("personal Agent", `${esc(agentStatus.version)}${chip}`)}<div class="settings-row pa-version-row"><span class="pa-version-note" role="status">${esc(note)}</span>${actions}</div>${auto}</div></div>`;
   }
 
   function devicesMarkup(listed, self) {
@@ -120,21 +152,46 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
       frame(unpairedMarkup(status));
       return;
     }
-    frame(connectionMarkup(status) + devicesMarkup(null) + modelMarkup() + leaveMarkup());
+    // An Agent on another version is only asked about its version; one that has not said yet is asked everything.
+    const { agentStatus, mismatch } = version();
+    const offers = (feature) => !mismatch && (!agentStatus || agentOffers(agentStatus, feature));
+    const page = (connection, devices) =>
+      connection +
+      versionMarkup() +
+      (offers("devices") ? devices : "") +
+      (offers("model") ? modelMarkup() : "") +
+      leaveMarkup();
+    frame(page(connectionMarkup(status), devicesMarkup(null)));
     const [devices, loaded] = await Promise.allSettled([
-      client.request("/devices"),
-      client.request("/model")
+      offers("devices") ? client.request("/devices") : null,
+      offers("model") ? client.request("/model") : model
     ]);
     if (current !== generation) return;
     if (loaded.status === "fulfilled") model = loaded.value;
     frame(
-      connectionMarkup(await client.status()) +
-        devicesMarkup(devices.status === "fulfilled" ? devices.value : null, status.device?.fingerprint) +
-        modelMarkup() +
-        leaveMarkup()
+      page(
+        connectionMarkup(await client.status()),
+        devicesMarkup(devices.status === "fulfilled" ? devices.value : null, status.device?.fingerprint)
+      )
     );
     const failed = [devices, loaded].find((result) => result.status === "rejected");
     if (failed) showToast(failed.reason.message);
+  }
+
+  /** Repaint the version group alone, as updates move. */
+  function refreshVersion() {
+    const group = panel.querySelector("[data-pa-version]");
+    if (!group || panel.hidden) return;
+    group.outerHTML = versionMarkup();
+  }
+
+  async function updateAction(path, method, body) {
+    try {
+      await client.request(path, { method, body });
+      onChanged();
+    } catch (error) {
+      showToast(error.message);
+    }
   }
 
   function modelValues(form) {
@@ -204,6 +261,30 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
     }
     if (event.target.closest("[data-pa-pair]")) {
       openPairing();
+      return;
+    }
+    if (event.target.closest("[data-pa-update-check]")) {
+      void updateAction("/update/check", "POST");
+      return;
+    }
+    const autoSwitch = event.target.closest("[data-pa-update-auto]");
+    if (autoSwitch) {
+      const auto = autoSwitch.getAttribute("aria-checked") !== "true";
+      autoSwitch.setAttribute("aria-checked", String(auto));
+      void updateAction("/update", "PUT", { auto });
+      return;
+    }
+    if (event.target.closest("[data-pa-upgrade]")) {
+      if (version().busy)
+        confirm(
+          {
+            title: ui("现在升级 personal Agent？"),
+            copy: ui("它正在处理的这一轮会被打断，升级后自动重启。"),
+            okLabel: ui("打断并升级")
+          },
+          () => upgrade({ confirmed: true })
+        );
+      else void upgrade({ confirmed: true });
       return;
     }
     const revoke = event.target.closest("[data-pa-revoke]");
@@ -278,6 +359,7 @@ export function installPersonalAgentSettings({ host, client, openPairing, onChan
     open: () => host.open("personal-agent"),
     refresh: () => {
       if (!panel.hidden) void render();
-    }
+    },
+    refreshVersion
   };
 }

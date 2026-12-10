@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
   access,
@@ -373,6 +374,7 @@ export interface UpdaterOptions {
 const PREFERENCES = "update.json";
 const CONFIRM_MS = 2 * 60_000;
 const STALE_TRIAL_MS = 24 * 60 * 60_000;
+const PROGRESS_EVERY_MS = 500;
 /** A Windows setup that has not replaced this service by then did not work. */
 const SETUP_MS = 10 * 60_000;
 
@@ -397,7 +399,8 @@ function launchDetached(command: string, args: string[]): Promise<void> {
   });
 }
 
-export class Updater {
+/** Updates for this service; "change" carries the status each time it moves, for the devices following it. */
+export class Updater extends EventEmitter<{ change: [UpdateStatus] }> {
   private auto = true;
   private state: UpdateState = "idle";
   private latest: AvailableRelease | undefined;
@@ -420,8 +423,12 @@ export class Updater {
   private readonly launch: (command: string, args: string[]) => Promise<void>;
   private readonly releasesUrl: string;
   private closed = false;
+  private progressSaidAt = 0;
 
   constructor(private readonly options: UpdaterOptions) {
+    super();
+    // Each open event stream is one listener.
+    this.setMaxListeners(0);
     this.platform = options.platform ?? process.platform;
     this.arch = options.arch ?? process.arch;
     this.fetch = options.fetch ?? fetch;
@@ -430,6 +437,10 @@ export class Updater {
     this.releasesUrl =
       options.releasesUrl ??
       `https://api.github.com/repos/${options.repository.owner}/${options.repository.repo}/releases?per_page=20`;
+  }
+
+  private changed() {
+    this.emit("change", this.status());
   }
 
   /** Runs `run` once after `ms` unless the updater has closed by then. */
@@ -480,6 +491,7 @@ export class Updater {
         await this.exec("systemctl", ["--user", "daemon-reload"]);
     } catch (error) {
       this.error = `更新的准备工作出错：${errorText(error)}`;
+      this.changed();
       throw error;
     }
   }
@@ -525,6 +537,7 @@ export class Updater {
     console.error(`[update] ${message}`);
     this.state = "failed";
     this.error = message;
+    this.changed();
     await mkdir(this.updates, { recursive: true, mode: 0o700 });
     await writeFile(this.failedFile, `${version}\n`);
   }
@@ -580,6 +593,7 @@ export class Updater {
     await mkdir(this.options.home, { recursive: true, mode: 0o700 });
     await writeFile(join(this.options.home, PREFERENCES), `${JSON.stringify({ auto }, null, 2)}\n`);
     if (auto && this.downloaded) this.whenIdle();
+    this.changed();
     return this.status();
   }
 
@@ -615,6 +629,7 @@ export class Updater {
 
   private async lookup() {
     if (this.state === "idle" || this.state === "failed") this.state = "checking";
+    this.changed();
     try {
       const response = await this.fetch(this.releasesUrl, {
         headers: { accept: "application/vnd.github+json" },
@@ -630,9 +645,11 @@ export class Updater {
       this.checkedAt = new Date().toISOString();
       this.error = undefined;
       if (this.state === "checking") this.state = "idle";
+      this.changed();
     } catch (error) {
       if (this.state === "checking") this.state = "failed";
       this.error = `检查更新失败：${errorText(error)}`;
+      this.changed();
       throw error;
     }
   }
@@ -685,6 +702,7 @@ export class Updater {
     this.downloaded = undefined;
     this.state = "downloading";
     this.progress = { received: 0 };
+    this.changed();
     try {
       const listed = await this.fetch(pkg.checksumUrl, {
         redirect: "follow",
@@ -724,6 +742,11 @@ export class Updater {
         let received = 0;
         const progress = (value: number) => {
           this.progress = total ? { received: value, total } : { received: value };
+          // Often enough for a progress bar, not for every chunk.
+          if (Date.now() - this.progressSaidAt >= PROGRESS_EVERY_MS) {
+            this.progressSaidAt = Date.now();
+            this.changed();
+          }
         };
         await pipeline(
           Readable.fromWeb(response.body as import("node:stream/web").ReadableStream<Uint8Array>),
@@ -749,6 +772,7 @@ export class Updater {
       this.state = "failed";
       this.progress = undefined;
       this.error = `下载更新失败：${errorText(error)}`;
+      this.changed();
       throw error;
     }
   }
@@ -758,6 +782,7 @@ export class Updater {
     if (!this.applying) this.state = "ready";
     this.progress = undefined;
     this.error = undefined;
+    this.changed();
     return file;
   }
 
@@ -785,6 +810,7 @@ export class Updater {
     if (this.applying) return;
     this.applying = true;
     this.state = "installing";
+    this.changed();
     clearTimeout(this.timer);
     this.later(() => {
       this.apply(version, file).catch((error: unknown) => {

@@ -574,6 +574,8 @@ const personalAgentSettings = installPersonalAgentSettings({
   client: personalAgentClient,
   openPairing: () => personalAgentPairing.open(),
   onChanged: () => void personalAgentView.refresh().catch((error) => showToast(error.message)),
+  version: () => personalAgentView.version(),
+  upgrade: (options) => personalAgentView.upgrade(options),
   showToast
 });
 const personalAgentPairing = createPersonalAgentPairing({
@@ -593,6 +595,8 @@ personalAgentView = createPersonalAgentView({
   layout: $("#app-layout"),
   openPairing: () => personalAgentPairing.open(),
   openSettings: () => personalAgentSettings.open(),
+  openAppUpdates: () => observation.settingsPages.host.open("general"),
+  onVersion: () => personalAgentSettings.refreshVersion(),
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
     responsiveShell.close({ restoreFocus: false });

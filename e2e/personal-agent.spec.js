@@ -1,6 +1,6 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
@@ -150,13 +150,26 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
   // Tailscale is logged out: the code has no host and the desktop dials this machine.
   await writeFile(join(root, "tailscale"), `#!/bin/sh\necho '{"BackendState":"NeedsLogin"}'\n`);
   await chmod(join(root, "tailscale"), 0o755);
+  // A release list with a version above this one, as GitHub lists it.
+  const { repository } = JSON.parse(await readFile("package.json", "utf8"));
+  const project = repository.url.replace(/^git\+/, "").replace(/\.git$/, "");
+  const releases = createServer((incoming, outgoing) => {
+    outgoing.writeHead(200, { "content-type": "application/json" });
+    outgoing.end(
+      JSON.stringify([
+        { draft: false, tag_name: "v99.0.0", html_url: `${project}/releases/tag/v99.0.0`, assets: [] }
+      ])
+    );
+  });
+  await new Promise((done) => releases.listen(0, "127.0.0.1", done));
   const env = {
     ...process.env,
     PATH: `${root}:/usr/bin:/bin`,
     FORMICAND_AGENT_HOME: home,
     FORMICAND_AGENT_SECRET_STORE: "file",
     FORMICAND_AGENT_MODEL_CATALOG_URL: "",
-    FORMICAND_AGENT_LINK_PORT: "0"
+    FORMICAND_AGENT_LINK_PORT: "0",
+    FORMICAND_AGENT_RELEASES_URL: `http://127.0.0.1:${releases.address().port}/releases`
   };
   const model = await modelProtocolFixture("openai-completions", (body) => {
     const last = body.messages.at(-1);
@@ -168,7 +181,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     if (/我选了/.test(text)) return { text: "好，就按这个。" };
     return { text: "**你好**，我在。" };
   });
-  const service = await startService(env);
+  let service = await startService(env);
   const host = createPersonalAgentHost({
     userData: join(root, "desktop"),
     appRoot: process.cwd(),
@@ -362,6 +375,94 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await settings.getByLabel("模型名称").fill("fixture-2");
     await settings.getByRole("button", { name: "保存" }).click();
     await expect.poll(async () => (await control(home, "/model")).model.model).toBe("fixture-2");
+
+    // Versions: a check from settings finds the newer release; this copy cannot put it in place itself.
+    const versions = settings.locator("[data-pa-version]");
+    const { version: agentVersion } = await control(home, "/status");
+    await expect(versions).toContainText(agentVersion);
+    await versions.getByRole("button", { name: "检查更新" }).click();
+    await expect(versions.getByRole("status")).toContainText("有新版本 99.0.0");
+    await expect(versions.getByRole("status")).toContainText("它不能自己升级");
+    await expect(versions.getByRole("button", { name: /升级到/ })).toHaveCount(0);
+    // The conversation reminds the owner, until the reminder is closed.
+    await page.locator("#settings-back").click();
+    await expect(settings).toBeHidden();
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    const banner = page.locator("[data-pa-banner]");
+    await expect(banner).toContainText("personal Agent 有新版本 99.0.0");
+    await banner.getByRole("button", { name: "关闭" }).click();
+    await expect(banner).toBeHidden();
+
+    // An Agent on a newer version of the routes: this computer's Formicand is the one to upgrade.
+    const agentSays = (api) =>
+      page.route("**/personal-agent/status", (route) =>
+        route.fulfill({ json: { app: "formicand-agent", version: agentVersion, api, features: ["chat"] } })
+      );
+    await agentSays(2);
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await expect(banner).toContainText("这台电脑上的 Formicand 需要升级");
+    await input.fill("在吗");
+    await expect(page.locator("[data-pa-send]")).toBeDisabled();
+    // One on an older version is the one to upgrade; this copy can only point at its release page.
+    await page.unroute("**/personal-agent/status");
+    await agentSays(0);
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await expect(banner).toContainText("personal Agent 需要升级");
+    await expect(banner).toContainText("它不能自己升级");
+    await expect(conversation.locator(".chat-message")).toHaveCount(0);
+
+    // Upgrading it from here: the banner follows the Agent through its restart and says how it went.
+    const offered = {
+      current: agentVersion,
+      auto: false,
+      automatic: true,
+      state: "idle",
+      latest: { version: "99.0.0", page: `${project}/releases/tag/v99.0.0` }
+    };
+    await page.route("**/personal-agent/update", (route) => route.fulfill({ json: offered }));
+    await page.route("**/personal-agent/update/install", (route) =>
+      route.fulfill({ json: { ...offered, state: "installing" } })
+    );
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await banner.getByRole("button", { name: "升级" }).click();
+    await expect(banner).toContainText("正在升级 personal Agent");
+    // The Agent comes back on the new version, on the port the device knows.
+    const { port } = (await host.status()).agent;
+    await page.unroute("**/personal-agent/status");
+    await page.route("**/personal-agent/status", (route) =>
+      route.fulfill({
+        json: {
+          app: "formicand-agent",
+          version: "99.0.0",
+          api: 1,
+          features: ["chat", "proposals", "model", "devices", "update"]
+        }
+      })
+    );
+    service.child.kill("SIGTERM");
+    await service.exited;
+    service = await startService({ ...env, FORMICAND_AGENT_LINK_PORT: String(port) });
+    await expect(page.locator("#toast")).toContainText("personal Agent 已升级到 99.0.0", { timeout: 30_000 });
+    await expect(banner).not.toContainText("正在升级");
+    await page.unroute("**/personal-agent/update");
+    await page.unroute("**/personal-agent/update/install");
+
+    // Matching again, the conversation is back.
+    await page.unroute("**/personal-agent/status");
+    await page.reload();
+    nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await expect(conversation.locator(".chat-message.user").first()).toHaveText("在吗");
+    await expect(banner).not.toContainText("需要升级");
+
+    await sidebar.locator(".pa-heading").hover();
+    await sidebar.getByRole("button", { name: "personal Agent 设置" }).click();
     await settings.getByRole("button", { name: "取消配对" }).click();
     await page
       .getByRole("dialog", { name: "取消和 personal Agent 的配对？" })
@@ -376,6 +477,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     service.child.kill("SIGTERM");
     await service.exited;
     await model.close();
+    releases.close();
     await rm(root, { recursive: true, force: true });
   }
 });
