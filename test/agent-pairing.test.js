@@ -143,6 +143,21 @@ test("without a connected Tailscale the code leaves the name out and says why", 
       addresses: ["100.101.102.103", "fd7a:115c:a1e0::1"]
     });
 
+    // The Mac App's command answers as the CLI only when asked to; otherwise it prints a sentence.
+    await writeFile(
+      join(root, "tailscale"),
+      `#!/bin/sh\n[ "$TAILSCALE_BE_CLI" = 1 ] || { echo "The Tailscale GUI failed to start"; exit 0; }\n/bin/cat <<'JSON'\n${JSON.stringify({ BackendState: "Running", Self: { DNSName: "box.example.ts.net." } })}\nJSON\n`
+    );
+    assert.deepEqual(await tailscaleName({ platform: "linux", env }), {
+      name: "box.example.ts.net",
+      addresses: []
+    });
+    await writeFile(join(root, "tailscale"), `#!/bin/sh\necho "The Tailscale GUI failed to start"\n`);
+    assert.deepEqual(await tailscaleName({ platform: "linux", env }), {
+      missing: "Tailscale 没有回应：The Tailscale GUI failed to start",
+      installed: true
+    });
+
     const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
     const offer = new PairingCodes().issue(
       await loadIdentity(store),
