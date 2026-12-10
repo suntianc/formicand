@@ -657,6 +657,11 @@
               ><span data-topbar-project-name></span
               ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
             ></span>
+            <span class="pa-topbar" id="topbar-personal-agent" hidden
+              ><span class="pa-dot" aria-hidden="true"></span><span data-pa-topbar-name></span
+              ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
+              ><span class="session-title">主会话</span></span
+            >
             <h1 class="session-title" id="topbar-task">新任务</h1>
             <button
               class="titlebar-requirement"
@@ -751,6 +756,12 @@
             </div>
             <div class="sidebar-scroll" data-sidebar-scroll>
               <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
+              <section
+                class="pa-sidebar"
+                id="personal-agent-sidebar"
+                aria-label="personal Agent"
+                hidden
+              ></section>
               <div class="sidebar-section-label">
                 <span class="sidebar-section-title">项目 <span id="conversation-count" hidden>0</span></span
                 ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
@@ -967,6 +978,43 @@
                 </div>
               </div>
             </div>
+            <div id="personal-agent-pane" class="conversation-pane pa-pane" hidden>
+              <div class="pa-banner" data-pa-banner role="status" hidden></div>
+              <section
+                class="chat-scroll pa-conversation"
+                id="personal-agent-conversation"
+                aria-label="personal Agent 主会话"
+              ></section>
+              <div class="composer-wrap">
+                <div class="pa-proposals" data-pa-proposals aria-label="待审批的申请" hidden></div>
+                <form class="composer pa-composer" id="personal-agent-composer">
+                  <textarea
+                    id="personal-agent-input"
+                    rows="1"
+                    aria-label="发给 personal Agent 的消息"
+                    placeholder="给 personal Agent 发消息…"
+                  ></textarea>
+                  <div class="composer-bar">
+                    <div class="composer-left"></div>
+                    <div class="composer-right">
+                      <button
+                        class="stop-button"
+                        type="button"
+                        data-pa-stop
+                        aria-label="停止"
+                        title="停止"
+                        hidden
+                      >
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-stop" /></svg>
+                      </button>
+                      <button class="send-button" type="submit" data-pa-send aria-label="发送" disabled>
+                        <svg class="ui-icon" aria-hidden="true"><use href="#i-arrow-up" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>
           </div>
           <aside id="artifact-drawer" class="artifact-drawer" aria-label="预览" hidden></aside>
         </main>
@@ -1056,6 +1104,10 @@
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="nodes">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-server" /></svg><span>节点连接</span>
+          </button>
+          <button class="settings-nav-item" type="button" data-settings-section="personal-agent" hidden>
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-shield-check" /></svg
+            ><span>personal Agent</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="models">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-cpu" /></svg><span>模型</span>
@@ -1294,6 +1346,12 @@
               </div>
             </div>
           </section>
+          <section
+            class="settings-panel pa-settings"
+            data-settings-panel="personal-agent"
+            aria-label="personal Agent"
+            hidden
+          ></section>
           <section
             class="settings-panel model-settings"
             data-settings-panel="models"

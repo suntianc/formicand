@@ -1,0 +1,455 @@
+import { icon } from "../ui/icons.js";
+import { ui } from "../ui/language.js";
+import { escapeHtml as esc } from "../ui/html.js";
+import { renderMarkdown } from "../markdown.js";
+import { reconcileMarkup } from "../ui/reconcile.js";
+import { createVisiblePoll } from "../ui/visible-poll.js";
+import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
+
+const STATUS_POLL_MS = 10_000;
+const FIRST_RETRY_MS = 2_000;
+const LAST_RETRY_MS = 30_000;
+
+/** The name a paired Agent goes by: its tailnet machine, or this computer. */
+export function agentName(agent) {
+  if (!agent?.host) return ui("本机");
+  return agent.host.split(".")[0] || agent.host;
+}
+
+/** Turns built from kept events and the live stream, in the order their messages arrived. */
+export function createTurns() {
+  const turns = new Map();
+  let lastSeq = 0;
+  const turn = (id) => {
+    let found = turns.get(id);
+    if (!found) {
+      found = { id, message: null, items: [], streaming: "", settled: false };
+      turns.set(id, found);
+    }
+    return found;
+  };
+  return {
+    turns,
+    get lastSeq() {
+      return lastSeq;
+    },
+    /** Apply one event; a kept event already seen is ignored. */
+    apply(event) {
+      if (typeof event.seq === "number") {
+        if (event.seq <= lastSeq) return false;
+        lastSeq = event.seq;
+      }
+      if (event.type === "state" || typeof event.id !== "string") return false;
+      const current = turn(event.id);
+      if (event.type === "message")
+        current.message = { text: event.text, via: event.source?.via, at: event.at, pending: false };
+      else if (event.type === "text") current.streaming += event.delta;
+      else if (event.type === "reply") {
+        current.items.push({ kind: "reply", text: event.text });
+        current.streaming = "";
+      } else if (event.type === "tool")
+        current.items.push({ kind: "tool", name: event.name, target: event.target });
+      else if (event.type === "notice") current.items.push({ kind: "notice", text: event.text });
+      else if (event.type === "error") current.items.push({ kind: "error", text: event.message });
+      else if (event.type === "settled") {
+        current.settled = true;
+        current.streaming = "";
+      } else return false;
+      return true;
+    },
+    /** A message sent from here, shown until the Agent starts its turn. */
+    sent(id, text) {
+      const current = turn(id);
+      current.message ??= { text, via: "client", at: new Date().toISOString(), pending: true };
+    },
+    clear() {
+      turns.clear();
+      lastSeq = 0;
+    }
+  };
+}
+
+function turnMarkup(turn) {
+  const parts = [];
+  const message = turn.message;
+  // An answer to a proposal is the program's note to the brain; the card already showed it.
+  if (message && message.via !== "confirmation")
+    parts.push(
+      `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="pa-user:${esc(turn.id)}"><div class="message-copy"><div class="user-message-bubble"><div class="markdown-body"><div class="user-text">${esc(message.text.replace(/\s+$/, ""))}</div></div></div></div></article>`
+    );
+  const tools = [];
+  const flushTools = (key) => {
+    if (!tools.length) return;
+    parts.push(
+      `<div class="pa-tools" data-view-key="pa-tools:${esc(turn.id)}:${key}">${tools
+        .map(
+          (tool) =>
+            `<div class="pa-tool">${icon("terminal")}<span class="pa-tool-name">${esc(tool.name)}</span>${tool.target ? `<span class="pa-tool-target">${esc(tool.target)}</span>` : ""}</div>`
+        )
+        .join("")}</div>`
+    );
+    tools.length = 0;
+  };
+  turn.items.forEach((item, index) => {
+    if (item.kind === "tool") {
+      tools.push(item);
+      return;
+    }
+    flushTools(index);
+    if (item.kind === "reply")
+      parts.push(
+        `<article class="chat-message main" data-view-key="pa-reply:${esc(turn.id)}:${index}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(item.text)}</div></div></article>`
+      );
+    else
+      parts.push(
+        `<div class="pa-note${item.kind === "error" ? " is-error" : ""}" data-view-key="pa-note:${esc(turn.id)}:${index}" role="${item.kind === "error" ? "alert" : "status"}">${icon(item.kind === "error" ? "circle-alert" : "info")}<span>${esc(item.text)}</span></div>`
+      );
+  });
+  flushTools("end");
+  if (turn.streaming)
+    parts.push(
+      `<article class="chat-message main is-streaming" data-view-key="pa-stream:${esc(turn.id)}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(turn.streaming)}</div></div></article>`
+    );
+  else if (!turn.settled && message && !message.pending)
+    parts.push(
+      `<div class="pa-working" data-view-key="pa-working:${esc(turn.id)}"><formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("正在处理"))}"></formicand-spinner></div>`
+    );
+  return parts.join("");
+}
+
+/**
+ * The personal Agent in the work sidebar and its one conversation in the
+ * main column. The conversation follows the brain's event stream while it is
+ * open; the kept history fills in what came before.
+ */
+export function createPersonalAgentView({
+  $,
+  client,
+  layout,
+  openPairing,
+  openSettings,
+  onOpen = () => {},
+  showToast
+}) {
+  const sidebar = $("#personal-agent-sidebar");
+  const pane = $("#personal-agent-pane");
+  const conversationPane = $("#conversation-pane");
+  const list = $("#personal-agent-conversation");
+  const input = $("#personal-agent-input");
+  const form = $("#personal-agent-composer");
+  const sendButton = form.querySelector("[data-pa-send]");
+  const stopButton = form.querySelector("[data-pa-stop]");
+  const banner = pane.querySelector("[data-pa-banner]");
+  const proposalsTray = pane.querySelector("[data-pa-proposals]");
+  const topbar = $("#topbar-personal-agent");
+
+  let status = null;
+  let opened = false;
+  let collapsed = false;
+  let following;
+  let retryTimer;
+  let retryMs = FIRST_RETRY_MS;
+  let brain = null;
+  let offline = null;
+  const turns = createTurns();
+  const proposals = new Map();
+  /** Rendered settled turns, so streaming re-renders only the turn in progress. */
+  const settledMarkup = new Map();
+  let paintQueued = false;
+
+  const paired = () => Boolean(status?.agent);
+
+  /* ---------------------------------------------------------------- sidebar */
+
+  function renderSidebar() {
+    if (!client.available) {
+      sidebar.hidden = true;
+      return;
+    }
+    sidebar.hidden = false;
+    if (!paired()) {
+      const problem = status?.problem;
+      sidebar.innerHTML = ui`<div class="pa-sidebar-empty"><button class="new-conversation pa-connect" type="button" data-pa-connect><span class="new-icon">${icon(problem ? "triangle-alert" : "plus")}</span><span class="new-label">${problem ? ui("personal Agent 配对需要重置") : ui("接入 personal Agent")}</span></button></div>`;
+      return;
+    }
+    const agent = status.agent;
+    const online = agent.connected && !offline;
+    const name = agentName(agent);
+    const pending = proposals.size;
+    reconcileMarkup(
+      sidebar,
+      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agent.host ?? "127.0.0.1")}"><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span><span class="project-name">${esc(name)}</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="personal Agent 设置" title="personal Agent 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="personal Agent 的对话"><div class="conversation-row" data-view-key="pa-main"><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
+    );
+  }
+
+  sidebar.addEventListener("click", (event) => {
+    if (event.target.closest("[data-pa-connect]")) {
+      if (status?.problem) openSettings();
+      else openPairing();
+    } else if (event.target.closest("[data-pa-toggle]")) {
+      collapsed = !collapsed;
+      renderSidebar();
+    } else if (event.target.closest("[data-pa-settings]")) openSettings();
+    else if (event.target.closest("[data-pa-open]")) open();
+  });
+
+  async function refreshStatus() {
+    if (!client.available) return;
+    status = await client.status();
+    if (!paired() && opened) close();
+    renderSidebar();
+    paintTopbar();
+  }
+  createVisiblePoll({
+    run: refreshStatus,
+    intervalMs: STATUS_POLL_MS,
+    immediate: true,
+    active: client.available
+  });
+
+  /* ---------------------------------------------------------------- conversation */
+
+  function paintTopbar() {
+    topbar.querySelector("[data-pa-topbar-name]").textContent = status?.agent ? agentName(status.agent) : "";
+    topbar
+      .querySelector(".pa-dot")
+      .classList.toggle("is-online", Boolean(status?.agent?.connected && !offline));
+  }
+
+  function paintBanner() {
+    let markup = "";
+    if (offline)
+      markup = ui`${icon("wifi-off")}<span class="pa-banner-copy"><strong>连不上 personal Agent</strong><small>${esc(offline)}</small></span><button type="button" class="app-button is-secondary" data-pa-retry>重试</button>`;
+    else if (brain?.state === "unconfigured")
+      markup = ui`${icon("plug")}<span class="pa-banner-copy"><strong>personal Agent 还没有设置模型</strong></span><button type="button" class="app-button is-secondary" data-pa-model>去设置</button>`;
+    else if (brain?.state === "restarting")
+      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>大脑正在重启</strong>${brain.problem ? `<small>${esc(brain.problem)}</small>` : ""}</span>`;
+    banner.hidden = !markup;
+    banner.innerHTML = markup;
+  }
+  banner.addEventListener("click", (event) => {
+    if (event.target.closest("[data-pa-retry]")) reconnect();
+    else if (event.target.closest("[data-pa-model]")) openSettings();
+  });
+
+  function paintConversation() {
+    paintQueued = false;
+    const near = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    const parts = [];
+    for (const turn of turns.turns.values()) {
+      if (turn.settled) {
+        let markup = settledMarkup.get(turn.id);
+        if (markup === undefined) {
+          markup = turnMarkup(turn);
+          settledMarkup.set(turn.id, markup);
+        }
+        parts.push(markup);
+      } else parts.push(turnMarkup(turn));
+    }
+    reconcileMarkup(
+      list,
+      parts.length
+        ? parts.join("")
+        : ui`<div class="welcome-empty" data-view-key="pa-empty"><div class="welcome-symbol"><svg class="welcome-mark" aria-hidden="true"><use href="#i-formicand-mark" /></svg></div><h2>有什么可以帮忙的？</h2></div>`
+    );
+    if (near) list.scrollTop = list.scrollHeight;
+  }
+  const schedulePaint = () => {
+    if (paintQueued) return;
+    paintQueued = true;
+    requestAnimationFrame(paintConversation);
+  };
+
+  function paintProposals() {
+    const pending = [...proposals.values()];
+    proposalsTray.hidden = pending.length === 0;
+    reconcileMarkup(proposalsTray, pending.map((proposal) => proposalMarkup(proposal)).join(""));
+    renderSidebar();
+  }
+  proposalsTray.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-pa-answer]");
+    if (!button) return;
+    const card = button.closest("[data-pa-proposal]");
+    void answer(card, button.dataset.paAnswer === "approve");
+  });
+  proposalsTray.addEventListener("submit", (event) => event.preventDefault());
+
+  async function answer(card, approve) {
+    const id = card.dataset.paProposal;
+    const proposal = proposals.get(id);
+    if (!proposal) return;
+    const buttons = card.querySelectorAll("button");
+    const error = card.querySelector("[data-pa-proposal-error]");
+    error.textContent = "";
+    let secrets;
+    if (approve) {
+      secrets = proposalSecrets(card, proposal);
+      if (secrets.missing) {
+        error.textContent = ui`请填写 ${secrets.missing}`;
+        return;
+      }
+    }
+    for (const button of buttons) button.disabled = true;
+    try {
+      await client.request(`/proposals/${encodeURIComponent(id)}/answer`, {
+        method: "POST",
+        body: approve ? { approve, ...(secrets.values ? { secrets: secrets.values } : {}) } : { approve }
+      });
+      proposals.delete(id);
+      paintProposals();
+    } catch (failure) {
+      error.textContent = failure.message;
+      for (const button of buttons) button.disabled = false;
+    }
+  }
+
+  function paintComposer() {
+    const busy = Boolean(brain?.busy);
+    stopButton.hidden = !busy;
+    sendButton.disabled = !input.value.trim() || Boolean(offline) || brain?.state === "unconfigured";
+  }
+  input.addEventListener("input", paintComposer);
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    form.requestSubmit();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void send();
+  });
+  stopButton.addEventListener("click", () => {
+    client.request("/brain/stop", { method: "POST" }).catch((error) => showToast(error.message));
+  });
+
+  async function send() {
+    const text = input.value;
+    if (!text.trim() || sendButton.disabled) return;
+    sendButton.disabled = true;
+    try {
+      const { id } = await client.request("/brain/messages", { method: "POST", body: { text } });
+      if (input.value === text) input.value = "";
+      turns.sent(id, text);
+      schedulePaint();
+      list.scrollTop = list.scrollHeight;
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      paintComposer();
+    }
+  }
+
+  function event(value) {
+    if (value.type === "state") {
+      brain = value;
+      paintBanner();
+      paintComposer();
+      renderSidebar();
+    } else if (value.type === "proposal") {
+      proposals.set(value.proposal.id, value.proposal);
+      paintProposals();
+    } else if (value.type === "proposal-closed") {
+      proposals.delete(value.id);
+      paintProposals();
+    } else if (turns.apply(value)) {
+      if (value.type === "settled") settledMarkup.delete(value.id);
+      schedulePaint();
+    }
+  }
+
+  /** Follow the stream, then fill in history and pending proposals; on loss, try again with backoff. */
+  async function follow() {
+    const controller = new AbortController();
+    following = controller;
+    const early = [];
+    let loaded = false;
+    const streamed = client.follow((value) => (loaded ? event(value) : early.push(value)), {
+      signal: controller.signal
+    });
+    try {
+      const [history, listed] = await Promise.race([
+        Promise.all([client.request("/brain/history"), client.request("/proposals")]),
+        streamed.then(() => {
+          throw new Error(ui("personal Agent 关闭了连接"));
+        })
+      ]);
+      turns.clear();
+      settledMarkup.clear();
+      proposals.clear();
+      for (const kept of history.events) turns.apply(kept);
+      for (const proposal of listed.proposals) proposals.set(proposal.id, proposal);
+      loaded = true;
+      for (const value of early.splice(0)) event(value);
+      offline = null;
+      retryMs = FIRST_RETRY_MS;
+      paintBanner();
+      paintProposals();
+      paintConversation();
+      list.scrollTop = list.scrollHeight;
+      paintComposer();
+      await streamed;
+      throw new Error(ui("personal Agent 关闭了连接"));
+    } catch (error) {
+      controller.abort();
+      if (following !== controller) return;
+      following = undefined;
+      offline = error.message;
+      paintBanner();
+      paintComposer();
+      renderSidebar();
+      paintTopbar();
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (opened && !document.hidden) reconnect();
+      }, retryMs);
+      retryMs = Math.min(retryMs * 2, LAST_RETRY_MS);
+    }
+  }
+
+  function reconnect() {
+    clearTimeout(retryTimer);
+    following?.abort();
+    following = undefined;
+    refreshStatus().catch((error) => showToast(error.message));
+    void follow();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (opened && !document.hidden && !following) reconnect();
+  });
+
+  function open() {
+    if (!paired()) return;
+    onOpen();
+    opened = true;
+    layout.dataset.view = "personal-agent";
+    conversationPane.hidden = true;
+    pane.hidden = false;
+    topbar.hidden = false;
+    paintTopbar();
+    renderSidebar();
+    if (!following) void follow();
+    input.focus({ preventScroll: true });
+  }
+
+  /** Leave for a work conversation; the stream stops until the conversation is opened again. */
+  function close() {
+    if (!opened) return;
+    opened = false;
+    delete layout.dataset.view;
+    pane.hidden = true;
+    conversationPane.hidden = false;
+    topbar.hidden = true;
+    clearTimeout(retryTimer);
+    following?.abort();
+    following = undefined;
+    offline = null;
+    renderSidebar();
+  }
+
+  return {
+    open,
+    close,
+    isOpen: () => opened,
+    refresh: () => refreshStatus()
+  };
+}

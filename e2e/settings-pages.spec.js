@@ -28,7 +28,9 @@ test("the ten sections switch from one navigation, return to the entry and no se
     await openSettings(page);
 
     await expect(page.locator("#app-layout")).toBeHidden();
-    await expect(page.locator("#settings-entry .settings-nav-item")).toHaveCount(10);
+    // The personal Agent section shows only in the desktop app.
+    await expect(page.locator("#settings-entry .settings-nav-item:visible")).toHaveCount(10);
+    await expect(navItem(page, "personal-agent")).toBeHidden();
     await expect(navItem(page, "general")).toHaveAttribute("aria-current", "page");
     await expect(section(page, "general")).toBeVisible();
     await expect(section(page, "general").getByRole("heading", { level: 1 })).toHaveText("通用");

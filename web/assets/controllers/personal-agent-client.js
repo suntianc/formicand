@@ -1,0 +1,105 @@
+/**
+ * The page's way to the paired personal Agent. Pairing and the device key
+ * stay with the desktop host behind `formicandDesktop.personalAgent`; the
+ * Agent's own routes are asked at `/personal-agent/…` on this page's origin,
+ * carrying the window's nonce, and the host forwards them over the link.
+ */
+export const PERSONAL_AGENT_PREFIX = "/personal-agent";
+
+const IPC_PREFIX = /^Error invoking remote method '[^']+': (?:Error: )?/;
+
+/** An Agent or host refusal, with the status a caller can act on. */
+export class PersonalAgentError extends Error {
+  constructor(message, { status, field } = {}) {
+    super(message);
+    this.name = "PersonalAgentError";
+    this.status = status;
+    this.field = field;
+  }
+}
+
+async function host(call) {
+  try {
+    return await call();
+  } catch (error) {
+    throw new PersonalAgentError(String(error?.message ?? error).replace(IPC_PREFIX, ""));
+  }
+}
+
+/** Throw the refusal a reply carries: the Agent's or the host's reason, else its status. */
+async function refused(response) {
+  const text = await response.text();
+  let value = null;
+  try {
+    value = JSON.parse(text);
+    // eslint-disable-next-line no-restricted-syntax -- a refusal that is not JSON is reported by its status
+  } catch {
+    value = null;
+  }
+  throw new PersonalAgentError(
+    typeof value?.error === "string" ? value.error : `personal Agent 返回了 ${response.status}`,
+    { status: response.status, field: value?.field }
+  );
+}
+
+export function createPersonalAgentClient({
+  bridge = window.formicandDesktop?.personalAgent,
+  nonce = window.formicandDesktop?.transportNonce,
+  fetchImpl = (...args) => fetch(...args)
+} = {}) {
+  const headers = (extra = {}) => ({ "x-formicand-desktop-nonce": nonce, ...extra });
+
+  async function request(path, { method = "GET", body, signal } = {}) {
+    const response = await fetchImpl(`${PERSONAL_AGENT_PREFIX}${path}`, {
+      method,
+      headers: headers(body === undefined ? {} : { "content-type": "application/json" }),
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal
+    });
+    if (!response.ok) await refused(response);
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  /**
+   * Follow the brain's event stream, one JSON event per line, until it ends
+   * or `signal` aborts. Resolves when the stream closes; a refused stream
+   * rejects with the Agent's reason.
+   */
+  async function follow(onEvent, { signal } = {}) {
+    const response = await fetchImpl(`${PERSONAL_AGENT_PREFIX}/brain/events`, { headers: headers(), signal });
+    if (!response.ok) await refused(response);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffered = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffered += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = buffered.indexOf("\n")) >= 0) {
+          const line = buffered.slice(0, end).trim();
+          buffered = buffered.slice(end + 1);
+          if (line) onEvent(JSON.parse(line));
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  return {
+    /** The desktop host can pair; a plain browser page cannot. */
+    available: Boolean(bridge),
+    status: () => host(() => bridge.status()),
+    identity: () => host(() => bridge.identity()),
+    pair: (code) => host(() => bridge.pair(code)),
+    cancelPairing: () => host(() => bridge.cancelPairing()),
+    forget: () => host(() => bridge.forget()),
+    reset: () => host(() => bridge.reset()),
+    onPairing: (handler) => bridge?.onPairing(handler) ?? (() => {}),
+    request,
+    follow
+  };
+}

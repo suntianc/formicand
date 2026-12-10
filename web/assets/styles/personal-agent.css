@@ -1,0 +1,569 @@
+/* personal Agent: the sidebar group, its conversation in the main column,
+   the pairing dialog and its settings page. */
+
+/* ---------------------------------------------------------------- shell */
+
+/* The Agent's conversation has no task panel: the empty track closes like
+   the observation entry's, and the work title and panel controls step aside. */
+html[data-theme] .app-layout[data-view="personal-agent"] .agent-pane {
+  display: none;
+}
+@media (min-width: 1280px) {
+  html[data-theme] body .app-layout[data-view="personal-agent"] {
+    grid-template-columns: var(--sidebar-width, 248px) minmax(0, 1fr) minmax(0, 0px);
+    padding-right: 0;
+  }
+  html[data-theme] body.sidebar-collapsed .app-layout[data-view="personal-agent"] {
+    grid-template-columns: 0 minmax(0, 1fr) minmax(0, 0px);
+  }
+  html[data-theme] body .app-layout[data-view="personal-agent"] .app-titlebar {
+    padding-right: 10px;
+  }
+}
+html[data-theme]
+  .app-layout[data-view="personal-agent"]
+  :is(#topbar-project, #topbar-task, #topbar-requirement, .titlebar-actions[data-entry-panel="work"]) {
+  display: none;
+}
+.pa-topbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text-2);
+  font: var(--ui-weight-medium) 13px/1.4 var(--ui-font);
+}
+.pa-topbar[hidden] {
+  display: none;
+}
+.pa-topbar .session-title {
+  color: var(--color-text);
+}
+
+.pa-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-text-3);
+}
+.pa-dot.is-online {
+  background: var(--color-ok);
+}
+
+/* ---------------------------------------------------------------- sidebar */
+
+.pa-sidebar[hidden] {
+  display: none;
+}
+.pa-sidebar {
+  margin-bottom: 8px;
+}
+.pa-heading {
+  gap: 8px;
+}
+.pa-heading .pa-dot {
+  margin-left: 4px;
+}
+/* The group has one action, in the place a project's last action takes. */
+html[data-theme] .pa-group .project-heading .project-settings {
+  right: 4px;
+}
+.pa-badge {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--color-warn-soft);
+  color: var(--color-warn);
+  font: var(--ui-weight-medium) 11px/18px var(--ui-font);
+}
+.pa-group.collapsed .conversation-list {
+  display: none;
+}
+.pa-sidebar-empty .pa-connect {
+  width: 100%;
+  color: var(--color-text-2);
+}
+
+/* ---------------------------------------------------------------- conversation */
+
+.pa-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px auto 0;
+  width: min(768px, calc(100% - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--color-warn-soft);
+  border-radius: 10px;
+  background: var(--color-warn-soft);
+  color: var(--color-warn);
+}
+.pa-banner[hidden] {
+  display: none;
+}
+.pa-banner > .ui-icon {
+  flex: 0 0 auto;
+}
+.pa-banner-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font: 13px/1.45 var(--ui-font);
+}
+.pa-banner-copy small {
+  color: var(--color-text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pa-conversation {
+  flex: 1;
+  padding-block: 24px;
+}
+.pa-conversation .chat-message.user.is-pending {
+  opacity: 0.6;
+}
+.pa-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 12px;
+}
+.pa-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-text-3);
+  font: 12px/1.5 var(--ui-font);
+}
+.pa-tool .ui-icon {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
+.pa-tool-name {
+  flex: 0 0 auto;
+  color: var(--color-text-2);
+}
+.pa-tool-target {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--ui-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pa-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 12px;
+  color: var(--color-text-2);
+  font: 13px/1.5 var(--ui-font);
+}
+.pa-note .ui-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  width: 14px;
+  height: 14px;
+}
+.pa-note.is-error {
+  color: var(--color-danger);
+}
+.pa-working {
+  padding: 4px 0 12px;
+}
+
+/* ---------------------------------------------------------------- approvals */
+
+.pa-proposals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pa-proposals[hidden] {
+  display: none;
+}
+.pa-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 46vh;
+  padding: 12px 14px;
+  border: 1px solid var(--color-warn-soft);
+  border-radius: 12px;
+  background: var(--color-surface);
+  overflow: auto;
+}
+.pa-proposal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: var(--ui-weight-medium) 13px/1.4 var(--ui-font);
+}
+.pa-proposal-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pa-proposal-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--color-warn-soft);
+  color: var(--color-warn);
+  font-size: 12px;
+}
+.pa-proposal-chip .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.pa-proposal-id {
+  color: var(--color-text-3);
+  font: 12px/1.4 var(--ui-mono);
+}
+.pa-proposal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--color-text-2);
+  font: 13px/1.5 var(--ui-font);
+}
+.pa-proposal-body p {
+  margin: 0;
+}
+.pa-proposal-skill {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pa-proposal-skill strong {
+  color: var(--color-text);
+}
+.pa-proposal-facts {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.pa-proposal-facts dt {
+  color: var(--color-text-3);
+}
+.pa-proposal-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pa-proposal-facts code,
+.pa-proposal-source code {
+  font: 12px/1.5 var(--ui-mono);
+  overflow-wrap: anywhere;
+}
+.pa-proposal-warn {
+  color: var(--color-warn);
+}
+.pa-proposal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pa-proposal-actions .dialog-error {
+  flex: 1;
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- pairing */
+
+.pa-pair-dialog {
+  width: min(460px, calc(100vw - 32px));
+}
+.pa-pair-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pa-pair-head h2 {
+  flex: 1;
+  margin: 0;
+}
+.pa-pair-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+}
+.pa-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.pa-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  color: var(--color-text-3);
+  font: 12px/1.5 var(--ui-font);
+}
+.pa-step .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.pa-step.is-current {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  font-weight: var(--ui-weight-medium);
+}
+.pa-step.is-done {
+  color: var(--color-text-2);
+}
+.pa-pair-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pa-pair-body .settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: 13px/1.4 var(--ui-font);
+}
+.pa-pair-body textarea {
+  resize: none;
+}
+.pa-pair-hint {
+  margin: 0;
+  color: var(--color-text-3);
+  font: 12px/1.5 var(--ui-font);
+}
+.pa-pair-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+.pa-pair-agent code {
+  color: var(--color-text-3);
+  font: 12px/1.5 var(--ui-mono);
+}
+.pa-fingerprints {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-surface-2);
+}
+.pa-fingerprints div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pa-fingerprints dt {
+  color: var(--color-text-2);
+  font: 13px/1.5 var(--ui-font);
+}
+.pa-fingerprints dd {
+  margin: 0;
+  font: var(--ui-weight-medium) 13px/1.5 var(--ui-mono);
+}
+.pa-pair-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--color-warn-soft);
+  color: var(--color-warn);
+  font: 13px/1.45 var(--ui-font);
+}
+.pa-pair-wait > span:nth-child(2) {
+  flex: 1;
+}
+.pa-pair-count {
+  font: 12px/1.4 var(--ui-mono);
+}
+.pa-pair-done {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+  font: 13px/1.5 var(--ui-font);
+}
+.pa-pair-done .ui-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+.pa-settings-value {
+  min-width: 0;
+  margin-left: auto;
+  color: var(--color-text-2);
+  font: 400 13px/1.5 var(--ui-font);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.pa-settings-value code,
+.pa-device code {
+  font: 12px/1.5 var(--ui-mono);
+}
+.pa-link-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--color-surface-3);
+  color: var(--color-text-2);
+  font: 12px/1.5 var(--ui-font);
+}
+.pa-link-state.is-online {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+.pa-link-state .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.pa-settings-muted {
+  margin: 0;
+  color: var(--color-text-3);
+  font: 13px/1.5 var(--ui-font);
+}
+.pa-settings-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.pa-settings-empty p {
+  margin: 0;
+  color: var(--color-text-2);
+}
+.pa-settings-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--color-warn);
+  font: 13px/1.5 var(--ui-font);
+}
+.pa-device-self {
+  color: var(--color-ok);
+}
+.pa-danger-row strong {
+  color: var(--color-danger);
+}
+.pa-model-fields > .settings-row {
+  padding: 0;
+}
+.pa-model-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pa-model .settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pa-model .settings-field.is-invalid input {
+  border-color: var(--color-danger);
+}
+.pa-field-error {
+  color: var(--color-danger);
+  font-size: 12px;
+}
+.pa-field-error[hidden] {
+  display: none;
+}
+.pa-model-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.pa-model-result {
+  flex: 1;
+  margin: 0;
+  color: var(--color-text-3);
+  font: 13px/1.4 var(--ui-font);
+}
+.pa-model-result.is-ok {
+  color: var(--color-ok);
+}
+.pa-model-result.is-error {
+  color: var(--color-danger);
+}
+
+/* Fields outside a settings card take the same look as the card's. */
+:is(.pa-model, .pa-proposal, .pa-pair-body) :is(input:not([type="checkbox"]), textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 11px;
+  color: var(--ui-text);
+  background-color: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  outline: none;
+  font: 400 14px/1.5 var(--ui-font);
+  color-scheme: inherit;
+  transition:
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+:is(.pa-model, .pa-proposal, .pa-pair-body) :is(input, textarea)::placeholder {
+  color: var(--ui-muted);
+}
+:is(.pa-model, .pa-proposal, .pa-pair-body) :is(input, textarea):focus-visible {
+  border-color: var(--ui-accent);
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+.pa-model .settings-field,
+.pa-proposal-secret {
+  color: var(--ui-secondary);
+  font: 500 12px/1.5 var(--ui-font);
+}
+.pa-proposal-secret {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 360px;
+}
+.pa-pair-body textarea[data-pa-code] {
+  font: 12px/1.5 var(--ui-mono);
+}
+.pa-pair-wait formicand-spinner,
+.pa-working formicand-spinner {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+}
+.pa-pair-wait formicand-spinner::before {
+  border-color: currentColor;
+  border-right-color: transparent;
+}

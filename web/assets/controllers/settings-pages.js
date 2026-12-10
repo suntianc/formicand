@@ -14,6 +14,7 @@ import { escapeHtml as esc } from "../ui/html.js";
 export const SETTINGS_SECTIONS = [
   "general",
   "nodes",
+  "personal-agent",
   "models",
   "agents",
   "skills",

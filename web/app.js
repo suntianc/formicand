@@ -51,6 +51,10 @@ import { createTaskSearch } from "./assets/controllers/task-search.js";
 import { createWorkSessions } from "./assets/controllers/work-sessions.js";
 import { bindWorkShortcuts, createWorkView } from "./assets/controllers/work-view.js";
 import { conversationTitle, textContent } from "./assets/controllers/work-title.js";
+import { createPersonalAgentClient } from "./assets/controllers/personal-agent-client.js";
+import { createPersonalAgentView } from "./assets/controllers/personal-agent-view.js";
+import { createPersonalAgentPairing } from "./assets/controllers/personal-agent-pairing.js";
+import { installPersonalAgentSettings } from "./assets/controllers/personal-agent-settings.js";
 
 revealScrollbarsWhileScrolling();
 
@@ -85,6 +89,8 @@ const state = {
   executionHistoryOpen: new Map()
 };
 let observation;
+/** The personal Agent's conversation, which a work conversation replaces in the main column. */
+let personalAgentView;
 let initialized = false;
 const $ = (selector) => document.querySelector(selector);
 createComposerLayout($("#composer-input"));
@@ -484,7 +490,14 @@ const workSessions = createWorkSessions({
   updateSendButton,
   showToast
 });
-const { beginNewConversation, selectConversation } = workSessions;
+function beginNewConversation(...args) {
+  personalAgentView?.close();
+  return workSessions.beginNewConversation(...args);
+}
+function selectConversation(...args) {
+  personalAgentView?.close();
+  return workSessions.selectConversation(...args);
+}
 const openTaskSearch = createTaskSearch({
   $,
   tasks: () => state.tasks,
@@ -551,6 +564,37 @@ observation = createObservationSettings({
   beginNewConversation,
   openConversation,
   conversationAction: (action, taskId, task) => sessionAction(action, taskId, task),
+  showToast
+});
+const personalAgentClient = createPersonalAgentClient();
+const personalAgentSettings = installPersonalAgentSettings({
+  host: observation.settingsPages.host,
+  client: personalAgentClient,
+  openPairing: () => personalAgentPairing.open(),
+  onChanged: () => void personalAgentView.refresh().catch((error) => showToast(error.message)),
+  showToast
+});
+const personalAgentPairing = createPersonalAgentPairing({
+  client: personalAgentClient,
+  onPaired: () => {
+    void personalAgentView.refresh().catch((error) => showToast(error.message));
+    personalAgentSettings.refresh();
+  },
+  openConversation: () => {
+    observation.settingsPages.close({ restoreFocus: false });
+    personalAgentView.open();
+  }
+});
+personalAgentView = createPersonalAgentView({
+  $,
+  client: personalAgentClient,
+  layout: $("#app-layout"),
+  openPairing: () => personalAgentPairing.open(),
+  openSettings: () => personalAgentSettings.open(),
+  onOpen: () => {
+    if (entryController.state().mode !== "work") entryController.setMode("work");
+    responsiveShell.close({ restoreFocus: false });
+  },
   showToast
 });
 const firstUse = createFirstUseView({

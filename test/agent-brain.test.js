@@ -257,6 +257,53 @@ test("a message is wrapped with its source, and cannot close the wrapping early"
   assert.throws(() => parseMessageText("x".repeat(32_001)), /太长/);
 });
 
+test("the transcript keeps each turn in order and outlives a restart", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const model = await modelProtocolFixture("openai-completions", (_body, requests) => ({
+    text: `回答 ${requests.length}`
+  }));
+  let service = await startService(env);
+  try {
+    assert.deepEqual(await controlRequest(controlAddress(home), "/brain/history"), { events: [] });
+    const settings = { api: "openai-completions", baseUrl: model.baseUrl, model: "protocol-fixture" };
+    await controlRequest(controlAddress(home), "/model", "PUT", { ...settings, apiKey: "sk-brain" });
+    await chat(env, ["你好"]);
+    const shape = ({ events }) =>
+      events.map(({ type, source, text, seq }) => [seq, type, source?.via ?? null, text ?? null]);
+    const first = await controlRequest(controlAddress(home), "/brain/history");
+    assert.deepEqual(shape(first), [
+      [1, "message", "terminal", "你好"],
+      [2, "reply", null, "回答 1"],
+      [3, "settled", null, null]
+    ]);
+    assert.equal(new Set(first.events.map((event) => event.id)).size, 1);
+
+    service.child.kill("SIGTERM");
+    assert.equal(await service.exited, 0);
+    service = await startService(env);
+    assert.deepEqual(await controlRequest(controlAddress(home), "/brain/history"), first);
+    await brainWhen(home, (status) => status.state === "ready");
+    await chat(env, ["再来"]);
+    assert.deepEqual(shape(await controlRequest(controlAddress(home), "/brain/history")).slice(3), [
+      [4, "message", "terminal", "再来"],
+      [5, "reply", null, "回答 2"],
+      [6, "settled", null, null]
+    ]);
+  } finally {
+    service.child.kill("SIGKILL");
+    await service.exited;
+    await model.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the brain works in its own folder with Pi's tools, which stay out of its data", async () => {
   const root = await shortRoot();
   const home = join(root, "home");

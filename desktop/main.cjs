@@ -533,8 +533,8 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
   if (action === "identity") return personalAgent.identity();
   if (action === "pair") {
     const sender = event.sender;
-    return personalAgent.pair(input, (expiresAt) => {
-      if (!sender.isDestroyed()) sender.send("formicand:personal-agent-pairing", { expiresAt });
+    return personalAgent.pair(input, (pending) => {
+      if (!sender.isDestroyed()) sender.send("formicand:personal-agent-pairing", pending);
     });
   }
   if (action === "cancel-pairing") return personalAgent.cancelPairing();

@@ -11,6 +11,7 @@ import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { brainLaunch, brainModel } from "./launch.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
+import { Transcript, type KeptEvent, type TurnEvent } from "./transcript.js";
 
 export type BrainState = "unconfigured" | "starting" | "ready" | "restarting" | "stopped";
 
@@ -26,16 +27,12 @@ export interface BrainStatus {
   pid?: number;
 }
 
-/** What subscribers see: the brain's state and each message's turn, by message id. */
+/**
+ * What subscribers see: the brain's state, the reply as it is written, and
+ * each message's turn by message id, numbered as the transcript keeps it.
+ */
 export type BrainEvent =
-  | ({ type: "state" } & BrainStatus)
-  | { type: "message"; id: string; source: MessageSource; text: string; at: string }
-  | { type: "text"; id: string; delta: string }
-  | { type: "tool"; id: string; name: string; target: string }
-  | { type: "reply"; id: string; text: string }
-  | { type: "notice"; id: string; text: string }
-  | { type: "error"; id: string; message: string }
-  | { type: "settled"; id: string };
+  ({ type: "state" } & BrainStatus) | { type: "text"; id: string; delta: string } | KeptEvent;
 
 interface Waiting {
   id: string;
@@ -95,6 +92,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private retryTimer: NodeJS.Timeout | undefined;
   private reloadAfterTurn = false;
   private closing = false;
+  private readonly transcript: Transcript;
 
   constructor(
     private readonly home: string,
@@ -103,6 +101,18 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     super();
     // Each open event stream is one listener.
     this.setMaxListeners(0);
+    this.transcript = new Transcript(join(home, "brain", "transcript.jsonl"));
+  }
+
+  /** Read the transcript an earlier run kept. */
+  async open(): Promise<void> {
+    await mkdir(join(this.home, "brain"), { recursive: true, mode: 0o700 });
+    await this.transcript.open();
+  }
+
+  /** The recent turns, oldest first, for a client that has just opened the conversation. */
+  history(): KeptEvent[] {
+    return this.transcript.list();
   }
 
   status(): BrainStatus {
@@ -117,6 +127,11 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
 
   private publish(event: BrainEvent) {
     this.emit("event", event);
+  }
+
+  /** A turn event: kept in the transcript, then published with its number. */
+  private keep(event: TurnEvent) {
+    this.publish(this.transcript.add(event));
   }
 
   private setState(state: BrainState, problem?: string) {
@@ -194,8 +209,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     const lost = this.current;
     this.current = undefined;
     if (lost) {
-      this.publish({ type: "error", id: lost.id, message: reason });
-      this.publish({ type: "settled", id: lost.id });
+      this.keep({ type: "error", id: lost.id, message: reason });
+      this.keep({ type: "settled", id: lost.id });
     }
     if (this.closing) {
       this.setState("stopped");
@@ -241,7 +256,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     const next = this.queue.shift();
     if (!next) return;
     this.current = next;
-    this.publish({
+    this.keep({
       type: "message",
       id: next.id,
       source: next.source,
@@ -255,7 +270,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       },
       (error: unknown) => {
         if (this.current !== next) return;
-        this.publish({
+        this.keep({
           type: "error",
           id: next.id,
           message: error instanceof Error ? error.message : String(error)
@@ -268,7 +283,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private settled(id: string) {
     if (this.current?.id !== id) return;
     this.current = undefined;
-    this.publish({ type: "settled", id });
+    this.keep({ type: "settled", id });
     if (this.reloadAfterTurn) {
       this.stopChild();
       return;
@@ -289,7 +304,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       if (update?.type === "text_delta" && typeof update.delta === "string")
         this.publish({ type: "text", id: current.id, delta: update.delta });
     } else if (record.type === "tool_execution_start") {
-      this.publish({
+      this.keep({
         type: "tool",
         id: current.id,
         name: String(record.toolName),
@@ -300,13 +315,13 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       if (message.role !== "assistant") return;
       if (message.stopReason === "error") {
         const reason = typeof message.errorMessage === "string" ? message.errorMessage : "模型请求失败";
-        this.publish({ type: "error", id: current.id, message: reason });
+        this.keep({ type: "error", id: current.id, message: reason });
         return;
       }
       const text = assistantText(message);
-      if (text) this.publish({ type: "reply", id: current.id, text });
+      if (text) this.keep({ type: "reply", id: current.id, text });
     } else if (record.type === "auto_retry_start") {
-      this.publish({
+      this.keep({
         type: "notice",
         id: current.id,
         text: `模型请求失败，第 ${String(record.attempt)} 次重试：${String(record.errorMessage)}`
@@ -350,12 +365,11 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     this.closing = true;
     clearTimeout(this.retryTimer);
     const child = this.child;
-    if (!child) {
-      this.setState("stopped");
-      return;
-    }
-    const exited = once(child, "close");
-    this.stopChild();
-    await exited;
+    if (child) {
+      const exited = once(child, "close");
+      this.stopChild();
+      await exited;
+    } else this.setState("stopped");
+    await this.transcript.flush();
   }
 }
