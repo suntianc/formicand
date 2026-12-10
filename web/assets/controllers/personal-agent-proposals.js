@@ -27,7 +27,7 @@ function pairs(heading, values) {
 
 function mcpDetail(config) {
   if (typeof config?.url === "string")
-    return `<dl class="pa-proposal-facts"><dt>${ui("连接网址")}</dt><dd><code>${esc(config.url)}</code></dd>${pairs(ui("请求头"), config.headers)}${config.oauth ? `<dt>OAuth</dt><dd><code>${esc(JSON.stringify(config.oauth, null, 1))}</code></dd>` : ""}</dl>`;
+    return `<dl class="pa-proposal-facts"><dt>${ui("连接网址")}</dt><dd><code>${esc(config.url)}</code></dd>${pairs(ui("请求头"), config.headers)}${config.oauth ? `<dt>OAuth</dt><dd><code>${esc(JSON.stringify(config.oauth))}</code></dd>` : ""}</dl>`;
   const command = [config.command, ...(config.args ?? [])]
     .map((part) => (/\s/.test(part) || part === "" ? JSON.stringify(part) : part))
     .join(" ");

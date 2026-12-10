@@ -9,6 +9,8 @@ import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
 const STATUS_POLL_MS = 10_000;
 const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 30_000;
+/** Turns kept in the page; the Agent's history holds about as many. */
+const KEPT_TURNS = 200;
 
 /** The name a paired Agent goes by: its tailnet machine, or this computer. */
 export function agentName(agent) {
@@ -53,14 +55,24 @@ export function createTurns() {
       } else if (event.type === "tool")
         current.items.push({ kind: "tool", name: event.name, target: event.target });
       else if (event.type === "notice") current.items.push({ kind: "notice", text: event.text });
-      else if (event.type === "error") current.items.push({ kind: "error", text: event.message });
-      else if (event.type === "settled") {
+      else if (event.type === "error") {
+        // A failed attempt's half-written reply is not part of what comes next.
+        current.items.push({ kind: "error", text: event.message });
+        current.streaming = "";
+      } else if (event.type === "settled") {
         current.settled = true;
         current.streaming = "";
       } else return false;
       return true;
     },
     /** A message sent from here, shown until the Agent starts its turn. */
+    /** Forget the oldest turns past a count, as the Agent's own record does. */
+    trim(limit) {
+      for (const id of turns.keys()) {
+        if (turns.size <= limit) break;
+        turns.delete(id);
+      }
+    },
     sent(id, text) {
       const current = turn(id);
       current.message ??= { text, via: "client", at: new Date().toISOString(), pending: true };
@@ -261,7 +273,8 @@ export function createPersonalAgentView({
     if (near) list.scrollTop = list.scrollHeight;
   }
   const schedulePaint = () => {
-    if (paintQueued) return;
+    // Closed, the conversation is only kept; opening it paints it whole.
+    if (paintQueued || !opened) return;
     paintQueued = true;
     requestAnimationFrame(paintConversation);
   };
@@ -362,6 +375,10 @@ export function createPersonalAgentView({
       paintProposals();
     } else if (turns.apply(value)) {
       if (value.type === "settled") settledMarkup.delete(value.id);
+      if (value.type === "message" && turns.turns.size > KEPT_TURNS) {
+        turns.trim(KEPT_TURNS);
+        for (const id of settledMarkup.keys()) if (!turns.turns.has(id)) settledMarkup.delete(id);
+      }
       schedulePaint();
     }
   }
@@ -396,6 +413,7 @@ export function createPersonalAgentView({
         Promise.all([client.request("/brain/history"), client.request("/proposals")]),
         ended
       ]);
+      if (following !== controller) return;
       turns.clear();
       settledMarkup.clear();
       proposals.clear();
@@ -413,8 +431,10 @@ export function createPersonalAgentView({
       paintBanner();
       paintProposals();
       paintTopbar();
-      paintConversation();
-      list.scrollTop = list.scrollHeight;
+      if (opened) {
+        paintConversation();
+        list.scrollTop = list.scrollHeight;
+      }
       paintComposer();
       await ended;
     } catch (error) {
@@ -459,6 +479,8 @@ export function createPersonalAgentView({
     settledMarkup.clear();
     proposals.clear();
     answering.clear();
+    paintProposals();
+    paintBanner();
   }
 
   function open() {
