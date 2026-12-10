@@ -119,7 +119,7 @@ test("an unknown command prints the usage", async () => {
 
 /** One request to the service's control channel, with a JSON body. */
 async function control(home, method, path, body) {
-  const { controlAddress } = await import("../dist/agent/control.js");
+  const { controlAddress } = await import("../dist/src/kit/link/local.js");
   const { request } = await import("node:http");
   const text = body === undefined ? "" : JSON.stringify(body);
   return new Promise((resolve, reject) => {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
-import { controlAddress, controlEvents, controlRequest } from "../dist/agent/control.js";
+import { controlAddress, controlEvents, controlRequest } from "../dist/src/kit/link/local.js";
 import { Transcript } from "../dist/agent/brain/transcript.js";
 import { createServer } from "node:http";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";

@@ -89,12 +89,18 @@ function parseJson(data: Buffer, what: string): Record<string, unknown> {
 const CONTROL_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
 
+/** A device's name as it gave it, trimmed; one the owner could be misled by is refused. */
+export function checkDeviceName(raw: unknown): string {
+  const name = typeof raw === "string" ? raw.trim() : "";
+  if (!name || Array.from(name).length > MAX_NAME || CONTROL_CHARACTERS.test(name))
+    throw new LinkError(`设备名须为 1 到 ${String(MAX_NAME)} 个字，不含控制字符`);
+  return name;
+}
+
 export function parseHello(data: Buffer): Hello {
   const value = parseJson(data, "设备的问候");
   if (typeof value.v !== "number") throw new LinkError("设备没有说协议版本");
-  const name = typeof value.name === "string" ? value.name.trim() : "";
-  if (!name || Array.from(name).length > MAX_NAME || CONTROL_CHARACTERS.test(name))
-    throw new LinkError(`设备名须为 1 到 ${String(MAX_NAME)} 个字，不含控制字符`);
+  const name = checkDeviceName(value.name);
   if (value.token !== undefined && (typeof value.token !== "string" || value.token.length > MAX_TOKEN))
     throw new LinkError("配对口令格式不对");
   return { v: value.v, name, ...(value.token === undefined ? {} : { token: value.token }) };

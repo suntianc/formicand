@@ -112,5 +112,8 @@ export default {
   已下载: "downloaded",
   正在检查更新: "Checking for updates",
   有新版本: "New version",
-  "personal Agent 重启后还是原来的版本": "personal Agent restarted on the same version"
+  "personal Agent 重启后还是原来的版本": "personal Agent restarted on the same version",
+  "这台电脑上的 personal Agent": "personal Agent on this computer",
+  用配对码接入其他电脑: "Use a pairing code for another computer",
+  接入: "Connect"
 };

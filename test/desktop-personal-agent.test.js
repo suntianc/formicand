@@ -244,6 +244,94 @@ test(
   }
 );
 
+test("the desktop finds the Agent on this machine and joins it without a code", { skip: !unix }, async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const userData = join(root, "desktop");
+  const env = {
+    ...process.env,
+    PATH: "/usr/bin:/bin",
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+    FORMICAND_AGENT_LINK_PORT: "0"
+  };
+  const host = () =>
+    createPersonalAgentHost({
+      userData,
+      appRoot: process.cwd(),
+      storage: fakeStorage(),
+      hostname: () => "Test Mac",
+      agentHome: home
+    });
+  let desktop = host();
+  // Nothing answers yet, so the dialog offers only the code.
+  assert.deepEqual(await desktop.local(), { running: false });
+  await assert.rejects(desktop.pairLocal(), /没有在运行的 personal Agent/);
+  const service = await startService(env);
+  try {
+    const found = await desktop.local();
+    assert.equal(found.running, true);
+    assert.equal(typeof found.version, "string");
+
+    const { fingerprint } = await desktop.identity();
+    const result = await desktop.pairLocal();
+    // No code and no question: the device is listed at once, under the name it gave.
+    const listed = await control(home, "/devices");
+    assert.equal(listed.request, null);
+    assert.deepEqual(
+      listed.devices.map(({ id, name }) => ({ id, name })),
+      [{ id: fingerprint, name: "Test Mac" }]
+    );
+    const { stdout } = await promisify(execFile)(process.execPath, [cli, "pair"], { env });
+    assert.equal(
+      result.fingerprint,
+      keyFingerprint(parsePairingCode(stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0]).agentKey)
+    );
+    const status = await desktop.status();
+    assert.equal(status.agent.host, null);
+    assert.equal(status.agent.connected, true);
+    assert.equal((await desktop.forward(...page("/status"))).status, 200);
+    // A device cannot add another one over its link.
+    assert.equal((await desktop.forward(...page("/devices", { method: "POST", body: "{}" }))).status, 404);
+
+    // Joining again keeps the one device, and a restarted desktop dials loopback with what it kept.
+    await desktop.pairLocal();
+    assert.equal((await control(home, "/devices")).devices.length, 1);
+    desktop.close();
+    desktop = host();
+    assert.equal((await desktop.forward(...page("/status"))).status, 200);
+
+    // The route checks what it is given.
+    const refuse = async (body, pattern) => {
+      const answer = await new Promise((done, fail) => {
+        const outgoing = request(
+          { socketPath: join(home, "agent.sock"), path: "/devices", method: "POST" },
+          (response) => {
+            let text = "";
+            response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+            response.on("end", () => done({ status: response.statusCode, body: JSON.parse(text) }));
+          }
+        );
+        outgoing.once("error", fail);
+        outgoing.end(JSON.stringify(body));
+      });
+      assert.equal(answer.status, 400);
+      assert.match(answer.body.error, pattern);
+    };
+    await refuse({ publicKey: key.slice(0, 20), name: "x" }, /publicKey/);
+    await refuse({ publicKey: `${key}=`, name: "x" }, /publicKey/);
+    await refuse({ publicKey: key, name: "a\u202eb" }, /设备名/);
+    await refuse({ publicKey: key }, /设备名/);
+    assert.equal((await control(home, "/devices")).devices.length, 1);
+  } finally {
+    desktop.close();
+    service.child.kill("SIGTERM");
+    await service.exited;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a device key is not made without a working system key store", async () => {
   const root = await shortRoot();
   try {

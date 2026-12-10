@@ -284,6 +284,8 @@ export default [
       "src/kit/computer/macos-driver.ts",
       "src/kit/computer/computer-platform.ts",
       "src/kit/browser/handoff-locations.ts",
+      // The personal Agent's local channel: a Unix socket, or a named pipe on Windows.
+      "src/kit/link/local.ts",
       "src/kit/replace-open-file.ts",
       "src/kit/shell-tools.ts",
       "src/runtime/agent-wake.ts",

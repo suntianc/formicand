@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { controlAddress, controlExchange, controlRequest } from "../dist/agent/control.js";
+import { controlAddress, controlExchange, controlRequest } from "../dist/src/kit/link/local.js";
 import { startAgentService } from "../dist/agent/service.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 

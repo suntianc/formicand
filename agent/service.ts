@@ -5,10 +5,12 @@ import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
-import { controlAddress, listenControl } from "./control.js";
+import { listenControl } from "./control.js";
+import { controlAddress } from "../src/kit/link/local.js";
 import { Devices } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
 import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/api.js";
+import { checkDeviceName, LinkError } from "../src/kit/link/link.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
 import {
@@ -129,8 +131,9 @@ const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
 
 /**
- * What a paired device may ask over its link. Issuing pairing codes and
- * answering a device that wants to pair stay with this machine, as do the
+ * What a paired device may ask over its link. Issuing pairing codes,
+ * answering a device that wants to pair and adding this machine's own
+ * desktop stay with this machine, as do the
  * routes the brain's own tools call.
  */
 const DEVICE_ROUTES: [string, RegExp][] = [
@@ -278,6 +281,35 @@ export async function startAgentService(options: {
       if (typeof body.id !== "string" || typeof body.allow !== "boolean")
         throw new RequestInputError("须给出请求的 id 和 allow（true 或 false）");
       json(response, 200, { answered: await link.answer(body.id, body.allow) });
+    } else if (request.method === "POST" && request.url === "/devices") {
+      // Only this machine reaches this route, and only its owner can open the local
+      // channel, so the device is added without a code or a question; it then
+      // connects over loopback like any paired device.
+      const body = await readBody(request);
+      const publicKey =
+        typeof body.publicKey === "string" ? Buffer.from(body.publicKey, "base64url") : undefined;
+      if (publicKey?.length !== 32 || publicKey.toString("base64url") !== body.publicKey)
+        throw new RequestInputError("publicKey 须为 32 字节 X25519 公钥的 base64url");
+      let name: string;
+      try {
+        name = checkDeviceName(body.name);
+      } catch (error) {
+        if (error instanceof LinkError) throw new RequestInputError(error.message);
+        throw error;
+      }
+      if (link.port === undefined) {
+        json(response, 503, { error: "personal Agent 没能在本机监听设备连接" });
+        return;
+      }
+      // The key first, so a keychain that refuses leaves no device behind.
+      const self = await loadSelf();
+      const device = await devices.add(publicKey, name);
+      json(response, 200, {
+        device: { id: device.id, name: device.name },
+        agent: { publicKey: self.publicKey, fingerprint: self.fingerprint },
+        port: link.port,
+        version: options.version
+      });
     } else if (request.method === "GET" && request.url === "/devices")
       json(response, 200, {
         devices: devices.list().map(({ publicKey: _key, ...shown }) => shown),

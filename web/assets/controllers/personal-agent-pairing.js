@@ -12,9 +12,10 @@ function remaining(expiresAt, now = Date.now()) {
 }
 
 /**
- * Pair this desktop with a personal Agent: paste the code its owner printed,
- * compare both fingerprints while the owner is asked on the Agent, then open
- * its conversation. The device key is made and kept by the desktop host.
+ * Pair this desktop with a personal Agent. One running on this machine for this
+ * user is offered first and joined with one click; another is paired by pasting
+ * the code its owner printed and comparing both fingerprints while the owner is
+ * asked on the Agent. The device key is made and kept by the desktop host.
  */
 export function createPersonalAgentPairing({ client, onPaired, openConversation }) {
   const panel = document.createElement("div");
@@ -24,6 +25,10 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
   document.body.append(panel);
   const $ = (selector) => panel.querySelector(selector);
   let step = 0;
+  /** "local" while offering the Agent on this machine, "code" for pasting a code. */
+  let mode = "code";
+  /** The Agent running on this machine, or null. */
+  let localAgent = null;
   let code = "";
   let device = null;
   let pending = null;
@@ -61,9 +66,13 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
 
   function paint() {
     paintSteps();
+    $("[data-pa-steps]").hidden = mode === "local";
     const body = $("[data-pa-pair-body]");
     const actions = $("[data-pa-pair-actions]");
-    if (step === 0) {
+    if (mode === "local" && step === 0) {
+      body.innerHTML = ui`<div class="pa-pair-agent"><strong>这台电脑上的 personal Agent</strong>${localAgent?.version ? `<code>${esc(localAgent.version)}</code>` : ""}</div>`;
+      actions.innerHTML = ui`<button class="app-button pa-pair-other" type="button" data-pa-pair-code>用配对码接入其他电脑</button><button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button><button class="app-button is-primary" type="button" data-pa-pair-local${busy ? ' aria-busy="true" disabled' : ""}>接入</button>`;
+    } else if (step === 0) {
       body.innerHTML = ui`<label class="settings-field">配对码<textarea rows="3" data-pa-code spellcheck="false" autocomplete="off" placeholder="formicand-agent://pair?…"></textarea></label><p class="pa-pair-hint">在 personal Agent 所在的电脑上运行 <code>formicand-agent pair</code>，或从它的配对窗口复制。</p>`;
       body.querySelector("[data-pa-code]").value = code;
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button><button class="app-button is-primary" type="button" data-pa-pair-start>发起配对</button>`;
@@ -117,6 +126,30 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
     }
   }
 
+  async function startLocal() {
+    const current = ++epoch;
+    error(null);
+    busy = true;
+    paint();
+    try {
+      const result = await client.pairLocal();
+      if (current !== epoch) return;
+      paired = { host: null, fingerprint: result.fingerprint };
+      step = 2;
+      paint();
+      $("[data-pa-pair-open]").focus();
+      onPaired();
+    } catch (failure) {
+      if (current !== epoch) return;
+      error(failure.message);
+    } finally {
+      if (current === epoch) {
+        busy = false;
+        if (step === 0) paint();
+      }
+    }
+  }
+
   client.onPairing((notice) => {
     if (panel.hidden || step !== 1) return;
     pending = notice;
@@ -130,7 +163,13 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
 
   panel.addEventListener("click", (event) => {
     if (event.target.closest("[data-pa-pair-start]")) void start();
-    else if (event.target.closest("[data-pa-pair-cancel]")) modal.close();
+    else if (event.target.closest("[data-pa-pair-local]")) void startLocal();
+    else if (event.target.closest("[data-pa-pair-code]")) {
+      mode = "code";
+      error(null);
+      paint();
+      $("[data-pa-code]").focus();
+    } else if (event.target.closest("[data-pa-pair-cancel]")) modal.close();
     else if (event.target.closest("[data-pa-pair-open]")) {
       modal.close();
       openConversation();
@@ -144,13 +183,26 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
   });
 
   return {
-    open() {
+    async open() {
       if (!client.available) return;
+      const current = ++epoch;
       step = 0;
       pending = null;
       paired = null;
       error(null);
+      // The Agent on this machine answers on its local channel at once, or not at all.
+      let problem = null;
+      try {
+        const found = await client.local();
+        localAgent = found.running ? found : null;
+      } catch (failure) {
+        localAgent = null;
+        problem = failure.message;
+      }
+      if (current !== epoch) return;
+      mode = localAgent ? "local" : "code";
       paint();
+      error(problem);
       modal.open();
     }
   };

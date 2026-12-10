@@ -537,6 +537,8 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
       if (!sender.isDestroyed()) sender.send("formicand:personal-agent-pairing", pending);
     });
   }
+  if (action === "local") return personalAgent.local();
+  if (action === "pair-local") return personalAgent.pairLocal();
   if (action === "cancel-pairing") return personalAgent.cancelPairing();
   if (action === "forget") return personalAgent.forget();
   if (action === "reset") return personalAgent.reset();

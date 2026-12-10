@@ -13,7 +13,7 @@ import {
 } from "../../src/kit/browser/windows-browser-handoff.js";
 import { registerComputerTools, type ComputerSend } from "../../src/kit/computer/computer-tools.js";
 import { createVisualFeedback, type ToolResult } from "../../src/kit/visual-feedback.js";
-import { controlAddress, controlExchange } from "../control.js";
+import { controlAddress, controlExchange } from "../../src/kit/link/local.js";
 
 /** The name the browser extension shows for the brain among Formicand's Tasks. */
 const RECEIVER_LABEL = "Formicand Agent";

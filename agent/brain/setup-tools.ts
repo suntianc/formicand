@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isAbsolute, resolve } from "node:path";
 import { Type } from "typebox";
-import { controlAddress, controlRequest } from "../control.js";
+import { controlAddress, controlRequest } from "../../src/kit/link/local.js";
 
 const WAITING =
   "The owner sees this proposal in their chat, shown by the program rather than by you, and answers it there. " +

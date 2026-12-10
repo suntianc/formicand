@@ -30,7 +30,7 @@ enum ServiceError: Error {
   case failed(String)
 }
 
-/** The data home the Node service uses; keep in step with agent/home.ts. */
+/** The data home the Node service uses; keep in step with agentHome in src/kit/link/local.ts. */
 func agentHome() -> String {
   if let home = ProcessInfo.processInfo.environment["FORMICAND_AGENT_HOME"], !home.isEmpty {
     return URL(fileURLWithPath: home).standardizedFileURL.path
