@@ -649,7 +649,7 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
   for (const name of [choice, agentSetup, tarball, zip])
     for (const file of [name, name + ".sha256"]) assert.ok(verified.files.includes(file), file);
   const notes = await readFile(manifest.notesPath, "utf8");
-  assert.match(notes, /里面有 Formicand 和蚁后（Formicand Queen，personal Agent）两个 App/);
+  assert.match(notes, /里面有 Formicand 和 Formicand Queen（personal Agent）两个 App/);
   assert.match(
     notes,
     new RegExp(`\\| Windows 10 / 11 x64 \\| \\[${choice.replaceAll(".", "\\.")}\\]\\(.*\\) \\| 可选装`)
