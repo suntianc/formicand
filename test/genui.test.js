@@ -9,6 +9,7 @@ import {
   fitChart,
   isNumericCell,
   loadsUrl,
+  parseUiSource,
   renameIdentifiers,
   renameInSpec
 } from "../web/assets/genui/spec.js";
@@ -63,6 +64,16 @@ test("the same block keeps its key across repaints and a changed one does not", 
       .getAttribute("data-ui-owned");
   assert.equal(key('{"body":[]}'), key('{"body":[]}'));
   assert.notEqual(key('{"body":[]}'), key('{"body":[{"type":"divider"}]}'));
+});
+
+test("a block whose brackets slipped is still read, and other broken JSON keeps its error", () => {
+  // A part closed twice, as a model wrote it.
+  assert.deepEqual(parseUiSource('{"body":[{"type":"table","rows":[]}}]}'), {
+    body: [{ type: "table", rows: [] }]
+  });
+  assert.deepEqual(parseUiSource('{"a":[1,2,],"b":{"c":"x}]\\"",}}'), { a: [1, 2], b: { c: 'x}]"' } });
+  assert.deepEqual(parseUiSource('{"a":{"b":[1'), { a: { b: [1] } });
+  assert.throws(() => parseUiSource('{"a": nope}'), /Unexpected token 'o'/);
 });
 
 test("renaming a variable reaches identifiers only, not strings or members", () => {

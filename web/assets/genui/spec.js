@@ -4,6 +4,54 @@
  * Nothing here touches the DOM or loads Vega, so it is cheap to import and test.
  */
 
+/**
+ * Read a ```ui block's JSON. A model's slips with brackets (one closed twice,
+ * one left open at the end, a comma before a closing bracket) would void the
+ * whole view, so when the text does not parse its brackets are balanced
+ * outside strings and it is read again; the first error stands if that fails.
+ */
+export function parseUiSource(source) {
+  try {
+    return JSON.parse(source);
+  } catch (error) {
+    try {
+      return JSON.parse(balanceBrackets(source));
+    } catch {
+      // The repair was only a second try; the original error explains the block.
+      throw error;
+    }
+  }
+}
+
+const CLOSERS = { "{": "}", "[": "]" };
+
+/** Drop closing brackets that close nothing open, commas before a closer, and close what is left open. */
+export function balanceBrackets(source) {
+  const open = [];
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const char of source) {
+    if (inString) {
+      out += char;
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char in CLOSERS) open.push(CLOSERS[char]);
+    else if (char === "}" || char === "]") {
+      if (open.at(-1) !== char) continue;
+      open.pop();
+      out = out.replace(/,\s*$/, "");
+    }
+    out += char;
+  }
+  if (inString) out += '"';
+  return out.replace(/,\s*$/, "") + open.reverse().join("");
+}
+
 export const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // Names expressions themselves use; a variable can never take them.
 export const FORBIDDEN = new Set(["datum", "event", "item", "parent"]);
