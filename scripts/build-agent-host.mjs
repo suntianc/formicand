@@ -118,7 +118,9 @@ if (process.platform === "darwin") {
     process.env.WINDIR ?? "C:\\Windows",
     "Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe"
   );
-  const host = "agent/native/windows-host.cs";
+  // csc reads a leading or embedded "/" as the start of an option, so sources
+  // are given with the Windows separator.
+  const host = join("agent", "native", "windows-host.cs");
   await buildOnce(join(directory, "formicand-agent-host.exe"), [{ file: host }], (output) => {
     execFileSync(
       compiler,
@@ -136,7 +138,7 @@ if (process.platform === "darwin") {
     ["NOTICE.txt", "WebView2-NOTICE.txt"]
   ])
     await copyFile(join(sdk, from), join(directory, to));
-  const menu = "agent/native/windows-menu.cs";
+  const menu = join("agent", "native", "windows-menu.cs");
   await buildOnce(
     join(directory, "formicand-agent-menu.exe"),
     [WEBVIEW2.version, { file: menu }],
