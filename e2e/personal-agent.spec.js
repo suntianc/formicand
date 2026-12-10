@@ -313,6 +313,15 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await input.press("Enter");
     const view = conversation.locator(".genui-block .gu-root");
     await expect(view).toBeVisible({ timeout: 30_000 });
+    // The view spans the reply's column, as its tables and text do.
+    const widths = await view.evaluate((el) => {
+      const body = el.closest(".markdown-body");
+      const style = getComputedStyle(body);
+      const inner = body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return [el.getBoundingClientRect().width, inner];
+    });
+    expect(widths[1]).toBeGreaterThan(640);
+    expect(widths[0]).toBeCloseTo(widths[1], 0);
     // The settled turn draws its reply as Formicand does, with its actions under it.
     await expect(conversation.locator(".chat-message.main").last().locator(".reply-actions")).toBeVisible();
     const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
