@@ -118,6 +118,8 @@ export function createPersonalAgentClient({
     status: () => host(() => bridge.status()),
     identity: () => host(() => bridge.identity()),
     pair: (code) => host(() => bridge.pair(code)),
+    local: () => host(() => bridge.local()),
+    pairLocal: () => host(() => bridge.pairLocal()),
     cancelPairing: () => host(() => bridge.cancelPairing()),
     forget: () => host(() => bridge.forget()),
     reset: () => host(() => bridge.reset()),

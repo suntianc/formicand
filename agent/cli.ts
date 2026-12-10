@@ -7,11 +7,11 @@ import { parseArgs } from "node:util";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { ensureBrowserHost } from "./browser-host.js";
 import { chat } from "./chat.js";
-import { AgentAlreadyRunningError, AgentNotRunningError, controlAddress, controlRequest } from "./control.js";
+import { AgentAlreadyRunningError } from "./control.js";
+import { agentHome, AgentNotRunningError, controlAddress, controlRequest } from "../src/kit/link/local.js";
 import type { Device } from "./devices.js";
 import { dropInheritedSettings } from "./environment.js";
 import type { PairingRequest } from "./link-server.js";
-import { agentHome } from "./home.js";
 import { PAIRING_MINUTES, type PairingOffer } from "./pairing.js";
 import { terminalQr } from "./qr.js";
 import { changedAgentModel, MODEL_KEY, readAgentModel, saveAgentModel } from "./model.js";
@@ -266,11 +266,13 @@ async function uninstall() {
       "uninstall 只用于 Linux；Mac 把 App 拖进废纸篓，Windows 在“已安装的应用”里卸载"
     );
   const paths = await uninstallLinux({ env: process.env, home: homedir() });
-  console.log(`已删除服务、命令和程序（${paths.root}）。数据目录 ${agentHome()} 保留，不要了可以自己删掉。`);
+  console.log(
+    `已删除服务、命令和程序（${paths.root}）。数据目录 ${agentHome(process.env)} 保留，不要了可以自己删掉。`
+  );
 }
 
 async function main(args: string[]) {
-  const home = agentHome();
+  const home = agentHome(process.env);
   const [command, action, ...rest] = args;
   if (command === "serve") await serve(home, args.slice(1));
   else if (command === "status") await status(home);

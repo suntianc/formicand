@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { controlAddress, controlRequest } from "../dist/agent/control.js";
+import { controlAddress, controlRequest } from "../dist/src/kit/link/local.js";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
 const cli = resolve("dist/agent/cli.js");

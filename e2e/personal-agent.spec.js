@@ -186,7 +186,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     userData: join(root, "desktop"),
     appRoot: process.cwd(),
     storage,
-    hostname: () => "Test Mac"
+    hostname: () => "Test Mac",
+    agentHome: home
   });
   // The window's nonce, as the test renderer's preload made it.
   let nonce;
@@ -203,6 +204,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       if (action === "pair")
         return host.pair(input, (notice) => page.evaluate((value) => window.__paPairing?.(value), notice));
       if (action === "cancel-pairing") return host.cancelPairing();
+      if (action === "pair-local") return host.pairLocal();
       return host[action]();
     });
     // Chromium asks before a page reaches a loopback port; the desktop's protocol handler needs no such step.
@@ -218,6 +220,8 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
           status: () => window.__personalAgent("status"),
           identity: () => window.__personalAgent("identity"),
           pair: (code) => window.__personalAgent("pair", code),
+          local: () => window.__personalAgent("local"),
+          pairLocal: () => window.__personalAgent("pair-local"),
           cancelPairing: () => window.__personalAgent("cancel-pairing"),
           forget: () => window.__personalAgent("forget"),
           reset: () => window.__personalAgent("reset"),
@@ -248,6 +252,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const sidebar = page.locator("#personal-agent-sidebar");
     await sidebar.getByRole("button", { name: "接入 personal Agent" }).click();
     const dialog = page.getByRole("dialog", { name: "接入 personal Agent" });
+    // The Agent on this machine is offered first; a code is for another computer.
+    await expect(dialog).toContainText("这台电脑上的 personal Agent");
+    await dialog.getByRole("button", { name: "用配对码接入其他电脑" }).click();
     await dialog.getByRole("button", { name: "发起配对" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("请粘贴配对码");
     await dialog.getByLabel("配对码").fill("hello");
@@ -441,7 +448,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
           app: "formicand-agent",
           version: "99.0.0",
           api: 1,
-          features: ["chat", "proposals", "model", "devices", "update"]
+          features: ["chat", "proposals", "model", "devices", "update", "local-join"]
         }
       })
     );
@@ -470,6 +477,15 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       .click();
     await expect(settings).toContainText("还没有接入 personal Agent。");
     expect((await control(home, "/devices")).devices).toEqual([]);
+
+    // The Agent on this machine joins with one click: no code, no question on its side.
+    await settings.getByRole("button", { name: "接入 personal Agent" }).click();
+    await expect(dialog).toContainText("这台电脑上的 personal Agent");
+    await dialog.getByRole("button", { name: "接入", exact: true }).click();
+    await expect(dialog).toContainText("已接入 本机");
+    expect((await control(home, "/devices")).devices.map((device) => device.name)).toEqual(["Test Mac"]);
+    await dialog.getByRole("button", { name: "完成" }).click();
+    await expect(settings).not.toContainText("还没有接入 personal Agent。");
   } finally {
     host.close();
     bridge.close();

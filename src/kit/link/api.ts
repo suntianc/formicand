@@ -15,6 +15,6 @@ export const AGENT_API = 1;
  * version has. A device hides what its Agent does not list, so a feature can
  * be added without a new `AGENT_API`.
  */
-export const AGENT_FEATURES = ["chat", "proposals", "model", "devices", "update"] as const;
+export const AGENT_FEATURES = ["chat", "proposals", "model", "devices", "update", "local-join"] as const;
 
 export type AgentFeature = (typeof AGENT_FEATURES)[number];

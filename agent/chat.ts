@@ -2,7 +2,7 @@ import { createInterface, type Interface } from "node:readline";
 import { Writable } from "node:stream";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import type { BrainEvent } from "./brain/brain.js";
-import { controlAddress, controlEvents, controlRequest } from "./control.js";
+import { controlAddress, controlEvents, controlRequest } from "../src/kit/link/local.js";
 import { proposalCard } from "./proposal-card.js";
 import type { Proposal } from "./proposals.js";
 import type { ServiceEvent } from "./service.js";

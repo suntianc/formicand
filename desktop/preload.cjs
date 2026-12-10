@@ -318,6 +318,8 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     status: () => ipcRenderer.invoke("formicand:personal-agent", "status"),
     identity: () => ipcRenderer.invoke("formicand:personal-agent", "identity"),
     pair: (code) => ipcRenderer.invoke("formicand:personal-agent", "pair", code),
+    local: () => ipcRenderer.invoke("formicand:personal-agent", "local"),
+    pairLocal: () => ipcRenderer.invoke("formicand:personal-agent", "pair-local"),
     cancelPairing: () => ipcRenderer.invoke("formicand:personal-agent", "cancel-pairing"),
     forget: () => ipcRenderer.invoke("formicand:personal-agent", "forget"),
     reset: () => ipcRenderer.invoke("formicand:personal-agent", "reset"),

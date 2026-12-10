@@ -47,7 +47,7 @@ sealed class Reply
 
 static class Service
 {
-    /// The data home the Node service uses; keep in step with agent/home.ts.
+    /// The data home the Node service uses; keep in step with agentHome in src/kit/link/local.ts.
     public static string Home()
     {
         var named = Environment.GetEnvironmentVariable("FORMICAND_AGENT_HOME");
@@ -58,7 +58,7 @@ static class Service
         return full.Length > 3 ? full.TrimEnd('\\') : full;
     }
 
-    /// Keep in step with controlAddress in agent/control.ts.
+    /// Keep in step with controlAddress in src/kit/link/local.ts.
     static string PipeName()
     {
         using (var sha = SHA256.Create())

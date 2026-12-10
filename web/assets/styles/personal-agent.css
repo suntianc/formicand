@@ -352,6 +352,9 @@ html[data-theme] .pa-group .project-heading .project-settings {
 .pa-step.is-done {
   color: var(--color-text-2);
 }
+.pa-steps[hidden] + .pa-pair-body {
+  margin-top: 14px;
+}
 .pa-pair-body {
   display: flex;
   flex-direction: column;
@@ -420,6 +423,16 @@ html[data-theme] .pa-group .project-heading .project-settings {
 }
 .pa-pair-count {
   font: 12px/1.4 var(--ui-mono);
+}
+.pa-pair-dialog .dialog-actions .pa-pair-other {
+  margin-right: auto;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-2);
+}
+.pa-pair-dialog .dialog-actions .pa-pair-other:hover {
+  color: var(--color-text);
 }
 .pa-pair-done {
   display: flex;
