@@ -66,11 +66,6 @@ html[data-theme="light"] {
   --genui-danger: #dc4f4a;
   --genui-info: #2f7dcb;
 }
-.genui-block .gu-skeleton,
-.genui-block .gu-root {
-  max-width: 640px;
-}
-
 /* Block container */
 .gu-root,
 .gu-stack,
