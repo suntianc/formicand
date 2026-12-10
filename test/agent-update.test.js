@@ -282,10 +282,14 @@ test("an automatic update downloads at once but waits for the brain to be idle; 
   });
   let idle = false;
   const { updater, restarts } = linuxUpdater(t, { home, root, github, idle: () => idle });
+  // Devices following the service hear each step.
+  const heard = [];
+  updater.on("change", (status) => heard.push(status.state));
   await updater.open();
   await updater.check();
   await until(() => updater.status().state === "ready");
   assert.deepEqual(restarts, []);
+  for (const state of ["checking", "downloading", "ready"]) assert.ok(heard.includes(state), heard.join());
   assert.equal(await readlink(join(root, "current")), join("versions", "0.1.0"));
 
   assert.equal((await updater.setAuto(false)).auto, false);
@@ -294,6 +298,7 @@ test("an automatic update downloads at once but waits for the brain to be idle; 
   // Turning it back on puts the downloaded version in place now that the brain is idle.
   await updater.setAuto(true);
   await until(() => restarts.length === 1);
+  assert.ok(heard.includes("installing"), heard.join());
   assert.equal(await readlink(join(root, "current")), join("versions", "0.2.0"));
 
   // A later start reads the setting.

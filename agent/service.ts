@@ -8,6 +8,7 @@ import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { controlAddress, listenControl } from "./control.js";
 import { Devices } from "./devices.js";
 import type { ComputerDriver } from "../src/kit/computer/computer-use.js";
+import { AGENT_API, AGENT_FEATURES, type AgentFeature } from "../src/kit/link/api.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
 import {
@@ -24,11 +25,14 @@ import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
 import { openSecretStore } from "./secrets.js";
 import { tailscaleName } from "./tailscale.js";
-import { detectInstallation, githubRepository, Updater } from "./update.js";
+import { detectInstallation, githubRepository, Updater, type UpdateStatus } from "./update.js";
 
 export interface AgentStatus {
   app: "formicand-agent";
   version: string;
+  /** The routes' version and what this Agent offers beyond them; see src/kit/link/api.ts. */
+  api: number;
+  features: AgentFeature[];
   pid: number;
   startedAt: string;
   home: string;
@@ -86,31 +90,38 @@ async function modelInput(request: IncomingMessage) {
 }
 
 /** What the event stream carries besides the brain's own events. */
-export type ProposalEvent =
-  { type: "proposal"; proposal: Proposal } | { type: "proposal-closed"; id: string; approved: boolean };
+export type ServiceEvent =
+  | { type: "proposal"; proposal: Proposal }
+  | { type: "proposal-closed"; id: string; approved: boolean }
+  | ({ type: "update" } & UpdateStatus);
 
 /**
  * The brain's events as they happen, one JSON object per line, starting with
- * its state, and proposals as they are made and answered. The stream stays
- * open until the caller leaves.
+ * its state and where updates stand, then proposals as they are made and
+ * answered and updates as they move. The stream stays open until the caller
+ * leaves.
  */
-function streamEvents(brain: Brain, proposals: Proposals, response: ServerResponse) {
+function streamEvents(brain: Brain, proposals: Proposals, updater: Updater, response: ServerResponse) {
   response.writeHead(200, {
     "content-type": "application/x-ndjson; charset=utf-8",
     "cache-control": "no-store"
   });
-  const write = (event: BrainEvent | ProposalEvent) => response.write(`${JSON.stringify(event)}\n`);
+  const write = (event: BrainEvent | ServiceEvent) => response.write(`${JSON.stringify(event)}\n`);
   const proposed = (proposal: Proposal) => write({ type: "proposal", proposal });
   const closed = ({ id, approved }: { id: string; approved: boolean }) =>
     write({ type: "proposal-closed", id, approved });
+  const updated = (update: UpdateStatus) => write({ type: "update", ...update });
   write({ type: "state", ...brain.status() });
+  updated(updater.status());
   brain.on("event", write);
   proposals.on("proposal", proposed);
   proposals.on("closed", closed);
+  updater.on("change", updated);
   response.once("close", () => {
     brain.off("event", write);
     proposals.off("proposal", proposed);
     proposals.off("closed", closed);
+    updater.off("change", updated);
   });
 }
 
@@ -163,6 +174,8 @@ export async function startAgentService(options: {
   const status: AgentStatus = {
     app: "formicand-agent",
     version: options.version,
+    api: AGENT_API,
+    features: [...AGENT_FEATURES],
     pid: process.pid,
     startedAt: new Date().toISOString(),
     home: options.home
@@ -293,7 +306,7 @@ export async function startAgentService(options: {
     else if (request.method === "GET" && request.url === "/brain/history")
       json(response, 200, { events: brain.history() });
     else if (request.method === "GET" && request.url === "/brain/events")
-      streamEvents(brain, proposals, response);
+      streamEvents(brain, proposals, updater, response);
     else if (request.method === "POST" && request.url === "/brain/messages") {
       const text = parseMessageText((await readBody(request)).text);
       json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }));

@@ -6,6 +6,29 @@
  */
 export const PERSONAL_AGENT_PREFIX = "/personal-agent";
 
+/**
+ * The version of the Agent's routes this page speaks; equal to `AGENT_API` in
+ * src/kit/link/api.ts. An Agent on another version is only asked `/status`
+ * and `/update`, which keep their shape, so the older side can be upgraded.
+ */
+export const CLIENT_API = 1;
+
+/**
+ * Which side has to be upgraded before this page can work with the Agent:
+ * "agent" when it is older than this page, "client" when it is newer, null
+ * when they match.
+ */
+export function upgradeNeeded(agentStatus) {
+  const api = agentStatus?.api;
+  if (api === CLIENT_API) return null;
+  return typeof api === "number" && api > CLIENT_API ? "client" : "agent";
+}
+
+/** Whether the Agent offers a feature (see `AGENT_FEATURES` in src/kit/link/api.ts). */
+export function agentOffers(agentStatus, feature) {
+  return Array.isArray(agentStatus?.features) && agentStatus.features.includes(feature);
+}
+
 const IPC_PREFIX = /^Error invoking remote method '[^']+': (?:Error: )?/;
 
 /** An Agent or host refusal, with the status a caller can act on. */

@@ -5,7 +5,7 @@ import type { BrainEvent } from "./brain/brain.js";
 import { controlAddress, controlEvents, controlRequest } from "./control.js";
 import { proposalCard } from "./proposal-card.js";
 import type { Proposal } from "./proposals.js";
-import type { ProposalEvent } from "./service.js";
+import type { ServiceEvent } from "./service.js";
 
 interface Turn {
   id: string;
@@ -62,10 +62,12 @@ export async function chat(home: string, words: string[]) {
     }
   };
   const events = controlEvents(address, "/brain/events", (value) => {
-    const event = value as BrainEvent | ProposalEvent;
+    const event = value as BrainEvent | ServiceEvent;
     if (event.type === "proposal") pending.set(event.proposal.id, event.proposal);
     else if (event.type === "proposal-closed") pending.delete(event.id);
     else if (event.type === "state") ready(event);
+    // The terminal has `formicand-agent update` for that.
+    else if (event.type === "update") return;
     else if (!turn?.id) early.push(event);
     else if (event.id === turn.id) show(event);
   });
