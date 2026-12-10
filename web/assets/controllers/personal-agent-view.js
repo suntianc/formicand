@@ -274,7 +274,7 @@ export function createPersonalAgentView({
     const pending = proposals.size;
     reconcileMarkup(
       sidebar,
-      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agent.host ?? "127.0.0.1")}"><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span><span class="project-name">${esc(name)}</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="personal Agent 设置" title="personal Agent 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="personal Agent 的对话"><div class="conversation-row" data-view-key="pa-main"><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
+      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agent.host ?? "127.0.0.1")}"><span class="project-disclosure"><span class="project-folder pa-dot-box"><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">${esc(name)}</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="personal Agent 设置" title="personal Agent 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="personal Agent 的对话"><div class="conversation-row" data-view-key="pa-main"><span class="conversation-indent" aria-hidden="true"></span><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
     );
   }
 
@@ -514,14 +514,34 @@ export function createPersonalAgentView({
     paintProposals();
   }
 
+  let sending = false;
+  /** A stop asked for, until the turn it stops settles. */
+  let stopping = false;
+  /**
+   * The composer's one key, as Formicand's: send, which rests on a quiet fill
+   * while nothing is typed; while a turn runs and nothing is typed, stop. A
+   * message typed meanwhile is sent to wait for the turn.
+   */
   function paintComposer() {
-    const busy = Boolean(brain?.busy);
-    stopButton.hidden = !busy;
-    sendButton.disabled =
-      !input.value.trim() || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
+    if (!brain?.busy) stopping = false;
+    const showStop = stopping || (Boolean(brain?.busy) && !input.value.trim());
+    stopButton.hidden = !showStop;
+    stopButton.disabled = stopping;
+    stopButton.setAttribute("aria-busy", String(stopping));
+    stopButton.setAttribute("aria-label", stopping ? ui("正在停止") : ui("停止"));
+    stopButton.title = stopping ? ui("正在停止…") : ui("停止（Esc）");
+    sendButton.hidden = showStop;
+    sendButton.setAttribute("aria-busy", String(sending));
+    sendButton.disabled = sending || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
+    sendButton.title = sending ? ui("正在发送…") : ui("发送（Enter）");
   }
   input.addEventListener("input", paintComposer);
   input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !stopButton.hidden && !stopping) {
+      event.preventDefault();
+      stop();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     form.requestSubmit();
@@ -530,17 +550,26 @@ export function createPersonalAgentView({
     event.preventDefault();
     void send();
   });
-  stopButton.addEventListener("click", () => {
-    client.request("/brain/stop", { method: "POST" }).catch((error) => showToast(error.message));
-  });
+  function stop() {
+    stopping = true;
+    paintComposer();
+    client.request("/brain/stop", { method: "POST" }).catch((error) => {
+      stopping = false;
+      paintComposer();
+      showToast(error.message);
+    });
+  }
+  stopButton.addEventListener("click", stop);
 
   async function send() {
     const text = input.value;
     if (!text.trim() || sendButton.disabled) return;
-    sendButton.disabled = true;
+    sending = true;
+    paintComposer();
     try {
       if ((await post(text)) && input.value === text) input.value = "";
     } finally {
+      sending = false;
       paintComposer();
     }
   }

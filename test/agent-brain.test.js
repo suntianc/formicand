@@ -547,6 +547,11 @@ test("stopping a turn ends its command and lets the next message run", async () 
     await brainWhen(home, (status) => status.state === "ready");
     assert.deepEqual(await controlRequest(address, "/brain/stop", "POST"), { stopped: false });
     const { id } = await controlRequest(address, "/brain/messages", "POST", { text: "慢慢来" });
+    // Taking the message up says the brain is busy, which the clients show as running.
+    await until((event) => {
+      const taken = seen.findIndex((kept) => kept.type === "message" && kept.id === id);
+      return taken >= 0 && event.type === "state" && event.busy && seen.indexOf(event) > taken;
+    });
     await until(
       (event) => event.type === "activity" && event.record.type === "tool_execution_start" && event.id === id
     );

@@ -657,8 +657,9 @@
               ><span data-topbar-project-name></span
               ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
             ></span>
-            <span class="pa-topbar" id="topbar-personal-agent" hidden
-              ><span class="pa-dot" aria-hidden="true"></span><span data-pa-topbar-name></span
+            <span class="titlebar-project pa-topbar" id="topbar-personal-agent" hidden
+              ><span class="pa-dot-box" aria-hidden="true"><span class="pa-dot"></span></span
+              ><span data-pa-topbar-name></span
               ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
               ><span class="session-title">主会话</span></span
             >
@@ -1002,17 +1003,29 @@
                         type="button"
                         data-pa-stop
                         aria-label="停止"
-                        title="停止"
+                        title="停止（Esc）"
                         hidden
                       >
                         <svg class="ui-icon" aria-hidden="true"><use href="#i-stop" /></svg>
                       </button>
-                      <button class="send-button" type="submit" data-pa-send aria-label="发送" disabled>
+                      <button
+                        class="send-button"
+                        type="submit"
+                        data-pa-send
+                        aria-label="发送"
+                        title="发送（Enter）"
+                        disabled
+                      >
                         <svg class="ui-icon" aria-hidden="true"><use href="#i-arrow-up" /></svg>
                       </button>
                     </div>
                   </div>
                 </form>
+                <div class="composer-hint" aria-hidden="true">
+                  <span class="composer-keys"
+                    ><kbd>Enter</kbd> 发送，<kbd>Shift</kbd> + <kbd>Enter</kbd> 另起一行</span
+                  >
+                </div>
               </div>
             </div>
           </div>

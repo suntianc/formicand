@@ -247,6 +247,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       text: next.text,
       at: next.at.toISOString()
     });
+    // Clients show the turn running (the sidebar's spinner, the stop key) from this state.
+    this.publish({ type: "state", ...this.status() });
     rpc.command("prompt", { message: envelope(next.text, next.source, next.at) }).then(
       (data) => {
         // A prompt Pi handled itself starts no run and never settles.
