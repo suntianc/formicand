@@ -1,4 +1,5 @@
 import { fallback } from "../genui/fallback.js";
+import { parseUiSource } from "../genui/spec.js";
 
 /**
  * Draws the ```ui blocks a personal Agent reply carries (see genuiBlock in
@@ -34,7 +35,7 @@ async function draw(figure) {
   try {
     let spec;
     try {
-      spec = JSON.parse(source);
+      spec = parseUiSource(source);
     } catch (error) {
       canvas.replaceChildren(fallback(`JSON 解析失败：${error.message}`, source));
       record.theme = wanted;
