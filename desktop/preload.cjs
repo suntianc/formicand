@@ -313,6 +313,21 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     apps: (taskId, target) => ipcRenderer.invoke("formicand:file-apps", taskId, target),
     open: (taskId, target, appId) => ipcRenderer.invoke("formicand:open-file", taskId, target, appId)
   },
+  // Requests to the paired Agent go to `/personal-agent/…` with transportNonce; the key stays in the host.
+  personalAgent: {
+    status: () => ipcRenderer.invoke("formicand:personal-agent", "status"),
+    identity: () => ipcRenderer.invoke("formicand:personal-agent", "identity"),
+    pair: (code) => ipcRenderer.invoke("formicand:personal-agent", "pair", code),
+    cancelPairing: () => ipcRenderer.invoke("formicand:personal-agent", "cancel-pairing"),
+    forget: () => ipcRenderer.invoke("formicand:personal-agent", "forget"),
+    reset: () => ipcRenderer.invoke("formicand:personal-agent", "reset"),
+    onPairing: (handler) => {
+      if (typeof handler !== "function") return () => {};
+      const listener = (_event, value) => handler(value);
+      ipcRenderer.on("formicand:personal-agent-pairing", listener);
+      return () => ipcRenderer.removeListener("formicand:personal-agent-pairing", listener);
+    }
+  },
   notify: (notice) => ipcRenderer.invoke("formicand:notify", notice),
   // A clicked system notification names the conversation to open.
   onOpenTask: (handler) => {

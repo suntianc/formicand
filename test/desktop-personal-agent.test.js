@@ -1,0 +1,328 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { request } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { deviceName, LinkError } from "../dist/src/kit/link/link.js";
+import { keyFingerprint } from "../dist/src/kit/link/noise.js";
+import { formatPairingCode, parsePairingCode } from "../dist/src/kit/link/pairing-code.js";
+
+const require = createRequire(import.meta.url);
+const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
+const { createSessionTransport } = require("../desktop/session-transport.cjs");
+const { createBundledWebHandler } = require("../desktop/bundled-web.cjs");
+
+const cli = resolve("dist/agent/cli.js");
+const unix = process.platform !== "win32";
+const shortRoot = () => mkdtemp(unix ? "/tmp/fd-" : join(tmpdir(), "fd-"));
+const key = Buffer.alloc(32, 7).toString("base64url");
+
+test("a pairing code says where the Agent is, and a bad one says what is wrong", () => {
+  const code = parsePairingCode(
+    formatPairingCode({ publicKey: key, token: "abc", host: "box.tail1.ts.net", port: 47821 })
+  );
+  assert.deepEqual(code, {
+    agentKey: Buffer.alloc(32, 7),
+    token: "abc",
+    host: "box.tail1.ts.net",
+    port: 47821
+  });
+  // Without a tailnet name the Agent is on this machine.
+  assert.equal(
+    parsePairingCode(`  ${formatPairingCode({ publicKey: key, token: "abc", port: 1 })}\n`).host,
+    undefined
+  );
+  const bad = (text, pattern) =>
+    assert.throws(
+      () => parsePairingCode(text),
+      (error) => error instanceof LinkError && pattern.test(error.message)
+    );
+  bad("hello", /不是 personal Agent 的配对码/);
+  bad("https://pair?v=1", /不是 personal Agent 的配对码/);
+  bad(formatPairingCode({ publicKey: key, token: "abc", port: 1 }).replace("v=1", "v=2"), /版本/);
+  bad(formatPairingCode({ publicKey: key.slice(0, 20), token: "abc", port: 1 }), /公钥不完整/);
+  bad(formatPairingCode({ publicKey: key, token: "", port: 1 }), /口令不完整/);
+  bad(formatPairingCode({ publicKey: key, token: "abc", host: "a b", port: 1 }), /机器名/);
+  bad(formatPairingCode({ publicKey: key, token: "abc" }), /没有端口/);
+});
+
+test("a device name keeps what the Agent accepts and drops the rest", () => {
+  assert.equal(deviceName("  Sun's‮ MacBook\n Pro  "), "Sun's MacBook Pro");
+  assert.equal(deviceName("👨‍💻"), "👨‍💻");
+  assert.equal(Array.from(deviceName("字".repeat(80))).length, 64);
+  assert.equal(deviceName("​\u0007"), "Formicand");
+});
+
+/** A stand-in for Electron's safeStorage that a test can turn off. */
+function fakeStorage() {
+  return {
+    available: true,
+    isEncryptionAvailable() {
+      return Promise.resolve(this.available);
+    },
+    encryptString: (text) => Promise.resolve(Buffer.from(`sealed:${text}`)),
+    decryptString: (bytes) => Promise.resolve(bytes.toString().slice("sealed:".length)),
+    getSelectedStorageBackend: () => "basic_text"
+  };
+}
+
+function startService(env) {
+  const child = spawn(process.execPath, [cli, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const exited = new Promise((done) => child.once("exit", done));
+  return new Promise((done, fail) => {
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("已启动")) done({ child, exited });
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    child.once("exit", (code) => fail(new Error(`serve exited with ${code}: ${output}`)));
+  });
+}
+
+function control(home, path, method = "GET", body) {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((done, fail) => {
+    const outgoing = request(
+      {
+        socketPath: join(home, "agent.sock"),
+        path,
+        method,
+        headers: payload ? { "content-type": "application/json" } : {}
+      },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8").on("data", (chunk) => (text += chunk));
+        response.on("end", () => done(JSON.parse(text)));
+      }
+    );
+    outgoing.once("error", fail);
+    outgoing.end(payload);
+  });
+}
+
+async function waitFor(check) {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const value = await check();
+    if (value) return value;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  throw new Error("timed out");
+}
+
+const page = (path, init) => {
+  const url = new URL(`http://127.0.0.1:4100/personal-agent${path}`);
+  return [new Request(url, init), url];
+};
+
+test(
+  "the desktop pairs with an Agent on this machine and passes the window's requests to it",
+  { skip: !unix },
+  async () => {
+    const root = await shortRoot();
+    const home = join(root, "home");
+    const userData = join(root, "desktop");
+    // Tailscale is logged out: the code has no host and the desktop dials loopback.
+    await writeFile(join(root, "tailscale"), `#!/bin/sh\necho '{"BackendState":"NeedsLogin"}'\n`);
+    await chmod(join(root, "tailscale"), 0o755);
+    const env = {
+      ...process.env,
+      PATH: `${root}:/usr/bin:/bin`,
+      FORMICAND_AGENT_HOME: home,
+      FORMICAND_AGENT_SECRET_STORE: "file",
+      FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+      FORMICAND_AGENT_LINK_PORT: "0"
+    };
+    const service = await startService(env);
+    const storage = fakeStorage();
+    const host = () =>
+      createPersonalAgentHost({ userData, appRoot: process.cwd(), storage, hostname: () => "Test‮Mac" });
+    let desktop = host();
+    try {
+      assert.equal((await desktop.forward(...page("/status"))).status, 409);
+      assert.deepEqual(await desktop.status(), { device: null, agent: null, pairing: false });
+      const { fingerprint } = await desktop.identity();
+      assert.equal((await desktop.identity()).fingerprint, fingerprint);
+      // The key is sealed by the system store and the file is the owner's alone.
+      const saved = await readFile(join(userData, "personal-agent.json"), "utf8");
+      assert.match(JSON.parse(saved).device.ciphertext, /^[A-Za-z0-9+/=]+$/);
+      assert.equal((await stat(join(userData, "personal-agent.json"))).mode & 0o777, 0o600);
+
+      const { stdout } = await promisify(execFile)(process.execPath, [cli, "pair"], { env });
+      const code = stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0];
+      assert.equal(new URL(code).searchParams.get("h"), null);
+
+      let pending;
+      const paired = desktop.pair(code, (expiresAt) => (pending = expiresAt));
+      await assert.rejects(desktop.pair(code), /正在配对/);
+      const asked = await waitFor(async () => (await control(home, "/devices")).request);
+      // The owner sees the name the device could say and the fingerprint it shows.
+      assert.equal(asked.name, "TestMac");
+      assert.equal(asked.fingerprint, fingerprint);
+      await waitFor(() => pending);
+      assert.equal((await desktop.status()).pairing, true);
+      await control(home, "/pairing/answer", "POST", { id: asked.id, allow: true });
+      const result = await paired;
+      assert.equal(result.fingerprint, keyFingerprint(parsePairingCode(code).agentKey));
+
+      const status = await desktop.forward(...page("/status"));
+      assert.equal(status.status, 200);
+      assert.equal(status.headers.get("x-content-type-options"), "nosniff");
+      assert.equal((await status.json()).app, "formicand-agent");
+      // Routes only this machine may use are not there for a device.
+      assert.equal((await desktop.forward(...page("/pairing"))).status, 404);
+      assert.equal((await desktop.forward(...page("x"))).status, 404);
+
+      // The event stream arrives as it is written, and leaving it keeps the link for other requests.
+      const events = await desktop.forward(...page("/brain/events"));
+      assert.match(events.headers.get("content-type"), /ndjson/);
+      const reader = events.body.getReader();
+      const { value } = await reader.read();
+      assert.equal(JSON.parse(Buffer.from(value).toString().split("\n")[0]).type, "state");
+      await reader.cancel();
+      assert.equal((await desktop.forward(...page("/model"))).status, 200);
+      assert.equal((await desktop.status()).agent.connected, true);
+
+      // After a restart the desktop dials again with the key it kept.
+      desktop.close();
+      desktop = host();
+      assert.equal((await desktop.forward(...page("/status"))).status, 200);
+      const again = await desktop.status();
+      assert.equal(again.device.fingerprint, fingerprint);
+      assert.equal(again.agent.host, null);
+      assert.equal(typeof again.agent.version, "string");
+
+      // Forgetting asks the Agent to remove this device as well.
+      assert.deepEqual(await desktop.forget(), { removed: true });
+      assert.deepEqual((await control(home, "/devices")).devices, []);
+      assert.equal((await desktop.status()).agent, null);
+      assert.equal((await desktop.forward(...page("/status"))).status, 409);
+
+      // A device the Agent removed hears why when it next tries.
+      const second = await promisify(execFile)(process.execPath, [cli, "pair"], { env });
+      const pairing = desktop.pair(second.stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0]);
+      const request2 = await waitFor(async () => (await control(home, "/devices")).request);
+      await control(home, "/pairing/answer", "POST", { id: request2.id, allow: true });
+      await pairing;
+      const [device] = (await control(home, "/devices")).devices;
+      await control(home, `/devices/${device.id}`, "DELETE");
+      await waitFor(async () => (await desktop.status()).agent.closed);
+      const refused = await desktop.forward(...page("/status"));
+      assert.equal(refused.status, 502);
+      assert.match((await refused.json()).error, /没有配对，或已被移除/);
+
+      // A refused pairing says so, and leaves no Agent recorded.
+      desktop.close();
+      desktop = host();
+      await desktop.forget();
+      const third = await promisify(execFile)(process.execPath, [cli, "pair"], { env });
+      const denied = assert.rejects(
+        desktop.pair(third.stdout.match(/^formicand-agent:\/\/pair\?\S+$/m)[0]),
+        /拒绝了这次配对/
+      );
+      const request3 = await waitFor(async () => (await control(home, "/devices")).request);
+      await control(home, "/pairing/answer", "POST", { id: request3.id, allow: false });
+      await denied;
+      assert.equal((await desktop.status()).agent, null);
+    } finally {
+      desktop.close();
+      service.child.kill("SIGTERM");
+      await service.exited;
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+test("a device key is not made without a working system key store", async () => {
+  const root = await shortRoot();
+  try {
+    const storage = fakeStorage();
+    storage.available = false;
+    const desktop = createPersonalAgentHost({ userData: root, appRoot: process.cwd(), storage });
+    await assert.rejects(desktop.identity(), /系统密钥存储不可用/);
+    // Linux reports working encryption with a fixed key when there is no keyring.
+    storage.available = true;
+    const linux = createPersonalAgentHost({
+      userData: root,
+      appRoot: process.cwd(),
+      storage,
+      linuxKeyring: true
+    });
+    await assert.rejects(linux.identity(), /系统密钥存储不可用/);
+    await assert.rejects(desktop.pair("formicand-agent://pair?v=1"), /公钥不完整/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("only a request with the window's capability reaches the personal Agent route", async () => {
+  const transport = createSessionTransport({ getSelected: () => undefined, requestToken: () => undefined });
+  const nonce = transport.rotate();
+  const forwarded = [];
+  const handler = createBundledWebHandler({
+    root: "/nonexistent",
+    getOrigin: () => "http://127.0.0.1:4100",
+    fetch: () => Promise.resolve(new Response("network")),
+    route: personalAgentRoute({
+      verify: (request) => transport.verify(request),
+      forward: (_request, url) => {
+        forwarded.push(url.pathname);
+        return new Response("agent");
+      }
+    })
+  });
+  const get = (path, headers = {}) => handler(new Request(`http://127.0.0.1:4100${path}`, { headers }));
+  assert.equal((await get("/personal-agent/status")).status, 403);
+  assert.equal(
+    (await get("/personal-agent/status", { "x-formicand-desktop-nonce": "0".repeat(64) })).status,
+    403
+  );
+  assert.equal(
+    await (await get("/personal-agent/status", { "x-formicand-desktop-nonce": nonce })).text(),
+    "agent"
+  );
+  // Other origins and paths go on as before.
+  assert.equal(
+    await (await handler(new Request("http://127.0.0.1:9/personal-agent/status"))).text(),
+    "network"
+  );
+  assert.equal(await (await get("/api/x")).text(), "network");
+  assert.equal(await (await get("/personal-agentx")).text(), "network");
+  assert.equal((await get("/personal-agent")).status, 403);
+  assert.deepEqual(forwarded, ["/personal-agent/status"]);
+});
+
+test("a record or key that can no longer be used is set aside by a reset", async () => {
+  const root = await shortRoot();
+  try {
+    const storage = fakeStorage();
+    let retries = 0;
+    storage.retry = () => (retries += 1);
+    const desktop = createPersonalAgentHost({ userData: root, appRoot: process.cwd(), storage });
+    const { fingerprint } = await desktop.identity();
+    // A helper that failed earlier is started again before the key is first used.
+    assert.equal(retries, 1);
+
+    // The system store no longer opens the key, as after a keychain reset.
+    const later = createPersonalAgentHost({ userData: root, appRoot: process.cwd(), storage });
+    storage.decryptString = () => Promise.reject(new Error("bad decrypt"));
+    await assert.rejects(later.identity(), /已无法解密，请重置这台设备的配对/);
+    await later.reset();
+    storage.decryptString = (bytes) => Promise.resolve(bytes.toString().slice("sealed:".length));
+    assert.notEqual((await later.identity()).fingerprint, fingerprint);
+    assert.equal((await readdir(root)).filter((name) => name.includes(".reset-")).length, 1);
+
+    // A damaged record says so in the status instead of failing it.
+    await writeFile(join(root, "personal-agent.json"), "{");
+    const status = await later.status();
+    assert.match(status.problem, /已损坏，请重置/);
+    await later.reset();
+    assert.deepEqual(await later.status(), { device: null, agent: null, pairing: false });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

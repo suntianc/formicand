@@ -35,7 +35,13 @@ const documentPolicy = [
   "frame-ancestors 'none'"
 ].join("; ");
 
-function createBundledWebHandler({ root, getOrigin, fetch, authorizeRequest = (request) => request }) {
+function createBundledWebHandler({
+  root,
+  getOrigin,
+  fetch,
+  authorizeRequest = (request) => request,
+  route = () => undefined
+}) {
   return async (request) => {
     const url = new URL(request.url);
     let origin;
@@ -45,6 +51,9 @@ function createBundledWebHandler({ root, getOrigin, fetch, authorizeRequest = (r
     } catch {
       return fetch(authorizeRequest(request), { bypassCustomProtocolHandlers: true });
     }
+    // Paths the host answers itself on the selected origin, such as the personal Agent's.
+    const routed = url.origin === origin ? route(request, url) : undefined;
+    if (routed) return routed;
     const document = url.pathname === "/" || url.pathname === "/index.html";
     const asset =
       url.pathname === "/app.js" || url.pathname === "/styles.css" || url.pathname.startsWith("/assets/");
@@ -84,10 +93,10 @@ function createBundledWebHandler({ root, getOrigin, fetch, authorizeRequest = (r
   };
 }
 
-function installBundledWeb({ session, net, root, getOrigin, authorizeRequest }) {
+function installBundledWeb({ session, net, root, getOrigin, authorizeRequest, route }) {
   session.protocol.handle(
     "http",
-    createBundledWebHandler({ root, getOrigin, authorizeRequest, fetch: net.fetch.bind(net) })
+    createBundledWebHandler({ root, getOrigin, authorizeRequest, route, fetch: net.fetch.bind(net) })
   );
 }
 
