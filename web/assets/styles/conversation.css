@@ -209,7 +209,9 @@ html[data-theme] .composer :is(.send-button, .stop-button) {
   border-radius: 50%;
 }
 /* Nothing to send yet: the key rests on a quiet fill. */
-html[data-theme] .composer:has(#composer-input:placeholder-shown):not(:has(.attachment-chip)) .send-button {
+html[data-theme]
+  .composer:has(:is(#composer-input, #personal-agent-input):placeholder-shown):not(:has(.attachment-chip))
+  .send-button {
   border-color: transparent;
   background: var(--color-surface-3);
   color: var(--color-text-3);

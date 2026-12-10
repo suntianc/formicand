@@ -7,7 +7,9 @@
       content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
     />
     <title>Formicand Agent</title>
+    <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="window.css" />
+    <script src="presets.js" defer></script>
     <script src="window.js" defer></script>
   </head>
   <body>
@@ -30,6 +32,24 @@
         <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
       </symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24">
+        <rect width="16" height="16" x="4" y="4" rx="2" />
+        <rect width="6" height="6" x="9" y="9" rx="1" />
+        <path d="M15 2v2" />
+        <path d="M15 20v2" />
+        <path d="M2 15h2" />
+        <path d="M2 9h2" />
+        <path d="M20 15h2" />
+        <path d="M20 9h2" />
+        <path d="M9 2v2" />
+        <path d="M9 20v2" />
+      </symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24">
+        <path d="M12 22v-5" />
+        <path d="M9 8V2" />
+        <path d="M15 8V2" />
+        <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+      </symbol>
       <symbol id="i-smartphone" viewBox="0 0 24 24">
         <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
         <path d="M12 18h.01" />
@@ -207,16 +227,32 @@
     <main id="model" class="page" role="tabpanel" aria-labelledby="tab-model" hidden>
       <p id="model-banner" class="banner"></p>
       <form id="model-form" class="card form" novalidate>
-        <div class="field">
-          <span class="label" id="api-label">接口格式</span>
-          <div class="segments" role="radiogroup" aria-labelledby="api-label">
-            <button type="button" role="radio" data-api="openai-completions">Chat Completions</button>
-            <button type="button" role="radio" data-api="openai-responses">Responses</button>
-            <button type="button" role="radio" data-api="anthropic-messages">Anthropic</button>
+        <div class="provider">
+          <span id="provider-logo" class="logo" aria-hidden="true"></span>
+          <select id="preset" aria-label="供应商"></select>
+        </div>
+        <div class="field" data-field="apiKey">
+          <div class="label-row">
+            <label class="label" for="api-key">API Key</label>
+            <span id="key-store" class="key-store"
+              ><svg class="icon"><use href="#i-lock" /></svg><span></span
+            ></span>
           </div>
+          <div class="input-row">
+            <div class="input key">
+              <input id="api-key" class="mono" type="password" spellcheck="false" autocomplete="off" />
+              <button id="reveal" type="button" class="reveal" aria-label="显示 Key">
+                <svg class="icon"><use href="#i-eye" /></svg>
+              </button>
+            </div>
+            <button id="list" type="button" class="secondary">
+              <svg class="icon"><use href="#i-plug" /></svg>检查
+            </button>
+          </div>
+          <span class="field-error" hidden></span>
         </div>
         <label class="field" data-field="baseUrl">
-          <span class="label">模型地址</span>
+          <span class="label">API 地址</span>
           <span class="input">
             <input
               id="base-url"
@@ -228,28 +264,24 @@
           /></span>
           <span class="field-error" hidden></span>
         </label>
+        <div class="field" data-field="api">
+          <span class="label" id="api-label">接口格式</span>
+          <div class="segments" role="radiogroup" aria-labelledby="api-label">
+            <button type="button" role="radio" data-api="openai-completions">Chat Completions</button>
+            <button type="button" role="radio" data-api="openai-responses">Responses</button>
+            <button type="button" role="radio" data-api="anthropic-messages">Anthropic Messages</button>
+          </div>
+          <span class="field-error" hidden></span>
+        </div>
         <label class="field" data-field="model">
-          <span class="label">模型名称</span>
+          <span class="label">模型</span>
           <span class="input">
             <input id="model-name" class="mono" spellcheck="false" autocomplete="off" placeholder="gpt-5.4"
           /></span>
           <span class="field-error" hidden></span>
         </label>
-        <div class="field" data-field="apiKey">
-          <div class="label-row">
-            <label class="label" for="api-key">API Key</label>
-            <span id="key-store" class="key-store"
-              ><svg class="icon"><use href="#i-lock" /></svg><span></span
-            ></span>
-          </div>
-          <div class="input key">
-            <input id="api-key" class="mono" type="password" spellcheck="false" autocomplete="off" />
-            <button id="reveal" type="button" class="reveal" aria-label="显示 Key">
-              <svg class="icon"><use href="#i-eye" /></svg>
-            </button>
-          </div>
-          <span class="field-error" hidden></span>
-        </div>
+        <div id="models" class="models" role="listbox" aria-label="模型列表" hidden></div>
+        <p id="models-note" class="models-note" hidden></p>
       </form>
       <footer class="actions">
         <span id="saved" class="saved" hidden

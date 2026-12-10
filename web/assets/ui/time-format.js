@@ -1,4 +1,4 @@
-import { ui } from "./language.js";
+import { language, ui } from "./language.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -32,4 +32,32 @@ export function formatStamp(value, mode = "relative", now = Date.now()) {
   if (delta < DAY) return ui`${Math.floor(delta / HOUR)} 小时前`;
   if (delta < 30 * DAY) return ui`${Math.floor(delta / DAY)} 天前`;
   return absolute(date);
+}
+
+const replyClock = new Intl.DateTimeFormat(language, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
+const replyDay = new Intl.DateTimeFormat(language, { month: "short", day: "numeric" });
+const replyFull = new Intl.DateTimeFormat(language, {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  weekday: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23"
+});
+
+/** 18:50 today; the day too once it is not today. */
+export function replyTime(timestamp, now = new Date()) {
+  const when = new Date(timestamp);
+  const today = when.toDateString() === now.toDateString();
+  return {
+    short: today ? replyClock.format(when) : `${replyDay.format(when)} ${replyClock.format(when)}`,
+    full: replyFull.format(when),
+    iso: when.toISOString()
+  };
 }

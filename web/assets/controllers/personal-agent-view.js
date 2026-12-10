@@ -2,8 +2,12 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { renderMarkdown } from "../markdown.js";
+import { projectLiveActivity } from "../activity.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
+import { confirmCopied, copyText } from "../ui/code-blocks.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
+import { replyTime } from "../ui/time-format.js";
+import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
 import { upgradeNeeded } from "./personal-agent-client.js";
 import {
@@ -26,14 +30,18 @@ export function agentName(agent) {
   return agent.host.split(".")[0] || agent.host;
 }
 
-/** Turns built from kept events and the live stream, in the order their messages arrived. */
+/**
+ * Turns built from kept events and the live stream, in the order their
+ * messages arrived. Each turn holds its steps as the Agent recorded them from
+ * Pi, in the shape Formicand's own conversation reads.
+ */
 export function createTurns() {
   const turns = new Map();
   let lastSeq = 0;
   const turn = (id) => {
     let found = turns.get(id);
     if (!found) {
-      found = { id, message: null, items: [], streaming: "", settled: false };
+      found = { id, message: null, events: [], errors: [], settled: false, settledAt: null, stopped: false };
       turns.set(id, found);
     }
     return found;
@@ -53,27 +61,27 @@ export function createTurns() {
       const current = turn(event.id);
       if (event.type === "message")
         current.message = { text: event.text, via: event.source?.via, at: event.at, pending: false };
-      else if (event.type === "text") {
-        // A turn's reply can be kept before its last pieces arrive from a stream that was replayed.
+      else if (event.type === "activity") {
+        // A stream replayed after its turn was kept can still send the pieces it had.
         if (current.settled) return false;
-        current.streaming += event.delta;
-      } else if (event.type === "reply") {
-        current.items.push({ kind: "reply", text: event.text });
-        current.streaming = "";
-      } else if (event.type === "tool")
-        current.items.push({ kind: "tool", name: event.name, target: event.target });
-      else if (event.type === "notice") current.items.push({ kind: "notice", text: event.text });
-      else if (event.type === "error") {
-        // A failed attempt's half-written reply is not part of what comes next.
-        current.items.push({ kind: "error", text: event.message });
-        current.streaming = "";
-      } else if (event.type === "settled") {
+        const record = { ...event.record, runId: current.id };
+        if (record.type === "message_end") {
+          // The message's ending holds all it said; the pieces that built it are not kept.
+          const start = current.events.findLastIndex((step) => step.type === "message_start");
+          current.events = current.events.filter(
+            (step, index) => index <= start || step.type !== "message_update"
+          );
+        }
+        current.events.push(record);
+      } else if (event.type === "error") current.errors.push(event.message);
+      else if (event.type === "settled") {
         current.settled = true;
-        current.streaming = "";
+        current.settledAt = event.at;
+        current.stopped = Boolean(event.stopped);
+        current.events = current.events.filter((step) => step.type !== "message_update");
       } else return false;
       return true;
     },
-    /** A message sent from here, shown until the Agent starts its turn. */
     /** Forget the oldest turns past a count, as the Agent's own record does. */
     trim(limit) {
       for (const id of turns.keys()) {
@@ -81,6 +89,7 @@ export function createTurns() {
         turns.delete(id);
       }
     },
+    /** A message sent from here, shown until the Agent starts its turn. */
     sent(id, text) {
       const current = turn(id);
       current.message ??= { text, via: "client", at: new Date().toISOString(), pending: true };
@@ -92,53 +101,90 @@ export function createTurns() {
   };
 }
 
-function turnMarkup(turn) {
-  const parts = [];
-  const message = turn.message;
-  // An answer to a proposal is the program's note to the brain; the card already showed it.
-  if (message && message.via !== "confirmation")
-    parts.push(
-      `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="pa-user:${esc(turn.id)}"><div class="message-copy"><div class="user-message-bubble"><div class="markdown-body"><div class="user-text">${esc(message.text.replace(/\s+$/, ""))}</div></div></div></div></article>`
-    );
-  const tools = [];
-  const flushTools = (key) => {
-    if (!tools.length) return;
-    parts.push(
-      `<div class="pa-tools" data-view-key="pa-tools:${esc(turn.id)}:${key}">${tools
-        .map(
-          (tool) =>
-            `<div class="pa-tool">${icon("terminal")}<span class="pa-tool-name">${esc(tool.name)}</span>${tool.target ? `<span class="pa-tool-target">${esc(tool.target)}</span>` : ""}</div>`
-        )
-        .join("")}</div>`
-    );
-    tools.length = 0;
-  };
-  turn.items.forEach((item, index) => {
-    if (item.kind === "tool") {
-      tools.push(item);
-      return;
-    }
-    flushTools(index);
-    if (item.kind === "reply")
-      parts.push(
-        `<article class="chat-message main" data-view-key="pa-reply:${esc(turn.id)}:${index}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(item.text, { genui: true })}</div></div></article>`
-      );
-    else
-      parts.push(
-        `<div class="pa-note${item.kind === "error" ? " is-error" : ""}" data-view-key="pa-note:${esc(turn.id)}:${index}" role="${item.kind === "error" ? "alert" : "status"}">${icon(item.kind === "error" ? "circle-alert" : "info")}<span>${esc(item.text)}</span></div>`
-      );
+/** The key a turn's steps go by, which the open state of its rows hangs on. */
+const turnKey = (id) => `pa:${id}`;
+
+/**
+ * A turn drawn as Formicand draws a round: the owner's message, the steps
+ * folded into rows of what was done (open to read each one), Formicand's
+ * thinking mark while it works, and the reply with its copy action.
+ */
+function createTurnView({ isHistoryOpen, isActivityOpen }) {
+  let detail = null;
+  // A reply's view (```ui) draws only in the personal Agent's conversation.
+  const markdown = (source, options = {}) =>
+    renderMarkdown(source, { linkify: true, genui: true, ...options });
+  const { renderLiveActivity, renderThinkingPlaceholder } = createConversationActivityView({
+    markdown,
+    activityContext: () => ({ taskId: undefined, detail }),
+    isHistoryOpen,
+    isActivityOpen
   });
-  flushTools("end");
-  if (turn.streaming)
-    parts.push(
-      // Keyed as the reply it becomes, so a view drawn while streaming stays when it settles.
-      `<article class="chat-message main is-streaming" data-view-key="pa-reply:${esc(turn.id)}:${turn.items.length}"><div class="message-copy"><div class="markdown-body">${renderMarkdown(turn.streaming, { genui: true, streaming: true })}</div></div></article>`
+
+  const replyActions = (text, at, latest) => {
+    const time = at ? replyTime(Date.parse(at)) : undefined;
+    return `<div class="reply-actions${latest ? " is-latest" : ""}" role="toolbar" aria-label="${esc(ui("回复操作"))}"><button type="button" class="reply-action" data-pa-copy title="${esc(ui("复制回复"))}" aria-label="${esc(ui("复制回复"))}">${icon("copy")}</button>${
+      time
+        ? `<span class="reply-time" tabindex="0"><time datetime="${esc(time.iso)}">${esc(time.short)}</time><span class="reply-time-full" role="tooltip">${esc(time.full)}</span></span>`
+        : ""
+    }</div>`;
+  };
+
+  return (turn, latest) => {
+    const parts = [];
+    const message = turn.message;
+    const key = turnKey(turn.id);
+    // An answer to a proposal is the program's note to the brain; the card already showed it.
+    if (message && message.via !== "confirmation")
+      parts.push(
+        `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="${esc(`${key}:user`)}"><div class="message-copy"><div class="user-message-bubble"><div class="markdown-body"><div class="user-text">${esc(message.text.replace(/\s+$/, ""))}</div></div></div></div></article>`
+      );
+    const active = !turn.settled && Boolean(message) && !message.pending;
+    if (!active && !turn.settled) return parts.join("");
+    // The turn's own start and end, as a run's ledger gives them, so its fold says how long it took.
+    const started = turn.events[0]?.occurredAt ?? message?.at;
+    detail = {
+      events: [
+        ...(started ? [{ type: "main.turn_started", runId: turn.id, occurredAt: started }] : []),
+        ...(turn.settledAt
+          ? [{ type: "main.run_completed", runId: turn.id, occurredAt: turn.settledAt }]
+          : [])
+      ]
+    };
+    const interrupted = turn.stopped || turn.errors.length > 0;
+    const finalText = turn.settled
+      ? (projectLiveActivity(turn.events).turns.at(-1)?.answer?.trim() ?? "")
+      : "";
+    const hasFinal = Boolean(finalText) && !interrupted;
+    const { markup: workflow } = renderLiveActivity(
+      turn.events,
+      active,
+      hasFinal,
+      finalText,
+      false,
+      key,
+      turn.errors.length > 0,
+      true,
+      turn.stopped ? {} : undefined
     );
-  else if (!turn.settled && message && !message.pending)
-    parts.push(
-      `<div class="pa-working" data-view-key="pa-working:${esc(turn.id)}"><formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("正在处理"))}"></formicand-spinner></div>`
-    );
-  return parts.join("");
+    if (active)
+      parts.push(
+        `<article class="chat-message main" data-view-key="${esc(`${key}:response`)}" data-answer-kind="pending" aria-busy="true"><div class="message-copy">${workflow || renderThinkingPlaceholder(key)}</div></article>`
+      );
+    else {
+      parts.push(workflow);
+      if (hasFinal)
+        parts.push(
+          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy"><div class="markdown-body">${markdown(finalText)}</div>${replyActions(finalText, turn.settledAt, latest)}</div></article>`
+        );
+    }
+    for (const [index, reason] of turn.errors.entries())
+      parts.push(
+        `<div class="request-error" role="alert" data-view-key="${esc(`${key}:error:${index}`)}"><div class="run-error-head">${icon("circle-alert")}<strong>${esc(ui("这一轮没有完成"))}</strong></div><div class="run-error-detail"><p>${esc(reason)}</p></div></div>`
+      );
+    detail = null;
+    return parts.join("");
+  };
 }
 
 /**
@@ -195,6 +241,17 @@ export function createPersonalAgentView({
   /** Rendered settled turns, so streaming re-renders only the turn in progress. */
   const settledMarkup = new Map();
   let paintQueued = false;
+  /** Which folds and rows the owner opened, by key; their bodies are drawn only while open. */
+  const historyOpen = new Map();
+  const activityOpen = new Map();
+  const turnMarkup = createTurnView({
+    isHistoryOpen: (key) => {
+      if (historyOpen.has(key)) return historyOpen.get(key);
+      for (const [opened, open] of activityOpen) if (open && opened.startsWith(`${key}:`)) return true;
+      return false;
+    },
+    isActivityOpen: (key) => Boolean(activityOpen.get(key))
+  });
 
   const paired = () => Boolean(status?.agent);
 
@@ -217,7 +274,7 @@ export function createPersonalAgentView({
     const pending = proposals.size;
     reconcileMarkup(
       sidebar,
-      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agent.host ?? "127.0.0.1")}"><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span><span class="project-name">${esc(name)}</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="personal Agent 设置" title="personal Agent 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="personal Agent 的对话"><div class="conversation-row" data-view-key="pa-main"><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
+      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agent.host ?? "127.0.0.1")}"><span class="project-disclosure"><span class="project-folder pa-dot-box"><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">${esc(name)}</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="personal Agent 设置" title="personal Agent 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="personal Agent 的对话"><div class="conversation-row" data-view-key="pa-main"><span class="conversation-indent" aria-hidden="true"></span><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
     );
   }
 
@@ -356,15 +413,17 @@ export function createPersonalAgentView({
     paintQueued = false;
     const near = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     const parts = [];
+    const last = [...turns.turns.keys()].at(-1);
     for (const turn of turns.turns.values()) {
+      const latest = turn.id === last;
       if (turn.settled) {
-        let markup = settledMarkup.get(turn.id);
-        if (markup === undefined) {
-          markup = turnMarkup(turn);
-          settledMarkup.set(turn.id, markup);
+        let cached = settledMarkup.get(turn.id);
+        if (cached?.latest !== latest) {
+          cached = { latest, markup: turnMarkup(turn, latest) };
+          settledMarkup.set(turn.id, cached);
         }
-        parts.push(markup);
-      } else parts.push(turnMarkup(turn));
+        parts.push(cached.markup);
+      } else parts.push(turnMarkup(turn, latest));
     }
     reconcileMarkup(
       list,
@@ -374,6 +433,34 @@ export function createPersonalAgentView({
     );
     if (near) list.scrollTop = list.scrollHeight;
   }
+  // Opening a fold or a row draws what it holds; `toggle` does not bubble, so it is caught on the way down.
+  list.addEventListener(
+    "toggle",
+    (event) => {
+      const node = event.target;
+      if (node.tagName !== "DETAILS") return;
+      const history = node.dataset.historyKey;
+      const activity = node.dataset.activityKey;
+      const states = history ? historyOpen : activity ? activityOpen : null;
+      if (!states) return;
+      const key = history ?? activity;
+      if (Boolean(states.get(key)) === node.open) return;
+      states.set(key, node.open);
+      settledMarkup.delete(key.split(":")[1]);
+      schedulePaint();
+    },
+    true
+  );
+  list.addEventListener("click", async (event) => {
+    const button = event.target.closest?.("[data-pa-copy]");
+    if (!button) return;
+    // The reply as it was written, Markdown and all, as Formicand copies its own.
+    const id = button.closest(".chat-message.main")?.dataset.viewKey?.split(":")[1];
+    const turn = id && turns.turns.get(id);
+    const text = turn ? (projectLiveActivity(turn.events).turns.at(-1)?.answer?.trim() ?? "") : "";
+    if (await copyText(text)) confirmCopied(button);
+    else showToast(ui("当前环境不支持复制"));
+  });
   const schedulePaint = () => {
     // Closed, the conversation is only kept; opening it paints it whole.
     if (paintQueued || !opened) return;
@@ -427,14 +514,34 @@ export function createPersonalAgentView({
     paintProposals();
   }
 
+  let sending = false;
+  /** A stop asked for, until the turn it stops settles. */
+  let stopping = false;
+  /**
+   * The composer's one key, as Formicand's: send, which rests on a quiet fill
+   * while nothing is typed; while a turn runs and nothing is typed, stop. A
+   * message typed meanwhile is sent to wait for the turn.
+   */
   function paintComposer() {
-    const busy = Boolean(brain?.busy);
-    stopButton.hidden = !busy;
-    sendButton.disabled =
-      !input.value.trim() || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
+    if (!brain?.busy) stopping = false;
+    const showStop = stopping || (Boolean(brain?.busy) && !input.value.trim());
+    stopButton.hidden = !showStop;
+    stopButton.disabled = stopping;
+    stopButton.setAttribute("aria-busy", String(stopping));
+    stopButton.setAttribute("aria-label", stopping ? ui("正在停止") : ui("停止"));
+    stopButton.title = stopping ? ui("正在停止…") : ui("停止（Esc）");
+    sendButton.hidden = showStop;
+    sendButton.setAttribute("aria-busy", String(sending));
+    sendButton.disabled = sending || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
+    sendButton.title = sending ? ui("正在发送…") : ui("发送（Enter）");
   }
   input.addEventListener("input", paintComposer);
   input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !stopButton.hidden && !stopping) {
+      event.preventDefault();
+      stop();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     form.requestSubmit();
@@ -443,17 +550,26 @@ export function createPersonalAgentView({
     event.preventDefault();
     void send();
   });
-  stopButton.addEventListener("click", () => {
-    client.request("/brain/stop", { method: "POST" }).catch((error) => showToast(error.message));
-  });
+  function stop() {
+    stopping = true;
+    paintComposer();
+    client.request("/brain/stop", { method: "POST" }).catch((error) => {
+      stopping = false;
+      paintComposer();
+      showToast(error.message);
+    });
+  }
+  stopButton.addEventListener("click", stop);
 
   async function send() {
     const text = input.value;
     if (!text.trim() || sendButton.disabled) return;
-    sendButton.disabled = true;
+    sending = true;
+    paintComposer();
     try {
       if ((await post(text)) && input.value === text) input.value = "";
     } finally {
+      sending = false;
       paintComposer();
     }
   }
@@ -556,7 +672,9 @@ export function createPersonalAgentView({
       const seen = early.findLastIndex(
         (value) => typeof value.seq === "number" && value.seq <= turns.lastSeq
       );
-      const replay = early.splice(0).filter((value, index) => index > seen || value.type !== "text");
+      const replay = early
+        .splice(0)
+        .filter((value, index) => index > seen || value.type !== "activity" || typeof value.seq === "number");
       loaded = true;
       for (const value of replay) event(value);
       offline = null;

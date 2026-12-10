@@ -10,6 +10,7 @@ import { envelope, type MessageSource } from "./incoming.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { brainLaunch, brainModel } from "./launch.js";
+import { activityRecord, type ActivityRecord } from "./activity.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 import { Transcript, type KeptEvent, type TurnEvent } from "./transcript.js";
 
@@ -28,11 +29,12 @@ export interface BrainStatus {
 }
 
 /**
- * What subscribers see: the brain's state, the reply as it is written, and
- * each message's turn by message id, numbered as the transcript keeps it.
+ * What subscribers see: the brain's state, the pieces of a message as it is
+ * written (unnumbered: the message's kept ending replaces them), and each
+ * message's turn by message id, numbered as the transcript keeps it.
  */
 export type BrainEvent =
-  ({ type: "state" } & BrainStatus) | { type: "text"; id: string; delta: string } | KeptEvent;
+  ({ type: "state" } & BrainStatus) | { type: "activity"; id: string; record: ActivityRecord } | KeptEvent;
 
 interface Waiting {
   id: string;
@@ -54,27 +56,6 @@ const LAST_RETRY_MS = 5 * 60_000;
 const STABLE_MS = 60_000;
 const STOP_GRACE_MS = 10_000;
 const STDERR_TAIL = 4_000;
-const TOOL_TARGET_CHARS = 200;
-
-/** What a tool call works on, in one line: its command, path or pattern. */
-function toolTarget(args: unknown): string {
-  const fields = (args ?? {}) as Record<string, unknown>;
-  const value = [fields.command, fields.path, fields.pattern].find((item) => typeof item === "string");
-  const line = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-  return line.length > TOOL_TARGET_CHARS ? `${line.slice(0, TOOL_TARGET_CHARS)}…` : line;
-}
-
-function assistantText(message: Record<string, unknown>): string {
-  const content = message.content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((block): block is { type: "text"; text: string } => {
-      const value = block as { type?: unknown; text?: unknown };
-      return value.type === "text" && typeof value.text === "string";
-    })
-    .map((block) => block.text)
-    .join("");
-}
 
 /**
  * The brain: one Pi process with one long session, which every message joins
@@ -88,6 +69,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private problem: string | undefined;
   private readonly queue: Waiting[] = [];
   private current: Waiting | undefined;
+  /** The turn the owner asked to stop, until it settles. */
+  private stopping: string | undefined;
   private retryMs = FIRST_RETRY_MS;
   private retryTimer: NodeJS.Timeout | undefined;
   private reloadAfterTurn = false;
@@ -208,9 +191,10 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     this.rpc = undefined;
     const lost = this.current;
     this.current = undefined;
+    this.stopping = undefined;
     if (lost) {
       this.keep({ type: "error", id: lost.id, message: reason });
-      this.keep({ type: "settled", id: lost.id });
+      this.keep({ type: "settled", id: lost.id, at: new Date().toISOString() });
     }
     if (this.closing) {
       this.setState("stopped");
@@ -263,6 +247,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       text: next.text,
       at: next.at.toISOString()
     });
+    // Clients show the turn running (the sidebar's spinner, the stop key) from this state.
+    this.publish({ type: "state", ...this.status() });
     rpc.command("prompt", { message: envelope(next.text, next.source, next.at) }).then(
       (data) => {
         // A prompt Pi handled itself starts no run and never settles.
@@ -283,7 +269,9 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private settled(id: string) {
     if (this.current?.id !== id) return;
     this.current = undefined;
-    this.keep({ type: "settled", id });
+    const stopped = this.stopping === id;
+    this.stopping = undefined;
+    this.keep({ type: "settled", id, at: new Date().toISOString(), ...(stopped ? { stopped: true } : {}) });
     if (this.reloadAfterTurn) {
       this.stopChild();
       return;
@@ -299,34 +287,21 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       return;
     }
     if (!current) return;
-    if (record.type === "message_update") {
-      const update = record.assistantMessageEvent as { type?: unknown; delta?: unknown } | undefined;
-      if (update?.type === "text_delta" && typeof update.delta === "string")
-        this.publish({ type: "text", id: current.id, delta: update.delta });
-    } else if (record.type === "tool_execution_start") {
+    if (record.type === "agent_settled") {
+      this.settled(current.id);
+      return;
+    }
+    const activity = activityRecord(record);
+    if (!activity) return;
+    if (activity.keep) this.keep({ type: "activity", id: current.id, record: activity.record });
+    else this.publish({ type: "activity", id: current.id, record: activity.record });
+    const message = record.message as Record<string, unknown> | undefined;
+    if (record.type === "message_end" && message?.role === "assistant" && message.stopReason === "error")
       this.keep({
-        type: "tool",
+        type: "error",
         id: current.id,
-        name: String(record.toolName),
-        target: toolTarget(record.args)
+        message: typeof message.errorMessage === "string" ? message.errorMessage : "模型请求失败"
       });
-    } else if (record.type === "message_end") {
-      const message = record.message as Record<string, unknown>;
-      if (message.role !== "assistant") return;
-      if (message.stopReason === "error") {
-        const reason = typeof message.errorMessage === "string" ? message.errorMessage : "模型请求失败";
-        this.keep({ type: "error", id: current.id, message: reason });
-        return;
-      }
-      const text = assistantText(message);
-      if (text) this.keep({ type: "reply", id: current.id, text });
-    } else if (record.type === "auto_retry_start") {
-      this.keep({
-        type: "notice",
-        id: current.id,
-        text: `模型请求失败，第 ${String(record.attempt)} 次重试：${String(record.errorMessage)}`
-      });
-    } else if (record.type === "agent_settled") this.settled(current.id);
   }
 
   /**
@@ -336,6 +311,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   async stop(): Promise<{ stopped: boolean }> {
     const rpc = this.rpc;
     if (!this.current || !rpc) return { stopped: false };
+    this.stopping = this.current.id;
     await rpc.command("abort");
     return { stopped: true };
   }

@@ -171,16 +171,22 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     FORMICAND_AGENT_LINK_PORT: "0",
     FORMICAND_AGENT_RELEASES_URL: `http://127.0.0.1:${releases.address().port}/releases`
   };
-  const model = await modelProtocolFixture("openai-completions", (body) => {
-    const last = body.messages.at(-1);
-    const text =
-      typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
-    if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
-    if (/画个图/.test(text))
-      return { text: `拖一拖看：\n\n\`\`\`ui\n${JSON.stringify(VIEW, null, 2)}\n\`\`\`` };
-    if (/我选了/.test(text)) return { text: "好，就按这个。" };
-    return { text: "**你好**，我在。" };
-  });
+  const model = await modelProtocolFixture(
+    "openai-completions",
+    (body) => {
+      const last = body.messages.at(-1);
+      if (last.role === "tool") return { text: "目录看完了" };
+      const text =
+        typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
+      if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
+      if (/画个图/.test(text))
+        return { text: `拖一拖看：\n\n\`\`\`ui\n${JSON.stringify(VIEW, null, 2)}\n\`\`\`` };
+      if (/我选了/.test(text)) return { text: "好，就按这个。" };
+      if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
+      return { text: "**你好**，我在。" };
+    },
+    { models: [{ id: "protocol-fixture" }, { id: "fixture-2", display_name: "Fixture Two" }] }
+  );
   let service = await startService(env);
   const host = createPersonalAgentHost({
     userData: join(root, "desktop"),
@@ -287,13 +293,28 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.getByRole("button", { name: "主会话" }).click();
     await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
-    await expect(conversation.locator(".chat-message.main")).toHaveText("你好，我在。");
+    await expect(conversation.locator(".chat-message.main .markdown-body")).toHaveText("你好，我在。");
+
+    // A turn that used a tool folds its steps as Formicand does; opened, it lists the command.
+    await input.fill("看看目录");
+    await input.press("Enter");
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("目录看完了", {
+      timeout: 30_000
+    });
+    const steps = conversation.locator(".execution-history").last();
+    await expect(steps.locator("summary")).toContainText("用时");
+    await steps.locator("summary").click();
+    await expect(steps.locator(".process-segment")).toContainText("运行了 1 条命令");
+    await steps.locator(".process-segment > summary").click();
+    await expect(steps.locator(".tool-step")).toContainText("查看文件列表");
 
     // A reply's view: the slider drives the number and the chart, an unknown part stays a note.
     await input.fill("画个图");
     await input.press("Enter");
     const view = conversation.locator(".genui-block .gu-root");
     await expect(view).toBeVisible({ timeout: 30_000 });
+    // The settled turn draws its reply as Formicand does, with its actions under it.
+    await expect(conversation.locator(".chat-message.main").last().locator(".reply-actions")).toBeVisible();
     const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
     const original = view.locator(".gu-metric", { hasText: "原值" }).locator(".gu-metric-value");
     await expect(metric).toHaveText("6%");
@@ -326,9 +347,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
     await expect(view.getByRole("button", { name: "再想想" })).toHaveCount(0);
     await expect(conversation.locator(".chat-message.user").last()).toHaveText("我选了 5%");
-    await expect(conversation.locator(".chat-message.main").last()).toHaveText("好，就按这个。", {
-      timeout: 30_000
-    });
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText(
+      "好，就按这个。",
+      {
+        timeout: 30_000
+      }
+    );
     await expect(view.locator(".gu-sent")).toHaveText("已选：就 5%");
     expect(blocked).toEqual([]);
 
@@ -350,11 +374,14 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await card.getByLabel("NOTES_TOKEN").fill("tok-1");
     await card.getByRole("button", { name: "批准" }).click();
     await expect(card).toBeHidden();
-    await expect(conversation.locator(".chat-message.main").last()).toHaveText("notes 已接好", {
-      timeout: 30_000
-    });
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText(
+      "notes 已接好",
+      {
+        timeout: 30_000
+      }
+    );
     // The program's note to the brain is not shown as the owner's words.
-    await expect(conversation.locator(".chat-message.user")).toHaveCount(3);
+    await expect(conversation.locator(".chat-message.user")).toHaveCount(4);
 
     // Leaving for a work conversation puts the work column back.
     await page.locator("#new-conversation").click();
@@ -377,9 +404,16 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const settings = page.locator('[data-settings-panel="personal-agent"]');
     await expect(settings).toContainText("端到端加密 · 已连接");
     await expect(settings.locator(".pa-device")).toContainText("当前设备");
-    await expect(settings.getByLabel("模型名称")).toHaveValue("protocol-fixture");
-    await expect(settings.getByLabel("API Key")).toHaveValue("");
-    await settings.getByLabel("模型名称").fill("fixture-2");
+    const modelName = settings.getByLabel("模型", { exact: true });
+    await expect(modelName).toHaveValue("protocol-fixture");
+    await expect(settings.getByRole("textbox", { name: /^API Key/ })).toHaveValue("");
+    // The check reads the provider's models with the saved key; picking one fills the name.
+    await settings.getByRole("button", { name: "检查", exact: true }).click();
+    const listed = settings.getByRole("listbox", { name: "模型列表" });
+    await expect(listed.getByRole("option")).toHaveCount(2);
+    await expect(listed.getByRole("option", { selected: true })).toContainText("protocol-fixture");
+    await listed.getByRole("option", { name: /Fixture Two/ }).click();
+    await expect(modelName).toHaveValue("fixture-2");
     await settings.getByRole("button", { name: "保存" }).click();
     await expect.poll(async () => (await control(home, "/model")).model.model).toBe("fixture-2");
 
@@ -448,7 +482,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
           app: "formicand-agent",
           version: "99.0.0",
           api: 1,
-          features: ["chat", "proposals", "model", "devices", "update", "local-join"]
+          features: ["chat", "proposals", "model", "model-list", "devices", "update", "local-join"]
         }
       })
     );

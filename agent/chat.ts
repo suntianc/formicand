@@ -1,6 +1,7 @@
 import { createInterface, type Interface } from "node:readline";
 import { Writable } from "node:stream";
 import { RequestInputError } from "../src/kit/request-input-error.js";
+import { toolTarget, type ActivityRecord } from "./brain/activity.js";
 import type { BrainEvent } from "./brain/brain.js";
 import { controlAddress, controlEvents, controlRequest } from "../src/kit/link/local.js";
 import { proposalCard } from "./proposal-card.js";
@@ -45,16 +46,28 @@ export async function chat(home: string, words: string[]) {
   // Events of a turn can arrive before the reply naming its id; they wait here.
   const early: Exclude<BrainEvent, { type: "state" }>[] = [];
   const pending = new Map<string, Proposal>();
+  /** One step of the turn: the reply as it is written, each tool on stderr, and retries. */
+  const step = (record: ActivityRecord) => {
+    if (record.type === "message_update") {
+      const update = record.assistantMessageEvent as { type?: unknown; delta?: unknown };
+      if (update.type !== "text_delta" || typeof update.delta !== "string") return;
+      process.stdout.write(update.delta);
+      if (turn) turn.streamed = true;
+    } else if (record.type === "tool_execution_start") {
+      const target = toolTarget(record.args);
+      console.error(`  › ${String(record.toolName)}${target ? `：${target}` : ""}`);
+    } else if (record.type === "message_end" && !turn?.streamed) {
+      const content = (record.message as { content?: { type: string; text?: string }[] }).content ?? [];
+      process.stdout.write(content.map((item) => (item.type === "text" ? (item.text ?? "") : "")).join(""));
+    } else if (record.type === "auto_retry_start")
+      console.error(
+        `\n（模型请求失败，第 ${String(record.attempt)} 次重试：${String(record.errorMessage)}）`
+      );
+  };
   /** Proposals the owner left for later in this chat. */
   const later = new Set<string>();
   const show = (event: BrainEvent) => {
-    if (event.type === "text") {
-      process.stdout.write(event.delta);
-      if (turn) turn.streamed = true;
-    } else if (event.type === "tool")
-      console.error(`  › ${event.name}${event.target ? `：${event.target}` : ""}`);
-    else if (event.type === "reply" && !turn?.streamed) process.stdout.write(event.text);
-    else if (event.type === "notice") console.error(`\n（${event.text}）`);
+    if (event.type === "activity") step(event.record);
     else if (event.type === "error") console.error(`\n出错了：${event.message}`);
     else if (event.type === "settled") {
       process.stdout.write("\n");

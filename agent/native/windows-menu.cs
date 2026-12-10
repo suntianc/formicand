@@ -429,7 +429,8 @@ sealed class PopupForm : Form
         }
         var types = new Dictionary<string, string>
         {
-            { ".html", "text/html" }, { ".css", "text/css" }, { ".js", "text/javascript" }, { ".svg", "image/svg+xml" }
+            { ".html", "text/html" }, { ".css", "text/css" }, { ".js", "text/javascript" }, { ".svg", "image/svg+xml" },
+            { ".woff2", "font/woff2" }
         };
         string type;
         if (!types.TryGetValue(Path.GetExtension(file).ToLowerInvariant(), out type)) type = "application/octet-stream";

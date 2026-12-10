@@ -151,10 +151,16 @@ test("the window reads, saves and tests the model through the service", async ()
     FORMICAND_AGENT_SECRET_STORE: "file",
     FORMICAND_AGENT_MODEL_CATALOG_URL: ""
   };
-  // A model service that refuses every key, and remembers which key it saw.
+  // A model service that lists two models and refuses every request, and remembers which key it saw.
   const seen = [];
   const models = createServer((request, response) => {
     seen.push(request.headers.authorization);
+    if (request.method === "GET" && request.url === "/v1/models") {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ data: [{ id: "m-1" }, { id: "m-2", display_name: "Model Two" }] }));
+      return;
+    }
     request.resume();
     response.writeHead(401, { "content-type": "application/json" }).end('{"error":"bad key"}');
   });
@@ -188,6 +194,17 @@ test("the window reads, saves and tests the model through the service", async ()
     assert.equal(tested.status, 400);
     assert.match(tested.body.error, /认证失败/);
     assert.deepEqual(seen, ["Bearer sk-window"]);
+    // The listing reads the provider's models with the saved key too.
+    const listed = await control(home, "POST", "/model/list", { baseUrl, api: "openai-completions" });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(
+      listed.body.models.map((model) => [model.id, model.name]),
+      [
+        ["m-1", undefined],
+        ["m-2", "Model Two"]
+      ]
+    );
+    assert.deepEqual(seen, ["Bearer sk-window", "Bearer sk-window"]);
     assert.equal((await control(home, "GET", "/model")).body.model.model, "m-2");
     assert.equal((await control(home, "PUT", "/model", "[]")).status, 400);
   } finally {

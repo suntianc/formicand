@@ -286,7 +286,9 @@ final class PageHandler: NSObject, WKURLSchemeHandler {
       respond(task, 404, "text/plain; charset=utf-8", Data("没有这个文件".utf8))
       return
     }
-    let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"]
+    let types = [
+      "html": "text/html", "css": "text/css", "js": "text/javascript", "svg": "image/svg+xml", "woff2": "font/woff2",
+    ]
     respond(task, 200, (types[file.pathExtension] ?? "application/octet-stream") + "; charset=utf-8", data)
   }
 

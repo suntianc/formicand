@@ -21,6 +21,8 @@ export async function cleanCompiled(root = repositoryRoot) {
       throw error;
     })) {
       const file = `${directory}/${entry.name}`;
+      // The pairing window is copied and generated whole by build-agent-host, not compiled.
+      if (file === "dist/agent/window") continue;
       if (entry.isDirectory()) await visit(file);
       else if (entry.isFile() && /(?:\.js|\.d\.ts)(?:\.map)?$/.test(file)) {
         const source = file.replace(/^dist\//, "").replace(/(?:\.js|\.d\.ts)(?:\.map)?$/, "");

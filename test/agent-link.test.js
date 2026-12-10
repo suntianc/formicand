@@ -281,6 +281,13 @@ test(
       });
       assert.equal(tested.status, 400);
       assert.equal(JSON.parse(tested.text).field, "apiKey");
+      const models = await linkRequest(link, {
+        method: "POST",
+        path: "/model/list",
+        body: { baseUrl: "https://elsewhere.example/v1", api: "openai-completions" }
+      });
+      assert.equal(models.status, 400);
+      assert.equal(JSON.parse(models.text).field, "apiKey");
       // Pairing stays with this machine.
       assert.equal((await linkRequest(link, { method: "POST", path: "/pairing" })).status, 404);
       assert.equal(
