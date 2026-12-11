@@ -101,11 +101,11 @@ html[data-theme] .conversation-sidebar .rail-item {
     background: var(--color-surface-3);
     color: var(--color-text);
   }
+  /* By the sidebar's id: the round entries above are matched by theirs. */
   html[data-theme]
     body.sidebar-collapsed
-    .conversation-sidebar
+    #conversation-sidebar
     :is(
-      #entry-observe[aria-selected="true"],
       .rail-item[aria-expanded="true"],
       .pa-heading[aria-current],
       .observe-views > .nav-item[aria-current="page"]
@@ -182,7 +182,7 @@ html[data-theme] .conversation-sidebar .rail-item {
   html[data-theme] body.sidebar-collapsed #rail-projects {
     order: var(--rail-order-projects, 5);
   }
-  html[data-theme] body.sidebar-collapsed #entry-observe {
+  html[data-theme] body.sidebar-collapsed :is(#entry-work, #entry-observe) {
     order: var(--rail-order-observe, 6);
   }
   html[data-theme] body.sidebar-collapsed #rail-more {
@@ -196,26 +196,26 @@ html[data-theme] .conversation-sidebar .rail-item {
       [data-rail-hidden~="queen"] .pa-sidebar,
       [data-rail-hidden~="pinned"] #rail-pinned,
       [data-rail-hidden~="projects"] #rail-projects,
-      [data-rail-hidden~="observe"] #entry-observe
+      [data-rail-hidden~="observe"] :is(#entry-work, #entry-observe)
     ),
   html[data-theme] body.sidebar-collapsed #rail-pinned:has(+ [hidden]) {
     display: none;
   }
 
-  /* In 观测 the rail holds both entries and 观测's views; work's own entries leave with its list. */
+  /* 工作 and 观测 share one place on the rail: the entry showing, which swaps to
+     the other when pressed. In 观测 the rail holds that entry and its views;
+     work's own entries leave with its list. */
   html[data-theme]
     body.sidebar-collapsed
     .app-layout:not([data-entry="observe"])
     .conversation-sidebar
-    #entry-work {
-    display: none;
-  }
+    #entry-observe,
   html[data-theme]
     body.sidebar-collapsed
     .app-layout[data-entry="observe"]
     .conversation-sidebar
     #entry-work {
-    order: 1;
+    display: none;
   }
   html[data-theme]
     body.sidebar-collapsed

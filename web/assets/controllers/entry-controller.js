@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { playMotion, reducedMotion } from "../ui/motion.js";
 
 /**
  * The two product entries and what each one remembers.
@@ -24,6 +25,38 @@ function restore(storage) {
   } catch {
     return { mode: "work", observeView: "overview" };
   }
+}
+
+/**
+ * The entry coming in eases into place: its panels slide a little from the side
+ * of the switch they came from (观测 sits after 工作) while fading in. Wrappers
+ * laid out without a box (the collapsed rail's) pass the motion to their items.
+ */
+function playSwitch(root, mode) {
+  // Outside a rendered page (the shell's unit tests) there is nothing to move.
+  if (typeof globalThis.getComputedStyle !== "function" || reducedMotion()) return;
+  const shift = mode === "observe" ? "12px" : "-12px";
+  const slide = [
+    { opacity: 0, transform: `translateX(${shift})` },
+    { opacity: 1, transform: "none" }
+  ];
+  const pop = [
+    { opacity: 0, transform: "scale(0.6)" },
+    { opacity: 1, transform: "none" }
+  ];
+  for (const panel of root.querySelectorAll(`[data-entry-panel="${mode}"]`)) {
+    if (panel.hidden) continue;
+    if (getComputedStyle(panel).display !== "contents") {
+      playMotion(panel, "entry", { frames: slide });
+      continue;
+    }
+    const items = panel.querySelectorAll(".observe-views > .nav-item, :scope > .rail-item");
+    for (const [index, item] of [...items].entries())
+      playMotion(item, "entry", { frames: pop, order: index + 1 });
+  }
+  const entry = root.querySelector(`[data-entry-mode="${mode}"]`);
+  if (entry && getComputedStyle(entry.parentElement).display === "contents")
+    playMotion(entry, "entry", { frames: pop });
 }
 
 export function createEntryController({ root, storage, onChange } = {}) {
@@ -59,8 +92,10 @@ export function createEntryController({ root, storage, onChange } = {}) {
   };
   const commit = (next) => {
     if (next.mode === state.mode && next.observeView === state.observeView) return;
+    const switched = next.mode !== state.mode;
     state = next;
     paint();
+    if (switched && root) playSwitch(root, state.mode);
     persist();
     onChange?.(state);
   };

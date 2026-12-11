@@ -138,12 +138,12 @@ const entryController = createEntryController({
     if (next.mode === "work") requirementPanel.render();
   }
 });
-// In the collapsed rail 观测 is a toggle: pressed again, it goes back to work.
+// The collapsed rail shows only the entry in use; pressed, it swaps to the other.
 for (const button of document.querySelectorAll("[data-entry-mode]"))
   button.addEventListener("click", () => {
     const mode = button.dataset.entryMode;
-    const again = sidebarRail.isRail() && mode === "observe" && entryController.state().mode === mode;
-    entryController.setMode(again ? "work" : mode);
+    const again = sidebarRail.isRail() && entryController.state().mode === mode;
+    entryController.setMode(again ? (mode === "work" ? "observe" : "work") : mode);
   });
 $(".entry-switch")?.addEventListener("keydown", (event) => {
   if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;

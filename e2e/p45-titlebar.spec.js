@@ -97,6 +97,8 @@ test("the title row names the project, the requirement and walks back and forwar
     await expect(page.getByRole("dialog", { name: "搜索对话" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.locator("#sidebar-toggle").click();
+    // The switch widens with the opening sidebar; press it once it has settled.
+    await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
     // Observation is read-only: its title row carries neither entry.
     await page.locator("#entry-observe").click();
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
@@ -142,30 +144,39 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(projects).toBeHidden();
     await page.mouse.move(700, 400);
 
-    // 观测 brings its views onto the rail and 范围 opens the scope beside it;
-    // 工作 (or 观测 pressed again) goes back.
+    // 工作 and 观测 share one place: the entry in use shows, and pressed it swaps.
+    // In 观测 the rail carries its views, and 范围 opens the scope beside it.
+    const work = page.locator("#entry-work");
     const observe = page.locator("#entry-observe");
-    await observe.click();
+    await expect(observe).toBeHidden();
+    await expect(work).toHaveAttribute("title", "切换到观测");
+    // The entry coming in eases into place.
+    const easing = await page.evaluate(() => {
+      document.querySelector("#entry-work").click();
+      return document.querySelector("#observe-entry").getAnimations().length;
+    });
+    expect(easing).toBeGreaterThan(0);
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
-    await expect(page.locator("#entry-work")).toBeVisible();
+    await expect(work).toBeHidden();
+    await expect(observe).toBeVisible();
     await expect(page.locator("#new-conversation")).toBeHidden();
     const runs = page.locator('.observe-views [data-observe-view="runs"]');
     await expect(runs).toBeVisible();
-    expect(Math.round((await runs.boundingBox()).width)).toBe(36);
+    // Its own width: the views pop in, scaled for a moment.
+    expect(await runs.evaluate((node) => node.offsetWidth)).toBe(36);
     await runs.click();
     await expect(runs).toHaveAttribute("aria-current", "page");
+    const fill = (node) => getComputedStyle(node).backgroundColor;
+    expect(await runs.evaluate(fill)).not.toBe("rgba(0, 0, 0, 0)");
     const scope = page.locator("[data-observe-scope-group]");
     await expect(scope).toBeHidden();
     await page.locator("#rail-scope").hover();
     await expect(scope).toBeVisible();
     await page.mouse.move(700, 400);
     await expect(scope).toBeHidden();
-    await page.locator("#entry-work").click();
-    await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
-    await observe.click();
-    await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
     await observe.click();
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
+    await expect(work).toBeVisible();
 
     // 更多 takes 搜索 off the rail and moves 观测 to its top; the rail keeps that.
     await page.locator("#rail-more").click();
@@ -179,13 +190,13 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     const top = async (selector) => (await page.locator(selector).boundingBox()).y;
-    expect(await top("#entry-observe")).toBeLessThan(await top("#new-conversation"));
+    expect(await top("#entry-work")).toBeLessThan(await top("#new-conversation"));
 
     await page.reload();
     await expect(page.locator("#sidebar-toggle")).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator("#rail-projects")).toBeVisible();
     await expect(page.locator("#sidebar-search")).toBeHidden();
-    expect(await top("#entry-observe")).toBeLessThan(await top("#new-conversation"));
+    expect(await top("#entry-work")).toBeLessThan(await top("#new-conversation"));
 
     // A rail-width window collapses to the same rail; a phone window uses the drawer.
     await page.setViewportSize({ width: 800, height: 800 });

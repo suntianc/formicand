@@ -145,6 +145,7 @@ const effects = {
   copied: { duration: "copy", easing: "out", frames: check(0.6, 0.4, 1.12) },
   checked: { duration: "check", easing: "out", frames: check(0.5, 0.3, 1.15), fill: "backwards" },
   fold: { duration: "base" },
+  entry: { duration: "base", easing: "out", fill: "backwards" },
   move: { duration: "layout" },
   selection: { duration: "glide", easing: "glide", fill: "both" },
   scrollShow: { duration: "fast", easing: "out" },
