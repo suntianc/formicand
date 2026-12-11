@@ -69,10 +69,9 @@ html[data-theme]
   width: 18px;
   height: 18px;
 }
-.pa-avatar img {
+.pa-avatar .agent-avatar {
   width: 18px;
   height: 18px;
-  border-radius: 5px;
 }
 .pa-avatar .pa-dot {
   position: absolute;
