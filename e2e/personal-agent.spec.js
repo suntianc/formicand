@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
+import { exaMcpFixture } from "../test/exa-mcp-fixture.mjs";
 
 const require = createRequire(import.meta.url);
 const { createPersonalAgentHost, personalAgentRoute } = require("../desktop/personal-agent.cjs");
@@ -173,6 +174,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     );
   });
   await new Promise((done) => releases.listen(0, "127.0.0.1", done));
+  const exa = await exaMcpFixture();
   const env = {
     ...process.env,
     PATH: `${root}:/usr/bin:/bin`,
@@ -180,13 +182,17 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     FORMICAND_AGENT_SECRET_STORE: "file",
     FORMICAND_AGENT_MODEL_CATALOG_URL: "",
     FORMICAND_AGENT_LINK_PORT: "0",
-    FORMICAND_AGENT_RELEASES_URL: `http://127.0.0.1:${releases.address().port}/releases`
+    FORMICAND_AGENT_RELEASES_URL: `http://127.0.0.1:${releases.address().port}/releases`,
+    FORMICAND_AGENT_EXA_MCP_ENDPOINT: exa.endpoint
   };
   const model = await modelProtocolFixture(
     "openai-completions",
     (body) => {
       const last = body.messages.at(-1);
-      if (last.role === "tool") return { text: "目录看完了" };
+      if (last.role === "tool")
+        return {
+          text: /Fetched source evidence/.test(JSON.stringify(last.content)) ? "资料读完了" : "目录看完了"
+        };
       const text =
         typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
       if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
@@ -205,6 +211,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       }
       if (/我选了/.test(text)) return { text: "好，就按这个。" };
       if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
+      if (/查一下资料/.test(text)) return { name: "visit", arguments: { url: "https://example.org/paper" } };
       if (/看附件/.test(text))
         return {
           text: /<file path="uploads\/[0-9a-f]{8}-notes\.txt" size="1572864" \/>/.test(text)
@@ -335,6 +342,21 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(steps.locator(".process-segment")).toContainText("运行了 1 条命令");
     await steps.locator(".process-segment > summary").click();
     await expect(steps.locator(".tool-step")).toContainText("查看文件列表");
+    await expect(conversation.locator(".pa-sources-chip")).toHaveCount(0);
+
+    // The pages a turn read are listed under its reply by the program, in a bubble over the conversation.
+    await input.fill("查一下资料");
+    await input.press("Enter");
+    const read = conversation.locator(".chat-message.main").last();
+    await expect(read.locator(".markdown-body")).toHaveText("资料读完了", { timeout: 30_000 });
+    const sourcesChip = read.getByRole("button", { name: "1 个来源" });
+    await sourcesChip.click();
+    const source = read.getByRole("link", { name: "Public paper" });
+    await expect(source).toHaveAttribute("href", "https://example.org/paper");
+    await expect(sourcesChip).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(source).toBeHidden();
+    await expect(sourcesChip).toBeFocused();
 
     // A reply's view: the slider drives the number and the chart, an unknown part stays a note.
     await input.fill("画个图");
@@ -434,7 +456,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       }
     );
     // The program's note to the brain is not shown as the owner's words.
-    await expect(conversation.locator(".chat-message.user")).toHaveCount(4);
+    await expect(conversation.locator(".chat-message.user")).toHaveCount(5);
 
     // A file the Agent refuses leaves the composer, saying why.
     await page.route("**/personal-agent/brain/files**", (route) =>
@@ -681,6 +703,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     service.child.kill("SIGTERM");
     await service.exited;
     await model.close();
+    await exa.close();
     releases.close();
     await rm(root, { recursive: true, force: true });
   }

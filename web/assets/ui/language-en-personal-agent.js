@@ -52,6 +52,7 @@ export default {
   模型列表: "Model list",
   "没有读到模型列表，直接填写模型名称即可": "No model list came back; type the model name instead",
   待审批: "Awaiting approval",
+  个来源: "sources",
   批准: "Approve",
   重置这台设备的配对: "Reset this device's pairing",
   "旧的配对记录改名留作备份，这台设备会生成新的密钥。Queen 上的旧设备需要在那边移除。":
