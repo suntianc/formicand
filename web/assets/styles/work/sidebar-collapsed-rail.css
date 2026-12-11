@@ -51,16 +51,16 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   }
   58% {
     opacity: 1;
-    transform: scale(0.5, 1.2);
+    transform: scale(0.5, 1);
   }
   68% {
     opacity: 1;
-    transform: scale(0.15, 1.3);
+    transform: scale(0.15, 1);
   }
   70%,
   100% {
     opacity: 0;
-    transform: scale(0.1, 1.3);
+    transform: scale(0.1, 1);
   }
 }
 
@@ -244,19 +244,17 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     bottom: calc(100% + 7px);
     left: 50%;
     z-index: 1;
-    display: grid;
-    place-items: center;
-    width: 30px;
+    display: block;
+    width: 20px;
     height: 20px;
-    margin: 0 0 0 -15px;
+    margin: 0 0 0 -10px;
     padding: 0;
     border: 1px solid var(--settings-glass-edge);
-    border-radius: 10px;
+    border-radius: 50%;
     background: var(--settings-glass-fill);
     box-shadow:
       inset 0 1px 0 var(--settings-glass-shine),
       var(--settings-glass-lift);
-    color: var(--color-text-3);
     cursor: grab;
     opacity: 0;
     transform: translateY(calc(var(--toward) * 22px)) scale(0.3);
@@ -282,40 +280,31 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     animation: rail-bubble-out 440ms var(--ease-standard);
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip:is(:hover, .is-dragging) {
-    color: var(--color-text);
+    background: var(--settings-glass-fill-hover);
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-dragging {
     cursor: grabbing;
   }
-  /* Two short bars: something to hold. */
-  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::before {
-    width: 12px;
-    height: 6px;
-    background:
-      linear-gradient(currentColor 0 0) top / 100% 2px no-repeat,
-      linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat;
-    content: "";
-  }
-  /* The neck between bubble and rail, its sides drawn in, under the bars. */
+  /* The neck between bubble and rail, its sides drawn in. */
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::after {
     position: absolute;
-    top: calc(100% - 3px);
+    top: 100%;
     left: 50%;
     z-index: -1;
-    width: 22px;
-    height: 14px;
-    margin-left: -11px;
+    width: 18px;
+    height: 8px;
+    margin-left: -9px;
     background: var(--settings-glass-fill);
     opacity: 0;
     transform-origin: 50% 100%;
     content: "";
     mask:
-      radial-gradient(circle at 0 50%, transparent 7px, #000 7.5px) left / 50% 100% no-repeat,
-      radial-gradient(circle at 100% 50%, transparent 7px, #000 7.5px) right / 50% 100% no-repeat;
+      radial-gradient(circle at 0 50%, transparent 6px, #000 6.5px) left / 50% 100% no-repeat,
+      radial-gradient(circle at 100% 50%, transparent 6px, #000 6.5px) right / 50% 100% no-repeat;
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip[data-side="bottom"]::after {
     top: auto;
-    bottom: calc(100% - 3px);
+    bottom: 100%;
     transform-origin: 50% 0;
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out::after {
