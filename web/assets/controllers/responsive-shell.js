@@ -64,9 +64,6 @@ export function createResponsiveShell({
       toggle.setAttribute("aria-label", ui(label));
       toggle.title = ui(label);
     }
-    // A collapsed sidebar keeps its grid track at zero width; it must also
-    // leave the tab order and the accessibility tree.
-    sidebar.inert = !narrow.matches && isCollapsed();
     for (const panel of covered) panel.inert = isOpen();
   }
 
