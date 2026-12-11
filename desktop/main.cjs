@@ -41,7 +41,6 @@ const {
 } = require("./background-mode.cjs");
 const path = require("node:path");
 const fs = require("node:fs/promises");
-const { randomUUID } = require("node:crypto");
 const { createApplicationUpdateHost } = require("./update-host.cjs");
 const { prepareDesktopChange } = require("./update-lifecycle.cjs");
 const { selectApplicationIcon, refreshDockIcon } = require("./application-icon.cjs");
@@ -62,12 +61,6 @@ const { connectRenderer } = require("./renderer-connection.cjs");
 const { connectBackend } = require("./backend.cjs");
 const { createStartupTrace, launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
 const { createBackendAuthorization } = require("./backend-authorization.cjs");
-const {
-  isArtifactViewerUrl,
-  validatePdfPayload,
-  installPdfSession,
-  PDF_VIEWER_URL
-} = require("./artifact-viewer.cjs");
 const { createSettingsTargetGuard } = require("./settings-target.cjs");
 const { installBundledWeb } = require("./bundled-web.cjs");
 const { installBrowserHandoff } = require("./browser-handoff.cjs");
@@ -136,13 +129,8 @@ function updateFailed() {
   updateTrace = undefined;
   if (!closing) revealUpdateHidden();
 }
-const artifactViewers = new Set();
-function closeArtifactViewers() {
-  for (const viewer of artifactViewers) if (!viewer.isDestroyed()) viewer.close();
-}
 const reportNavigationRelease = (error) => console.warn("释放窗口访问会话失败", error.message);
 const computerNavigation = createComputerNavigationGuard({
-  closeViewers: closeArtifactViewers,
   release: () => {
     // A navigation event has no error channel; beginSwitch retries the release before the next switch.
     void computerTargets.releaseForNavigation().catch(reportNavigationRelease);
@@ -299,28 +287,8 @@ function createWindow() {
   });
   mainWindow.webContents.on("render-process-gone", releaseComputerSessions);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    // Raw artifacts open inside a separate, unprivileged browser; remote URLs never inherit native IPC.
-    if (isDashboardUrl(url, selectedBackend?.url || backend?.url)) {
-      const viewer = new BrowserWindow({
-        width: 1000,
-        height: 800,
-        show: !background,
-        webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false }
-      });
-      viewer.webContents.setWindowOpenHandler(({ url: target }) => {
-        openExternalLink(target);
-        return { action: "deny" };
-      });
-      viewer.webContents.on("will-navigate", (event, target) => {
-        if (!isDashboardUrl(target, selectedBackend?.url || backend?.url)) event.preventDefault();
-      });
-      if (background) showInBackground(viewer);
-      void viewer.loadURL(url).catch((error) => {
-        if (viewer.isDestroyed()) return;
-        viewer.close();
-        console.warn("File viewer navigation ended", error.code);
-      });
-    } else openExternalLink(url);
+    // Backend links stay in the page (backend-files.js); a new window would carry no session or native IPC.
+    if (!isDashboardUrl(url, selectedBackend?.url || backend?.url)) openExternalLink(url);
     return { action: "deny" };
   });
   mainWindow.on("close", (event) => {
@@ -330,13 +298,11 @@ function createWindow() {
       event.preventDefault();
       if (!closing) {
         mainWindow.hide();
-        closeArtifactViewers();
         releaseComputerSessions();
       }
     }
   });
   mainWindow.on("closed", () => {
-    closeArtifactViewers();
     releaseComputerSessions();
     mainWindow = undefined;
   });
@@ -423,43 +389,6 @@ ipcMain.handle("formicand:open-file", async (event, taskId, target, appId) => {
     throw new Error("invalid application");
   await fileOpener.open(await previewedFilePath(taskId, target), appId);
   return true;
-});
-ipcMain.handle("formicand:open-artifact-viewer", async (event, value, pdf) => {
-  trust(event);
-  if (!isArtifactViewerUrl(value, selectedBackend?.url)) throw new Error("无效的产出物预览地址");
-  const sender = event.sender;
-  let releasePdf;
-  let target = value;
-  let viewer;
-  try {
-    let webPreferences = { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false };
-    if (pdf !== undefined) {
-      const bytes = validatePdfPayload(pdf);
-      const pdfSession = session.fromPartition(`artifact-pdf-${randomUUID()}`);
-      releasePdf = installPdfSession(pdfSession, bytes);
-      webPreferences = { ...webPreferences, session: pdfSession, javascript: true, plugins: true };
-      target = PDF_VIEWER_URL;
-    }
-    viewer = new BrowserWindow({ width: 1000, height: 800, show: !background, webPreferences });
-    if (background) showInBackground(viewer);
-  } catch (error) {
-    await releasePdf?.();
-    throw error;
-  }
-  artifactViewers.add(viewer);
-  viewer.webContents.on("will-navigate", (navigation) => navigation.preventDefault());
-  viewer.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  viewer.on("closed", () => {
-    artifactViewers.delete(viewer);
-    void releasePdf?.().catch((error) => console.error("清理 PDF 预览失败", error.message));
-    if (!sender.isDestroyed()) sender.send("formicand:artifact-viewer-closed", value);
-  });
-  try {
-    await viewer.loadURL(target);
-  } catch (error) {
-    if (!viewer.isDestroyed()) viewer.close();
-    throw error;
-  }
 });
 // Electron loses the click of a collected notification, so each is held until it is clicked or dismissed.
 const shownNotices = new Set();
@@ -565,7 +494,6 @@ ipcMain.handle("formicand:choose-backend", async (event) => {
         mode: 0o600
       });
       const selected = backendAuthorization.commit(prepared);
-      closeArtifactViewers();
       selectedRoot = home;
       selectedBackend = selected;
       const target = await computerTargets.activate(home, backendAuthorization.computerBackend(selected));

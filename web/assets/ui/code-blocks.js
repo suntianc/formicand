@@ -183,7 +183,9 @@ export function installCodeBlockActions(root, { showToast, openFile } = {}) {
   root.addEventListener("click", async (event) => {
     const file = event.target.closest?.("[data-file-ref]");
     if (file) {
-      openFile?.(file.dataset.fileRef, Number(file.dataset.fileLine) || undefined);
+      openFile?.(file.dataset.fileRef, Number(file.dataset.fileLine) || undefined, {
+        inApp: event.metaKey || event.ctrlKey
+      });
       return;
     }
     const button = event.target.closest?.(

@@ -54,7 +54,6 @@ function browserEnvironment() {
     }),
     transportNonce: "fixture-nonce",
     backend: { authorize: async () => (await fetch("/api/session", { method: "POST" })).json() },
-    artifactViewer: { onClosed() {} },
     onPrepareClose() {}
   };
   globalThis.NodeFilter = NodeFilter;

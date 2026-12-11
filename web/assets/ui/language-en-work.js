@@ -56,13 +56,7 @@ export default {
     "The model provider rejected this request under its cybersecurity policy (cyber_policy). Retrying with the same history may produce the same refusal. Contact the provider if you believe this is an error.",
   "模型服务因内容安全策略拒绝了本次请求。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。":
     "The model provider rejected this request under its content policy. Retrying with the same history may produce the same refusal. Contact the provider if you believe this is an error.",
-  无效的产出物地址: "Invalid file address",
-  后端尚未连接: "The backend is not connected.",
-  "无法打开产出物窗口，请允许弹出窗口": "Allow pop-up windows to open this file.",
-  "已切换后端，产出物打开操作已取消": "The backend changed. Opening this file was cancelled.",
-  产出物窗口已关闭: "The file window was closed.",
   无法读取产出物内容: "Could not read the file.",
-  "PDF 产出物超过 64 MiB，请下载文件后打开": "Download this PDF to open it. It exceeds 64 MiB.",
   "会话加载失败：": "Could not load the conversation: ",
   已创建: "Created",
   空闲中: "Idle",

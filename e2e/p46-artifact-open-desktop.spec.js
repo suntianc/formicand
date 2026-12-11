@@ -179,7 +179,7 @@ test("桌面版用本机应用打开产物，并且只接受后端解析到的�
 
     await panel.locator('[data-artifact="document.pdf"]').click();
     await expect(
-      drawer.locator(".drawer-pdf-page img").or(drawer.getByText("点击“打开 ↗”查看 PDF。", { exact: true }))
+      drawer.locator(".drawer-pdf-page img").or(drawer.getByText("无法预览这个 PDF。", { exact: true }))
     ).toBeVisible();
     const link = drawer.getByRole("link", { name: "下载", exact: true });
     await expect(link).toHaveAttribute("href", /^blob:/);

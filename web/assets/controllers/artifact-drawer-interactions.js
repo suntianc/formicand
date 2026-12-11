@@ -19,10 +19,6 @@ export function createDrawerInteractions(actions) {
     "pdf-page": (node, { file }) => actions.showPdfPage(file, Number(node.dataset.pdfPage)),
     "download-diff": (_node, { tab, change }) => actions.downloadDiff(tab, change),
     "close-drawer": () => actions.close(),
-    "open-artifact-viewer": (_node, { urls, cached }, _drawer, event) => {
-      event.preventDefault();
-      actions.openViewer(urls, cached);
-    },
     "retry-artifact": (_node, { file }) => actions.retryFile(file),
     "copy-drawer": (_node, { file }) => actions.copyFile(file)
   };

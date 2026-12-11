@@ -8,9 +8,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { createManagementClient } from "../web/assets/controllers/management-client.js";
 import { createComposerSession } from "../web/assets/controllers/composer-session.js";
-import { createArtifactController } from "../web/assets/controllers/artifact-controller.js";
-import { createArtifactViewer } from "../web/assets/controllers/artifact-viewer.js";
-import { parseHTML } from "linkedom";
 
 /**
  * The shared Web/Electron client against real backends.
@@ -222,97 +219,6 @@ async function createProject(client, name, directory) {
   });
   return project;
 }
-
-test("opening a PDF reads the bound backend's file through its authorized session", async (t) => {
-  const first = await createRoot("formicand-artifact-view-a-", { FORMICAND_API_TOKEN: "artifact-host-a" });
-  const second = await createRoot("formicand-artifact-view-b-", { FORMICAND_API_TOKEN: "artifact-host-b" });
-  const a = await startBackend(first);
-  const b = await startBackend(second);
-  t.after(async () => {
-    await stopQuietly(first);
-    await stopQuietly(second);
-    await rm(first.base, { recursive: true, force: true });
-    await rm(second.base, { recursive: true, force: true });
-  });
-  const { client } = clientFor([a, b]);
-  t.after(() => client.stop());
-  const { document, window } = parseHTML(
-    '<div id="artifact-drawer"></div><div id="artifact-drawer-scrim"></div>'
-  );
-  const previousDocument = globalThis.document;
-  globalThis.document = document;
-  t.after(() => {
-    globalThis.document = previousDocument;
-  });
-  const artifact = { relativePath: "report.pdf", mimeType: "application/pdf", size: 12 };
-  const state = { selected: "shared-task", detail: { artifacts: [artifact] } };
-  const opened = [];
-  let opening;
-  const viewer = createArtifactViewer({
-    read: (path) => client.blob(path),
-    identity: () => client.state(),
-    host: {
-      onClosed: () => () => {},
-      open: async (_url, pdf) => {
-        opened.push({
-          backendId: client.state().backendId,
-          text: Buffer.from(pdf.bytes).toString("utf8"),
-          type: pdf.mime
-        });
-      }
-    }
-  });
-  t.after(() => viewer.dispose());
-  const controller = createArtifactController({
-    state,
-    $: (selector) => document.querySelector(selector),
-    api: (path) => client.request(path),
-    showToast: (message) => {
-      throw new Error(message);
-    },
-    renderRightPanel() {},
-    openArtifactViewer: (path) => (opening = viewer.open(path))
-  });
-  for (const [root, instance, body] of [
-    [first, a, "artifact from A"],
-    [second, b, "artifact from B"]
-  ]) {
-    viewer.reset();
-    const connected = await client.switchBackend({ baseUrl: instance.url });
-    assert.equal(connected.status, "connected");
-    const project = await createProject(client, `project-${body}`, root.project);
-    await client.command("/api/tasks", {
-      body: { taskId: "shared-task", goal: body, projectId: project.projectId }
-    });
-    const directory = join(root.workspace, "shared-task", "artifacts");
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, "report.pdf"), body);
-    const rawPath = "/api/tasks/shared-task/artifact?path=report.pdf&raw=1";
-    assert.equal((await fetch(instance.url + rawPath)).status, 401, "uncredentialed navigation is refused");
-    controller.resetTask();
-    controller.openArtifact(artifact.relativePath);
-    assert.equal(document.querySelector("#artifact-drawer iframe"), null);
-    // The fixture is no real PDF, so no page renders and the viewer is offered.
-    await waitFor(
-      "PDF fallback",
-      () => /点击“打开 ↗”查看 PDF/.test(document.querySelector("#artifact-drawer").textContent),
-      5000
-    );
-    document
-      .querySelector("#artifact-drawer [data-open-artifact-viewer]")
-      .dispatchEvent(new window.Event("click", { bubbles: true, cancelable: true }));
-    assert.ok(opening, "clicking Open starts the authorized read");
-    await opening;
-    opening = undefined;
-    assert.equal(opened.at(-1).backendId, instance.backendId);
-    assert.equal(opened.at(-1).text, body);
-    assert.equal(opened.at(-1).type, "application/pdf");
-  }
-  assert.deepEqual(
-    opened.map((item) => item.text),
-    ["artifact from A", "artifact from B"]
-  );
-});
 
 test("a file response whose body finishes after switching backends is discarded", async (t) => {
   const first = await createRoot("formicand-artifact-body-a-");

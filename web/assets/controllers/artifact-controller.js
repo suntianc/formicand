@@ -39,7 +39,6 @@ export function createArtifactController({
   renderRightPanel,
   mediaUrl,
   hasMedia,
-  openArtifactViewer,
   previewImage,
   getDelivery = () => undefined
 }) {
@@ -98,7 +97,9 @@ export function createArtifactController({
       renderArtifactDrawer();
     },
     chooseFile(path) {
-      openProjectFile(path, choosing?.line);
+      if (choosing?.inApp && openWith.openDefault(state.selected, { source: "project", path }))
+        closeTab("choose");
+      else openProjectFile(path, choosing?.line);
     },
     showPdfPage(file, page) {
       pdfPage.set(file.key, page);
@@ -115,8 +116,6 @@ export function createArtifactController({
         .catch((error) => showToast(error.message));
     },
     close: () => closeArtifactDrawer(true),
-    openViewer: (urls, cached) =>
-      void openArtifactViewer(urls.rawUrl, cached?.previewKind).catch((error) => showToast(error.message)),
     retryFile(file) {
       file.cache.delete(file.key);
       renderArtifactDrawer();
@@ -153,10 +152,12 @@ export function createArtifactController({
     return agentName(agent);
   }
 
-  function openArtifact(path) {
+  /** `inApp` (a ⌘/Ctrl click) hands the file to the system's default application where the desktop can. */
+  function openArtifact(path, { inApp = false } = {}) {
     if (!path) return;
     const artifact = state.detail?.artifacts?.find((entry) => entry.relativePath === path);
     if (!artifact) return;
+    if (inApp && openWith.openDefault(state.selected, { source: "artifact", path })) return;
     if (String(artifact.mimeType || "").startsWith("image/")) {
       const urls = artifactRequestUrls(state.selected, path, artifactVersion(artifact));
       previewImage({
@@ -274,11 +275,13 @@ export function createArtifactController({
    * there. A name this page does not know is looked up in the project folder:
    * one match opens, several are offered to choose from.
    */
-  function openFileReference(path, line) {
+  function openFileReference(path, line, { inApp = false } = {}) {
     // An ellipsis stands for missing directories. Let the project resolver offer every match.
     const shortened = path.startsWith(".../");
     const target = shortened ? undefined : fileTarget(path);
     if (target) {
+      const tab = { kind: target.kind === "attachment" ? "attachment" : "change", path: target.path };
+      if (inApp && openWith.openDefault(state.selected, openTarget(tab))) return true;
       drawerLine = line ? { path: target.path, line } : null;
       if (target.kind === "attachment") openArtifact(target.path);
       else openChangeFile(target.path, { view: "content", line });
@@ -297,8 +300,12 @@ export function createArtifactController({
       .then(({ matches }) => {
         if (state.selected !== taskId) return;
         if (!matches?.length) return showToast(ui("项目里找不到这个文件"));
-        if (matches.length === 1) return openProjectFile(matches[0], line);
-        choosing = { taskId, reference: String(path), line, matches };
+        if (matches.length === 1) {
+          if (!inApp || !openWith.openDefault(taskId, { source: "project", path: matches[0] }))
+            openProjectFile(matches[0], line);
+          return;
+        }
+        choosing = { taskId, reference: String(path), line, matches, inApp };
         showTab("choose");
       })
       .catch((error) => {
@@ -584,10 +591,9 @@ export function createArtifactController({
       return `<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
         name
       )}`}</strong></div>`;
-    // Without a rendered page (no PDF parser here, or a damaged file) the
-    // isolated viewer still opens it.
+    // Without a rendered page (no PDF parser here, or a damaged file) the header's Open and Download remain.
     if (entry.status === "error" || !entry.image)
-      return `<div class="drawer-state"><strong>${esc(name)}</strong><p>${ui("点击“打开 ↗”查看 PDF。")}</p></div>`;
+      return `<div class="drawer-state"><strong>${esc(name)}</strong><p>${ui("无法预览这个 PDF。")}</p></div>`;
     const pages = Number(entry.pages) || 1;
     const pager =
       pages > 1
@@ -719,13 +725,6 @@ export function createArtifactController({
           "复制内容"
         )}" title="${ui("复制内容")}">${icon("copy")}</button>`
       : "";
-    const openAction = isFile
-      ? `<a class="drawer-action is-icon" data-open-artifact-viewer href="${esc(
-          urls.rawUrl
-        )}" target="_blank" rel="noopener noreferrer" aria-label="${ui("打开 ↗")}" title="${ui(
-          "打开 ↗"
-        )}">${icon("external")}</a>`
-      : "";
     const downloadAction = isChange
       ? `<button type="button" class="drawer-action is-icon" data-download-diff aria-label="${ui(
           "下载"
@@ -773,7 +772,7 @@ export function createArtifactController({
     )}</span></div><span class="rp-spacer"></span><div class="drawer-actions">${openWith.markup(
       state.selected,
       target
-    )}${copyAction}${openAction}${downloadAction}<button type="button" class="drawer-close" data-close-drawer aria-label="${ui(
+    )}${copyAction}${downloadAction}<button type="button" class="drawer-close" data-close-drawer aria-label="${ui(
       "关闭预览"
     )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><nav class="drawer-tabs" role="tablist" aria-label="${ui(
       "预览内容"

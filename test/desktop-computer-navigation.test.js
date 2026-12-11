@@ -7,23 +7,18 @@ const { createComputerTargetCoordinator } = require("../desktop/computer-target.
 
 const event = (url) => ({ isMainFrame: true, isSameDocument: false, url });
 function fixture() {
-  const calls = [],
-    views = [];
-  const guard = createComputerNavigationGuard({
-    release: () => calls.push("release"),
-    closeViewers: () => views.push("closed")
-  });
-  return { guard, calls, views };
+  const calls = [];
+  const guard = createComputerNavigationGuard({ release: () => calls.push("release") });
+  return { guard, calls };
 }
 test("controlled navigation skips only the matching first main document", async () => {
-  const { guard, calls, views } = fixture();
+  const { guard, calls } = fixture();
   await guard.navigate("http://127.0.0.1:4500", async () => {
     guard.started(event("http://127.0.0.1:4500/?task=1"), "http://127.0.0.1:4400/");
     assert.deepEqual(calls, []);
     guard.started(event("http://127.0.0.1:4500/"), "http://127.0.0.1:4500/");
   });
   assert.deepEqual(calls, ["release"]);
-  assert.equal(views.length, 2);
 });
 test("failed or mismatched controlled navigation cannot suppress a later release", async () => {
   const { guard, calls } = fixture();
@@ -62,8 +57,7 @@ test("controlled switch keeps B sessions and ordinary navigation releases B", as
   const guard = createComputerNavigationGuard({
     release: () => {
       void targets.releaseForNavigation();
-    },
-    closeViewers: () => {}
+    }
   });
   const before = calls.length;
   await guard.navigate("http://127.0.0.1:4500", async () =>

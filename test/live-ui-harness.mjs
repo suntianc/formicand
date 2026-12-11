@@ -346,7 +346,6 @@ export async function session() {
           })
         ).json()
     },
-    artifactViewer: { onClosed() {} },
     onPrepareClose() {}
   };
   const problems = [];

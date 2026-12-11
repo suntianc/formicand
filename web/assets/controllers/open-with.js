@@ -196,6 +196,12 @@ export function createOpenWith({ bridge, fileOpenWith = "full", showToast, onCha
   return {
     markup,
     bind,
+    /** Hands the file to the system's default application; false outside the desktop. */
+    openDefault(taskId, target) {
+      if (!bridge || !taskId || !target) return false;
+      void open(taskId, target);
+      return true;
+    },
     /** Fixed button state: background app loading never forces a drawer repaint. */
     signature(taskId, target) {
       return bridge && target ? `${FINDER_ID}:${platform}:${defaultAppIcon ? "1" : "0"}` : "";
