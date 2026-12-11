@@ -36,11 +36,14 @@ const BUBBLE_LINGER = 240;
 const STRETCH_MAX = 0.4;
 const STRETCH_PER_SPEED = 0.2;
 const STRETCH_REST = 80;
-/** The bubble's held shape, which it wobbles back from on release (sidebar-collapsed-rail.css). */
-const WOBBLE = [
-  { transform: "scale(1.18, 0.86)", offset: 0 },
-  { transform: "scale(0.9, 1.12)", offset: 0.35 },
-  { transform: "scale(1.06, 0.96)", offset: 0.68 }
+const BUBBLE_SIZE = 20;
+/** A press that moves the pointer less than this is a click, and the bubble jiggles. */
+const CLICK_SLOP = 3;
+const JIGGLE = [
+  { transform: "scale(1.2, 0.84)", offset: 0.18 },
+  { transform: "scale(0.88, 1.14)", offset: 0.4 },
+  { transform: "scale(1.07, 0.95)", offset: 0.6 },
+  { transform: "scale(0.98, 1.02)", offset: 0.8 }
 ];
 /** The rail's own margin above it in the panel (sidebar-collapsed-rail.css). */
 const RAIL_TOP = 16;
@@ -170,10 +173,12 @@ export function createSidebarRail({
   function placeRail(offset = rail.offset) {
     if (!isRail()) return;
     const box = sidebar.getBoundingClientRect();
-    // Held by its bottom bubble, the rail stops where the bubble meets settings.
-    const gap = drag && grip.dataset.side === "bottom" ? BUBBLE_ROOM : SETTINGS_GAP;
+    // Held by a bubble, the rail stops where the bubble meets the panel's top or settings.
+    const held = drag ? grip.dataset.side : null;
+    const gap = held === "bottom" ? BUBBLE_ROOM : SETTINGS_GAP;
+    const floor = held === "top" ? BUBBLE_ROOM - RAIL_TOP : 0;
     const room = settings.getBoundingClientRect().top - gap - box.height - (box.top - shown);
-    shown = Math.round(Math.min(Math.max(offset, 0), Math.max(room, 0)));
+    shown = Math.round(Math.min(Math.max(offset, floor), Math.max(room, 0)));
     sidebar.style.setProperty("--rail-offset", `${shown}px`);
   }
   function keepOffset(offset) {
@@ -185,17 +190,16 @@ export function createSidebarRail({
   // there is room for it, and goes back in once the pointer has left.
   let bubbleSide = null;
   let linger = 0;
+  /** The air between the rail's end and the panel's top or settings. */
+  const roomFor = (side, box = sidebar.getBoundingClientRect()) =>
+    side === "top" ? shown + RAIL_TOP : settings.getBoundingClientRect().top - box.bottom;
   function sideFor(y, box) {
     let side = y < box.top + box.height / 2 ? "top" : "bottom";
     // Once out, it stays at its end until the pointer nears the other one; it
     // keeps inside the panel and clear of settings.
     if (bubbleSide === "top" && y <= box.bottom - BUBBLE_END) side = "top";
     if (bubbleSide === "bottom" && y >= box.top + BUBBLE_END) side = "bottom";
-    const room =
-      side === "top"
-        ? shown + RAIL_TOP >= BUBBLE_ROOM
-        : settings.getBoundingClientRect().top - box.bottom >= BUBBLE_ROOM;
-    if (room) return side;
+    if (roomFor(side, box) >= BUBBLE_ROOM) return side;
     return side === "top" ? "bottom" : "top";
   }
   function showBubble(side) {
@@ -240,7 +244,8 @@ export function createSidebarRail({
     drag = {
       y: event.clientY,
       from: shown,
-      lastY: event.clientY,
+      moved: false,
+      lastShown: shown,
       lastAt: event.timeStamp,
       stretch: 0,
       rest: 0
@@ -248,29 +253,51 @@ export function createSidebarRail({
     grip.classList.add("is-dragging");
     menu.close();
   });
-  // The faster the drag, the longer and thinner the bubble; at rest it rounds out.
+  // Pulled away from the rail the bubble grows long and thin, pushed into it
+  // short and wide, the more so the faster the rail moves; at rest it rounds
+  // out. It stretches only as far as the room past its end.
   function stretch(value) {
-    drag.stretch = value;
-    grip.style.setProperty("--stretch", value.toFixed(3));
+    const most = (roomFor(grip.dataset.side) - BUBBLE_ROOM) / BUBBLE_SIZE;
+    drag.stretch = Math.min(value, Math.max(most, 0));
+    grip.style.setProperty("--stretch", drag.stretch.toFixed(3));
   }
   grip.addEventListener("pointermove", (event) => {
     if (!drag) return;
+    if (Math.abs(event.clientY - drag.y) >= CLICK_SLOP) drag.moved = true;
     placeRail(drag.from + event.clientY - drag.y);
-    const speed = Math.abs(event.clientY - drag.lastY) / Math.max(event.timeStamp - drag.lastAt, 1);
-    drag.lastY = event.clientY;
+    const away = grip.dataset.side === "top" ? -1 : 1;
+    const speed = ((shown - drag.lastShown) * away) / Math.max(event.timeStamp - drag.lastAt, 1);
+    drag.lastShown = shown;
     drag.lastAt = event.timeStamp;
-    stretch((drag.stretch + Math.min(speed * STRETCH_PER_SPEED, STRETCH_MAX)) / 2);
+    const pull = Math.min(Math.max(speed * STRETCH_PER_SPEED, -STRETCH_MAX), STRETCH_MAX);
+    stretch((drag.stretch + pull) / 2);
     clearTimeout(drag.rest);
     drag.rest = setTimeout(() => stretch(0), STRETCH_REST);
   });
+  let wobble = null;
   const drop = () => {
     if (!drag) return;
     clearTimeout(drag.rest);
+    const { moved, stretch: k } = drag;
+    const held = getComputedStyle(grip).transform;
     drag = null;
     grip.style.removeProperty("--stretch");
     grip.classList.remove("is-dragging");
-    // From its held shape to its resting one, hovered or not.
-    if (!reducedMotion()) grip.animate(WOBBLE, { duration: 460, easing: "ease-out" });
+    // A click jiggles it; a drag lets it spring back from the shape it was
+    // pulled into, past round and home, hovered or not.
+    if (!reducedMotion()) {
+      wobble?.cancel();
+      const frames = moved
+        ? [
+            { transform: `scale(${1 + 0.5 * k}, ${1 - 0.6 * k})`, offset: 0.4 },
+            { transform: `scale(${1 - 0.15 * k}, ${1 + 0.18 * k})`, offset: 0.72 }
+          ]
+        : JIGGLE;
+      wobble = grip.animate([{ transform: held, offset: 0 }, ...frames], {
+        duration: moved ? 460 : 620,
+        easing: "ease-out"
+      });
+    }
     keepOffset(shown);
   };
   grip.addEventListener("pointerup", drop);

@@ -256,9 +256,10 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     box-shadow:
       inset 0 1px 0 var(--settings-glass-shine),
       var(--settings-glass-lift);
-    cursor: grab;
+    cursor: default;
     opacity: 0;
     transform: translateY(calc(var(--toward) * 22px)) scale(0.3);
+    transform-origin: 50% 100%;
     pointer-events: none;
     touch-action: none;
     backdrop-filter: blur(16px) saturate(1.6);
@@ -271,6 +272,7 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     --toward: -1;
     top: calc(100% + 7px);
     bottom: auto;
+    transform-origin: 50% 0;
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip:is(.is-out, :focus-visible) {
     opacity: 1;
@@ -283,8 +285,9 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip:is(:hover, .is-dragging) {
     background: var(--settings-glass-fill-hover);
   }
-  /* It is soft: it swells under the pointer, squashes when held, stretches
-     along a fast drag (--stretch, sidebar-rail.js) and wobbles back on release. */
+  /* It is soft and tied to the rail at its neck: it swells under the pointer,
+     grows long pulled away from the rail and wide pushed into it (--stretch,
+     sidebar-rail.js), and wobbles back on release. */
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out:hover {
     transform: scale(1.12);
     transition:
@@ -292,14 +295,21 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
       transform var(--motion-base) var(--ease-spring);
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out.is-dragging {
-    transform: scale(calc(1.18 - var(--stretch, 0) * 0.7), calc(0.86 + var(--stretch, 0)));
-    cursor: grabbing;
+    transform: scale(calc(1.08 - var(--stretch, 0) * 0.6), calc(1.08 + var(--stretch, 0)));
     transition: transform var(--motion-fast) var(--ease-spring);
   }
-  /* Held, it stays tied to the rail it moves. */
+  /* Held, it stays tied to the rail it moves, the neck keeping its length
+     however the bubble is drawn out. */
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-dragging::after {
     opacity: 1;
-    transform: scale(0.55, 1);
+    transform: scale(0.55, calc(1 / (1.08 + var(--stretch, 0))));
+    transform-origin: 50% 0;
+  }
+  html[data-theme]
+    body.sidebar-collapsed
+    .conversation-sidebar
+    > .rail-grip[data-side="bottom"].is-dragging::after {
+    transform-origin: 50% 100%;
   }
   /* The neck between bubble and rail, its sides drawn in. */
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::after {
