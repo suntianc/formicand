@@ -233,11 +233,19 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     const railBox = await sidebar.boundingBox();
     const settingsBox = await page.locator(".sidebar-bottom").boundingBox();
     expect(railBox.y + railBox.height).toBeLessThanOrEqual(settingsBox.y - 11);
+    // Held by its top bubble, the rail stops where the bubble meets the panel's
+    // top; a click only jiggles the bubble.
     await drag(-5000);
-    expect(await railTop()).toBe(home);
+    expect(await railTop()).toBe(home + 14);
+    await bubble(-10);
+    await expect(grip).toHaveAttribute("data-side", "top");
+    expect((await grip.boundingBox()).y).toBeGreaterThanOrEqual(home - 16);
+    await grip.click();
+    expect(await grip.evaluate((node) => node.getAnimations().length)).toBeGreaterThan(0);
+    expect(await railTop()).toBe(home + 14);
     await drag(80);
     await page.reload();
-    await expect.poll(railTop).toBe(home + 80);
+    await expect.poll(railTop).toBe(home + 94);
     await bubble(-10);
     await grip.dblclick();
     expect(await railTop()).toBe(home);
