@@ -234,8 +234,9 @@ export const SELECTION_GROUPS = [
   {
     name: "observe-filter",
     host: ".observe-group",
-    item: '.observe-item[aria-pressed="true"]',
-    key: (node) => node.dataset.observeNode || node.dataset.observeProject || node.textContent
+    item: '.observe-item[aria-current="true"]',
+    key: (node) => node.dataset.observeKey,
+    clip: true
   },
   {
     name: "requirement-tabs",
@@ -340,17 +341,18 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
   }
 
   function glide(group, host, from, target) {
-    const layer = group.layer?.(host) || host;
+    // A group laid out without a box of its own (the collapsed sidebar's rail)
+    // draws its surface in the nearest box around it.
+    let layer = group.layer?.(host) || host;
+    while (getComputedStyle(layer).display === "contents") layer = layer.parentElement;
     const to = target.getBoundingClientRect();
     if (group.clip) {
       const bounds = host.getBoundingClientRect();
       if (!inside(from, bounds) || !inside(to, bounds)) return;
     }
-    // A choice coming from a hidden item, or a group laid out without a box of its
-    // own (the collapsed sidebar's rail), has no surface to slide.
+    // A choice coming from a hidden item has no surface to slide.
     if (!from.width || !from.height || !to.width || !to.height || (from.x === to.x && from.y === to.y))
       return;
-    if (getComputedStyle(host).display === "contents") return;
     const look = getComputedStyle(target);
     const ghost = document.createElement("div");
     ghost.className = "selection-glide";

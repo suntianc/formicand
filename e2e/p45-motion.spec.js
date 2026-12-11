@@ -88,6 +88,18 @@ test("selected backgrounds glide between options and the sidebar eases open and 
     expect(Math.max(...moving.map((frame) => frame.ghost.width))).toBeGreaterThan(right.width + 4);
     await expect(page.locator(".selection-glide")).toHaveCount(0);
     await expect(observe).toHaveAttribute("aria-selected", "true");
+
+    // Observe's scope list: the surface moves from 全部 to the node below it.
+    const scope = page.locator("[data-observe-scope-list] .observe-item");
+    const all = await box(scope.first());
+    const node = await box(scope.nth(1));
+    frames = await record(page, () => scope.nth(1).click());
+    moving = frames.filter((frame) => frame.ghost);
+    expect(moving.some((frame) => between(frame.ghost.y, all.y, node.y))).toBe(true);
+    expect(moving.every((frame) => frame.gliding.includes("observe-filter"))).toBe(true);
+    await expect(scope.nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(page.locator(".selection-glide")).toHaveCount(0);
+    await scope.first().click();
     await work.click();
 
     // Settings: the section list and a segmented choice.
@@ -126,6 +138,24 @@ test("selected backgrounds glide between options and the sidebar eases open and 
     await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
     await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
     expect(Math.round((await box(page.locator("#conversation-sidebar"))).width)).toBe(46);
+
+    // In Observe the rail's views glide too, though they have no box of their own.
+    await work.click();
+    const views = page.locator(".observe-views > .nav-item");
+    await expect(views.first()).toBeVisible();
+    const at = await views.evaluateAll((nodes) =>
+      nodes.findIndex((node) => node.getAttribute("aria-current") === "page")
+    );
+    const next = at === 2 ? 0 : 2;
+    const was = await box(views.nth(at));
+    const goes = await box(views.nth(next));
+    frames = await record(page, () => views.nth(next).click());
+    moving = frames.filter((frame) => frame.ghost);
+    expect(moving.some((frame) => between(frame.ghost.y, was.y, goes.y))).toBe(true);
+    await expect(views.nth(next)).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".selection-glide")).toHaveCount(0);
+    await observe.click();
+    await expect(work).toBeVisible();
     frames = await record(page, () => page.locator("#sidebar-toggle").click(), { ms: 500 });
     expect(frames.some((frame) => frame.animating && between(frame.sidebar, 0, open))).toBe(true);
     await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
