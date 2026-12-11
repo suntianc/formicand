@@ -43,7 +43,7 @@ test("a file a reply names opens from the project folder, opens its original in 
     await mkdir(join(project, "src", "hazard"), { recursive: true });
     await writeFile(
       join(project, "src", "hazard", "HazardQuery.kt"),
-      "package hazard\n\nfun query(change: Change) = platforms.map { it.inspect(change) }\n"
+      "package hazard\n\nfun query(change: Change) = platforms.map { it.inspect(change) }\n// 逐个平台检查变更\n"
     );
     for (const folder of ["web", "api"]) {
       await mkdir(join(project, folder), { recursive: true });
@@ -72,7 +72,31 @@ test("a file a reply names opens from the project folder, opens its original in 
     await drawer.locator("[data-open-artifact-viewer]").click();
     const codeViewer = await codePopup;
     await expect(codeViewer.locator("body")).toContainText("fun query(change: Change)");
+    // The window reads the text as UTF-8.
+    await expect(codeViewer.locator("body")).toContainText("逐个平台检查变更");
     await codeViewer.close();
+    // The drawer's left edge drags wider; the width is kept for the next file
+    // and a double click restores the default.
+    const edge = drawer.locator(".artifact-drawer-resizer");
+    const wide = (await drawer.boundingBox()).width;
+    const grip = await edge.boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2 - 200, grip.y + 200, { steps: 4 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0))
+      .toBe(Math.round(wide + 200));
+    await drawer.locator("[data-close-drawer]").click();
+    await answer.locator("button.file-chip", { hasText: "HazardQuery.kt" }).click();
+    await expect(drawer).toBeVisible();
+    await expect
+      .poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0))
+      .toBe(Math.round(wide + 200));
+    await edge.dblclick();
+    await expect
+      .poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0))
+      .toBe(Math.round(wide));
     await drawer.locator("[data-close-drawer]").click();
     await answer.locator("button.file-chip", { hasText: "notes.txt" }).click();
     await expect(drawer.locator(".code-line.is-target")).toContainText("project line 501");

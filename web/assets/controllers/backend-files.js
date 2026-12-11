@@ -71,5 +71,20 @@ export function createBackendFiles(management, showToast) {
     true
   );
 
+  /*
+   * A backend link the browser opens itself (a ⌘, Ctrl or Shift click, or the
+   * middle button, opens a new window) would ask the backend without the
+   * session and show its refusal. The page's own handler still gets a left
+   * click: a file link opens as on a plain click.
+   */
+  const keepInPage = (event) => {
+    const newWindow = event.type === "auxclick" || event.metaKey || event.ctrlKey || event.shiftKey;
+    if (!newWindow || event.button > 1) return;
+    const link = event.target.closest?.("a[href]:not([download])");
+    if (link && isBackendDownload(link.getAttribute("href"))) event.preventDefault();
+  };
+  document.addEventListener("click", keepInPage, true);
+  document.addEventListener("auxclick", keepInPage, true);
+
   return { mediaUrl: mediaObjectUrl, hasMedia: managedMedia.has, clear, hydrateImages };
 }

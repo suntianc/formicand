@@ -24,6 +24,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createOpenWith } from "./open-with.js";
+import { createDrawerResize } from "./artifact-drawer-resize.js";
 
 /**
  * Owns the read-only file preview beside a conversation: published artifacts,
@@ -56,6 +57,7 @@ export function createArtifactController({
   const pdfPage = new Map();
   /** A file reference that matched several project files, waiting for a choice. */
   let choosing = null;
+  const attachResize = createDrawerResize();
   const openWith = createOpenWith({
     bridge: globalThis.window?.formicandDesktop?.files,
     fileOpenWith: globalThis.window?.formicandDesktop?.capabilities?.fileOpenWith,
@@ -803,6 +805,7 @@ export function createArtifactController({
     if (view === "content" || isFile) revealLine();
     bindDrawer(drawer, { tab, file, cached, change, urls, files });
     openWith.bind(drawer, state.selected, target);
+    attachResize(drawer);
     if (tab.kind === "attachment" && !cached) ensureArtifactLoaded(tab.path);
     if (tab.kind === "project" && !cached) ensureProjectLoaded(tab.path);
   }

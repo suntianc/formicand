@@ -376,7 +376,8 @@ export function createConversationView({
       if (boundNodes.has(link)) return;
       boundNodes.add(link);
       link.addEventListener("click", (event) => {
-        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        // ⌘, Ctrl and Shift clicks open the file too; backend-files.js keeps the browser from a new window.
+        if (event.button || event.altKey) return;
         event.preventDefault();
         const path = link.dataset.messageArtifact;
         const taskId = link.dataset.messageTask;
