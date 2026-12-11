@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
 import { brainPaths } from "./brain/launch.js";
+import { memoryDirectory } from "./brain/memory.js";
 import { messageFiles, saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { listenControl } from "./control.js";
@@ -16,6 +17,15 @@ import { checkDeviceName, LinkError } from "../src/kit/link/link.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import { loadIdentity, type AgentIdentity } from "./identity.js";
 import {
+  deleteMemory,
+  listMemories,
+  MEMORY_LIMITS,
+  MemoryError,
+  readMemory,
+  writeMemory,
+  type MemoryType
+} from "../src/kit/memory/memory-store.js";
+import {
   changedAgentModel,
   listAgentModels,
   MODEL_KEY,
@@ -26,6 +36,7 @@ import {
 } from "./model.js";
 import { LinkServer, linkPort } from "./link-server.js";
 import { PairingCodes } from "./pairing.js";
+import { readProfile, saveProfile } from "./profile.js";
 import { Proposals, type Proposal } from "./proposals.js";
 import { svgQr } from "./qr.js";
 import { openSecretStore, writePrivate } from "./secrets.js";
@@ -132,6 +143,7 @@ function streamEvents(brain: Brain, proposals: Proposals, updater: Updater, resp
 
 const PROPOSAL_ANSWER = /^\/proposals\/(\d+)\/answer$/;
 const DEVICE = /^\/devices\/([0-9a-f]{4}(?:-[0-9a-f]{4}){3})$/;
+const MEMORY = /^\/memory\/([^/?]+)$/;
 
 /**
  * What a paired device may ask over its link. Issuing pairing codes,
@@ -145,6 +157,12 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["PUT", /^\/model$/],
   ["POST", /^\/model\/test$/],
   ["POST", /^\/model\/list$/],
+  ["GET", /^\/profile$/],
+  ["PUT", /^\/profile$/],
+  ["GET", /^\/memory$/],
+  ["GET", MEMORY],
+  ["PUT", MEMORY],
+  ["DELETE", MEMORY],
   ["GET", /^\/update$/],
   ["PUT", /^\/update$/],
   ["POST", /^\/update\/(?:check|install)$/],
@@ -246,6 +264,36 @@ export async function startAgentService(options: {
     return input;
   }
 
+  /**
+   * One memory, as the owner reads, edits or removes it in settings. A new one
+   * is about the owner unless it says otherwise; an edit keeps its type. The
+   * brain sees the change in its index when it next starts.
+   */
+  async function handleMemory(request: IncomingMessage, response: ServerResponse, name: string) {
+    const directory = memoryDirectory(options.home);
+    try {
+      if (request.method === "GET") {
+        const memory = await readMemory(directory, name);
+        if (memory) json(response, 200, { memory });
+        else json(response, 404, { error: "没有这条记忆" });
+      } else if (request.method === "DELETE") {
+        if (await deleteMemory(directory, name)) json(response, 200, { deleted: name });
+        else json(response, 404, { error: "没有这条记忆" });
+      } else if (request.method === "PUT") {
+        const body = await readBody(request);
+        if (typeof body.description !== "string" || typeof body.body !== "string")
+          throw new RequestInputError("须给出一句话说明和正文");
+        const type: MemoryType = (await readMemory(directory, name))?.type ?? "user";
+        json(response, 200, {
+          memory: await writeMemory(directory, { name, type, description: body.description, body: body.body })
+        });
+      } else json(response, 404, { error: "没有这个接口" });
+    } catch (error) {
+      if (error instanceof MemoryError) throw new RequestInputError(error.message);
+      throw error;
+    }
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const device = link.deviceOf(request.socket);
     if (device && !deviceMay(request)) {
@@ -279,7 +327,22 @@ export async function startAgentService(options: {
     } else if (request.method === "POST" && request.url === "/model/test") {
       const { changes, key } = await modelRequest(request, device !== undefined);
       json(response, 200, await testAgentModel(store, await changedAgentModel(options.home, changes), key));
-    } else if (request.method === "POST" && request.url === "/pairing") {
+    } else if (request.method === "GET" && request.url === "/profile")
+      json(response, 200, await readProfile(options.home));
+    else if (request.method === "PUT" && request.url === "/profile") {
+      const before = await readProfile(options.home);
+      const profile = await saveProfile(options.home, await readBody(request));
+      // The brain reads the instructions with its system prompt, once per process.
+      if (profile.instructions !== before.instructions) brain.reload();
+      json(response, 200, profile);
+    } else if (request.method === "GET" && request.url === "/memory")
+      json(response, 200, {
+        memories: await listMemories(memoryDirectory(options.home)),
+        limit: MEMORY_LIMITS.entries
+      });
+    else if (MEMORY.test(request.url ?? "") && request.method !== "POST")
+      await handleMemory(request, response, MEMORY.exec(request.url ?? "")?.[1] ?? "");
+    else if (request.method === "POST" && request.url === "/pairing") {
       const [self, host] = await Promise.all([loadSelf(), tailscaleName()]);
       await link.setAddresses("name" in host ? host.addresses : []);
       const offer = pairing.issue(self, host, link.port);
