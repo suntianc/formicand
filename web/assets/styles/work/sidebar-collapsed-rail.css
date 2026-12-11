@@ -36,11 +36,28 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     padding: 4px;
     overflow: visible;
     visibility: visible;
-    border: 1px solid var(--popover-edge);
+    border: 1px solid transparent;
     border-radius: 23px;
-    background: var(--popover-fill);
-    box-shadow: var(--popover-shadow);
+    background: none;
+    box-shadow: none;
     animation: rail-in var(--motion-layout) var(--ease-standard) both;
+  }
+  /* The rail is made of the settings button's glass. It sits on a layer behind
+     the entries: a backdrop filter on the rail itself would hold its fixed
+     lists and the settings button inside its own box. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar::before {
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border: 1px solid var(--settings-glass-edge);
+    border-radius: inherit;
+    background: var(--settings-glass-fill);
+    box-shadow:
+      inset 0 1px 0 var(--settings-glass-shine),
+      var(--settings-glass-lift);
+    backdrop-filter: blur(16px) saturate(1.6);
+    content: "";
+    pointer-events: none;
   }
   html[data-theme]
     body.sidebar-collapsed
@@ -356,28 +373,20 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     transition: padding-left var(--motion-layout) var(--ease-standard);
   }
 
-  /* Settings stay in the bottom corner, in a pill of their own. */
+  /* Settings stay in the bottom corner: the open sidebar's glass button,
+     centred under the rail. */
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .sidebar-bottom {
     position: fixed;
     right: auto;
-    bottom: 28px;
-    left: 28px;
+    bottom: 33px;
+    left: 33px;
     z-index: 30;
     display: flex;
     width: auto;
     margin: 0;
-    padding: 4px;
-    border: 1px solid var(--popover-edge);
-    border-radius: 23px;
-    background: var(--popover-fill);
-    box-shadow: var(--popover-shadow);
-  }
-  html[data-theme] body.sidebar-collapsed #user-menu-button {
-    width: 36px;
-    height: 36px;
+    padding: 0;
     border: 0;
-    border-radius: 18px;
-    background: transparent;
+    background: none;
     box-shadow: none;
   }
 }

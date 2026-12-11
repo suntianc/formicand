@@ -123,6 +123,12 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator("#work-entry")).toHaveJSProperty("offsetLeft", 258);
 
+    const settingsButton = page.locator("#user-menu-button");
+    const glass = (node) => {
+      const style = getComputedStyle(node);
+      return [node.offsetWidth, style.backgroundImage, style.boxShadow, style.borderColor].join(" | ");
+    };
+    const openGlass = await settingsButton.evaluate(glass);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toHaveAttribute("aria-label", "展开侧栏");
@@ -132,6 +138,10 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     // Collapsed, the sidebar is a rail of icons over the main panel's corner; 置顶 shows once something is pinned.
     await expect.poll(async () => Math.round((await sidebar.boundingBox()).width)).toBe(46);
     expect(Math.round((await sidebar.boundingBox()).x)).toBe(28);
+    // Settings keep the open sidebar's glass button, centred under the rail.
+    expect(await settingsButton.evaluate(glass)).toBe(openGlass);
+    const settingsCentre = await settingsButton.boundingBox();
+    expect(Math.round(settingsCentre.x + settingsCentre.width / 2)).toBe(28 + 23);
     await expect(page.locator("#rail-pinned")).toBeHidden();
 
     // 项目 opens the project tree beside the rail; a conversation picked there closes it.
