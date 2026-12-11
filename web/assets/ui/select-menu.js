@@ -2,8 +2,8 @@ import { icon } from "./icons.js";
 
 /**
  * Selects open the application's own option menu instead of the system popup,
- * so their list matches every other menu: the same popover surface, a check on
- * the current option, and the theme's colours.
+ * so their list matches every other menu: the same popover surface, a check at
+ * the end of the current option, and the theme's colours.
  *
  * The <select> stays the control: forms read and write its value, assistive
  * technology announces it, and typing on the closed control still picks an
@@ -61,7 +61,7 @@ export function installSelectMenus(doc = document) {
     const disabled = option.disabled || option.closest("optgroup")?.disabled;
     // A mark the page drew for the option (a provider's logo), set as `data-menu-mark`.
     const mark = option.dataset.menuMark;
-    return `<button type="button" class="select-menu-option" role="option" tabindex="-1" data-index="${index}" aria-selected="${selected}"${disabled ? ' aria-disabled="true"' : ""}><span class="select-menu-check" aria-hidden="true">${selected ? icon("check") : ""}</span>${mark ? `<span class="select-menu-mark" aria-hidden="true">${mark}</span>` : ""}<span class="select-menu-label">${escapeText(option.label || option.text)}</span></button>`;
+    return `<button type="button" class="select-menu-option" role="option" tabindex="-1" data-index="${index}" aria-selected="${selected}"${disabled ? ' aria-disabled="true"' : ""}>${mark ? `<span class="select-menu-mark" aria-hidden="true">${mark}</span>` : ""}<span class="select-menu-label">${escapeText(option.label || option.text)}</span><span class="select-menu-check" aria-hidden="true">${selected ? icon("check") : ""}</span></button>`;
   };
 
   const render = (select) => {
