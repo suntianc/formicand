@@ -257,7 +257,6 @@ export function createPersonalAgentView({
 
   let status = null;
   let opened = false;
-  let collapsed = false;
   let following;
   let retryTimer;
   let retryMs = FIRST_RETRY_MS;
@@ -313,7 +312,7 @@ export function createPersonalAgentView({
     const pending = proposals.size;
     reconcileMarkup(
       sidebar,
-      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agentName(agent))}"><span class="project-disclosure"><span class="project-folder pa-avatar"><img src="${AVATAR}" alt=""><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="Queen 的对话"><div class="conversation-row" data-view-key="pa-main"><span class="conversation-indent" aria-hidden="true"></span><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
+      ui`<section class="project-group pa-group" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-open title="${esc(agentName(agent))}"${opened ? ' aria-current="page"' : ""}><span class="project-disclosure"><span class="project-folder pa-avatar"><img src="${AVATAR}" alt=""><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}${brain?.busy ? `<formicand-spinner class="pa-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div></section>`
     );
   }
 
@@ -321,9 +320,6 @@ export function createPersonalAgentView({
     if (event.target.closest("[data-pa-connect]")) {
       if (status?.problem) openSettings();
       else openPairing();
-    } else if (event.target.closest("[data-pa-toggle]")) {
-      collapsed = !collapsed;
-      renderSidebar();
     } else if (event.target.closest("[data-pa-settings]")) openSettings();
     else if (event.target.closest("[data-pa-open]")) open();
   });

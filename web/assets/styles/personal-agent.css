@@ -94,8 +94,24 @@ html[data-theme] .pa-group .project-heading .project-settings {
   color: var(--color-warn);
   font: var(--ui-weight-medium) var(--ui-type-caption)/18px var(--ui-font);
 }
-.pa-group.collapsed .conversation-list {
-  display: none;
+/* Queen's row is the way into its conversation, so it carries the selection.
+   Its fill is translucent, so the gear and its fade lay none over it. */
+html[data-theme] .pa-group .project-heading:has(.pa-heading[aria-current]) {
+  --sidebar-row-bg: transparent;
+  background-color: var(--selected-fill);
+  box-shadow:
+    inset 0 0 0 1px var(--selected-edge),
+    var(--selected-shadow);
+}
+html[data-theme] .pa-group .project-heading .pa-heading[aria-current],
+html[data-theme]
+  .pa-group
+  .project-heading:has(.pa-heading[aria-current])
+  .project-settings:not(:hover, :focus-visible) {
+  background: transparent;
+}
+.pa-activity {
+  flex: 0 0 auto;
 }
 .pa-sidebar-empty .pa-connect {
   width: 100%;

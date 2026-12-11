@@ -308,7 +308,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(conversation.locator(".chat-message.main strong")).toHaveText("你好", { timeout: 30_000 });
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
     await expect(conversation.locator(".chat-message.main .markdown-body")).toHaveText("你好，我在。");
 
@@ -460,7 +460,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(page.locator("#personal-agent-pane")).toBeHidden();
     await expect(page.locator("#conversation-pane")).toBeVisible();
     // So does picking one in the sidebar; observing and coming back keeps the Agent's page.
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await page.locator('[data-entry-mode="observe"]').click();
     await expect(page.locator(".observe-nav")).toBeVisible();
     await page.locator('[data-entry-mode="work"]').click();
@@ -472,10 +472,13 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // One row is current at a time: opening the Agent's conversation clears the work one.
     const work = page.locator('.conversation-item[data-task="pa-work"]');
     await expect(work).toHaveClass(/\bactive\b/);
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await expect(work).not.toHaveClass(/\bactive\b/);
     await expect(sidebar.locator(".pa-heading")).toHaveText("Queen");
+    await expect(sidebar.locator(".pa-heading")).toHaveAttribute("aria-current", "page");
+    await expect(sidebar.locator(".conversation-item")).toHaveCount(0);
     await work.click();
+    await expect(sidebar.locator(".pa-heading")).not.toHaveAttribute("aria-current", "page");
 
     // Settings: this device, the model without its key, and unpairing.
     await sidebar.locator(".pa-heading").hover();
@@ -514,7 +517,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // The conversation reminds the owner, until the reminder is closed.
     await page.locator("#settings-back").click();
     await expect(settings).toBeHidden();
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     const banner = page.locator("[data-pa-banner]");
     await expect(banner).toContainText("Queen 有新版本 99.0.0");
     await banner.getByRole("button", { name: "关闭" }).click();
@@ -528,7 +531,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await agentSays(2);
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await expect(banner).toContainText("这台电脑上的 Formicand 需要升级");
     await input.fill("在吗");
     await expect(page.locator("[data-pa-send]")).toBeDisabled();
@@ -537,7 +540,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await agentSays(0);
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await expect(banner).toContainText("Queen 需要升级");
     await expect(banner).toContainText("它不能自己升级");
     await expect(conversation.locator(".chat-message")).toHaveCount(0);
@@ -556,7 +559,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     );
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await banner.getByRole("button", { name: "升级" }).click();
     await expect(banner).toContainText("正在升级 Queen");
     // The Agent comes back on the new version, on the port the device knows.
@@ -584,7 +587,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await page.unroute("**/personal-agent/status");
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
-    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await sidebar.locator(".pa-heading").click();
     await expect(conversation.locator(".chat-message.user").first()).toHaveText("在吗");
     await expect(banner).not.toContainText("需要升级");
 
