@@ -21,7 +21,7 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
   const panel = document.createElement("div");
   panel.className = "modal-backdrop app-dialog-backdrop";
   panel.hidden = true;
-  panel.innerHTML = ui`<section class="modal-card app-dialog pa-pair-dialog" role="dialog" aria-modal="true" aria-labelledby="pa-pair-title"><header class="pa-pair-head"><span class="pa-pair-mark">${icon("shield-check")}</span><h2 id="pa-pair-title">接入 personal Agent</h2><button class="settings-icon-button" type="button" data-pa-pair-close aria-label="关闭" title="关闭">${icon("close")}</button></header><ol class="pa-steps" data-pa-steps></ol><div class="pa-pair-body" data-pa-pair-body></div><p class="dialog-error" data-pa-pair-error role="alert" hidden></p><div class="modal-actions dialog-actions" data-pa-pair-actions></div></section>`;
+  panel.innerHTML = ui`<section class="modal-card app-dialog pa-pair-dialog" role="dialog" aria-modal="true" aria-labelledby="pa-pair-title"><header class="pa-pair-head"><span class="pa-pair-mark">${icon("shield-check")}</span><h2 id="pa-pair-title">接入 Queen</h2><button class="settings-icon-button" type="button" data-pa-pair-close aria-label="关闭" title="关闭">${icon("close")}</button></header><ol class="pa-steps" data-pa-steps></ol><div class="pa-pair-body" data-pa-pair-body></div><p class="dialog-error" data-pa-pair-error role="alert" hidden></p><div class="modal-actions dialog-actions" data-pa-pair-actions></div></section>`;
   document.body.append(panel);
   const $ = (selector) => panel.querySelector(selector);
   let step = 0;
@@ -70,18 +70,18 @@ export function createPersonalAgentPairing({ client, onPaired, openConversation 
     const body = $("[data-pa-pair-body]");
     const actions = $("[data-pa-pair-actions]");
     if (mode === "local" && step === 0) {
-      body.innerHTML = ui`<div class="pa-pair-agent"><strong>这台电脑上的 personal Agent</strong>${localAgent?.version ? `<code>${esc(localAgent.version)}</code>` : ""}</div>`;
+      body.innerHTML = ui`<div class="pa-pair-agent"><strong>这台电脑上的 Queen</strong>${localAgent?.version ? `<code>${esc(localAgent.version)}</code>` : ""}</div>`;
       actions.innerHTML = ui`<button class="app-button pa-pair-other" type="button" data-pa-pair-code${busy ? " disabled" : ""}>用配对码接入其他电脑</button><button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button><button class="app-button is-primary" type="button" data-pa-pair-local${busy ? ' aria-busy="true" disabled' : ""}>接入</button>`;
     } else if (step === 0) {
-      body.innerHTML = ui`<label class="settings-field">配对码<textarea rows="3" data-pa-code spellcheck="false" autocomplete="off" placeholder="formicand-agent://pair?…"></textarea></label><p class="pa-pair-hint">在 personal Agent 所在的电脑上运行 <code>formicand-agent pair</code>，或从它的配对窗口复制。</p>`;
+      body.innerHTML = ui`<label class="settings-field">配对码<textarea rows="3" data-pa-code spellcheck="false" autocomplete="off" placeholder="formicand-agent://pair?…"></textarea></label><p class="pa-pair-hint">在 Queen 所在的电脑上运行 <code>formicand-agent pair</code>，或从它的配对窗口复制。</p>`;
       body.querySelector("[data-pa-code]").value = code;
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button><button class="app-button is-primary" type="button" data-pa-pair-start>发起配对</button>`;
     } else if (step === 1) {
       const name = pending ? agentName(pending) : "";
-      body.innerHTML = ui`<div class="pa-pair-agent"><strong>${esc(name || "personal Agent")}</strong><code>${esc(pending?.host ?? "127.0.0.1")}</code></div>${fingerprintRows()}<div class="pa-pair-wait" role="status"><formicand-spinner class="conversation-activity" data-state="running" aria-hidden="true"></formicand-spinner><span>${pending ? esc(ui`${name}已收到配对请求，核对指纹后在那边点「允许配对」`) : ui("正在连接…")}</span>${pending ? `<span class="pa-pair-count" data-pa-count>${remaining(pending.expiresAt)}</span>` : ""}</div>`;
+      body.innerHTML = ui`<div class="pa-pair-agent"><strong>${esc(name || "Queen")}</strong><code>${esc(pending?.host ?? "127.0.0.1")}</code></div>${fingerprintRows()}<div class="pa-pair-wait" role="status"><formicand-spinner class="conversation-activity" data-state="running" aria-hidden="true"></formicand-spinner><span>${pending ? esc(ui`${name}已收到配对请求，核对指纹后在那边点「允许配对」`) : ui("正在连接…")}</span>${pending ? `<span class="pa-pair-count" data-pa-count>${remaining(pending.expiresAt)}</span>` : ""}</div>`;
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>取消</button>`;
     } else {
-      const name = paired ? agentName(paired) : "personal Agent";
+      const name = paired ? agentName(paired) : "Queen";
       body.innerHTML = ui`<div class="pa-pair-done">${icon("circle-check")}<span>已接入 ${esc(name)}</span></div>`;
       actions.innerHTML = ui`<button class="app-button is-secondary" type="button" data-pa-pair-cancel>完成</button><button class="app-button is-primary" type="button" data-pa-pair-open>打开主会话</button>`;
     }

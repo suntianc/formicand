@@ -570,8 +570,10 @@ input:checked ~ .gu-label {
 }
 
 /* Table: 38px rows, numbers right-aligned in mono. Reply Markdown styles
-   tables and pre blocks; the view's own rules sit above those. */
-html[data-theme] .genui-block :is(table, td) {
+   tables and pre blocks, and the theme colours a reply's cells from
+   `html[data-theme] .chat-pane .markdown-body td`; the view's own rules carry
+   that prefix and one class more, so they sit above both. */
+html[data-theme] .chat-pane .markdown-body .genui-block :is(table, td) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -586,31 +588,31 @@ html[data-theme] .genui-block :is(table, td) {
   overflow-x: auto;
 }
 
-html[data-theme] .genui-block .gu-table table {
+html[data-theme] .chat-pane .markdown-body .genui-block .gu-table table {
   display: table;
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
-html[data-theme] .genui-block .gu-table td {
+html[data-theme] .chat-pane .markdown-body .genui-block .gu-table td {
   height: 38px;
   padding: 0 10px;
   border-top: 1px solid var(--color-line);
 }
-html[data-theme] .genui-block .gu-table td:first-child {
+html[data-theme] .chat-pane .markdown-body .genui-block .gu-table td:first-child {
   padding-left: 0;
 }
-html[data-theme] .genui-block .gu-table td:last-child {
+html[data-theme] .chat-pane .markdown-body .genui-block .gu-table td:last-child {
   padding-right: 0;
 }
-html[data-theme] .genui-block .gu-table thead td {
+html[data-theme] .chat-pane .markdown-body .genui-block .gu-table thead td {
   height: 28px;
   color: var(--color-text-3);
   font-size: 11px;
   font-weight: 500;
   border-top: 0;
 }
-html[data-theme] .genui-block .gu-table td.num {
+html[data-theme] .chat-pane .markdown-body .genui-block .gu-table td.num {
   text-align: right;
   font-family: var(--ui-mono);
   font-variant-numeric: tabular-nums;

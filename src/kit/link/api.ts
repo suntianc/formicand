@@ -17,6 +17,7 @@ export const AGENT_API = 1;
  */
 export const AGENT_FEATURES = [
   "chat",
+  "files",
   "proposals",
   "model",
   "model-list",

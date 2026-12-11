@@ -600,6 +600,12 @@ personalAgentView = createPersonalAgentView({
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
     responsiveShell.close({ restoreFocus: false });
+    state.personalAgentOpen = true;
+    workView.renderConversationList();
+  },
+  onClose: () => {
+    state.personalAgentOpen = false;
+    workView.renderConversationList();
   },
   showToast
 });

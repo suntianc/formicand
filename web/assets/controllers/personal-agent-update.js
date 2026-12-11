@@ -49,6 +49,6 @@ export function upgradeOutcome(upgrading, agentStatus, update) {
   if (!upgrading || !agentStatus) return null;
   if (agentStatus.version !== upgrading.from) return { done: true, version: agentStatus.version };
   if (update?.state === "failed" || upgrading.lost)
-    return { done: false, reason: update?.error ?? ui("personal Agent 重启后还是原来的版本") };
+    return { done: false, reason: update?.error ?? ui("Queen 重启后还是原来的版本") };
   return null;
 }

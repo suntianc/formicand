@@ -56,6 +56,12 @@
           />
           <path d="m9 12 2 2 4-4" />
         </symbol>
+        <symbol id="i-crown" viewBox="0 0 24 24">
+          <path
+            d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"
+          />
+          <path d="M5 21h14" />
+        </symbol>
         <symbol id="i-activity" viewBox="0 0 24 24">
           <path
             d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
@@ -757,12 +763,7 @@
             </div>
             <div class="sidebar-scroll" data-sidebar-scroll>
               <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
-              <section
-                class="pa-sidebar"
-                id="personal-agent-sidebar"
-                aria-label="personal Agent"
-                hidden
-              ></section>
+              <section class="pa-sidebar" id="personal-agent-sidebar" aria-label="Queen" hidden></section>
               <div class="sidebar-section-label">
                 <span class="sidebar-section-title">项目 <span id="conversation-count" hidden>0</span></span
                 ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
@@ -984,7 +985,7 @@
               <section
                 class="chat-scroll pa-conversation"
                 id="personal-agent-conversation"
-                aria-label="personal Agent 主会话"
+                aria-label="Queen 主会话"
               ></section>
               <div class="composer-wrap">
                 <div class="pa-proposals" data-pa-proposals aria-label="待审批的申请" hidden></div>
@@ -992,8 +993,8 @@
                   <textarea
                     id="personal-agent-input"
                     rows="1"
-                    aria-label="发给 personal Agent 的消息"
-                    placeholder="给 personal Agent 发消息…"
+                    aria-label="发给 Queen 的消息"
+                    placeholder="给 Queen 发消息…"
                   ></textarea>
                   <div class="composer-bar">
                     <div class="composer-left"></div>
@@ -1119,8 +1120,7 @@
             <svg class="ui-icon" aria-hidden="true"><use href="#i-server" /></svg><span>节点连接</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="personal-agent" hidden>
-            <svg class="ui-icon" aria-hidden="true"><use href="#i-shield-check" /></svg
-            ><span>personal Agent</span>
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-crown" /></svg><span>Queen</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="models">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-cpu" /></svg><span>模型</span>
@@ -1362,7 +1362,7 @@
           <section
             class="settings-panel pa-settings"
             data-settings-panel="personal-agent"
-            aria-label="personal Agent"
+            aria-label="Queen"
             hidden
           ></section>
           <section

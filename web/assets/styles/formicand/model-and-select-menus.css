@@ -365,6 +365,12 @@ html[data-theme] .select-menu .select-menu-option[aria-disabled="true"] {
   width: 14px;
   height: 14px;
 }
+.select-menu .select-menu-mark {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  margin-right: 2px;
+}
 .select-menu .select-menu-label {
   min-width: 0;
   overflow: hidden;

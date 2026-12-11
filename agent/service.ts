@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
+import { brainPaths } from "./brain/launch.js";
+import { messageFiles, saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
 import { listenControl } from "./control.js";
 import { controlAddress, localJoinFile } from "../src/kit/link/local.js";
@@ -150,6 +152,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/brain\/events$/],
   ["GET", /^\/brain\/history$/],
   ["POST", /^\/brain\/messages$/],
+  ["POST", /^\/brain\/files\?/],
   ["POST", /^\/brain\/stop$/],
   ["GET", /^\/proposals$/],
   ["POST", PROPOSAL_ANSWER],
@@ -350,9 +353,14 @@ export async function startAgentService(options: {
       json(response, 200, { events: brain.history() });
     else if (request.method === "GET" && request.url === "/brain/events")
       streamEvents(brain, proposals, updater, response);
-    else if (request.method === "POST" && request.url === "/brain/messages") {
-      const text = parseMessageText((await readBody(request)).text);
-      json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }));
+    else if (request.method === "POST" && request.url?.startsWith("/brain/files?")) {
+      const query = new URL(request.url, "http://agent").searchParams;
+      json(response, 200, await saveUpload(brainPaths(options.home).work, query, request));
+    } else if (request.method === "POST" && request.url === "/brain/messages") {
+      const body = await readBody(request);
+      const files = await messageFiles(brainPaths(options.home).work, body.files);
+      const text = parseMessageText(body.text, { withFiles: files.length > 0 });
+      json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }, files));
     } else if (request.method === "POST" && request.url === "/brain/stop")
       json(response, 200, await brain.stop());
     else if (request.method === "GET" && request.url === "/proposals")

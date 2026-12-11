@@ -25,6 +25,8 @@ export function presetFor(baseUrl) {
 
 function listMarkup(listed, chosen) {
   if (!listed) return "";
+  if (listed.loading)
+    return `<p class="provider-check-result" role="status">${esc(ui("正在读取模型列表…"))}</p>`;
   if (listed.error) return `<p class="provider-check-result" role="alert">${esc(listed.error)}</p>`;
   if (!listed.models.length)
     return `<p class="provider-check-result" role="status">${esc(ui("没有读到模型列表，直接填写模型名称即可"))}</p>`;
@@ -39,13 +41,13 @@ function listMarkup(listed, chosen) {
 /**
  * The Agent's one model connection, laid out as a provider on Formicand's
  * model page: the provider's mark and a preset to fill the address and
- * format, the key with a check that reads the provider's models to pick from,
- * then test and save.
+ * format, the key, the model with the provider's models to pick from, then
+ * test and save.
  */
 export function modelGroupMarkup(model, { canList = false, listed = null } = {}) {
   const head = ui`<div class="settings-group-head"><h2 class="settings-group-title">模型</h2></div>`;
   if (!model)
-    return `<div class="settings-group">${head}<p class="pa-settings-muted">${esc(ui("连上 personal Agent 后显示。"))}</p></div>`;
+    return `<div class="settings-group">${head}<p class="pa-settings-muted">${esc(ui("连上 Queen 后显示。"))}</p></div>`;
   const saved = model.model;
   const api = saved?.api ?? "openai-completions";
   const baseUrl = saved?.baseUrl ?? "";
@@ -53,22 +55,19 @@ export function modelGroupMarkup(model, { canList = false, listed = null } = {})
   const configured = Boolean(saved && model.hasKey);
   const store = ui(STORE_NAMES[model.keyStore] ?? model.keyStore);
   const preview = requestPreview(baseUrl, api);
-  return `<form class="settings-group pa-model" data-pa-model novalidate>${head}<div class="settings-rows pa-model-card"><div class="provider-card">
+  return `<form class="settings-group pa-model" data-pa-model${canList ? " data-pa-can-list" : ""}${model.hasKey ? " data-pa-has-key" : ""} novalidate>${head}<div class="settings-rows pa-model-card"><div class="provider-card">
     <div class="provider-head">
       <span data-pa-logo>${providerLogo({ preset: preset?.id }, 36, saved?.model)}</span>
-      <select class="settings-select pa-model-preset" data-pa-preset aria-label="${esc(ui("供应商"))}"><option value=""${preset ? "" : " selected"}>${esc(ui("自定义"))}</option>${PROVIDER_PRESETS.map(
+      <select class="settings-select pa-model-preset" data-pa-preset aria-label="${esc(ui("供应商"))}"><option value="" data-menu-mark="${esc(providerLogo({}, 20))}"${preset ? "" : " selected"}>${esc(ui("自定义"))}</option>${PROVIDER_PRESETS.map(
         (item) =>
-          `<option value="${esc(item.id)}"${item.id === preset?.id ? " selected" : ""}>${esc(ui(item.name))}</option>`
+          `<option value="${esc(item.id)}" data-menu-mark="${esc(providerLogo({ preset: item.id }, 20))}"${item.id === preset?.id ? " selected" : ""}>${esc(ui(item.name))}</option>`
       ).join("")}</select>
       <span class="settings-row-spacer"></span>
       <span class="provider-head-state"><span class="provider-dot is-${configured ? "ok" : "warn"}" aria-hidden="true"></span>${esc(configured ? ui("已配置") : ui("尚未配置"))}</span>
     </div>
     <div class="provider-field" data-pa-field="apiKey">
-      <label class="provider-field-label" for="pa-api-key">API Key<small>${esc(model.hasKey ? ui`已保存在 personal Agent 的${store}` : ui`将存于 personal Agent 的${store}`)}</small></label>
-      <span class="provider-input-row">
-        <span class="provider-input"><input id="pa-api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(model.hasKey ? ui("已保存，留空保留原密钥") : ui("填写 API Key"))}"><button type="button" class="provider-input-icon" data-pa-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
-        ${canList ? `<button type="button" class="app-button is-secondary" data-pa-model-list>${icon("plug")}<span>${esc(ui("检查"))}</span></button>` : ""}
-      </span>
+      <label class="provider-field-label" for="pa-api-key">API Key<small>${esc(model.hasKey ? ui`已保存在 Queen 的${store}` : ui`将存于 Queen 的${store}`)}</small></label>
+      <span class="provider-input"><input id="pa-api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(model.hasKey ? ui("已保存，留空保留原密钥") : ui("填写 API Key"))}"><button type="button" class="provider-input-icon" data-pa-reveal aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
       <small class="pa-field-error" hidden></small>
     </div>
     <div class="provider-field" data-pa-field="baseUrl">
@@ -105,13 +104,16 @@ export function modelGroupMarkup(model, { canList = false, listed = null } = {})
 }
 
 /**
- * What the model group does: a preset fills the address and format, the
- * check reads the provider's models with the key typed (or the saved one)
- * and a picked model fills the name; test and save go to the Agent, and a
- * field it refuses is marked under that field.
+ * What the model group does: a preset fills the address and format; the
+ * provider's models are read with the key typed (or the saved one) when the
+ * group shows and whenever the provider, address or key changes, and a
+ * picked model fills the name; test and save go to the Agent, and a field it
+ * refuses is marked under that field.
  */
 export function installModelForm(panel, { client, onSaved, showToast }) {
   let listed = null;
+  /** Each reading of the list; an older one's answer is dropped. */
+  let reading = 0;
   const form = () => panel.querySelector("[data-pa-model]");
 
   function values(current) {
@@ -162,9 +164,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     const result = current.querySelector("[data-pa-model-result]");
     clearErrors(current);
     result.className = "pa-model-result";
-    result.textContent = { save: ui("正在保存…"), test: ui("正在测试…"), list: ui("正在读取模型列表…") }[
-      action
-    ];
+    result.textContent = action === "save" ? ui("正在保存…") : ui("正在测试…");
     const buttons = [...current.querySelectorAll("button, select")];
     for (const button of buttons) button.disabled = true;
     try {
@@ -173,13 +173,6 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
         listed = null;
         await onSaved(saved);
         showToast(ui("模型设置已保存，大脑会在当前一轮结束后换上"), { tone: "success" });
-        return;
-      }
-      if (action === "list") {
-        const { model: _model, ...endpoint } = values(current);
-        listed = await client.request("/model/list", { method: "POST", body: endpoint });
-        result.textContent = "";
-        paintList(current);
         return;
       }
       const tested = await client.request("/model/test", { method: "POST", body: values(current) });
@@ -191,6 +184,26 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     } finally {
       for (const button of buttons) if (button.isConnected) button.disabled = false;
     }
+  }
+
+  /** Read the provider's models, when the Agent can and a key is saved or typed. */
+  async function readList(current) {
+    const { model: _model, ...endpoint } = values(current);
+    if (!("paCanList" in current.dataset) || !endpoint.baseUrl) return;
+    if (!endpoint.apiKey && !("paHasKey" in current.dataset)) return;
+    const mine = ++reading;
+    listed = { loading: true };
+    paintList(current);
+    let answer;
+    try {
+      answer = await client.request("/model/list", { method: "POST", body: endpoint });
+    } catch (error) {
+      answer = { error: error.message };
+    }
+    if (mine !== reading) return;
+    listed = answer;
+    const shown = form();
+    if (shown) paintList(shown);
   }
 
   panel.addEventListener("submit", (event) => {
@@ -206,6 +219,10 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     if (event.target.name === "model" && listed) paintList(current);
   });
   panel.addEventListener("change", (event) => {
+    if (event.target.name === "apiKey" || event.target.name === "baseUrl") {
+      void readList(event.target.closest("[data-pa-model]"));
+      return;
+    }
     const select = event.target.closest("[data-pa-preset]");
     if (!select) return;
     const current = select.closest("[data-pa-model]");
@@ -216,8 +233,10 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
       button.setAttribute("aria-checked", String(button.dataset.paApi === preset.api));
     // Another provider's models are not this one's.
     listed = null;
+    reading++;
     paintList(current);
     paintHead(current);
+    void readList(current);
   });
   panel.addEventListener("click", (event) => {
     const current = event.target.closest("[data-pa-model]");
@@ -243,13 +262,17 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
       paintList(current);
       return;
     }
-    if (event.target.closest("[data-pa-model-list]")) void act(current, "list");
-    else if (event.target.closest("[data-pa-model-test]")) void act(current, "test");
+    if (event.target.closest("[data-pa-model-test]")) void act(current, "test");
   });
 
   return {
     /** The models read last, kept across the page's repaints until saved or the provider changes. */
     listed: () => listed,
+    /** The group is on the page: read the provider's models unless they are already read. */
+    shown() {
+      const current = form();
+      if (current && !listed) void readList(current);
+    },
     form
   };
 }

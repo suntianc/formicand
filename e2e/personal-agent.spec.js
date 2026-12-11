@@ -50,6 +50,17 @@ const VIEW = {
         }
       }
     },
+    {
+      type: "table",
+      columns: [
+        { key: "line", label: "产品线" },
+        { key: "amount", label: "营收" }
+      ],
+      rows: [
+        { line: "智能硬件", amount: "6,322" },
+        { line: "软件订阅", amount: "4,273" }
+      ]
+    },
     { type: "sparkle" },
     {
       type: "row",
@@ -183,6 +194,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
         return { text: `拖一拖看：\n\n\`\`\`ui\n${JSON.stringify(VIEW, null, 2)}\n\`\`\`` };
       if (/我选了/.test(text)) return { text: "好，就按这个。" };
       if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
+      if (/看附件/.test(text))
+        return {
+          text: /<file path="uploads\/[0-9a-f]{8}-notes\.txt" size="1572864" \/>/.test(text)
+            ? "收到文件"
+            : "没看到文件"
+        };
       return { text: "**你好**，我在。" };
     },
     { models: [{ id: "protocol-fixture" }, { id: "fixture-2", display_name: "Fixture Two" }] }
@@ -218,7 +235,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // The page's own `/personal-agent/…` requests reach the host, streamed as the protocol handler streams them.
     await page.route("**/personal-agent/**", (route) => {
       const url = new URL(route.request().url());
-      return route.continue({ url: `http://127.0.0.1:${bridge.port}${url.pathname}` });
+      return route.continue({ url: `http://127.0.0.1:${bridge.port}${url.pathname}${url.search}` });
     });
     await page.addInitScript(() => {
       window.formicandDesktop = {
@@ -256,10 +273,10 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
 
     // Not paired: the sidebar offers to connect.
     const sidebar = page.locator("#personal-agent-sidebar");
-    await sidebar.getByRole("button", { name: "接入 personal Agent" }).click();
-    const dialog = page.getByRole("dialog", { name: "接入 personal Agent" });
+    await sidebar.getByRole("button", { name: "接入 Queen" }).click();
+    const dialog = page.getByRole("dialog", { name: "接入 Queen" });
     // The Agent on this machine is offered first; a code is for another computer.
-    await expect(dialog).toContainText("这台电脑上的 personal Agent");
+    await expect(dialog).toContainText("这台电脑上的 Queen");
     await dialog.getByRole("button", { name: "用配对码接入其他电脑" }).click();
     await dialog.getByRole("button", { name: "发起配对" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("请粘贴配对码");
@@ -283,7 +300,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // The conversation: the reply streams in as Markdown and the history keeps it.
     await expect(page.locator("#topbar-personal-agent")).toBeVisible();
     await expect(page.locator("#topbar-task")).toBeHidden();
-    const input = page.getByLabel("发给 personal Agent 的消息");
+    const input = page.getByLabel("发给 Queen 的消息");
     await input.fill("在吗");
     await input.press("Enter");
     const conversation = page.locator("#personal-agent-conversation");
@@ -322,6 +339,10 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     });
     expect(widths[1]).toBeGreaterThan(640);
     expect(widths[0]).toBeCloseTo(widths[1], 0);
+    // Its table keeps its own rows: the theme's colour for reply table cells does not reach them.
+    const cell = view.locator(".gu-table tbody td").first();
+    await expect(cell).toHaveText("智能硬件");
+    expect(await cell.evaluate((td) => getComputedStyle(td).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     // The settled turn draws its reply as Formicand does, with its actions under it.
     await expect(conversation.locator(".chat-message.main").last().locator(".reply-actions")).toBeVisible();
     const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
@@ -392,6 +413,48 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     // The program's note to the brain is not shown as the owner's words.
     await expect(conversation.locator(".chat-message.user")).toHaveCount(4);
 
+    // A file the Agent refuses leaves the composer, saying why.
+    await page.route("**/personal-agent/brain/files**", (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "磁盘满了" })
+      })
+    );
+    await page.locator("[data-pa-file-input]").setInputFiles({
+      name: "refused.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("x")
+    });
+    await expect(page.locator("#toast")).toContainText("refused.txt 没有传上去");
+    await expect(page.locator("[data-pa-files]")).toBeHidden();
+    await page.unroute("**/personal-agent/brain/files**");
+    // A file goes to the Agent in pieces as soon as it is picked, and the message names where it is kept.
+    await page.locator("[data-pa-file-input]").setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.alloc(1572864, "a")
+    });
+    const strip = page.locator("[data-pa-files]");
+    await expect(strip.locator(".attachment-chip")).toContainText("1.5 MB");
+    await input.fill("看附件");
+    await input.press("Enter");
+    await expect(strip).toBeHidden();
+    await expect(conversation.locator(".chat-message.user").last().locator(".upload-card")).toHaveText(
+      "notes.txt"
+    );
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("收到文件", {
+      timeout: 30_000
+    });
+    // The model is switched among the provider's models from the composer.
+    const chip = page.getByRole("button", { name: "模型：protocol-fixture" });
+    await chip.click();
+    const models = page.getByRole("listbox", { name: "切换模型" });
+    await expect(models.getByRole("option", { selected: true })).toContainText("protocol-fixture");
+    await models.getByRole("option", { name: /Fixture Two/ }).click();
+    await expect(page.getByRole("button", { name: "模型：fixture-2" })).toBeVisible();
+    await expect.poll(async () => (await control(home, "/model")).model.model).toBe("fixture-2");
+
     // Leaving for a work conversation puts the work column back.
     await page.locator("#new-conversation").click();
     await expect(page.locator("#personal-agent-pane")).toBeHidden();
@@ -406,25 +469,39 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(page.locator("#personal-agent-pane")).toBeHidden();
     await expect(page.locator("#conversation-pane")).toBeVisible();
     await expect(page.locator("#app-layout")).not.toHaveAttribute("data-view", "personal-agent");
+    // One row is current at a time: opening the Agent's conversation clears the work one.
+    const work = page.locator('.conversation-item[data-task="pa-work"]');
+    await expect(work).toHaveClass(/\bactive\b/);
+    await sidebar.getByRole("button", { name: "主会话" }).click();
+    await expect(work).not.toHaveClass(/\bactive\b/);
+    await expect(sidebar.locator(".pa-heading")).toHaveText("Queen");
+    await work.click();
 
     // Settings: this device, the model without its key, and unpairing.
     await sidebar.locator(".pa-heading").hover();
-    await sidebar.getByRole("button", { name: "personal Agent 设置" }).click();
+    await sidebar.getByRole("button", { name: "Queen 设置" }).click();
     const settings = page.locator('[data-settings-panel="personal-agent"]');
+    await expect(page.locator('[data-settings-section="personal-agent"]')).toHaveText("Queen");
     await expect(settings).toContainText("端到端加密 · 已连接");
     await expect(settings.locator(".pa-device")).toContainText("当前设备");
     const modelName = settings.getByLabel("模型", { exact: true });
-    await expect(modelName).toHaveValue("protocol-fixture");
+    await expect(modelName).toHaveValue("fixture-2");
     await expect(settings.getByRole("textbox", { name: /^API Key/ })).toHaveValue("");
-    // The check reads the provider's models with the saved key; picking one fills the name.
-    await settings.getByRole("button", { name: "检查", exact: true }).click();
+    // Each provider in the list shows its mark.
+    await settings.getByLabel("供应商").click();
+    const providers = page.locator(".select-menu");
+    await expect(providers.locator(".select-menu-mark .provider-logo")).toHaveCount(
+      await providers.locator(".select-menu-option").count()
+    );
+    await page.keyboard.press("Escape");
+    // The provider's models are read with the saved key as the page opens; picking one fills the name.
     const listed = settings.getByRole("listbox", { name: "模型列表" });
     await expect(listed.getByRole("option")).toHaveCount(2);
-    await expect(listed.getByRole("option", { selected: true })).toContainText("protocol-fixture");
-    await listed.getByRole("option", { name: /Fixture Two/ }).click();
-    await expect(modelName).toHaveValue("fixture-2");
+    await expect(listed.getByRole("option", { selected: true })).toContainText("fixture-2");
+    await listed.getByRole("option", { name: /protocol-fixture/ }).click();
+    await expect(modelName).toHaveValue("protocol-fixture");
     await settings.getByRole("button", { name: "保存" }).click();
-    await expect.poll(async () => (await control(home, "/model")).model.model).toBe("fixture-2");
+    await expect.poll(async () => (await control(home, "/model")).model.model).toBe("protocol-fixture");
 
     // Versions: a check from settings finds the newer release; this copy cannot put it in place itself.
     const versions = settings.locator("[data-pa-version]");
@@ -439,7 +516,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(settings).toBeHidden();
     await sidebar.getByRole("button", { name: "主会话" }).click();
     const banner = page.locator("[data-pa-banner]");
-    await expect(banner).toContainText("personal Agent 有新版本 99.0.0");
+    await expect(banner).toContainText("Queen 有新版本 99.0.0");
     await banner.getByRole("button", { name: "关闭" }).click();
     await expect(banner).toBeHidden();
 
@@ -461,7 +538,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.getByRole("button", { name: "主会话" }).click();
-    await expect(banner).toContainText("personal Agent 需要升级");
+    await expect(banner).toContainText("Queen 需要升级");
     await expect(banner).toContainText("它不能自己升级");
     await expect(conversation.locator(".chat-message")).toHaveCount(0);
 
@@ -481,7 +558,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.getByRole("button", { name: "主会话" }).click();
     await banner.getByRole("button", { name: "升级" }).click();
-    await expect(banner).toContainText("正在升级 personal Agent");
+    await expect(banner).toContainText("正在升级 Queen");
     // The Agent comes back on the new version, on the port the device knows.
     const { port } = (await host.status()).agent;
     await page.unroute("**/personal-agent/status");
@@ -498,7 +575,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     service.child.kill("SIGTERM");
     await service.exited;
     service = await startService({ ...env, FORMICAND_AGENT_LINK_PORT: String(port) });
-    await expect(page.locator("#toast")).toContainText("personal Agent 已升级到 99.0.0", { timeout: 30_000 });
+    await expect(page.locator("#toast")).toContainText("Queen 已升级到 99.0.0", { timeout: 30_000 });
     await expect(banner).not.toContainText("正在升级");
     await page.unroute("**/personal-agent/update");
     await page.unroute("**/personal-agent/update/install");
@@ -512,23 +589,23 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(banner).not.toContainText("需要升级");
 
     await sidebar.locator(".pa-heading").hover();
-    await sidebar.getByRole("button", { name: "personal Agent 设置" }).click();
+    await sidebar.getByRole("button", { name: "Queen 设置" }).click();
     await settings.getByRole("button", { name: "取消配对" }).click();
     await page
-      .getByRole("dialog", { name: "取消和 personal Agent 的配对？" })
+      .getByRole("dialog", { name: "取消和 Queen 的配对？" })
       .getByRole("button", { name: "取消配对" })
       .click();
-    await expect(settings).toContainText("还没有接入 personal Agent。");
+    await expect(settings).toContainText("还没有接入 Queen。");
     expect((await control(home, "/devices")).devices).toEqual([]);
 
     // The Agent on this machine joins with one click: no code, no question on its side.
-    await settings.getByRole("button", { name: "接入 personal Agent" }).click();
-    await expect(dialog).toContainText("这台电脑上的 personal Agent");
+    await settings.getByRole("button", { name: "接入 Queen" }).click();
+    await expect(dialog).toContainText("这台电脑上的 Queen");
     await dialog.getByRole("button", { name: "接入", exact: true }).click();
     await expect(dialog).toContainText("已接入 本机");
     expect((await control(home, "/devices")).devices.map((device) => device.name)).toEqual(["Test Mac"]);
     await dialog.getByRole("button", { name: "完成" }).click();
-    await expect(settings).not.toContainText("还没有接入 personal Agent。");
+    await expect(settings).not.toContainText("还没有接入 Queen。");
   } finally {
     host.close();
     bridge.close();

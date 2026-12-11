@@ -101,7 +101,9 @@ export function createProjectController({
   const taskRow = (task) => {
     const id = esc(task.taskId),
       agents = subagentsOf(task),
-      expanded = agents.length > 0 && !state.collapsedSessions?.has(task.taskId);
+      expanded = agents.length > 0 && !state.collapsedSessions?.has(task.taskId),
+      // With the personal Agent's conversation open, it is the one row shown as current.
+      current = task.taskId === state.selected && !state.personalAgentOpen;
     const disclosure = agents.length
       ? `<button class="conversation-toggle" type="button" data-session-toggle="${id}" aria-expanded="${expanded}" aria-label="${esc(expanded ? ui("收起子 Agent") : ui("展开子 Agent"))}">${icon(expanded ? "chevron-down" : "chevron-right")}</button>`
       : '<span class="conversation-indent" aria-hidden="true"></span>';
@@ -109,7 +111,7 @@ export function createProjectController({
       expanded && agents.length
         ? `<div class="subagent-list" data-view-key="agents:${id}" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task.status === "paused")).join("")}</div>`
         : "";
-    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${task.taskId === state.selected ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${task.taskId === state.selected ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
+    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${current ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${current ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
   };
   // An archived conversation stays listed while it is open, so its row menu
   // can restore it; it leaves the list once another conversation is selected.

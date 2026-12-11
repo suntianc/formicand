@@ -44,7 +44,7 @@ async function configuredModel(page, models = [model]) {
 
 async function checkToolbar(page, width) {
   await page.setViewportSize({ width, height: 800 });
-  const composer = await page.locator(".composer").boundingBox();
+  const composer = await page.locator("#conversation-pane .composer").boundingBox();
   const contextVisible = await page.locator("[data-composer-context]").isVisible();
   expect(composer.height).toBeLessThanOrEqual(contextVisible ? 155 : 145);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -121,7 +121,7 @@ test("the composer keeps one compact action row with long model and project name
       expect(menu.x).toBeGreaterThanOrEqual(0);
       expect(menu.x + menu.width).toBeLessThanOrEqual(width);
       const anchor = await page.locator("#model-select").boundingBox();
-      const bar = await page.locator(".composer-bar").boundingBox();
+      const bar = await page.locator("#conversation-pane .composer-bar").boundingBox();
       expect(menu.x).toBeCloseTo(Math.max(bar.x, Math.min(anchor.x, bar.x + bar.width - menu.width)), 0);
       await page.locator("#model-menu .effort-model").click();
       await page.locator("#model-menu [data-model]").click();
@@ -129,10 +129,12 @@ test("the composer keeps one compact action row with long model and project name
       await page.keyboard.press("Escape");
       await expect(page.locator("#model-menu")).toBeHidden();
       if (process.env.FORMICAND_KEEP_COMPOSER_PROBE === "1") {
-        await page.locator(".composer").screenshot({ path: test.info().outputPath(`toolbar-${width}.png`) });
+        await page
+          .locator("#conversation-pane .composer")
+          .screenshot({ path: test.info().outputPath(`toolbar-${width}.png`) });
         if (width === 1440) await page.screenshot({ path: test.info().outputPath("home-1440.png") });
         if (width === 320)
-          await page.locator(".composer").screenshot({
+          await page.locator("#conversation-pane .composer").screenshot({
             path: test.info().outputPath("composer-320.png")
           });
       }
@@ -153,7 +155,7 @@ test("an unconfigured workspace shows a clear connection action without a placeh
     await expect(page.locator("#model-select")).toBeHidden();
     for (const width of [1440, 474, 320]) {
       await page.setViewportSize({ width, height: 800 });
-      const composer = await page.locator(".composer").boundingBox();
+      const composer = await page.locator("#conversation-pane .composer").boundingBox();
       expect(composer.height).toBeLessThanOrEqual(145);
       const connect = await page.locator("#model-setup-button").boundingBox();
       const send = await page.locator("#send-button").boundingBox();
@@ -227,7 +229,7 @@ test("the running composer switches one primary action and preserves the draft t
       expect(box.height).toBe(34);
       expect(await stop.evaluate((node) => getComputedStyle(node).borderRadius)).toBe("50%");
       if (process.env.FORMICAND_KEEP_STOP_PROBE === "1")
-        await page.locator(".composer").screenshot({
+        await page.locator("#conversation-pane .composer").screenshot({
           path: test.info().outputPath(`composer-stop-${width}.png`)
         });
       await input.fill("   ");
@@ -246,7 +248,7 @@ test("the running composer switches one primary action and preserves the draft t
         })
       ).toBe(true);
       if (process.env.FORMICAND_KEEP_STOP_PROBE === "1" && [1440, 320].includes(width))
-        await page.locator(".composer").screenshot({
+        await page.locator("#conversation-pane .composer").screenshot({
           path: test.info().outputPath(`composer-steer-${width}.png`)
         });
       await input.fill("");
@@ -315,7 +317,7 @@ test("the running composer switches one primary action and preserves the draft t
     expect(followUps).toHaveLength(3);
     expect(cancellations).toEqual([{ action: "stop" }]);
     if (process.env.FORMICAND_KEEP_STOP_PROBE === "1")
-      await page.locator(".composer").screenshot({
+      await page.locator("#conversation-pane .composer").screenshot({
         path: test.info().outputPath("composer-stopping-draft-1440.png")
       });
     releaseCancel();

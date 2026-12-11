@@ -1,4 +1,5 @@
 import { RequestInputError } from "../../src/kit/request-input-error.js";
+import type { MessageFile } from "./uploads.js";
 
 /**
  * Where a message came from. The brain keeps one session for everyone, so
@@ -15,7 +16,9 @@ export interface MessageSource {
 
 export const MAX_MESSAGE_CHARS = 32_000;
 
-export function parseMessageText(value: unknown): string {
+/** A message's text; it may be empty when the message carries files. */
+export function parseMessageText(value: unknown, { withFiles = false } = {}): string {
+  if (withFiles && (value === undefined || (typeof value === "string" && !value.trim()))) return "";
   if (typeof value !== "string" || !value.trim()) throw new RequestInputError("消息不能为空");
   if (value.length > MAX_MESSAGE_CHARS)
     throw new RequestInputError(`消息太长，最多 ${String(MAX_MESSAGE_CHARS)} 个字`);
@@ -32,10 +35,11 @@ function localTime(date: Date): string {
 
 /**
  * The text the brain sees: the message in an envelope naming its source and
- * time. A closing tag inside the text is broken up so it cannot end the
- * envelope early.
+ * time, and the files sent with it by their place in the working folder. A
+ * closing tag inside the text is broken up so it cannot end the envelope early.
  */
-export function envelope(text: string, source: MessageSource, at: Date): string {
+export function envelope(text: string, source: MessageSource, at: Date, files: MessageFile[] = []): string {
   const body = text.replace(/<\/message/gi, "<\\/message");
-  return `<message from="${source.from}" via="${source.via}" at="${localTime(at)}">\n${body}\n</message>`;
+  const attached = files.map((file) => `\n<file path="${file.path}" size="${String(file.size)}" />`).join("");
+  return `<message from="${source.from}" via="${source.via}" at="${localTime(at)}">\n${body}${attached}\n</message>`;
 }
