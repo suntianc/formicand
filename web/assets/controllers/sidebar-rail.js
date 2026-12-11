@@ -11,7 +11,7 @@ export const RAIL_ENTRIES = [
   { id: "queen", label: "Queen", icon: "crown" },
   { id: "pinned", label: "置顶", icon: "pin", control: "#rail-pinned" },
   { id: "projects", label: "项目", icon: "folder", control: "#rail-projects" },
-  { id: "observe", label: "观测", icon: "radar", control: "#entry-observe" }
+  { id: "observe", label: "工作 / 观测", icon: "radar" }
 ];
 const IDS = RAIL_ENTRIES.map((entry) => entry.id);
 /** Entries whose list opens beside the rail. */
@@ -98,6 +98,14 @@ export function createSidebarRail({
       const label = view.querySelector(":scope > span:not(.nav-icon, .observe-count)")?.textContent;
       if (showing && label) view.title = label;
       else view.removeAttribute("title");
+    }
+    for (const [selector, label] of [
+      ["#entry-work", "切换到观测"],
+      ["#entry-observe", "切换到工作"]
+    ]) {
+      const entry = sidebar.querySelector(selector);
+      if (showing) entry.title = ui(label);
+      else entry.removeAttribute("title");
     }
     more.title = ui("更多");
     if (!showing) menu.close();
@@ -199,7 +207,9 @@ export function createSidebarRail({
   };
   sidebar.addEventListener("pointerover", place);
   sidebar.addEventListener("focusin", place);
-  // A row chosen in a list has done its work: the list closes until the pointer leaves the rail.
+  // A row chosen in a list has done its work: the list closes until an entry is
+  // pointed at or focused again (place above). Leaving the rail is no signal:
+  // the list re-rendering under the pointer reports a leave without one.
   // Caught on the way down: the rows' own handlers stop the click from bubbling.
   sidebar.addEventListener(
     "click",
@@ -209,7 +219,6 @@ export function createSidebarRail({
     },
     true
   );
-  sidebar.addEventListener("pointerleave", () => sidebar.classList.remove("rail-dismissed"));
 
   const watch = new MutationObserver(paintTitles);
   watch.observe(body, { attributes: true, attributeFilter: ["class"] });
