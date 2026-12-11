@@ -129,7 +129,7 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     expect(Math.round((await toggle.boundingBox()).x)).toBe(12);
     // Collapsed, the sidebar is a rail of icons over the main panel's corner; 置顶 shows once something is pinned.
     await expect.poll(async () => Math.round((await sidebar.boundingBox()).width)).toBe(46);
-    expect(Math.round((await sidebar.boundingBox()).x)).toBe(18);
+    expect(Math.round((await sidebar.boundingBox()).x)).toBe(28);
     await expect(page.locator("#rail-pinned")).toBeHidden();
 
     // 项目 opens the project tree beside the rail; a conversation picked there closes it.
@@ -142,8 +142,26 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(projects).toBeHidden();
     await page.mouse.move(700, 400);
 
-    // 观测 goes to observation and, pressed again, back to work.
+    // 观测 brings its views onto the rail and 范围 opens the scope beside it;
+    // 工作 (or 观测 pressed again) goes back.
     const observe = page.locator("#entry-observe");
+    await observe.click();
+    await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
+    await expect(page.locator("#entry-work")).toBeVisible();
+    await expect(page.locator("#new-conversation")).toBeHidden();
+    const runs = page.locator('.observe-views [data-observe-view="runs"]');
+    await expect(runs).toBeVisible();
+    expect(Math.round((await runs.boundingBox()).width)).toBe(36);
+    await runs.click();
+    await expect(runs).toHaveAttribute("aria-current", "page");
+    const scope = page.locator("[data-observe-scope-group]");
+    await expect(scope).toBeHidden();
+    await page.locator("#rail-scope").hover();
+    await expect(scope).toBeVisible();
+    await page.mouse.move(700, 400);
+    await expect(scope).toBeHidden();
+    await page.locator("#entry-work").click();
+    await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
     await observe.click();
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
     await observe.click();

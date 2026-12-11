@@ -15,13 +15,13 @@ export const RAIL_ENTRIES = [
 ];
 const IDS = RAIL_ENTRIES.map((entry) => entry.id);
 /** Entries whose list opens beside the rail. */
-const FLYOUT_ENTRIES = "#rail-pinned, #rail-projects, #entry-observe";
+const FLYOUT_ENTRIES = "#rail-pinned, #rail-projects, #rail-scope";
 /** Clicks in a list that go somewhere; the list closes behind them. */
 const NAVIGATION =
   "[data-task], [data-observe-view], [data-observe-scope], [data-project-create], #new-project";
 /** The rail's top edge and the lists' padding and border, so a list's first row is level with its entry. */
 const FLYOUT_INSET = 9;
-const EDGE = 18;
+const EDGE = 28;
 
 /**
  * The owner's rail as saved: every entry once, in their order, and the ones
@@ -93,6 +93,11 @@ export function createSidebarRail({
       if (!control) continue;
       if (showing) control.title = ui(entry.label);
       else control.removeAttribute("title");
+    }
+    for (const view of sidebar.querySelectorAll(".observe-views > .nav-item")) {
+      const label = view.querySelector(":scope > span:not(.nav-icon, .observe-count)")?.textContent;
+      if (showing && label) view.title = label;
+      else view.removeAttribute("title");
     }
     more.title = ui("更多");
     if (!showing) menu.close();
