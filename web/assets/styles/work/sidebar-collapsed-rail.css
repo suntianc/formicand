@@ -18,6 +18,51 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     opacity: 0;
   }
 }
+/* The bubble leaves the rail squeezed, stretches past its place and settles. */
+@keyframes rail-bubble-out {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(var(--toward) * 22px)) scale(0.3);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(calc(var(--toward) * 9px)) scale(0.7, 0.95);
+  }
+  62% {
+    transform: translateY(calc(var(--toward) * -3px)) scale(0.94, 1.1);
+  }
+  82% {
+    transform: translateY(calc(var(--toward) * 1px)) scale(1.04, 0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* The neck reaches the rail, thins to a thread and lets go. */
+@keyframes rail-bubble-neck {
+  0% {
+    opacity: 1;
+    transform: scale(1, 0.2);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1, 1);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(0.5, 1.2);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(0.15, 1.3);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(0.1, 1.3);
+  }
+}
 
 @media (min-width: 640px) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar {
@@ -122,11 +167,7 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   html[data-theme]
     body.sidebar-collapsed
     #conversation-sidebar
-    :is(
-      .rail-item[aria-expanded="true"],
-      .pa-heading[aria-current],
-      .observe-views > .nav-item[aria-current="page"]
-    ) {
+    :is(.rail-item[aria-expanded="true"], .observe-views > .nav-item[aria-current="page"]) {
     background: var(--selected-fill);
     color: var(--color-text);
   }
@@ -179,50 +220,109 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     width: 22px;
     height: 22px;
   }
+  /* Its avatar says where it leads; the rail shows no selection on it. */
+  html[data-theme] body.sidebar-collapsed .pa-group .project-heading:has(.pa-heading[aria-current]) {
+    background: transparent;
+    box-shadow: none;
+  }
   html[data-theme] body.sidebar-collapsed .pa-sidebar .pa-dot {
     box-shadow: 0 0 0 2px var(--popover-fill);
   }
 
-  /* The grip along the rail's top moves it up and down the panel (sidebar-rail.js). */
+  /* Near either end of the rail a bubble splits off it to move it up and down
+     the panel (sidebar-rail.js): the rail's glass, joined to it by a neck that
+     thins and lets go. The strips above and below count as the rail's own. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar::after {
+    position: absolute;
+    inset: -16px -4px;
+    z-index: -2;
+    content: "";
+  }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip {
+    --toward: 1;
+    position: absolute;
+    bottom: calc(100% + 7px);
+    left: 50%;
+    z-index: 1;
     display: grid;
-    flex: none;
-    order: -1;
     place-items: center;
-    width: 36px;
-    height: 12px;
-    margin: -2px 0 -2px;
+    width: 30px;
+    height: 20px;
+    margin: 0 0 0 -15px;
     padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
+    border: 1px solid var(--settings-glass-edge);
+    border-radius: 10px;
+    background: var(--settings-glass-fill);
+    box-shadow:
+      inset 0 1px 0 var(--settings-glass-shine),
+      var(--settings-glass-lift);
     color: var(--color-text-3);
     cursor: grab;
+    opacity: 0;
+    transform: translateY(calc(var(--toward) * 22px)) scale(0.3);
+    pointer-events: none;
     touch-action: none;
+    backdrop-filter: blur(16px) saturate(1.6);
+    -webkit-app-region: no-drag;
+    transition:
+      opacity var(--motion-fast) var(--ease-exit),
+      transform var(--motion-base) var(--ease-exit);
   }
-  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::before {
-    width: 16px;
-    height: 3px;
-    border-radius: 2px;
-    background: currentColor;
-    opacity: 0.4;
-    content: "";
-    transition: opacity var(--motion-fast) var(--ease-standard);
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip[data-side="bottom"] {
+    --toward: -1;
+    top: calc(100% + 7px);
+    bottom: auto;
   }
-  html[data-theme]
-    body.sidebar-collapsed
-    .conversation-sidebar:is(:hover, :focus-within)
-    > .rail-grip::before {
-    opacity: 0.7;
-  }
-  html[data-theme]
-    body.sidebar-collapsed
-    .conversation-sidebar
-    > .rail-grip:is(:hover, :focus-visible, .is-dragging)::before {
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip:is(.is-out, :focus-visible) {
     opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out {
+    animation: rail-bubble-out 440ms var(--ease-standard);
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip:is(:hover, .is-dragging) {
+    color: var(--color-text);
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-dragging {
     cursor: grabbing;
+  }
+  /* Two short bars: something to hold. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::before {
+    width: 12px;
+    height: 6px;
+    background:
+      linear-gradient(currentColor 0 0) top / 100% 2px no-repeat,
+      linear-gradient(currentColor 0 0) bottom / 100% 2px no-repeat;
+    content: "";
+  }
+  /* The neck between bubble and rail, its sides drawn in, under the bars. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::after {
+    position: absolute;
+    top: calc(100% - 3px);
+    left: 50%;
+    z-index: -1;
+    width: 22px;
+    height: 14px;
+    margin-left: -11px;
+    background: var(--settings-glass-fill);
+    opacity: 0;
+    transform-origin: 50% 100%;
+    content: "";
+    mask:
+      radial-gradient(circle at 0 50%, transparent 7px, #000 7.5px) left / 50% 100% no-repeat,
+      radial-gradient(circle at 100% 50%, transparent 7px, #000 7.5px) right / 50% 100% no-repeat;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip[data-side="bottom"]::after {
+    top: auto;
+    bottom: calc(100% - 3px);
+    transform-origin: 50% 0;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out::after {
+    animation: rail-bubble-neck 440ms var(--ease-standard);
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-in::after {
+    animation: rail-bubble-neck 200ms var(--ease-exit) reverse;
   }
 
   /* The owner's order (set by sidebar-rail.js) and the entries they unpinned. */

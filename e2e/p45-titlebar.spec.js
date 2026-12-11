@@ -193,20 +193,42 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
     await expect(work).toBeVisible();
 
-    // The grip along its top moves the rail down the panel, never past the
-    // settings pill; the place is kept, and a double-click puts it back.
+    // Near either end a bubble splits off the rail to move it, and goes back
+    // in once the pointer leaves. Up against the panel's top it comes out below.
     const grip = page.locator("#rail-grip");
+    const settled = () => grip.evaluate((node) => node.getAnimations({ subtree: true }).length);
+    const bubble = async (dy) => {
+      const rail = await sidebar.boundingBox();
+      await page.mouse.move(rail.x + rail.width / 2, dy < 0 ? rail.y + dy : rail.y + rail.height + dy);
+      await expect(grip).toHaveClass(/is-out/);
+      await expect.poll(settled).toBe(0);
+    };
     const railTop = async () => Math.round((await sidebar.boundingBox()).y);
     const home = await railTop();
     const drag = async (dy) => {
+      await bubble(-10);
       const box = await grip.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + dy, { steps: 5 });
       await page.mouse.up();
     };
+    await expect(grip).toHaveCSS("opacity", "0");
+    await bubble(-10);
+    await expect(grip).toHaveAttribute("data-side", "bottom");
+    await page.mouse.move(700, 400);
+    await expect(grip).not.toHaveClass(/is-out/);
+    await expect(grip).toHaveCSS("opacity", "0");
+
+    // It moves the rail down the panel, never past the settings pill; the
+    // place is kept, and a double-click puts it back.
     await drag(120);
     expect(await railTop()).toBe(home + 120);
+    await bubble(-10);
+    await expect(grip).toHaveAttribute("data-side", "top");
+    expect((await grip.boundingBox()).y + 20).toBeLessThan((await sidebar.boundingBox()).y);
+    await bubble(10);
+    await expect(grip).toHaveAttribute("data-side", "bottom");
     await drag(5000);
     const railBox = await sidebar.boundingBox();
     const settingsBox = await page.locator(".sidebar-bottom").boundingBox();
@@ -216,7 +238,8 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await drag(80);
     await page.reload();
     await expect.poll(railTop).toBe(home + 80);
-    await page.locator("#rail-grip").dblclick();
+    await bubble(-10);
+    await grip.dblclick();
     expect(await railTop()).toBe(home);
     await page.mouse.move(700, 400);
 
