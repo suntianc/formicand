@@ -145,7 +145,8 @@ test("the CUA guide carries the browser, window and script text an install can r
   const capabilities = guide.slice(guide.indexOf("## Built-in capabilities"), guide.indexOf("## Records"));
   assert.ok(capabilities.length, `${guideFile} has the capability sections`);
   for (const { destination } of markdownLinks(capabilities)) {
-    const [path] = decodeURIComponent(destination ?? "").split("#");
+    if (!destination || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(destination)) continue;
+    const [path] = decodeURIComponent(destination).split("#");
     if (!path) continue;
     const rest = relative(root, resolve(dirname(guideFile), path));
     assert.ok(rest.startsWith(`docs${sep}`), `${rest} is inside the readable part of an install`);
@@ -165,12 +166,7 @@ test("the English entry keeps its language switch and the process-record index",
   const records = markdownLinks(entry.slice(entry.indexOf("## Records"))).map(({ destination }) =>
     decodeURIComponent(destination ?? "")
   );
-  for (const page of [
-    "../development-handoffs.md",
-    "../pitfalls/README.md",
-    "../adr-history.md",
-    "../retrospectives.md"
-  ])
+  for (const page of ["../pitfalls/README.md", "../adr-history.md"])
     assert.ok(records.includes(page), `the records index links ${page}`);
 });
 
@@ -212,22 +208,4 @@ test("the English home still marks the product guide as the install card", () =>
   const decorated = decorateArticle({ file: "docs/en/README.md", english: true }, html);
   assert.match(decorated, /entry-install/, "the card is the install entry");
   assert.match(decorated, /macOS 14\+ · Linux · Node\.js 22\.19\+/, "the card states the platforms");
-});
-
-test("the draft-recovery entry links pages that record drafts", async () => {
-  const text = await readFile("docs/retrospectives.md", "utf8");
-  const row = text.split("\n").find((line) => line.includes("草稿恢复文档与实现一致"));
-  assert.ok(row, "the entry is still in the fixed-issues index");
-  const links = markdownLinks(row).filter(
-    (entry) => entry.destination && !/^https?:/i.test(entry.destination)
-  );
-  assert.ok(links.length, "the entry cites where the evidence lives");
-  for (const { destination } of links) {
-    const [path] = destination.split("#");
-    const content = await readFile(resolve("docs", path), "utf8");
-    assert.ok(
-      /composer-drafts|api\/composer/.test(content),
-      `${destination} does not record the draft file or its endpoint`
-    );
-  }
 });

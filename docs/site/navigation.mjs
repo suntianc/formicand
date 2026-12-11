@@ -23,10 +23,8 @@ export const navigation = [
     en: "Records (Chinese)",
     collapsed: true,
     pages: [
-      ["docs/development-handoffs.md", "开发交接", "Handoffs"],
       ["docs/pitfalls/README.md", "项目坑点", "Pitfalls"],
-      ["docs/adr-history.md", "架构决定历史", "Decision history"],
-      ["docs/retrospectives.md", "复盘", "Retrospectives"]
+      ["docs/adr-history.md", "架构决定历史", "Decision history"]
     ]
   }
 ];

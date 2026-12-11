@@ -473,7 +473,7 @@ The tools of those three groups — including `browser_wait` and `computer_wait`
 - [Development guide](docs/development.md): environment, code map, architecture, data layout, backend API, change workflow, checks, packaging and releases (Chinese).
 - [Testing](docs/testing.md): test layers, writing tests, platform checks and release acceptance (Chinese).
 - [Contributing](CONTRIBUTING.en.md) (中文: [CONTRIBUTING.md](CONTRIBUTING.md)): completion criteria, code and interface rules, PRs, review and releases.
-- [Product glossary](GLOSSARY.md) (Chinese) · [Pitfalls](docs/pitfalls/README.md) (Chinese) · [Development handoffs](docs/development-handoffs.md) (Chinese)
+- [Product glossary](GLOSSARY.md) (Chinese) · [Pitfalls](docs/pitfalls/README.md) (Chinese)
 - Local docs site preview: `cd docs/site && npm ci && npm run preview`
 
 ## Documentation

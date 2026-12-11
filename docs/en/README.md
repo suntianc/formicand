@@ -107,6 +107,6 @@ After a pause, a backend restart or a killed process, Main carries on in the sam
 
 ## Records
 
-Process records are Chinese only: [handoffs](../development-handoffs.md), [pitfalls](../pitfalls/README.md), [decision history](../adr-history.md), [retrospectives](../retrospectives.md).
+Process records are Chinese only: [pitfalls](../pitfalls/README.md), [decision history](../adr-history.md).
 
 [Product glossary](../../GLOSSARY.md) (Chinese) · [Contributing](../../CONTRIBUTING.en.md) · [中文](../../CONTRIBUTING.md) · [Third-party notices](../../THIRD_PARTY_NOTICES.md)

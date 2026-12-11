@@ -553,7 +553,7 @@ Main 暂停唤醒、后端重启或进程终止后，会沿原会话继续执行
 - [开发指南](docs/development.md)：环境准备、代码地图、架构、数据布局、后端接口、修改流程与打包发布。
 - [测试指南](docs/testing.md)：测试分层、写法、专项回归与发版验收。
 - [贡献约定](CONTRIBUTING.md)（英文版 [CONTRIBUTING.en.md](CONTRIBUTING.en.md)）：完成标准、代码规范、PR、审阅与发布。
-- [产品术语](GLOSSARY.md) · [项目坑点](docs/pitfalls/README.md) · [开发交接](docs/development-handoffs.md)
+- [产品术语](GLOSSARY.md) · [项目坑点](docs/pitfalls/README.md)
 - 本地预览文档站：`cd docs/site && npm ci && npm run preview`
 
 ## 文档

@@ -418,7 +418,26 @@ const REMOVED = [
   docFile("docs/en/capabilities.md"),
   docFile("docs/en/architecture.md"),
   docFile("docs/en/development.md"),
-  docFile("docs/en/testing.md")
+  docFile("docs/en/testing.md"),
+
+  // Retired Workloop-era retrospectives, handoff manual and pitfall evidence
+  // excerpts; docs/adr-history.md records each one.
+  docFile("docs/retrospectives.md"),
+  docFile("docs/p1-retrospective.md"),
+  docFile("docs/p2-retrospective.md"),
+  docFile("docs/core-pruning-retrospective.md"),
+  docFile("docs/p3-retrospective.md"),
+  docFile("docs/p4-retrospective.md"),
+  docFile("docs/p4.5-retrospective.md"),
+  docFile("docs/development-handoffs.md"),
+  docFile("docs/pitfalls/evidence/os-p2-electron/retro.md"),
+  docFile("docs/pitfalls/evidence/os-p2-electron/dependency-receipt.md"),
+  docFile("docs/pitfalls/evidence/os-core-pruning/retro.md"),
+  docFile("docs/pitfalls/evidence/os-core-pruning/checks.md"),
+  docFile("docs/pitfalls/evidence/os-p3-project-foundation/checks.md"),
+  docFile("docs/pitfalls/evidence/os-p4-native-development/checks.md"),
+  docFile("docs/pitfalls/evidence/os-p46/retro.md"),
+  docFile("docs/pitfalls/evidence/os-test-trim/retro.md")
 ];
 
 /** Maintained documents, and the wording each must not use again. */
@@ -473,7 +492,7 @@ const DOCUMENTED_ANYWHERE = [
   "流星"
 ];
 /** Documents that record the removal itself are history, not advertising. */
-const HISTORY_DOCUMENTS = new Set(["docs/adr-history.md", "docs/p4.5-retrospective.md"]);
+const HISTORY_DOCUMENTS = new Set(["docs/adr-history.md"]);
 
 async function* walkFiles(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
