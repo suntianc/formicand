@@ -60,6 +60,28 @@ html[data-theme]
 .pa-sidebar {
   margin-bottom: 8px;
 }
+/* Queen's avatar takes the folder's place; the link's dot sits on its corner. */
+.pa-avatar {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+.pa-avatar img {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+.pa-avatar .pa-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px var(--codex-sidebar);
+}
 /* The group has one action, in the place a project's last action takes. */
 html[data-theme] .pa-group .project-heading .project-settings {
   right: 4px;
@@ -583,4 +605,29 @@ html[data-theme] .pa-group .project-heading .project-settings {
 .pa-pair-wait formicand-spinner::before {
   border-color: currentColor;
   border-right-color: transparent;
+}
+
+/* ---------------------------------------------------------------- composer */
+
+/* The model list opens above the model chip, at the composer's right. */
+html[data-theme] .composer.pa-composer .pa-model-menu {
+  right: 52px;
+  left: auto;
+  width: 300px;
+}
+.pa-model-menu .provider-logo {
+  flex: 0 0 auto;
+}
+.pa-model-menu-note {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+.pa-composer .attachment-chip.is-uploading small {
+  font-variant-numeric: tabular-nums;
+}
+/* A file the Agent keeps has no preview here; its card only names it. */
+html[data-theme] .pa-files .upload-card {
+  cursor: default;
 }

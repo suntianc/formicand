@@ -10,6 +10,7 @@ import { icon } from "./icons.js";
  * option. Only opening it is redirected, by a click or by ↓ ↑ Space Enter.
  * Choosing an option sets the value and fires `input` and `change` as the
  * system menu would. Multi-line selects (`multiple`, `size`) keep their own list.
+ * An option's `data-menu-mark` is markup the page drew for it, shown before its label.
  */
 
 const OPEN_KEYS = new Set(["ArrowDown", "ArrowUp", " ", "Enter"]);
@@ -56,7 +57,9 @@ export function installSelectMenus(doc = document) {
   const optionHtml = (option, index) => {
     const selected = option.selected;
     const disabled = option.disabled || option.closest("optgroup")?.disabled;
-    return `<button type="button" class="select-menu-option" role="option" tabindex="-1" data-index="${index}" aria-selected="${selected}"${disabled ? ' aria-disabled="true"' : ""}><span class="select-menu-check" aria-hidden="true">${selected ? icon("check") : ""}</span><span class="select-menu-label">${escapeText(option.label || option.text)}</span></button>`;
+    // A mark the page drew for the option (a provider's logo), set as `data-menu-mark`.
+    const mark = option.dataset.menuMark;
+    return `<button type="button" class="select-menu-option" role="option" tabindex="-1" data-index="${index}" aria-selected="${selected}"${disabled ? ' aria-disabled="true"' : ""}><span class="select-menu-check" aria-hidden="true">${selected ? icon("check") : ""}</span>${mark ? `<span class="select-menu-mark" aria-hidden="true">${mark}</span>` : ""}<span class="select-menu-label">${escapeText(option.label || option.text)}</span></button>`;
   };
 
   const render = (select) => {

@@ -9,7 +9,9 @@ import { createVisiblePoll } from "../ui/visible-poll.js";
 import { replyTime } from "../ui/time-format.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
+import { formatArtifactSize } from "../artifacts.js";
 import { upgradeNeeded } from "./personal-agent-client.js";
+import { createPersonalAgentComposer } from "./personal-agent-composer.js";
 import {
   asksToUpgrade,
   canUpgrade,
@@ -24,7 +26,11 @@ const LAST_RETRY_MS = 30_000;
 /** Turns kept in the page; the Agent's history holds about as many. */
 const KEPT_TURNS = 200;
 
-/** The name a paired Agent goes by: its tailnet machine, or this computer. */
+/** What the personal Agent is called wherever it is shown. */
+export const AGENT_NAME = "Queen";
+const AVATAR = "/assets/brand/queen-icon.svg";
+
+/** The machine a paired Agent runs on: its tailnet name, or this computer. */
 export function agentName(agent) {
   if (!agent?.host) return ui("本机");
   return agent.host.split(".")[0] || agent.host;
@@ -60,7 +66,13 @@ export function createTurns() {
       if (event.type === "state" || typeof event.id !== "string") return false;
       const current = turn(event.id);
       if (event.type === "message")
-        current.message = { text: event.text, via: event.source?.via, at: event.at, pending: false };
+        current.message = {
+          text: event.text,
+          files: event.files ?? [],
+          via: event.source?.via,
+          at: event.at,
+          pending: false
+        };
       else if (event.type === "activity") {
         // A stream replayed after its turn was kept can still send the pieces it had.
         if (current.settled) return false;
@@ -90,15 +102,28 @@ export function createTurns() {
       }
     },
     /** A message sent from here, shown until the Agent starts its turn. */
-    sent(id, text) {
+    sent(id, text, files = []) {
       const current = turn(id);
-      current.message ??= { text, via: "client", at: new Date().toISOString(), pending: true };
+      current.message ??= { text, files, via: "client", at: new Date().toISOString(), pending: true };
     },
     clear() {
       turns.clear();
       lastSeq = 0;
     }
   };
+}
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/i;
+
+/** The files a message carried, as cards above its words, as Formicand shows a message's uploads. */
+function filesMarkup(files = []) {
+  if (!files.length) return "";
+  return `<div class="message-attachments message-uploads pa-files">${files
+    .map(
+      (file) =>
+        `<span class="upload-card" title="${esc(`${file.name} · ${formatArtifactSize(file.size)}`)}">${icon(IMAGE_FILE.test(file.name) ? "image" : "paperclip")}<span>${esc(file.name)}</span></span>`
+    )
+    .join("")}</div>`;
 }
 
 /** The key a turn's steps go by, which the open state of its rows hangs on. */
@@ -135,10 +160,12 @@ function createTurnView({ isHistoryOpen, isActivityOpen }) {
     const message = turn.message;
     const key = turnKey(turn.id);
     // An answer to a proposal is the program's note to the brain; the card already showed it.
-    if (message && message.via !== "confirmation")
+    if (message && message.via !== "confirmation") {
+      const text = message.text.replace(/\s+$/, "");
       parts.push(
-        `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="${esc(`${key}:user`)}"><div class="message-copy"><div class="user-message-bubble"><div class="markdown-body"><div class="user-text">${esc(message.text.replace(/\s+$/, ""))}</div></div></div></div></article>`
+        `<article class="chat-message user${message.pending ? " is-pending" : ""}" data-view-key="${esc(`${key}:user`)}"><div class="message-copy">${filesMarkup(message.files)}${text ? `<div class="user-message-bubble"><div class="markdown-body"><div class="user-text">${esc(text)}</div></div></div>` : ""}</div></article>`
       );
+    }
     const active = !turn.settled && Boolean(message) && !message.pending;
     if (!active && !turn.settled) return parts.join("");
     // The turn's own start and end, as a run's ledger gives them, so its fold says how long it took.
@@ -200,6 +227,7 @@ export function createPersonalAgentView({
   openSettings,
   openAppUpdates = () => {},
   onOpen = () => {},
+  onClose = () => {},
   onVersion = () => {},
   showToast
 }) {
@@ -214,6 +242,18 @@ export function createPersonalAgentView({
   const banner = pane.querySelector("[data-pa-banner]");
   const proposalsTray = pane.querySelector("[data-pa-proposals]");
   const topbar = $("#topbar-personal-agent");
+  // A page with no desktop host never pairs, so it never offers files or models.
+  const extras = client.available
+    ? createPersonalAgentComposer({
+        form,
+        input,
+        pane,
+        client,
+        isBusy: () => Boolean(brain?.busy),
+        onChange: () => paintComposer(),
+        showToast
+      })
+    : null;
 
   let status = null;
   let opened = false;
@@ -265,16 +305,15 @@ export function createPersonalAgentView({
     sidebar.hidden = false;
     if (!paired()) {
       const problem = status?.problem;
-      sidebar.innerHTML = ui`<div class="pa-sidebar-empty"><button class="new-conversation pa-connect" type="button" data-pa-connect><span class="new-icon">${icon(problem ? "triangle-alert" : "plus")}</span><span class="new-label">${problem ? ui("personal Agent 配对需要重置") : ui("接入 personal Agent")}</span></button></div>`;
+      sidebar.innerHTML = ui`<div class="pa-sidebar-empty"><button class="new-conversation pa-connect" type="button" data-pa-connect><span class="new-icon">${icon(problem ? "triangle-alert" : "plus")}</span><span class="new-label">${problem ? ui("Queen 配对需要重置") : ui("接入 Queen")}</span></button></div>`;
       return;
     }
     const agent = status.agent;
     const online = agent.connected && !offline;
-    const name = agentName(agent);
     const pending = proposals.size;
     reconcileMarkup(
       sidebar,
-      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agent.host ?? "127.0.0.1")}"><span class="project-disclosure"><span class="project-folder pa-dot-box"><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">${esc(name)}</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="personal Agent 设置" title="personal Agent 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="personal Agent 的对话"><div class="conversation-row" data-view-key="pa-main"><span class="conversation-indent" aria-hidden="true"></span><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
+      ui`<section class="project-group pa-group${collapsed ? " collapsed" : ""}" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-toggle aria-expanded="${!collapsed}" title="${esc(agentName(agent))}"><span class="project-disclosure"><span class="project-folder pa-avatar"><img src="${AVATAR}" alt=""><span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div><div class="conversation-list" aria-label="Queen 的对话"><div class="conversation-row" data-view-key="pa-main"><span class="conversation-indent" aria-hidden="true"></span><button class="conversation-item${opened ? " active" : ""}" type="button" data-pa-open${opened ? ' aria-current="page"' : ""}><span class="conversation-item-title"><span class="conversation-title-text">主会话</span></span>${brain?.busy ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button></div></div></section>`
     );
   }
 
@@ -307,7 +346,7 @@ export function createPersonalAgentView({
   /* ---------------------------------------------------------------- conversation */
 
   function paintTopbar() {
-    topbar.querySelector("[data-pa-topbar-name]").textContent = status?.agent ? agentName(status.agent) : "";
+    topbar.querySelector("[data-pa-topbar-name]").textContent = status?.agent ? AGENT_NAME : "";
     topbar
       .querySelector(".pa-dot")
       .classList.toggle("is-online", Boolean(status?.agent?.connected && !offline));
@@ -325,23 +364,23 @@ export function createPersonalAgentView({
       tone = "info";
       const note =
         update?.state === "downloading" ? updateNote(update) : ui`升级到 ${target}，完成后自动重连`;
-      markup = ui`<formicand-spinner class="conversation-activity" data-state="running" aria-hidden="true"></formicand-spinner><span class="pa-banner-copy"><strong>正在升级 personal Agent</strong><small>${esc(note)}</small></span>`;
+      markup = ui`<formicand-spinner class="conversation-activity" data-state="running" aria-hidden="true"></formicand-spinner><span class="pa-banner-copy"><strong>正在升级 Queen</strong><small>${esc(note)}</small></span>`;
     } else if (offline)
-      markup = ui`${icon("wifi-off")}<span class="pa-banner-copy"><strong>连不上 personal Agent</strong><small>${esc(offline)}</small></span><button type="button" class="app-button is-secondary" data-pa-retry>重试</button>`;
+      markup = ui`${icon("wifi-off")}<span class="pa-banner-copy"><strong>连不上 Queen</strong><small>${esc(offline)}</small></span><button type="button" class="app-button is-secondary" data-pa-retry>重试</button>`;
     else if (mismatch === "client")
-      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>这台电脑上的 Formicand 需要升级</strong><small>${esc(ui`personal Agent 已是 ${agentStatus?.version ?? ""}，升级 Formicand 后才能继续使用`)}</small></span><button type="button" class="app-button is-secondary" data-pa-app-updates>检查更新</button>`;
+      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>这台电脑上的 Formicand 需要升级</strong><small>${esc(ui`Queen 已是 ${agentStatus?.version ?? ""}，升级 Formicand 后才能继续使用`)}</small></span><button type="button" class="app-button is-secondary" data-pa-app-updates>检查更新</button>`;
     else if (mismatch === "agent")
-      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>personal Agent 需要升级</strong><small>${esc(update && !update.automatic && update.reason ? ui`它不能自己升级：${update.reason}` : ui`它的版本 ${agentStatus?.version ?? ""} 比这台电脑上的 Formicand 旧`)}</small></span>${canUpgrade(update) ? upgradeButton() : ui`<button type="button" class="app-button is-secondary" data-pa-settings-open>查看</button>`}`;
+      markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>Queen 需要升级</strong><small>${esc(update && !update.automatic && update.reason ? ui`它不能自己升级：${update.reason}` : ui`它的版本 ${agentStatus?.version ?? ""} 比这台电脑上的 Formicand 旧`)}</small></span>${canUpgrade(update) ? upgradeButton() : ui`<button type="button" class="app-button is-secondary" data-pa-settings-open>查看</button>`}`;
     else if (brain?.state === "unconfigured")
-      markup = ui`${icon("plug")}<span class="pa-banner-copy"><strong>personal Agent 还没有设置模型</strong></span><button type="button" class="app-button is-secondary" data-pa-model>去设置</button>`;
+      markup = ui`${icon("plug")}<span class="pa-banner-copy"><strong>Queen 还没有设置模型</strong></span><button type="button" class="app-button is-secondary" data-pa-model>去设置</button>`;
     else if (brain?.state === "restarting")
       markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>大脑正在重启</strong>${brain.problem ? `<small>${esc(brain.problem)}</small>` : ""}</span>`;
     else if (asksToUpgrade(update) && dismissedUpdate !== target) {
       tone = "info";
       if (confirmingUpgrade)
-        markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>升级会打断正在进行的这一轮</strong><small>${esc(ui`personal Agent 会换上 ${target} 并重启`)}</small></span><button type="button" class="app-button is-secondary" data-pa-upgrade-cancel>取消</button>${upgradeButton(ui("打断并升级"))}`;
+        markup = ui`${icon("triangle-alert")}<span class="pa-banner-copy"><strong>升级会打断正在进行的这一轮</strong><small>${esc(ui`Queen 会换上 ${target} 并重启`)}</small></span><button type="button" class="app-button is-secondary" data-pa-upgrade-cancel>取消</button>${upgradeButton(ui("打断并升级"))}`;
       else
-        markup = ui`${icon("download")}<span class="pa-banner-copy"><strong>personal Agent 有新版本 ${esc(target)}</strong>${update.error ? `<small>${esc(update.error)}</small>` : !update.automatic && update.reason ? `<small>${esc(ui`它不能自己升级：${update.reason}`)}</small>` : ""}</span>${canUpgrade(update) ? upgradeButton() : ui`<button type="button" class="app-button is-secondary" data-pa-settings-open>查看</button>`}<button type="button" class="pa-banner-close" data-pa-update-dismiss aria-label="${esc(ui("关闭"))}">${icon("close")}</button>`;
+        markup = ui`${icon("download")}<span class="pa-banner-copy"><strong>Queen 有新版本 ${esc(target)}</strong>${update.error ? `<small>${esc(update.error)}</small>` : !update.automatic && update.reason ? `<small>${esc(ui`它不能自己升级：${update.reason}`)}</small>` : ""}</span>${canUpgrade(update) ? upgradeButton() : ui`<button type="button" class="app-button is-secondary" data-pa-settings-open>查看</button>`}<button type="button" class="pa-banner-close" data-pa-update-dismiss aria-label="${esc(ui("关闭"))}">${icon("close")}</button>`;
     }
     banner.hidden = !markup;
     banner.classList.toggle("is-info", tone === "info");
@@ -405,8 +444,8 @@ export function createPersonalAgentView({
     const outcome = upgradeOutcome(upgrading, agentStatus, update);
     if (!outcome) return;
     upgrading = null;
-    if (outcome.done) showToast(ui`personal Agent 已升级到 ${outcome.version}`, { tone: "success" });
-    else showToast(ui("personal Agent 没有升级成功"), { tone: "warn", detail: outcome.reason });
+    if (outcome.done) showToast(ui`Queen 已升级到 ${outcome.version}`, { tone: "success" });
+    else showToast(ui("Queen 没有升级成功"), { tone: "warn", detail: outcome.reason });
   }
 
   function paintConversation() {
@@ -524,7 +563,7 @@ export function createPersonalAgentView({
    */
   function paintComposer() {
     if (!brain?.busy) stopping = false;
-    const showStop = stopping || (Boolean(brain?.busy) && !input.value.trim());
+    const showStop = stopping || (Boolean(brain?.busy) && !input.value.trim() && !extras?.hasFiles());
     stopButton.hidden = !showStop;
     stopButton.disabled = stopping;
     stopButton.setAttribute("aria-busy", String(stopping));
@@ -532,8 +571,10 @@ export function createPersonalAgentView({
     stopButton.title = stopping ? ui("正在停止…") : ui("停止（Esc）");
     sendButton.hidden = showStop;
     sendButton.setAttribute("aria-busy", String(sending));
-    sendButton.disabled = sending || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
-    sendButton.title = sending ? ui("正在发送…") : ui("发送（Enter）");
+    const uploading = Boolean(extras?.uploading());
+    sendButton.disabled =
+      sending || uploading || Boolean(offline) || Boolean(mismatch) || brain?.state === "unconfigured";
+    sendButton.title = sending ? ui("正在发送…") : uploading ? ui("文件还在上传") : ui("发送（Enter）");
   }
   input.addEventListener("input", paintComposer);
   input.addEventListener("keydown", (event) => {
@@ -563,22 +604,29 @@ export function createPersonalAgentView({
 
   async function send() {
     const text = input.value;
-    if (!text.trim() || sendButton.disabled) return;
+    const files = extras?.files() ?? [];
+    if ((!text.trim() && !files.length) || sendButton.disabled) return;
     sending = true;
     paintComposer();
     try {
-      if ((await post(text)) && input.value === text) input.value = "";
+      if (await post(text, files)) {
+        if (input.value === text) input.value = "";
+        extras?.sent(files);
+      }
     } finally {
       sending = false;
       paintComposer();
     }
   }
 
-  /** Send a message to the brain; false when it was refused, after saying why. */
-  async function post(text) {
+  /** Send a message, and the files kept for it, to the brain; false when it was refused, after saying why. */
+  async function post(text, files = []) {
     try {
-      const { id } = await client.request("/brain/messages", { method: "POST", body: { text } });
-      turns.sent(id, text);
+      const { id } = await client.request("/brain/messages", {
+        method: "POST",
+        body: files.length ? { text, files: files.map((file) => file.path) } : { text }
+      });
+      turns.sent(id, text, files);
       schedulePaint();
       list.scrollTop = list.scrollHeight;
       return true;
@@ -640,6 +688,7 @@ export function createPersonalAgentView({
       agentStatus = await client.request("/status", { signal: controller.signal });
       if (following !== controller) return;
       mismatch = upgradeNeeded(agentStatus);
+      extras?.setAgent(mismatch ? null : agentStatus);
       if (mismatch) {
         await versionsDiffer(controller);
         return;
@@ -655,7 +704,7 @@ export function createPersonalAgentView({
         { signal: controller.signal }
       );
       const ended = streamed.then(() => {
-        throw new Error(ui("personal Agent 关闭了连接"));
+        throw new Error(ui("Queen 关闭了连接"));
       });
       await Promise.race([started, ended]);
       const [history, listed] = await Promise.race([
@@ -698,7 +747,7 @@ export function createPersonalAgentView({
         upgrading.lost = true;
         if (Date.now() - upgrading.since > UPGRADE_WAIT_MS) {
           upgrading = null;
-          showToast(ui("升级后没有重新连上 personal Agent"), { tone: "warn", detail: offline });
+          showToast(ui("升级后没有重新连上 Queen"), { tone: "warn", detail: offline });
         }
       }
       paintVersion();
@@ -760,6 +809,7 @@ export function createPersonalAgentView({
     brain = null;
     offline = null;
     agentStatus = null;
+    extras?.setAgent(null);
     mismatch = null;
     update = null;
     upgrading = null;
@@ -797,14 +847,19 @@ export function createPersonalAgentView({
     pane.hidden = true;
     conversationPane.hidden = false;
     topbar.hidden = true;
+    extras?.close();
     renderSidebar();
+    onClose();
   }
 
   return {
     open,
     close,
     isOpen: () => opened,
-    refresh: () => refreshStatus(),
+    refresh: () => {
+      extras?.reloadModel();
+      return refreshStatus();
+    },
     upgrade,
     /** The Agent's version and updates as this page last heard them, for the settings page. */
     version: () => ({

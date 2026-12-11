@@ -29,6 +29,11 @@ export function agentOffers(agentStatus, feature) {
   return Array.isArray(agentStatus?.features) && agentStatus.features.includes(feature);
 }
 
+/** The most of a file one upload request carries; equal to the Agent's `UPLOAD_CHUNK_BYTES`. */
+export const UPLOAD_CHUNK_BYTES = 1024 * 1024;
+/** The largest file the Agent takes; equal to its `MAX_UPLOAD_BYTES`. */
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
 const IPC_PREFIX = /^Error invoking remote method '[^']+': (?:Error: )?/;
 
 /** An Agent or host refusal, with the status a caller can act on. */
@@ -60,7 +65,7 @@ async function refused(response) {
     value = null;
   }
   throw new PersonalAgentError(
-    typeof value?.error === "string" ? value.error : `personal Agent 返回了 ${response.status}`,
+    typeof value?.error === "string" ? value.error : `Queen 返回了 ${response.status}`,
     { status: response.status, field: value?.field }
   );
 }
@@ -82,6 +87,30 @@ export function createPersonalAgentClient({
     if (!response.ok) await refused(response);
     const text = await response.text();
     return text ? JSON.parse(text) : null;
+  }
+
+  /**
+   * Hand the Agent one file for a message to carry, in pieces of at most
+   * `UPLOAD_CHUNK_BYTES` (the link drops a request whose body piles up);
+   * answers where it was kept. `onProgress` hears the bytes sent so far.
+   */
+  async function upload(file, { signal, onProgress = () => {} } = {}) {
+    let kept = null;
+    for (let offset = 0; offset === 0 || offset < file.size; offset += UPLOAD_CHUNK_BYTES) {
+      const query = kept
+        ? `path=${encodeURIComponent(kept.path)}&offset=${offset}`
+        : `name=${encodeURIComponent(file.name)}`;
+      const response = await fetchImpl(`${PERSONAL_AGENT_PREFIX}/brain/files?${query}`, {
+        method: "POST",
+        headers: headers({ "content-type": "application/octet-stream" }),
+        body: file.slice(offset, offset + UPLOAD_CHUNK_BYTES),
+        signal
+      });
+      if (!response.ok) await refused(response);
+      kept = await response.json();
+      onProgress(kept.size);
+    }
+    return kept;
   }
 
   /**
@@ -125,6 +154,7 @@ export function createPersonalAgentClient({
     reset: () => host(() => bridge.reset()),
     onPairing: (handler) => bridge?.onPairing(handler) ?? (() => {}),
     request,
+    upload,
     follow
   };
 }

@@ -3,7 +3,6 @@ import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { formatStamp } from "../ui/time-format.js";
 import { createModal } from "../ui/modal.js";
-import { agentName } from "./personal-agent-view.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
 import { installModelForm, modelGroupMarkup } from "./personal-agent-model.js";
@@ -57,19 +56,19 @@ export function installPersonalAgentSettings({
   }
 
   function frame(body) {
-    panel.innerHTML = ui`<h1 class="settings-page-title">personal Agent</h1><div class="settings-panel-body">${body}</div>`;
+    panel.innerHTML = ui`<h1 class="settings-page-title">Queen</h1><div class="settings-panel-body">${body}</div>`;
   }
 
   function unpairedMarkup(status) {
     if (status.problem)
-      return ui`<div class="settings-group"><div class="pa-settings-problem" role="alert">${icon("triangle-alert")}<span>${esc(status.problem)}</span></div><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>重置这台设备的配对</strong><small>旧的配对记录改名留作备份，这台设备会生成新的密钥。personal Agent 上的旧设备需要在那边移除。</small></span></span><button type="button" class="app-button is-danger" data-pa-reset>重置</button></div></div></div>`;
-    return ui`<div class="settings-group pa-settings-empty"><p>还没有接入 personal Agent。</p><button type="button" class="app-button is-primary" data-pa-pair>${icon("plus")}接入 personal Agent</button></div>`;
+      return ui`<div class="settings-group"><div class="pa-settings-problem" role="alert">${icon("triangle-alert")}<span>${esc(status.problem)}</span></div><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>重置这台设备的配对</strong><small>旧的配对记录改名留作备份，这台设备会生成新的密钥。Queen 上的旧设备需要在那边移除。</small></span></span><button type="button" class="app-button is-danger" data-pa-reset>重置</button></div></div></div>`;
+    return ui`<div class="settings-group pa-settings-empty"><p>还没有接入 Queen。</p><button type="button" class="app-button is-primary" data-pa-pair>${icon("plus")}接入 Queen</button></div>`;
   }
 
   function connectionMarkup(status) {
     const agent = status.agent;
     const online = agent.connected;
-    return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">${esc(agentName(agent))}</h2><span class="pa-link-state${online ? " is-online" : ""}">${icon(online ? "shield-check" : "wifi-off")}${online ? ui("端到端加密 · 已连接") : agent.closed ? esc(agent.closed) : ui("未连接")}</span></div><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>`;
+    return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">连接</h2><span class="pa-link-state${online ? " is-online" : ""}">${icon(online ? "shield-check" : "wifi-off")}${online ? ui("端到端加密 · 已连接") : agent.closed ? esc(agent.closed) : ui("未连接")}</span></div><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>`;
   }
 
   /** The Agent's version and its upgrades, as the conversation page last heard them. */
@@ -77,7 +76,7 @@ export function installPersonalAgentSettings({
     const { agentStatus, mismatch, update, upgrading } = version();
     const head = ui`<div class="settings-group-head"><h2 class="settings-group-title">版本</h2></div>`;
     if (!agentStatus)
-      return ui`<div class="settings-group" data-pa-version>${head}<p class="pa-settings-muted">连上 personal Agent 后显示。</p></div>`;
+      return ui`<div class="settings-group" data-pa-version>${head}<p class="pa-settings-muted">连上 Queen 后显示。</p></div>`;
     const chip = mismatch === "agent" ? `<span class="settings-chip is-warn">${ui("需要升级")}</span>` : "";
     let note = upgrading ? ui("正在升级，完成后自动重连") : updateNote(update);
     if (mismatch === "client") note = ui("这台电脑上的 Formicand 需要先升级");
@@ -91,12 +90,12 @@ export function installPersonalAgentSettings({
       update?.automatic && !mismatch
         ? `<div class="settings-row"><span class="settings-row-label" id="pa-update-auto-label">${ui("自动升级")}</span><button class="ui-switch" type="button" role="switch" data-pa-update-auto aria-checked="${update.auto}" aria-labelledby="pa-update-auto-label"></button></div>`
         : "";
-    return `<div class="settings-group" data-pa-version>${head}<div class="settings-rows">${row("personal Agent", `${esc(agentStatus.version)}${chip}`)}<div class="settings-row pa-version-row"><span class="pa-version-note" role="status">${esc(note)}</span>${actions}</div>${auto}</div></div>`;
+    return `<div class="settings-group" data-pa-version>${head}<div class="settings-rows">${row("Queen", `${esc(agentStatus.version)}${chip}`)}<div class="settings-row pa-version-row"><span class="pa-version-note" role="status">${esc(note)}</span>${actions}</div>${auto}</div></div>`;
   }
 
   function devicesMarkup(listed, self) {
     if (!listed)
-      return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">已配对设备</h2></div><p class="pa-settings-muted">连上 personal Agent 后显示。</p></div>`;
+      return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">已配对设备</h2></div><p class="pa-settings-muted">连上 Queen 后显示。</p></div>`;
     const devices = [...listed.devices].sort((left, right) => (right.id === self) - (left.id === self));
     return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">已配对设备</h2></div><div class="settings-rows">${devices
       .map(
@@ -111,7 +110,7 @@ export function installPersonalAgentSettings({
   }
 
   function leaveMarkup() {
-    return ui`<div class="settings-group"><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>断开并取消配对</strong><small>请 personal Agent 移除这台设备，再删掉本机保存的配对。personal Agent 上的会话和数据不受影响。</small></span></span><button type="button" class="app-button is-danger" data-pa-forget>取消配对</button></div></div></div>`;
+    return ui`<div class="settings-group"><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>断开并取消配对</strong><small>请 Queen 移除这台设备，再删掉本机保存的配对。Queen 上的会话和数据不受影响。</small></span></span><button type="button" class="app-button is-danger" data-pa-forget>取消配对</button></div></div></div>`;
   }
 
   async function render() {
@@ -150,6 +149,7 @@ export function installPersonalAgentSettings({
         devicesMarkup(devices.status === "fulfilled" ? devices.value : null, status.device?.fingerprint)
       )
     );
+    modelForm.shown();
     const failed = [devices, loaded].find((result) => result.status === "rejected");
     if (failed) showToast(failed.reason.message);
   }
@@ -200,7 +200,7 @@ export function installPersonalAgentSettings({
       if (version().busy)
         confirm(
           {
-            title: ui("现在升级 personal Agent？"),
+            title: ui("现在升级 Queen？"),
             copy: ui("它正在处理的这一轮会被打断，升级后自动重启。"),
             okLabel: ui("打断并升级")
           },
@@ -233,17 +233,17 @@ export function installPersonalAgentSettings({
     if (event.target.closest("[data-pa-forget]")) {
       confirm(
         {
-          title: ui("取消和 personal Agent 的配对？"),
-          copy: ui("personal Agent 会移除这台设备，本机保存的配对也会删除。之后要用新的配对码重新配对。"),
+          title: ui("取消和 Queen 的配对？"),
+          copy: ui("Queen 会移除这台设备，本机保存的配对也会删除。之后要用新的配对码重新配对。"),
           okLabel: ui("取消配对")
         },
         async () => {
           try {
             const { removed } = await client.forget();
             if (!removed)
-              showToast(ui("已删除本机的配对，但没连上 personal Agent"), {
+              showToast(ui("已删除本机的配对，但没连上 Queen"), {
                 tone: "warn",
-                detail: ui("请在 personal Agent 上移除这台设备")
+                detail: ui("请在 Queen 上移除这台设备")
               });
             model = null;
             onChanged();

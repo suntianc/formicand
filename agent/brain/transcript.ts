@@ -2,6 +2,7 @@ import { appendFile, readFile } from "node:fs/promises";
 import { replaceFile } from "../../src/kit/replace-file.js";
 import type { ActivityRecord } from "./activity.js";
 import type { MessageSource } from "./incoming.js";
+import type { MessageFile } from "./uploads.js";
 
 const TURN_TYPES = new Set(["message", "activity", "error", "settled"]);
 
@@ -25,7 +26,7 @@ function isKept(value: unknown): value is KeptEvent {
  * the owner or not.
  */
 export type TurnEvent =
-  | { type: "message"; id: string; source: MessageSource; text: string; at: string }
+  | { type: "message"; id: string; source: MessageSource; text: string; files?: MessageFile[]; at: string }
   | { type: "activity"; id: string; record: ActivityRecord }
   | { type: "error"; id: string; message: string }
   | { type: "settled"; id: string; at: string; stopped?: true };

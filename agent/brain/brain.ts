@@ -13,6 +13,7 @@ import { brainLaunch, brainModel } from "./launch.js";
 import { activityRecord, type ActivityRecord } from "./activity.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 import { Transcript, type KeptEvent, type TurnEvent } from "./transcript.js";
+import type { MessageFile } from "./uploads.js";
 
 export type BrainState = "unconfigured" | "starting" | "ready" | "restarting" | "stopped";
 
@@ -39,6 +40,7 @@ export type BrainEvent =
 interface Waiting {
   id: string;
   text: string;
+  files: MessageFile[];
   source: MessageSource;
   at: Date;
 }
@@ -224,10 +226,10 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   }
 
   /** Take a message into the session's queue; it runs when the turns before it end. */
-  send(text: string, source: MessageSource): { id: string } {
+  send(text: string, source: MessageSource, files: MessageFile[] = []): { id: string } {
     if (this.closing) throw new Error("personal Agent 正在退出");
     if (this.state === "unconfigured") throw new RequestInputError("还没有设置模型连接");
-    const waiting: Waiting = { id: randomUUID(), text, source, at: new Date() };
+    const waiting: Waiting = { id: randomUUID(), text, files, source, at: new Date() };
     this.queue.push(waiting);
     this.publish({ type: "state", ...this.status() });
     this.pump();
@@ -245,11 +247,12 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       id: next.id,
       source: next.source,
       text: next.text,
+      ...(next.files.length ? { files: next.files } : {}),
       at: next.at.toISOString()
     });
     // Clients show the turn running (the sidebar's spinner, the stop key) from this state.
     this.publish({ type: "state", ...this.status() });
-    rpc.command("prompt", { message: envelope(next.text, next.source, next.at) }).then(
+    rpc.command("prompt", { message: envelope(next.text, next.source, next.at, next.files) }).then(
       (data) => {
         // A prompt Pi handled itself starts no run and never settles.
         if ((data as { disposition?: unknown } | undefined)?.disposition === "handled") this.settled(next.id);

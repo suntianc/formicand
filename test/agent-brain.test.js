@@ -256,6 +256,69 @@ test("a message is wrapped with its source, and cannot close the wrapping early"
   assert.equal(text.match(/<\/message>/g).length, 1);
   assert.throws(() => parseMessageText("  "), /不能为空/);
   assert.throws(() => parseMessageText("x".repeat(32_001)), /太长/);
+  // A message with files may say nothing else; the files close it, by their place in the working folder.
+  assert.equal(parseMessageText("  ", { withFiles: true }), "");
+  const files = [{ name: "a.png", path: "uploads/0123abcd-a.png", size: 3 }];
+  assert.match(
+    envelope("看图", { from: "owner", via: "client" }, new Date(0), files),
+    /\n看图\n<file path="uploads\/0123abcd-a\.png" size="3" \/>\n<\/message>$/
+  );
+});
+
+test("a file comes in pieces into the working folder, and a message names only files that came", async () => {
+  const { saveUpload, messageFiles, UPLOAD_CHUNK_BYTES, MAX_UPLOAD_BYTES } =
+    await import("../dist/agent/brain/uploads.js");
+  const work = await mkdtemp(join(tmpdir(), "fa-uploads-"));
+  const pieces = (...buffers) =>
+    (async function* () {
+      yield* buffers;
+    })();
+  try {
+    const first = await saveUpload(
+      work,
+      new URLSearchParams({ name: '../报"告<1>.pdf' }),
+      pieces(Buffer.from("ab"))
+    );
+    assert.match(first.path, /^uploads\/[0-9a-f]{8}-报告1\.pdf$/);
+    assert.deepEqual({ name: first.name, size: first.size }, { name: "报告1.pdf", size: 2 });
+    const next = await saveUpload(
+      work,
+      new URLSearchParams({ path: first.path, offset: "2" }),
+      pieces(Buffer.from("cd"))
+    );
+    assert.equal(next.size, 4);
+    assert.equal(await readFile(join(work, first.path), "utf8"), "abcd");
+    // A piece that does not start where the file ends is refused, and the file with it.
+    await assert.rejects(
+      saveUpload(work, new URLSearchParams({ path: first.path, offset: "2" }), pieces(Buffer.from("x"))),
+      /接续的位置不对/
+    );
+    await assert.rejects(stat(join(work, first.path)), { code: "ENOENT" });
+    // So are a piece past its size, a file past the limit, and a path outside the uploads.
+    await assert.rejects(
+      saveUpload(work, new URLSearchParams({ name: "big" }), pieces(Buffer.alloc(UPLOAD_CHUNK_BYTES + 1))),
+      /这一段文件太大/
+    );
+    const big = await saveUpload(work, new URLSearchParams({ name: "big" }), pieces(Buffer.alloc(1)));
+    await writeFile(join(work, big.path), Buffer.alloc(MAX_UPLOAD_BYTES));
+    await assert.rejects(
+      saveUpload(
+        work,
+        new URLSearchParams({ path: big.path, offset: String(MAX_UPLOAD_BYTES) }),
+        pieces(Buffer.from("x"))
+      ),
+      /文件太大/
+    );
+    assert.deepEqual(await readdir(join(work, "uploads")), []);
+    const kept = await saveUpload(work, new URLSearchParams({ name: "a.txt" }), pieces(Buffer.from("hi")));
+    assert.deepEqual(await messageFiles(work, [kept.path]), [kept]);
+    assert.deepEqual(await messageFiles(work, undefined), []);
+    await assert.rejects(messageFiles(work, ["uploads/../../secret"]), /不是上传的文件/);
+    await assert.rejects(messageFiles(work, ["uploads/0123abcd-gone.txt"]), /文件不在了/);
+    await assert.rejects(messageFiles(work, "uploads/x"), /文件路径列表/);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 });
 
 test("a transcript left mid-turn by a crash is closed and repaired when read again", async () => {
