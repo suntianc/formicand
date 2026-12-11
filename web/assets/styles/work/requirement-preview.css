@@ -270,6 +270,98 @@ html[data-theme] .artifact-drawer .drawer-content {
   color: var(--color-text);
   background: var(--color-surface-3);
 }
+/* Word and Excel files drawn from their bytes (office-preview.js). Word pages
+   sit on the drawer itself; a sheet is paper-white like the file it shows. */
+.office-view[data-state="ready"] > .drawer-state {
+  display: none;
+}
+.office-view:has(> .office-sheet) {
+  height: 100%;
+}
+.office-sheet {
+  --office-gridline: #e3e6ea;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.office-sheet-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #1f1f1f;
+  font-size: 12px;
+}
+.office-sheet-grid table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: #fff;
+}
+.office-sheet-grid td {
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+  line-height: 1.35;
+}
+.office-sheet-grid th {
+  position: sticky;
+  z-index: 4;
+  left: 0;
+  padding: 0 6px;
+  border-right: 1px solid #d5d9de;
+  border-bottom: 1px solid #d5d9de;
+  color: #6b7280;
+  background: #f4f5f7;
+  font-size: 11px;
+  font-weight: 400;
+  text-align: right;
+}
+.office-sheet-grid thead th {
+  top: 0;
+  z-index: 5;
+  left: auto;
+  height: 22px;
+  text-align: center;
+}
+.office-sheet-grid thead .office-sheet-corner {
+  left: 0;
+  z-index: 6;
+}
+.office-sheet-more,
+.office-sheet-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: #6b7280;
+}
+.office-sheet-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-surface-2);
+}
+.office-sheet-tabs > button {
+  flex: none;
+  max-width: 160px;
+  padding: 3px 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  color: var(--color-text-3);
+  background: none;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.office-sheet-tabs > button[aria-selected="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
 /* The whole change: its files beside the chosen file's diff. */
 .drawer-change {
   display: grid;

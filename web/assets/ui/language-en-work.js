@@ -57,6 +57,9 @@ export default {
   "模型服务因内容安全策略拒绝了本次请求。本次请求包含历史上下文，直接重试可能仍被拒绝；如认为是误判，请联系模型服务方核查。":
     "The model provider rejected this request under its content policy. Retrying with the same history may produce the same refusal. Contact the provider if you believe this is an error.",
   无法读取产出物内容: "Could not read the file.",
+  表格内容: "Sheet contents",
+  工作表: "Sheets",
+  空白工作表: "This sheet is empty.",
   "会话加载失败：": "Could not load the conversation: ",
   已创建: "Created",
   空闲中: "Idle",

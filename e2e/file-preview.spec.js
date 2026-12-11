@@ -19,7 +19,7 @@ function complete(response, text) {
   response.end("data: [DONE]\n\n");
 }
 
-test("a file a reply names opens from the project folder, opens its original in a viewer, or offers the matches", async ({
+test("a file a reply names opens from the project folder, previews on a ⌘ click in the browser, or offers the matches", async ({
   page
 }) => {
   test.setTimeout(120_000);

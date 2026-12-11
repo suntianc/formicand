@@ -25,6 +25,7 @@ import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createOpenWith } from "./open-with.js";
 import { createDrawerResize } from "./artifact-drawer-resize.js";
+import { createOfficePreview, drawsOffice } from "./office-preview.js";
 
 /**
  * Owns the read-only file preview beside a conversation: published artifacts,
@@ -40,6 +41,7 @@ export function createArtifactController({
   mediaUrl,
   hasMedia,
   previewImage,
+  readFile,
   getDelivery = () => undefined
 }) {
   let drawerOpen = false;
@@ -57,6 +59,7 @@ export function createArtifactController({
   /** A file reference that matched several project files, waiting for a choice. */
   let choosing = null;
   const attachResize = createDrawerResize();
+  const office = readFile ? createOfficePreview({ read: readFile }) : undefined;
   const openWith = createOpenWith({
     bridge: globalThis.window?.formicandDesktop?.files,
     fileOpenWith: globalThis.window?.formicandDesktop?.capabilities?.fileOpenWith,
@@ -720,6 +723,13 @@ export function createArtifactController({
     const urls = file?.urls ?? { previewUrl: "", rawUrl: "", downloadUrl: "" };
     const downloadHref = pdf && cached.mediaHref ? cached.mediaHref : urls.downloadUrl;
     const canCopy = isFile && cached?.status === "ready" && ["text", "office"].includes(cached.previewKind);
+    // Word and Excel draw from their bytes, also where the backend could not extract their text.
+    const drawOffice =
+      Boolean(office) &&
+      isFile &&
+      cached?.status === "ready" &&
+      ["office", "download"].includes(cached.previewKind) &&
+      drawsOffice(tab.path, file.size);
     const copyAction = canCopy
       ? `<button type="button" class="drawer-action is-icon" data-copy-drawer aria-label="${ui(
           "复制内容"
@@ -748,15 +758,17 @@ export function createArtifactController({
       )}</p><button class="drawer-action" data-retry-artifact>${ui("重新加载")}</button></div>`;
     else if (pdf) content = renderPdf(file, title);
     else
-      content = renderArtifactDocument(cached, tab.path, {
-        ...urls,
-        rawUrl: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl)
-      });
+      content = renderArtifactDocument(
+        cached,
+        tab.path,
+        { ...urls, rawUrl: cached.mediaHref || (mediaUrl ? "" : urls.rawUrl) },
+        { drawOffice }
+      );
     const partial = isChange
       ? view === "content"
         ? change?.content?.truncated
         : change?.status === "ready" && change.truncated
-      : cached?.truncated;
+      : cached?.truncated && !drawOffice;
     const previewNote = partial
       ? `<div class="artifact-preview-note" role="status">${
           view === "content" || !isChange
@@ -805,6 +817,8 @@ export function createArtifactController({
     bindDrawer(drawer, { tab, file, cached, change, urls, files });
     openWith.bind(drawer, state.selected, target);
     attachResize(drawer);
+    const officeSlot = drawer.querySelector("[data-office-view]");
+    if (officeSlot) office?.mount(officeSlot, { key: urls.rawUrl, path: tab.path });
     if (tab.kind === "attachment" && !cached) ensureArtifactLoaded(tab.path);
     if (tab.kind === "project" && !cached) ensureProjectLoaded(tab.path);
   }
@@ -822,6 +836,7 @@ export function createArtifactController({
     changeViews.clear();
     projectCache.clear();
     pdfPages.clear();
+    office?.clear();
     openWith.clear();
   }
   function reconcileAttachments(artifacts) {
