@@ -491,7 +491,7 @@ export default {
     "Describe what you need, for example: add --avg to summarize.sh…",
   继续最近的需求: "Continue recent requests",
   等你回答: "Waiting for your answer",
-  "想在哪个项目里做什么？": "What do you want to do, and where?",
+  "起于一念，成于众行": "Born of one thought, built by many",
   "添加项目…": "Add project…",
   选择项目: "Choose project",
   "会话项目：": "Session project: ",

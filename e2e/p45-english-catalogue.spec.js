@@ -138,7 +138,7 @@ test("the work entry, sidebar, new session and add-project dialog read English",
 
     await page.locator("#new-conversation").click();
     await expect(page.locator(".new-session-start")).toBeVisible();
-    await expect(page.locator(".new-session-title")).toHaveText("What do you want to do, and where?");
+    await expect(page.locator(".new-session-title")).toHaveText("Born of one thought, built by many");
     await expectEnglish(page, "the new-session surface");
   } finally {
     await dashboard.stop();

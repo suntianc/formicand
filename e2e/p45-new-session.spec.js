@@ -20,7 +20,7 @@ test("new sessions start from the sidebar, the project plus and the keyboard sho
     await expect(page.locator(".new-session-start")).toBeVisible();
     await expect(page.locator("#composer-project")).toContainText("测试项目");
     // The start page is one question over the composer, with nothing under it.
-    await expect(page.locator(".new-session-start")).toHaveText("想在哪个项目里做什么？");
+    await expect(page.locator(".new-session-start")).toHaveText("起于一念，成于众行");
     await expect(page.locator(".composer-hint")).toBeHidden();
     // The composer glides up into place; measure once it has settled.
     await page

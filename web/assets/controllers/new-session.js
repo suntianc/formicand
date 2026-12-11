@@ -24,7 +24,7 @@ export function createNewSessionView({ state, $, onSelectProject = () => {}, onA
   function render() {
     if (state.selected) return;
     const conversation = $("#conversation");
-    const markup = ui`<div class="new-session-start"><h2 class="new-session-title">想在哪个项目里做什么？</h2></div>`;
+    const markup = ui`<div class="new-session-start"><h2 class="new-session-title">起于一念，成于众行</h2></div>`;
     // A conversation or a catalog re-render can replace this container; the
     // cached string alone does not prove the start surface is still mounted.
     if (markup === rendered && conversation.querySelector(".new-session-start")) return;
