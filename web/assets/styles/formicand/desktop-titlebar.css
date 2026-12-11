@@ -5,6 +5,12 @@ html[data-title-bar="inset"]:not([data-desktop-fullscreen="true"]) {
   & .titlebar-lead {
     padding-left: 84px;
   }
+  /* The traffic lights sit 16px down and 14px tall, so their middle is about
+     23px down, a pixel below the row's; the row's controls line up with them. */
+  & .app-titlebar {
+    box-sizing: border-box;
+    padding-top: 2px;
+  }
   & .app-topbar {
     padding-left: 104px;
     grid-template-columns: 100px minmax(0, 1fr) 180px;

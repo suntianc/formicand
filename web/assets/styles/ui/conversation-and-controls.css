@@ -423,8 +423,29 @@ body {
   padding-bottom: 26px;
   scroll-padding-bottom: 26px;
   /* Text scrolling under the composer row fades out instead of being cut at
-     the edge; the bottom padding keeps the last line clear of the fade. */
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+     the edge; the bottom padding keeps the last line clear of the fade. Text
+     scrolled up past the top fades the same way, the fade growing in over the
+     first stretch of scroll so the first message stays crisp at rest. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--chat-top-fade),
+    #000 calc(100% - 28px),
+    transparent
+  );
+  animation: chat-top-fade linear both;
+  animation-timeline: scroll(self);
+  animation-range: 0 28px;
+}
+@property --chat-top-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes chat-top-fade {
+  to {
+    --chat-top-fade: 28px;
+  }
 }
 /* Composer controls share an open surface instead of individual boxes. */
 

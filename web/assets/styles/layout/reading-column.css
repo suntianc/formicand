@@ -410,6 +410,11 @@
   max-width: none;
   margin-inline: 0;
 }
+/* A token with no break in it (a long path or link) wraps at the column's edge
+   instead of widening the conversation into a sideways scroll. */
+.chat-pane .markdown-body {
+  overflow-wrap: break-word;
+}
 .chat-pane .markdown-body img {
   max-width: 100%;
   height: auto;
