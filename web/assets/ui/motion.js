@@ -345,7 +345,11 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
       const bounds = host.getBoundingClientRect();
       if (!inside(from, bounds) || !inside(to, bounds)) return;
     }
-    if (!to.width || !to.height || (from.x === to.x && from.y === to.y)) return;
+    // A choice coming from a hidden item, or a group laid out without a box of its
+    // own (the collapsed sidebar's rail), has no surface to slide.
+    if (!from.width || !from.height || !to.width || !to.height || (from.x === to.x && from.y === to.y))
+      return;
+    if (getComputedStyle(host).display === "contents") return;
     const look = getComputedStyle(target);
     const ghost = document.createElement("div");
     ghost.className = "selection-glide";

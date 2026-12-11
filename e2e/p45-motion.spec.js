@@ -21,7 +21,8 @@ async function record(page, act, { ms = 700 } = {}) {
         ghost: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
         gliding: [...document.querySelectorAll("[data-gliding]")].map((node) => node.dataset.gliding),
         animating: document.body.dataset.layoutAnimating || "",
-        sidebar: document.querySelector("#conversation-sidebar").getBoundingClientRect().width
+        sidebar: document.querySelector("#conversation-sidebar").getBoundingClientRect().width,
+        panel: document.querySelector("#work-entry").getBoundingClientRect().x
       });
       requestAnimationFrame(step);
     };
@@ -113,13 +114,17 @@ test("selected backgrounds glide between options and the sidebar eases open and 
     expect(moving.some((frame) => between(frame.ghost.x, start.x, end.x))).toBe(true);
     await page.locator("#settings-back").click();
 
-    // The sidebar closes over several frames, then opens the same way.
+    // Collapsing leaves the rail at once while the main panel widens under it over
+    // several frames; opening eases the sidebar back across its column.
     const open = (await box(page.locator("#conversation-sidebar"))).width;
+    const panelOpen = (await box(page.locator("#work-entry"))).x;
     frames = await record(page, () => page.locator("#sidebar-toggle").click(), { ms: 500 });
-    expect(frames.some((frame) => frame.animating && between(frame.sidebar, 0, open))).toBe(true);
+    const collapsing = frames.filter((frame) => frame.animating);
+    expect(collapsing.length).toBeGreaterThan(0);
+    expect(collapsing.every((frame) => Math.round(frame.sidebar) === 46)).toBe(true);
+    expect(collapsing.some((frame) => between(frame.panel, 10, panelOpen))).toBe(true);
     await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
     await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
-    // Collapsed, what stays is the rail.
     expect(Math.round((await box(page.locator("#conversation-sidebar"))).width)).toBe(46);
     frames = await record(page, () => page.locator("#sidebar-toggle").click(), { ms: 500 });
     expect(frames.some((frame) => frame.animating && between(frame.sidebar, 0, open))).toBe(true);

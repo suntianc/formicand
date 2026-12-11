@@ -30,18 +30,17 @@
   html[data-theme] body[data-layout-animating] .app-titlebar {
     transition: padding var(--motion-layout) var(--ease-standard);
   }
-  html[data-theme] body[data-layout-animating="sidebar"] .conversation-sidebar {
+  /* Collapsing leaves the rail in the sidebar's place (sidebar-collapsed-rail.css);
+     only an opening sidebar plays across the columns. */
+  html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar {
     visibility: visible;
     width: auto;
     padding-right: 12px;
     padding-left: 12px;
   }
-  html[data-theme] body[data-layout-animating="sidebar"] .conversation-sidebar > * {
+  html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar > * {
     flex-shrink: 0;
     min-width: calc(var(--sidebar-width, 248px) - 24px);
-  }
-  html[data-theme] body[data-layout-animating="sidebar"].sidebar-collapsed .conversation-sidebar {
-    animation: motion-fade-out var(--motion-layout) var(--ease-exit) both;
   }
   html[data-theme] body[data-layout-animating="sidebar"]:not(.sidebar-collapsed) .conversation-sidebar {
     animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
