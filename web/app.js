@@ -285,6 +285,7 @@ const artifacts = createArtifactController({
   renderRightPanel: () => workView.renderRightPanel(),
   mediaUrl: (path) => backendFiles.mediaUrl(path),
   previewImage: (image) => composerAttachments.previewImage(image),
+  readFile: async (path) => (await management.blob(path)).blob,
   getDelivery: () => requirementPanel?.records()
 });
 const {

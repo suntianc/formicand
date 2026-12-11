@@ -202,7 +202,19 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     )}">${list}</nav><div class="drawer-change-main">${picker}${main}</div></div>`;
   }
 
-  function renderArtifactDocument(preview, path, urls) {
+  /**
+   * `drawOffice`: a Word or Excel file is drawn into a slot from its bytes;
+   * what the backend made of it (extracted text, or a download) is the fallback.
+   */
+  function renderArtifactDocument(preview, path, urls, { drawOffice = false } = {}) {
+    const shown = renderDocumentBody(preview, path, urls);
+    if (!drawOffice) return shown;
+    return `<div class="office-view" data-office-view><div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
+      fileBaseName(path)
+    )}`}</strong></div><template data-office-fallback>${shown}</template></div>`;
+  }
+
+  function renderDocumentBody(preview, path, urls) {
     const media = renderArtifactMedia(preview, {
       name: fileBaseName(path),
       typeLabel: fileLanguage(path),
