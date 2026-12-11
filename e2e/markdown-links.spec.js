@@ -86,6 +86,14 @@ test("a final local artifact link downloads its indexed file without leaving the
     expect(href.searchParams.get("download")).toBe("1");
     // Capture the settled URL: the link itself must not navigate or reselect.
     const beforeUrl = page.url();
+    // A ⌘ or Ctrl click and a middle click never give the browser its own new
+    // window, which would ask the backend without the session.
+    const popups = [];
+    page.on("popup", (popup) => popups.push(popup));
+    const viaModifier = page.waitForEvent("download");
+    await link.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    expect(await readFile(await (await viaModifier).path())).toEqual(bytes);
+    await link.click({ button: "middle" });
     // A file the preview cannot show downloads straight away; it never opens
     // the artifact drawer.
     const download = page.waitForEvent("download");
@@ -97,6 +105,7 @@ test("a final local artifact link downloads its indexed file without leaving the
     expect(file.suggestedFilename()).toBe("光影 场景_01 & #_.blend");
     expect(await readFile(await file.path())).toEqual(bytes);
     expect(page.url()).toBe(beforeUrl);
+    expect(popups).toEqual([]);
     await expect(page.locator(".conversation-item.active")).toHaveAttribute("data-task", taskId);
     await expect(page.locator("#composer-input")).toHaveValue("点击导出后仍保留的草稿");
     await expect(page.locator("#attachment-strip")).toContainText("draft.txt");

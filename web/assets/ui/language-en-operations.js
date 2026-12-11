@@ -475,6 +475,8 @@ export default {
   查看图片: "View image",
   "关闭 ": "Close ",
   "打开 ↗": "Open ↗",
+  调整预览宽度: "Resize the preview",
+  "拖动调整预览宽度，双击恢复默认": "Drag to resize the preview; double-click to reset",
   下载: "Download",
   重新加载: "Reload",
   "文件较大，仅显示前部分内容。下载可查看完整文件。":

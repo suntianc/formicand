@@ -51,7 +51,7 @@ test("artifact viewer opens session bytes and releases only its own closed URLs"
   const f = fixture();
   await f.viewer.open(path);
   assert.equal(await f.blobs[0].text(), "from A");
-  assert.equal(f.blobs[0].type, "text/plain");
+  assert.equal(f.blobs[0].type, "text/plain;charset=utf-8");
   assert.deepEqual(f.sent, ["blob:http://127.0.0.1:1234/1"]);
   f.close("blob:http://127.0.0.1:1234/foreign");
   assert.deepEqual(f.revoked, []);

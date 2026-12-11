@@ -56,7 +56,7 @@ export function createArtifactViewer({
         ["application/xml", "application/xhtml+xml", "application/javascript", "application/json"].includes(
           mime
         )
-          ? new Blob([blob], { type: "text/plain" })
+          ? new Blob([blob], { type: "text/plain;charset=utf-8" })
           : blob;
       let pdf;
       if (mime === "application/pdf") {
