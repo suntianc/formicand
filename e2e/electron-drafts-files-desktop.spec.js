@@ -205,11 +205,6 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     await page.locator('[data-artifact="report.txt"]').click();
     const drawer = page.locator("#artifact-drawer");
     await expect(drawer).toContainText("artifact B");
-    const windowPromise = native.waitForEvent("window");
-    await drawer.getByRole("link", { name: "打开 ↗" }).click();
-    const viewer = await windowPromise;
-    await expect(viewer.locator("body")).toContainText("artifact B");
-    await viewer.close();
     await drawer.getByRole("link", { name: "下载", exact: true }).click();
     const bytes = await downloadedFile(0);
     expect(bytes.toString()).toBe("artifact B");

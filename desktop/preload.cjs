@@ -281,15 +281,6 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     choose: () => ipcRenderer.invoke("formicand:choose-backend"),
     authorize: (input) => ipcRenderer.invoke("formicand:authorize-backend", input)
   },
-  artifactViewer: {
-    open: (url, pdf) => ipcRenderer.invoke("formicand:open-artifact-viewer", url, pdf),
-    onClosed: (handler) => {
-      if (typeof handler !== "function") return () => {};
-      const listener = (_event, value) => handler(value);
-      ipcRenderer.on("formicand:artifact-viewer-closed", listener);
-      return () => ipcRenderer.removeListener("formicand:artifact-viewer-closed", listener);
-    }
-  },
   // Global policy mutation and human resume stay on the trusted main-frame IPC surface.
   computerUse: (input) => ipcRenderer.invoke("formicand:computer-use", input),
   updateStatus: () => ipcRenderer.invoke("formicand:update-status"),

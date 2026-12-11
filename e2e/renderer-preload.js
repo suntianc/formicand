@@ -51,13 +51,6 @@
       accessibility: true,
       requestablePermissions: ["screenRecording", "accessibility"]
     }),
-    // The desktop host opens the original in its own window; a page window stands in for it.
-    artifactViewer: {
-      async open(url) {
-        window.open(url, "_blank");
-      },
-      onClosed() {}
-    },
     onPrepareClose() {},
     ...host,
     transportNonce: nonce,

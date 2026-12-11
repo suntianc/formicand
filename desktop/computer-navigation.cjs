@@ -1,7 +1,7 @@
 const { isDashboardUrl } = require("./trusted-content.cjs");
 
 /** Skip only the exact controlled main-document navigation after old sessions were released. */
-function createComputerNavigationGuard({ release, closeViewers }) {
+function createComputerNavigationGuard({ release }) {
   let pending;
   return {
     async navigate(url, load) {
@@ -15,7 +15,6 @@ function createComputerNavigationGuard({ release, closeViewers }) {
     },
     started(event, previousUrl) {
       if (!event.isMainFrame || event.isSameDocument || !previousUrl) return;
-      closeViewers();
       const ticket = pending;
       pending = undefined;
       let mainDocument = false;

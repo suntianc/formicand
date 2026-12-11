@@ -376,7 +376,7 @@ export function createConversationView({
       if (boundNodes.has(link)) return;
       boundNodes.add(link);
       link.addEventListener("click", (event) => {
-        // ⌘, Ctrl and Shift clicks open the file too; backend-files.js keeps the browser from a new window.
+        // ⌘/Ctrl clicks open the file in its default application; backend-files.js keeps the browser from a new window.
         if (event.button || event.altKey) return;
         event.preventDefault();
         const path = link.dataset.messageArtifact;
@@ -388,7 +388,7 @@ export function createConversationView({
             (artifact) => artifact.taskId === taskId && artifact.relativePath === path
           )
         )
-          openArtifact?.(path);
+          openArtifact?.(path, { inApp: event.metaKey || event.ctrlKey });
       });
     });
   }

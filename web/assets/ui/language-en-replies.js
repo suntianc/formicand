@@ -75,7 +75,7 @@ export default {
   在文件夹中显示: "Show in Folder",
   项目里找不到这个文件: "This file is not in the project",
   "PDF 翻页": "PDF pages",
-  "点击“打开 ↗”查看 PDF。": "Use “Open ↗” to view the PDF.",
+  "无法预览这个 PDF。": "This PDF can’t be previewed.",
   " 个同名文件": " matching files",
   选择打开方式: "Choose an app",
   默认应用: "Default app",

@@ -82,7 +82,7 @@ test("only explicit text previews expose text and truncation to the viewer", () 
   }
 });
 
-test("PDF opens in the authorized viewer; images preview and other files offer downloads", () => {
+test("an unrendered PDF says so; images preview and other files offer downloads", () => {
   const options = {
     name: "报告 中文.pdf",
     typeLabel: "PDF",
@@ -90,7 +90,7 @@ test("PDF opens in the authorized viewer; images preview and other files offer d
     downloadUrl: "/api/file?download=1"
   };
   const pdf = renderArtifactMedia({ previewKind: "pdf" }, options);
-  assert.match(pdf, /点击“打开 ↗”查看 PDF/);
+  assert.match(pdf, /无法预览这个 PDF/);
   assert.doesNotMatch(pdf, /<iframe|\/api\/file\?raw=1/);
   assert.match(renderArtifactMedia({ previewKind: "image" }, options), /<img[^>]+src="\/api\/file\?raw=1"/);
   assert.equal(renderArtifactMedia({ previewKind: "text" }, options), null);

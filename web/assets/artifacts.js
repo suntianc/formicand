@@ -145,7 +145,7 @@ export function renderArtifactMedia(preview, { name, typeLabel, rawUrl, download
   if ((preview.previewKind === "pdf" || preview.previewKind === "image") && !rawUrl)
     return '<div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>正在读取文件…</strong></div>';
   if (preview.previewKind === "pdf")
-    return `<div class="drawer-state"><strong>${escapeHtml(name)}</strong><p>点击“打开 ↗”查看 PDF。</p></div>`;
+    return `<div class="drawer-state"><strong>${escapeHtml(name)}</strong><p>无法预览这个 PDF。</p></div>`;
   if (preview.previewKind === "image")
     return `<div class="artifact-image"><img src="${escapeHtml(rawUrl)}" alt="${escapeHtml(name)}" /></div>`;
   return `<div class="drawer-state artifact-download-card"><span class="artifact-format-badge">${escapeHtml(typeLabel)}</span><strong>${escapeHtml(name)}</strong><p>此格式可下载后用系统应用打开。</p><a class="drawer-action is-primary" href="${escapeHtml(downloadUrl)}" download="${escapeHtml(name)}">下载文件 · ${escapeHtml(formatArtifactSize(preview.size))}</a></div>`;

@@ -11,7 +11,6 @@ import { createDraftRecovery } from "../web/assets/controllers/draft-recovery.js
 import { createManagementClient } from "../web/assets/controllers/management-client.js";
 import { createFileUpload } from "../web/assets/controllers/file-upload.js";
 import { createManagedMedia } from "../web/assets/controllers/managed-media.js";
-import { createArtifactViewer } from "../web/assets/controllers/artifact-viewer.js";
 import { endAgentProcesses } from "./dashboard-fixture.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 
@@ -2004,27 +2003,15 @@ test("selected bytes and artifacts stay with their authorized backend", { timeou
   );
   const artifact = "/api/tasks/shared-task/artifact?path=report.txt&raw=1";
   assert.equal((await fetch(a.instance.url + artifact)).status, 401);
-  let opened;
-  const viewer = createArtifactViewer({
-    read: (path) => client.blob(path),
-    identity: () => client.state(),
-    host: { onClosed: () => () => {}, open: async (url) => (opened = url) }
-  });
-  t.after(() => viewer.dispose());
-  await viewer.open(artifact);
-  assert.equal(await (await fetch(opened)).text(), "artifact A");
-  const oldUrl = opened;
-  viewer.reset();
+  assert.equal(await (await client.blob(artifact)).blob.text(), "artifact A");
   context += 1;
   uploader.retireUnlessShownDraft();
   files = [];
   assert.equal((await client.switchBackend({ baseUrl: b.instance.url })).status, "connected");
-  await assert.rejects(fetch(oldUrl));
   await uploader.add([new File(["backend B bytes"], "same.txt")]);
   const preview = await client.request(`/api/uploads/${files[0].uploadId}/preview`);
   assert.equal(preview.content, "backend B bytes");
-  await viewer.open(artifact);
-  assert.equal(await (await fetch(opened)).text(), "artifact B");
+  assert.equal(await (await client.blob(artifact)).blob.text(), "artifact B");
   let downloaded;
   globalThis.document = {
     body: { append() {} },

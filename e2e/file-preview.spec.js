@@ -43,7 +43,7 @@ test("a file a reply names opens from the project folder, opens its original in 
     await mkdir(join(project, "src", "hazard"), { recursive: true });
     await writeFile(
       join(project, "src", "hazard", "HazardQuery.kt"),
-      "package hazard\n\nfun query(change: Change) = platforms.map { it.inspect(change) }\n// 逐个平台检查变更\n"
+      "package hazard\n\nfun query(change: Change) = platforms.map { it.inspect(change) }\n"
     );
     for (const folder of ["web", "api"]) {
       await mkdir(join(project, folder), { recursive: true });
@@ -68,13 +68,6 @@ test("a file a reply names opens from the project folder, opens its original in 
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".drawer-tab.active")).toHaveText("HazardQuery.kt");
     await expect(drawer.locator(".code-line.is-target")).toContainText("fun query(change: Change)");
-    const codePopup = page.waitForEvent("popup");
-    await drawer.locator("[data-open-artifact-viewer]").click();
-    const codeViewer = await codePopup;
-    await expect(codeViewer.locator("body")).toContainText("fun query(change: Change)");
-    // The window reads the text as UTF-8.
-    await expect(codeViewer.locator("body")).toContainText("逐个平台检查变更");
-    await codeViewer.close();
     // The drawer's left edge drags wider; the width is kept for the next file
     // and a double click restores the default.
     const edge = drawer.locator(".artifact-drawer-resizer");
@@ -103,14 +96,14 @@ test("a file a reply names opens from the project folder, opens its original in 
     await expect(drawer.locator(".code-line")).toHaveCount(10);
     await drawer.locator("[data-line-page]:not(:disabled)").click();
     await expect(drawer.locator(".code-line")).toHaveCount(250);
-    const popup = page.waitForEvent("popup");
-    await drawer.locator("[data-open-artifact-viewer]").click();
-    const viewer = await popup;
-    await expect(viewer.locator("body")).toContainText("project line 510");
-    await viewer.close();
     await drawer.locator("[data-close-drawer]").click();
-    // The browser has no host to hand a file to an application.
+    // The browser has no host to hand a file to an application, so a ⌘/Ctrl click previews it.
+    await answer
+      .locator("button.file-chip", { hasText: "notes.txt" })
+      .click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    await expect(drawer.locator(".code-line.is-target")).toContainText("project line 501");
     await expect(drawer.locator("[data-open-main]")).toHaveCount(0);
+    await drawer.locator("[data-close-drawer]").click();
 
     await answer.locator("button.file-chip", { hasText: "Shared.kt" }).click();
     const choices = drawer.locator("[data-choose-file]");

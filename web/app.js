@@ -15,7 +15,6 @@ import { installSelectMenus } from "./assets/ui/select-menu.js";
 import { installDesktopSettings } from "./assets/controllers/desktop-settings.js";
 import { installDesktopUpdates } from "./assets/controllers/desktop-updates.js";
 import { createArtifactController } from "./assets/controllers/artifact-controller.js";
-import { createArtifactViewer } from "./assets/controllers/artifact-viewer.js";
 import { createConversationView } from "./assets/controllers/conversation-view.js";
 import { createConversationLayout } from "./assets/controllers/conversation-layout.js";
 import { createConnectionController } from "./assets/controllers/connection-controller.js";
@@ -165,16 +164,10 @@ const {
   localChanged: () => observation.data.localChanged()
 });
 
-const artifactViewer = createArtifactViewer({
-  read: (path) => management.blob(path),
-  identity: () => management.state(),
-  host: window.formicandDesktop.artifactViewer
-});
 const backendFiles = createBackendFiles(management, showToast);
 window.addEventListener(
   "unload",
   () => {
-    artifactViewer.dispose();
     backendFiles.clear();
     observation?.dispose();
     management.stop();
@@ -291,7 +284,6 @@ const artifacts = createArtifactController({
   showToast,
   renderRightPanel: () => workView.renderRightPanel(),
   mediaUrl: (path) => backendFiles.mediaUrl(path),
-  openArtifactViewer: (path, previewKind) => artifactViewer.open(path, previewKind),
   previewImage: (image) => composerAttachments.previewImage(image),
   getDelivery: () => requirementPanel?.records()
 });
@@ -337,8 +329,8 @@ installMotion();
 installSelectionGlide();
 installCodeBlockActions(document, {
   showToast,
-  openFile: (path, line) => {
-    if (!openFileReference(path, line)) showToast(ui("项目里找不到这个文件"));
+  openFile: (path, line, options) => {
+    if (!openFileReference(path, line, options)) showToast(ui("项目里找不到这个文件"));
   }
 });
 installGenuiBlocks(document);
@@ -668,7 +660,6 @@ const catalog = createSessionCatalog({
   adoptArtifactTask: artifacts.adoptTask,
   resetBackendFiles: () => {
     computerUse.reset();
-    artifactViewer.reset();
     artifacts.resetTask();
     backendFiles.clear();
   },

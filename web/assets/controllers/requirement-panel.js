@@ -445,7 +445,7 @@ export function createRequirementPanel({
     const activate = (node, run) => {
       const open = (event) => {
         if (event.target.closest(".rp-download")) return;
-        run();
+        run(event);
       };
       node.addEventListener("click", open);
       node.addEventListener("keydown", (event) => {
@@ -456,7 +456,9 @@ export function createRequirementPanel({
       });
     };
     for (const node of body.querySelectorAll("[data-artifact]"))
-      activate(node, () => openArtifact(node.dataset.artifact));
+      activate(node, (event) =>
+        openArtifact(node.dataset.artifact, { inApp: event.metaKey || event.ctrlKey })
+      );
     for (const node of body.querySelectorAll("[data-unfold]"))
       node.addEventListener("click", () => {
         const key = node.dataset.unfold;
