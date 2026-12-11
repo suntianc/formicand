@@ -240,6 +240,7 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   }
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip {
     --toward: 1;
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
     position: absolute;
     bottom: calc(100% + 7px);
     left: 50%;
@@ -282,8 +283,23 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip:is(:hover, .is-dragging) {
     background: var(--settings-glass-fill-hover);
   }
-  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-dragging {
+  /* It is soft: it swells under the pointer, squashes when held, stretches
+     along a fast drag (--stretch, sidebar-rail.js) and wobbles back on release. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out:hover {
+    transform: scale(1.12);
+    transition:
+      opacity var(--motion-fast) var(--ease-exit),
+      transform var(--motion-base) var(--ease-spring);
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out.is-dragging {
+    transform: scale(calc(1.18 - var(--stretch, 0) * 0.7), calc(0.86 + var(--stretch, 0)));
     cursor: grabbing;
+    transition: transform var(--motion-fast) var(--ease-spring);
+  }
+  /* Held, it stays tied to the rail it moves. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-dragging::after {
+    opacity: 1;
+    transform: scale(0.55, 1);
   }
   /* The neck between bubble and rail, its sides drawn in. */
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::after {
@@ -298,6 +314,9 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     opacity: 0;
     transform-origin: 50% 100%;
     content: "";
+    transition:
+      opacity var(--motion-fast) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard);
     mask:
       radial-gradient(circle at 0 50%, transparent 6px, #000 6.5px) left / 50% 100% no-repeat,
       radial-gradient(circle at 100% 50%, transparent 6px, #000 6.5px) right / 50% 100% no-repeat;
