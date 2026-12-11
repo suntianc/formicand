@@ -55,7 +55,7 @@ export function createOfficePreview({ read }) {
   /** Fills `slot` (rendered with `data-office-view`) with the file read from `key`, its raw URL. */
   function mount(slot, { key, path }) {
     const entry = view(key, path);
-    // The pages measure themselves, so the host is in the drawer while it draws.
+    // A sheet fills the drawer by measuring it, so the host is in the drawer while it draws.
     slot.append(entry.host);
     entry.done.then(
       () => {

@@ -90,7 +90,7 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
     await expect(highlight).toHaveCSS("color", "rgb(192, 57, 43)");
     await expect(highlight).toHaveCSS("font-weight", "700");
     await expect(page1.locator("table td")).toHaveText(["渠道", "新增用户", "应用商店", "52,300"]);
-    // Pages shrink to the drawer instead of scrolling sideways.
+    // The document reads in one column the drawer's width, without a sideways scroll.
     const content = drawer.locator(".drawer-content");
     expect(await content.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     // A web link opens outside; a script link is no link at all.
@@ -103,7 +103,11 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
     const sheet = drawer.locator(".office-sheet-grid");
     await expect(sheet.locator("td", { hasText: "第三季度销售" })).toHaveAttribute("colspan", "3");
     await expect(sheet.locator("td", { hasText: "日期" })).toHaveCSS("background-color", "rgb(47, 111, 222)");
-    await expect(sheet.locator("tbody tr").nth(2).locator("td")).toHaveText(["2026-07-01", "78", "¥15,522"]);
+    const used = (row) => sheet.locator("tbody tr").nth(row).locator("td:not(.office-sheet-pad)");
+    await expect(used(2)).toHaveText(["2026-07-01", "78", "¥15,522"]);
+    // Empty cells past the used range fill the drawer, without a sideways scroll.
+    await expect(sheet.locator("thead th", { hasText: /^D$/ })).toBeVisible();
+    expect(await sheet.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await expect(sheet.locator("td", { hasText: "¥15,522" })).toHaveCSS("text-align", "right");
     // The frozen header rows stay while the sheet scrolls.
     await expect(sheet.locator("td", { hasText: "日期" })).toHaveCSS("position", "sticky");
@@ -111,7 +115,7 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
     await expect(tabs).toHaveText(["销售明细", "区域汇总"]);
     await tabs.nth(1).click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
-    await expect(sheet.locator("tbody tr").first().locator("td")).toHaveText(["华东", "812000"]);
+    await expect(used(0)).toHaveText(["华东", "812000"]);
 
     // Switching back reuses the drawn document.
     await drawer.locator('[data-drawer-file="报告.docx"]').click();

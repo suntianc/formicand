@@ -270,10 +270,17 @@ html[data-theme] .artifact-drawer .drawer-content {
   color: var(--color-text);
   background: var(--color-surface-3);
 }
-/* Word and Excel files drawn from their bytes (office-preview.js). Word pages
-   sit on the drawer itself; a sheet is paper-white like the file it shows. */
+/* Word and Excel files drawn from their bytes (office-preview.js). Both are
+   paper-white like the files they show: the drawer itself in the light theme,
+   a sheet of paper on it in the dark one. */
 .office-view[data-state="ready"] > .drawer-state {
   display: none;
+}
+html[data-theme="dark"] .office-doc {
+  margin: 12px;
+  background: #fff;
+  overflow: hidden;
+  border-radius: 10px;
 }
 .office-view:has(> .office-sheet) {
   height: 100%;
@@ -290,7 +297,16 @@ html[data-theme] .artifact-drawer .drawer-content {
   overflow: auto;
   overscroll-behavior: contain;
   color: #1f1f1f;
+  background: #fff;
   font-size: 12px;
+}
+/* Empty cells past the used range, so the grid fills the drawer. */
+.office-sheet-grid td.office-sheet-pad {
+  border-right: 1px solid var(--office-gridline);
+  border-bottom: 1px solid var(--office-gridline);
+}
+.office-sheet-grid table.no-gridlines td.office-sheet-pad {
+  border-color: transparent;
 }
 .office-sheet-grid table {
   table-layout: fixed;
