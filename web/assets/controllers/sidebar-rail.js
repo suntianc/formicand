@@ -25,6 +25,14 @@ const EDGE = 28;
 /** The rail keeps this much air above the settings pill; a key press moves it a step. */
 const SETTINGS_GAP = 12;
 const STEP = 8;
+/** The strips above and below the rail that call up its bubble, and the room the bubble needs outside it. */
+const BUBBLE_ZONE = 16;
+const BUBBLE_ROOM = 30;
+/** Within this much of the rail's other end the bubble moves there. */
+const BUBBLE_END = 28;
+const BUBBLE_LINGER = 240;
+/** The rail's own margin above it in the panel (sidebar-collapsed-rail.css). */
+const RAIL_TOP = 16;
 
 /**
  * The owner's rail as saved: every entry once, in their order, and the ones
@@ -114,7 +122,10 @@ export function createSidebarRail({
       else entry.removeAttribute("title");
     }
     more.title = ui("更多");
-    if (!showing) menu.close();
+    if (!showing) {
+      menu.close();
+      hideBubble();
+    }
     placeRail();
   }
 
@@ -144,10 +155,13 @@ export function createSidebarRail({
   // How far the owner moved the rail down, kept clear of the settings pill;
   // a short window lowers it only as far as fits.
   let shown = 0;
+  let drag = null;
   function placeRail(offset = rail.offset) {
     if (!isRail()) return;
     const box = sidebar.getBoundingClientRect();
-    const room = settings.getBoundingClientRect().top - SETTINGS_GAP - box.height - (box.top - shown);
+    // Held by its bottom bubble, the rail stops where the bubble meets settings.
+    const gap = drag && grip.dataset.side === "bottom" ? BUBBLE_ROOM : SETTINGS_GAP;
+    const room = settings.getBoundingClientRect().top - gap - box.height - (box.top - shown);
     shown = Math.round(Math.min(Math.max(offset, 0), Math.max(room, 0)));
     sidebar.style.setProperty("--rail-offset", `${shown}px`);
   }
@@ -156,7 +170,58 @@ export function createSidebarRail({
     rail = { ...rail, offset: shown };
     save();
   }
-  let drag = null;
+  // The bubble that moves the rail splits off the end nearer the pointer, where
+  // there is room for it, and goes back in once the pointer has left.
+  let bubbleSide = null;
+  let linger = 0;
+  function sideFor(y, box) {
+    let side = y < box.top + box.height / 2 ? "top" : "bottom";
+    // Once out, it stays at its end until the pointer nears the other one; it
+    // keeps inside the panel and clear of settings.
+    if (bubbleSide === "top" && y <= box.bottom - BUBBLE_END) side = "top";
+    if (bubbleSide === "bottom" && y >= box.top + BUBBLE_END) side = "bottom";
+    const room =
+      side === "top"
+        ? shown + RAIL_TOP >= BUBBLE_ROOM
+        : settings.getBoundingClientRect().top - box.bottom >= BUBBLE_ROOM;
+    if (room) return side;
+    return side === "top" ? "bottom" : "top";
+  }
+  function showBubble(side) {
+    clearTimeout(linger);
+    if (side === bubbleSide) return;
+    grip.classList.remove("is-out", "is-in");
+    grip.dataset.side = side;
+    // A new start for the split when the bubble changes ends.
+    void grip.offsetWidth;
+    grip.classList.add("is-out");
+    bubbleSide = side;
+  }
+  function hideBubble() {
+    clearTimeout(linger);
+    if (!bubbleSide || drag) return;
+    grip.classList.replace("is-out", "is-in");
+    bubbleSide = null;
+  }
+  const leaveBubble = () => {
+    clearTimeout(linger);
+    linger = setTimeout(hideBubble, BUBBLE_LINGER);
+  };
+  function trackBubble(event) {
+    if (!isRail() || drag || event.pointerType === "touch") return;
+    if (event.target === grip) return showBubble(bubbleSide ?? "top");
+    const box = sidebar.getBoundingClientRect();
+    const near =
+      event.clientX >= box.left - 4 &&
+      event.clientX <= box.right + 4 &&
+      event.clientY >= box.top - BUBBLE_ZONE &&
+      event.clientY <= box.bottom + BUBBLE_ZONE;
+    if (near) showBubble(sideFor(event.clientY, box));
+    else leaveBubble();
+  }
+  sidebar.addEventListener("pointermove", trackBubble);
+  sidebar.addEventListener("pointerleave", leaveBubble);
+
   grip.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || !isRail()) return;
     event.preventDefault();
@@ -177,6 +242,10 @@ export function createSidebarRail({
   grip.addEventListener("pointerup", drop);
   grip.addEventListener("pointercancel", drop);
   grip.addEventListener("dblclick", () => keepOffset(0));
+  // From the keyboard it stays out while focused, on the rail's top.
+  grip.addEventListener("focus", () => {
+    if (!grip.dataset.side) grip.dataset.side = "top";
+  });
   grip.addEventListener("keydown", (event) => {
     const offset = { ArrowUp: shown - STEP, ArrowDown: shown + STEP, Home: 0 }[event.key];
     if (offset === undefined) return;
@@ -296,6 +365,9 @@ export function createSidebarRail({
       menu.dispose();
       sidebar.removeEventListener("pointerover", place);
       sidebar.removeEventListener("focusin", place);
+      sidebar.removeEventListener("pointermove", trackBubble);
+      sidebar.removeEventListener("pointerleave", leaveBubble);
+      clearTimeout(linger);
     }
   };
 }

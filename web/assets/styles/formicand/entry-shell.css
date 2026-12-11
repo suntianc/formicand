@@ -489,9 +489,11 @@ html[data-theme] {
 html[data-theme="light"] {
   --settings-glass-fill: linear-gradient(180deg, #ffffffe6, #ffffff8c);
   --settings-glass-fill-hover: linear-gradient(180deg, #fffffff2, #ffffffb3);
-  --settings-glass-edge: #18181b1a;
+  --settings-glass-edge: #18181b24;
   --settings-glass-shine: #ffffff;
-  --settings-glass-lift: 0 1px 2px #18181b14, 0 8px 22px #18181b24;
+  /* On the near-white panel the glass stands out by its shadow: a close contact
+     line under a wider, softer lift. */
+  --settings-glass-lift: 0 1px 2px #18181b1f, 0 4px 10px -2px #18181b1f, 0 14px 32px -8px #18181b3d;
 }
 html[data-theme] .conversation-sidebar > .sidebar-bottom {
   display: flex;
