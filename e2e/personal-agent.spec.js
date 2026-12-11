@@ -190,8 +190,19 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       const text =
         typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
       if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
-      if (/画个图/.test(text))
-        return { text: `拖一拖看：\n\n\`\`\`ui\n${JSON.stringify(VIEW, null, 2)}\n\`\`\`` };
+      // The view's block arrives in two pieces, and the reply goes on writing for a while after it.
+      if (/画个图/.test(text)) {
+        const source = JSON.stringify(VIEW, null, 2);
+        const half = source.length >> 1;
+        return {
+          parts: [
+            `拖一拖看：\n\n\`\`\`ui\n${source.slice(0, half)}`,
+            `${source.slice(half)}\n\`\`\`\n\n`,
+            "图在上面。"
+          ],
+          gap: 3000
+        };
+      }
       if (/我选了/.test(text)) return { text: "好，就按这个。" };
       if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
       if (/看附件/.test(text))
@@ -329,7 +340,25 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await input.fill("画个图");
     await input.press("Enter");
     const view = conversation.locator(".genui-block .gu-root");
-    await expect(view).toBeVisible({ timeout: 30_000 });
+    // It is drawn as soon as its block closes, while the reply is still being written.
+    await expect(conversation.locator('[data-answer-kind="pending"] .genui-block .gu-root')).toBeVisible({
+      timeout: 30_000
+    });
+    const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
+    const original = view.locator(".gu-metric", { hasText: "原值" }).locator(".gu-metric-value");
+    await expect(metric).toHaveText("6%");
+    await view.getByLabel("利率").evaluate((slider) => {
+      slider.value = "4";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(metric).toHaveText("8%");
+    // The settled reply keeps the drawn view and what the reader set in it.
+    await expect(conversation.locator(".chat-message.main").last().locator(".reply-actions")).toBeVisible({
+      timeout: 30_000
+    });
+    await expect(view.getByLabel("利率")).toHaveValue("4");
+    await expect(metric).toHaveText("8%");
+    await expect(original).toHaveText("4 档");
     // The view spans the reply's column, as its tables and text do.
     const widths = await view.evaluate((el) => {
       const body = el.closest(".markdown-body");
@@ -343,12 +372,6 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const cell = view.locator(".gu-table tbody td").first();
     await expect(cell).toHaveText("智能硬件");
     expect(await cell.evaluate((td) => getComputedStyle(td).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
-    // The settled turn draws its reply as Formicand does, with its actions under it.
-    await expect(conversation.locator(".chat-message.main").last().locator(".reply-actions")).toBeVisible();
-    const metric = view.locator(".gu-metric", { hasText: "翻倍" }).locator(".gu-metric-value");
-    const original = view.locator(".gu-metric", { hasText: "原值" }).locator(".gu-metric-value");
-    await expect(metric).toHaveText("6%");
-    await expect(original).toHaveText("3 档");
     const chart = view.locator(".gu-chart-host svg");
     await expect(chart.locator(".mark-rect path")).toHaveCount(2);
     await expect(view.locator(".gu-fallback")).toHaveCount(1);

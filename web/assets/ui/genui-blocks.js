@@ -3,8 +3,10 @@ import { parseUiSource } from "../genui/spec.js";
 
 /**
  * Draws the ```ui blocks a personal Agent reply carries (see genuiBlock in
- * rich-blocks.js) once they land in the page, and again when the theme
- * changes, keeping what the reader set. The renderer and the chart libraries
+ * rich-blocks.js) as soon as their fence closes, and again when the theme
+ * changes, keeping what the reader set. A drawn block whose reply is
+ * re-rendered elsewhere (the streamed answer becoming the settled reply)
+ * moves its view into the new block rather than drawing it again. The renderer and the chart libraries
  * load on the first block. A block's send button asks its host to send the
  * text by dispatching `genui-send`; the host answers with a promise in
  * `event.detail.result` that resolves true once the text was sent.
@@ -75,6 +77,22 @@ function release(figure) {
   record.theme = undefined;
 }
 
+/** Moves a removed block's drawn view into a new block with the same source. */
+function adopt(figure, removed) {
+  if (!figure.isConnected || blocks.has(figure)) return;
+  const owned = figure.getAttribute("data-ui-owned");
+  for (const old of removed) {
+    const record = blocks.get(old);
+    if (old.isConnected || !record?.handle || record.drawing) continue;
+    if (old.getAttribute("data-ui-owned") !== owned) continue;
+    figure.querySelector("[data-genui-canvas]").replaceWith(old.querySelector("[data-genui-canvas]"));
+    blocks.delete(old);
+    blocks.set(figure, record);
+    removed.delete(old);
+    return;
+  }
+}
+
 export function installGenuiBlocks(root) {
   const target = root.body || root;
   let scheduled = false;
@@ -100,13 +118,19 @@ export function installGenuiBlocks(root) {
           : [...node.querySelectorAll("[data-genui]")]
     );
   new MutationObserver((records) => {
-    let added = false;
+    const added = [];
     for (const record of records) {
+      if (record.type === "attributes") {
+        // A streaming placeholder becomes the block in place once its fence closes.
+        if (record.target.matches("[data-genui]")) added.push(record.target);
+        continue;
+      }
       for (const figure of blocksIn(record.removedNodes)) removed.add(figure);
-      if (blocksIn(record.addedNodes).length) added = true;
+      added.push(...blocksIn(record.addedNodes));
     }
-    if (added || removed.size) schedule();
-  }).observe(target, { childList: true, subtree: true });
+    for (const figure of added) adopt(figure, removed);
+    if (added.length || removed.size) schedule();
+  }).observe(target, { childList: true, subtree: true, attributeFilter: ["data-genui"] });
   new MutationObserver(schedule).observe(document.documentElement, { attributeFilter: ["data-theme"] });
   schedule();
 }

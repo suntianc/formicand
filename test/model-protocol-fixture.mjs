@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { listenOnLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
 
 /** Observe real POST arrivals within the enclosing integration test's deadline. */
 export function observeModelRequests(signal) {
@@ -54,6 +55,14 @@ export async function modelProtocolFixture(
         }
       : ((await handle?.(body, requests)) ?? { text: "协议会话验证成功" });
     res.writeHead(200, { "content-type": "text/event-stream" });
+    // A text in `parts` arrives piece by piece, `gap` ms apart, as a slow stream does.
+    if (reply.parts && api === "openai-completions") {
+      for (const [index, content] of reply.parts.entries()) {
+        if (index) await sleep(reply.gap ?? 0);
+        res.write(completionChunk(index ? { content } : { role: "assistant", content }));
+      }
+      return res.end(completionChunk({}, "stop") + "data: [DONE]\n\n");
+    }
     res.end(protocolStream(api, reply));
   });
   const port = await listenOnLocalHttpPort(server);
@@ -68,16 +77,18 @@ export async function modelProtocolFixture(
   };
 }
 
+const completionChunk = (delta, finish_reason = null) =>
+  `data: ${JSON.stringify({
+    id: "protocol",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "protocol-fixture",
+    choices: [{ index: 0, delta, finish_reason }]
+  })}\n\n`;
+
 export function protocolStream(api, reply) {
   if (api === "openai-completions") {
-    const chunk = (delta, finish_reason = null) =>
-      `data: ${JSON.stringify({
-        id: "protocol",
-        object: "chat.completion.chunk",
-        created: 1,
-        model: "protocol-fixture",
-        choices: [{ index: 0, delta, finish_reason }]
-      })}\n\n`;
+    const chunk = completionChunk;
     const delta = reply.name
       ? {
           tool_calls: [
