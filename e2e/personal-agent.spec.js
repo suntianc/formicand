@@ -533,6 +533,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(providers.locator(".select-menu-mark .provider-logo")).toHaveCount(
       await providers.locator(".select-menu-option").count()
     );
+    // Grouped by region, and a short menu that scrolls rather than the window's height.
+    await expect(providers.locator(".select-menu-group")).toHaveText(["中国", "国际", "本地与自定义"]);
+    expect((await providers.boundingBox()).height).toBeLessThanOrEqual(320);
     await page.keyboard.press("Escape");
     // The provider's models are read with the saved key as the page opens; picking one fills the name.
     const listed = detail.getByRole("listbox", { name: "模型列表" });
