@@ -32,10 +32,15 @@ const BUBBLE_ROOM = 30;
 /** Within this much of the rail's other end the bubble moves there. */
 const BUBBLE_END = 28;
 const BUBBLE_LINGER = 240;
-/** How far a fast drag stretches the bubble, and how soon it rounds out once the pointer rests. */
+/**
+ * How far a drag stretches the bubble: any movement at least STRETCH_MIN, a
+ * drag of STRETCH_SPEED px/ms about two thirds of the way to STRETCH_MAX; and
+ * how soon it rounds out once the pointer rests.
+ */
+const STRETCH_MIN = 0.18;
 const STRETCH_MAX = 0.4;
-const STRETCH_PER_SPEED = 0.2;
-const STRETCH_REST = 80;
+const STRETCH_SPEED = 0.3;
+const STRETCH_REST = 140;
 const BUBBLE_SIZE = 20;
 /** A press that moves the pointer less than this is a click, and the bubble jiggles. */
 const CLICK_SLOP = 3;
@@ -245,7 +250,7 @@ export function createSidebarRail({
       y: event.clientY,
       from: shown,
       moved: false,
-      lastShown: shown,
+      lastY: event.clientY,
       lastAt: event.timeStamp,
       stretch: 0,
       rest: 0
@@ -254,8 +259,8 @@ export function createSidebarRail({
     menu.close();
   });
   // Pulled away from the rail the bubble grows long and thin, pushed into it
-  // short and wide, the more so the faster the rail moves; at rest it rounds
-  // out. It stretches only as far as the room past its end.
+  // short and wide: plainly even when slow, more the faster; at rest or held
+  // at an end it rounds out. It stretches only as far as the room past its end.
   function stretch(value) {
     const most = (roomFor(grip.dataset.side) - BUBBLE_ROOM) / BUBBLE_SIZE;
     drag.stretch = Math.min(value, Math.max(most, 0));
@@ -264,13 +269,18 @@ export function createSidebarRail({
   grip.addEventListener("pointermove", (event) => {
     if (!drag) return;
     if (Math.abs(event.clientY - drag.y) >= CLICK_SLOP) drag.moved = true;
-    placeRail(drag.from + event.clientY - drag.y);
+    const want = drag.from + event.clientY - drag.y;
+    placeRail(want);
+    const dy = event.clientY - drag.lastY;
+    if (!dy) return;
     const away = grip.dataset.side === "top" ? -1 : 1;
-    const speed = ((shown - drag.lastShown) * away) / Math.max(event.timeStamp - drag.lastAt, 1);
-    drag.lastShown = shown;
+    const speed = (dy * away) / Math.max(event.timeStamp - drag.lastAt, 1);
+    drag.lastY = event.clientY;
     drag.lastAt = event.timeStamp;
-    const pull = Math.min(Math.max(speed * STRETCH_PER_SPEED, -STRETCH_MAX), STRETCH_MAX);
-    stretch((drag.stretch + pull) / 2);
+    const free = Math.abs(want - shown) < 1;
+    const amount =
+      STRETCH_MIN + (STRETCH_MAX - STRETCH_MIN) * (1 - Math.exp(-Math.abs(speed) / STRETCH_SPEED));
+    stretch((drag.stretch + (free ? Math.sign(speed) * amount : 0)) / 2);
     clearTimeout(drag.rest);
     drag.rest = setTimeout(() => stretch(0), STRETCH_REST);
   });
