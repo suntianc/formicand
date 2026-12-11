@@ -119,7 +119,8 @@ test("selected backgrounds glide between options and the sidebar eases open and 
     expect(frames.some((frame) => frame.animating && between(frame.sidebar, 0, open))).toBe(true);
     await expect(page.locator("body")).toHaveClass(/sidebar-collapsed/);
     await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
-    expect((await box(page.locator("#conversation-sidebar"))).width).toBeLessThan(1);
+    // Collapsed, what stays is the rail.
+    expect(Math.round((await box(page.locator("#conversation-sidebar"))).width)).toBe(46);
     frames = await record(page, () => page.locator("#sidebar-toggle").click(), { ms: 500 });
     expect(frames.some((frame) => frame.animating && between(frame.sidebar, 0, open))).toBe(true);
     await expect(page.locator("body")).not.toHaveAttribute("data-layout-animating");
@@ -154,7 +155,7 @@ for (const source of ["system", "setting"])
       await page.locator("#entry-work").click();
       frames = await record(page, () => page.locator("#sidebar-toggle").click(), { ms: 400 });
       expect(frames.filter((frame) => frame.animating)).toEqual([]);
-      expect((await box(page.locator("#conversation-sidebar"))).width).toBeLessThan(1);
+      expect(Math.round((await box(page.locator("#conversation-sidebar"))).width)).toBe(46);
     } finally {
       await dashboard.stop();
     }

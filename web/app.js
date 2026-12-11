@@ -10,6 +10,7 @@ import { createDraftRecovery } from "./assets/controllers/draft-recovery.js";
 import { createComposerLayout } from "./assets/controllers/composer-layout.js";
 import { createSidebarLayout } from "./assets/sidebar-layout.js";
 import { createResponsiveShell } from "./assets/controllers/responsive-shell.js";
+import { createSidebarRail } from "./assets/controllers/sidebar-rail.js";
 import { createConversationHistory } from "./assets/controllers/conversation-history.js";
 import { installSelectMenus } from "./assets/ui/select-menu.js";
 import { installDesktopSettings } from "./assets/controllers/desktop-settings.js";
@@ -100,6 +101,7 @@ const responsiveShell = createResponsiveShell({
   closeButton: $("#sidebar-drawer-close"),
   sidebar: $("#conversation-sidebar")
 });
+const sidebarRail = createSidebarRail({ sidebar: $("#conversation-sidebar") });
 const conversationHistory = createConversationHistory({
   back: $("#history-back"),
   forward: $("#history-forward"),
@@ -136,8 +138,13 @@ const entryController = createEntryController({
     if (next.mode === "work") requirementPanel.render();
   }
 });
+// In the collapsed rail 观测 is a toggle: pressed again, it goes back to work.
 for (const button of document.querySelectorAll("[data-entry-mode]"))
-  button.addEventListener("click", () => entryController.setMode(button.dataset.entryMode));
+  button.addEventListener("click", () => {
+    const mode = button.dataset.entryMode;
+    const again = sidebarRail.isRail() && mode === "observe" && entryController.state().mode === mode;
+    entryController.setMode(again ? "work" : mode);
+  });
 $(".entry-switch")?.addEventListener("keydown", (event) => {
   if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
   event.preventDefault();

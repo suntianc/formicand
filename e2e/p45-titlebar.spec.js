@@ -71,8 +71,8 @@ test("the title row names the project, the requirement and walks back and forwar
     await page.keyboard.press("Meta+BracketLeft");
     await expect(title).toHaveText("第二个会话");
 
-    // One set of entry points (#32): the expanded sidebar holds 新会话 and 搜索,
-    // and the title row leaves them out until the sidebar is collapsed.
+    // One set of entry points (#32): the sidebar holds 新会话 and 搜索, and so
+    // does the rail it collapses to; the title row leaves them out.
     const titleSearch = page.locator("#titlebar-search");
     const titleNew = page.locator("#titlebar-new-session");
     await expect(titleSearch).toBeHidden();
@@ -86,17 +86,17 @@ test("the title row names the project, the requirement and walks back and forwar
     await page.keyboard.press("Escape");
 
     await page.locator("#sidebar-toggle").click();
-    await expect(titleSearch).toBeVisible();
-    await titleNew.click();
+    await expect(titleSearch).toBeHidden();
+    await expect(titleNew).toBeHidden();
+    await page.locator("#new-conversation").click();
     // Without a model the new-session page is the first-use guide.
     await expect(title).toHaveText(/^(新会话|开始使用)$/);
     await expect(page).not.toHaveURL(/[?&]task=/);
     await expect(page.locator("[data-topbar-project-name]")).toHaveText("顶栏项目");
-    await titleSearch.click();
+    await page.locator("#sidebar-search").click();
     await expect(page.getByRole("dialog", { name: "搜索对话" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.locator("#sidebar-toggle").click();
-    await expect(titleSearch).toBeHidden();
     // Observation is read-only: its title row carries neither entry.
     await page.locator("#entry-observe").click();
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
@@ -124,19 +124,54 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(toggle).toHaveAttribute("aria-label", "展开侧栏");
-    await expect(sidebar).toBeHidden();
-    await expect(sidebar).toHaveJSProperty("inert", true);
     await expect.poll(async () => Math.round((await page.locator("#work-entry").boundingBox()).x)).toBe(10);
     // The navigation stays put in the title row.
     expect(Math.round((await toggle.boundingBox()).x)).toBe(12);
+    // Collapsed, the sidebar is a rail of icons over the main panel's corner; 置顶 shows once something is pinned.
+    await expect.poll(async () => Math.round((await sidebar.boundingBox()).width)).toBe(46);
+    expect(Math.round((await sidebar.boundingBox()).x)).toBe(18);
+    await expect(page.locator("#rail-pinned")).toBeHidden();
+
+    // 项目 opens the project tree beside the rail; a conversation picked there closes it.
+    const projects = page.locator("#sidebar-projects");
+    await expect(projects).toBeHidden();
+    await page.locator("#rail-projects").hover();
+    await expect(projects).toBeVisible();
+    await projects.locator('.conversation-item[data-task="collapse-a"]').click();
+    await expect(page).toHaveURL(/[?&]task=collapse-a/);
+    await expect(projects).toBeHidden();
+    await page.mouse.move(700, 400);
+
+    // 观测 goes to observation and, pressed again, back to work.
+    const observe = page.locator("#entry-observe");
+    await observe.click();
+    await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "observe");
+    await observe.click();
+    await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
+
+    // 更多 takes 搜索 off the rail and moves 观测 to its top; the rail keeps that.
+    await page.locator("#rail-more").click();
+    const menu = page.getByRole("menu", { name: "收起栏入口" });
+    await menu.getByRole("menuitemcheckbox", { name: "搜索" }).click();
+    await expect(page.locator("#sidebar-search")).toBeHidden();
+    const observePin = menu.getByRole("menuitemcheckbox", { name: "观测" });
+    await observePin.focus();
+    for (let step = 0; step < 6; step += 1) await page.keyboard.press("Alt+ArrowUp");
+    await expect(observePin).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    const top = async (selector) => (await page.locator(selector).boundingBox()).y;
+    expect(await top("#entry-observe")).toBeLessThan(await top("#new-conversation"));
 
     await page.reload();
     await expect(page.locator("#sidebar-toggle")).toHaveAttribute("aria-expanded", "false");
-    await expect(sidebar).toBeHidden();
+    await expect(page.locator("#rail-projects")).toBeVisible();
+    await expect(page.locator("#sidebar-search")).toBeHidden();
+    expect(await top("#entry-observe")).toBeLessThan(await top("#new-conversation"));
 
-    // A rail-width window collapses the rail the same way; a phone window uses the drawer.
+    // A rail-width window collapses to the same rail; a phone window uses the drawer.
     await page.setViewportSize({ width: 800, height: 800 });
-    await expect(sidebar).toBeHidden();
+    await expect(page.locator("#rail-projects")).toBeVisible();
     await page.setViewportSize({ width: 390, height: 800 });
     await expect(page.locator("#sidebar-toggle")).toHaveAttribute("data-sidebar-mode", "drawer");
     await page.locator("#sidebar-toggle").click();

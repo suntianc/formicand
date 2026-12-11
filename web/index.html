@@ -259,6 +259,20 @@
           <path d="M18 6 6 18" />
           <path d="m6 6 12 12" />
         </symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24">
+          <path d="M12 17v5" />
+          <path
+            d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+          />
+        </symbol>
+        <symbol id="i-grip" viewBox="0 0 24 24">
+          <circle cx="9" cy="12" r="1" />
+          <circle cx="9" cy="5" r="1" />
+          <circle cx="9" cy="19" r="1" />
+          <circle cx="15" cy="12" r="1" />
+          <circle cx="15" cy="5" r="1" />
+          <circle cx="15" cy="19" r="1" />
+        </symbol>
         <symbol id="i-more" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="1" />
           <circle cx="19" cy="12" r="1" />
@@ -762,15 +776,37 @@
               </button>
             </div>
             <div class="sidebar-scroll" data-sidebar-scroll>
+              <button
+                class="rail-item"
+                id="rail-pinned"
+                type="button"
+                data-rail-entry="pinned"
+                aria-label="置顶"
+                aria-controls="pinned-section"
+              >
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-pin" /></svg>
+              </button>
               <section class="pinned-section" id="pinned-section" aria-label="置顶会话" hidden></section>
               <section class="pa-sidebar" id="personal-agent-sidebar" aria-label="Queen" hidden></section>
-              <div class="sidebar-section-label">
-                <span class="sidebar-section-title">项目 <span id="conversation-count" hidden>0</span></span
-                ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
-                  <svg class="ui-icon"><use href="#i-plus" /></svg>
-                </button>
+              <button
+                class="rail-item"
+                id="rail-projects"
+                type="button"
+                data-rail-entry="projects"
+                aria-label="项目"
+                aria-controls="sidebar-projects"
+              >
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
+              </button>
+              <div class="sidebar-projects" id="sidebar-projects">
+                <div class="sidebar-section-label">
+                  <span class="sidebar-section-title">项目 <span id="conversation-count" hidden>0</span></span
+                  ><button id="new-project" type="button" aria-label="添加项目" title="添加项目">
+                    <svg class="ui-icon"><use href="#i-plus" /></svg>
+                  </button>
+                </div>
+                <div class="project-list" id="project-list" aria-label="项目、Main 会话与子 Agent"></div>
               </div>
-              <div class="project-list" id="project-list" aria-label="项目、Main 会话与子 Agent"></div>
             </div>
           </div>
           <nav class="observe-nav" data-entry-panel="observe" aria-label="观测视图" hidden>
@@ -798,6 +834,18 @@
               <div class="observe-list" data-observe-scope-list role="group" aria-label="观测范围"></div>
             </div>
           </nav>
+          <button
+            class="rail-item"
+            id="rail-more"
+            type="button"
+            aria-label="更多"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="rail-menu"
+          >
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-more" /></svg>
+          </button>
+          <div class="ui-menu rail-menu" id="rail-menu" role="menu" aria-label="收起栏入口" hidden></div>
           <div class="sidebar-bottom">
             <button class="account-row" id="recover-drafts" type="button" hidden>恢复草稿</button>
             <div class="sidebar-settings-actions">

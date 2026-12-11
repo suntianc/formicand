@@ -1,0 +1,231 @@
+import { ui } from "../ui/language.js";
+import { icon } from "../ui/icons.js";
+import { escapeHtml as esc } from "../ui/html.js";
+import { createMenu } from "../ui/menu.js";
+
+const STORAGE_KEY = "formicand.sidebar-rail";
+/** The rail's own entries in their first order, with the control each one is in the sidebar. */
+export const RAIL_ENTRIES = [
+  { id: "new", label: "新会话", icon: "plus", control: "#new-conversation" },
+  { id: "search", label: "搜索", icon: "search", control: "#sidebar-search" },
+  { id: "queen", label: "Queen", icon: "crown" },
+  { id: "pinned", label: "置顶", icon: "pin", control: "#rail-pinned" },
+  { id: "projects", label: "项目", icon: "folder", control: "#rail-projects" },
+  { id: "observe", label: "观测", icon: "radar", control: "#entry-observe" }
+];
+const IDS = RAIL_ENTRIES.map((entry) => entry.id);
+/** Entries whose list opens beside the rail. */
+const FLYOUT_ENTRIES = "#rail-pinned, #rail-projects, #entry-observe";
+/** Clicks in a list that go somewhere; the list closes behind them. */
+const NAVIGATION =
+  "[data-task], [data-observe-view], [data-observe-scope], [data-project-create], #new-project";
+/** The rail's top edge and the lists' padding and border, so a list's first row is level with its entry. */
+const FLYOUT_INSET = 9;
+const EDGE = 18;
+
+/**
+ * The owner's rail as saved: every entry once, in their order, and the ones
+ * they took off it. Entries the saved order does not know keep their place
+ * at the end.
+ */
+export function readRail(text) {
+  let saved = null;
+  try {
+    saved = JSON.parse(text ?? "null");
+    // eslint-disable-next-line no-restricted-syntax -- 本地存的排序被改坏时按默认顺序显示，不影响其他功能
+  } catch {
+    saved = null;
+  }
+  const order = Array.isArray(saved?.order)
+    ? saved.order.filter((id, index, all) => IDS.includes(id) && all.indexOf(id) === index)
+    : [];
+  for (const id of IDS) if (!order.includes(id)) order.push(id);
+  const hidden = Array.isArray(saved?.hidden) ? IDS.filter((id) => saved.hidden.includes(id)) : [];
+  return { order, hidden };
+}
+
+/**
+ * The collapsed sidebar as a rail over the main panel (sidebar-collapsed-rail.css).
+ * The stylesheet lays it out; this keeps the owner's order and pins, opens each
+ * list level with its entry, closes it once a row in it has been chosen, and
+ * names the icon-only entries while the rail shows.
+ */
+export function createSidebarRail({
+  sidebar,
+  body = document.body,
+  storage = globalThis.localStorage,
+  wide = window.matchMedia?.("(min-width: 640px)") ?? { matches: true }
+}) {
+  const more = sidebar.querySelector("#rail-more");
+  const panel = sidebar.querySelector("#rail-menu");
+  let rail = readRail(read());
+
+  function read() {
+    try {
+      return storage?.getItem(STORAGE_KEY);
+      // eslint-disable-next-line no-restricted-syntax -- 受限浏览器读取 localStorage 会抛出，收起栏按默认顺序
+    } catch {
+      return null;
+    }
+  }
+  function save() {
+    try {
+      storage?.setItem(STORAGE_KEY, JSON.stringify(rail));
+      // eslint-disable-next-line no-restricted-syntax -- 存储被禁用或配额耗尽时 setItem 抛出，排序只保留在本次会话
+    } catch {
+      /* Keep the order for this session only. */
+    }
+  }
+
+  const isRail = () => wide.matches && body.classList.contains("sidebar-collapsed");
+
+  function apply() {
+    for (const [index, id] of rail.order.entries())
+      sidebar.style.setProperty(`--rail-order-${id}`, String(index + 1));
+    sidebar.dataset.railHidden = rail.hidden.join(" ");
+  }
+
+  /** Icon-only entries are named on hover while the rail shows; in the sidebar their words do. */
+  function paintTitles() {
+    const showing = isRail();
+    for (const entry of RAIL_ENTRIES) {
+      const control = entry.control && sidebar.querySelector(entry.control);
+      if (!control) continue;
+      if (showing) control.title = ui(entry.label);
+      else control.removeAttribute("title");
+    }
+    more.title = ui("更多");
+    if (!showing) menu.close();
+  }
+
+  const menuRow = (id) => {
+    const entry = RAIL_ENTRIES.find((item) => item.id === id);
+    const pinned = !rail.hidden.includes(id);
+    const label = ui(entry.label);
+    return `<div class="rail-menu-row${pinned ? "" : " is-unpinned"}" role="none" draggable="true" data-rail-id="${id}"><span class="rail-menu-handle" aria-hidden="true">${icon("grip")}</span><span class="rail-menu-icon" aria-hidden="true">${icon(entry.icon)}</span><span class="rail-menu-label">${esc(label)}</span><button type="button" class="rail-menu-pin" role="menuitemcheckbox" aria-checked="${pinned}" aria-label="${esc(label)}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" title="${esc(pinned ? ui("从收起栏移除") : ui("固定到收起栏"))}">${icon("pin")}</button></div>`;
+  };
+  function renderMenu() {
+    panel.innerHTML = rail.order.map(menuRow).join("");
+  }
+  function placeMenu() {
+    const top = more.getBoundingClientRect().top - FLYOUT_INSET;
+    sidebar.style.setProperty("--rail-menu-top", `${top}px`);
+    const overflow = panel.getBoundingClientRect().bottom - (window.innerHeight - EDGE);
+    if (overflow > 0) sidebar.style.setProperty("--rail-menu-top", `${Math.max(EDGE, top - overflow)}px`);
+  }
+  const menu = createMenu(more, panel, {
+    closeOnSelect: false,
+    onOpen: () => {
+      renderMenu();
+      placeMenu();
+    }
+  });
+
+  function change(next) {
+    rail = next;
+    apply();
+    save();
+    const focused = document.activeElement?.closest?.("[data-rail-id]")?.dataset.railId;
+    renderMenu();
+    if (focused) panel.querySelector(`[data-rail-id="${focused}"] .rail-menu-pin`)?.focus();
+  }
+  function move(id, offset) {
+    const order = rail.order.filter((item) => item !== id);
+    const index = Math.min(Math.max(rail.order.indexOf(id) + offset, 0), order.length);
+    order.splice(index, 0, id);
+    change({ ...rail, order });
+  }
+
+  panel.addEventListener("click", (event) => {
+    const id = event.target.closest(".rail-menu-pin")?.closest("[data-rail-id]")?.dataset.railId;
+    if (!id) return;
+    const hidden = rail.hidden.includes(id)
+      ? rail.hidden.filter((item) => item !== id)
+      : [...rail.hidden, id];
+    change({ ...rail, hidden: IDS.filter((item) => hidden.includes(item)) });
+  });
+  // Alt+↑↓ moves the focused entry, as dragging its handle does. Caught on
+  // the way down, so the menu's own arrow keys leave the focus where it is.
+  panel.addEventListener(
+    "keydown",
+    (event) => {
+      if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      const id = event.target.closest("[data-rail-id]")?.dataset.railId;
+      if (!id) return;
+      event.preventDefault();
+      move(id, event.key === "ArrowUp" ? -1 : 1);
+    },
+    true
+  );
+  let dragging = null;
+  panel.addEventListener("dragstart", (event) => {
+    dragging = event.target.closest?.("[data-rail-id]");
+    if (!dragging) return;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", dragging.dataset.railId);
+    dragging.classList.add("is-dragging");
+  });
+  panel.addEventListener("dragover", (event) => {
+    const over = event.target.closest?.("[data-rail-id]");
+    if (!dragging || !over) return;
+    event.preventDefault();
+    if (over === dragging) return;
+    const box = over.getBoundingClientRect();
+    panel.insertBefore(dragging, event.clientY > box.top + box.height / 2 ? over.nextSibling : over);
+  });
+  panel.addEventListener("drop", (event) => event.preventDefault());
+  panel.addEventListener("dragend", () => {
+    if (!dragging) return;
+    dragging.classList.remove("is-dragging");
+    dragging = null;
+    change({
+      ...rail,
+      order: [...panel.querySelectorAll("[data-rail-id]")].map((row) => row.dataset.railId)
+    });
+  });
+
+  // A list opens level with its entry, and no taller than the window below it.
+  const place = (event) => {
+    const entry = isRail() && event.target.closest?.(FLYOUT_ENTRIES);
+    if (!entry) return;
+    sidebar.classList.remove("rail-dismissed");
+    const top = Math.min(entry.getBoundingClientRect().top - FLYOUT_INSET, window.innerHeight - 160);
+    sidebar.style.setProperty("--rail-flyout-top", `${Math.max(EDGE, top)}px`);
+  };
+  sidebar.addEventListener("pointerover", place);
+  sidebar.addEventListener("focusin", place);
+  // A row chosen in a list has done its work: the list closes until the pointer leaves the rail.
+  // Caught on the way down: the rows' own handlers stop the click from bubbling.
+  sidebar.addEventListener(
+    "click",
+    (event) => {
+      if (isRail() && event.target.closest(NAVIGATION) && !event.target.closest(".rail-item"))
+        sidebar.classList.add("rail-dismissed");
+    },
+    true
+  );
+  sidebar.addEventListener("pointerleave", () => sidebar.classList.remove("rail-dismissed"));
+
+  const watch = new MutationObserver(paintTitles);
+  watch.observe(body, { attributes: true, attributeFilter: ["class"] });
+  wide.addEventListener?.("change", paintTitles);
+  apply();
+  paintTitles();
+
+  return {
+    isRail,
+    get order() {
+      return [...rail.order];
+    },
+    get hidden() {
+      return [...rail.hidden];
+    },
+    destroy() {
+      watch.disconnect();
+      wide.removeEventListener?.("change", paintTitles);
+      menu.dispose();
+      sidebar.removeEventListener("pointerover", place);
+      sidebar.removeEventListener("focusin", place);
+    }
+  };
+}

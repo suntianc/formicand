@@ -1,0 +1,348 @@
+/* The collapsed sidebar (#3): a rail floating over the main panel's top left
+   corner, its entry points in one pill and settings in another. The rail is
+   the sidebar's own markup with the wrappers taken out of the layout, so each
+   entry keeps its behaviour; hovering 置顶, 项目 or 观测 opens that list beside
+   the rail, and 更多 reorders and pins the entries (sidebar-rail.js). It shows
+   once the collapse has played, so the closing sidebar fades out as before. */
+
+/* Outside the rail its own entries are hidden and the projects' wrapper adds no box. */
+html[data-theme] .sidebar-projects {
+  display: contents;
+}
+html[data-theme] .conversation-sidebar .rail-item {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .conversation-sidebar {
+    position: relative;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    align-self: start;
+    justify-self: start;
+    gap: 2px;
+    width: 46px;
+    min-width: 46px;
+    height: auto;
+    margin: 8px 0 0 18px;
+    padding: 4px;
+    overflow: visible;
+    visibility: visible;
+    border: 1px solid var(--popover-edge);
+    border-radius: 23px;
+    background: var(--popover-fill);
+    box-shadow: var(--popover-shadow);
+    animation: motion-fade-in var(--motion-fast) var(--ease-standard) both;
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(.entry-switch, .work-sidebar:not([hidden]), .sidebar-top, .sidebar-scroll) {
+    display: contents;
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(.sidebar-header, #entry-work, #recover-drafts, .rail-item[hidden]) {
+    display: none;
+  }
+
+  /* Each entry is a round icon button; its words stay for screen readers. */
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(#new-conversation, #sidebar-search, .pa-connect, #entry-observe, .rail-item, .pa-heading) {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-content: center;
+    place-items: center;
+    width: 36px;
+    min-width: 0;
+    height: 36px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-text-2);
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(#new-conversation, #sidebar-search, .pa-connect, #entry-observe, .rail-item, .pa-heading):is(
+      :hover,
+      :focus-visible
+    ) {
+    background: var(--color-surface-3);
+    color: var(--color-text);
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(#entry-observe[aria-selected="true"], .rail-item[aria-expanded="true"], .pa-heading[aria-current]) {
+    background: var(--selected-fill);
+    color: var(--color-text);
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(.new-label, .shortcut, #entry-observe > span, .pa-heading .project-name) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    .new-icon {
+    display: grid;
+    place-items: center;
+    width: auto;
+    height: auto;
+    border: 0;
+    background: transparent;
+  }
+
+  /* Queen: its avatar with the link's dot; the rest of its row stays in the sidebar. */
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .pa-sidebar:not([hidden]) {
+    display: block;
+    margin: 0;
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .pa-sidebar
+    :is(.pa-group, .project-heading, .pa-sidebar-empty) {
+    display: block;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .pa-sidebar
+    :is(.project-settings, .pa-badge, .pa-activity) {
+    display: none;
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .pa-sidebar .pa-avatar,
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .pa-sidebar .agent-avatar {
+    width: 22px;
+    height: 22px;
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .pa-sidebar .pa-dot {
+    box-shadow: 0 0 0 2px var(--popover-fill);
+  }
+
+  /* The owner's order (set by sidebar-rail.js) and the entries they unpinned. */
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #new-conversation {
+    order: var(--rail-order-new, 1);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #sidebar-search {
+    order: var(--rail-order-search, 2);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .pa-sidebar {
+    order: var(--rail-order-queen, 3);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #rail-pinned {
+    order: var(--rail-order-pinned, 4);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #rail-projects {
+    order: var(--rail-order-projects, 5);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #entry-observe {
+    order: var(--rail-order-observe, 6);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #rail-more {
+    order: 99;
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    :is(
+      [data-rail-hidden~="new"] #new-conversation,
+      [data-rail-hidden~="search"] #sidebar-search,
+      [data-rail-hidden~="queen"] .pa-sidebar,
+      [data-rail-hidden~="pinned"] #rail-pinned,
+      [data-rail-hidden~="projects"] #rail-projects,
+      [data-rail-hidden~="observe"] #entry-observe
+    ),
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    #rail-pinned:has(+ [hidden]) {
+    display: none;
+  }
+
+  /* The lists open beside the rail, level with the entry that opened them. */
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(#pinned-section, .sidebar-projects, .observe-nav) {
+    position: fixed;
+    top: var(--rail-flyout-top, 52px);
+    left: 72px;
+    z-index: 31;
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+    width: 264px;
+    max-height: min(70vh, 560px);
+    margin: 0;
+    padding: 8px;
+    overflow: auto;
+    border: 1px solid var(--popover-edge);
+    border-radius: 12px;
+    background: var(--popover-fill);
+    box-shadow: var(--popover-shadow);
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar:not(.rail-dismissed)
+    :is(
+      #rail-pinned:is(:hover, :focus-visible) + #pinned-section:not([hidden]),
+      #pinned-section:not([hidden]):is(:hover, :focus-within, :has(.has-menu)),
+      #rail-projects:is(:hover, :focus-visible) + .sidebar-projects,
+      .sidebar-projects:is(:hover, :focus-within, :has(.has-menu)),
+      .entry-switch:has(#entry-observe:is(:hover, :focus-visible)) ~ .observe-nav:not([hidden]),
+      .observe-nav:not([hidden]):is(:hover, :focus-within)
+    ) {
+    display: flex;
+  }
+  /* The pointer crosses the gap on its way to the list; keep the entry hovered across it. */
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    :is(#rail-pinned, #rail-projects, #entry-observe)::after {
+    position: absolute;
+    inset: -4px -22px -4px 100%;
+    content: "";
+  }
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .sidebar-projects
+    .project-list {
+    padding-bottom: 0;
+  }
+
+  /* 更多: the entries in the rail's order, each with a handle and a pin. */
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) .rail-menu:not([hidden]) {
+    position: fixed;
+    top: var(--rail-menu-top, 52px);
+    right: auto;
+    left: 72px;
+    z-index: 32;
+    width: 232px;
+  }
+
+  /* The panels' content keeps clear of the rail and the settings pill. */
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .app-layout
+    > :is(#work-entry, #observe-entry, #observe-detail) {
+    padding-left: 60px;
+  }
+
+  /* Settings stay in the bottom corner, in a pill of their own. */
+  html[data-theme]
+    body.sidebar-collapsed:not([data-layout-animating="sidebar"])
+    .conversation-sidebar
+    > .sidebar-bottom {
+    position: fixed;
+    right: auto;
+    bottom: 18px;
+    left: 18px;
+    z-index: 30;
+    display: flex;
+    width: auto;
+    margin: 0;
+    padding: 4px;
+    border: 1px solid var(--popover-edge);
+    border-radius: 23px;
+    background: var(--popover-fill);
+    box-shadow: var(--popover-shadow);
+  }
+  html[data-theme] body.sidebar-collapsed:not([data-layout-animating="sidebar"]) #user-menu-button {
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+/* 更多's rows: a handle to drag, the entry, and its pin. */
+.rail-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 4px 0 6px;
+  border-radius: 7px;
+  color: var(--ui-text);
+  font: 400 var(--ui-type-control)/1.4 var(--ui-font);
+}
+.rail-menu-row.is-dragging {
+  opacity: 0.4;
+}
+.rail-menu-row.is-unpinned > .rail-menu-label,
+.rail-menu-row.is-unpinned > .rail-menu-icon {
+  color: var(--ui-muted);
+}
+.rail-menu-row > .ui-icon,
+.rail-menu-icon .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.rail-menu-handle {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 28px;
+  color: var(--ui-muted);
+  cursor: grab;
+}
+.rail-menu-handle .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.rail-menu-icon {
+  display: grid;
+  place-items: center;
+  color: var(--ui-secondary);
+}
+.rail-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-menu .rail-menu-row > .rail-menu-pin {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+}
+.ui-menu .rail-menu-row > .rail-menu-pin:is(:hover, :focus-visible) {
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+.ui-menu .rail-menu-row > .rail-menu-pin[aria-checked="true"] {
+  color: var(--ui-text);
+}
+.rail-menu-pin .ui-icon {
+  width: 14px;
+  height: 14px;
+}

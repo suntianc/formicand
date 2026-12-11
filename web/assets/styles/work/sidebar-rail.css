@@ -1,17 +1,18 @@
 /* The icon rail (640-1023): one button per project, its tree on hover.
-   Scoped to this file because it restates the tree's own row geometry. */
+   Scoped to this file because it restates the tree's own row geometry. A
+   collapsed sidebar is the floating rail instead (sidebar-collapsed-rail.css). */
 @media (min-width: 640px) and (max-width: 1023px) {
   /* Work rail: a new-session button, a hairline, then one icon per project. */
-  html[data-theme] .work-sidebar {
+  html[data-theme] body:not(.sidebar-collapsed) .work-sidebar {
     align-items: center;
     gap: 8px;
     width: 100%;
   }
-  html[data-theme] .sidebar-top {
+  html[data-theme] body:not(.sidebar-collapsed) .sidebar-top {
     align-items: center;
     width: 100%;
   }
-  html[data-theme] .new-conversation {
+  html[data-theme] body:not(.sidebar-collapsed) .new-conversation {
     width: 36px;
     height: 36px;
     justify-content: center;
@@ -19,19 +20,19 @@
     border: 0;
     border-radius: 10px;
   }
-  html[data-theme] .new-conversation :is(.new-label, .shortcut) {
+  html[data-theme] body:not(.sidebar-collapsed) .new-conversation :is(.new-label, .shortcut) {
     display: none;
   }
-  html[data-theme] .pinned-section {
+  html[data-theme] body:not(.sidebar-collapsed) .pinned-section {
     display: none;
   }
-  html[data-theme] .sidebar-scroll {
+  html[data-theme] body:not(.sidebar-collapsed) .sidebar-scroll {
     align-items: center;
     gap: 6px;
     width: 100%;
     overflow-x: hidden;
   }
-  html[data-theme] .sidebar-section-label {
+  html[data-theme] body:not(.sidebar-collapsed) .sidebar-section-label {
     width: 24px;
     height: 1px;
     margin: 0 auto;
@@ -39,10 +40,10 @@
     overflow: hidden;
     background: var(--color-line);
   }
-  html[data-theme] .sidebar-section-label * {
+  html[data-theme] body:not(.sidebar-collapsed) .sidebar-section-label * {
     display: none;
   }
-  html[data-theme] .work-sidebar .project-list {
+  html[data-theme] body:not(.sidebar-collapsed) .work-sidebar .project-list {
     align-items: center;
     gap: 6px;
     width: 100%;
@@ -50,39 +51,45 @@
     /* The entrance animation's transform would become the containing block of
        the fixed hover tree, which is drawn outside the rail. */
   }
-  html[data-theme] .project-group {
+  html[data-theme] body:not(.sidebar-collapsed) .project-group {
     width: 36px;
   }
-  html[data-theme] .project-heading {
+  html[data-theme] body:not(.sidebar-collapsed) .project-heading {
     position: relative;
     width: 36px;
     height: 36px;
   }
-  html[data-theme] .project-heading .project-row {
+  html[data-theme] body:not(.sidebar-collapsed) .project-heading .project-row {
     width: 36px;
     height: 36px;
     padding: 0;
     justify-content: center;
     border-radius: 10px;
   }
-  html[data-theme] .project-disclosure .project-chevron,
-  html[data-theme] .project-heading .project-name,
-  html[data-theme] .project-heading :is(.project-count, .project-settings, .project-create) {
+  html[data-theme] body:not(.sidebar-collapsed) .project-disclosure .project-chevron,
+  html[data-theme] body:not(.sidebar-collapsed) .project-heading .project-name,
+  html[data-theme]
+    body:not(.sidebar-collapsed)
+    .project-heading
+    :is(.project-count, .project-settings, .project-create) {
     display: none;
   }
   /* A waiting Main marks the project icon itself. */
-  html[data-theme] .project-question {
+  html[data-theme] body:not(.sidebar-collapsed) .project-question {
     top: 6px;
     right: 4px;
     transform: none;
   }
-  html[data-theme] .project-heading:is(:hover, :has(:focus-visible)) .project-question {
+  html[data-theme]
+    body:not(.sidebar-collapsed)
+    .project-heading:is(:hover, :has(:focus-visible))
+    .project-question {
     opacity: 1;
   }
   /* The hovered project expands its tree beside the rail. A fixed panel is not
      clipped by the rail's scroll box and keeps its static line, so it opens at
      the icon that was hovered. */
-  html[data-theme] .project-group > .conversation-list {
+  html[data-theme] body:not(.sidebar-collapsed) .project-group > .conversation-list {
     position: fixed;
     top: var(--rail-flyout-top, auto);
     right: auto;
@@ -107,18 +114,18 @@
   }
   /* The pointer crosses the rail's margin on its way to the tree; keep the
      project hovered across that gap so the tree does not close under it. */
-  html[data-theme] .project-heading::after {
+  html[data-theme] body:not(.sidebar-collapsed) .project-heading::after {
     position: absolute;
     inset: 0 -20px 0 100%;
     content: "";
   }
-  html[data-theme] .project-rail-head {
+  html[data-theme] body:not(.sidebar-collapsed) .project-rail-head {
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 0 0 6px 6px;
   }
-  html[data-theme] .project-rail-name {
+  html[data-theme] body:not(.sidebar-collapsed) .project-rail-name {
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
@@ -127,7 +134,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  html[data-theme] .project-rail-action {
+  html[data-theme] body:not(.sidebar-collapsed) .project-rail-action {
     display: flex;
     flex: 0 0 24px;
     align-items: center;
@@ -141,26 +148,23 @@
     color: var(--color-text-3);
     cursor: pointer;
   }
-  html[data-theme] .project-rail-action:hover {
+  html[data-theme] body:not(.sidebar-collapsed) .project-rail-action:hover {
     border: 0;
     background: var(--color-surface-3);
     color: var(--color-text);
   }
-  html[data-theme] .project-rail-head .ui-icon {
+  html[data-theme] body:not(.sidebar-collapsed) .project-rail-head .ui-icon {
     width: 14px;
     height: 14px;
   }
 }
 
-/* One set of entry points (#32): while the work sidebar shows 新会话 and 搜索,
-   the title row leaves them out; collapsed or in a drawer, the title row
-   carries them. Observation is read-only, so its title row never does; ⌘K and
-   ⌘P still work there. */
+/* One set of entry points (#32): the sidebar, or the rail it collapses to,
+   shows 新会话 and 搜索, so the title row leaves them out; in a drawer the
+   title row carries them. Observation is read-only, so its title row never
+   does; ⌘K and ⌘P still work there. */
 @media (min-width: 640px) {
-  html[data-theme]
-    body:not(.sidebar-collapsed)
-    .app-layout[data-entry="work"]
-    :is(#titlebar-search, #titlebar-new-session) {
+  html[data-theme] .app-layout :is(#titlebar-search, #titlebar-new-session) {
     display: none;
   }
 }
