@@ -2,6 +2,7 @@ import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createMenu } from "../ui/menu.js";
+import { reducedMotion } from "../ui/motion.js";
 
 const STORAGE_KEY = "formicand.sidebar-rail";
 /** The rail's own entries in their first order, with the control each one is in the sidebar. */
@@ -31,6 +32,16 @@ const BUBBLE_ROOM = 30;
 /** Within this much of the rail's other end the bubble moves there. */
 const BUBBLE_END = 28;
 const BUBBLE_LINGER = 240;
+/** How far a fast drag stretches the bubble, and how soon it rounds out once the pointer rests. */
+const STRETCH_MAX = 0.4;
+const STRETCH_PER_SPEED = 0.2;
+const STRETCH_REST = 80;
+/** The bubble's held shape, which it wobbles back from on release (sidebar-collapsed-rail.css). */
+const WOBBLE = [
+  { transform: "scale(1.18, 0.86)", offset: 0 },
+  { transform: "scale(0.9, 1.12)", offset: 0.35 },
+  { transform: "scale(1.06, 0.96)", offset: 0.68 }
+];
 /** The rail's own margin above it in the panel (sidebar-collapsed-rail.css). */
 const RAIL_TOP = 16;
 
@@ -226,17 +237,40 @@ export function createSidebarRail({
     if (event.button !== 0 || !isRail()) return;
     event.preventDefault();
     grip.setPointerCapture(event.pointerId);
-    drag = { y: event.clientY, from: shown };
+    drag = {
+      y: event.clientY,
+      from: shown,
+      lastY: event.clientY,
+      lastAt: event.timeStamp,
+      stretch: 0,
+      rest: 0
+    };
     grip.classList.add("is-dragging");
     menu.close();
   });
+  // The faster the drag, the longer and thinner the bubble; at rest it rounds out.
+  function stretch(value) {
+    drag.stretch = value;
+    grip.style.setProperty("--stretch", value.toFixed(3));
+  }
   grip.addEventListener("pointermove", (event) => {
-    if (drag) placeRail(drag.from + event.clientY - drag.y);
+    if (!drag) return;
+    placeRail(drag.from + event.clientY - drag.y);
+    const speed = Math.abs(event.clientY - drag.lastY) / Math.max(event.timeStamp - drag.lastAt, 1);
+    drag.lastY = event.clientY;
+    drag.lastAt = event.timeStamp;
+    stretch((drag.stretch + Math.min(speed * STRETCH_PER_SPEED, STRETCH_MAX)) / 2);
+    clearTimeout(drag.rest);
+    drag.rest = setTimeout(() => stretch(0), STRETCH_REST);
   });
   const drop = () => {
     if (!drag) return;
+    clearTimeout(drag.rest);
     drag = null;
+    grip.style.removeProperty("--stretch");
     grip.classList.remove("is-dragging");
+    // From its held shape to its resting one, hovered or not.
+    if (!reducedMotion()) grip.animate(WOBBLE, { duration: 460, easing: "ease-out" });
     keepOffset(shown);
   };
   grip.addEventListener("pointerup", drop);
