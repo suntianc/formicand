@@ -77,6 +77,8 @@ export default {
   从收起栏移除: "Remove from the rail",
   固定到收起栏: "Pin to the rail",
   收起栏入口: "Rail entries",
+  移动收起栏: "Move the rail",
+  "拖动调整位置，双击复位": "Drag to move, double-click to reset",
   "工作 / 观测": "Work / Observe",
   切换到观测: "Switch to Observe",
   切换到工作: "Switch to Work",

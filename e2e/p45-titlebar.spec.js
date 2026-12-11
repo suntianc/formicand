@@ -174,9 +174,41 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(scope).toBeVisible();
     await page.mouse.move(700, 400);
     await expect(scope).toBeHidden();
-    await observe.click();
+    // Back in work, work's entries come onto the rail the same way.
+    const returning = await page.evaluate(() => {
+      document.querySelector("#entry-observe").click();
+      return document.querySelector("#new-conversation").getAnimations().length;
+    });
+    expect(returning).toBeGreaterThan(0);
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
     await expect(work).toBeVisible();
+
+    // The grip along its top moves the rail down the panel, never past the
+    // settings pill; the place is kept, and a double-click puts it back.
+    const grip = page.locator("#rail-grip");
+    const railTop = async () => Math.round((await sidebar.boundingBox()).y);
+    const home = await railTop();
+    const drag = async (dy) => {
+      const box = await grip.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + dy, { steps: 5 });
+      await page.mouse.up();
+    };
+    await drag(120);
+    expect(await railTop()).toBe(home + 120);
+    await drag(5000);
+    const railBox = await sidebar.boundingBox();
+    const settingsBox = await page.locator(".sidebar-bottom").boundingBox();
+    expect(railBox.y + railBox.height).toBeLessThanOrEqual(settingsBox.y - 11);
+    await drag(-5000);
+    expect(await railTop()).toBe(home);
+    await drag(80);
+    await page.reload();
+    await expect.poll(railTop).toBe(home + 80);
+    await page.locator("#rail-grip").dblclick();
+    expect(await railTop()).toBe(home);
+    await page.mouse.move(700, 400);
 
     // 更多 takes 搜索 off the rail and moves 观测 to its top; the rail keeps that.
     await page.locator("#rail-more").click();

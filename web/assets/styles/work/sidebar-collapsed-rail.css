@@ -10,7 +10,7 @@
 html[data-theme] .sidebar-projects {
   display: contents;
 }
-html[data-theme] .conversation-sidebar .rail-item {
+html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   display: none;
 }
 @keyframes rail-in {
@@ -32,7 +32,7 @@ html[data-theme] .conversation-sidebar .rail-item {
     width: 46px;
     min-width: 46px;
     height: auto;
-    margin: 16px 0 0 28px;
+    margin: calc(16px + var(--rail-offset, 0px)) 0 0 28px;
     padding: 4px;
     overflow: visible;
     visibility: visible;
@@ -164,6 +164,48 @@ html[data-theme] .conversation-sidebar .rail-item {
   }
   html[data-theme] body.sidebar-collapsed .pa-sidebar .pa-dot {
     box-shadow: 0 0 0 2px var(--popover-fill);
+  }
+
+  /* The grip along the rail's top moves it up and down the panel (sidebar-rail.js). */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip {
+    display: grid;
+    flex: none;
+    order: -1;
+    place-items: center;
+    width: 36px;
+    height: 12px;
+    margin: -2px 0 -2px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-3);
+    cursor: grab;
+    touch-action: none;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::before {
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.4;
+    content: "";
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  html[data-theme]
+    body.sidebar-collapsed
+    .conversation-sidebar:is(:hover, :focus-within)
+    > .rail-grip::before {
+    opacity: 0.7;
+  }
+  html[data-theme]
+    body.sidebar-collapsed
+    .conversation-sidebar
+    > .rail-grip:is(:hover, :focus-visible, .is-dragging)::before {
+    opacity: 1;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-dragging {
+    cursor: grabbing;
   }
 
   /* The owner's order (set by sidebar-rail.js) and the entries they unpinned. */
