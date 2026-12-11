@@ -221,6 +221,8 @@ test("a full window hands over to a new one with a summary and the messages", as
   });
   const { child, exited } = await startService(env);
   try {
+    // Instructions saved in settings go into the prompt, ahead of the memory index.
+    await controlRequest(controlAddress(home), "/profile", "PUT", { instructions: "叫我小孙。" });
     await controlRequest(controlAddress(home), "/model", "PUT", {
       api: "openai-completions",
       baseUrl: model.baseUrl,
@@ -230,7 +232,7 @@ test("a full window hands over to a new one with a summary and the messages", as
     await chat(env, ["今天天气怎么样"]);
     assert.match(
       model.requests[0].messages[0].content,
-      /## Memory\n\nMemories you saved[^]*- owner-city \[user, [\d-]+\] 主人住在杭州/
+      /## The owner's instructions\n\n[^]*叫我小孙。[^]*## Memory\n\nMemories you saved[^]*- owner-city \[user, [\d-]+\] 主人住在杭州/
     );
     await chat(env, ["那明天呢"]);
     assert.equal(model.requests.filter(summaryRequest).length, 1);

@@ -574,6 +574,7 @@ const personalAgentSettings = installPersonalAgentSettings({
   client: personalAgentClient,
   openPairing: () => personalAgentPairing.open(),
   onChanged: () => void personalAgentView.refresh().catch((error) => showToast(error.message)),
+  onProfile: (profile) => personalAgentView.setProfile(profile),
   version: () => personalAgentView.version(),
   upgrade: (options) => personalAgentView.upgrade(options),
   showToast

@@ -41,13 +41,11 @@ function listMarkup(listed, chosen) {
 /**
  * The Agent's one model connection, laid out as a provider on Formicand's
  * model page: the provider's mark and a preset to fill the address and
- * format, the key, the model with the provider's models to pick from, then
- * test and save.
+ * format, the key, the model with the provider's models to pick from. `head`
+ * draws the page's title row around the test and save buttons.
  */
-export function modelGroupMarkup(model, { canList = false, listed = null } = {}) {
-  const head = ui`<div class="settings-group-head"><h2 class="settings-group-title">模型</h2></div>`;
-  if (!model)
-    return `<div class="settings-group">${head}<p class="pa-settings-muted">${esc(ui("连上 Queen 后显示。"))}</p></div>`;
+export function modelGroupMarkup(model, { canList = false, listed = null, head }) {
+  if (!model) return `${head("")}<p class="pa-settings-muted">${esc(ui("连上 Queen 后显示。"))}</p>`;
   const saved = model.model;
   const api = saved?.api ?? "openai-completions";
   const baseUrl = saved?.baseUrl ?? "";
@@ -55,7 +53,8 @@ export function modelGroupMarkup(model, { canList = false, listed = null } = {})
   const configured = Boolean(saved && model.hasKey);
   const store = ui(STORE_NAMES[model.keyStore] ?? model.keyStore);
   const preview = requestPreview(baseUrl, api);
-  return `<form class="settings-group pa-model" data-pa-model${canList ? " data-pa-can-list" : ""}${model.hasKey ? " data-pa-has-key" : ""} novalidate>${head}<div class="settings-rows pa-model-card"><div class="provider-card">
+  const actions = `<span class="pa-model-result" data-pa-model-result role="status"></span><button type="button" class="app-button is-secondary" data-pa-model-test>${esc(ui("测试连接"))}</button><button type="submit" class="app-button is-primary" data-pa-model-save>${esc(ui("保存"))}</button>`;
+  return `<form class="pa-model" data-pa-model${canList ? " data-pa-can-list" : ""}${model.hasKey ? " data-pa-has-key" : ""} novalidate>${head(actions)}<div class="settings-rows pa-model-card"><div class="provider-card">
     <div class="provider-head">
       <span data-pa-logo>${providerLogo({ preset: preset?.id }, 36, saved?.model)}</span>
       <select class="settings-select pa-model-preset" data-pa-preset aria-label="${esc(ui("供应商"))}"><option value="" data-menu-mark="${esc(providerLogo({}, 20))}"${preset ? "" : " selected"}>${esc(ui("自定义"))}</option>${PROVIDER_PRESETS.map(
@@ -93,12 +92,6 @@ export function modelGroupMarkup(model, { canList = false, listed = null } = {})
       <span class="provider-input"><input id="pa-model-name" name="model" spellcheck="false" autocomplete="off" value="${esc(saved?.model ?? "")}"></span>
       <small class="pa-field-error" hidden></small>
       <div data-pa-model-listed>${listMarkup(listed, saved?.model)}</div>
-    </div>
-    <div class="provider-save">
-      <span class="pa-model-result" data-pa-model-result role="status"></span>
-      <span class="settings-row-spacer"></span>
-      <button type="button" class="app-button is-secondary" data-pa-model-test>${esc(ui("测试连接"))}</button>
-      <button type="submit" class="app-button is-primary" data-pa-model-save>${esc(ui("保存"))}</button>
     </div>
   </div></div></form>`;
 }

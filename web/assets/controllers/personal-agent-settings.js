@@ -5,22 +5,69 @@ import { formatStamp } from "../ui/time-format.js";
 import { createModal } from "../ui/modal.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
-import { installModelForm, modelGroupMarkup } from "./personal-agent-model.js";
+import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-model.js";
+import { AVATAR_PRESETS, avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
 
 const row = (label, value) =>
   `<div class="settings-row"><span class="settings-row-label">${label}</span><span class="pa-settings-value">${value}</span></div>`;
 
+/** The pages of the menu, top to bottom; a page needs its feature on the Agent, when it names one. */
+const SECTIONS = [
+  { id: "profile", feature: "profile", icon: "palette", name: "个性化" },
+  { id: "memory", feature: "memory", icon: "brain", name: "记忆" },
+  { id: "model", feature: "model", icon: "cpu", name: "模型" },
+  { id: "devices", feature: "devices", icon: "monitor-smartphone", name: "设备" },
+  { id: "connection", icon: "shield-check", name: "连接" },
+  { id: "version", icon: "package", name: "版本" }
+];
+
+const INSTRUCTIONS_LIMIT = 4000;
+/** An uploaded picture is cut to a square this wide before it is sent. */
+const AVATAR_SIZE = 256;
+/** The longest data URL the Agent takes for a picture, as `agent/profile.ts` sets it. */
+const AVATAR_LIMIT = 48 * 1024;
+
+/** A picked file as a small square picture, centred, ready to send. */
+async function avatarImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = AVATAR_SIZE;
+  canvas.height = AVATAR_SIZE;
+  canvas
+    .getContext("2d")
+    .drawImage(
+      bitmap,
+      (bitmap.width - side) / 2,
+      (bitmap.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      AVATAR_SIZE,
+      AVATAR_SIZE
+    );
+  bitmap.close();
+  for (const quality of [0.85, 0.7, 0.5]) {
+    const url = canvas.toDataURL("image/webp", quality);
+    if (url.length <= AVATAR_LIMIT) return url;
+  }
+  throw new Error(ui("这张图片压缩后仍然太大，换一张试试"));
+}
+
 /**
- * The personal Agent's settings page: how this desktop reaches it, the
- * devices paired with it, its model, and leaving it. Everything but the
- * pairing itself is read from and written to the Agent over the link; its
- * API key is only ever sent, never shown.
+ * The personal Agent's settings page: a menu of its pages on the left and the
+ * chosen one filling the rest. Its avatar and instructions, its memories, its
+ * model, the devices paired with it, how this desktop reaches it and its
+ * version are read from and written to the Agent over the link; its API key
+ * is only ever sent, never shown.
  */
 export function installPersonalAgentSettings({
   host,
   client,
   openPairing,
   onChanged,
+  onProfile = () => {},
   version = () => ({}),
   upgrade = () => Promise.resolve(),
   showToast
@@ -30,7 +77,17 @@ export function installPersonalAgentSettings({
   if (!panel || !navItem) return { open: () => {} };
   navItem.hidden = !client.available;
   let generation = 0;
+  let section = "profile";
+  /** What the Agent last said; null where it has not answered yet. */
+  let status = null;
+  let devices = null;
   let model = null;
+  let profile = null;
+  let memory = null;
+  /** The avatar and instructions as edited and not yet saved. */
+  let profileDraft = null;
+  /** The memory page: the search, the memory open in the editor and what is typed into it. */
+  const memoryView = { query: "", editing: null };
 
   const confirmPanel = document.createElement("div");
   confirmPanel.className = "modal-backdrop app-dialog-backdrop";
@@ -45,7 +102,7 @@ export function installPersonalAgentSettings({
     confirmModal.close();
     void action?.();
   });
-  /** Ask before an action that cuts a device off or drops a pairing. */
+  /** Ask before an action that cuts a device off, drops a pairing or deletes a memory. */
   function confirm({ title, copy, okLabel }, action) {
     confirmPanel.querySelector("[data-pa-confirm-title]").textContent = title;
     confirmPanel.querySelector("[data-pa-confirm-copy]").textContent = copy;
@@ -55,28 +112,73 @@ export function installPersonalAgentSettings({
     confirmPanel.querySelector("[data-pa-confirm-ok]").focus();
   }
 
-  function frame(body) {
-    panel.innerHTML = ui`<h1 class="settings-page-title">Queen</h1><div class="settings-panel-body">${body}</div>`;
+  /* ---------------------------------------------------------------- pages */
+
+  /** An Agent on another version is only asked about its version; one that has not said yet is asked everything. */
+  function offers(feature) {
+    const { agentStatus, mismatch } = version();
+    return !mismatch && (!agentStatus || agentOffers(agentStatus, feature));
   }
 
-  function unpairedMarkup(status) {
-    if (status.problem)
-      return ui`<div class="settings-group"><div class="pa-settings-problem" role="alert">${icon("triangle-alert")}<span>${esc(status.problem)}</span></div><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>重置这台设备的配对</strong><small>旧的配对记录改名留作备份，这台设备会生成新的密钥。Queen 上的旧设备需要在那边移除。</small></span></span><button type="button" class="app-button is-danger" data-pa-reset>重置</button></div></div></div>`;
-    return ui`<div class="settings-group pa-settings-empty"><p>还没有接入 Queen。</p><button type="button" class="app-button is-primary" data-pa-pair>${icon("plus")}接入 Queen</button></div>`;
+  const shown = () => SECTIONS.filter((item) => !item.feature || offers(item.feature));
+
+  function current() {
+    const pages = shown();
+    return pages.find((item) => item.id === section) ?? pages[0];
   }
 
-  function connectionMarkup(status) {
+  /** Each page's line under its name in the menu, and whether its dot is green or amber. */
+  function summary(id) {
+    const agent = status?.agent;
+    if (id === "profile") return { sub: ui("头像 · 自定义提示词") };
+    if (id === "memory") return { sub: memory ? ui`${memory.memories.length} 条` : "" };
+    if (id === "devices") return { sub: devices ? ui`${devices.devices.length} 台设备` : "" };
+    if (id === "model") {
+      const saved = model?.model;
+      if (!model) return { sub: "" };
+      if (!saved || !model.hasKey) return { sub: ui("尚未配置"), dot: "warn" };
+      const provider = presetFor(saved.baseUrl)?.name;
+      return { sub: [provider && ui(provider), saved.model].filter(Boolean).join(" · "), dot: "ok" };
+    }
+    if (id === "connection") {
+      if (agent?.connected) return { sub: ui("已连接 · 端到端加密"), dot: "ok" };
+      return { sub: agent?.closed ?? ui("未连接"), dot: "warn" };
+    }
+    const { agentStatus, mismatch, update } = version();
+    if (!agentStatus) return { sub: "" };
+    if (mismatch || update?.latest)
+      return { sub: `${agentStatus.version} · ${mismatch ? ui("需要升级") : ui("有新版本")}`, dot: "warn" };
+    return { sub: agentStatus.version };
+  }
+
+  function menuMarkup() {
+    const open = current();
+    return shown()
+      .map((item) => {
+        const { sub, dot } = summary(item.id);
+        return `<li><button type="button" class="skill-row pa-menu-row" data-pa-section="${item.id}" aria-current="${item === open}"><span class="settings-icon-box">${icon(item.icon)}</span><span class="skill-row-text"><span class="pa-menu-name">${esc(ui(item.name))}</span><span class="skill-row-desc">${esc(sub)}</span></span>${dot ? `<span class="provider-dot is-${dot}" aria-hidden="true"></span>` : ""}</button></li>`;
+      })
+      .join("");
+  }
+
+  /** A page's title row: its mark, name and one line, then its actions. */
+  function detailHead(id, sub, actions = "", { live = false } = {}) {
+    const item = SECTIONS.find((entry) => entry.id === id);
+    const line = sub || live ? `<small${live ? ' role="status"' : ""}>${esc(sub ?? "")}</small>` : "";
+    return `<div class="pa-detail-head"><span class="settings-icon-box is-large">${icon(item.icon)}</span><span class="pa-detail-title"><h2>${esc(ui(item.name))}</h2>${line}</span><span class="settings-row-spacer"></span>${actions}</div>`;
+  }
+
+  const muted = (text) => `<p class="pa-settings-muted">${esc(text)}</p>`;
+
+  function connectionMarkup() {
     const agent = status.agent;
-    const online = agent.connected;
-    return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">连接</h2><span class="pa-link-state${online ? " is-online" : ""}">${icon(online ? "shield-check" : "wifi-off")}${online ? ui("端到端加密 · 已连接") : agent.closed ? esc(agent.closed) : ui("未连接")}</span></div><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>`;
+    return `${detailHead("connection", summary("connection").sub)}<div class="settings-group"><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>${ui`<div class="settings-group"><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>断开并取消配对</strong><small>请 Queen 移除这台设备，再删掉本机保存的配对。Queen 上的会话和数据不受影响。</small></span></span><button type="button" class="app-button is-danger" data-pa-forget>取消配对</button></div></div></div>`}`;
   }
 
   /** The Agent's version and its upgrades, as the conversation page last heard them. */
   function versionMarkup() {
     const { agentStatus, mismatch, update, upgrading } = version();
-    const head = ui`<div class="settings-group-head"><h2 class="settings-group-title">版本</h2></div>`;
-    if (!agentStatus)
-      return ui`<div class="settings-group" data-pa-version>${head}<p class="pa-settings-muted">连上 Queen 后显示。</p></div>`;
+    if (!agentStatus) return `${detailHead("version")}${muted(ui("连上 Queen 后显示。"))}`;
     const chip = mismatch === "agent" ? `<span class="settings-chip is-warn">${ui("需要升级")}</span>` : "";
     let note = upgrading ? ui("正在升级，完成后自动重连") : updateNote(update);
     if (mismatch === "client") note = ui("这台电脑上的 Formicand 需要先升级");
@@ -90,14 +192,14 @@ export function installPersonalAgentSettings({
       update?.automatic && !mismatch
         ? `<div class="settings-row"><span class="settings-row-label" id="pa-update-auto-label">${ui("自动升级")}</span><button class="ui-switch" type="button" role="switch" data-pa-update-auto aria-checked="${update.auto}" aria-labelledby="pa-update-auto-label"></button></div>`
         : "";
-    return `<div class="settings-group" data-pa-version>${head}<div class="settings-rows">${row("Queen", `${esc(agentStatus.version)}${chip}`)}<div class="settings-row pa-version-row"><span class="pa-version-note" role="status">${esc(note)}</span>${actions}</div>${auto}</div></div>`;
+    return `${detailHead("version", note, actions, { live: true })}<div class="settings-group" data-pa-version><div class="settings-rows">${row("Queen", `${esc(agentStatus.version)}${chip}`)}${auto}</div></div>`;
   }
 
-  function devicesMarkup(listed, self) {
-    if (!listed)
-      return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">已配对设备</h2></div><p class="pa-settings-muted">连上 Queen 后显示。</p></div>`;
-    const devices = [...listed.devices].sort((left, right) => (right.id === self) - (left.id === self));
-    return ui`<div class="settings-group"><div class="settings-group-head"><h2 class="settings-group-title">已配对设备</h2></div><div class="settings-rows">${devices
+  function devicesMarkup() {
+    if (!devices) return `${detailHead("devices")}${muted(ui("连上 Queen 后显示。"))}`;
+    const self = status.device?.fingerprint;
+    const listed = [...devices.devices].sort((left, right) => (right.id === self) - (left.id === self));
+    return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows">${listed
       .map(
         (device) =>
           `<div class="settings-row pa-device"><span class="settings-row-copy"><span><strong>${esc(device.name)}</strong><small>${device.id === self ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}</small></span></span>${device.id === self ? "" : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`}</div>`
@@ -105,60 +207,238 @@ export function installPersonalAgentSettings({
       .join("")}</div></div>`;
   }
 
-  function modelMarkup(canList) {
-    return modelGroupMarkup(model, { canList, listed: modelForm.listed() });
+  function modelMarkup() {
+    return modelGroupMarkup(model, {
+      canList: offers("model-list"),
+      listed: modelForm.listed(),
+      head: (actions) => detailHead("model", summary("model").sub, actions)
+    });
   }
 
-  function leaveMarkup() {
-    return ui`<div class="settings-group"><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>断开并取消配对</strong><small>请 Queen 移除这台设备，再删掉本机保存的配对。Queen 上的会话和数据不受影响。</small></span></span><button type="button" class="app-button is-danger" data-pa-forget>取消配对</button></div></div></div>`;
+  function profileMarkup() {
+    if (!profile) return `${detailHead("profile")}${muted(ui("连上 Queen 后显示。"))}`;
+    const draft = profileDraft ?? profile;
+    const tile = (id, sources, label) =>
+      `<button type="button" class="pa-avatar-tile" role="radio" aria-checked="${draft.avatar === id}" data-pa-avatar="${id}" aria-label="${esc(label)}" title="${esc(label)}">${avatarMarkup(sources)}</button>`;
+    const tiles = [
+      draft.image ? tile("image", { light: draft.image, dark: draft.image }, ui("上传的图片")) : "",
+      ...AVATAR_PRESETS.map((id, index) =>
+        tile(id, presetSources(id), index ? ui`蚂蚁 ${index}` : ui("Queen 王冠"))
+      )
+    ].join("");
+    const hint = ui("Queen 每次回复都会照这里写的做，比如怎么称呼你、回答的习惯、哪些事要先问你。");
+    return ui`<form class="pa-profile" data-pa-profile novalidate>${detailHead("profile", "", `<button type="submit" class="app-button is-primary" data-pa-profile-save>${ui("保存")}</button>`)}
+      <section class="pa-field" aria-labelledby="pa-avatar-label">
+        <h3 class="pa-field-title" id="pa-avatar-label">头像</h3>
+        <div class="pa-avatar-row">
+          <span class="pa-avatar-current">${avatarMarkup(avatarSources(draft))}</span>
+          <div class="pa-avatar-grid" role="radiogroup" aria-labelledby="pa-avatar-label"><button type="button" class="pa-avatar-tile is-upload" data-pa-avatar-upload aria-label="上传图片" title="上传图片">${icon("image-plus")}</button>${tiles}</div>
+          <input type="file" accept="image/png,image/jpeg,image/webp" data-pa-avatar-file hidden>
+        </div>
+      </section>
+      <div class="pa-field is-grow">
+        <div class="pa-field-title-row"><label class="pa-field-title" for="pa-instructions">自定义提示词</label><span class="model-info" role="img" aria-label="${esc(hint)}" title="${esc(hint)}">${icon("info")}</span></div>
+        <div class="pa-instructions">
+          <textarea id="pa-instructions" data-pa-instructions maxlength="${INSTRUCTIONS_LIMIT}" spellcheck="false">${esc(draft.instructions)}</textarea>
+          <small class="pa-count" data-pa-count>${draft.instructions.length} / ${INSTRUCTIONS_LIMIT}</small>
+        </div>
+      </div>
+    </form>`;
+  }
+
+  function memoryRows() {
+    if (!memory) return `<li class="skill-empty">${esc(ui("正在读取…"))}</li>`;
+    const query = memoryView.query.trim().toLowerCase();
+    const listed = memory.memories.filter(
+      (entry) => !query || entry.name.includes(query) || entry.description.toLowerCase().includes(query)
+    );
+    if (!listed.length)
+      return `<li class="skill-empty">${esc(query ? ui("没有找到") : ui("还没有记忆"))}</li>`;
+    const open = memoryView.editing?.saved;
+    return listed
+      .map(
+        (entry) =>
+          `<li><button type="button" class="pa-memory-row" data-pa-memory="${esc(entry.name)}" aria-current="${entry.name === open}"><span class="pa-memory-row-top"><span class="pa-memory-desc">${esc(entry.description)}</span><span class="pa-memory-date">${esc(formatStamp(entry.updatedAt))}</span></span><span class="pa-memory-name">${esc(entry.name)}</span></button></li>`
+      )
+      .join("");
+  }
+
+  function memoryEditor() {
+    const editing = memoryView.editing;
+    if (!editing) return "";
+    if (editing.loading) return muted(ui("正在读取…"));
+    const saved = editing.saved && memory?.memories.find((entry) => entry.name === editing.saved);
+    const title = editing.saved
+      ? `<h3 class="pa-memory-title">${esc(editing.saved)}</h3>${saved ? `<span class="skill-tag">${esc(formatStamp(saved.updatedAt, "absolute"))}</span>` : ""}`
+      : `<input class="pa-memory-name-input" data-pa-memory-name aria-label="${esc(ui("名称"))}" placeholder="${esc(ui("名称：小写字母、数字和连字符"))}" maxlength="64" spellcheck="false" autocomplete="off" value="${esc(editing.name)}">`;
+    return ui`<form class="agent-form pa-memory-form" data-pa-memory-form novalidate>
+      <div class="pa-memory-head">${title}<span class="settings-row-spacer"></span>${editing.saved ? `<button type="button" class="app-button is-danger" data-pa-memory-delete>${icon("trash")}<span>${ui("删除")}</span></button>` : ""}<button type="submit" class="app-button is-primary">${ui("保存")}</button></div>
+      <div class="mcp-field"><label for="pa-memory-description">一句话说明</label><input id="pa-memory-description" data-pa-memory-description maxlength="150" autocomplete="off" value="${esc(editing.description)}"></div>
+      <div class="mcp-field pa-memory-body"><label for="pa-memory-body">正文</label><textarea id="pa-memory-body" data-pa-memory-body maxlength="4000">${esc(editing.body)}</textarea></div>
+    </form>`;
+  }
+
+  function memoryMarkup() {
+    const sub = memory ? ui`${memory.memories.length} / ${memory.limit} 条` : "";
+    const actions = `<label class="skill-search pa-memory-search">${icon("search")}<input type="search" data-pa-memory-search placeholder="${esc(ui("搜索记忆"))}" aria-label="${esc(ui("搜索记忆"))}" value="${esc(memoryView.query)}"></label><button type="button" class="app-button is-secondary" data-pa-memory-new>${icon("plus")}<span>${ui("新建")}</span></button>`;
+    return `${detailHead("memory", sub, actions)}<div class="pa-memory"><ul class="pa-memory-list" data-pa-memory-list aria-label="${esc(ui("记忆列表"))}">${memoryRows()}</ul><div class="pa-memory-editor" data-pa-memory-editor>${memoryEditor()}</div></div>`;
+  }
+
+  const DETAILS = {
+    profile: profileMarkup,
+    memory: memoryMarkup,
+    model: modelMarkup,
+    devices: devicesMarkup,
+    connection: connectionMarkup,
+    version: versionMarkup
+  };
+
+  /* ---------------------------------------------------------------- paint */
+
+  function head() {
+    const avatar = profile ? avatarMarkup(avatarSources(profile), "pa-settings-avatar") : "";
+    return `<div class="skill-head pa-settings-head">${avatar}<h1 class="settings-page-title">Queen</h1></div>`;
+  }
+
+  function paint() {
+    panel.innerHTML = `${head()}<div class="skill-body pa-settings-body"><nav class="skill-list-pane" aria-label="${esc(ui("Queen 设置"))}"><ul class="skill-list" data-pa-menu>${menuMarkup()}</ul></nav><div class="skill-detail pa-detail" data-pa-detail>${DETAILS[current().id]()}</div></div>`;
+    if (current().id === "model") modelForm.shown();
+  }
+
+  function paintMenu() {
+    const menu = panel.querySelector("[data-pa-menu]");
+    if (menu) menu.innerHTML = menuMarkup();
+  }
+
+  function paintDetail() {
+    const detail = panel.querySelector("[data-pa-detail]");
+    if (!detail) return;
+    detail.innerHTML = DETAILS[current().id]();
+    if (current().id === "model") modelForm.shown();
+  }
+
+  function paintMemory({ list = true, editor = true } = {}) {
+    if (current().id !== "memory") return;
+    if (list) {
+      const rows = panel.querySelector("[data-pa-memory-list]");
+      if (rows) rows.innerHTML = memoryRows();
+    }
+    if (editor) {
+      const box = panel.querySelector("[data-pa-memory-editor]");
+      if (box) box.innerHTML = memoryEditor();
+    }
+  }
+
+  function unpaired() {
+    if (status.problem)
+      return ui`<div class="settings-group"><div class="pa-settings-problem" role="alert">${icon("triangle-alert")}<span>${esc(status.problem)}</span></div><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>重置这台设备的配对</strong><small>旧的配对记录改名留作备份，这台设备会生成新的密钥。Queen 上的旧设备需要在那边移除。</small></span></span><button type="button" class="app-button is-danger" data-pa-reset>重置</button></div></div></div>`;
+    return ui`<div class="settings-group pa-settings-empty"><p>还没有接入 Queen。</p><button type="button" class="app-button is-primary" data-pa-pair>${icon("plus")}接入 Queen</button></div>`;
+  }
+
+  /* ---------------------------------------------------------------- data */
+
+  async function loadMemory() {
+    memory = await client.request("/memory");
+    if (!memoryView.editing && memory.memories.length) void openMemory(memory.memories[0].name);
   }
 
   async function render() {
-    const current = ++generation;
-    let status;
+    const mine = ++generation;
     try {
       status = await client.status();
     } catch (error) {
-      frame(`<p class="dialog-error" role="alert">${esc(error.message)}</p>`);
+      panel.innerHTML = `${head()}<div class="pa-settings-plain"><p class="dialog-error" role="alert">${esc(error.message)}</p></div>`;
       return;
     }
-    if (current !== generation) return;
+    if (mine !== generation) return;
     if (!status.agent) {
-      frame(unpairedMarkup(status));
+      devices = null;
+      profile = null;
+      memory = null;
+      profileDraft = null;
+      memoryView.editing = null;
+      panel.innerHTML = `${head()}<div class="pa-settings-plain">${unpaired()}</div>`;
       return;
     }
-    // An Agent on another version is only asked about its version; one that has not said yet is asked everything.
-    const { agentStatus, mismatch } = version();
-    const offers = (feature) => !mismatch && (!agentStatus || agentOffers(agentStatus, feature));
-    const page = (connection, devices) =>
-      connection +
-      versionMarkup() +
-      (offers("devices") ? devices : "") +
-      (offers("model") ? modelMarkup(offers("model-list")) : "") +
-      leaveMarkup();
-    frame(page(connectionMarkup(status), devicesMarkup(null)));
-    const [devices, loaded] = await Promise.allSettled([
-      offers("devices") ? client.request("/devices") : null,
-      offers("model") ? client.request("/model") : model
+    paint();
+    const results = await Promise.allSettled([
+      offers("devices") ? client.request("/devices").then((value) => (devices = value)) : null,
+      offers("model") ? client.request("/model").then((value) => (model = value)) : null,
+      offers("profile") ? client.request("/profile").then((value) => (profile = value)) : null,
+      offers("memory") ? loadMemory() : null
     ]);
-    if (current !== generation) return;
-    if (loaded.status === "fulfilled") model = loaded.value;
-    frame(
-      page(
-        connectionMarkup(await client.status()),
-        devicesMarkup(devices.status === "fulfilled" ? devices.value : null, status.device?.fingerprint)
-      )
-    );
-    modelForm.shown();
-    const failed = [devices, loaded].find((result) => result.status === "rejected");
+    if (mine !== generation) return;
+    status = await client.status();
+    if (mine !== generation) return;
+    paint();
+    const failed = results.find((result) => result.status === "rejected");
     if (failed) showToast(failed.reason.message);
   }
 
-  /** Repaint the version group alone, as updates move. */
+  async function openMemory(name) {
+    memoryView.editing = { saved: name, loading: true };
+    paintMemory();
+    try {
+      const { memory: record } = await client.request(`/memory/${encodeURIComponent(name)}`);
+      if (memoryView.editing?.saved !== name) return;
+      memoryView.editing = { saved: name, name, description: record.description, body: record.body };
+    } catch (error) {
+      memoryView.editing = null;
+      showToast(error.message);
+    }
+    paintMemory();
+  }
+
+  async function saveMemory(form) {
+    const editing = memoryView.editing;
+    const name = editing.saved ?? editing.name.trim();
+    if (!name) {
+      showToast(ui("先给记忆起个名称"));
+      form.querySelector("[data-pa-memory-name]")?.focus();
+      return;
+    }
+    try {
+      await client.request(`/memory/${encodeURIComponent(name)}`, {
+        method: "PUT",
+        body: { description: editing.description, body: editing.body }
+      });
+      memoryView.editing = { ...editing, saved: name, name };
+      memory = await client.request("/memory");
+      paintMenu();
+      paintDetail();
+      showToast(ui("已保存，Queen 下次启动时读到"), { tone: "success" });
+    } catch (error) {
+      showToast(error.message);
+    }
+  }
+
+  async function saveProfile() {
+    const draft = profileDraft ?? profile;
+    const body = { avatar: draft.avatar, instructions: draft.instructions };
+    if (draft.image && draft.image !== profile.image) body.image = draft.image;
+    const button = panel.querySelector("[data-pa-profile-save]");
+    if (button) button.disabled = true;
+    try {
+      const instructionsChanged = draft.instructions.trim() !== profile.instructions;
+      profile = await client.request("/profile", { method: "PUT", body });
+      profileDraft = null;
+      onProfile(profile);
+      paint();
+      showToast(instructionsChanged ? ui("已保存，提示词在当前一轮结束后生效") : ui("已保存"), {
+        tone: "success"
+      });
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      if (button?.isConnected) button.disabled = false;
+    }
+  }
+
+  /** Repaint what follows the version as updates move: the menu's line and the version page. */
   function refreshVersion() {
-    const group = panel.querySelector("[data-pa-version]");
-    if (!group || panel.hidden) return;
-    group.outerHTML = versionMarkup();
+    if (panel.hidden || !status?.agent) return;
+    paintMenu();
+    if (current().id === "version") paintDetail();
   }
 
   async function updateAction(path, method, body) {
@@ -180,7 +460,100 @@ export function installPersonalAgentSettings({
     }
   });
 
+  /* ---------------------------------------------------------------- events */
+
+  panel.addEventListener("input", (event) => {
+    const target = event.target;
+    if (target.matches("[data-pa-instructions]")) {
+      profileDraft = { ...(profileDraft ?? profile), instructions: target.value };
+      panel.querySelector("[data-pa-count]").textContent = `${target.value.length} / ${INSTRUCTIONS_LIMIT}`;
+    } else if (target.matches("[data-pa-memory-search]")) {
+      memoryView.query = target.value;
+      paintMemory({ editor: false });
+    } else if (memoryView.editing && target.closest("[data-pa-memory-form]")) {
+      if (target.matches("[data-pa-memory-name]")) memoryView.editing.name = target.value;
+      if (target.matches("[data-pa-memory-description]")) memoryView.editing.description = target.value;
+      if (target.matches("[data-pa-memory-body]")) memoryView.editing.body = target.value;
+    }
+  });
+
+  panel.addEventListener("change", (event) => {
+    const input = event.target.closest("[data-pa-avatar-file]");
+    const file = input?.files?.[0];
+    if (!file) return;
+    input.value = "";
+    avatarImage(file)
+      .then((image) => {
+        profileDraft = { ...(profileDraft ?? profile), avatar: "image", image };
+        paintDetail();
+      })
+      .catch((error) => showToast(error.message || ui("没能读取这张图片")));
+  });
+
+  panel.addEventListener("submit", (event) => {
+    if (event.target.closest("[data-pa-profile]")) {
+      event.preventDefault();
+      void saveProfile();
+    } else if (event.target.closest("[data-pa-memory-form]")) {
+      event.preventDefault();
+      void saveMemory(event.target);
+    }
+  });
+
   panel.addEventListener("click", (event) => {
+    const page = event.target.closest("[data-pa-section]");
+    if (page) {
+      section = page.dataset.paSection;
+      paintMenu();
+      paintDetail();
+      return;
+    }
+    if (event.target.closest("[data-pa-avatar-upload]")) {
+      panel.querySelector("[data-pa-avatar-file]").click();
+      return;
+    }
+    const avatar = event.target.closest("[data-pa-avatar]");
+    if (avatar) {
+      profileDraft = { ...(profileDraft ?? profile), avatar: avatar.dataset.paAvatar };
+      for (const tile of panel.querySelectorAll("[data-pa-avatar]"))
+        tile.setAttribute("aria-checked", String(tile === avatar));
+      panel.querySelector(".pa-avatar-current").innerHTML = avatarMarkup(avatarSources(profileDraft));
+      return;
+    }
+    const remembered = event.target.closest("[data-pa-memory]");
+    if (remembered) {
+      void openMemory(remembered.dataset.paMemory);
+      return;
+    }
+    if (event.target.closest("[data-pa-memory-new]")) {
+      memoryView.editing = { saved: null, name: "", description: "", body: "" };
+      paintMemory();
+      panel.querySelector("[data-pa-memory-name]")?.focus();
+      return;
+    }
+    if (event.target.closest("[data-pa-memory-delete]")) {
+      const name = memoryView.editing.saved;
+      confirm(
+        {
+          title: ui`删除记忆 ${name}？`,
+          copy: ui("删除后 Queen 不再记得这件事，无法恢复。"),
+          okLabel: ui("删除")
+        },
+        async () => {
+          try {
+            await client.request(`/memory/${encodeURIComponent(name)}`, { method: "DELETE" });
+            memoryView.editing = null;
+            await loadMemory();
+            paintMenu();
+            paintDetail();
+            showToast(ui("已删除"));
+          } catch (error) {
+            showToast(error.message);
+          }
+        }
+      );
+      return;
+    }
     if (event.target.closest("[data-pa-pair]")) {
       openPairing();
       return;

@@ -23,6 +23,7 @@ import {
 import { mcpSecretValues, parseMcpSecrets } from "./installed.js";
 import { registerBrainMcp } from "./mcp.js";
 import { brainMemoryIndex, memoryDirectory, registerMemoryTool } from "./memory.js";
+import { readProfile } from "../profile.js";
 import { registerSetupTools } from "./setup-tools.js";
 import { brainSkills, registerSkillTool } from "./skills.js";
 
@@ -141,9 +142,16 @@ export default async function brainExtension(pi: ExtensionAPI) {
   let promptMemory: Promise<string> | undefined;
   // Skills change only through an install, which starts the brain again.
   const catalog = skillCatalogPrompt(skills);
+  // Saving new instructions in settings starts the brain again too.
+  const { instructions } = await readProfile(home);
   pi.on("before_agent_start", async (event) => {
     const index = await (promptMemory ??= memoryText());
     const sections = [
+      ...(instructions
+        ? [
+            `## The owner's instructions\n\nThe owner wrote these for you in settings. Follow them, except where they would skip confirming an irreversible action.\n\n${instructions}`
+          ]
+        : []),
       ...(catalog ? [`## Skills\n\n${catalog}`] : []),
       ...(index ? [`## Memory\n\n${index}`] : [])
     ];

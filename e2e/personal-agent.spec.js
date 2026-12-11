@@ -480,40 +480,78 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await work.click();
     await expect(sidebar.locator(".pa-heading")).not.toHaveAttribute("aria-current", "page");
 
-    // Settings: this device, the model without its key, and unpairing.
+    // Settings: a menu of Queen's pages; the avatar and instructions first.
     await sidebar.locator(".pa-heading").hover();
     await sidebar.getByRole("button", { name: "Queen 设置" }).click();
     const settings = page.locator('[data-settings-panel="personal-agent"]');
     await expect(page.locator('[data-settings-section="personal-agent"]')).toHaveText("Queen");
-    await expect(settings).toContainText("端到端加密 · 已连接");
-    await expect(settings.locator(".pa-device")).toContainText("当前设备");
-    const modelName = settings.getByLabel("模型", { exact: true });
+    const menu = settings.getByRole("navigation", { name: "Queen 设置" });
+    const detail = settings.locator("[data-pa-detail]");
+    await expect(menu.getByRole("button", { name: /^个性化/ })).toHaveAttribute("aria-current", "true");
+    await detail.getByRole("radio", { name: "蚂蚁 3" }).click();
+    await detail.getByLabel("自定义提示词").fill("叫我小孙。");
+    await expect(detail.locator("[data-pa-count]")).toHaveText("5 / 4000");
+    await detail.getByRole("button", { name: "保存" }).click();
+    await expect
+      .poll(async () => await control(home, "/profile"))
+      .toEqual({ avatar: "ant-03", instructions: "叫我小孙。" });
+    await expect(sidebar.locator(".pa-avatar .agent-avatar")).toHaveAttribute("style", /plain\/ant-03-dark/);
+
+    // Memories: one is written here, read back by the Agent, and deleted again.
+    await menu.getByRole("button", { name: /^记忆/ }).click();
+    await expect(detail.getByRole("list", { name: "记忆列表" })).toContainText("还没有记忆");
+    await detail.getByRole("button", { name: "新建" }).click();
+    await detail.getByLabel("名称").fill("lives-in-tokyo");
+    await detail.getByLabel("一句话说明").fill("主人住在东京");
+    await detail.getByLabel("正文").fill("主人住在东京，时间按日本时间。");
+    await detail.getByRole("button", { name: "保存" }).click();
+    await expect(detail.getByRole("list", { name: "记忆列表" })).toContainText("主人住在东京");
+    expect((await control(home, "/memory")).memories.map((memory) => [memory.name, memory.type])).toEqual([
+      ["lives-in-tokyo", "user"]
+    ]);
+    await expect(menu.getByRole("button", { name: /^记忆/ })).toContainText("1 条");
+    await detail.getByRole("button", { name: "删除" }).click();
+    await page
+      .getByRole("dialog", { name: /删除记忆/ })
+      .getByRole("button", { name: "删除" })
+      .click();
+    await expect(detail.getByRole("list", { name: "记忆列表" })).toContainText("还没有记忆");
+    expect((await control(home, "/memory")).memories).toEqual([]);
+
+    // This device, the connection, and the model without its key.
+    await menu.getByRole("button", { name: /^连接/ }).click();
+    await expect(detail).toContainText("已连接 · 端到端加密");
+    await menu.getByRole("button", { name: /^设备/ }).click();
+    await expect(detail.locator(".pa-device")).toContainText("当前设备");
+    await menu.getByRole("button", { name: /^模型/ }).click();
+    const modelName = detail.getByLabel("模型", { exact: true });
     await expect(modelName).toHaveValue("fixture-2");
-    await expect(settings.getByRole("textbox", { name: /^API Key/ })).toHaveValue("");
+    await expect(detail.getByRole("textbox", { name: /^API Key/ })).toHaveValue("");
     // Each provider in the list shows its mark.
-    await settings.getByLabel("供应商").click();
+    await detail.getByLabel("供应商").click();
     const providers = page.locator(".select-menu");
     await expect(providers.locator(".select-menu-mark .provider-logo")).toHaveCount(
       await providers.locator(".select-menu-option").count()
     );
     await page.keyboard.press("Escape");
     // The provider's models are read with the saved key as the page opens; picking one fills the name.
-    const listed = settings.getByRole("listbox", { name: "模型列表" });
+    const listed = detail.getByRole("listbox", { name: "模型列表" });
     await expect(listed.getByRole("option")).toHaveCount(2);
     await expect(listed.getByRole("option", { selected: true })).toContainText("fixture-2");
     await listed.getByRole("option", { name: /protocol-fixture/ }).click();
     await expect(modelName).toHaveValue("protocol-fixture");
-    await settings.getByRole("button", { name: "保存" }).click();
+    await detail.getByRole("button", { name: "保存" }).click();
     await expect.poll(async () => (await control(home, "/model")).model.model).toBe("protocol-fixture");
 
     // Versions: a check from settings finds the newer release; this copy cannot put it in place itself.
-    const versions = settings.locator("[data-pa-version]");
+    await menu.getByRole("button", { name: /^版本/ }).click();
     const { version: agentVersion } = await control(home, "/status");
-    await expect(versions).toContainText(agentVersion);
-    await versions.getByRole("button", { name: "检查更新" }).click();
-    await expect(versions.getByRole("status")).toContainText("有新版本 99.0.0");
-    await expect(versions.getByRole("status")).toContainText("它不能自己升级");
-    await expect(versions.getByRole("button", { name: /升级到/ })).toHaveCount(0);
+    await expect(detail.locator("[data-pa-version]")).toContainText(agentVersion);
+    await detail.getByRole("button", { name: "检查更新" }).click();
+    await expect(detail.getByRole("status")).toContainText("有新版本 99.0.0");
+    await expect(detail.getByRole("status")).toContainText("它不能自己升级");
+    await expect(detail.getByRole("button", { name: /升级到/ })).toHaveCount(0);
+    await expect(menu.getByRole("button", { name: /^版本/ })).toContainText("有新版本");
     // The conversation reminds the owner, until the reminder is closed.
     await page.locator("#settings-back").click();
     await expect(settings).toBeHidden();
@@ -593,6 +631,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
 
     await sidebar.locator(".pa-heading").hover();
     await sidebar.getByRole("button", { name: "Queen 设置" }).click();
+    await menu.getByRole("button", { name: /^连接/ }).click();
     await settings.getByRole("button", { name: "取消配对" }).click();
     await page
       .getByRole("dialog", { name: "取消和 Queen 的配对？" })

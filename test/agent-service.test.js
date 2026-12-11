@@ -215,6 +215,94 @@ test("the window reads, saves and tests the model through the service", async ()
   }
 });
 
+test("devices set the avatar and instructions, and read, edit and delete the brain's memories", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  const { writeMemory } = await import("../dist/src/kit/memory/memory-store.js");
+  await writeMemory(join(home, "memory"), {
+    name: "reply-in-chinese",
+    type: "feedback",
+    description: "中文作答",
+    body: "回答一律用中文。"
+  });
+  const { child, exited } = await startService(env);
+  try {
+    assert.deepEqual(await control(home, "GET", "/profile"), {
+      status: 200,
+      body: { avatar: "queen", instructions: "" }
+    });
+    assert.equal((await control(home, "PUT", "/profile", { avatar: "ant-16" })).status, 400);
+    // The uploaded picture can be worn only once there is one.
+    assert.equal((await control(home, "PUT", "/profile", { avatar: "image" })).status, 400);
+    assert.equal(
+      (await control(home, "PUT", "/profile", { image: "data:text/html;base64,PGI+" })).status,
+      400
+    );
+    const image = "data:image/png;base64,iVBORw0KGgo=";
+    assert.deepEqual(
+      (await control(home, "PUT", "/profile", { image, instructions: "  叫我小孙。 " })).body,
+      {
+        avatar: "image",
+        image,
+        instructions: "叫我小孙。"
+      }
+    );
+    // A preset replaces the picture as the avatar but keeps it to go back to, and what is left out stays.
+    assert.deepEqual((await control(home, "PUT", "/profile", { avatar: "ant-03" })).body, {
+      avatar: "ant-03",
+      image,
+      instructions: "叫我小孙。"
+    });
+    assert.equal((await control(home, "GET", "/profile")).body.avatar, "ant-03");
+
+    const listed = await control(home, "GET", "/memory");
+    assert.equal(listed.status, 200);
+    assert.equal(listed.body.limit, 80);
+    assert.deepEqual(
+      listed.body.memories.map((memory) => [memory.name, memory.type, memory.description]),
+      [["reply-in-chinese", "feedback", "中文作答"]]
+    );
+    // An edit keeps the memory's type; a new one is about the owner.
+    const edited = await control(home, "PUT", "/memory/reply-in-chinese", {
+      description: "中文作答，先给结论",
+      body: "回答一律用中文，先给结论。"
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.memory.type, "feedback");
+    const added = await control(home, "PUT", "/memory/lives-in-tokyo", {
+      description: "住在东京",
+      body: "主人住在东京。"
+    });
+    assert.equal(added.body.memory.type, "user");
+    assert.deepEqual(
+      (await control(home, "GET", "/memory/reply-in-chinese")).body.memory.body,
+      "回答一律用中文，先给结论。"
+    );
+    assert.equal(
+      (await control(home, "PUT", "/memory/Bad_Name", { description: "x", body: "x" })).status,
+      400
+    );
+    assert.equal((await control(home, "PUT", "/memory/empty", { description: "x" })).status, 400);
+    assert.deepEqual(await control(home, "DELETE", "/memory/lives-in-tokyo"), {
+      status: 200,
+      body: { deleted: "lives-in-tokyo" }
+    });
+    assert.equal((await control(home, "DELETE", "/memory/lives-in-tokyo")).status, 404);
+    assert.equal((await control(home, "GET", "/memory/lives-in-tokyo")).status, 404);
+    assert.equal((await control(home, "GET", "/memory")).body.memories.length, 1);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the service says its routes' version and features, and its event stream says where updates stand", async () => {
   const root = await shortRoot();
   const env = { ...userEnvironment(root), FORMICAND_AGENT_RELEASES_URL: "" };
