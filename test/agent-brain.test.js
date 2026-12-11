@@ -413,6 +413,21 @@ test("a turn keeps Pi's steps without signatures, image bytes or outputs past th
   assert.deepEqual(result.record.result.content[1], { type: "image", mimeType: "image/png" });
   assert.equal(result.record.result.content[0].text.length, 4_001);
   assert.equal(result.record.result.details, undefined);
+  assert.equal(result.record.source, undefined, "only a page read counts as a source");
+  const visit = (isError, details) =>
+    activityRecord({
+      type: "tool_execution_end",
+      toolCallId: "v1",
+      toolName: "visit",
+      result: { content: [{ type: "text", text: long }], details },
+      isError
+    }).record.source;
+  assert.deepEqual(visit(false, { url: "https://example.org/a", title: " Page\n one ", content: long }), {
+    url: "https://example.org/a",
+    title: "Page one"
+  });
+  assert.deepEqual(visit(false, { url: "https://example.org/b" }), { url: "https://example.org/b" });
+  assert.equal(visit(true, { url: "https://example.org/c" }), undefined, "a failed read is no source");
   const delta = activityRecord({
     type: "message_update",
     message: { role: "assistant", content: [] },

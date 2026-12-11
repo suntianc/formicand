@@ -99,8 +99,9 @@ export default async function brainExtension(pi: ExtensionAPI) {
     models: [model]
   });
   const memories = memoryDirectory(home);
-  // Exa's public endpoint needs no key.
-  registerWebSearchTools(pi, { provider: "exa" });
+  // Exa's public endpoint needs no key; tests point it at a local server.
+  const exaEndpoint = process.env.FORMICAND_AGENT_EXA_MCP_ENDPOINT;
+  registerWebSearchTools(pi, { provider: "exa", ...(exaEndpoint ? { exaEndpoint } : {}) });
   registerMemoryTool(pi, memories);
   const skills = await brainSkills(home);
   registerSkillTool(pi, skills);

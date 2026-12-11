@@ -925,3 +925,59 @@ html[data-theme] .composer.pa-composer .pa-model-menu {
 html[data-theme] .pa-files .upload-card {
   cursor: default;
 }
+
+/* The pages a reply read, at the end of its bar: a stack of marks whose tail
+   fades, the count, and a bubble listing them over the conversation. */
+.pa-sources {
+  margin-left: auto;
+}
+.reply-actions:has(.pa-sources-chip[aria-expanded="true"]) {
+  opacity: 1;
+}
+.reply-action.pa-sources-chip {
+  gap: 6px;
+}
+.pa-source-stack {
+  display: inline-flex;
+}
+.pa-source-mark.letter-mark {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, hsl(var(--mark-hue) 60% 55%) 22%, var(--panel-fill));
+  font-size: 10px;
+}
+.pa-source-stack .pa-source-mark {
+  box-shadow: 0 0 0 1.5px var(--panel-fill);
+}
+.pa-source-stack .pa-source-mark + .pa-source-mark {
+  margin-left: -6px;
+}
+.pa-source-stack .is-fading-1 {
+  opacity: 0.45;
+}
+.pa-source-stack .is-fading-2 {
+  opacity: 0.15;
+}
+.ui-menu.pa-sources-menu {
+  width: 360px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.ui-menu.pa-sources-menu.is-above {
+  top: auto;
+  bottom: calc(100% + 7px);
+}
+.ui-menu.pa-sources-menu > .pa-source {
+  gap: 10px;
+  min-height: 34px;
+  color: var(--ui-text);
+}
+.pa-source > span:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
