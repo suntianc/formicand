@@ -75,6 +75,7 @@ export async function renderXlsx(bytes, host) {
   const show = (index) => {
     grid.innerHTML = sheets[index] ? sheetMarkup(sheets[index], theme) : "";
     grid.scrollTo(0, 0);
+    fill(grid);
     for (const tab of host.querySelectorAll("[data-sheet]"))
       tab.setAttribute("aria-selected", String(Number(tab.dataset.sheet) === index));
   };
@@ -84,6 +85,70 @@ export async function renderXlsx(bytes, host) {
   });
   const active = sheets.findIndex((sheet) => sheet.views?.[0]?.tabSelected);
   show(Math.max(0, active));
+  new ResizeObserver(() => fill(grid)).observe(grid);
+}
+
+/**
+ * Adds empty columns and rows past the used range until the sheet fills the
+ * grid's box, as a spreadsheet does. It only adds; a narrower drawer scrolls.
+ */
+function fill(grid) {
+  const table = grid.querySelector("table[data-pad-column]");
+  if (!(table instanceof HTMLTableElement) || !grid.clientWidth) return;
+  const { padColumn, padRow, padWidth, padHeight, frozenLeft } = table.dataset;
+  const width = Number(padWidth);
+  const height = Number(padHeight);
+  const lefts = frozenLeft ? frozenLeft.split(",").map(Number) : [];
+  // A new row's cells under frozen columns stay with them.
+  const padRowCells = (count) =>
+    Array.from({ length: count }, (_, index) =>
+      lefts[index] === undefined
+        ? '<td class="office-sheet-pad"></td>'
+        : `<td class="office-sheet-pad" style="position:sticky;z-index:2;background:#fff;left:${lefts[index]}px"></td>`
+    ).join("");
+
+  const tableWidth = parseFloat(table.style.width);
+  const spare = grid.clientWidth - tableWidth;
+  const columns = Math.floor(spare / width);
+  if (columns > 0) {
+    const first = Number(padColumn);
+    // The last new column takes what is left, so nothing scrolls sideways.
+    const widths = Array.from({ length: columns }, (_, index) =>
+      index === columns - 1 ? width + spare - columns * width : width
+    );
+    table
+      .querySelector("colgroup")
+      ?.insertAdjacentHTML("beforeend", widths.map((value) => `<col style="width:${value}px">`).join(""));
+    table.tHead?.rows[0]?.insertAdjacentHTML(
+      "beforeend",
+      widths.map((_, index) => `<th scope="col">${columnName(first + index)}</th>`).join("")
+    );
+    for (const row of table.tBodies[0]?.rows ?? []) {
+      const number = row.cells[0];
+      const top = number?.classList.contains("is-frozen") ? number.style.top : undefined;
+      row.insertAdjacentHTML(
+        "beforeend",
+        `<td class="office-sheet-pad"${
+          top ? ` style="position:sticky;z-index:2;background:#fff;top:${top}"` : ""
+        }></td>`.repeat(columns)
+      );
+    }
+    table.style.width = `${tableWidth + spare}px`;
+    table.dataset.padColumn = String(first + columns);
+  }
+
+  const rows = Math.floor((grid.clientHeight - table.offsetHeight) / height);
+  if (rows > 0) {
+    const first = Number(padRow);
+    const cells = (table.querySelector("colgroup")?.children.length ?? 1) - 1;
+    const body = table.tBodies[0];
+    for (let index = 0; index < rows; index += 1) {
+      const row = body.insertRow();
+      row.style.height = `${height}px`;
+      row.innerHTML = `<th scope="row">${first + index}</th>${padRowCells(cells)}`;
+    }
+    table.dataset.padRow = String(first + rows);
+  }
 }
 
 /** One sheet as a table with column letters, row numbers, merges and the cells' own look. */
@@ -188,7 +253,16 @@ function sheetMarkup(sheet, theme) {
       ? `<p class="office-sheet-more">${esc(ui("文件较大，仅显示前部分内容。下载可查看完整文件。"))}</p>`
       : "";
   const width = offset;
-  return `<table style="width:${width}px"><colgroup><col style="width:${HEADER_WIDTH}px">${columns
+  // A cut-off sheet ends at the note below it; a whole one grows to the drawer (fill).
+  const padding = more
+    ? ""
+    : ` data-pad-column="${columnLimit + 1}" data-pad-row="${rowLimit + 1}" data-pad-width="${Math.round(
+        defaultWidth * 7 + 5
+      )}" data-pad-height="${Math.round(defaultHeight * (4 / 3))}" data-frozen-left="${columns
+        .filter((column) => column.index <= frozenColumns)
+        .map((column) => left.get(column.index))
+        .join(",")}"`;
+  return `<table style="width:${width}px"${padding}${gridlines ? "" : ' class="no-gridlines"'}><colgroup><col style="width:${HEADER_WIDTH}px">${columns
     .map((column) => `<col style="width:${column.width}px">`)
     .join(
       ""
