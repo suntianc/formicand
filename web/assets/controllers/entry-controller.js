@@ -32,6 +32,10 @@ function restore(storage) {
  * of the switch they came from (观测 sits after 工作) while fading in. Wrappers
  * laid out without a box (the collapsed rail's) pass the motion to their items.
  */
+/** What each entry puts on the collapsed rail. */
+const RAIL_ENTRIES =
+  "#new-conversation, #sidebar-search, .pa-sidebar, .rail-item, .observe-views > .nav-item";
+
 function playSwitch(root, mode) {
   // Outside a rendered page (the shell's unit tests) there is nothing to move.
   if (typeof globalThis.getComputedStyle !== "function" || reducedMotion()) return;
@@ -50,9 +54,10 @@ function playSwitch(root, mode) {
       playMotion(panel, "entry", { frames: slide });
       continue;
     }
-    const items = panel.querySelectorAll(".observe-views > .nav-item, :scope > .rail-item");
-    for (const [index, item] of [...items].entries())
-      playMotion(item, "entry", { frames: pop, order: index + 1 });
+    const items = [...panel.querySelectorAll(RAIL_ENTRIES)]
+      .filter((item) => item.getClientRects().length > 0)
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+    for (const [index, item] of items.entries()) playMotion(item, "entry", { frames: pop, order: index + 1 });
   }
   const entry = root.querySelector(`[data-entry-mode="${mode}"]`);
   if (entry && getComputedStyle(entry.parentElement).display === "contents")

@@ -22,6 +22,9 @@ const NAVIGATION =
 /** The rail's top edge and the lists' padding and border, so a list's first row is level with its entry. */
 const FLYOUT_INSET = 9;
 const EDGE = 28;
+/** The rail keeps this much air above the settings pill; a key press moves it a step. */
+const SETTINGS_GAP = 12;
+const STEP = 8;
 
 /**
  * The owner's rail as saved: every entry once, in their order, and the ones
@@ -41,7 +44,8 @@ export function readRail(text) {
     : [];
   for (const id of IDS) if (!order.includes(id)) order.push(id);
   const hidden = Array.isArray(saved?.hidden) ? IDS.filter((id) => saved.hidden.includes(id)) : [];
-  return { order, hidden };
+  const offset = Number.isFinite(saved?.offset) && saved.offset > 0 ? Math.round(saved.offset) : 0;
+  return { order, hidden, offset };
 }
 
 /**
@@ -57,6 +61,8 @@ export function createSidebarRail({
   wide = window.matchMedia?.("(min-width: 640px)") ?? { matches: true }
 }) {
   const more = sidebar.querySelector("#rail-more");
+  const grip = sidebar.querySelector("#rail-grip");
+  const settings = sidebar.querySelector(".sidebar-bottom");
   const panel = sidebar.querySelector("#rail-menu");
   let rail = readRail(read());
 
@@ -109,6 +115,7 @@ export function createSidebarRail({
     }
     more.title = ui("更多");
     if (!showing) menu.close();
+    placeRail();
   }
 
   const menuRow = (id) => {
@@ -133,6 +140,53 @@ export function createSidebarRail({
       placeMenu();
     }
   });
+
+  // How far the owner moved the rail down, kept clear of the settings pill;
+  // a short window lowers it only as far as fits.
+  let shown = 0;
+  function placeRail(offset = rail.offset) {
+    if (!isRail()) return;
+    const box = sidebar.getBoundingClientRect();
+    const room = settings.getBoundingClientRect().top - SETTINGS_GAP - box.height - (box.top - shown);
+    shown = Math.round(Math.min(Math.max(offset, 0), Math.max(room, 0)));
+    sidebar.style.setProperty("--rail-offset", `${shown}px`);
+  }
+  function keepOffset(offset) {
+    placeRail(offset);
+    rail = { ...rail, offset: shown };
+    save();
+  }
+  let drag = null;
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !isRail()) return;
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+    drag = { y: event.clientY, from: shown };
+    grip.classList.add("is-dragging");
+    menu.close();
+  });
+  grip.addEventListener("pointermove", (event) => {
+    if (drag) placeRail(drag.from + event.clientY - drag.y);
+  });
+  const drop = () => {
+    if (!drag) return;
+    drag = null;
+    grip.classList.remove("is-dragging");
+    keepOffset(shown);
+  };
+  grip.addEventListener("pointerup", drop);
+  grip.addEventListener("pointercancel", drop);
+  grip.addEventListener("dblclick", () => keepOffset(0));
+  grip.addEventListener("keydown", (event) => {
+    const offset = { ArrowUp: shown - STEP, ArrowDown: shown + STEP, Home: 0 }[event.key];
+    if (offset === undefined) return;
+    event.preventDefault();
+    keepOffset(offset);
+  });
+  const refit = () => placeRail();
+  const resized = new ResizeObserver(refit);
+  resized.observe(sidebar);
+  window.addEventListener("resize", refit);
 
   function change(next) {
     rail = next;
@@ -236,6 +290,8 @@ export function createSidebarRail({
     },
     destroy() {
       watch.disconnect();
+      resized.disconnect();
+      window.removeEventListener("resize", refit);
       wide.removeEventListener?.("change", paintTitles);
       menu.dispose();
       sidebar.removeEventListener("pointerover", place);
