@@ -177,6 +177,8 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await runs.click();
     await expect(runs).toHaveAttribute("aria-current", "page");
     const fill = (node) => getComputedStyle(node).backgroundColor;
+    // The selected fill glides over from the view before, then stays.
+    await expect(page.locator(".selection-glide")).toHaveCount(0);
     expect(await runs.evaluate(fill)).not.toBe("rgba(0, 0, 0, 0)");
     const scope = page.locator("[data-observe-scope-group]");
     await expect(scope).toBeHidden();
@@ -193,8 +195,9 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
     await expect(work).toBeVisible();
 
-    // Near either end a bubble splits off the rail to move it, and goes back
-    // in once the pointer leaves. Up against the panel's top it comes out below.
+    // At either end a bubble splits off the rail to move it, and goes back in
+    // once the pointer leaves; over the middle, and at the top while the rail
+    // is up against the panel's top, there is none.
     const grip = page.locator("#rail-grip");
     const settled = () => grip.evaluate((node) => node.getAnimations({ subtree: true }).length);
     const bubble = async (dy) => {
@@ -205,8 +208,14 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     };
     const railTop = async () => Math.round((await sidebar.boundingBox()).y);
     const home = await railTop();
-    const drag = async (dy) => {
-      await bubble(-10);
+    const none = async (y) => {
+      const rail = await sidebar.boundingBox();
+      await page.mouse.move(rail.x + rail.width / 2, y(rail));
+      await page.waitForTimeout(400);
+      await expect(grip).not.toHaveClass(/is-out/);
+    };
+    const drag = async (dy, at = -10) => {
+      await bubble(at);
       const box = await grip.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
@@ -214,7 +223,9 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
       await page.mouse.up();
     };
     await expect(grip).toHaveCSS("opacity", "0");
-    await bubble(-10);
+    await none((rail) => rail.y + rail.height / 2);
+    await none((rail) => rail.y - 10);
+    await bubble(10);
     await expect(grip).toHaveAttribute("data-side", "bottom");
     await page.mouse.move(700, 400);
     await expect(grip).not.toHaveClass(/is-out/);
@@ -222,7 +233,7 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
 
     // It moves the rail down the panel, never past the settings pill; the
     // place is kept, and a double-click puts it back.
-    await drag(120);
+    await drag(120, 10);
     expect(await railTop()).toBe(home + 120);
     await bubble(-10);
     await expect(grip).toHaveAttribute("data-side", "top");

@@ -26,11 +26,13 @@ const EDGE = 28;
 /** The rail keeps this much air above the settings pill; a key press moves it a step. */
 const SETTINGS_GAP = 12;
 const STEP = 8;
-/** The strips above and below the rail that call up its bubble, and the room the bubble needs outside it. */
+/**
+ * The bands at the rail's ends that call up its bubble (this far outside and
+ * BUBBLE_EDGE inside), and the room the bubble needs outside it.
+ */
 const BUBBLE_ZONE = 16;
+const BUBBLE_EDGE = 8;
 const BUBBLE_ROOM = 30;
-/** Within this much of the rail's other end the bubble moves there. */
-const BUBBLE_END = 28;
 const BUBBLE_LINGER = 240;
 /**
  * How far a drag stretches the bubble: any movement at least STRETCH_MIN, a
@@ -191,21 +193,23 @@ export function createSidebarRail({
     rail = { ...rail, offset: shown };
     save();
   }
-  // The bubble that moves the rail splits off the end nearer the pointer, where
-  // there is room for it, and goes back in once the pointer has left.
+  // The bubble that moves the rail splits off an end while the pointer is at
+  // that end and there is room for it, and goes back in once the pointer has
+  // left; over the middle of the rail there is none.
   let bubbleSide = null;
   let linger = 0;
   /** The air between the rail's end and the panel's top or settings. */
   const roomFor = (side, box = sidebar.getBoundingClientRect()) =>
     side === "top" ? shown + RAIL_TOP : settings.getBoundingClientRect().top - box.bottom;
+  /** The end whose band the pointer is in, if the bubble has room there. */
   function sideFor(y, box) {
-    let side = y < box.top + box.height / 2 ? "top" : "bottom";
-    // Once out, it stays at its end until the pointer nears the other one; it
-    // keeps inside the panel and clear of settings.
-    if (bubbleSide === "top" && y <= box.bottom - BUBBLE_END) side = "top";
-    if (bubbleSide === "bottom" && y >= box.top + BUBBLE_END) side = "bottom";
-    if (roomFor(side, box) >= BUBBLE_ROOM) return side;
-    return side === "top" ? "bottom" : "top";
+    const side =
+      y >= box.top - BUBBLE_ZONE && y <= box.top + BUBBLE_EDGE
+        ? "top"
+        : y >= box.bottom - BUBBLE_EDGE && y <= box.bottom + BUBBLE_ZONE
+          ? "bottom"
+          : null;
+    return side && roomFor(side, box) >= BUBBLE_ROOM ? side : null;
   }
   function showBubble(side) {
     clearTimeout(linger);
@@ -231,12 +235,9 @@ export function createSidebarRail({
     if (!isRail() || drag || event.pointerType === "touch") return;
     if (event.target === grip) return showBubble(bubbleSide ?? "top");
     const box = sidebar.getBoundingClientRect();
-    const near =
-      event.clientX >= box.left - 4 &&
-      event.clientX <= box.right + 4 &&
-      event.clientY >= box.top - BUBBLE_ZONE &&
-      event.clientY <= box.bottom + BUBBLE_ZONE;
-    if (near) showBubble(sideFor(event.clientY, box));
+    const across = event.clientX >= box.left - 4 && event.clientX <= box.right + 4;
+    const side = across && sideFor(event.clientY, box);
+    if (side) showBubble(side);
     else leaveBubble();
   }
   sidebar.addEventListener("pointermove", trackBubble);
