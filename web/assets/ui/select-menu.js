@@ -16,6 +16,8 @@ import { icon } from "./icons.js";
 const OPEN_KEYS = new Set(["ArrowDown", "ArrowUp", " ", "Enter"]);
 const GAP = 4;
 const EDGE = 8;
+// A long list scrolls inside a menu of about ten rows instead of filling the window.
+const MAX_HEIGHT = 320;
 
 const enhanced = (target) =>
   target instanceof HTMLSelectElement &&
@@ -84,9 +86,9 @@ export function installSelectMenus(doc = document) {
     panel.style.minWidth = `${Math.round(box.width)}px`;
     const below = view.innerHeight - box.bottom - GAP - EDGE;
     const above = box.top - GAP - EDGE;
-    const natural = panel.scrollHeight;
+    const natural = Math.min(panel.scrollHeight, MAX_HEIGHT);
     const up = natural > below && above > below;
-    const room = Math.max(120, up ? above : below);
+    const room = Math.min(MAX_HEIGHT, Math.max(120, up ? above : below));
     panel.style.maxHeight = `${Math.round(room)}px`;
     const height = Math.min(natural, room);
     const left = Math.min(Math.max(EDGE, box.left), view.innerWidth - EDGE - width);

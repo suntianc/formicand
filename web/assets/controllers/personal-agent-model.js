@@ -1,7 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
+import { PRESET_REGIONS, PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
 import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
 import { capabilityTags } from "./model-provider-view.js";
 
@@ -16,6 +16,18 @@ const trimmed = (url) =>
   String(url || "")
     .trim()
     .replace(/\/+$/, "");
+
+/** The provider list, grouped by region as on Formicand's add-provider dialog, custom last. */
+function presetOptions(selected) {
+  const option = (id, name, logo) =>
+    `<option value="${esc(id)}" data-menu-mark="${esc(providerLogo(logo, 16))}"${id === (selected ?? "") ? " selected" : ""}>${esc(ui(name))}</option>`;
+  return PRESET_REGIONS.map(
+    ([region, label]) =>
+      `<optgroup label="${esc(ui(label))}">${PROVIDER_PRESETS.filter((item) => item.region === region)
+        .map((item) => option(item.id, item.name, { preset: item.id }))
+        .join("")}${region === "local" ? option("", "自定义", {}) : ""}</optgroup>`
+  ).join("");
+}
 
 /** The preset whose address this is, so a saved connection shows its provider. */
 export function presetFor(baseUrl) {
@@ -57,10 +69,7 @@ export function modelGroupMarkup(model, { canList = false, listed = null, head }
   return `<form class="pa-model" data-pa-model${canList ? " data-pa-can-list" : ""}${model.hasKey ? " data-pa-has-key" : ""} novalidate>${head(actions)}<div class="settings-rows pa-model-card"><div class="provider-card">
     <div class="provider-head">
       <span data-pa-logo>${providerLogo({ preset: preset?.id }, 36, saved?.model)}</span>
-      <select class="settings-select pa-model-preset" data-pa-preset aria-label="${esc(ui("供应商"))}"><option value="" data-menu-mark="${esc(providerLogo({}, 20))}"${preset ? "" : " selected"}>${esc(ui("自定义"))}</option>${PROVIDER_PRESETS.map(
-        (item) =>
-          `<option value="${esc(item.id)}" data-menu-mark="${esc(providerLogo({ preset: item.id }, 20))}"${item.id === preset?.id ? " selected" : ""}>${esc(ui(item.name))}</option>`
-      ).join("")}</select>
+      <select class="settings-select pa-model-preset" data-pa-preset aria-label="${esc(ui("供应商"))}">${presetOptions(preset?.id)}</select>
       <span class="settings-row-spacer"></span>
       <span class="provider-head-state"><span class="provider-dot is-${configured ? "ok" : "warn"}" aria-hidden="true"></span>${esc(configured ? ui("已配置") : ui("尚未配置"))}</span>
     </div>
