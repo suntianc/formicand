@@ -284,4 +284,9 @@ test("the Windows setup program receives every value its script reads", async ()
   assert.match(script, /!define AGENT_NAME "Formicand Agent"/);
   assert.match(script, /WriteRegStr HKCU "\$\{RUN_KEY\}" "\$\{AGENT_NAME\}" '"\$\{MENU_EXE\}" --background'/);
   assert.match(script, /!insertmacro runAgentSetup "-StopOnly"\s+\$\{If\} \$0 == "11"/);
+  // Uninstall forgets the Agent only after its files are gone, so a locked file can be retried.
+  assert.match(
+    script.slice(script.indexOf('Section "Uninstall"')),
+    /RMDir \/r "\$INSTDIR\\node"[\s\S]*\$\(agentFilesInUse\)[\s\S]*Quit[\s\S]*DeleteRegKey HKCU "\$\{AGENT_KEY\}"/
+  );
 });
