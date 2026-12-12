@@ -40,6 +40,8 @@ export function createProjectClones({
   let again = false;
   let backend;
   let failures = 0;
+  // Counts list reads begun, so an expectation knows which reads came after it.
+  let reads = 0;
   // Each clone's state and its time at the last look; a finish is a change to
   // a new outcome, so it is announced once.
   let seen = new Map();
@@ -56,7 +58,7 @@ export function createProjectClones({
   function expect(clone, since) {
     forget(getBackendId());
     seen.set(clone.cloneId, { state: "cloning", updatedAt: since });
-    expected.set(clone.cloneId, since);
+    expected.set(clone.cloneId, { since, after: reads });
   }
 
   function announce(clone) {
@@ -121,12 +123,15 @@ export function createProjectClones({
 
   async function load() {
     forget(getBackendId());
+    const read = ++reads;
     const { clones: listed } = await api("/api/project-clones");
     const previous = seen;
     seen = new Map(listed.map((clone) => [clone.cloneId, clone]));
-    for (const [id, since] of expected) {
+    for (const [id, { since, after }] of expected) {
       const current = seen.get(id);
-      if (current && (ACTIVE.has(current.state) || current.updatedAt !== since)) expected.delete(id);
+      // A read begun after the expectation that no longer lists the clone saw it cancelled.
+      if (current ? ACTIVE.has(current.state) || current.updatedAt !== since : read > after)
+        expected.delete(id);
       else seen.set(id, { state: "cloning", updatedAt: since });
     }
     const finished = listed.filter((clone) => {

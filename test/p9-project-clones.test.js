@@ -122,6 +122,8 @@ test("an automatic retry shows its count instead of the percentage", async (t) =
 
 test("a finished clone lists its project first, leaves the rows and is announced in the window", async (t) => {
   const f = fixture(t);
+  // The backend lists a clone from the moment it starts.
+  f.list([view("site", "cloning")]);
   await f.clones.started(view("site", "cloning"));
   const project = { projectId: "project_1", projectName: "site" };
   f.list([view("site", "completed", { progress: 100, project })]);
@@ -142,6 +144,8 @@ test("away from the window a failure becomes a system notice naming no project",
       return true;
     }
   });
+  // The backend lists a clone from the moment it starts.
+  f.list([view("big", "cloning")]);
   await f.clones.started(view("big", "cloning"));
   f.list([view("big", "failed", { error: "early EOF", retryable: true })]);
   await f.clones.refresh();
@@ -158,6 +162,8 @@ test("away from the window a failure becomes a system notice naming no project",
 
 test("a notice the host cannot show falls back to the window's own", async (t) => {
   const f = fixture(t, { focused: false, notify: async () => false });
+  // The backend lists a clone from the moment it starts.
+  f.list([view("site", "cloning")]);
   await f.clones.started(view("site", "cloning"));
   f.list([view("site", "completed", { progress: 100, project: { projectId: "project_1" } })]);
   await f.clones.refresh();

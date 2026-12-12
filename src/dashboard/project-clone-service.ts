@@ -823,6 +823,8 @@ export function createProjectCloneService(options: {
         running.delete(record.cloneId);
         resolveDone();
       }
+      // The folder is in place; git will not need the address again.
+      if ((await readRecord(record.cloneId))?.state === "completed") remotes.delete(record.cloneId);
       return view((await readRecord(record.cloneId)) ?? record);
     }
     const remoteUrl = record.remoteUrl ?? remotes.get(record.cloneId);
