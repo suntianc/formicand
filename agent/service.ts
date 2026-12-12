@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Brain, type BrainEvent } from "./brain/brain.js";
 import { parseMessageText } from "./brain/incoming.js";
-import { brainPaths } from "./brain/launch.js";
+import { brainPaths, brainThinking } from "./brain/launch.js";
 import { memoryDirectory } from "./brain/memory.js";
 import { messageFiles, saveUpload } from "./brain/uploads.js";
 import { BRAIN_TASK, handleComputer, openComputer } from "./computer.js";
@@ -30,8 +30,10 @@ import {
   listAgentModels,
   MODEL_KEY,
   ModelFieldError,
+  parseThinking,
   readAgentModel,
   saveAgentModel,
+  saveAgentThinking,
   testAgentModel
 } from "./model.js";
 import { LinkServer, linkPort } from "./link-server.js";
@@ -156,6 +158,8 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/model$/],
   ["PUT", /^\/model$/],
   ["POST", /^\/model\/test$/],
+  ["GET", /^\/model\/thinking$/],
+  ["PUT", /^\/model\/thinking$/],
   ["POST", /^\/model\/list$/],
   ["GET", /^\/profile$/],
   ["PUT", /^\/profile$/],
@@ -171,6 +175,7 @@ const DEVICE_ROUTES: [string, RegExp][] = [
   ["GET", /^\/brain\/history$/],
   ["POST", /^\/brain\/messages$/],
   ["POST", /^\/brain\/files\?/],
+  ["POST", /^\/brain\/retry$/],
   ["POST", /^\/brain\/stop$/],
   ["GET", /^\/proposals$/],
   ["POST", PROPOSAL_ANSWER],
@@ -321,6 +326,14 @@ export async function startAgentService(options: {
       await saveAgentModel(options.home, store, model, key);
       brain.reload();
       json(response, 200, { model, hasKey: true, keyStore: store.kind });
+    } else if (request.method === "GET" && request.url === "/model/thinking") {
+      const model = await readAgentModel(options.home);
+      json(response, 200, model ? brainThinking(model) : null);
+    } else if (request.method === "PUT" && request.url === "/model/thinking") {
+      const body = await readBody(request);
+      const model = await saveAgentThinking(options.home, parseThinking(body.level));
+      await brain.rethink();
+      json(response, 200, brainThinking(model));
     } else if (request.method === "POST" && request.url === "/model/list") {
       const { changes, key } = await modelRequest(request, device !== undefined);
       json(response, 200, await listAgentModels(options.home, store, changes, key));
@@ -424,6 +437,10 @@ export async function startAgentService(options: {
       const files = await messageFiles(brainPaths(options.home).work, body.files);
       const text = parseMessageText(body.text, { withFiles: files.length > 0 });
       json(response, 200, brain.send(text, { from: "owner", via: device ? "client" : "terminal" }, files));
+    } else if (request.method === "POST" && request.url === "/brain/retry") {
+      const body = await readBody(request);
+      if (typeof body.id !== "string") throw new RequestInputError("须给出要重试的一轮的 id");
+      json(response, 200, brain.retry(body.id, { from: "owner", via: device ? "client" : "terminal" }));
     } else if (request.method === "POST" && request.url === "/brain/stop")
       json(response, 200, await brain.stop());
     else if (request.method === "GET" && request.url === "/proposals")

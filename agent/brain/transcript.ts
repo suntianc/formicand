@@ -4,7 +4,7 @@ import type { ActivityRecord } from "./activity.js";
 import type { MessageSource } from "./incoming.js";
 import type { MessageFile } from "./uploads.js";
 
-const TURN_TYPES = new Set(["message", "activity", "error", "settled"]);
+const TURN_TYPES = new Set(["message", "retry", "activity", "error", "settled"]);
 
 /** A line the service wrote: an object with a known type, a turn id and a number. */
 function isKept(value: unknown): value is KeptEvent {
@@ -23,10 +23,12 @@ function isKept(value: unknown): value is KeptEvent {
 /**
  * What a turn leaves behind: the message, each step the brain took (what it
  * thought, called and said, as Pi recorded it), and that it ended, stopped by
- * the owner or not.
+ * the owner or not. A turn that failed can be taken up again (`retry`): it
+ * runs on from where it broke off and ends again.
  */
 export type TurnEvent =
   | { type: "message"; id: string; source: MessageSource; text: string; files?: MessageFile[]; at: string }
+  | { type: "retry"; id: string; at: string }
   | { type: "activity"; id: string; record: ActivityRecord }
   | { type: "error"; id: string; message: string }
   | { type: "settled"; id: string; at: string; stopped?: true };
@@ -87,7 +89,7 @@ export class Transcript {
     this.seq = entries.at(-1)?.seq ?? 0;
     const open = new Set<string>();
     for (const entry of entries) {
-      if (entry.type === "message") open.add(entry.id);
+      if (entry.type === "message" || entry.type === "retry") open.add(entry.id);
       else if (entry.type === "settled") open.delete(entry.id);
     }
     for (const id of open) {

@@ -655,6 +655,139 @@ test("stopping a turn ends its command and lets the next message run", async () 
   }
 });
 
+test("a failed turn is retried in place, and the owner's reasoning level reaches the model", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  // The first request is refused as an expired key is; the rest answer.
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const body = JSON.parse(await readFixtureRequestBody(request));
+    requests.push(body);
+    if (requests.length === 1) {
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end('{"error":{"message":"Your API key has expired.","code":"expired_secret_key"}}');
+      return;
+    }
+    const chunk = (value) =>
+      `data: ${JSON.stringify({ id: "r", object: "chat.completion.chunk", created: 1, model: body.model, ...value })}\n\n`;
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(
+      chunk({ choices: [{ index: 0, delta: { content: `回答 ${requests.length}` }, finish_reason: null }] }) +
+        chunk({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) +
+        "data: [DONE]\n\n"
+    );
+  });
+  const port = await listenOnFixtureHttpPort(server);
+  const { child, exited } = await startService(env);
+  const address = controlAddress(home);
+  const seen = [];
+  let notify = () => {};
+  const events = controlEvents(address, "/brain/events", (event) => {
+    seen.push(event);
+    notify();
+  });
+  const until = (match) =>
+    new Promise((resolve) => {
+      const check = () => {
+        const found = seen.find(match);
+        if (found) resolve(found);
+      };
+      notify = check;
+      check();
+    });
+  try {
+    await controlRequest(address, "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      model: "unlisted-model",
+      apiKey: "sk-brain"
+    });
+    await brainWhen(home, (status) => status.state === "ready");
+    const { id } = await controlRequest(address, "/brain/messages", "POST", { text: "你好" });
+    await until((event) => event.type === "settled" && event.id === id);
+    assert.match(seen.find((event) => event.type === "error" && event.id === id).message, /401/);
+    await assert.rejects(controlRequest(address, "/brain/retry", "POST", { id: "elsewhere" }), /只能重试/);
+
+    // The same turn runs on; the brain is asked to go on, not given the message again.
+    assert.deepEqual(await controlRequest(address, "/brain/retry", "POST", { id }), { id });
+    await assert.rejects(controlRequest(address, "/brain/retry", "POST", { id }), /只能重试/);
+    const settled = await until(
+      (event) =>
+        event.type === "settled" &&
+        event.id === id &&
+        event.seq > 0 &&
+        seen.some((kept) => kept.type === "retry" && kept.seq < event.seq)
+    );
+    assert.ok(settled);
+    assert.ok(
+      !seen.some(
+        (event) =>
+          event.type === "message" &&
+          event.id === id &&
+          event.seq > seen.find((kept) => kept.type === "retry").seq
+      )
+    );
+    const texts = userTexts(requests[1]).map((text) => text.split("\n")[1]);
+    assert.deepEqual(texts, [
+      "你好",
+      "上一轮没有完成就中断了（见上面的错误）。请从中断的地方接着完成上一条消息。"
+    ]);
+    assert.deepEqual(
+      (await controlRequest(address, "/brain/history")).events
+        .filter((event) => event.id === id)
+        .map((event) => event.type)
+        .filter((type) => type !== "activity"),
+      ["message", "error", "settled", "retry", "settled"]
+    );
+    await assert.rejects(controlRequest(address, "/brain/retry", "POST", { id }), /只能重试/);
+
+    // A model models.dev does not know thinks only when the owner says how hard.
+    assert.deepEqual(await controlRequest(address, "/model/thinking"), {
+      levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      chosen: null,
+      fallback: "off",
+      thinking: "off"
+    });
+    assert.equal(requests[1].reasoning_effort, undefined);
+    const { pid } = await brainWhen(home, (status) => status.state === "ready" && !status.busy);
+    await assert.rejects(controlRequest(address, "/model/thinking", "PUT", { level: "loud" }), /思考强度/);
+    assert.equal(
+      (await controlRequest(address, "/model/thinking", "PUT", { level: "high" })).thinking,
+      "high"
+    );
+    // Declared without reasoning, the brain starts again to think.
+    const { pid: thinking } = await brainWhen(
+      home,
+      (status) => status.state === "ready" && status.pid !== pid
+    );
+    await chat(env, ["想一想"]);
+    assert.equal(requests.at(-1).reasoning_effort, "high");
+    // From one level to another it does not.
+    assert.equal((await controlRequest(address, "/model/thinking", "PUT", { level: "low" })).chosen, "low");
+    await chat(env, ["少想点"]);
+    assert.equal(requests.at(-1).reasoning_effort, "low");
+    assert.equal((await brainWhen(home, (status) => status.state === "ready")).pid, thinking);
+    assert.equal(JSON.parse(await readFile(join(home, "model.json"), "utf8")).thinking, "low");
+    // Settings saved elsewhere keep the level.
+    await controlRequest(address, "/model", "PUT", { model: "unlisted-model" });
+    assert.equal((await controlRequest(address, "/model/thinking")).chosen, "low");
+    assert.equal((await controlRequest(address, "/model/thinking", "PUT", { level: null })).chosen, null);
+    assert.equal(JSON.parse(await readFile(join(home, "model.json"), "utf8")).thinking, undefined);
+  } finally {
+    events.close();
+    child.kill("SIGKILL");
+    await exited;
+    await new Promise((resolve) => server.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test(
   "the brain's guard refuses its own data however a call names it",
   { skip: process.platform === "win32" && "POSIX paths" },

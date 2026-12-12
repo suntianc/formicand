@@ -2,6 +2,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { renderMarkdown } from "../markdown.js";
+import { modelErrorDiagnostic, modelPolicyRejection, requestErrorMessage } from "../request-error.js";
 import { projectLiveActivity } from "../activity.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { confirmCopied, copyText } from "../ui/code-blocks.js";
@@ -31,9 +32,10 @@ const KEPT_TURNS = 200;
 /** What the personal Agent is called wherever it is shown. */
 export const AGENT_NAME = "Queen";
 
-/** The machine a paired Agent runs on: its tailnet name, or this computer. */
+/** The machine a paired Agent runs on: its tailnet address or name, or this computer. */
 export function agentName(agent) {
   if (!agent?.host) return ui("本机");
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(agent.host)) return agent.host;
   return agent.host.split(".")[0] || agent.host;
 }
 
@@ -86,6 +88,12 @@ export function createTurns() {
           );
         }
         current.events.push(record);
+      } else if (event.type === "retry") {
+        // The failed turn runs on from where it broke off; its card goes until it ends again.
+        current.settled = false;
+        current.settledAt = null;
+        current.stopped = false;
+        current.errors = [];
       } else if (event.type === "error") current.errors.push(event.message);
       else if (event.type === "settled") {
         current.settled = true;
@@ -171,6 +179,35 @@ function sourcesMarkup(sources, key) {
   return `<span class="pa-sources ui-menu-anchor" data-ui-owned="${esc(`${key}:sources:${sources.length}`)}"><button type="button" class="reply-action pa-sources-chip" data-pa-sources aria-haspopup="true" aria-expanded="false"><span class="pa-source-stack">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu pa-sources-menu" role="group" aria-label="${esc(label)}" hidden>${rows}</span></span>`;
 }
 
+/**
+ * Why a turn did not finish, told as Formicand's card tells a failed request:
+ * a title, the kind of error, how often Pi retried on its own, and what to do.
+ * Only known kinds are named; an unknown long provider body is not shown.
+ */
+export function turnFailure(reason, events = []) {
+  const raw = String(reason ?? "");
+  const policy = modelPolicyRejection(raw);
+  const errorType = modelErrorDiagnostic(raw);
+  const classified = policy ?? requestErrorMessage(raw);
+  const interrupted = /连接已中断/.test(classified);
+  const retry = events.findLast((event) => ["auto_retry_start", "auto_retry_end"].includes(event.type));
+  const retryCount = Number.isInteger(retry?.attempt) && retry.attempt > 0 ? retry.attempt : 0;
+  const exhausted = retry?.type === "auto_retry_end" && retry.success === false;
+  return {
+    title: policy
+      ? ui("模型服务安全策略拒绝")
+      : interrupted
+        ? ui("模型连接中断")
+        : errorType
+          ? ui("模型请求未完成")
+          : ui("这一轮没有完成"),
+    retryCount,
+    errorType: errorType || (interrupted ? ui("连接中断") : ui("原因未确定")),
+    message: (exhausted ? ui`已自动重试 ${retryCount} 次，本次请求仍未完成。` : "") + classified,
+    suggestRetry: !policy
+  };
+}
+
 /** The key a turn's steps go by, which the open state of its rows hangs on. */
 const turnKey = (id) => `pa:${id}`;
 
@@ -179,7 +216,7 @@ const turnKey = (id) => `pa:${id}`;
  * folded into rows of what was done (open to read each one), Formicand's
  * thinking mark while it works, and the reply with its copy action.
  */
-function createTurnView({ isHistoryOpen, isActivityOpen }) {
+function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }) {
   let detail = null;
   // A reply's view (```ui) draws only in the personal Agent's conversation.
   const markdown = (source, options = {}) =>
@@ -250,10 +287,15 @@ function createTurnView({ isHistoryOpen, isActivityOpen }) {
           `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy"><div class="markdown-body">${markdown(finalText)}</div>${replyActions(finalText, turn.settledAt, latest, turnSources(turn.events), key)}</div></article>`
         );
     }
-    for (const [index, reason] of turn.errors.entries())
+    // Pi's own retries each leave an error; the card tells the last.
+    if (turn.errors.length) {
+      const failure = turnFailure(turn.errors.at(-1), turn.events);
+      const open = isErrorOpen(turn.id);
+      const retry = latest && turn.settled && canRetry();
       parts.push(
-        `<div class="request-error" role="alert" data-view-key="${esc(`${key}:error:${index}`)}"><div class="run-error-head">${icon("circle-alert")}<strong>${esc(ui("这一轮没有完成"))}</strong></div><div class="run-error-detail"><p>${esc(reason)}</p></div></div>`
+        `<div class="request-error" role="alert" data-view-key="${esc(`${key}:error`)}"><div class="run-error-head">${icon("circle-alert")}<strong>${esc(failure.title)}</strong>${failure.retryCount ? `<span class="run-error-retry">${esc(ui("已自动重试 "))}${failure.retryCount}${esc(ui("次"))}</span>` : ""}</div><div class="request-error-actions">${retry ? `<button data-pa-turn-retry data-ui-owned="${esc(`${key}:retry`)}" type="button" title="${esc(ui("从中断的步骤继续"))}">${icon("rotate-ccw")}<span>${esc(ui("重试"))}</span></button>` : ""}<button data-pa-error-details type="button" aria-expanded="${open}">${icon("chevron-down")}<span>${esc(ui("查看详情"))}</span></button></div><div class="run-error-detail" data-pa-error-detail${open ? "" : " hidden"}><p data-error-type>${esc(ui("错误类型："))}${esc(failure.errorType)}</p><p>${esc(failure.message)}${retry && failure.suggestRetry ? ` ${esc(ui("可以手动重试继续。"))}` : ""}</p></div></div>`
       );
+    }
     detail = null;
     return parts.join("");
   };
@@ -330,13 +372,17 @@ export function createPersonalAgentView({
   /** Which folds and rows the owner opened, by key; their bodies are drawn only while open. */
   const historyOpen = new Map();
   const activityOpen = new Map();
+  /** Turns whose error card shows its details. */
+  const errorOpen = new Set();
   const turnMarkup = createTurnView({
     isHistoryOpen: (key) => {
       if (historyOpen.has(key)) return historyOpen.get(key);
       for (const [opened, open] of activityOpen) if (open && opened.startsWith(`${key}:`)) return true;
       return false;
     },
-    isActivityOpen: (key) => Boolean(activityOpen.get(key))
+    isActivityOpen: (key) => Boolean(activityOpen.get(key)),
+    isErrorOpen: (id) => errorOpen.has(id),
+    canRetry: () => agentOffers(agentStatus, "retry")
   });
 
   const paired = () => Boolean(status?.agent);
@@ -572,6 +618,31 @@ export function createPersonalAgentView({
       return;
     }
     if (event.target.closest?.(".pa-source")) closeSources();
+    const details = event.target.closest?.("[data-pa-error-details]");
+    if (details) {
+      const id = details.closest(".request-error").dataset.viewKey.split(":")[1];
+      const open = !errorOpen.has(id);
+      if (open) errorOpen.add(id);
+      else errorOpen.delete(id);
+      details.setAttribute("aria-expanded", String(open));
+      details.closest(".request-error").querySelector("[data-pa-error-detail]").hidden = !open;
+      settledMarkup.delete(id);
+      return;
+    }
+    const retry = event.target.closest?.("[data-pa-turn-retry]");
+    if (retry) {
+      if (retry.disabled) return;
+      retry.disabled = true;
+      const id = retry.closest(".request-error").dataset.viewKey.split(":")[1];
+      try {
+        await client.request("/brain/retry", { method: "POST", body: { id } });
+      } catch (error) {
+        showToast(error.message);
+      } finally {
+        if (retry.isConnected) retry.disabled = false;
+      }
+      return;
+    }
     const button = event.target.closest?.("[data-pa-copy]");
     if (!button) return;
     // The reply as it was written, Markdown and all, as Formicand copies its own.

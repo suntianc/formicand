@@ -25,7 +25,9 @@ export const AGENT_FEATURES = [
   "update",
   "local-join",
   "profile",
-  "memory"
+  "memory",
+  "retry",
+  "thinking"
 ] as const;
 
 export type AgentFeature = (typeof AGENT_FEATURES)[number];

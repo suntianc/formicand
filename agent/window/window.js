@@ -116,13 +116,13 @@ function countdown() {
   );
 }
 
-function showTailscale(host) {
+function showTailscale({ host, address }) {
   const named = "name" in host;
   $("tailscale").hidden = !named;
   $("tailscale").className = "card tailscale";
   $("tailscale-warning").hidden = named;
   if (named) {
-    $("tailscale-name").textContent = host.name;
+    $("tailscale-name").textContent = address ?? host.name;
     $("tailscale-name").title = host.name;
   } else {
     $("tailscale-title").textContent = host.installed ? "Tailscale 未连接" : "未检测到 Tailscale";
@@ -153,7 +153,7 @@ function renew() {
       $("code").dataset.code = offer.code;
       $("fingerprint").textContent = offer.fingerprint;
       resetCopy();
-      showTailscale(offer.host);
+      showTailscale(offer);
       expires = Date.parse(offer.expiresAt);
       stopCountdown();
       ticking = setInterval(countdown, 1000);

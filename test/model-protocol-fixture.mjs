@@ -54,6 +54,11 @@ export async function modelProtocolFixture(
           arguments: { status: "connected", color: "none", code: "none" }
         }
       : ((await handle?.(body, requests)) ?? { text: "协议会话验证成功" });
+    // A refusal, as a provider answers an expired key: `{ status, error }`.
+    if (reply.status) {
+      res.writeHead(reply.status, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ error: reply.error }));
+    }
     res.writeHead(200, { "content-type": "text/event-stream" });
     // A text in `parts` arrives piece by piece, `gap` ms apart, as a slow stream does.
     if (reply.parts && api === "openai-completions") {

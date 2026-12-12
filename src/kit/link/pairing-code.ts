@@ -9,7 +9,7 @@ import { LinkError } from "./link.js";
 export interface PairingCode {
   agentKey: Buffer;
   token: string;
-  /** The Agent's tailnet name, absent when the Agent had none and is reached on loopback. */
+  /** The Agent's tailnet address (or name), absent when the Agent had none and is reached on loopback. */
   host?: string;
   port: number;
 }

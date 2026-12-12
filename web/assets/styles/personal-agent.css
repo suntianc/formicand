@@ -903,20 +903,13 @@ html[data-theme]
 
 /* ---------------------------------------------------------------- composer */
 
-/* The model list opens above the model chip, at the composer's right. */
+/* The model and effort picker opens above the model chip, at the composer's right. */
 html[data-theme] .composer.pa-composer .pa-model-menu {
   right: 52px;
   left: auto;
-  width: 300px;
 }
 .pa-model-menu .provider-logo {
   flex: 0 0 auto;
-}
-.pa-model-menu-note {
-  margin: 0;
-  padding: 8px 10px;
-  color: var(--color-text-3);
-  font-size: 12px;
 }
 .pa-composer .attachment-chip.is-uploading small {
   font-variant-numeric: tabular-nums;

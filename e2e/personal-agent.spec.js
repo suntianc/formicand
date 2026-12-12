@@ -210,6 +210,10 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
         };
       }
       if (/我选了/.test(text)) return { text: "好，就按这个。" };
+      // The first ask meets an expired key; the retry goes through.
+      if (/钥匙过期/.test(text))
+        return { status: 401, error: { message: "Your API key has expired.", code: "expired_secret_key" } };
+      if (/从中断的地方接着/.test(text)) return { text: "接着做完了" };
       if (/看看目录/.test(text)) return { name: "bash", arguments: { command: "ls" } };
       if (/查一下资料/.test(text)) return { name: "visit", arguments: { url: "https://example.org/paper" } };
       if (/看附件/.test(text))
@@ -491,14 +495,45 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("收到文件", {
       timeout: 30_000
     });
-    // The model is switched among the provider's models from the composer.
+    // A turn that fails says so as Formicand's card does, its details folded, and is retried in place.
+    await input.fill("钥匙过期了吗");
+    await input.press("Enter");
+    const failed = conversation.locator(".request-error");
+    await expect(failed.locator(".run-error-head")).toHaveText("模型请求未完成", { timeout: 30_000 });
+    await expect(failed.locator("[data-pa-error-detail]")).toBeHidden();
+    await failed.getByRole("button", { name: "查看详情" }).click();
+    await expect(failed.locator("[data-error-type]")).toHaveText("错误类型：身份认证失败 · HTTP 401");
+    await expect(failed.locator("[data-pa-error-detail]")).toContainText(
+      "模型连接认证失败，请检查 API Key 后重试。"
+    );
+    await expect(failed).not.toContainText("expired_secret_key");
+    await failed.getByRole("button", { name: "重试" }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(conversation.locator(".chat-message.main .markdown-body").last()).toHaveText("接着做完了", {
+      timeout: 30_000
+    });
+    await expect(conversation.locator(".chat-message.user").last()).toContainText("钥匙过期了吗");
+
+    // The model and its reasoning effort are set in Formicand's picker from the composer.
     const chip = page.getByRole("button", { name: "模型：protocol-fixture" });
     await chip.click();
-    const models = page.getByRole("listbox", { name: "切换模型" });
+    const picker = page.getByRole("dialog", { name: "模型与推理强度" });
+    const rail = picker.getByRole("slider", { name: "推理强度" });
+    await expect(rail).toBeFocused();
+    await rail.press("ArrowRight");
+    await expect(page.getByRole("button", { name: "模型：protocol-fixture · 中" })).toBeVisible();
+    await expect.poll(async () => (await control(home, "/model/thinking")).chosen).toBe("medium");
+    await picker.getByRole("button", { name: "选择模型，当前 protocol-fixture" }).click();
+    const models = picker.getByRole("listbox", { name: "选择模型" });
     await expect(models.getByRole("option", { selected: true })).toContainText("protocol-fixture");
-    await models.getByRole("option", { name: /Fixture Two/ }).click();
-    await expect(page.getByRole("button", { name: "模型：fixture-2" })).toBeVisible();
+    await models.getByRole("option", { name: "fixture-2" }).click();
+    await expect(page.getByRole("button", { name: "模型：fixture-2 · 中" })).toBeVisible();
     await expect.poll(async () => (await control(home, "/model")).model.model).toBe("fixture-2");
+    await picker.getByRole("button", { name: "恢复默认" }).click();
+    await expect(page.getByRole("button", { name: "模型：fixture-2", exact: true })).toBeVisible();
+    await expect.poll(async () => (await control(home, "/model/thinking")).chosen).toBe(null);
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
 
     // Leaving for a work conversation puts the work column back.
     await page.locator("#new-conversation").click();
