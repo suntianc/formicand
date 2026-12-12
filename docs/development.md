@@ -375,7 +375,7 @@ Windows 上 `npm run desktop:dist` 之后运行 `npm run agent:package:windows`�
 
 Windows 自动更新仍下载完整的 Agent 安装程序。安装时先校验 ZIP 的 SHA-256，再按 Node、第三方依赖、托盘和凭据助手、窗口驱动、其余应用文件五组比较包内文件路径和内容的 SHA-256。安装目录下的 `app/.windows-components.json` 记录每组的摘要和本机文件清单摘要（路径、大小、最后写入时间）。两项都匹配才复用该组，其余组重新解压。旧版缺少记录时完整安装。安装程序检查关键文件后才停止旧进程，通过同卷重命名换入新目录，替换失败时按相反顺序还原。
 
-卸载 Agent 时，停止进程的脚本在最后一次尝试后再次检查安装目录下的进程。只有仍有进程运行时才返回 11，提示用户退出后重试。脚本启动或查询出错时，卸载程序记录错误并继续清理。安装和升级仍要求脚本成功。
+卸载 Agent 时，停止进程的脚本在最后一次尝试后再次检查安装目录下的进程。只有仍有进程运行时才返回 11，提示用户退出后重试。脚本启动或查询出错时，卸载程序记录错误并继续清理。文件仍被占用、删不干净时，卸载程序保留自己和卸载登记并提示，退出 Agent 后可再次卸载。安装和升级仍要求脚本成功。
 
 Linux 上运行 `npm run agent:package:linux`，生成 `.tmp/release/formicand-agent-<版本>-linux-<架构>.tar.gz` 和它的 SHA-256，包里是 `node/` 和 `app/`。用户用 [安装脚本](../scripts/agent-install.sh) 一条命令安装，不用 sudo：脚本找发布页上最新的这个包，核对 SHA-256 后解到 `~/.local/share/formicand-agent/versions/<版本>`，再运行这个版本的 `formicand-agent setup`：让 `current` 指向它，写 `~/.local/bin/formicand-agent` 和 systemd 用户服务 `formicand-agent.service`（`Restart=always`），启用并重启服务，只留这一版和上一版。没人登录也要运行的服务器对该用户开 `loginctl enable-linger`。`formicand-agent uninstall` 停掉并删除服务、命令和程序，数据目录保留。
 

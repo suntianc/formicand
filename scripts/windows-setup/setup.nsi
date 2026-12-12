@@ -66,6 +66,8 @@ LangString agentFailed ${LANG_SIMPCHINESE} "Formicand Agent 安装失败（$0）
 LangString agentFailed ${LANG_ENGLISH} "Formicand Agent installation failed ($0).$\r$\n$1"
 LangString agentStopFailed ${LANG_SIMPCHINESE} "Formicand Agent 还在运行，没能停下。请从托盘图标退出它后重试。"
 LangString agentStopFailed ${LANG_ENGLISH} "Formicand Agent is still running. Quit it from its tray icon and try again."
+LangString agentFilesInUse ${LANG_SIMPCHINESE} "有文件正被占用，Formicand Agent 没有卸载干净。请退出 Formicand Agent 后重新卸载。"
+LangString agentFilesInUse ${LANG_ENGLISH} "Some files are in use, so Formicand Agent was not fully removed. Quit Formicand Agent and uninstall again."
 LangString hostFailed ${LANG_SIMPCHINESE} "浏览器扩展的本机通信程序没有登记（$0），Formicand Agent 暂时用不了浏览器扩展。"
 LangString hostFailed ${LANG_ENGLISH} "The browser extension's host was not registered ($0); Formicand Agent cannot use the extension for now."
 LangString nothingChosen ${LANG_SIMPCHINESE} "请至少选择一项。"
@@ -206,6 +208,13 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${AGENT_NAME}.lnk"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\node"
+  ; Files still in use stay behind. Keep the uninstaller and its entry so it can run again.
+  ${If} ${FileExists} "$INSTDIR\app\*.*"
+  ${OrIf} ${FileExists} "$INSTDIR\node\*.*"
+    MessageBox MB_OK|MB_ICONSTOP "$(agentFilesInUse)" /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
   Delete "$INSTDIR\Uninstall Formicand Agent.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${AGENT_KEY}"
