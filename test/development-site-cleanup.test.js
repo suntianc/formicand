@@ -114,7 +114,6 @@ async function fixture(t, items = {}) {
   const develop = async (taskId, title) =>
     service.createForTask(taskId, {
       requirementId: (await requirement(title)).requirementId,
-      request: title,
       goal: title,
       completionCriteria: [`${title}完成`]
     });

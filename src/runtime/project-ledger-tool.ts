@@ -26,7 +26,7 @@ export function createProjectLedgerTool(options: ProjectLedgerToolOptions) {
     name: "project_ledger",
     label: "Project Ledger",
     description:
-      "The current project's requirement ledger and board. A requirement is a long-lived feature: title and description tell features apart, the summary says how it behaves now and its rules, history lists what each development changed, aliases are other names users give it. The misc requirement takes changes no feature owns. Before formal delivery (skip for Direct previews), lookup the user's own words and settle the owner yourself from the conversation and the catalog, a feature named differently included; create a feature only when none owns the request and it is not misc. Then read context for that requirement. query browses by status. Use tidy, merge_requirements and finish_tidy for separate ledger maintenance tasks. A rule hard to reverse belongs in docs/adr/, not the ledger. board lists published demands; claim_board claims one as this Task, while pause_board/release_board/cancel_board act only on what this conversation owns. The current project and Task come from this conversation, so no project id or path is accepted.",
+      "The current project's requirement ledger and board. A requirement is a long-lived feature: title and description tell features apart, the summary says how it behaves now and its rules, history lists what each development changed, aliases are other names for the feature. Use paths to look up past merges before assigning the change. The misc requirement takes changes no feature owns. Before formal delivery (skip for Direct previews), lookup the user's own words and settle the owner yourself from the conversation and the catalog, a feature named differently included; create a feature only when none owns the request and it is not misc. Then read context for that requirement. query browses by status. Use tidy, merge_requirements and finish_tidy for separate ledger maintenance tasks. A rule hard to reverse belongs in docs/adr/, not the ledger. board lists published demands; claim_board claims one as this Task, while pause_board/release_board/cancel_board act only on what this conversation owns. The current project and Task come from this conversation, so no project id or project directory is accepted.",
     parameters: {
       type: "object",
       properties: {
@@ -55,12 +55,19 @@ export function createProjectLedgerTool(options: ProjectLedgerToolOptions) {
           description:
             "lookup: the user's request in their own words. The result says whether one feature is likely, several look alike or none fits, with the whole catalog when it is not sure or the ledger is small. A candidate marked retired is a feature the user dropped before, with why: tell the user it was dropped and why, and ask whether this is the same work before picking it up."
         },
+        paths: {
+          type: "array",
+          minItems: 1,
+          items: { type: "string" },
+          description:
+            "lookup: exact repository-relative file paths with / separators. Returns candidates ranked by the number of earlier merges touching any of these files, with matched paths. When supplied, paths take precedence over request."
+        },
         q: { type: "string", description: "query: match requirement title, summary or aliases." },
         status: { type: "string", enum: ["active", "retired"] },
         requirementId: {
           ...ID,
           description:
-            "context/get/update target. context returns the summary, recent history, past developments, the architecture decisions it names and where its code usually changes."
+            "context/get/update target. context returns the summary, recent history with up to 20 changedPaths and changedPathsTotal per entry, past developments, decisions and frequently changed directories."
         },
         from: {
           ...ID,
@@ -102,7 +109,8 @@ export function createProjectLedgerTool(options: ProjectLedgerToolOptions) {
           type: "array",
           maxItems: 20,
           items: { type: "string", maxLength: 100 },
-          description: "Other names for the feature; update replaces the whole list."
+          description:
+            "Other names of the feature, not the user's request text. Update replaces the whole list."
         },
         history: { type: "string", maxLength: 1000, description: "update: one history line, dated today." },
         documents: {
@@ -150,7 +158,7 @@ export function createProjectLedgerTool(options: ProjectLedgerToolOptions) {
           ...(input.q === undefined ? {} : { q: input.q }),
           ...(input.status === undefined ? {} : { status: input.status })
         });
-      if (action === "lookup") return request({ action, request: input.request });
+      if (action === "lookup") return request({ action, request: input.request, paths: input.paths });
       if (action === "context") return request({ action, requirementId: input.requirementId });
       if (action === "get") return request({ action, requirementId: input.requirementId });
       // Main names what each feature is, so a later lookup or tidy can tell features apart.

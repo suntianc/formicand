@@ -175,6 +175,8 @@ export interface DevelopmentMerge {
   expectedTarget?: string;
   /** The commit written to the target branch, recorded before the ref moves. */
   mergeCommit?: string;
+  /** Repository-relative paths against the first parent of the published commit. */
+  changedPaths?: string[];
   detail?: string;
   /** The process instance that claimed an `applying` operation; a restart changes it. */
   ownerStartedAt?: string;
@@ -318,6 +320,26 @@ export function mergeClaim(value: Record<string, unknown>): MergeClaim {
   };
 }
 
+export function mergePaths(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new ProjectDataInvalidError("文件路径须为数组");
+  return [
+    ...new Set(
+      value.map((path: unknown) => {
+        if (
+          typeof path !== "string" ||
+          !path ||
+          path.includes("\0") ||
+          path.startsWith("/") ||
+          /^[a-z]:[\\/]/iu.test(path) ||
+          path.split("/").some((part) => !part || part === "." || part === "..")
+        )
+          throw new ProjectDataInvalidError("请使用项目内相对文件路径");
+        return path;
+      })
+    )
+  ];
+}
+
 export interface MergeUpdate {
   expectedRevision: number;
   state?: MergeState;
@@ -326,6 +348,7 @@ export interface MergeUpdate {
   combinedBase?: string | null;
   expectedTarget?: string | null;
   mergeCommit?: string | null;
+  changedPaths?: string[];
   detail?: string | null;
 }
 
@@ -350,6 +373,7 @@ export function mergeUpdate(value: Record<string, unknown>): MergeUpdate {
     combinedBase: cleared(value.combinedBase, "组合版本基线"),
     expectedTarget: cleared(value.expectedTarget, "预期目标提交"),
     mergeCommit: cleared(value.mergeCommit, "合入提交"),
+    ...(value.changedPaths === undefined ? {} : { changedPaths: mergePaths(value.changedPaths) }),
     ...(value.detail === undefined
       ? {}
       : { detail: value.detail === null ? null : bounded(value.detail, "合入说明", 4000) })

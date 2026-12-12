@@ -26,6 +26,7 @@ import type { SqlDatabase } from "../storage/project-data/database.js";
 import { ProjectMainSessionRepository } from "./project-main-session.js";
 import { RemoteProjectDataService } from "./project-data-remote.js";
 
+import { MergePathBackfill } from "./merge-path-backfill.js";
 import { ProjectDataRepository } from "./project-data-repository.js";
 import { backupProjectData, restoreProjectData } from "./project-data-snapshot.js";
 import type {
@@ -79,8 +80,17 @@ export class ProjectDataService implements ProjectDataGateway {
     );
   }
 
-  ensureProject(input: Parameters<ProjectDataRepository["ensureProject"]>[0]) {
-    return this.transaction((repository) => repository.ensureProject(input));
+  private backfill = new MergePathBackfill();
+  async ensureProject(
+    input: Parameters<ProjectDataRepository["ensureProject"]>[0],
+    options?: { bindingOnly?: boolean }
+  ) {
+    const project = await this.transaction((repository) => repository.ensureProject(input));
+    if (!options?.bindingOnly)
+      await this.backfill.open(this, project.projectId, project.projectDirectory, input.backendId, () =>
+        this.transaction((repository) => repository.missingMergePaths(project.projectId), "read")
+      );
+    return project;
   }
   releaseProject(projectId: unknown, backendId: string) {
     return this.transaction((repository) => repository.releaseProject(projectId, backendId));
@@ -100,8 +110,8 @@ export class ProjectDataService implements ProjectDataGateway {
   queryRequirements(projectId: unknown, query: RequirementQuery = {}) {
     return this.transaction((repository) => repository.query(projectId, query));
   }
-  lookupRequirements(projectId: unknown, request: unknown) {
-    return this.transaction((repository) => repository.lookup(projectId, request));
+  lookupRequirements(projectId: unknown, request: unknown, paths?: unknown) {
+    return this.transaction((repository) => repository.lookup(projectId, request, paths));
   }
   mergedSinceTidy(projectId: unknown) {
     return this.transaction((repository) => repository.mergedSinceTidy(projectId), "read");
@@ -380,6 +390,7 @@ export class ProjectDataService implements ProjectDataGateway {
   }
 
   restoreFrom(path: string) {
+    this.backfill = new MergePathBackfill();
     return restoreProjectData(this.database, this.description, path);
   }
 

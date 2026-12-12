@@ -199,7 +199,6 @@ test(
               name: "project_development",
               arguments: {
                 action: "create",
-                request: "导出文件要有合计行",
                 requirementId,
                 goal: "导出文件包含 header、数据行与合计行",
                 completionCriteria: ["第一行为 header", "最后一行为 total"]

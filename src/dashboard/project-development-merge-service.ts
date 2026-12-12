@@ -16,6 +16,7 @@ import { createFailureLog } from "./failure-log.js";
 import {
   isAncestor,
   mergeCandidate,
+  mergedPaths,
   publishMerge,
   removeMergeSite,
   runMergeChecks,
@@ -185,7 +186,11 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
           detail: null,
           combinedBase: combined.baseCommit,
           expectedTarget: combined.baseCommit,
-          mergeCommit: combined.mergeCommit
+          mergeCommit: combined.mergeCommit,
+          changedPaths:
+            combined.mergeCommit === combined.baseCommit
+              ? []
+              : await mergedPaths(config.repository, combined.mergeCommit)
         });
         const published = await publishMerge({
           repository: config.repository,
@@ -291,7 +296,12 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
       // instead of merging the candidate a second time.
       if (merge.mergeCommit && (await isAncestor(config.repository, merge.mergeCommit, tip))) {
         await removeMergeSite(config.repository, mergeSite(merge.mergeId));
-        return await update({ state: "merged", reasons: [], detail: null });
+        return await update({
+          state: "merged",
+          reasons: [],
+          detail: null,
+          changedPaths: merge.changedPaths ?? (await mergedPaths(config.repository, merge.mergeCommit))
+        });
       }
       if (merge.mergeCommit && merge.expectedTarget && tip === merge.expectedTarget) {
         const published = await publishMerge({
@@ -302,7 +312,12 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
         });
         if (published.status === "updated") {
           await removeMergeSite(config.repository, mergeSite(merge.mergeId));
-          return await update({ state: "merged", reasons: [], detail: null });
+          return await update({
+            state: "merged",
+            reasons: [],
+            detail: null,
+            changedPaths: merge.changedPaths ?? (await mergedPaths(config.repository, merge.mergeCommit))
+          });
         }
         if (published.status === "blocked") {
           await removeMergeSite(config.repository, mergeSite(merge.mergeId));
@@ -476,7 +491,8 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
           state: "merged",
           reasons: [],
           detail: null,
-          mergeCommit: intent.mergedCommit
+          mergeCommit: intent.mergedCommit,
+          changedPaths: await mergedPaths(config.repository, intent.mergedCommit)
         })
         // eslint-disable-next-line no-restricted-syntax -- 把行改成 merged 失败时保留 outbox 条目，下次重放重新从 Git 确认
         .catch(() => undefined);

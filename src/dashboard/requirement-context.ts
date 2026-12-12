@@ -7,7 +7,6 @@ import type {
   RequirementKind,
   RequirementStatus
 } from "../domain/project-ledger.js";
-import { git } from "../workspace/development-workspace.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
 
 /**
@@ -27,7 +26,7 @@ export interface RequirementContext {
     aliases: RequirementAlias[];
   };
   /** The latest lines, oldest first. */
-  history: RequirementHistoryEntry[];
+  history: (RequirementHistoryEntry & { changedPaths: string[]; changedPathsTotal: number })[];
   historyTotal: number;
   /** Newest first. */
   developments: ContextDevelopment[];
@@ -36,7 +35,7 @@ export interface RequirementContext {
    * is still in the local checkout; without one, presence is unknown.
    */
   decisions: Array<{ path: string; present?: boolean }>;
-  /** The directories merged developments changed most; absent when no local checkout can tell. */
+  /** The directories merged developments changed most, from the shared records. */
   directories?: Array<{ directory: string; files: number }>;
 }
 
@@ -54,6 +53,7 @@ export interface ContextDevelopment {
 }
 
 const HISTORY_LINES = 10;
+const HISTORY_PATHS = 20;
 const GOAL_LENGTH = 500;
 const DIRECTORIES = 5;
 const DECISION = /docs\/adr\/[\p{L}\p{N}._/-]+/gu;
@@ -84,16 +84,6 @@ async function present(directory: string, path: string): Promise<boolean> {
   );
 }
 
-/** Files a merged development changed, from its baseline to the candidate that merged. */
-async function changedFiles(directory: string, from: string, to: string): Promise<string[]> {
-  const range = `${from}..${to}`;
-  const output = await git(directory, ["diff", "--name-only", "--no-renames", range, "--"]).catch(
-    // eslint-disable-next-line no-restricted-syntax -- 本机检出可能没有这次开发的提交（另一台机器合入、仓库被重建），读不到就不计这次，代码位置只是提示
-    () => ""
-  );
-  return output ? output.split("\n") : [];
-}
-
 export async function requirementContext(
   service: ProjectDataGateway,
   projectId: string,
@@ -109,20 +99,22 @@ export async function requirementContext(
       .filter((delivery) => delivery.requirementId === requirementId)
       .map((delivery) => [delivery.developmentId, delivery])
   );
-  const history = requirement.history.slice(-HISTORY_LINES);
+  const filesByDevelopment = new Map<string, string[]>();
+  for (const merge of await service.queryMerges(projectId)) {
+    if (merge.requirementId === requirementId && merge.state === "merged" && merge.changedPaths)
+      filesByDevelopment.set(merge.developmentId, merge.changedPaths);
+  }
+  const history = requirement.history.slice(-HISTORY_LINES).map((entry) => {
+    const files = entry.developmentId ? (filesByDevelopment.get(entry.developmentId) ?? []) : [];
+    return { ...entry, changedPaths: files.slice(0, HISTORY_PATHS), changedPathsTotal: files.length };
+  });
   const paths = decisionPaths([requirement.summary, ...requirement.history.map((entry) => entry.text)]);
 
   let directories: RequirementContext["directories"];
-  if (projectDirectory) {
+  if (filesByDevelopment.size || projectDirectory) {
     const counts = new Map<string, number>();
-    for (const development of developments) {
-      const delivery = deliveries.get(development.developmentId);
-      if (!delivery) continue;
-      for (const file of await changedFiles(
-        projectDirectory,
-        development.baseline.commit,
-        delivery.candidateCommit
-      )) {
+    for (const files of filesByDevelopment.values()) {
+      for (const file of files) {
         const cut = file.lastIndexOf("/");
         const directory = cut < 0 ? "." : file.slice(0, cut);
         counts.set(directory, (counts.get(directory) ?? 0) + 1);

@@ -100,7 +100,6 @@ test(
       const tool = createProjectDevelopmentTool({ dashboardUrl: dashboard.base, taskId, token });
       return tool.execute({
         action: "create",
-        request: "这个功能",
         requirementId: requirement.requirementId,
         goal: "list 分页正确",
         completionCriteria: ["第二页从第 11 条开始"],
@@ -163,7 +162,6 @@ test(
     const selfChecked = async (title, change, goal = title) => {
       const { development } = await tool.execute({
         action: "create",
-        request: "这个功能",
         requirementId: await requirement(title),
         goal,
         completionCriteria: [title]
@@ -415,7 +413,6 @@ test(
       action: "create",
       goal: "自查",
       requirementId,
-      request: "自查",
       completionCriteria: ["自查"]
     });
     const { developmentId, workspace } = development;

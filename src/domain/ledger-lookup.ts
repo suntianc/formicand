@@ -33,7 +33,9 @@ export interface LookupCandidate {
   requirementId: string;
   title: string;
   score: number;
-  /** The words and two-character pieces of the request this requirement contains. */
+  /** Number of separate merges touching at least one requested path. */
+  mergeCount?: number;
+  /** The matched paths or terms in the text request. */
   matched: string[];
   /** Present on a retired feature: the user dropped it before. */
   retired?: { withdrawnReason?: string };
@@ -209,4 +211,44 @@ export function lookupRequirements(entries: LookupEntry[], request: string): Loo
   return verdict !== "likely" || entries.length <= SMALL_LEDGER
     ? { verdict, candidates, catalog: catalogOf(entries) }
     : { verdict, candidates };
+}
+
+/** Count each merge once, even when several requested paths changed together. */
+export function lookupByPaths(
+  entries: LookupEntry[],
+  paths: string[],
+  merges: Iterable<{ requirementId: string; changedPaths: string[] }>
+): LookupResult {
+  const wanted = new Set(paths);
+  const hits = new Map<string, { mergeCount: number; matched: Set<string> }>();
+  for (const merge of merges) {
+    const matched = merge.changedPaths.filter((path) => wanted.has(path));
+    if (!matched.length) continue;
+    const entry = hits.get(merge.requirementId) ?? { mergeCount: 0, matched: new Set<string>() };
+    entry.mergeCount++;
+    for (const path of matched) entry.matched.add(path);
+    hits.set(merge.requirementId, entry);
+  }
+  const candidates = entries
+    .flatMap((entry) => {
+      const hit = hits.get(entry.requirementId);
+      if (!hit) return [];
+      return [
+        {
+          requirementId: entry.requirementId,
+          title: entry.title,
+          mergeCount: hit.mergeCount,
+          score: hit.mergeCount,
+          matched: paths.filter((path) => hit.matched.has(path)),
+          ...(entry.status === "retired"
+            ? { retired: entry.withdrawnReason ? { withdrawnReason: entry.withdrawnReason } : {} }
+            : {})
+        }
+      ];
+    })
+    .sort((a, b) => b.mergeCount - a.mergeCount || a.requirementId.localeCompare(b.requirementId));
+  return {
+    verdict: candidates.length === 0 ? "none" : candidates.length === 1 ? "likely" : "several",
+    candidates
+  };
 }

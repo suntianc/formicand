@@ -264,7 +264,6 @@ export function createDevelopmentWorkspaceService({
     if (direct) await verifyPromotion(direct, config.repository, baseline);
     const record = await service.createDevelopment(projectId, {
       requirementId,
-      request: input.request,
       goal: input.goal,
       completionCriteria: input.completionCriteria,
       baseline: direct ? { branch: baseline.branch, commit: direct.commit } : baseline,

@@ -1,3 +1,4 @@
+import { MergePathBackfill } from "./merge-path-backfill.js";
 import {
   type BoardActor,
   type BoardAction,
@@ -176,12 +177,16 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     }
   }
 
-  async ensureProject(input: {
-    projectId: unknown;
-    projectName: unknown;
-    projectDirectory: unknown;
-    backendId: string;
-  }): Promise<ProjectIdentity> {
+  private readonly backfill = new MergePathBackfill();
+  async ensureProject(
+    input: {
+      projectId: unknown;
+      projectName: unknown;
+      projectDirectory: unknown;
+      backendId: string;
+    },
+    options?: { bindingOnly?: boolean }
+  ): Promise<ProjectIdentity> {
     const result = await this.request("/api/project-data/bindings", {
       body: {
         projectId: ledgerProjectId(input.projectId),
@@ -189,7 +194,24 @@ export class RemoteProjectDataService implements ProjectDataGateway {
         projectDirectory: ledgerProjectDirectory(input.projectDirectory)
       }
     });
-    return result.project as ProjectIdentity;
+    const project = result.project as ProjectIdentity;
+    if (!options?.bindingOnly)
+      await this.backfill.open(
+        this,
+        ledgerProjectId(input.projectId),
+        ledgerProjectDirectory(input.projectDirectory),
+        input.backendId,
+        async () =>
+          (await this.queryMerges(input.projectId)).flatMap((merge) =>
+            merge.state === "merged" &&
+            merge.executionBackendId === input.backendId &&
+            merge.mergeCommit &&
+            merge.changedPaths === undefined
+              ? [{ mergeId: merge.mergeId, mergeCommit: merge.mergeCommit, revision: merge.revision }]
+              : []
+          )
+      );
+    return project;
   }
 
   async releaseProject(projectId: unknown, _backendId: string): Promise<{ deleted: boolean }> {
@@ -244,9 +266,9 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     return (result.requirements as RequirementSummary[] | undefined) ?? [];
   }
 
-  async lookupRequirements(projectId: unknown, request: unknown): Promise<LookupResult> {
+  async lookupRequirements(projectId: unknown, request: unknown, paths?: unknown): Promise<LookupResult> {
     const result = await this.request(projectPath(projectId, "/ledger"), {
-      body: { action: "lookup", request }
+      body: { action: "lookup", request, paths }
     });
     return result.lookup as LookupResult;
   }

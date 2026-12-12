@@ -138,12 +138,15 @@ export async function handleProjectDataRequest(
       sendJson(response, 200, await service.releaseProject(body.projectId, declared));
       return true;
     }
-    const project = await service.ensureProject({
-      projectId: body.projectId,
-      projectName: body.projectName,
-      projectDirectory: body.projectDirectory,
-      backendId
-    });
+    const project = await service.ensureProject(
+      {
+        projectId: body.projectId,
+        projectName: body.projectName,
+        projectDirectory: body.projectDirectory,
+        backendId
+      },
+      { bindingOnly: true }
+    );
     sendJson(response, 200, { project });
     return true;
   }
@@ -347,7 +350,7 @@ export async function handleProjectDataRequest(
       });
     case "lookup":
       return reply(response, 200, {
-        lookup: await service.lookupRequirements(project.projectId, body.request)
+        lookup: await service.lookupRequirements(project.projectId, body.request, body.paths)
       });
     case "count_since_tidy":
       return reply(response, 200, { merged: await service.mergedSinceTidy(project.projectId) });

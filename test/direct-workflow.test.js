@@ -117,7 +117,6 @@ test(
     const promote = {
       action: "promote_direct",
       requirementId,
-      request: "交付颜色",
       goal: "颜色",
       completionCriteria: ["green5"]
     };
@@ -203,7 +202,6 @@ async function directFixture(t, env = {}) {
     return {
       action: "promote_direct",
       requirementId,
-      request: "调整",
       goal: "调整",
       completionCriteria: ["调整完成"]
     };

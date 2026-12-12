@@ -1,3 +1,4 @@
+import { createProjectLedgerTool } from "../dist/src/runtime/project-ledger-tool.js";
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
@@ -164,13 +165,12 @@ for (const engine of PROJECT_DATA_ENGINES) {
         assert.equal(response.status, 201, JSON.stringify(response.body));
         return response.body.requirement;
       };
-      const develop = async (service, title, route = "quick") => {
+      const develop = async (service, title) => {
         const item = await requirement(title);
         const development = await service.create(project.projectId, {
           requirementId: item.requirementId,
           goal: title,
-          completionCriteria: ["observable result"],
-          route
+          completionCriteria: ["observable result"]
         });
         assert.equal(development.workspace.state, "ready", JSON.stringify(development.workspace));
         return development;
@@ -178,7 +178,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
 
       // The second backend develops an independent file and gets it through an
       // independent review, not a Main self-check.
-      const remoteDevelopment = await develop(second, "远端后端的报表", "quick");
+      const remoteDevelopment = await develop(second, "远端后端的报表");
       const remoteCandidate = await commitFile(
         remoteDevelopment.workspace.directory,
         "report.txt",
@@ -250,7 +250,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
 
       // Two more requests on the same backend exercise the refusal paths; they
       // stay queued until the execution location applies the project queue.
-      const staleDevelopment = await develop(second, "远端候选前移", "quick");
+      const staleDevelopment = await develop(second, "远端候选前移");
       await commitFile(staleDevelopment.workspace.directory, "stale.txt", "first\n");
       await second.setReviewPlan(project.projectId, {
         developmentId: staleDevelopment.developmentId,
@@ -273,7 +273,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
         checks: [{ name: "自检", command: "test -f stale.txt", exitCode: 0, output: "" }]
       });
 
-      const failingDevelopment = await develop(second, "组合检查失败", "quick");
+      const failingDevelopment = await develop(second, "组合检查失败");
       await commitFile(failingDevelopment.workspace.directory, "broken.txt", "broken\n");
       await second.setReviewPlan(project.projectId, {
         developmentId: failingDevelopment.developmentId,
@@ -292,7 +292,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       // location: first the waiting remote candidate, then its own combined
       // version. Its check needs both files, so it only passes on the updated
       // target.
-      const mainDevelopment = await develop(main, "主后端的登录页", "quick");
+      const mainDevelopment = await develop(main, "主后端的登录页");
       const mainCandidate = await commitFile(
         mainDevelopment.workspace.directory,
         "login.txt",
@@ -347,6 +347,8 @@ for (const engine of PROJECT_DATA_ENGINES) {
       assert.equal(failingResult.checks[0].exitCode, 3);
       assert.match(failingResult.checks[0].output, /combined check failed/);
 
+      assert.deepEqual(remoteMerged.changedPaths, ["report.txt"]);
+      assert.deepEqual(mainMerged.changedPaths, ["login.txt"]);
       assert.equal(mainMerged.state, "merged", JSON.stringify(mainMerged));
       assert.equal(mainMerged.combinedBase, remoteMerged.mergeCommit, "merged on the moved target");
       assert.equal(mainMerged.checks[0].exitCode, 0);
@@ -402,6 +404,24 @@ for (const engine of PROJECT_DATA_ENGINES) {
         { action: "create", title: "合入会话", requirementId: mainDevelopment.requirementId }
       );
       assert.equal(session.status, 201, JSON.stringify(session.body));
+      const ledger = createProjectLedgerTool({
+        dashboardUrl: dashboard.base,
+        taskId: session.body.session.taskId,
+        token: instance.value.token
+      });
+      const { lookup } = await ledger.execute({
+        action: "lookup",
+        paths: ["login.txt", "login.txt", "broken.txt"]
+      });
+      assert.deepEqual(
+        lookup.candidates.map((c) => [c.requirementId, c.mergeCount]),
+        [[mainDevelopment.requirementId, 1]]
+      );
+      const { context } = await ledger.execute({
+        action: "context",
+        requirementId: mainDevelopment.requirementId
+      });
+      assert.deepEqual(context.history.at(-1).changedPaths, ["login.txt"]);
       const tool = createProjectDevelopmentTool({
         dashboardUrl: dashboard.base,
         taskId: session.body.session.taskId,

@@ -27,8 +27,6 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   private readonly developments = new DevelopmentRepository(this.transaction, this.lockRows, {
     requireProject: this.requireProject.bind(this),
     requireRequirement: this.requireRequirement.bind(this),
-    lookupEntries: this.maintenance.lookupEntries.bind(this.maintenance),
-    insertAlias: this.insertAlias.bind(this),
     updateRequirement: this.updateRequirement.bind(this),
     board: () => this.board()
   });
@@ -71,6 +69,7 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   setMergeConfig = this.merges.setMergeConfig.bind(this.merges);
   createMerge = this.merges.createMerge.bind(this.merges);
   getMerge = this.merges.getMerge.bind(this.merges);
+  missingMergePaths = this.merges.missingMergePaths.bind(this.merges);
   queryMerges = this.merges.queryMerges.bind(this.merges);
   claimMerge = this.merges.claimMerge.bind(this.merges);
   updateMerge = this.merges.updateMerge.bind(this.merges);

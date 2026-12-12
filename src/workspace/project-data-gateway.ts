@@ -94,8 +94,6 @@ export interface RequirementUpdate {
 
 export interface DevelopmentCreate {
   requirementId?: unknown;
-  /** The user's own words for the feature; kept as an alias when lookup would not have found it. */
-  request?: unknown;
   goal?: unknown;
   completionCriteria?: unknown;
   baseline?: unknown;
@@ -152,7 +150,10 @@ export interface ProjectDataRestore {
  */
 export interface ProjectDataGateway {
   readonly description: ProjectDataDescription;
-  ensureProject(input: Parameters<ProjectDataRepository["ensureProject"]>[0]): Promise<ProjectIdentity>;
+  ensureProject(
+    input: Parameters<ProjectDataRepository["ensureProject"]>[0],
+    options?: { bindingOnly?: boolean }
+  ): Promise<ProjectIdentity>;
   /** This backend stops using the project; the last one to go deletes its records. */
   releaseProject(projectId: unknown, backendId: string): Promise<{ deleted: boolean }>;
   projects(): Promise<SharedProject[]>;
@@ -164,8 +165,8 @@ export interface ProjectDataGateway {
   ): Promise<RequirementDetail>;
   getRequirement(projectId: unknown, requirementId: unknown): Promise<RequirementDetail>;
   queryRequirements(projectId: unknown, query?: RequirementQuery): Promise<RequirementSummary[]>;
-  /** Which feature the user's own words are about; see `lookupRequirements`. */
-  lookupRequirements(projectId: unknown, request: unknown): Promise<LookupResult>;
+  /** Match text or a set of repository-relative paths to features. */
+  lookupRequirements(projectId: unknown, request: unknown, paths?: unknown): Promise<LookupResult>;
   mergedSinceTidy(projectId: unknown): Promise<number>;
   tidyLedger(projectId: unknown): Promise<LedgerTidy>;
   finishLedgerTidy(projectId: unknown, documents: unknown, readAt: unknown): Promise<LedgerTidyFinished>;

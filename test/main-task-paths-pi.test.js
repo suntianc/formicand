@@ -102,7 +102,6 @@ const footer = "draft";
     const open = {
       action: "create",
       requirementId: "req1",
-      request: "fix",
       goal: "fix",
       completionCriteria: ["works"]
     };
@@ -135,7 +134,6 @@ const footer = "draft";
         {
           action: "promote_direct",
           requirementId: "req2",
-          request: "deliver",
           goal: "deliver",
           completionCriteria: ["done"]
         }

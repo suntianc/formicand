@@ -365,7 +365,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
           projectId,
           {
             requirementId: input.requirementId,
-            request: input.request,
             goal: input.goal,
             completionCriteria: input.completionCriteria,
             continues: input.continues

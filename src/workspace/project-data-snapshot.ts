@@ -234,6 +234,7 @@ const TABLE_COLUMNS: Record<SnapshotTable, readonly string[]> = {
     "combined_base",
     "expected_target",
     "merge_commit",
+    "changed_paths",
     "owner_started_at",
     "detail",
     "created_at",

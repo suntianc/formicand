@@ -1,6 +1,8 @@
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { requirementContext } from "../dist/src/dashboard/requirement-context.js";
+import { readFile, mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -71,8 +73,8 @@ async function seedVersion16(database) {
   await insert("project_data_references", {
     ...key,
     reference_id: "ref",
-    kind: "document",
-    value: "guide.md",
+    kind: "task",
+    value: "task_export",
     created_at: at
   });
   await insert("project_data_board_entries", {
@@ -224,7 +226,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
     });
     deferCleanup(t, () => runtime.close());
     const service = await runtime.service();
-    assert.equal(service.description.schemaVersion, 17);
+    assert.equal(service.description.schemaVersion, 18);
     const current = await service.getDevelopment(project, "open", "backend");
     assert.equal(current.workspace.directory, "/fixture/open");
     assert.equal(current.status, "active");
@@ -270,3 +272,69 @@ async function preserved(db) {
     rows[table] = await db.query(`SELECT * FROM project_data_${table}`);
   return rows;
 }
+
+test("SQLite 17 to 18 backfills by the first parent once, including deleted and non-ASCII paths", async (t) => {
+  const { config, dataRoot } = await legacyDatabase(t, "sqlite");
+  const options = { config, dataRoot, configPath: join(dataRoot, "config.json"), env: {} };
+  const first = new ProjectDataRuntime(options);
+  await first.service();
+  await first.close();
+  const directory = join(dataRoot, "repo");
+  await mkdir(directory);
+  const git = (...args) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  await writeFile(join(directory, "old.txt"), "original");
+  git("add", ".");
+  git("commit", "-qm", "base");
+  git("switch", "-qc", "topic");
+  git("mv", "old.txt", "导出 列.txt");
+  for (let i = 0; i < 21; i++) await writeFile(join(directory, "column-" + i), "column");
+  git("add", ".");
+  git("commit", "-qm", "columns");
+  git("switch", "-q", "main");
+  await writeFile(join(directory, "unrelated"), "target");
+  git("add", ".");
+  git("commit", "-qm", "target advanced");
+  git("merge", "--no-ff", "-qm", "merge columns", "topic");
+  const commit = git("rev-parse", "HEAD");
+  const db = await SqliteDatabase.open(config.sqlite.path);
+  await db.execute("ALTER TABLE project_data_development_merges DROP COLUMN changed_paths");
+  await db.execute("UPDATE project_data_migrations SET version=17 WHERE version=18");
+  await db.execute("UPDATE project_data_development_merges SET merge_commit=?", [commit]);
+  await db.execute("UPDATE project_data_deliveries SET merged_commit=?", [commit]);
+  await db.close();
+  const next = new ProjectDataRuntime(options);
+  deferCleanup(t, () => next.close());
+  const service = await next.service();
+  const bind = (projectDirectory) =>
+    service.ensureProject({
+      projectId: project,
+      projectName: "项目",
+      backendId: "backend",
+      projectDirectory
+    });
+  assert.equal(service.description.schemaVersion, 18);
+  await bind(join(dataRoot, "gone"));
+  assert.equal((await service.getMerge(project, "merge")).changedPaths, undefined);
+  await Promise.all([bind(directory), bind(directory)]);
+  const merge = await service.getMerge(project, "merge");
+  assert.equal(merge.revision, 1);
+  assert.equal(merge.updatedAt, at);
+  assert.equal(merge.changedPaths.length, 23);
+  assert.ok(merge.changedPaths.includes("old.txt"));
+  assert.ok(merge.changedPaths.includes("导出 列.txt"));
+  assert.ok(!merge.changedPaths.includes("unrelated"));
+  const found = await service.lookupRequirements(project, undefined, ["导出 列.txt", "old.txt"]);
+  assert.deepEqual(
+    found.candidates.map((c) => [c.requirementId, c.mergeCount]),
+    [["feature", 1]]
+  );
+  const context = await requirementContext(service, project, "", "feature");
+  assert.equal(context.history[0].changedPathsTotal, 23);
+  assert.deepEqual(context.history[0].changedPaths, merge.changedPaths.slice(0, 20));
+  await rm(directory, { recursive: true });
+  await bind(directory);
+  assert.deepEqual((await service.getMerge(project, "merge")).changedPaths, merge.changedPaths);
+});

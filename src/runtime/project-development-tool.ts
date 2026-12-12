@@ -73,7 +73,6 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         requirementId: STRING,
         developmentId: STRING,
         full: { type: "boolean" },
-        request: STRING,
         goal: STRING,
         completionCriteria: STRINGS,
         continues: STRING,
@@ -146,7 +145,6 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       return request({
         action,
         requirementId: input.requirementId,
-        request: input.request,
         goal: input.goal,
         completionCriteria: input.completionCriteria,
         continues: input.continues
@@ -248,15 +246,11 @@ async function create(request: ProjectDevelopmentClient, input: Record<string, u
         note: "The latest development of this requirement was withdrawn. Tell the user why it was dropped; once they confirm this is the same work, create again with continues set to its developmentId."
       };
   }
-  // The user's words are required so the program can learn them as an alias.
-  if (typeof input.request !== "string" || !input.request.trim())
-    throw new Error("create 需要 request：用户对这个功能的原话");
   let created: Record<string, unknown>;
   try {
     created = await request({
       action: "create",
       requirementId: input.requirementId,
-      request: input.request,
       goal: input.goal,
       completionCriteria: input.completionCriteria,
       ...(input.continues === undefined ? {} : { continues: input.continues })

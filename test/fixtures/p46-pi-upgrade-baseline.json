@@ -762,6 +762,14 @@
             "maxLength": 2000,
             "description": "lookup: the user's request in their own words. The result says whether one feature is likely, several look alike or none fits, with the whole catalog when it is not sure or the ledger is small. A candidate marked retired is a feature the user dropped before, with why: tell the user it was dropped and why, and ask whether this is the same work before picking it up."
           },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "lookup: exact repository-relative file paths with / separators. Returns candidates ranked by the number of earlier merges touching any of these files, with matched paths. When supplied, paths take precedence over request."
+          },
           "q": {
             "type": "string",
             "description": "query: match requirement title, summary or aliases."
@@ -774,7 +782,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300,
-            "description": "context/get/update target. context returns the summary, recent history, past developments, the architecture decisions it names and where its code usually changes."
+            "description": "context/get/update target. context returns the summary, recent history with up to 20 changedPaths and changedPathsTotal per entry, past developments, decisions and frequently changed directories."
           },
           "from": {
             "type": "string",
@@ -830,7 +838,7 @@
               "type": "string",
               "maxLength": 100
             },
-            "description": "Other names for the feature; update replaces the whole list."
+            "description": "Other names of the feature, not the user's request text. Update replaces the whole list."
           },
           "history": {
             "type": "string",
@@ -919,9 +927,6 @@
           },
           "full": {
             "type": "boolean"
-          },
-          "request": {
-            "type": "string"
           },
           "goal": {
             "type": "string"

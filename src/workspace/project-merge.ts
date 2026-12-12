@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { now } from "../domain/types.js";
-import type { MergeCheck } from "../domain/development-merge.js";
+import { mergeCommit as checkedCommit, type MergeCheck } from "../domain/development-merge.js";
 import { projectCheckShell } from "../platform/project-shell.js";
 import {
   assertRepository,
@@ -201,4 +201,10 @@ export async function publishMerge(input: {
     if (after !== input.expectedTarget) return { status: "moved" };
     return { status: "blocked", detail: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** The target's previous tree is the first parent, even after a concurrent target update. */
+export async function mergedPaths(repository: string, commit: string): Promise<string[]> {
+  const revision = checkedCommit(commit);
+  return gitPaths(repository, ["diff", "--name-only", "--no-renames", revision + "^1", revision, "--"]);
 }

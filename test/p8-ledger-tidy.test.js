@@ -341,8 +341,8 @@ test("merging moves everything to the feature that stays and deletes the duplica
   assert.equal(merged.summary, "export 输出 CSV。表头行固定在第一行。");
   assert.equal(merged.revision, into.revision + 1);
   assert.equal(merged.revisions.at(-1).note, `并入 ${from.requirementId}`);
-  // The duplicate's title joins its aliases; a name both had is kept once.
-  assert.deepEqual(merged.aliases.map((alias) => alias.alias).sort(), ["CSV 列", "导出", "表头"].sort());
+  // Only existing aliases move. The old title remains in history.
+  assert.deepEqual(merged.aliases.map((alias) => alias.alias).sort(), ["导出", "表头"].sort());
   assert.deepEqual(
     merged.history.map((entry) => entry.text),
     [fromWithHistory.history[0].text, "合并了重复的需求「CSV 列」"]
@@ -361,6 +361,7 @@ test("merging moves everything to the feature that stays and deletes the duplica
 
 // Reconstruct the version 16 columns before applying each older fixture's own changes.
 async function restoreVersion16(database) {
+  await database.execute("ALTER TABLE project_data_development_merges DROP COLUMN changed_paths");
   const schema = JSON.parse(
     await readFile(new URL("./fixtures/project-data-schema-v16.json", import.meta.url))
   );
@@ -411,7 +412,7 @@ test("a version 9 ledger gains the tidy mark and each requirement a description"
 
   const again = await openLedger(t, root);
   deferCleanup(t, () => again.runtime.close());
-  assert.equal(again.service.description.schemaVersion, 17);
+  assert.equal(again.service.description.schemaVersion, 18);
   // A version 9 requirement takes its summary's first sentence as its description.
   const upgraded = await again.service.getRequirement(project.projectId, exported.requirementId);
   assert.equal(upgraded.description, "export 输出 CSV。");
@@ -448,7 +449,7 @@ test("a version 12 ledger drops the per-project tidy read time", async (t) => {
 
   const again = await openLedger(t, root);
   deferCleanup(t, () => again.runtime.close());
-  assert.equal(again.service.description.schemaVersion, 17);
+  assert.equal(again.service.description.schemaVersion, 18);
   const reopened = await SqliteDatabase.open(join(root, "project-data.sqlite"));
   const columns = await reopened.query("PRAGMA table_info(project_data_projects)");
   await reopened.close();
@@ -480,7 +481,7 @@ for (const completed of [false, true])
     await database.execute("DROP INDEX project_data_developments_open");
     await database.execute("ALTER TABLE project_data_developments DROP COLUMN status_reason");
     await database.execute("ALTER TABLE project_data_developments DROP COLUMN continues_development_id");
-    await database.execute("UPDATE project_data_migrations SET version = 13 WHERE version = 17");
+    await database.execute("UPDATE project_data_migrations SET version = 13 WHERE version = 18");
     await database.close();
 
     const upgraded = await openLedger(t, root);

@@ -18,7 +18,7 @@ test("gateway reads carry the read-only marker; writes do not", async () => {
     const { pathname } = new URL(url);
     seen.push({ path: pathname, body: init.body ? JSON.parse(init.body) : undefined, headers: init.headers });
     if (pathname === "/api/session") return json({ session: { token: "session-token" } });
-    if (pathname === "/api/project-data") return json({ engine: "sqlite", schemaVersion: 17 });
+    if (pathname === "/api/project-data") return json({ engine: "sqlite", schemaVersion: 18 });
     return json({ developments: [], merges: [], deliveries: [], development: {}, delivery: {} });
   };
   const remote = await RemoteProjectDataService.open({

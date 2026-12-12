@@ -94,7 +94,6 @@ test("create stops at a withdrawn development until the user confirms it is the 
   const result = await toolFor(server).execute({
     action: "create",
     requirementId: "requirement_1",
-    request: "合计行",
     goal: "再做一次",
     completionCriteria: ["x"]
   });
@@ -103,7 +102,7 @@ test("create stops at a withdrawn development until the user confirms it is the 
   assert.ok(!server.calls.some((call) => call.action === "create"), "nothing new was created");
 });
 
-test("create opens a development when the requirement has none, and needs the user's words", async (t) => {
+test("create opens a development when the requirement has none, without the user's words", async (t) => {
   const server = await backend((kind, body) => {
     if (body.action === "find_by_requirement") return undefined;
     if (body.action === "create") return [201, { development: record() }];
@@ -111,20 +110,17 @@ test("create opens a development when the requirement has none, and needs the us
   });
   t.after(server.close);
   const tool = toolFor(server);
-  await assert.rejects(
-    tool.execute({ action: "create", requirementId: "requirement_1" }),
-    /create 需要 request/
-  );
   const created = await tool.execute({
     action: "create",
     requirementId: "requirement_1",
-    request: "合计行",
     goal: "导出文件带合计行",
     completionCriteria: ["最后一行是 total"]
   });
   assert.equal(created.development.developmentId, "development_1");
   assert.equal(created.continued, undefined);
   const sent = server.calls.find((call) => call.action === "create");
+  assert.ok(!("request" in sent));
+  assert.equal(sent.goal, "导出文件带合计行");
 });
 
 test("freeze_candidate freezes the candidate with one backend call", async (t) => {

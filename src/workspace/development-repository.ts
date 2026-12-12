@@ -1,6 +1,4 @@
 import {
-  ALIAS_LIMIT,
-  ledgerAlias,
   ledgerIdentifier,
   ledgerProjectId,
   ledgerRevision,
@@ -22,7 +20,6 @@ import {
 } from "../domain/project-development.js";
 import { id, now } from "../domain/types.js";
 import type { SqlTransaction } from "../storage/project-data/database.js";
-import { lookupRequirements, type LookupEntry } from "../domain/ledger-lookup.js";
 
 import type { DevelopmentCreate, DevelopmentUpdate, RequirementUpdate } from "./project-data-gateway.js";
 import type { RequirementRow } from "./project-ledger-repository.js";
@@ -32,14 +29,6 @@ import { storedArray } from "./project-data-json.js";
 interface DevelopmentLedger {
   requireProject(projectId: string): Promise<unknown>;
   requireRequirement(projectId: string, requirementId: string): Promise<RequirementRow>;
-  lookupEntries(projectId: string): Promise<LookupEntry[]>;
-  insertAlias(
-    projectId: string,
-    requirementId: string,
-    alias: string,
-    developmentId: string,
-    timestamp: string
-  ): Promise<void>;
   updateRequirement(projectId: string, requirementId: string, input: RequirementUpdate): Promise<unknown>;
   board(): ProjectBoardRepository;
 }
@@ -171,8 +160,6 @@ export class DevelopmentRepository {
       input.taskId === undefined || input.taskId === null
         ? undefined
         : ledgerIdentifier(input.taskId, "Task ID");
-    const request =
-      input.request === undefined || input.request === null ? undefined : ledgerAlias(input.request);
     const timestamp = now();
     const developmentId = id("development");
     // Picking up a withdrawn development brings its retired feature back.
@@ -205,29 +192,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         timestamp
       ]
     );
-    if (request) await this.learnAlias(projectId, requirementId, developmentId, request, timestamp);
     return developmentOf(await this.requireDevelopment(projectId, developmentId));
-  }
-
-  /**
-   * Keep the user's words as an alias of the feature when lookup would not
-   * have put this requirement first with confidence, so the same words find it
-   * next time. The alias names the development it came from.
-   */
-  private async learnAlias(
-    projectId: string,
-    requirementId: string,
-    developmentId: string,
-    request: string,
-    timestamp: string
-  ): Promise<void> {
-    const entries = await this.ledger.lookupEntries(projectId);
-    const result = lookupRequirements(entries, request);
-    if (result.verdict === "likely" && result.candidates[0]?.requirementId === requirementId) return;
-    const entry = entries.find((item) => item.requirementId === requirementId)!;
-    const known = [entry.title, ...entry.aliases].map((text) => text.toLowerCase());
-    if (known.includes(request.toLowerCase()) || entry.aliases.length >= ALIAS_LIMIT) return;
-    await this.ledger.insertAlias(projectId, requirementId, request, developmentId, timestamp);
   }
 
   /** A newer revision replaces goal, or criteria; a stale one is refused. */

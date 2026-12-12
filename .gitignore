@@ -1,4 +1,6 @@
 node_modules/
+# Linked dependencies in a separate Git worktree.
+/node_modules
 .DS_Store
 __pycache__/
 *.pyc

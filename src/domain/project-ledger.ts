@@ -65,7 +65,7 @@ export interface RequirementHistoryEntry {
 /** Another name users give a feature. */
 export interface RequirementAlias {
   alias: string;
-  /** The development whose request brought the name in; absent for one written by hand. */
+  /** Source development retained on aliases recorded by older versions. */
   developmentId?: string;
   createdAt: string;
 }
@@ -303,7 +303,7 @@ export function ledgerSearchText(value: unknown): string | undefined {
   return text;
 }
 
-/** The user's own words, as `lookup` and a new development take them. */
+/** The user's own words for a text lookup. */
 export function ledgerRequestText(value: unknown): string {
   return boundedText(value, "用户原话", 2000);
 }

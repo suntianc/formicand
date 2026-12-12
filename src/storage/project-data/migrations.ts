@@ -6,12 +6,12 @@ import type { SqlDatabase, SqlTransaction } from "./database.js";
  * The project data schema this build writes.
  *
  * A new database is created at this version. A database at an earlier
- * version this build knows (8 to 16) is converted in the same transaction that
+ * version this build knows (8 to 17) is converted in the same transaction that
  * records the new version; any other version is refused with its location and
  * version, without being rewritten. Date/time values are ISO text and booleans
  * are integers so one business query serves both engines.
  */
-export const PROJECT_DATA_SCHEMA_VERSION = 17;
+export const PROJECT_DATA_SCHEMA_VERSION = 18;
 
 /** The title of the requirement every project keeps for changes no feature owns. */
 export const MISC_REQUIREMENT_TITLE = "杂项";
@@ -328,6 +328,7 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
      combined_base TEXT,
      expected_target TEXT,
      merge_commit TEXT,
+     changed_paths TEXT,
      owner_started_at TEXT,
      detail TEXT,
      created_at TEXT NOT NULL,
@@ -392,7 +393,7 @@ export async function migrateProjectData(database: SqlDatabase): Promise<number>
     );
     const version = Number(rows[0]?.version ?? 0);
     if (version === PROJECT_DATA_SCHEMA_VERSION) return version;
-    if (![0, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(version))
+    if (![0, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(version))
       throw incompatibleVersion(database.label, version);
     if (version === 9) await upgradeVersion9(transaction);
     if (version === 9 || version === 10) await upgradeVersion10(transaction);
@@ -406,7 +407,8 @@ export async function migrateProjectData(database: SqlDatabase): Promise<number>
     }
     if (version > 0 && version < 14) await initializeLedgerClocks(transaction);
     if (version >= 9 && version < 16) await upgradeVersion15(transaction);
-    if (version >= 9) await upgradeVersion16(transaction);
+    if (version >= 9 && version < 17) await upgradeVersion16(transaction);
+    if (version >= 9) await upgradeVersion17(transaction);
     await transaction.execute("INSERT INTO project_data_migrations (version, applied_at) VALUES (?, ?)", [
       PROJECT_DATA_SCHEMA_VERSION,
       now()
@@ -567,6 +569,11 @@ async function upgradeVersion16(transaction: SqlTransaction): Promise<void> {
       "UPDATE project_data_development_merges SET acceptance = ? WHERE project_id = ? AND merge_id = ?",
       [acceptanceOf(row), row.project_id, row.merge_id]
     );
+}
+
+/** NULL means Git has yet to supply the paths. An empty array is a known empty diff. */
+async function upgradeVersion17(transaction: SqlTransaction): Promise<void> {
+  await transaction.execute("ALTER TABLE project_data_development_merges ADD COLUMN changed_paths TEXT");
 }
 
 /** Version 8's tables, parents before children. */
