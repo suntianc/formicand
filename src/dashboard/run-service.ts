@@ -32,6 +32,7 @@ export type {
 
 /** Owns durable Run transitions and human-answer resumption; HTTP has no process ownership. */
 export function createDashboardRunService({
+  closeDirect,
   projectRoot,
   uploads,
   dashboardUrl,
@@ -361,6 +362,7 @@ export function createDashboardRunService({
   });
 
   const taskLifecycle = createTaskLifecycle({
+    closeDirect,
     locateTask,
     serialize,
     coordinator,

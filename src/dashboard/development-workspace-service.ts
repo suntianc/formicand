@@ -1,3 +1,4 @@
+import { adoptDirect, verifyPromotion, type DirectCheckout } from "./direct-workspace-service.js";
 import { conflict } from "./development-errors.js";
 import { join } from "node:path";
 import { withFileLock } from "../storage/file-lock.js";
@@ -156,17 +157,23 @@ export function createDevelopmentWorkspaceService({
   async function prepare(
     projectId: string,
     record: DevelopmentRecord,
-    repository: string
+    repository: string,
+    direct?: DirectCheckout
   ): Promise<DevelopmentRecord> {
     const directory = record.workspace?.directory ?? workspaceDirectory(record.developmentId);
     const branch = record.workspace?.branch ?? workspaceBranch(record.developmentId);
+    let transferring = Boolean(direct);
     try {
-      await prepareDevelopmentWorkspace({
-        repository,
-        branch,
-        commit: record.baseline.commit,
-        directory
-      });
+      if (direct) {
+        await adoptDirect(repository, direct, directory, branch);
+        transferring = false;
+      } else
+        await prepareDevelopmentWorkspace({
+          repository,
+          branch,
+          commit: record.baseline.commit,
+          directory
+        });
       const service = await gateway();
       return await service.recordDevelopmentWorkspace(projectId, record.developmentId, {
         workspaceId: record.workspace?.workspaceId ?? id("workspace"),
@@ -182,7 +189,8 @@ export function createDevelopmentWorkspaceService({
         record,
         directory,
         branch,
-        error instanceof Error ? error.message : String(error)
+        (transferring ? "Direct 移交未完成，重试 promote_direct。" : "") +
+          (error instanceof Error ? error.message : String(error))
       );
     }
   }
@@ -190,7 +198,8 @@ export function createDevelopmentWorkspaceService({
   async function create(
     projectId: string,
     input: DevelopmentCreate,
-    taskId?: string
+    taskId?: string,
+    direct?: DirectCheckout
   ): Promise<DevelopmentRecord> {
     await project(projectId);
     const service = await gateway();
@@ -198,6 +207,29 @@ export function createDevelopmentWorkspaceService({
     // Resolve the requirement before any record or checkout exists.
     await service.getRequirement(projectId, requirementId);
     const existing = await service.findDevelopmentByRequirement(projectId, requirementId, ports.backendId);
+    if (direct && existing?.status === "withdrawn" && input.continues === undefined)
+      throw conflict(
+        "这条需求上次已撤回。核对撤回原因，确认接续后用 continues 指定 " + existing.developmentId,
+        "development_withdrawn"
+      );
+    if (
+      direct &&
+      existing?.taskId === taskId &&
+      existing?.status === "active" &&
+      existing.route === "quick" &&
+      existing.workspace?.state === "failed" &&
+      existing.workspace.error?.startsWith("Direct 移交未完成") &&
+      existing.baseline.commit === direct.commit &&
+      existing.baseline.branch === direct.target
+    ) {
+      const config = await requiredMergeConfig(projectId);
+      await verifyPromotion(
+        direct,
+        config.repository,
+        await resolveDevelopmentBaseline({ repository: config.repository, branch: config.targetBranch })
+      );
+      return prepare(projectId, existing, config.repository, direct);
+    }
     if (existing?.status === "active" || existing?.status === "paused")
       throw new DevelopmentExistsError(
         existing.status === "paused"
@@ -216,18 +248,19 @@ export function createDevelopmentWorkspaceService({
       repository: config.repository,
       branch: config.targetBranch
     });
+    if (direct) await verifyPromotion(direct, config.repository, baseline);
     const record = await service.createDevelopment(projectId, {
       requirementId,
       request: input.request,
       goal: input.goal,
       completionCriteria: input.completionCriteria,
       route: input.route,
-      baseline,
+      baseline: direct ? { branch: baseline.branch, commit: direct.commit } : baseline,
       sessionId,
       taskId,
       ...(input.continues === undefined ? {} : { continues: input.continues })
     });
-    return prepare(projectId, record, config.repository);
+    return prepare(projectId, record, config.repository, direct);
   }
 
   async function ensureWorkspace(projectId: string, developmentId: string): Promise<DevelopmentRecord> {
@@ -263,6 +296,8 @@ export function createDevelopmentWorkspaceService({
         state: "ready"
       });
     }
+    if (record.workspace?.state === "failed" && record.workspace.error?.startsWith("Direct 移交未完成"))
+      throw conflict(record.workspace.error, "direct_transfer_failed");
     return prepare(projectId, record, config.repository);
   }
 
@@ -303,7 +338,7 @@ export function createDevelopmentWorkspaceService({
       const [commit, tree, changes] = await Promise.all([
         git(workspace.directory, ["rev-parse", "HEAD"]),
         git(workspace.directory, ["rev-parse", "HEAD^{tree}"]),
-        git(workspace.directory, ["status", "--porcelain"])
+        git(workspace.directory, ["status", "--porcelain", "--untracked-files=normal"])
       ]);
       return { commit, tree, branch: workspace.branch, workspace: workspace.directory, changes };
     } catch (error) {

@@ -3,6 +3,7 @@ import { conflict } from "./development-errors.js";
 import { chainOf, checkRound } from "./development-review-rounds.js";
 import { mergeCheckCommands } from "../domain/development-merge.js";
 import {
+  mainWritesTicket,
   ticketBrief,
   ticketIdentifier,
   type DevelopmentTicket,
@@ -13,7 +14,15 @@ import {
 import { developmentNotActive, type DevelopmentRecord } from "../domain/project-development.js";
 import { now } from "../domain/types.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
-import { git, gitPaths, gitProbe, onlyTargetMergedSince } from "../workspace/development-workspace.js";
+import { independentReviewReason, parseReviewRules } from "../domain/review-rules.js";
+import { REGISTRY_FILE } from "../domain/project-documents.js";
+import {
+  fileAt,
+  git,
+  gitPaths,
+  gitProbe,
+  onlyTargetMergedSince
+} from "../workspace/development-workspace.js";
 import { runMergeChecks } from "../workspace/project-merge.js";
 import { prepareWorkItemSite } from "../workspace/work-item-workspace.js";
 import type { ProjectDevelopmentPorts } from "./project-development-service.js";
@@ -63,7 +72,7 @@ export function createDevelopmentTicketService({
         git(directory, ["rev-parse", "HEAD"]),
         git(directory, ["rev-parse", "HEAD^{tree}"]),
         git(directory, ["rev-parse", "--abbrev-ref", "HEAD"]),
-        git(directory, ["status", "--porcelain"])
+        git(directory, ["status", "--porcelain", "--untracked-files=normal"])
       ]);
       return { commit, tree, branch, workspace: directory, changes };
     } catch (error) {
@@ -230,15 +239,30 @@ export function createDevelopmentTicketService({
     const developmentId = record.developmentId;
     const service = await gateway();
     const { set, ticket } = await requireTicket(projectId, developmentId, input.ticketId);
-    if (ticket.state !== "passed")
+    const self = input.selfCheck === true && ticket.state === "in_progress";
+    if (ticket.state !== "passed" && !self)
       throw conflict(`票 ${ticket.ticketId} 还没有通过审查`, "ticket_state_conflict");
-    const review = await service.getReview(projectId, ticket.reviewIds.at(-1)!);
     const item = await inspectDirectory(ticket.work!.workspace);
-    if (item.commit !== review.candidate.commit || item.tree !== review.candidate.tree)
-      throw conflict(
-        `票 ${ticket.ticketId} 的现场在审查后又有变化；须对新提交重新审查`,
-        "ticket_candidate_changed"
-      );
+    if (self) {
+      if (
+        !mainWritesTicket(ticket) ||
+        ticket.reviewIds.length ||
+        !ticket.scope.length ||
+        ticket.criteria.some((c) => !("command" in c.check))
+      )
+        throw conflict(
+          "仅 Main 自己编写、范围明确且验收命令齐全的未送审票可自查，请用 freeze_candidate 送审",
+          "independent_review_required"
+        );
+      if (item.changes) throw conflict("票的现场有未提交改动，先提交再自查", "review_candidate_dirty");
+    } else {
+      const review = await service.getReview(projectId, ticket.reviewIds.at(-1)!);
+      if (item.commit !== review.candidate.commit || item.tree !== review.candidate.tree)
+        throw conflict(
+          `票 ${ticket.ticketId} 的现场在审查后又有变化；须对新提交重新审查`,
+          "ticket_candidate_changed"
+        );
+    }
     const directory = record.workspace!.directory;
     let before = await inspectWorkspace(record);
     if (before.changes) throw conflict("需求现场有未提交改动；先提交或清理", "review_candidate_dirty");
@@ -249,6 +273,7 @@ export function createDevelopmentTicketService({
       before.commit === record.workspace!.baseCommit ||
       set.tickets.some((entry) => entry.integration?.commit === before.commit);
     if (!recorded) {
+      const last = lastIntegration(set.tickets)?.commit ?? record.workspace!.baseCommit;
       const parents = (await git(directory, ["rev-list", "--parents", "-n", "1", before.commit])).split(" ");
       if (parents.length === 3) {
         const passedReviews = new Set(
@@ -256,12 +281,35 @@ export function createDevelopmentTicketService({
         );
         const reviews = await service.queryReviews(projectId, developmentId);
         if (
+          (self &&
+            parents[2] === item.commit &&
+            (await fromIntegration(projectId, directory, last, parents[1]))) ||
           reviews.some((entry) => passedReviews.has(entry.reviewId) && entry.candidate.commit === parents[2])
         ) {
           await git(directory, ["reset", "--hard", parents[1]]);
           before = await inspectWorkspace(record);
         }
       }
+      if (!(await fromIntegration(projectId, directory, last, before.commit)))
+        throw conflict(
+          "需求现场有未记录的合并或提交，请先恢复中断的票或核对现场",
+          "ticket_integration_unrecorded"
+        );
+    }
+    if (self) {
+      const changed = await ticketChangedPaths(directory, before.commit, item.commit);
+      if (!changed.length) throw conflict("票的现场没有新提交", "ticket_no_changes");
+      const rules = parseReviewRules(await fileAt(directory, record.baseline.commit, REGISTRY_FILE));
+      const reason = independentReviewReason(rules, changed);
+      const outside = changed.find(
+        (path) =>
+          !ticket.scope.some((scope) => path === scope || path.startsWith(scope.replace(/\/$/, "") + "/"))
+      );
+      if (reason || outside)
+        throw conflict(
+          "该票需要独立审查：" + (reason ?? "超出范围 " + outside) + "。用 freeze_candidate 送审",
+          "independent_review_required"
+        );
     }
     const checks = [
       ...(input.checks === undefined ? [] : mergeCheckCommands(input.checks)),
@@ -294,11 +342,18 @@ export function createDevelopmentTicketService({
         "ticket_integration_conflict"
       );
     }
+    const checking = await inspectWorkspace(record);
     checksStarted?.(
       ticket.ticketId,
       checks.map((check) => check.name)
     );
     const results = await runMergeChecks(directory, checks);
+    const after = await inspectWorkspace(record);
+    if (after.commit !== checking.commit || after.tree !== checking.tree || after.changes)
+      throw conflict(
+        "验收命令改变了需求现场。已保留现场，请核对差异并清理后再并入",
+        "ticket_candidate_changed"
+      );
     const failed = results.filter((check) => check.exitCode !== 0);
     if (failed.length) {
       // Only the merge just made is undone; the checkout was clean before it.
@@ -311,7 +366,6 @@ export function createDevelopmentTicketService({
         detail: `检查未通过：${failed.map((check) => check.name).join("、")}；需求现场已回到并入前`
       };
     }
-    const after = await inspectWorkspace(record);
     const tickets = await service.writeTickets(projectId, developmentId, {
       op: "integrate",
       ticketId: ticket.ticketId,
@@ -319,6 +373,7 @@ export function createDevelopmentTicketService({
         commit: after.commit,
         tree: after.tree,
         itemCommit: item.commit,
+        ...(self ? { selfChecked: true as const } : {}),
         checks: results.map((check): TicketCheckResult => ({
           name: check.name,
           command: check.command,
@@ -374,6 +429,21 @@ export function createDevelopmentTicketService({
         `票 ${ticket.ticketId} 依赖的票 ${blocking.join("、")} 还没有合入`,
         "ticket_dependency_pending"
       );
+    if (record.workspace && ticket.state === "confirmed") {
+      const current = await inspectWorkspace(record);
+      if (
+        !(await fromIntegration(
+          found.projectId,
+          current.workspace,
+          lastIntegration(set.tickets)?.commit ?? record.workspace.baseCommit,
+          current.commit
+        ))
+      )
+        throw conflict(
+          "需求现场有未记录的合并或提交，请先恢复中断的票或核对现场",
+          "ticket_integration_unrecorded"
+        );
+    }
     return { ticketId: ticket.ticketId, brief: ticketBrief(ticket), criteria, start: true };
   }
 

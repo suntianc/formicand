@@ -169,10 +169,8 @@ test("a small change is not held to the registry, as in Workloop", { timeout: 60
   assert.match(await git(repo, ["ls-tree", "-r", "--name-only", "main"]), /PLAN\.md/);
 });
 
-test(
-  "the full route's final review waits for the registry, built and fixed by fix tickets",
-  { timeout: 120_000 },
-  async (t) => {
+for (const register of [false, true])
+  test("full review respects opt-in document registration: " + register, { timeout: 120_000 }, async (t) => {
     const { gateway, projectId, calls, developmentRoot, service } = await project(t);
     const requirement = await gateway.createRequirement(projectId, { title: "接口", summary: "两张票" });
     const development = await service.create(projectId, {
@@ -253,8 +251,10 @@ test(
     const freeze = () => service.startReview(projectId, "task-r", { developmentId, mapping });
 
     await deliver("01", { "docs/api.md": "# API\n" });
-    // No registry yet: this requirement builds one, registering every document, before its final review.
-    await assert.rejects(freeze(), /还没有文档登记表[^]*修复票/);
+    if (!register) {
+      assert.equal((await freeze()).state, "in_review");
+      return;
+    }
     await deliver("02", { "AGENTS.md": table("| README.md | product | global |") });
     await assert.rejects(freeze(), /没有登记：docs\/api\.md、docs\/guide\.md/);
     await deliver("03", {
@@ -274,8 +274,7 @@ test(
     });
     const final = await freeze();
     assert.equal(final.state, "in_review");
-  }
-);
+  });
 
 test("document diffs in a deep checkout distinguish commit ranges from raw path names", async (t) => {
   const { documentsAdded, documentsAt } = await import("../dist/src/workspace/development-workspace.js");

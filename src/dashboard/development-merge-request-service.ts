@@ -1,7 +1,8 @@
+import { verifyQuick, sameMergeTarget, type QuickVerification } from "./quick-verification.js";
+import type { createDevelopmentReviewStartService } from "./development-review-start-service.js";
 import { conflict } from "./development-errors.js";
 import {
   PITFALLS_DIRECTORY,
-  hasRetroSignals,
   mergeCheckCommands,
   ledgerUpdateInput,
   retroInput,
@@ -31,6 +32,9 @@ import type { createDevelopmentTicketService } from "./development-ticket-servic
 
 export function createDevelopmentMergeRequestService({
   gateway,
+  currentCandidate,
+  selfCheckRefusal,
+  setReviewPlan,
   project,
   reviewDevelopment,
   requiredMergeConfig,
@@ -41,21 +45,19 @@ export function createDevelopmentMergeRequestService({
   mergeService
 }: {
   gateway: () => Promise<ProjectDataGateway>;
+  currentCandidate: ReturnType<typeof createDevelopmentWorkspaceService>["currentCandidate"];
+  setReviewPlan: ReturnType<typeof createDevelopmentReviewStartService>["setReviewPlan"];
+  selfCheckRefusal: ReturnType<typeof createDevelopmentReviewStartService>["selfCheckRefusal"];
   project: ReturnType<typeof createDevelopmentWorkspaceService>["project"];
   reviewDevelopment: ReturnType<typeof createDevelopmentWorkspaceService>["reviewDevelopment"];
   requiredMergeConfig: ReturnType<typeof createDevelopmentWorkspaceService>["requiredMergeConfig"];
   deliveryQualification: ReturnType<typeof createDevelopmentReadinessService>["deliveryQualification"];
   recordedMergeChecks: ReturnType<typeof createDevelopmentReadinessService>["recordedMergeChecks"];
   ticketRoute: ReturnType<typeof createDevelopmentTicketService>["ticketRoute"];
-  ports: Pick<ProjectDevelopmentPorts, "backendId">;
+  ports: Pick<ProjectDevelopmentPorts, "backendId" | "developmentRoot">;
   mergeService: Pick<ReturnType<typeof createDevelopmentMergeService>, "applyMerges">;
 }) {
-  /**
-   * The requirement's retro, done once before its last merge. Main hands in the
-   * pitfalls it wrote or why there are none, and any environment improvements;
-   * with every signal at zero the program records "nothing" itself. A retro
-   * Main did on an earlier attempt is kept, so a retried merge does not ask again.
-   */
+  /** Record signals automatically. Validate any explicit pitfalls and backlog suggestions. */
   async function requirementRetro(
     projectId: string,
     record: DevelopmentRecord,
@@ -70,23 +72,15 @@ export function createDevelopmentMergeRequestService({
     ]);
     const signals = retroSignals(reviews, merges);
     const given = retroInput(value);
-    // Only a retro Main did carries over; the program's own "nothing" is judged again,
-    // because a merge that then failed is itself a signal.
+    // Record failure counts for later analysis without making a retro a retry prerequisite.
     const earlier = [...merges]
       .reverse()
       .find((merge) => merge.acceptance.retro && !merge.acceptance.retro.auto)?.acceptance.retro;
-    const retro: MergeRetro | undefined = given
+    const retro: MergeRetro = given
       ? { outcome: given.outcome, summary: given.summary, signals, at: now() }
       : earlier
-        ? earlier
-        : hasRetroSignals(signals)
-          ? undefined
-          : { outcome: "nothing", summary: "没有信号", signals, auto: true, at: now() };
-    if (!retro)
-      throw conflict(
-        `合入前先复盘这个需求：返修 ${signals.reworkRounds} 轮、换办法 ${signals.changedApproach} 次、放行拦截发现 ${signals.dismissedBlocking} 条、合入失败 ${signals.failedMerges} 次。把这个仓库的坑写进 ${PITFALLS_DIRECTORY}（提交在验收版本之上，只改这个目录），再用 retro.pitfalls 说明写了哪些；没有要记的，用 retro.nothing 说明为什么`,
-        "retro_missing"
-      );
+        ? { ...earlier, signals }
+        : { outcome: "nothing", summary: "未提交复盘", signals, auto: true, at: now() };
     if (pitfallsCommitted && retro.outcome !== "pitfalls")
       throw conflict(
         `候选在验收版本之上改了 ${PITFALLS_DIRECTORY}；用 retro.pitfalls 说明写了哪些坑点`,
@@ -131,29 +125,21 @@ export function createDevelopmentMergeRequestService({
     return { retro, improvements: improvements.filter((item) => !registered.has(item.title)) };
   }
 
-  /**
-   * What the requirement's ledger says once this development is merged: Main
-   * hands it in with the merge request, as it does the retro, and an earlier
-   * attempt's update carries over to a retry. It is written to the requirement
-   * only when the delivery is recorded, so a merge that never lands changes nothing.
-   */
+  /** Generate routine history from the recorded goal. Preserve explicit business rules across retries. */
   async function requirementLedgerUpdate(
     projectId: string,
     record: DevelopmentRecord,
     value: unknown
   ): Promise<MergeLedgerUpdate> {
     const service = await gateway();
-    const given = ledgerUpdateInput(value);
-    const update =
-      given ??
-      [...(await service.queryMerges(projectId, record.developmentId))]
-        .reverse()
-        .find((merge) => merge.acceptance.ledger)?.acceptance.ledger;
-    if (!update)
-      throw conflict(
-        "合入前更新这条需求的台账：用 ledger.summary 把现状改写成这块功能现在的样子和规矩（没有变化就用 ledger.summaryUnchanged 写明理由），ledger.history 写一行这次改了什么；功能有了大的变动（做的事、服务的人或范围变了）时用 ledger.description 写新的功能描述，否则写 ledger.descriptionUnchanged: true",
-        "ledger_update_missing"
-      );
+    const previous = [...(await service.queryMerges(projectId, record.developmentId))]
+      .reverse()
+      .find((merge) => merge.acceptance.ledger)?.acceptance.ledger;
+    const fallback = previous ?? {
+      summaryUnchanged: "本次未改写功能现状",
+      history: record.goal.replace(/\s+/g, " ").trim().slice(0, 1000)
+    };
+    const update = ledgerUpdateInput(value, fallback);
     if (
       update.description !== undefined &&
       (await service.getRequirement(projectId, record.requirementId)).kind === "misc"
@@ -184,19 +170,12 @@ export function createDevelopmentMergeRequestService({
     return registered;
   }
 
-  /**
-   * Record a merge request and, on the backend that owns the target, apply it.
-   *
-   * Without `settled` the call waits for the merge and returns its result. With
-   * it the call returns the recorded request at once (after calling `applying`),
-   * and `settled` receives the merge once the checks on the combined version and
-   * the update are done.
-   */
+  const verifying = new Set<string>();
+  /** The caller may release the tool call as soon as execution begins. */
   async function requestMerge(
     projectId: string,
     input: Record<string, unknown>,
-    settled?: (merge: DevelopmentMerge) => Promise<void>,
-    applying?: () => void
+    started?: (developmentId: string, merge?: DevelopmentMerge) => void
   ): Promise<DevelopmentMerge> {
     await project(projectId);
     const developmentId = developmentIdentifier(input.developmentId, "开发记录 ID");
@@ -212,6 +191,52 @@ export function createDevelopmentMergeRequestService({
     // A closed development still answers a retry of its merged candidate below.
     const record = await reviewDevelopment(projectId, developmentId);
     const config = await requiredMergeConfig(projectId);
+    const supplied = input.checks === undefined ? undefined : mergeCheckCommands(input.checks);
+    const service = await gateway();
+    let verification: QuickVerification | undefined;
+    if (input.selfCheck === true) {
+      if (
+        record.route !== "quick" ||
+        record.status !== "active" ||
+        config.executionBackendId !== ports.backendId
+      )
+        throw conflict("仅本机 Quick 开发可用一轮自查合入，其他情况按原流程验收", "quick_check_unavailable");
+      const candidate = await currentCandidate(record);
+      const existing = await service.queryReviews(projectId, developmentId);
+      const reason = await selfCheckRefusal(projectId, record, candidate.commit);
+      if (reason || existing.length)
+        throw conflict(
+          "需要独立审查，请用 freeze_candidate 送审：" + (reason ?? "已有审查"),
+          "independent_review_required"
+        );
+      const pending = (await service.queryMerges(projectId, developmentId)).find(
+        (entry) => entry.state === "applying" || entry.state === "waiting"
+      );
+      if (pending) return pending;
+      if (!supplied?.length) throw conflict("自查需要可执行的 mergeChecks", "merge_checks_missing");
+      if (verifying.has(developmentId)) throw conflict("该候选正在自查，请等待结果", "quick_check_running");
+      verifying.add(developmentId);
+      try {
+        started?.(developmentId);
+        verification = await verifyQuick(ports.developmentRoot, config, record, candidate, supplied);
+      } finally {
+        verifying.delete(developmentId);
+      }
+      if (!sameMergeTarget(config, await requiredMergeConfig(projectId)))
+        throw conflict("自查期间合入配置已更改，请核对新目标", "merge_config_changed");
+      await setReviewPlan(
+        projectId,
+        {
+          developmentId,
+          channel: "self",
+          basis: verification.combined
+            ? "执行后端在与候选内容相同的组合版本上运行了自查命令"
+            : "目标已推进，执行后端单独验证了候选提交",
+          checks: verification.checks
+        },
+        candidate.commit
+      );
+    }
     const qualification = await deliveryQualification(projectId, developmentId);
     if (
       !qualification.eligible ||
@@ -224,14 +249,14 @@ export function createDevelopmentMergeRequestService({
         "merge_not_qualified"
       );
     const candidate = qualification.candidate;
+    if (verification && verification.candidate.commit !== candidate.commit)
+      throw conflict("自查后候选版本有变化，请重新验证", "self_check_stale");
     const extended = qualification.pitfallsAfterApproval === true;
     if (
       !extended &&
       (qualification.approved.commit !== candidate.commit || qualification.approved.tree !== candidate.tree)
     )
       throw conflict("验收版本与当前候选不一致；请在当前版本验收后再申请合入", "merge_not_qualified");
-    const supplied = input.checks === undefined ? undefined : mergeCheckCommands(input.checks);
-    const service = await gateway();
     const { retro, improvements } = await requirementRetro(
       projectId,
       record,
@@ -282,25 +307,15 @@ export function createDevelopmentMergeRequestService({
     if (config.executionBackendId !== ports.backendId) return created;
     // The location that owns the target applies its own project queue; another
     // backend's request stays waiting until that location processes it.
-    const applied = mergeService
-      .applyMerges(projectId)
-      .then(
-        async (merges) =>
-          merges.find((entry) => entry.mergeId === created.mergeId) ??
-          service.getMerge(projectId, created.mergeId)
-      );
-    if (!settled) return applied;
-    applying?.();
-    void applied
-      .then(settled, async (error: unknown) =>
-        settled({
-          ...(await service.getMerge(projectId, created.mergeId)),
-          detail: error instanceof Error ? error.message : String(error)
-        })
-      )
-      // The merge record holds the outcome; a lost notice costs only Main's prompt wake.
-      .catch((error: unknown) => console.error("通知 Main 合入结果失败", error));
-    return created;
+    if (!verification) started?.(developmentId, created);
+    const merges = await mergeService.applyMerges(
+      projectId,
+      verification ? { mergeId: created.mergeId, verification } : undefined
+    );
+    return (
+      merges.find((entry) => entry.mergeId === created.mergeId) ??
+      service.getMerge(projectId, created.mergeId)
+    );
   }
 
   return { requestMerge };

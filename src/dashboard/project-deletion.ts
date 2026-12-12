@@ -1,3 +1,4 @@
+import { closeDirect } from "./direct-workspace-service.js";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
@@ -15,7 +16,7 @@ type WorkspaceDirectory = ReturnType<typeof createWorkspaceDirectory>;
 /** A conversation in one of these may still be working; the others are records. */
 const WORKING = new Set(["running", "waiting", "paused"]);
 /** The checkout root's own folders, which no id may name. */
-const RESERVED = new Set(["work-items", "merges"]);
+const RESERVED = new Set(["work-items", "merges", "direct"]);
 /** An id that names exactly one directory entry of its own. */
 const NAME = { test: (id: string) => SITE_NAME.test(id) && !RESERVED.has(id) };
 const CALL_ID = /call-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
@@ -116,6 +117,7 @@ export function createProjectDeletion(ports: {
   }
 
   async function purge(project: ProjectRecord, taskIds: string[]) {
+    for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId);
     await removeDevelopments(project, taskIds);
     await new DeliveryOutbox(ports.deliveryRoot).discard(project.projectId);
     await rm(memoryDirectory(ports.home, { scope: "project", projectId: project.projectId }), {

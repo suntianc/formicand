@@ -1,3 +1,9 @@
+import {
+  matchesVerification,
+  sameMergeTarget,
+  checkedCommitIntact,
+  type QuickVerification
+} from "./quick-verification.js";
 import { join } from "node:path";
 import type { DevelopmentMerge } from "../domain/development-merge.js";
 import { deliveryFromMerge, type DevelopmentDelivery } from "../domain/development-delivery.js";
@@ -89,7 +95,8 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
   async function executeMerge(
     projectId: string,
     config: MergeConfig,
-    merge: DevelopmentMerge
+    merge: DevelopmentMerge,
+    verification?: QuickVerification
   ): Promise<DevelopmentMerge> {
     const service = await gateway();
     let current = merge;
@@ -99,6 +106,16 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
         ...patch
       });
     try {
+      if (
+        config.targetBranch !== merge.targetBranch ||
+        (verification &&
+          (verification.target !== config.targetBranch || verification.repository !== config.repository))
+      )
+        return await update({
+          state: "failed",
+          reasons: ["merge_config_changed"],
+          detail: "合入目标已变更，请核对后重新申请"
+        });
       const reasons = await ports.acceptanceReasons(projectId, merge);
       if (reasons.length)
         return await update({
@@ -107,12 +124,18 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
           detail: "合入前复核验收未通过；旧候选或旧审查不能批准当前版本"
         });
       for (let attempt = 0; attempt < mergeAttempts; attempt += 1) {
-        const combined = await mergeCandidate({
-          repository: config.repository,
-          directory: mergeSite(merge.mergeId),
-          targetBranch: merge.targetBranch,
-          candidate: merge.candidate.commit
-        });
+        const verified =
+          attempt === 0 && verification && (await matchesVerification(verification, config, merge))
+            ? verification
+            : undefined;
+        const combined =
+          verified?.combined ??
+          (await mergeCandidate({
+            repository: config.repository,
+            directory: mergeSite(merge.mergeId),
+            targetBranch: merge.targetBranch,
+            candidate: merge.candidate.commit
+          }));
         if (combined.status === "conflict") {
           await removeMergeSite(config.repository, mergeSite(merge.mergeId));
           return await update({
@@ -125,7 +148,7 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
           await removeMergeSite(config.repository, mergeSite(merge.mergeId));
           return await update({ state: "failed", reasons: [], detail: combined.detail });
         }
-        const results = await runMergeChecks(mergeSite(merge.mergeId), merge.checks);
+        const results = verified?.checks ?? (await runMergeChecks(mergeSite(merge.mergeId), merge.checks));
         const failed = results.filter((check) => check.exitCode !== 0);
         if (failed.length) {
           await removeMergeSite(config.repository, mergeSite(merge.mergeId));
@@ -134,6 +157,24 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
             checks: results,
             reasons: [],
             detail: `组合版本检查未通过：${failed.map((check) => check.name).join("、")}`
+          });
+        }
+        if (!verified && !(await checkedCommitIntact(mergeSite(merge.mergeId), combined.mergeCommit))) {
+          await removeMergeSite(config.repository, mergeSite(merge.mergeId));
+          return await update({
+            state: "check_failed",
+            checks: results,
+            reasons: ["candidate_changed"],
+            detail: "检查更改了组合提交、暂存区或已跟踪文件，目标未更新"
+          });
+        }
+        if (!sameMergeTarget(config, await ports.requiredMergeConfig(projectId))) {
+          if (!verified) await removeMergeSite(config.repository, mergeSite(merge.mergeId));
+          return await update({
+            state: "failed",
+            checks: results,
+            reasons: ["merge_config_changed"],
+            detail: "检查期间合入配置已更改，目标未更新"
           });
         }
         // Persist the combined base, the commit about to be published and the
@@ -570,7 +611,10 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
     await replayDeliveries(projectId).catch(() => undefined);
   }
 
-  async function applyMerges(projectId: string): Promise<DevelopmentMerge[]> {
+  async function applyMerges(
+    projectId: string,
+    prepared?: { mergeId: string; verification: QuickVerification }
+  ): Promise<DevelopmentMerge[]> {
     await ports.ensureProject(projectId);
     const config = await ports.requiredMergeConfig(projectId);
     if (config.executionBackendId !== ports.backendId)
@@ -636,7 +680,12 @@ export function createDevelopmentMergeService(ports: DevelopmentMergePorts) {
             break;
           throw error;
         }
-        const merged = await executeMerge(projectId, config, claimed);
+        const merged = await executeMerge(
+          projectId,
+          config,
+          claimed,
+          prepared?.mergeId === claimed.mergeId ? prepared.verification : undefined
+        );
         remember(merged);
         // The requirement landed: its review checkouts are no longer evidence
         // any reader needs.

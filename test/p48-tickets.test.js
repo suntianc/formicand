@@ -192,7 +192,7 @@ test("the next step follows the records", () => {
   );
   assert.match(
     developmentNext({ ...base, tickets: [at("in_progress", { work: { workspace: "/w/main-01" } })] }),
-    /^Ticket 01 is yours: write it in \/w\/main-01, commit, then freeze_candidate with ticketId/
+    /^Ticket 01 is yours: write it in \/w\/main-01, commit, then integrate_ticket with selfCheck=true[^]*freeze_candidate with ticketId/
   );
   assert.match(
     developmentNext({
@@ -264,7 +264,7 @@ test("the next step follows the records", () => {
       tickets: [],
       qualification: { eligible: false, reasons: ["review_plan_missing"] }
     }),
-    /request_merge with checks[^]*needs an independent review, freeze_candidate instead[^]*Give request_merge the ledger/
+    /request_merge with checks[^]*needs an independent review, freeze_candidate instead[^]*History defaults to the development goal/
   );
 });
 
@@ -360,6 +360,15 @@ test(
       answer({ confirmed: false, status: "answered", answer: "验收要写清每页 10 条" })
     );
     assert.equal(declined.confirmed, false);
+    await assert.rejects(
+      tool.execute({
+        action: "propose_tickets",
+        developmentId,
+        tickets: [ticket("01")],
+        technicalSplit: true
+      }),
+      /待决定/
+    );
     assert.equal(declined.tickets.tickets[0].state, "draft");
     assert.match(declined.instruction, /apply them and call again/);
     assert.match(declined.next, /01 are drafts/);
@@ -471,12 +480,14 @@ test("a second backend writes tickets through the authority it reads", { timeout
   const result = await tool.execute(
     {
       action: "propose_tickets",
+      technicalSplit: true,
       developmentId: development.developmentId,
       tickets: [ticket("01"), ticket("02", { dependsOn: ["01"] })]
     },
-    async () => ({ confirmed: true, status: "answered", answer: "确认这些票" })
+    async () => assert.fail("a technical split must not prompt the user")
   );
   assert.equal(result.confirmed, true);
+
   const response = await fixtureFetch(
     `${authority.base}/api/projects/${encodeURIComponent(projectId)}/developments`,
     {
@@ -486,6 +497,7 @@ test("a second backend writes tickets through the authority it reads", { timeout
     }
   );
   const { tickets } = await response.json();
+  assert.match(tickets.tickets[0].confirmationId, /^split-/);
   assert.deepEqual(
     tickets.tickets.map((entry) => [entry.ticketId, entry.state, entry.dependsOn]),
     [

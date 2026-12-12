@@ -4,12 +4,7 @@ import {
   type ReviewCandidate,
   type ReviewQualification
 } from "../domain/development-review.js";
-import {
-  PITFALLS_DIRECTORY,
-  retroSignals,
-  type DevelopmentMerge,
-  type MergeCheck
-} from "../domain/development-merge.js";
+import { PITFALLS_DIRECTORY, type DevelopmentMerge, type MergeCheck } from "../domain/development-merge.js";
 import { developmentNext, finalReviews, type TicketSet } from "../domain/development-ticket.js";
 import { developmentIdentifier, type DevelopmentRecord } from "../domain/project-development.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
@@ -83,14 +78,13 @@ export function createDevelopmentReadinessService({
       tree: approved.tree
     });
     if (ticketRoute(record)) {
-      // Each ticket was reviewed on its own checkout and brought in by the
+      // Each ticket was checked and brought in by the
       // program; the version to deliver is the last one it produced.
       const { tickets } = await service.tickets(projectId, developmentId);
       if (!tickets.length) reasons.push("tickets_missing");
       if (tickets.some((ticket) => ticket.state !== "merged")) reasons.push("tickets_pending");
       const last = lastIntegration(tickets);
       qualification.channel = "independent";
-      qualification.independentReview = tickets.length > 0;
       const directory = record.workspace!.directory;
       // The version the program produced: the last ticket brought in, perhaps
       // with the target branch merged in after it by sync_target.
@@ -205,12 +199,6 @@ export function createDevelopmentReadinessService({
           }
         : {}),
       ...(deliveries.length ? { delivery: { state: deliveries.at(-1)!.state } } : {}),
-      ...(merge?.state === "merged" ? { mergedSinceTidy: await service.mergedSinceTidy(projectId) } : {}),
-      retro: {
-        signals: retroSignals(reviews, merges),
-        recorded: merges.some((entry) => entry.acceptance.retro && !entry.acceptance.retro.auto),
-        improvements: merges.flatMap((entry) => entry.acceptance.retro?.improvements ?? [])
-      },
       ledgerRecorded: merges.some((entry) => entry.acceptance.ledger)
     });
   }

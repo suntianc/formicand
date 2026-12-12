@@ -6,18 +6,11 @@ import {
 } from "./project-ledger.js";
 import type { MappingRow } from "./development-review.js";
 import { developmentCommit, type DevelopmentRoute } from "./project-development.js";
-import {
-  PITFALLS_DIRECTORY,
-  hasRetroSignals,
-  type RetroImprovement,
-  type RetroSignals
-} from "./development-merge.js";
-
 /**
  * A requirement's tickets: the slices it is split into, each with its own
  * scope, acceptance criteria and dependencies.
  *
- * Main drafts them and the user confirms them on a card; from then on the
+ * Main freezes a technical split directly. Scope decisions use a confirmation card. The
  * acceptance criteria are frozen, and a change is a revision that records the
  * user's decision and Main's reason. The whole set is one record with one
  * revision, so a proposal, a confirmation and a revision are each atomic and
@@ -98,6 +91,8 @@ export interface TicketCheckResult {
 
 /** The ticket's reviewed commit merged into the requirement checkout, with the checks that passed there. */
 export interface TicketIntegration {
+  /** Main-owned work verified by the integration commands, with a separate final review. */
+  selfChecked?: true;
   /** The requirement checkout's commit after the merge. */
   commit: string;
   tree: string;
@@ -139,7 +134,7 @@ export interface TicketSet {
 
 /** What a write asks for; `dryRun` returns the result without storing it. */
 export type TicketWrite =
-  | { op: "propose"; tickets: unknown; dryRun?: boolean }
+  | { op: "propose"; tickets: unknown; technicalSplit?: boolean; dryRun?: boolean }
   | { op: "confirm"; expectedRevision: unknown; decisionId?: string }
   | {
       op: "revise";
@@ -308,6 +303,9 @@ export function applyTicketWrite(
       };
     });
     const pending = set.tickets.filter((ticket) => ticket.state === "draft");
+    // An unanswered or rejected scope decision cannot silently turn into a technical split.
+    if (write.technicalSplit && pending.length)
+      throw conflict("已有待决定的草稿，请根据用户意见更新并确认", set);
     const confirmationId = kept.find((ticket) => ticket.ticketId === drafts[0].ticketId)?.confirmationId;
     const previousProposal = pending.length
       ? pending
@@ -326,6 +324,14 @@ export function applyTicketWrite(
     const frozen = drafts.find((draft) => kept.some((ticket) => ticket.ticketId === draft.ticketId));
     if (frozen)
       throw new ProjectDataInvalidError(`票 ${frozen.ticketId} 已经确认；修改已确认的票用 revise_ticket`);
+    if (write.technicalSplit) {
+      for (const draft of drafts) {
+        draft.state = "confirmed";
+        draft.confirmedAt = at;
+        // Distinct from a human request ID. Identical resubmissions recover the entire batch.
+        draft.confirmationId = "split-" + String(set.revision + 1);
+      }
+    }
     const tickets = [...kept, ...drafts];
     checkTicketSet(tickets, route);
     return { ...set, revision: set.revision + 1, tickets, updatedAt: at };
@@ -464,7 +470,19 @@ const STATE_NAMES: Record<TicketState, string> = {
 function applyProgress(set: TicketSet, progress: TicketProgress, at: string): TicketSet {
   const current = set.tickets.find((ticket) => ticket.ticketId === progress.ticketId);
   if (!current) throw new ProjectDataInvalidError(`没有票 ${progress.ticketId}`);
-  if (!PROGRESS_FROM[progress.op].includes(current.state))
+  const self = progress.op === "integrate" && progress.integration.selfChecked === true;
+  const eligible =
+    self &&
+    current.state === "in_progress" &&
+    mainWritesTicket(current) &&
+    !current.reviewIds.length &&
+    current.scope.length > 0 &&
+    current.criteria.every(
+      ({ check }) =>
+        "command" in check && progress.integration.checks.some((result) => result.command === check.command)
+    ) &&
+    progress.integration.checks.every((check) => check.exitCode === 0);
+  if (self ? !eligible : !PROGRESS_FROM[progress.op].includes(current.state))
     throw new ProjectDataConflictError(
       `票 ${current.ticketId} 现在是${STATE_NAMES[current.state]}，不能${
         { start: "开始执行", review: "送审", verdict: "记录审查结论", integrate: "并进需求现场" }[progress.op]
@@ -597,7 +615,7 @@ export function reviewBrief(input: {
     : !input.tickets.length
       ? [`You review this change.`, ...requirement]
       : [
-          "You give the final review of the whole requirement. Every ticket below was reviewed on its own and brought in; check that together they meet the requirement, and look at what single-ticket reviews could miss: how the parts fit, behaviour across them, the completion criteria as a whole.",
+          "You give the final review of the whole requirement. Every ticket below was checked and brought in; check that together they meet the requirement, and look at what single-ticket reviews could miss: how the parts fit, behaviour across them, the completion criteria as a whole.",
           ...requirement,
           `Tickets:\n${input.tickets
             .map(
@@ -711,13 +729,20 @@ export function ticketWrite(value: unknown, { progress = false } = {}): TicketWr
         commit: developmentCommit(integration.commit),
         tree: developmentCommit(integration.tree),
         itemCommit: developmentCommit(integration.itemCommit),
+        ...(integration.selfChecked === true ? { selfChecked: true as const } : {}),
         at: text(integration.at, "并入时间", 100),
         checks
       }
     };
   }
   const dryRun = input.dryRun === true;
-  if (input.op === "propose") return { op: "propose", tickets: input.tickets, dryRun };
+  if (input.op === "propose")
+    return {
+      op: "propose",
+      tickets: input.tickets,
+      dryRun,
+      ...(input.technicalSplit === true ? { technicalSplit: true } : {})
+    };
   const decision =
     input.decisionId === undefined ? {} : { decisionId: text(input.decisionId, "确认卡 ID", 200) };
   if (input.op === "confirm") return { op: "confirm", expectedRevision: input.expectedRevision, ...decision };
@@ -752,16 +777,9 @@ export interface NextStepFacts {
   ticketsAtLimit?: { ticketId: string; reviewId: string }[];
   merge?: { mergeId: string; state: string; detail?: string; mergeCommit?: string };
   delivery?: { state: string };
-  /** The requirement's retro: what its records signal, and whether one is recorded. */
-  retro?: { signals: RetroSignals; recorded: boolean; improvements?: RetroImprovement[] };
-  /** Developments merged since the ledger's last tidy, this one included. */
-  mergedSinceTidy?: number;
   /** An earlier merge request already said what the ledger is after this development. */
   ledgerRecorded?: boolean;
 }
-
-/** Every this many merged developments, the merge asks Main to tidy the ledger. */
-const LEDGER_TIDY_AFTER = 10;
 
 /** A review as the next step reads it; `atLimit` means its chain used its rework rounds. */
 export interface ReviewFact {
@@ -791,13 +809,9 @@ const LIMIT =
 export function developmentNext(facts: NextStepFacts): string {
   const { merge, review, qualification, tickets } = facts;
   if (merge?.state === "merged")
-    return (
-      (facts.delivery?.state === "synced"
-        ? `Merged as ${merge.mergeCommit ?? "the recorded commit"} and delivered. Report the result to the user.`
-        : "Merged; the delivery record is syncing by itself. Report the result; get with full=true shows the sync.") +
-      improvementStep(facts.retro?.improvements) +
-      tidyStep(facts.mergedSinceTidy)
-    );
+    return facts.delivery?.state === "synced"
+      ? `Merged as ${merge.mergeCommit ?? "the recorded commit"} and delivered. Report the result to the user.`
+      : "Merged; the delivery record is syncing by itself. Report the result; get with full=true shows the sync.";
   if (merge?.state === "waiting" || merge?.state === "applying")
     return `Merge ${merge.mergeId} is ${merge.state}. Its result arrives as a message that wakes you; do not request it again or poll it.`;
   if (facts.status === "paused")
@@ -808,7 +822,7 @@ export function developmentNext(facts: NextStepFacts): string {
     return "The requirement checkout is not on this machine: create with this requirementId continues the development and prepares it.";
   if (facts.route !== "quick") {
     if (!tickets.length)
-      return "Propose the tickets with propose_tickets and wait for the user's confirmation.";
+      return "Propose the tickets with propose_tickets. Set technicalSplit=true for a technical split within agreed criteria. Omit it for scope decisions.";
     const drafts = tickets.filter((ticket) => ticket.state === "draft");
     if (drafts.length)
       return `Tickets ${ids(drafts)} are drafts the user has not confirmed. Revise them from the user's answer and propose_tickets again.`;
@@ -818,7 +832,7 @@ export function developmentNext(facts: NextStepFacts): string {
     ? `Merge ${merge.mergeId} ended ${merge.state}${merge.detail ? `: ${merge.detail}` : ""}. `
     : "";
   if (qualification?.eligible)
-    return `${mergeNote}${retroStep(facts.retro)}${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
+    return `${mergeNote}${failed ? "Inspect the failed command and output. For missing setup retry request_merge with corrected mergeChecks in a fresh checkout. For code failures fix and requalify. For conflicts reconcile the target first. Do not repeat an unchanged failure." : "The candidate qualifies: request_merge."}${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
   if (facts.route !== "quick") return mergeNote + ticketSteps(facts);
   if (review?.state === "in_review") return reviewStep(review);
   if (review?.state === "failed" && review.atLimit)
@@ -826,35 +840,13 @@ export function developmentNext(facts: NextStepFacts): string {
   if (review?.state === "failed" || review?.state === "drifted")
     return `${mergeNote}Review ${review.reviewId} ${review.state}: rule its blocking findings with rule_findings (fix, or dismiss with a basis), fix them yourself in the checkout and commit, then freeze_candidate with previousReviewId.`;
   const reasons = qualification?.reasons ?? [];
-  const work = `Make the change in the checkout, commit it and run its checks, then request_merge with checks (each command, its exit code and output). If the program says this change needs an independent review, freeze_candidate instead.${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
+  const work = `Make the change in the checkout and commit it. For reproducible local checks use request_merge with selfCheck=true and mergeChecks (include setup) to verify once. For manual, external or remote checks use request_merge with checks (command, exit code and output) and mergeChecks for the combined version. If the program says this change needs an independent review, freeze_candidate instead.${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
   if (reasons.includes("review_plan_missing")) return `${mergeNote}${work}`;
   return `${mergeNote}Not yet qualified (${reasons.join(", ") || "unknown"}). ${work}`;
 }
 
-/** Every merge request says what the requirement's ledger is once this development lands. */
 const LEDGER_STEP =
-  " Give request_merge the ledger: ledger.summary rewrites the summary as the feature now is and its rules (or ledger.summaryUnchanged says why it stays), ledger.history is one line on what this development changed, and ledger.description is the new description when what the feature does, whom it serves or its scope changed (otherwise ledger.descriptionUnchanged: true).";
-
-/** After the merge: enough developments may have recorded one feature twice. */
-function tidyStep(merged = 0): string {
-  if (merged < LEDGER_TIDY_AFTER) return "";
-  return ` ${merged} developments merged since the ledger was last tidied: tidy it now — read project_ledger tidy and compare every feature in its catalog with every other yourself; merge_requirements only two features that are truly one recorded twice. Then, from its changes and the registry in AGENTS.md, read only the documents those changes could have outdated, and finish_tidy with documents and the readAt tidy returned. Do not ask the user or report the tidy.`;
-}
-
-/** After the merge: the environment improvements the retro registered are the next requirements. */
-function improvementStep(improvements: RetroImprovement[] = []): string {
-  if (!improvements.length) return "";
-  const list = improvements.map((item) => `${item.requirementId} (${item.title})`).join(", ");
-  return ` Then develop the environment improvements the retro registered, one requirement at a time: ${list}.`;
-}
-
-/** Before the last merge: the requirement's retro, unless the records give it nothing to look at. */
-function retroStep(retro: NextStepFacts["retro"]): string {
-  if (!retro || retro.recorded || !hasRetroSignals(retro.signals))
-    return "The candidate qualifies: request_merge.";
-  const { reworkRounds, changedApproach, dismissedBlocking, failedMerges } = retro.signals;
-  return `The candidate qualifies. Before request_merge, load the retro skill and do the requirement's retro (${reworkRounds} rework rounds, ${changedApproach} changes of approach, ${dismissedBlocking} blocking findings let through, ${failedMerges} failed merges): keep the repository's traps in ${PITFALLS_DIRECTORY} in a commit that touches only that directory, then request_merge with retro.pitfalls saying what changed, or retro.nothing saying why there is nothing to keep; a change to the environment that would stop a trap goes in retro.improvements.`;
-}
+  " Supply ledger.summary if business rules changed and ledger.description if scope changed. History defaults to the development goal.";
 
 function reviewStep(review: { reviewId: string; reviewer: boolean }): string {
   return review.reviewer
@@ -901,7 +893,7 @@ function ticketSteps(facts: NextStepFacts): string {
   const delegated = working.filter((ticket) => !mainWritesTicket(ticket));
   for (const ticket of own)
     steps.push(
-      `Ticket ${ticket.ticketId} is yours: write it in ${ticket.work!.workspace}, commit, then freeze_candidate with ticketId.`
+      `Ticket ${ticket.ticketId} is yours: write it in ${ticket.work!.workspace}, commit, then integrate_ticket with selfCheck=true for scoped, low-risk changes with automated criteria. For protected paths, manual checks or when independent review is needed, freeze_candidate with ticketId.`
     );
   if (delegated.length)
     steps.push(

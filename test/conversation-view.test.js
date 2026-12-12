@@ -2655,3 +2655,42 @@ test("createBackendFiles.hydrateImages supports root arrays and ignores stale as
     URL.revokeObjectURL = previousRevokeObjectURL;
   }
 });
+
+test("a folded Direct round exposes its latest result and opens an escaped diff", () => {
+  const { document, state, render } = fixture("direct-preview", "");
+  const messages = [user, { role: "assistant", timestamp: 3, content: "已预览" }];
+  for (const id of ["old", "latest"]) {
+    state.detail.runtimeEvents.push(
+      update("toolcall_end", 1, {
+        toolCall: { id, name: "project_development", arguments: { action: "preview_direct" } }
+      }),
+      {
+        type: "tool_execution_end",
+        toolCallId: id,
+        toolName: "project_development",
+        result: {
+          content: [],
+          details: {
+            direct: {
+              files: [id + ".txt"],
+              checks: [{ name: "test", exitCode: 0 }],
+              patch: "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-blue\n+<script>green</script>\n"
+            }
+          }
+        }
+      }
+    );
+  }
+  state.detail.runtime.active = false;
+  state.detail.task.status = "completed";
+  render(messages);
+  const preview = document.querySelector(".direct-preview");
+  assert.ok(preview, document.toString().slice(-1200));
+  assert.match(preview.textContent, /latest.txt/);
+  assert.doesNotMatch(preview.textContent, /old.txt/);
+  assert.match(preview.textContent, /自查通过/);
+  assert.equal(preview.querySelector(".diff-row"), null);
+  expandDetails(document, ".direct-preview .tool-details", render, messages);
+  assert.match(document.querySelector(".direct-preview .diff-row.is-add").textContent, /green/);
+  assert.equal(document.querySelector(".direct-preview script"), null);
+});

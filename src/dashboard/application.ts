@@ -6,6 +6,7 @@ import { createComposerService } from "./composer-service.js";
 import { createProjectFileIndex } from "../workspace/project-file-index.js";
 import { createAgentService } from "./agent-service.js";
 import { createMemoryService } from "./memory-service.js";
+import { closeDirect } from "./direct-workspace-service.js";
 import { createProjectDeletion } from "./project-deletion.js";
 import { createHistoryService } from "./history-service.js";
 import { createLinkPreviewService } from "./link-preview-service.js";
@@ -437,6 +438,7 @@ export function createDashboardApplication(options: {
       ? () => {}
       : (location: TaskLocation) => sessionTitles.afterRun(location);
   const runs = createDashboardRunService({
+    closeDirect: (projectId, taskId) => closeDirect({ developmentRoot }, projectId, taskId),
     onTurnSettled: nameConversation,
     onRunFinalized: async (location, runId, status) => {
       nameConversation(location);

@@ -194,6 +194,32 @@ function delegatedAgent(args, data, detail = {}) {
   };
 }
 
+function directPreview(draft, includeDetails) {
+  const checks = Array.isArray(draft.checks) ? draft.checks.filter(record) : [];
+  const files = Array.isArray(draft.files) ? draft.files.filter((file) => typeof file === "string") : [];
+  const passed = checks.length ? checks.every((c) => c.exitCode === 0) : draft.checksPassed;
+  const summary = passed === true ? ui("自查通过") : passed === false ? ui("自查失败") : ui("未提供验证结果");
+  const subject = files.length
+    ? files.slice(0, 2).join(" · ") + (draft.fileCount > 2 ? " …" : "")
+    : ui("没有改动");
+  const sections = includeDetails
+    ? [
+        { label: ui("工作目录"), text: draft.directory },
+        {
+          label: ui("验证结果"),
+          text: checks
+            .map((c) => [c.exitCode === 0 ? "✓" : "✗", c.name, c.command, c.output].filter(Boolean).join(" "))
+            .join("\n")
+        },
+        { label: ui("需要独立审查"), text: draft.reviewReason },
+        { label: ui("改动文件"), text: files.join("\n") },
+        { label: ui("改动预览"), text: draft.patch, diff: true },
+        { label: ui("预览已截断"), text: draft.truncated ? ui("完整改动保留在工作目录中") : "" }
+      ].filter((section) => typeof section.text === "string" && section.text)
+    : [];
+  return { subject, summary, sections };
+}
+
 /** Every returned field is plain text and must be escaped before HTML
  * insertion. No file/credential/network access occurs. A script's name never
  * proves its intended output exists. Optional timing requires actual evidence. */
@@ -229,7 +255,20 @@ export function presentToolCall(call = {}, options = {}) {
             ? ui("调用完成")
             : call.statusLabel || ui("调用中"));
   const description = command && typeof args.command === "string" ? describeCommand(args) : undefined;
-  const title = name === "run_tests" ? friendlyToolName(name) : description?.title || friendlyToolName(name);
+  const direct =
+    name === "project_development" && record(result.data.direct) ? result.data.direct : undefined;
+  const preview = direct && Array.isArray(direct.files) ? directPreview(direct, includeDetails) : undefined;
+  const directTitle =
+    name === "project_development" && (preview || args.action === "preview_direct")
+      ? ui("改动预览")
+      : direct
+        ? ui("准备临时工作树")
+        : name === "project_development" && args.action === "promote_direct"
+          ? ui("转入正式开发")
+          : undefined;
+  const title =
+    directTitle ||
+    (name === "run_tests" ? friendlyToolName(name) : description?.title || friendlyToolName(name));
   let subject = description ? toolPathLabel(description.subject, options) : argumentSubject(args, options);
   let summary = description?.summary || "";
   if (summary.startsWith("范围：")) summary = ui`范围：${toolPathLabel(summary.slice(3), options)}`;
@@ -262,19 +301,24 @@ export function presentToolCall(call = {}, options = {}) {
       ? undefined
       : measuredDuration(call, options);
   const durationLabel = durationText(durationMs);
-  const detailSections = includeDetails
-    ? [
-        { label: ui("参数"), text: technicalText(arguments_) },
-        { label: ui("返回结果"), text: result.technicalText }
-      ].filter((section) => section.text)
-    : [];
+  const detailSections =
+    preview?.sections ??
+    (includeDetails
+      ? [
+          { label: ui("参数"), text: technicalText(arguments_) },
+          { label: ui("返回结果"), text: result.technicalText }
+        ].filter((section) => section.text)
+      : []);
   return {
     title,
-    subject: concise(subject),
-    summary,
+    ...(name === "project_development" && (preview || args.action === "preview_direct")
+      ? { directPreview: true }
+      : {}),
+    subject: concise(preview?.subject ?? subject),
+    summary: preview?.summary ?? summary,
     status,
     statusLabel,
-    resultSummary: resultSummary(name, result.data, completed, status !== "completed"),
+    resultSummary: preview ? "" : resultSummary(name, result.data, completed, status !== "completed"),
     failureReason,
     durationMs,
     durationLabel,

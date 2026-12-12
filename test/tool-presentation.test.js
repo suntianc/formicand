@@ -604,3 +604,27 @@ test("plain text presentation can be safely escaped in summaries and disclosures
   assert.match(document.querySelector("pre").textContent, /onerror/);
   assert.ok(document.querySelector("span").textContent.includes(malicious));
 });
+
+test("Direct preview shows validation and a real diff without claiming success for a failed check", () => {
+  const patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new";
+  const call = {
+    name: "project_development",
+    completed: true,
+    arguments: { action: "preview_direct" },
+    rawResult: envelope({
+      direct: {
+        files: ["a"],
+        fileCount: 1,
+        patch,
+        checks: [{ name: "label", exitCode: 1, output: "mismatch" }]
+      }
+    })
+  };
+  const shown = presentToolCall(call);
+  assert.equal(shown.title, "改动预览");
+  assert.equal(shown.summary, "自查失败");
+  assert.equal(shown.subject, "a");
+  assert.equal(shown.detailSections.find((s) => s.diff).text, patch);
+  assert.match(shown.details, /mismatch/);
+  assert.equal(presentToolCall(call, { includeDetails: false }).detailSections.length, 0);
+});

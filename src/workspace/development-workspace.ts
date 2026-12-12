@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
-import { basename, dirname, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtemp, rm, mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
+import { join, basename, dirname, resolve, sep } from "node:path";
 import { utilityCommand } from "../platform/utility-command.js";
 import { promisify } from "node:util";
 import { isDocument } from "../domain/project-documents.js";
@@ -444,4 +445,36 @@ export async function prepareDevelopmentWorkspace(input: {
   }
   if (!(await developmentWorkspaceIsIntact(input)))
     throw invalid(`需求现场创建后无法确认分支 ${input.branch}（${input.directory}）`);
+}
+
+/** A disposable index shows new, non-ignored files without staging anything in Main's checkout. */
+export async function workingPreview(directory: string) {
+  const scratch = await mkdtemp(join(tmpdir(), "formicand-preview-"));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
+    await run(directory, ["read-tree", "HEAD"], env);
+    await run(directory, ["add", "--intent-to-add", "--", "."], env);
+    const args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
+    const files = (await run(directory, [...args, "--name-only", "-z", "HEAD", "--"], env)).stdout
+      .split("\0")
+      .filter(Boolean);
+    const limit = 24000;
+    let patch = "";
+    try {
+      if (files.length)
+        patch = (
+          await run(directory, [...args, "HEAD", "--", ...files.slice(0, 100)], {
+            ...env,
+            GIT_LITERAL_PATHSPECS: "1"
+          })
+        ).stdout;
+    } catch (error) {
+      if (!(error instanceof GitCommandError && error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"))
+        throw error;
+      return { files, patch: "", truncated: true };
+    }
+    return { files, patch: patch.slice(0, limit), truncated: files.length > 100 || patch.length > limit };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }

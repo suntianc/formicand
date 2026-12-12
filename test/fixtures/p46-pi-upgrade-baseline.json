@@ -811,6 +811,9 @@
           "action": {
             "type": "string",
             "enum": [
+              "direct",
+              "preview_direct",
+              "promote_direct",
               "create",
               "get",
               "query",
@@ -867,6 +870,12 @@
           },
           "reason": {
             "type": "string"
+          },
+          "technicalSplit": {
+            "type": "boolean"
+          },
+          "selfCheck": {
+            "type": "boolean"
           },
           "tickets": {
             "type": "array",
@@ -1156,8 +1165,7 @@
               "descriptionUnchanged": {
                 "type": "boolean"
               }
-            },
-            "required": ["history"]
+            }
           }
         },
         "required": ["action"],

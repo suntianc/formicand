@@ -1,7 +1,7 @@
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -154,7 +154,7 @@ test(
 );
 
 test(
-  "a requirement's last merge waits for its retro, and the retro's pitfalls commit merges with it",
+  "a corrected merge can retry directly, and explicit retros validate their pitfalls commit",
   { timeout: 180_000 },
   async (t) => {
     const dashboard = await startDashboard({ defaultProject: false });
@@ -211,34 +211,142 @@ test(
       for (;;) {
         const { view } = await tool.execute({
           action: "get",
-          developmentId: requested.merge.developmentId,
+          developmentId: requested.merge?.developmentId ?? requested.developmentId,
           full: true
         });
-        const merge = view.merges.find((entry) => entry.mergeId === requested.merge.mergeId);
+        const merge = requested.merge
+          ? view.merges.find((entry) => entry.mergeId === requested.merge.mergeId)
+          : view.merges.at(-1);
+        if (!merge) {
+          await delay(20);
+          continue;
+        }
         if (!["waiting", "applying"].includes(merge.state)) return { merge };
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     };
 
-    // Nothing in the records to look back on: the program records the retro itself.
+    // The execution backend verifies the exact combined commit once, and only for its own request.
+    const verified = await selfChecked("自查合入", "v1\n");
+    const once = join(root, "checks");
+    const request = { action: "request_merge", developmentId: verified.developmentId, selfCheck: true };
+    const failedVerification = await fixtureFetch(
+      dashboard.base + "/api/projects/" + project.projectId + "/merges",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...request,
+          action: "request",
+          checks: [{ name: "bad", command: "echo expected-error >&2; exit 5" }]
+        })
+      }
+    );
+    assert.equal(failedVerification.ok, false);
+    assert.match((await failedVerification.json()).error, /exit 5[\s\S]*expected-error/);
+    assert.equal(await readFile(join(directory, "list.txt"), "utf8"), "1\n");
+    // Switching the configured branch while verification runs must stop publication.
+    await git(directory, ["branch", "release"]);
+    const verifying = join(root, "started");
+    const resume = join(root, "resume");
+    const configUrl = "/api/projects/" + project.projectId + "/merge-config";
+    const changeTarget = fixtureFetch(dashboard.base + "/api/projects/" + project.projectId + "/merges", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...request,
+        action: "request",
+        checks: [
+          {
+            name: "wait",
+            command: `echo ready > "${verifying}"; for n in 1 2 3 4 5; do test -f "${resume}" && exit 0; sleep 1; done; exit 1`
+          }
+        ]
+      })
+    });
+    for (let i = 0; i < 100; i++) {
+      if (await readFile(verifying, "utf8").catch(() => false)) break;
+      await delay(30);
+    }
+    assert.equal(await readFile(verifying, "utf8"), "ready\n");
+    await post(configUrl, { repository: directory, targetBranch: "release" });
+    await writeFile(resume, "go");
+    assert.match((await (await changeTarget).json()).error, /合入配置已更改/);
+    assert.equal(await readFile(join(directory, "list.txt"), "utf8"), "1\n");
+    await post(configUrl, { repository: directory, targetBranch: "main" });
+    const combined = await settled(
+      await tool.execute({
+        ...request,
+        mergeChecks: [{ name: "once", command: `git rev-parse HEAD >> "${once}" && grep v1 list.txt` }],
+        ledger: { summary: "更新规则" }
+      })
+    );
+    assert.equal(combined.merge.state, "merged", JSON.stringify(combined));
+    assert.equal(combined.merge.acceptance.ledger.summary, "更新规则");
+    assert.deepEqual((await readFile(once, "utf8")).trim().split(/\s+/), [combined.merge.mergeCommit]);
+    // Advance the target during verification. Its new files must be included in a second run.
+    const ahead = await selfChecked("目标推进", "v2\n");
+    const advance = `if test ! -f upstream.txt; then echo up > "${directory}/upstream.txt" && git -C "${directory}" add upstream.txt && git -C "${directory}" commit -m upstream; fi; git rev-parse HEAD >> "${once}"; test -f upstream.txt && echo integrated || echo initial`;
+    const moved = await settled(
+      await tool.execute({
+        ...request,
+        developmentId: ahead.developmentId,
+        mergeChecks: [{ name: "advance", command: advance }]
+      })
+    );
+    assert.equal(moved.merge.state, "merged", JSON.stringify(moved));
+    assert.equal((await readFile(once, "utf8")).trim().split(/\s+/).length, 3);
+    assert.match(moved.merge.checks[0].output, /integrated/);
+    assert.equal(await readFile(join(directory, "upstream.txt"), "utf8"), "up\n");
+
+    // A command which changes tracked inputs on the second pass cannot approve the old tree.
+    const drift = await selfChecked("重跑漂移", "broken\n");
+    await git(directory, ["commit", "--allow-empty", "-m", "newer target"]);
+    const oldTarget = (await git(directory, ["rev-parse", "HEAD"])).stdout;
+    const rejected = await settled(
+      await tool.execute({
+        ...request,
+        developmentId: drift.developmentId,
+        mergeChecks: [
+          {
+            name: "drift",
+            command: `if test "$(git rev-parse HEAD)" != "$(git -C "${drift.checkout}" rev-parse HEAD)"; then echo rewritten > list.txt; fi`
+          }
+        ]
+      })
+    );
+    assert.equal(rejected.merge.state, "check_failed", JSON.stringify(rejected.merge));
+    assert.equal((await git(directory, ["rev-parse", "HEAD"])).stdout, oldTarget);
+    assert.match(rejected.merge.detail, /已跟踪/);
+
+    // A missing setup step can be fixed without repeating self-review, ledger or retro work.
     const quiet = await selfChecked("第一项", "1\n2\n");
-    const plain = await settled(
+    const attempt = await settled(
       await tool.execute({
         action: "request_merge",
         developmentId: quiet.developmentId,
         checks: quiet.checks,
-        basis: "小改动自检",
-        ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-        mergeChecks
+        mergeChecks: [{ name: "setup", command: "test -e .ready" }]
+      })
+    );
+    assert.equal(attempt.merge.state, "check_failed");
+    const plain = await settled(
+      await tool.execute({
+        action: "request_merge",
+        developmentId: quiet.developmentId,
+        mergeChecks: [{ name: "setup", command: "touch .ready && test -e .ready && rm .ready" }]
       })
     );
     assert.equal(plain.merge.state, "merged", JSON.stringify(plain.merge));
+    assert.equal(plain.merge.candidate.commit, attempt.merge.candidate.commit);
+    assert.equal(plain.merge.acceptance.retro.signals.failedMerges, 1);
+    assert.equal(plain.merge.acceptance.ledger.history, "第一项");
     assert.deepEqual(
       { outcome: plain.merge.acceptance.retro.outcome, auto: plain.merge.acceptance.retro.auto },
       { outcome: "nothing", auto: true }
     );
 
-    // A failed merge is a signal: the next request needs the requirement's retro.
+    // An explicit retro may still record pitfalls after a failure.
     const noisy = await selfChecked("第二项", "1\n2\n3\n");
     const failed = await settled(
       await tool.execute({
@@ -251,11 +359,8 @@ test(
     );
     assert.equal(failed.merge.state, "check_failed");
     const { next } = await tool.execute({ action: "get", developmentId: noisy.developmentId });
-    assert.match(next, /load the retro skill[^]*1 failed merges/);
-    await assert.rejects(
-      tool.execute({ action: "request_merge", developmentId: noisy.developmentId, mergeChecks }),
-      /合入前先复盘这个需求[^]*合入失败 1 次/
-    );
+    assert.doesNotMatch(next, /load the retro/);
+    assert.match(next, /mergeChecks/);
 
     // The retro writes its pitfalls on top of the approved version; only that directory may change.
     await mkdir(join(noisy.checkout, "docs", "pitfalls"), { recursive: true });
@@ -308,7 +413,7 @@ test(
     const { view } = await tool.execute({ action: "get", developmentId: noisy.developmentId, full: true });
     assert.equal(view.retro.outcome, "pitfalls", "the delivery shows the retro");
 
-    // The retro's environment improvement is a new requirement, and the next step after the merge.
+    // The retro's environment improvement stays in the backlog until requested.
     const [registered] = merged.merge.acceptance.retro.improvements;
     assert.equal(registered.title, improvement.title);
     const { requirement: created } = await post(
@@ -323,7 +428,7 @@ test(
       reference: `retro:${requirementIds.get("第二项")}`
     });
     const after = await tool.execute({ action: "get", developmentId: noisy.developmentId });
-    assert.match(
+    assert.doesNotMatch(
       after.next,
       new RegExp(`develop the environment improvements[^]*${registered.requirementId}`)
     );
@@ -353,15 +458,16 @@ test(
 
     // Anything outside the pitfalls after approval still voids it.
     const third = await selfChecked("第三项", "1\n2\n3\n4\n");
-    // The checks are recorded with the request even when it is refused for its missing ledger.
+    // A malformed ledger is refused after the self-check was bound to the exact candidate.
     await assert.rejects(
       tool.execute({
         action: "request_merge",
         developmentId: third.developmentId,
         checks: third.checks,
+        ledger: { summary: "invalid", summaryUnchanged: "invalid" },
         mergeChecks
       }),
-      /合入前更新这条需求的台账/
+      /summaryUnchanged/
     );
     await writeFile(join(third.checkout, "list.txt"), "changed after the self-check\n");
     await git(third.checkout, ["commit", "-am", "late change"]);

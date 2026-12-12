@@ -919,6 +919,11 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
   });
   deferCleanup(t, () => runtime.close());
   const gateway = await runtime.service();
+  await commit(
+    repo,
+    { "AGENTS.md": "## Independent review\n\n| Path | Reason |\n| --- | --- |\n| src/a.txt | API |\n" },
+    "protect a"
+  );
   const projectId = "project_main_ticket";
   await gateway.ensureProject({
     projectId,
@@ -976,6 +981,10 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
     /票的现场有未提交改动；提交后再冻结/
   );
   await commit(started.workspace, {}, "ticket 01");
+  await assert.rejects(
+    service.integrateTicket(projectId, { developmentId, ticketId: "01", selfCheck: true }),
+    /独立审查.*src\/a/
+  );
   let review = await service.startReview(projectId, "task-flow", { developmentId, ticketId: "01" });
   assert.equal(review.author, undefined, "Main wrote it: no Executor to continue");
   assert.equal(review.candidate.workspace, started.workspace);
@@ -1033,4 +1042,40 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
   // The dependent ticket can start now, in a checkout that already holds 01.
   const second = await service.startTicketForTask("task-flow", { developmentId, ticketId: "02" });
   assert.equal(await readFile(join(second.workspace, "src", "a.txt"), "utf8"), "a\nsecond\n");
+  await commit(second.workspace, { "src/b.txt": "b\n" }, "ticket 02");
+  const request = { developmentId, ticketId: "02", selfCheck: true };
+  assert.equal(
+    (await service.integrateTicket(projectId, { ...request, checks: [{ name: "fail", command: "false" }] }))
+      .integrated,
+    false
+  );
+  await service.writeTickets(projectId, developmentId, {
+    op: "propose",
+    technicalSplit: true,
+    tickets: [ticket("03", "src/c.txt")]
+  });
+  const third = await service.startTicketForTask("task-flow", { developmentId, ticketId: "03" });
+  await commit(third.workspace, { "src/c.txt": "c" }, "parallel");
+  // A self-checked ticket can resume even when its first parent came from sync_target.
+  await commit(repo, { "upstream.txt": "upstream\n" }, "advance");
+  assert.equal((await service.syncTarget(projectId, { developmentId })).synced, true);
+  await assert.rejects(
+    service.integrateTicket(projectId, {
+      ...request,
+      checks: [{ name: "dirty", command: "echo dirty >> src/b.txt" }]
+    }),
+    /改变了需求现场/
+  );
+  assert.equal((await service.tickets(projectId, developmentId)).tickets[1].state, "in_progress");
+  await git(development.workspace.directory, ["restore", "src/b.txt"]);
+  await assert.rejects(service.integrateTicket(projectId, { ...request, ticketId: "03" }), /未记录/);
+  const done = await service.integrateTicket(projectId, request);
+  assert.equal(await readFile(join(development.workspace.directory, "upstream.txt"), "utf8"), "upstream\n");
+  assert.equal(done.integrated, true);
+  const last = done.tickets.tickets[1];
+  assert.equal(last.integration.selfChecked, true);
+  assert.equal(last.integration.checks[0].exitCode, 0);
+  assert.deepEqual(last.reviewIds, []);
+  assert.equal((await service.integrateTicket(projectId, { ...request, ticketId: "03" })).integrated, true);
+  assert.match(await service.next(projectId, developmentId), /final review/);
 });

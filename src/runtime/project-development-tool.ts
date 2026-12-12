@@ -53,6 +53,9 @@ const TICKET_FIELDS = {
 } as const;
 
 const ACTIONS = [
+  "direct",
+  "preview_direct",
+  "promote_direct",
   "create",
   "get",
   "query",
@@ -102,7 +105,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     name: "project_development",
     label: "Project Development",
     description:
-      "The current project's requirement development records: create or continue one with its isolated Git checkout, propose tickets for the user to confirm, review a fixed candidate, merge it through the project's shared entry. Load the requirement-delivery skill before the first call: it says which parameters each action takes. Results are brief; get with full=true returns the whole record with its tickets, reviews, merges and delivery. Each result's next field is the step the program expects. The project and Task come from this conversation.",
+      "For small or iterative edits, direct opens this conversation's isolated checkout without a requirement. preview_direct shows its diff with checks. For formal delivery, create or continue one with its isolated Git checkout, split tickets when needed, review a fixed candidate, merge it through the project's shared entry. Load requirement-delivery for formal work: promote_direct accepts create fields and transfers the draft to Quick. Results are brief; get with full=true returns the whole record with its tickets, reviews, merges and delivery. Each result's next field is the step the program expects. The project and Task come from this conversation.",
     parameters: {
       type: "object",
       properties: {
@@ -117,6 +120,8 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         continues: STRING,
         expectedRevision: { type: "integer" },
         reason: STRING,
+        technicalSplit: { type: "boolean" },
+        selfCheck: { type: "boolean" },
         tickets: {
           type: "array",
           items: {
@@ -201,8 +206,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
             history: STRING,
             description: STRING,
             descriptionUnchanged: { type: "boolean" }
-          },
-          required: ["history"]
+          }
         }
       },
       required: ["action"],
@@ -246,6 +250,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     const { tickets: drafted } = await request({
       action: "write_tickets",
       op: "propose",
+      ...(input.technicalSplit === true ? { technicalSplit: true } : {}),
       developmentId,
       tickets: input.tickets
     });
@@ -322,6 +327,17 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     confirm?: ConfirmTickets
   ): Promise<Record<string, unknown>> {
     const action = typeof input.action === "string" ? input.action : "";
+    if (action === "direct") return request({ action });
+    if (action === "preview_direct") return request({ action, checks: input.checks });
+    if (action === "promote_direct")
+      return request({
+        action,
+        requirementId: input.requirementId,
+        request: input.request,
+        goal: input.goal,
+        completionCriteria: input.completionCriteria,
+        continues: input.continues
+      });
     if (action === "create") return create(request, input);
     if (action === "get")
       return input.full === true
@@ -367,6 +383,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         action,
         developmentId: input.developmentId,
         ticketId: input.ticketId,
+        ...(input.selfCheck === true ? { selfCheck: true } : {}),
         ...(input.mergeChecks === undefined ? {} : { checks: input.mergeChecks })
       });
 
@@ -416,6 +433,8 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       // Main's own checks go with the request: on the quick route they are
       // the review, recorded first so the program can refuse them when the
       // project's rules ask for an independent Reviewer.
+      if (input.selfCheck === true && input.checks !== undefined)
+        throw new Error("selfCheck 使用 mergeChecks，由执行后端记录结果，不再传 checks");
       if (input.checks !== undefined)
         await review({
           action: "plan",
@@ -427,6 +446,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       return merges({
         action: "request",
         developmentId: input.developmentId,
+        ...(input.selfCheck === true ? { selfCheck: true } : {}),
         ...(input.mergeChecks === undefined ? {} : { checks: input.mergeChecks }),
         ...(input.retro === undefined ? {} : { retro: input.retro }),
         ...(input.ledger === undefined ? {} : { ledger: input.ledger })
@@ -597,7 +617,7 @@ function briefDevelopment(value: Row): Row {
       "revision",
       "reason"
     ]),
-    ...(workspace ? { workspace: pick(workspace, ["state", "directory", "branch"]) } : {})
+    ...(workspace ? { workspace: pick(workspace, ["state", "directory", "branch", "error"]) } : {})
   };
 }
 

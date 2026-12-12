@@ -4,6 +4,7 @@ const TOOL_PARTIAL_INLINE_LIMIT = 1024;
 const DETAIL_TEXT_LIMIT = 1_500_000;
 
 const SHORT_ARG_KEYS = [
+  "action",
   "path",
   "filePath",
   "file_path",
@@ -136,6 +137,18 @@ function collectSummaryDetails(result: unknown): Record<string, unknown> {
         if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) {
           summary[key] = value;
         }
+        continue;
+      }
+      if (key === "direct" && allowExtraScalars && isRecord(value) && Array.isArray(value.files)) {
+        const checks = Array.isArray(value.checks) ? value.checks.filter(isRecord) : [];
+        summary.direct = {
+          files: value.files
+            .slice(0, 2)
+            .filter((file): file is string => typeof file === "string")
+            .map((file) => clipText(file, 120)),
+          fileCount: typeof value.fileCount === "number" ? value.fileCount : value.files.length,
+          ...(checks.length ? { checksPassed: checks.every((check) => check.exitCode === 0) } : {})
+        };
         continue;
       }
       if (key === "error") {
