@@ -1,9 +1,10 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { build } from "esbuild";
 
 /** The custom properties the rules for one selector in one of Formicand's stylesheets declare, in order. */
 async function declarations(file, selector) {
-  const css = await readFile(file, "utf8");
+  const css = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
   const head = `\n${selector} {\n`;
   const lines = [];
   for (let start = css.indexOf(head); start >= 0; start = css.indexOf(head, start + 1)) {
@@ -54,10 +55,18 @@ export async function windowPresets() {
 
 /**
  * What the window takes from Formicand so the two look alike: the tokens and
- * font, the provider presets and their logos.
+ * font, the scrolling behaviour, the provider presets and their logos.
  */
 export async function writeWindowAssets(target) {
   await writeFile(join(target, "tokens.css"), await windowTokens());
+  await copyFile("web/assets/styles/scrollbars.css", join(target, "scrollbars.css"));
+  await build({
+    entryPoints: ["web/assets/ui/scrollbars.js"],
+    bundle: true,
+    format: "iife",
+    globalName: "formicandScrollbars",
+    outfile: join(target, "scrollbars.js")
+  });
   await mkdir(join(target, "fonts"), { recursive: true });
   for (const file of ["InterVariable.woff2", "Inter-LICENSE.txt"])
     await copyFile(join("web/assets/fonts", file), join(target, "fonts", file));

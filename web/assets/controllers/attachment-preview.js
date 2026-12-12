@@ -25,6 +25,16 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
     previewId,
     sequence = 0;
   const viewer = createImageViewer(panel);
+  const coversCaption = (kind) => kind === "image" || kind === "loading";
+  function setKind(kind) {
+    const previous = panel.dataset.kind;
+    if (kind) panel.dataset.kind = kind;
+    else delete panel.dataset.kind;
+    if (coversCaption(previous) !== coversCaption(kind))
+      window.formicandDesktop
+        ?.setImagePreview?.(coversCaption(kind))
+        .catch((error) => console.warn("无法更新图片预览的窗口按钮", error));
+  }
   // An image is looked at, not dismissed by a stray click: the backdrop does
   // not close it (capture runs before the dialog's own backdrop listener).
   panel.addEventListener(
@@ -41,11 +51,12 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
     onClose() {
       sequence++;
       request?.abort();
+      setKind();
     }
   });
   function showFailure(current, message) {
     if (current !== sequence) return;
-    panel.dataset.kind = "file";
+    setKind("file");
     body.innerHTML = ui`<p class="attachment-preview-message" role="alert">${esc(message)} <span>可下载原文件查看。</span></p>`;
   }
   function watchImage(current) {
@@ -61,7 +72,7 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
     previewId = id;
     // Until the file says what it is, the preview shows only a quiet line; an
     // image then fills the screen on its own, anything else gets the card.
-    panel.dataset.kind = "loading";
+    setKind("loading");
     body.innerHTML = ui`<p class="attachment-preview-message" role="status">正在生成预览…</p>`;
     pages.hidden = true;
     const download = panel.querySelector("[data-preview-download]");
@@ -78,7 +89,7 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
       if (current !== sequence) return;
       panel.querySelector("#attachment-preview-title").textContent = preview.file.name;
       download.download = preview.file.name;
-      panel.dataset.kind = preview.file.kind === "image" ? "image" : "file";
+      setKind(preview.file.kind === "image" ? "image" : "file");
       if (preview.file.kind === "image") {
         const source = `/api/uploads/${encodeURIComponent(id)}`;
         body.innerHTML = mediaUrl
@@ -126,7 +137,7 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
     const link = panel.querySelector("[data-preview-download]");
     link.href = download || source;
     link.download = name;
-    panel.dataset.kind = "image";
+    setKind("image");
     const inline = source.startsWith("data:") || !mediaUrl;
     body.innerHTML = inline
       ? `<img src="${esc(source)}" alt="${esc(name)}" draggable="false" />`

@@ -272,7 +272,7 @@ function createWindow() {
   mainWindow.on("leave-full-screen", publishWindowState);
   mainWindow.on("focus", refreshApplicationIcon);
   mainWindow.webContents.on("did-finish-load", publishWindowState);
-  followNativeTheme(mainWindow, nativeTheme, mainWindowPolicy);
+  followNativeTheme(mainWindow, nativeTheme, mainWindowPolicy, trust);
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isDashboardUrl(url, selectedBackend?.url || backend?.url)) {
       event.preventDefault();
@@ -813,6 +813,8 @@ app.on("before-quit", (event) => {
     updateTrace?.mark("quit");
     await updateTrace?.flush();
     quitting = true;
+    // Electron cancels app.quit() if an image preview still has Close disabled.
+    if (mainWindowPolicy.titleBar === "overlay") mainWindow?.setClosable(true);
     app.quit();
   })().catch((error) => {
     // An update installed for this quit has stopped the backend; staying open would leave nothing working.

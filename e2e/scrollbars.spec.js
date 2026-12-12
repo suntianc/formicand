@@ -1,5 +1,51 @@
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { join } from "node:path";
+
+test("Queen on Windows scrolls the checked models independently of the model page", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 560 });
+  await page.addInitScript(() => {
+    window.chrome ??= {};
+    window.chrome.webview = {};
+  });
+  const model = { api: "openai-completions", baseUrl: "https://model.test/v1", model: "m0" };
+  const answers = {
+    "/api/status": { version: "1" },
+    "/api/devices": { devices: [] },
+    "/api/pairing": { code: "formicand-agent://test", host: {}, expiresAt: new Date(Date.now() + 60000) },
+    "/api/model": { model, hasKey: true, keyStore: "windows" },
+    "/api/model/list": { models: Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, name: `Model ${i}` })) }
+  };
+  await page.route("https://queen.test/**", (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname in answers) return route.fulfill({ json: answers[pathname] });
+    return route.fulfill({ path: join("dist/agent/window", pathname) });
+  });
+  await page.goto("https://queen.test/index.html");
+  await page.locator("#tab-model").click();
+  await page.locator("#list").click();
+  const models = page.locator("#models");
+  const form = page.locator("#model");
+  await expect(models.getByRole("option")).toHaveCount(40);
+  for (const area of [form, models]) {
+    expect(await area.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    expect(await area.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar-button").display)).toBe(
+      "none"
+    );
+    expect(await area.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar").width)).toBe("8px");
+  }
+  const visible = (area) =>
+    area.evaluate((node) => Number(getComputedStyle(node).getPropertyValue("--scroll-reveal")));
+  await models.scrollIntoViewIfNeeded();
+  await models.hover();
+  await page.mouse.wheel(0, 150);
+  await expect.poll(() => visible(models)).toBe(1);
+  expect(await visible(form)).toBe(0);
+  expect(await models.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => visible(models)).toBe(0);
+  await models.getByRole("option").nth(6).click();
+  await expect(page.locator("#model-name")).toHaveValue("m6");
+});
 
 const reveal = (page) =>
   page.evaluate(() =>

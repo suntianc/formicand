@@ -21,6 +21,13 @@ html[data-title-bar="inset"]:not([data-desktop-fullscreen="true"]) {
 }
 
 html[data-title-bar="overlay"]:not([data-desktop-fullscreen="true"]) {
+  & .attachment-preview {
+    -webkit-app-region: no-drag;
+  }
+  /* The disabled native close button still occupies its hit area. */
+  & .attachment-preview[data-kind="image"] .preview-tools {
+    top: calc(env(titlebar-area-height, 44px) + 12px);
+  }
   & .app-titlebar {
     max-width: env(titlebar-area-width, 100%);
     /* Windows fixes the title row's right edge at the caption buttons. */
