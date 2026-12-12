@@ -106,6 +106,17 @@ test("running conversation plays the ring and working ant in the desktop window 
         (await presentation()).some((layer) => layer.sprite && layer.frame !== antLayer.frame)
       )
       .toBe(true);
+    // A taller composer moves the fade over the drawing. Only the page can mask it.
+    await ant.evaluate((host) => {
+      const edge = host.closest(".chat-scroll").getBoundingClientRect().bottom;
+      host.style.top = `${edge - host.getBoundingClientRect().bottom - 38}px`;
+    });
+    const composer = page.locator("#conversation + .composer-wrap");
+    await composer.evaluate((node) => node.style.setProperty("margin-top", "22px"));
+    await expect(ant).not.toHaveAttribute("data-native-motion", "ant");
+    await composer.evaluate((node) => node.style.removeProperty("margin-top"));
+    await expect(ant).toHaveAttribute("data-native-motion", "ant");
+    await ant.evaluate((host) => host.style.removeProperty("top"));
     await ring.evaluate((host) => {
       const rect = host.getBoundingClientRect();
       const strip = document.createElement("div");

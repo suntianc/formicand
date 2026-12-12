@@ -1,0 +1,1700 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Formicand · 界面图标</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+        --sz: 32px;
+        --bg: #f9f9f7;
+        --ink: #222328;
+        --soft: #676871;
+        --surface: white;
+        --line: #dededc;
+        --faint: #ebebe9;
+      }
+      body.dark {
+        --bg: #141518;
+        --ink: #f6f6f4;
+        --soft: #b1b2bc;
+        --surface: #202126;
+        --line: #353639;
+        --faint: #27282c;
+        color-scheme: dark;
+      }
+      .defs {
+        position: absolute;
+        left: 0;
+        top: 0;
+        height: 0;
+        width: 0;
+        overflow: hidden;
+      }
+      .glyph {
+        width: var(--sz);
+        height: var(--sz);
+        stroke: currentColor;
+        stroke-width: 1.7;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 23px;
+        font-weight: 660;
+        letter-spacing: -0.8px;
+      }
+      .brand svg {
+        width: 31px;
+        height: 31px;
+      }
+
+      main {
+        max-width: 1250px;
+        margin: 0 auto;
+        padding: 0 clamp(20px, 5vw, 64px) 55px;
+      }
+      header,
+      .bar,
+      .controls,
+      header div:last-child {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding: 34px 0 24px;
+      }
+      header div:last-child {
+        font-size: 13px;
+        color: var(--soft);
+      }
+      .bar {
+        background: var(--bg);
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 14px 0;
+        border-block: 1px solid var(--line);
+        gap: 10px;
+      }
+      .controls {
+        gap: 10px;
+      }
+      input,
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: none;
+      }
+      input,
+      select,
+      #theme {
+        font-size: 14px;
+        padding: 9px 12px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+      }
+      input {
+        max-width: 100%;
+        width: 230px;
+      }
+      select,
+      button {
+        cursor: pointer;
+      }
+
+      section {
+        margin: 33px 0 10px;
+      }
+      h2 {
+        margin: 0 0 19px;
+        font-size: 17px;
+        font-weight: 590;
+        letter-spacing: 0.03em;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(max(98px, calc(var(--sz) + 48px)), 1fr));
+        gap: 8px;
+      }
+      .tile {
+        padding: 17px 0 13px;
+        border-radius: 15px;
+        background: var(--surface);
+        display: grid;
+        gap: 12px;
+        justify-items: center;
+      }
+      .tile:hover {
+        outline: 1px solid var(--soft);
+      }
+      .tile span {
+        display: flex;
+        align-items: center;
+        gap: 15px;
+      }
+      .tile small {
+        color: var(--soft);
+        font-size: 12px;
+      }
+      [hidden] {
+        display: none;
+      }
+
+      footer {
+        margin-top: 35px;
+        color: var(--soft);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <svg class="defs" aria-hidden="true">
+      <defs>
+        <symbol id="i-formicand-mark" viewBox="0 0 280 280">
+          <g fill="currentColor" transform="translate(8.082 8.082)">
+            <circle transform="translate(22.0817 22.0817)" cx="30.008" cy="30.008" r="30.008" />
+            <circle transform="translate(65.8663 65.8663)" cx="45.012" cy="45.012" r="45.012" />
+            <circle transform="translate(129.7018 129.7018)" cx="64.108" cy="64.108" r="64.108" />
+            <circle transform="translate(164.0747 5.9183)" cx="16.368" cy="16.368" r="16.368" />
+            <circle transform="translate(5.9183 164.0747)" cx="16.368" cy="16.368" r="16.368" />
+            <path
+              transform="translate(90.6209 28.1481)"
+              d="M-1.234 9.68l64.577-14.995 2.468 10.63-64.577 14.994z"
+            />
+            <path
+              transform="translate(144.5738 42.6695)"
+              d="M24.155 3.37l-19.864 25.296-8.582-6.739 19.863-25.297z"
+            />
+            <path
+              transform="translate(42.6695 144.5738)"
+              d="M28.666 4.291l-25.296 19.864-6.74-8.583 25.297-19.863z"
+            />
+            <path
+              transform="translate(48.1241 182.4564)"
+              d="M.424-5.44l72.252 5.631-.848 10.879-72.252-5.63z"
+            />
+          </g>
+        </symbol>
+        <symbol id="i-chat" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M12 2.5C5.9 2.5 1.5 6 1.5 11.4c0 2.6 1.1 4.6 3 6.2l-.8 3.3c-.2.8.5 1.3 1.2 1l4.8-2c.8.1 1.5.2 2.3.2 6.2 0 10.5-3.5 10.5-8.7S18.2 2.5 12 2.5ZM5.8 11.4a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0ZM9.85 11.4a1.55 1.55 0 1 0 3.1 0a1.55 1.55 0 1 0 -3.1 0ZM14.55 11.4a1.95 1.95 0 1 0 3.9 0a1.95 1.95 0 1 0 -3.9 0Z"
+          />
+        </symbol>
+        <symbol id="i-radar" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M20.8 9A9.3 9.3 0 1 1 15 3.2"
+            stroke="currentColor"
+            stroke-width="2.35"
+            fill="none"
+            opacity="0.58"
+          />
+          <path d="M9.4 9.7C11.5 7.6 18 7 20.5 3.5 17 6 16.4 12.5 14.3 14.6a3.47 3.47 0 1 1-4.9-4.9Z" />
+          <circle cx="19.75" cy="4.25" r="2.35" />
+        </symbol>
+        <symbol id="i-grid" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M2 7.6C2 4 4 2 7.6 2H9a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM22 16.4c0 3.6-2 5.6-5.6 5.6H15a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2Z"
+          />
+          <circle cx="17.5" cy="6.5" r="4.5" opacity="0.53" />
+          <rect x="2" y="13" width="9" height="9" rx="3" opacity="0.53" />
+        </symbol>
+        <symbol id="i-list-checks" viewBox="0 0 24 24">
+          <path d="M2.6 6.5 5.2 9 9.5 3.8M2.6 16.5 5.2 19 9.5 13.8" stroke-width="2.55" />
+          <path d="M13 6.5h8M13 16.5h5.5" stroke-width="2.8" opacity="0.65" />
+        </symbol>
+        <symbol id="i-activity" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="2" y="8.5" width="3.5" height="7" rx="1.75" opacity="0.55" />
+          <rect x="7.5" y="2" width="3.5" height="20" rx="1.75" />
+          <rect x="13" y="5.5" width="3.5" height="13" rx="1.75" opacity="0.75" />
+          <circle cx="20.25" cy="12" r="1.85" />
+        </symbol>
+        <symbol id="i-layers" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M10.3 2.4a4 4 0 0 1 3.4 0l8 3.9a1.2 1.2 0 0 1 0 2.2l-8 3.9a4 4 0 0 1-3.4 0l-8-3.9a1.2 1.2 0 0 1 0-2.2Z"
+          />
+          <path
+            d="m2.6 12.7 7.8 3.8a3.7 3.7 0 0 0 3.2 0l7.8-3.8"
+            stroke="currentColor"
+            stroke-width="2.3"
+            fill="none"
+            opacity="0.7"
+          />
+          <path
+            d="m2.6 17.4 7.8 3.8a3.7 3.7 0 0 0 3.2 0l7.8-3.8"
+            stroke="currentColor"
+            stroke-width="2.3"
+            fill="none"
+            opacity="0.42"
+          />
+        </symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 10.5V7q0-4 4-4h2.2c2.8 0 3 3 5.6 3H18q4 0 4 4v1Z" opacity="0.48" />
+          <path d="M2 9h17q3 0 3 3v4q0 5-5 5H6q-4 0-4-4Z" />
+        </symbol>
+        <symbol id="i-folder-open" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 17V7q0-4 4-4h2.2c2.8 0 3 3 5.6 3H17q3 0 3 2H9c-3 0-4.1 1.2-5 3.7Z" opacity="0.54" />
+          <path
+            d="M2.2 18.2 5.6 12q1-2 3.4-2h11.4q3.1 0 2 2.8l-2.1 5.3c-.8 2-2.1 2.9-4.5 2.9H4.2c-1.9 0-2.8-1.2-2-2.8Z"
+          />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.8 10.4a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0ZM4.2 10.4a6.2 6.2 0 1 0 12.4 0a6.2 6.2 0 1 0 -12.4 0Z"
+          />
+          <path d="M15 16.7 16.7 15l4.9 4a1.85 1.85 0 0 1-2.6 2.6Z" />
+          <circle cx="8.1" cy="8.3" r="1.65" opacity="0.55" />
+        </symbol>
+        <symbol id="i-square-pen" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M13.5 2.5H8q-6 0-6 6V16q0 6 6 6h7.5q6 0 6-6v-5.5L14 18l-7 1 1-7Z" opacity="0.46" />
+          <path d="m10 13 6.8-6.8 3 3-6.8 6.8-3.7.7Zm8.1-8.1 1.1-1.1a2.12 2.12 0 0 1 3 3l-1.1 1.1Z" />
+        </symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M11 4.6 13 2.5Q14.1 1.4 15.4 2.5l6.1 6.1q1.1 1.2 0 2.4l-2.1 2-1.9-.9-3.2 4.6c.8 2.4.2 4.1-1 5L2.3 10.7c1-1.3 2.9-1.8 5-1l4.6-3.2Z"
+          />
+          <path d="m7.6 16.4-5 5" stroke="currentColor" stroke-width="2.4" fill="none" opacity="0.6" />
+        </symbol>
+        <symbol id="i-panel-left" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 8q0-5 5-5h2v18H7q-5 0-5-5Z" />
+          <path d="M11 3h6q5 0 5 5v8q0 5-5 5h-6Z" opacity="0.42" />
+        </symbol>
+        <symbol id="i-panel-right" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M22 8q0-5-5-5h-2v18h2q5 0 5-5Z" />
+          <path d="M13 3H7Q2 3 2 8v8q0 5 5 5h6Z" opacity="0.42" />
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M9 3.2C9 .3 15 .3 15 3.2c0 1.7 1.7 2.7 3.2 1.9 2.6-1.5 5.6 3.7 3 5.2-1.5.8-1.5 2.6 0 3.4 2.6 1.5-.4 6.7-3 5.2-1.5-.8-3.2.2-3.2 1.9 0 3-6 3-6 0 0-1.7-1.7-2.7-3.2-1.9-2.6 1.5-5.6-3.7-3-5.2 1.5-.8 1.5-2.6 0-3.4-2.6-1.5.4-6.7 3-5.2C7.3 5.9 9 4.9 9 3.2ZM7.8 12a4.2 4.2 0 1 0 8.4 0a4.2 4.2 0 1 0 -8.4 0Z"
+          />
+        </symbol>
+        <symbol
+          id="i-messages-square"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          stroke="none"
+          fill-rule="evenodd"
+        >
+          <path
+            d="M7 5h6q5 0 5 5v5q0 3-3 3H9l-5 3q-1.5 1-1.5-1V10Q2.5 5 7 5ZM6.1 11.5a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0ZM10.6 11.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0Z"
+          />
+          <path d="M7.5 3Q9 1 12 1h5q5 0 5 5v9l-2-1.2V10q0-7-7-7Z" opacity="0.54" />
+        </symbol>
+        <symbol
+          id="i-message-circle-question"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          stroke="none"
+          fill-rule="evenodd"
+        >
+          <path
+            d="M12 2.5C5.9 2.5 1.5 6 1.5 11.4c0 2.6 1.1 4.6 3 6.2l-.8 3.3c-.2.8.5 1.3 1.2 1l4.8-2c.8.1 1.5.2 2.3.2 6.2 0 10.5-3.5 10.5-8.7S18.2 2.5 12 2.5ZM8 9c.3-5.2 8.8-5.2 8.2-.1-.2 2.3-3 2.3-3 4h-2.5c0-3 2.9-3 2.9-4.3 0-1.6-2.9-1.5-3 .4ZM10.7 15.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0Z"
+          />
+        </symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M3 17c-2.1 0-1.4-1.4-.4-2.5 1.6-1.8 1.8-3.6 2-6 1-8.7 13.8-8.7 14.8 0 .2 2.4.4 4.2 2 6 1 1.1 1.7 2.5-.4 2.5Z"
+          />
+          <path d="M8.5 19h7a3.5 3.5 0 0 1-7 0Z" opacity="0.57" />
+        </symbol>
+        <symbol id="i-inbox" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 12 5 5q1-2 3-2h8q2 0 3 2l3 7h-6l-2 2h-4l-2-2Z" opacity="0.5" />
+          <path d="M2 14h5l2 2h6l2-2h5v2q0 5-5 5H7q-5 0-5-5Z" />
+        </symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3 7h18M3 17h18" stroke="currentColor" stroke-width="2.6" fill="none" opacity="0.53" />
+          <circle cx="8" cy="7" r="4" />
+          <circle cx="16" cy="17" r="4" />
+        </symbol>
+        <symbol id="i-server" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M2 7q0-5 5-5h11q4 0 4 4v2q0 3-3 3H5q-3 0-3-3ZM5.25 6.6a1.55 1.55 0 1 0 3.1 0a1.55 1.55 0 1 0 -3.1 0Z"
+          />
+          <path
+            d="M22 17q0 5-5 5H6q-4 0-4-4v-2q0-3 3-3h14q3 0 3 3ZM5.25 17.4a1.55 1.55 0 1 0 3.1 0a1.55 1.55 0 1 0 -3.1 0Z"
+            opacity="0.57"
+          />
+        </symbol>
+        <symbol id="i-crown" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M2.1 7.2c3 .4 4.7 4.2 6.4 2.5L12 4l3.5 5.7c1.7 1.7 3.4-2.1 6.4-2.5L20 16q-.2 1-1.5 1h-13Q4.2 17 4 16Z"
+          />
+          <circle cx="2.7" cy="7" r="1.65" />
+          <circle cx="21.3" cy="7" r="1.65" />
+          <circle cx="12" cy="4" r="2.1" />
+          <rect x="5" y="19" width="14" height="2.5" rx="1.25" opacity="0.55" />
+        </symbol>
+        <symbol id="i-cpu" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M8 2v20M16 2v20M2 8h20M2 16h20"
+            stroke="currentColor"
+            stroke-width="2.4"
+            fill="none"
+            opacity="0.52"
+          />
+          <path
+            d="M4.5 10q0-5.5 5.5-5.5h5q4.5 0 4.5 4.5v5q0 5.5-5.5 5.5H9q-4.5 0-4.5-4.5ZM8.65 12a3.35 3.35 0 1 0 6.7 0a3.35 3.35 0 1 0 -6.7 0Z"
+          />
+          <circle cx="12" cy="12" r="1.5" opacity="0.48" />
+        </symbol>
+        <symbol id="i-bot" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M9.5 9C9.5 6 7 4 5 4M14.5 9C14.5 6 17 4 19 4"
+            stroke="currentColor"
+            stroke-width="2"
+            fill="none"
+          />
+          <circle cx="5" cy="4" r="1.9" />
+          <circle cx="19" cy="4" r="1.9" />
+          <path
+            d="M12 7C5.5 7 1.5 10.8 1.5 15.4 1.5 20 5.3 21.7 12 21.7S22.5 20 22.5 15.4C22.5 10.8 18.5 7 12 7ZM7 14a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1-3 0Zm7 0a1.5 1.5 0 0 1 3 0v2a1.5 1.5 0 0 1-3 0Z"
+          />
+        </symbol>
+        <symbol id="i-book-open" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M11 6C8.2 4 5.7 3.4 2.8 3.6c-1 0-1.3.6-1.3 1.5v12c0 .9.5 1.5 1.5 1.5 3.2 0 5.2.6 8 2.4Z"
+            opacity="0.55"
+          />
+          <path d="M13 6c2.8-2 5.3-2.6 8.2-2.4 1 0 1.3.6 1.3 1.5v12c0 .9-.5 1.5-1.5 1.5-3.2 0-5.2.6-8 2.4Z" />
+        </symbol>
+        <symbol id="i-plug" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="m12.5 7 4.3-4.3m.2 9 4.3-4.3M8 16l-5.3 5.3"
+            stroke="currentColor"
+            stroke-width="2.7"
+            fill="none"
+            opacity="0.62"
+          />
+          <path
+            d="m7.8 6.2 10 10a1.5 1.5 0 0 1-2.2 2.1l-.6-.6a6.15 6.15 0 0 1-8.7-8.7l-.6-.6a1.5 1.5 0 0 1 2.1-2.2Z"
+          />
+        </symbol>
+        <symbol id="i-brain" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M11 5C11 .8 5.1 1 5 5.6c-3.1.3-4.3 4.1-2.1 6.4C.4 14.9 2 18.7 5 18.7 5.7 23.4 11 22.8 11 19v-4.6q-3.6 0-4.8 2l-1.4-1.5q1.6-2.7 6.2-2.7Z"
+            opacity="0.58"
+          />
+          <path
+            d="M13 5c0-4.2 5.9-4 6 .6 3.1.3 4.3 4.1 2.1 6.4 2.5 2.9.9 6.7-2.1 6.7-.7 4.7-6 4.1-6 .3V12.1q4.6 0 6.2-2.7l-1.4-1.5q-1.2 2-4.8 2Z"
+          />
+        </symbol>
+        <symbol id="i-archive" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <rect x="1.5" y="3" width="21" height="5" rx="2" opacity="0.56" />
+          <path
+            d="M3.5 10h17v6q0 5.5-5.5 5.5H8q-4.5 0-4.5-4.5Zm5 3.8q0 1.2 1.2 1.2h4.6a1.2 1.2 0 0 0 0-2.4H9.7q-1.2 0-1.2 1.2Z"
+          />
+        </symbol>
+        <symbol id="i-team" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <circle cx="8.7" cy="7" r="4.4" />
+          <path d="M1 19c0-3.8 3-6.2 7.7-6.2s7.7 2.4 7.7 6.2c0 2.5-15.4 2.5-15.4 0Z" />
+          <path
+            d="M14.4 10.8a6.8 6.8 0 0 0 .9-6.1c7.7-2.1 7.8 8.4-.9 6.1Zm.6 1.8c5-.5 8 1.6 8 5.1 0 1.5-2 2-4.6 2.1q.5-4.5-3.4-7.2Z"
+            opacity="0.55"
+          />
+        </symbol>
+        <symbol id="i-wrench" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M21.5 7.8c1.4 5-2.4 9.1-7.4 8l-5.7 5.7c-3.9 3.9-9.7-2-5.8-5.8L8.3 10C7.1 4.8 11.5 1 16.5 2.5l-4 4 1.1 3.9 3.9 1ZM4.2 18.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0Z"
+          />
+        </symbol>
+        <symbol id="i-palette" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M12 2C5.8 2 1.5 6.7 1.5 12.4a9.6 9.6 0 0 0 10 9.6c2.8 0 3.6-1.6 2.4-3.8-1.4-2.6 1-3.2 4-3.2 3.4 0 4.6-1.9 4.6-4.4C22.5 5.8 17.2 2 12 2ZM4.65 12.6a1.35 1.35 0 1 0 2.7 0a1.35 1.35 0 1 0 -2.7 0ZM7 7.9a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0ZM12.35 7.1a1.95 1.95 0 1 0 3.9 0a1.95 1.95 0 1 0 -3.9 0Z"
+          />
+          <circle cx="18.5" cy="19.2" r="2.45" opacity="0.55" />
+        </symbol>
+        <symbol
+          id="i-monitor-smartphone"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          stroke="none"
+          fill-rule="evenodd"
+        >
+          <path d="M2 7q0-4 4-4h10q4 0 4 4H17q-4 0-4 4v5H6q-4 0-4-4Z" opacity="0.55" />
+          <path d="M6.5 19H12M9 16v3" stroke="currentColor" stroke-width="2.25" fill="none" opacity="0.55" />
+          <path
+            d="M15 12q0-3 3-3h2q3 0 3 3v7q0 3-3 3h-2q-3 0-3-3ZM17.9 18.8a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0 -2.2 0Z"
+          />
+        </symbol>
+        <symbol id="i-laptop" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3 9q0-5 5-5h9q4 0 4 4v8H3Z" opacity="0.55" />
+          <path d="M1 18h22q-.5 3-4 3H5q-3.5 0-4-3Z" />
+        </symbol>
+        <symbol id="i-sparkles" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M10.7 4c1.5 5.5 2.9 6.9 8 8.5q1.3.5 0 1c-5.1 1.6-6.5 3-8 8.5q-.5 1.3-1 0c-1.5-5.5-2.9-6.9-8-8.5q-1.3-.5 0-1C6.8 10.9 8.2 9.5 9.7 4q.5-1.3 1 0Z"
+          />
+          <path d="M18.5 1q1 3.5 4.5 4.5-3.5 1-4.5 4.5-1-3.5-4.5-4.5 3.5-1 4.5-4.5Z" opacity="0.58" />
+          <circle cx="19.5" cy="19.5" r="1.9" opacity="0.58" />
+        </symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.3 11C6.9 1.8 17.1 1.8 22.7 11q.7 1 0 2C17.1 22.2 6.9 22.2 1.3 13q-.7-1 0-2ZM7.65 12a4.35 4.35 0 1 0 8.7 0a4.35 4.35 0 1 0 -8.7 0Z"
+          />
+          <circle cx="12" cy="12" r="2.15" />
+        </symbol>
+        <symbol id="i-eye-off" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M9.5 4.5Q17 3 22.7 11q.7 1 0 2l-2.2 2.5ZM4 8l12 11C9 21 4 17 1.3 13q-.7-1 0-2Z"
+            opacity="0.62"
+          />
+          <path d="m3 3 18 18" stroke="currentColor" stroke-width="2.6" fill="none" />
+        </symbol>
+        <symbol id="i-scan-eye" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M3 7q0-4 4-4m10 0q4 0 4 4m0 10q0 4-4 4M7 21q-4 0-4-4"
+            stroke="currentColor"
+            stroke-width="2.4"
+            fill="none"
+            opacity="0.57"
+          />
+          <path d="M3 12Q12 .5 21 12 12 23.5 3 12ZM9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0Z" />
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M7 11V7.5a5 5 0 0 1 10 0V11"
+            stroke="currentColor"
+            stroke-width="2.65"
+            fill="none"
+            opacity="0.58"
+          />
+          <path
+            d="M3.5 14Q3.5 9 9 9h7q4.5 0 4.5 4.5V17q0 5-5.5 5H8q-4.5 0-4.5-4.5ZM10.8 16l-.3 2.8h3l-.3-2.8a2.1 2.1 0 1 0-2.4 0Z"
+          />
+        </symbol>
+        <symbol id="i-key-round" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M9 11.3a7 7 0 1 1 3.7 3.7L11 16.7H8.1v2.9l-2.6 2.6h-4v-3.8ZM14.85 7a2.15 2.15 0 1 0 4.3 0a2.15 2.15 0 1 0 -4.3 0Z"
+          />
+        </symbol>
+        <symbol id="i-shield-check" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M12 1.3c2.8 2 5.9 2.7 9.3 3.3 0 10.3-2.4 14.5-9.3 18.1C5.1 19.1 2.7 14.9 2.7 4.6 6.1 4 9.2 3.3 12 1.3ZM6.4 12l4.4 4.4 7.3-7.3-1.9-1.9-5.4 5.4-2.5-2.5Z"
+          />
+        </symbol>
+        <symbol id="i-unplug" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M4.5 11c-3.7 5 3.5 12.2 8.5 8.5ZM19.5 13C23.2 8 16 .8 11 4.5Z" />
+          <path
+            d="M2 22l3.6-3.6M22 2l-3.6 3.6M6.8 13.2l2.6-2.6m1.4 6.6 2.6-2.6M3 3l2.6 2.6M21 21l-2.6-2.6"
+            stroke="currentColor"
+            stroke-width="2.4"
+            fill="none"
+            opacity="0.62"
+          />
+        </symbol>
+        <symbol id="i-database" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3 6c0-5.5 18-5.5 18 0S3 11.5 3 6Z" />
+          <path d="M3 10q9 4.5 18 0v3.5c-4 3.8-14 3.8-18 0Z" opacity="0.7" />
+          <path d="M3 16q9 4.5 18 0v2c0 5.5-18 5.5-18 0Z" opacity="0.45" />
+        </symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M8.6 2.6Q5.5 6 5.5 11H2a10 10 0 0 1 6.6-8.4ZM2 13h3.5q0 5 3.1 8.4A10 10 0 0 1 2 13Zm13.4-10.4Q18.5 6 18.5 11H22a10 10 0 0 0-6.6-8.4ZM22 13h-3.5q0 5-3.1 8.4A10 10 0 0 0 22 13Z"
+            opacity="0.6"
+          />
+          <path d="M7.5 11q.5-7 4.5-9 4 2 4.5 9Zm0 2h9q-.5 7-4.5 9-4-2-4.5-9Z" />
+        </symbol>
+        <symbol id="i-wifi-off" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M2.3 9q1.5-1.5 3.4-2.3M11 5q6-.3 10.7 4M6 13q2-2 4-2.2"
+            stroke="currentColor"
+            stroke-width="2.65"
+            fill="none"
+            opacity="0.6"
+          />
+          <circle cx="12" cy="18" r="2.5" />
+          <path d="M3 3l18 18" stroke="currentColor" stroke-width="2.5" fill="none" />
+        </symbol>
+        <symbol id="i-git-branch" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M6 4v14q0-7 6-7 6 0 6-5"
+            stroke="currentColor"
+            stroke-width="2.55"
+            fill="none"
+            opacity="0.59"
+          />
+          <circle cx="6" cy="18.5" r="3.7" />
+          <circle cx="6" cy="4.5" r="2.75" />
+          <circle cx="18" cy="5.5" r="3.25" />
+        </symbol>
+        <symbol id="i-git-commit" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2.5 12h19" stroke="currentColor" stroke-width="2.65" fill="none" opacity="0.5" />
+          <circle cx="12" cy="12" r="6.3" />
+        </symbol>
+        <symbol id="i-flask" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M8 4h8v5l6 9q1.5 4-3.5 4h-13q-5 0-3.5-4l6-9Zm2.5 0v6l-3 4Q12 12 17 15l-3.5-5V4ZM10.5 17.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0Z"
+          />
+          <rect x="6.5" y="2" width="11" height="2.6" rx="1.3" opacity="0.6" />
+        </symbol>
+        <symbol id="i-gauge" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M3.6 18a9.6 9.6 0 1 1 16.8 0"
+            stroke="currentColor"
+            stroke-width="2.95"
+            fill="none"
+            opacity="0.52"
+          />
+          <path d="m9.8 12.8 7.8-5-3.1 8a3.1 3.1 0 1 1-4.7-3Z" />
+        </symbol>
+        <symbol id="i-send" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M2.8 10.5 20.9 2q1.9-.9 1.4 1.3l-5.6 17.6q-.7 2.1-2.2.4l-4.1-5.4 7.8-9.1-9.8 7.1-5.5-1.4q-2.3-.7-.1-2Z"
+          />
+          <path d="m8 16 3.1 4L7 22Z" opacity="0.55" />
+        </symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 7q0-5 5-5h6q4 0 4 4H11q-5 0-5 5v6q-4 0-4-4Z" opacity="0.49" />
+          <path d="M8 12q0-4 4-4h6q4 0 4 4v5q0 5-5 5h-5q-4 0-4-4Z" />
+        </symbol>
+        <symbol id="i-pencil" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M4 13.8 14.1 3.7l6.2 6.2L10.2 20 2 22Z" />
+          <path d="m15.6 2.2.3-.3q1.7-1.7 3.5.1L22 4.6q1.8 1.8.1 3.5l-.3.3Z" opacity="0.52" />
+        </symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M4.3 8.5h15.4L18.8 18q-.4 4-4.5 4H9.7q-4.1 0-4.5-4ZM8.5 12l.4 6h2l-.4-6Zm5 0-.4 6h2l.4-6Z"
+          />
+          <path
+            d="M3 5.5h18M9 5l1-2.5h4L15 5"
+            stroke="currentColor"
+            stroke-width="2.45"
+            fill="none"
+            opacity="0.65"
+          />
+        </symbol>
+        <symbol id="i-download" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 14q2-1.2 4 .8l1.6 2H16l2-2q2-2 4-.8v3q0 4.5-5 4.5H7Q2 21.5 2 17Z" opacity="0.5" />
+          <path
+            d="M12 2.7v11m-4.6-4.4 4.6 4.6 4.6-4.6"
+            stroke="currentColor"
+            stroke-width="2.65"
+            fill="none"
+          />
+        </symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 14q2-1.2 4 .8l1.6 2H16l2-2q2-2 4-.8v3q0 4.5-5 4.5H7Q2 21.5 2 17Z" opacity="0.5" />
+          <path d="M12 14V3m-4.6 4.4L12 2.8l4.6 4.6" stroke="currentColor" stroke-width="2.65" fill="none" />
+        </symbol>
+        <symbol id="i-save" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M2.5 8q0-5.5 5.5-5.5h7l6.5 6.4V17q0 4.5-4.5 4.5H7Q2.5 21.5 2.5 17Zm5-5.5v6h6v-6ZM8.75 15.3a3.25 3.25 0 1 0 6.5 0a3.25 3.25 0 1 0 -6.5 0Z"
+          />
+        </symbol>
+        <symbol id="i-external" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M3 8q0-5 5-5h3v2.6H8q-2.4 0-2.4 2.4v9q0 1.9 2 1.9h9q2 0 2-2V14H21v3q0 4.5-4.5 4.5h-9Q3 21.5 3 17Z"
+            opacity="0.57"
+          />
+          <path d="M10.4 13.6 20.8 3.2M14 3.2h6.8V10" stroke="currentColor" stroke-width="2.55" fill="none" />
+        </symbol>
+        <symbol id="i-link" viewBox="0 0 24 24">
+          <path
+            d="m12.7 6.1 2.1-2.2a4.1 4.1 0 0 1 5.8 5.8l-4 4q-1.6 1.6-3.7 1M11.3 17.9l-2.1 2.2a4.1 4.1 0 0 1-5.8-5.8l4-4q1.6-1.6 3.7-1"
+            stroke-width="2.35"
+          />
+          <path d="m8.9 15.1 6.2-6.2" stroke-width="2.55" opacity="0.58" />
+        </symbol>
+        <symbol id="i-paperclip" viewBox="0 0 24 24">
+          <path
+            d="m21.4 10.6-9.3 9.3a6 6 0 0 1-8.5-8.5l8.1-8.1a4 4 0 1 1 5.7 5.6l-8.1 8.2a2 2 0 0 1-2.9-2.9l7.2-7.1"
+            stroke-width="2.1"
+          />
+        </symbol>
+        <symbol id="i-history" viewBox="0 0 24 24">
+          <path d="M3.8 8.5a9 9 0 1 1-.4 6M3 3v6h6" stroke-width="2.4" />
+          <path d="M12 7v5l3.5 2.3" stroke-width="2.6" opacity="0.58" />
+        </symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24">
+          <path d="M3 10h11c4.7 0 7 2.8 7 8.5M8.8 4.2 3 10l5.8 5.8" stroke-width="2.65" />
+        </symbol>
+        <symbol id="i-rotate-ccw" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3.6 9a9 9 0 1 1 0 6" stroke="currentColor" stroke-width="2.6" fill="none" />
+          <path d="M2 10V3.6q0-1.8 1.4-.5L10 9.7q1.1 1.3-.7 1.3H3q-1 0-1-1Z" />
+        </symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24">
+          <path d="M3.4 9a9.1 9.1 0 0 1 17-1M21 3v6h-6" stroke-width="2.6" />
+          <path d="M20.6 15a9.1 9.1 0 0 1-17 1M3 21v-6h6" stroke-width="2.6" opacity="0.55" />
+        </symbol>
+        <symbol id="i-open-app" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M2 8q0-5 5-5h10q5 0 5 5v1H2ZM4.8 6.1a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0ZM8.8 6.1a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0Z"
+          />
+          <path d="M2 11h20v5q0 5-5 5H7q-5 0-5-5Z" opacity="0.49" />
+        </symbol>
+        <symbol id="i-apps" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="2" y="2" width="9" height="9" rx="3.5" />
+          <circle cx="17.5" cy="6.5" r="4.5" opacity="0.52" />
+          <rect x="2" y="13" width="9" height="9" rx="3.5" opacity="0.52" />
+          <path d="M17.5 14v7M14 17.5h7" stroke="currentColor" stroke-width="2.55" fill="none" />
+        </symbol>
+        <symbol id="i-boxes" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="m12 1 5 2.8v5.5L12 12 7 9.3V3.8Z" />
+          <path d="m6 11 5 2.8v5.4L6 22l-5-2.8v-5.4Z" opacity="0.5" />
+          <path d="m18 11 5 2.8v5.4L18 22l-5-2.8v-5.4Z" opacity="0.74" />
+        </symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24">
+          <path d="M4 12h16M12 4v16" stroke-width="2.75" />
+        </symbol>
+        <symbol id="i-minus" viewBox="0 0 24 24">
+          <path d="M4 12h16" stroke-width="2.75" />
+        </symbol>
+        <symbol id="i-close" viewBox="0 0 24 24">
+          <path d="m5.5 5.5 13 13m0-13-13 13" stroke-width="2.6" />
+        </symbol>
+        <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="4" cy="12" r="1.8" />
+          <circle cx="11.5" cy="12" r="2.25" />
+          <circle cx="19.5" cy="12" r="2.7" />
+        </symbol>
+        <symbol id="i-grip" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <circle cx="8.5" cy="5" r="1.9" opacity="0.62" />
+          <circle cx="15.5" cy="5" r="1.9" />
+          <circle cx="8.5" cy="12" r="2.05" opacity="0.62" />
+          <circle cx="15.5" cy="12" r="2.05" />
+          <circle cx="8.5" cy="19" r="2.1999999999999997" opacity="0.62" />
+          <circle cx="15.5" cy="19" r="2.1999999999999997" />
+        </symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="5" y="5" width="14" height="14" rx="3.8" />
+        </symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="4.5" y="3.5" width="5.5" height="17" rx="2.5" />
+          <rect x="14" y="3.5" width="5.5" height="17" rx="2.5" />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M5 5.5C5 3.2 6.6 2.1 8.8 3.2l11 6.4c2.3 1.3 2.3 3.5 0 4.8l-11 6.4C6.6 22 5 20.8 5 18.5Z" />
+        </symbol>
+        <symbol id="i-square" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M3 9q0-6 6-6h7q5 0 5 5v7q0 6-6 6H8q-5 0-5-5Zm2.5 0v7q0 2.5 2.5 2.5h7q3.5 0 3.5-3.5V8q0-2.5-2.5-2.5H9Q5.5 5.5 5.5 9Z"
+          />
+        </symbol>
+        <symbol id="i-share" viewBox="0 0 24 24">
+          <path d="M12 14V2.8m-4.8 4.6L12 2.8l4.8 4.6" stroke-width="2.6" />
+          <path d="M4 11v6q0 4 4 4h8q4 0 4-4v-6" stroke-width="2.4" opacity="0.56" />
+        </symbol>
+        <symbol id="i-command" viewBox="0 0 24 24">
+          <path
+            d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9"
+            stroke-width="2.4"
+          />
+        </symbol>
+        <symbol id="i-file" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M4 7q0-5 5-5h4v5q0 3 3 3h5v7q0 5-5 5H8q-4 0-4-4Z" />
+          <path d="M15 2.2 20.8 8H16q-1 0-1-1Z" opacity="0.52" />
+        </symbol>
+        <symbol id="i-file-text" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M4 7q0-5 5-5h4v5q0 3 3 3h5v7q0 5-5 5H8q-4 0-4-4ZM8 12h9v2H8Zm0 4h6v2H8Z" />
+          <path d="M15 2.2 20.8 8H16q-1 0-1-1Z" opacity="0.52" />
+        </symbol>
+        <symbol id="i-file-plus" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M4 7q0-5 5-5h4v5q0 3 3 3h5v7q0 5-5 5H8q-4 0-4-4ZM8 14h3v-3h2.5v3h3v2.5h-3v3H11v-3H8Z" />
+          <path d="M15 2.2 20.8 8H16q-1 0-1-1Z" opacity="0.52" />
+        </symbol>
+        <symbol id="i-file-code" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M4 7q0-5 5-5h4v5q0 3 3 3h5v7q0 5-5 5H8q-4 0-4-4ZM6.4 15l3.6-3.7 1.4 1.4L9.1 15l2.3 2.3-1.4 1.4Zm12 0-3.6-3.7-1.4 1.4 2.3 2.3-2.3 2.3 1.4 1.4Z"
+          />
+          <path d="M15 2.2 20.8 8H16q-1 0-1-1Z" opacity="0.52" />
+        </symbol>
+        <symbol id="i-file-archive" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M4 7q0-5 5-5h4v5q0 3 3 3h5v7q0 5-5 5H8q-4 0-4-4ZM8 2h2.5v3H8Zm2.5 3H13v3h-2.5ZM8 8h2.5v3H8Zm2.5 3H13v3h-2.5ZM8.45 17.6a2.05 2.05 0 1 0 4.1 0a2.05 2.05 0 1 0 -4.1 0Z"
+          />
+          <path d="M15 2.2 20.8 8H16q-1 0-1-1Z" opacity="0.52" />
+        </symbol>
+        <symbol id="i-table" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M2 8q0-5 5-5h10q5 0 5 5v1H2Z" />
+          <path d="M2 11h6v10H7q-5 0-5-5Zm8 0h12v4H10Zm0 6h12q-.5 4-5 4h-7Z" opacity="0.56" />
+        </symbol>
+        <symbol id="i-clipboard-paste" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M6 4v1q0 3 3 3h6q3 0 3-3V4q3 0 3 4v1h-8q-3 0-3 3v10H7q-4 0-4-4V8q0-4 3-4Z"
+            opacity="0.51"
+          />
+          <rect x="8" y="1.5" width="8" height="4.5" rx="2" />
+          <rect x="12" y="11" width="10" height="11" rx="2.7" />
+        </symbol>
+        <symbol id="i-image" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M2 9q0-6 6-6h9q5 0 5 5v9l-4.8-5.4q-1.5-1.6-3.1 0l-3.3 3.6-1.6-1.4q-1.2-1.2-2.5 0L2 18ZM5.8 8.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0Z"
+            opacity="0.56"
+          />
+          <path d="m2.5 20 5.4-5.1 3 3 4.8-5.3 5.8 6.7Q20 21 17 21H6q-2.8 0-3.5-1Z" />
+        </symbol>
+        <symbol id="i-image-plus" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M2 9q0-6 6-6h4v5q0 4 4 4h6v5l-4.4-3.8q-1.5-1.3-3 0l-3.8 3.1-1.6-1.6q-1.2-1.2-2.5 0l-4.7 4ZM5.5 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0Z"
+            opacity="0.55"
+          />
+          <path d="m2.8 20.5 5.1-4.3 2.8 2.8 5.4-4.4 5.5 5Q20 22 17 22H6q-2.2 0-3.2-1.5Z" />
+          <path d="M18.5 2v7m-3.5-3.5h7" stroke="currentColor" stroke-width="2.55" fill="none" />
+        </symbol>
+        <symbol id="i-code" viewBox="0 0 24 24">
+          <path d="m7 6-4.5 6L7 18M17 6l4.5 6-4.5 6" stroke-width="2.6" />
+          <path d="M14 4 10 20" stroke-width="2.45" opacity="0.55" />
+        </symbol>
+        <symbol id="i-terminal" viewBox="0 0 24 24">
+          <path d="m4 6 6.4 6L4 18" stroke-width="3" />
+          <path d="M13 18h7" stroke-width="3" opacity="0.56" />
+        </symbol>
+        <symbol
+          id="i-square-terminal"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          stroke="none"
+          fill-rule="evenodd"
+        >
+          <path
+            d="M1.5 9q0-6 6-6h10q5 0 5 5v7q0 6-6 6h-10q-5 0-5-5ZM5 8.8 8.4 12 5 15.2l1.7 1.7 5-4.9-5-4.9ZM12.5 15h6v2h-6Z"
+          />
+        </symbol>
+        <symbol id="i-text" viewBox="0 0 24 24">
+          <path d="M3 6h14M3 12h18" stroke-width="2.55" />
+          <path d="M3 18h10" stroke-width="2.55" opacity="0.55" />
+        </symbol>
+        <symbol id="i-wrap-text" viewBox="0 0 24 24">
+          <path d="M3 5h18M3 11.5h14a3.5 3.5 0 0 1 0 7h-4l2.3-2.3" stroke-width="2.35" />
+          <path d="M3 18.5h5" stroke-width="2.35" opacity="0.55" />
+        </symbol>
+        <symbol id="i-slides" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="1.5" y="2" width="21" height="3" rx="1.5" />
+          <path d="M3 7h18v6q0 4-4 4H7q-4 0-4-4Z" opacity="0.55" />
+          <path d="m7 21 5-4 5 4" stroke="currentColor" stroke-width="2.4" fill="none" />
+        </symbol>
+        <symbol id="i-package" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path d="M3 6 6.5 4 15 9l-3 1.8Zm5.5-3L12 1l9 5-4 2Z" opacity="0.52" />
+          <path d="M2.4 7.9 11 12.8v10l-8.6-5Z" opacity="0.73" />
+          <path d="m21.6 7.9-3.4 2V14l-2.3 1.4v-4.2L13 12.8v10l8.6-5Z" />
+        </symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24">
+          <path d="m14.8 5.5-5.6 5.4q-1.1 1.1 0 2.2l5.6 5.4" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24">
+          <path d="m9.2 5.5 5.6 5.4q1.1 1.1 0 2.2l-5.6 5.4" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-chevron-down" viewBox="0 0 24 24">
+          <path d="m5.5 9.2 5.4 5.6q1.1 1.1 2.2 0l5.4-5.6" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-chevron-up" viewBox="0 0 24 24">
+          <path d="m5.5 14.8 5.4-5.6q1.1-1.1 2.2 0l5.4 5.6" stroke-width="2.7" />
+        </symbol>
+        <symbol id="i-chevrons-up-down" viewBox="0 0 24 24">
+          <path d="m7 8.5 4-4q1-1 2 0l4 4M7 15.5l4 4q1 1 2 0l4-4" stroke-width="2.55" />
+        </symbol>
+        <symbol id="i-arrow-left" viewBox="0 0 24 24">
+          <path d="M20.5 12H4m7.3-7.3L4.2 11q-1.2 1 0 2l7.1 6.3" stroke-width="2.55" />
+        </symbol>
+        <symbol id="i-arrow-right" viewBox="0 0 24 24">
+          <path d="M3.5 12H20m-7.3-7.3 7.1 6.3q1.2 1 0 2l-7.1 6.3" stroke-width="2.55" />
+        </symbol>
+        <symbol id="i-arrow-up" viewBox="0 0 24 24">
+          <path d="M12 20.5V4m-7.2 7.3L11 4.2q1-1.2 2 0l6.2 7.1" stroke-width="2.85" />
+        </symbol>
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+          <path d="M5.3 18.7 18.6 5.4M8 5.4h9q1.6 0 1.6 1.6v9" stroke-width="2.6" />
+        </symbol>
+        <symbol id="i-switch" viewBox="0 0 24 24">
+          <path d="M3 7h17l-4.5-4.2" stroke-width="2.6" />
+          <path d="M21 17H4l4.5 4.2" stroke-width="2.6" opacity="0.53" />
+        </symbol>
+        <symbol id="i-loader" stroke-width="2.6" viewBox="0 0 24 24">
+          <path d="M21 12a9 9 0 1 1-9-9" />
+          <circle cx="18.35" cy="5.65" r="2" fill="currentColor" stroke="none" />
+        </symbol>
+        <symbol id="i-check" stroke-width="2.6" viewBox="0 0 24 24">
+          <path d="M3.5 12.25 9.25 18 20.5 6.25" />
+        </symbol>
+        <symbol id="i-circle-check" stroke-width="2.6" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9.25" />
+          <path d="M8 12.2 10.8 15l5.4-5.5" />
+        </symbol>
+        <symbol id="i-circle-alert" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.75 12a10.25 10.25 0 1 0 20.5 0a10.25 10.25 0 1 0 -20.5 0ZM10.5 7q0-1.3 1.5-1.3T13.5 7l-.4 6h-2.2ZM10.45 16.5a1.55 1.55 0 1 0 3.1 0a1.55 1.55 0 1 0 -3.1 0Z"
+          />
+        </symbol>
+        <symbol id="i-circle-x" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.75 12a10.25 10.25 0 1 0 20.5 0a10.25 10.25 0 1 0 -20.5 0ZM6.6 8.4l1.8-1.8 3.6 3.6 3.6-3.6 1.8 1.8-3.6 3.6 3.6 3.6-1.8 1.8-3.6-3.6-3.6 3.6-1.8-1.8 3.6-3.6Z"
+          />
+        </symbol>
+        <symbol
+          id="i-triangle-alert"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          stroke="none"
+          fill-rule="evenodd"
+        >
+          <path
+            d="M9.7 4a2.6 2.6 0 0 1 4.6 0l8.1 13.6c1.1 2.1.4 3.9-2.3 3.9H3.9c-2.7 0-3.4-1.8-2.3-3.9ZM10.6 9.5q0-1.3 1.4-1.3t1.4 1.3l-.3 5h-2.2ZM10.55 17.6a1.45 1.45 0 1 0 2.9 0a1.45 1.45 0 1 0 -2.9 0Z"
+          />
+        </symbol>
+        <symbol id="i-ban" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.75 12a10.25 10.25 0 1 0 20.5 0a10.25 10.25 0 1 0 -20.5 0ZM4.45 12a7.55 7.55 0 1 0 15.1 0a7.55 7.55 0 1 0 -15.1 0Z"
+          />
+          <path d="M5.7 5.7 18.3 18.3" stroke="currentColor" stroke-width="2.6" fill="none" />
+        </symbol>
+        <symbol id="i-info" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.75 12a10.25 10.25 0 1 0 20.5 0a10.25 10.25 0 1 0 -20.5 0ZM10.4 7.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0ZM10.7 11h2.6v7h-2.6Z"
+          />
+        </symbol>
+        <symbol id="i-help" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.75 12a10.25 10.25 0 1 0 20.5 0a10.25 10.25 0 1 0 -20.5 0ZM7.7 9c0-5.1 8.6-5.1 8.6-.4 0 3.1-3 3.2-3 5.3h-2.6c0-3.2 3-3.4 3-5.2 0-1.7-3.4-1.7-3.4.3ZM10.5 17.2a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0Z"
+          />
+        </symbol>
+        <symbol id="i-zoom-in" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.8 10.4a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0ZM4.05 10.4a6.35 6.35 0 1 0 12.7 0a6.35 6.35 0 1 0 -12.7 0Z"
+          />
+          <path d="M15 16.7 16.7 15l4.9 4a1.85 1.85 0 0 1-2.6 2.6Z" />
+          <path d="M7.4 10.4h6m-3-3v6" stroke="currentColor" stroke-width="2.1" fill="none" />
+        </symbol>
+        <symbol id="i-zoom-out" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.8 10.4a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0ZM4.05 10.4a6.35 6.35 0 1 0 12.7 0a6.35 6.35 0 1 0 -12.7 0Z"
+          />
+          <path d="M15 16.7 16.7 15l4.9 4a1.85 1.85 0 0 1-2.6 2.6Z" />
+          <path d="M7.4 10.4h6" stroke="currentColor" stroke-width="2.1" fill="none" />
+        </symbol>
+        <symbol id="i-focus" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path
+            d="M3 8q0-5 5-5m8 0q5 0 5 5m0 8q0 5-5 5M8 21q-5 0-5-5"
+            stroke="currentColor"
+            stroke-width="2.5"
+            fill="none"
+            opacity="0.61"
+          />
+          <circle cx="12" cy="12" r="4.55" />
+        </symbol>
+        <symbol id="i-fit" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" stroke="currentColor" stroke-width="2.4" fill="none" />
+          <rect x="7" y="7" width="10" height="10" rx="3" opacity="0.47" />
+        </symbol>
+        <symbol id="i-cube" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M3.2 6 12 1l8.8 5-8.8 5Z" opacity="0.49" />
+          <path d="M2.4 7.9 11 12.8v10l-8.6-5Z" opacity="0.73" />
+          <path d="m21.6 7.9-8.6 4.9v10l8.6-5Z" />
+        </symbol>
+        <symbol id="i-cylinder" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M4 6C4 .4 20 .4 20 6S4 11.6 4 6Z" opacity="0.55" />
+          <path d="M4 10q8 4.4 16 0v8c0 5.6-16 5.6-16 0Z" />
+        </symbol>
+        <symbol id="i-sphere" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M1.75 12a10.25 10.25 0 1 0 20.5 0a10.25 10.25 0 1 0 -20.5 0ZM5.75 8.4a2.65 2.65 0 1 0 5.3 0a2.65 2.65 0 1 0 -5.3 0Z"
+          />
+        </symbol>
+        <symbol id="i-front" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="1.5" y="5" width="21" height="14" rx="4" />
+        </symbol>
+        <symbol id="i-top" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="m10 2.5q2-1.7 4 0l7.4 7.4q2 2.1 0 4.2L14 21.5q-2 1.7-4 0l-7.4-7.4q-2-2.1 0-4.2Z" />
+        </symbol>
+        <symbol id="i-move" viewBox="0 0 24 24">
+          <path
+            d="M12 2v20M2 12h20M9 5l3-3 3 3m-6 14 3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"
+            stroke-width="2.15"
+          />
+        </symbol>
+        <symbol id="i-rotate" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M20.4 9a9 9 0 1 0 0 6" stroke="currentColor" stroke-width="2.6" fill="none" />
+          <path d="M22 10V3.6q0-1.8-1.4-.5L14 9.7q-1.1 1.3.7 1.3H21q1 0 1-1Z" />
+        </symbol>
+        <symbol id="i-select" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M2 4q-.7-2.7 2-2l17.5 7.7q2.3 1.2-.2 2L14 14l-2.3 7.3q-.8 2.5-2 .2Z" />
+        </symbol>
+        <symbol id="i-timer" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <rect x="8" y="1" width="8" height="2.5" rx="1.25" opacity="0.58" />
+          <path
+            fill-rule="evenodd"
+            d="M3 14a9 9 0 1 1 18 0 9 9 0 1 1-18 0Zm7 0a2 2 0 1 0 3.6-1.2L12 8l-1.6 4.8q-.4.5-.4 1.2Z"
+          />
+        </symbol>
+        <symbol id="i-timer-off" stroke-width="2.6" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            opacity="0.6"
+            d="M8 5.9a9 9 0 0 1 12.1 12.1ZM4.6 8.7l12.7 12.7A9 9 0 0 1 4.6 8.7Z"
+          />
+          <path d="M9.5 2.25h5M2.5 3.5l17.75 17.75" />
+        </symbol>
+        <symbol id="i-smartphone" viewBox="0 0 24 24" fill="currentColor" stroke="none" fill-rule="evenodd">
+          <path
+            d="M5 6q0-5 5-5h4q5 0 5 5v12q0 5-5 5h-4q-5 0-5-5Zm4 12.5q0 1 1 1h4a1 1 0 0 0 0-2h-4q-1 0-1 1Z"
+          />
+        </symbol>
+        <symbol id="i-tablet" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+          <path d="M1 9q0-5 5-5h10v16H6q-5 0-5-5Z" opacity="0.55" />
+          <path
+            fill-rule="evenodd"
+            d="M18 4q5 0 5 5v6q0 5-5 5Zm1.2 8a1.25 1.25 0 1 0 2.5 0 1.25 1.25 0 1 0-2.5 0Z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <main>
+      <header>
+        <div class="brand">
+          <svg aria-hidden="true"><use href="#i-formicand-mark" /></svg>Formicand
+        </div>
+        <div>界面图标 <span id="count">126 / 126</span></div>
+      </header>
+      <div class="bar">
+        <input id="search" type="search" placeholder="搜索名称或英文标识" aria-label="搜索图标" />
+        <div class="controls">
+          <select aria-label="图标尺寸" id="size">
+            <option value="14">14 px</option>
+            <option value="16">16 px</option>
+            <option value="18">18 px</option>
+            <option value="20">20 px</option>
+            <option value="24">24 px</option>
+            <option value="32" selected>32 px</option>
+            <option value="48">48 px</option>
+            <option value="64">64 px</option>
+            <option value="96">96 px</option>
+          </select>
+          <button id="theme" aria-pressed="false">深色</button>
+        </div>
+      </div>
+      <section>
+        <h2>工作与观测</h2>
+        <div class="grid">
+          <button class="tile" data-name="chat" title="下载 chat.svg" aria-label="下载 工作 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-chat" /></svg></span
+            ><small>工作</small></button
+          ><button class="tile" data-name="radar" title="下载 radar.svg" aria-label="下载 观测 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-radar" /></svg></span
+            ><small>观测</small></button
+          ><button class="tile" data-name="grid" title="下载 grid.svg" aria-label="下载 总览 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-grid" /></svg></span
+            ><small>总览</small></button
+          ><button
+            class="tile"
+            data-name="list-checks"
+            title="下载 list-checks.svg"
+            aria-label="下载 需求 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-list-checks" /></svg></span
+            ><small>需求</small></button
+          ><button class="tile" data-name="activity" title="下载 activity.svg" aria-label="下载 运行 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-activity" /></svg></span
+            ><small>运行</small></button
+          ><button class="tile" data-name="layers" title="下载 layers.svg" aria-label="下载 范围 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-layers" /></svg></span
+            ><small>范围</small></button
+          ><button class="tile" data-name="folder" title="下载 folder.svg" aria-label="下载 项目 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-folder" /></svg></span
+            ><small>项目</small></button
+          ><button
+            class="tile"
+            data-name="folder-open"
+            title="下载 folder-open.svg"
+            aria-label="下载 打开项目 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-folder-open" /></svg></span
+            ><small>打开项目</small></button
+          ><button class="tile" data-name="search" title="下载 search.svg" aria-label="下载 搜索 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-search" /></svg></span
+            ><small>搜索</small></button
+          ><button
+            class="tile"
+            data-name="square-pen"
+            title="下载 square-pen.svg"
+            aria-label="下载 新会话 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-square-pen" /></svg></span
+            ><small>新会话</small></button
+          ><button class="tile" data-name="pin" title="下载 pin.svg" aria-label="下载 置顶 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-pin" /></svg></span
+            ><small>置顶</small></button
+          ><button class="tile" data-name="panel-left" title="下载 panel-left.svg" aria-label="下载 左栏 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-panel-left" /></svg></span
+            ><small>左栏</small></button
+          ><button
+            class="tile"
+            data-name="panel-right"
+            title="下载 panel-right.svg"
+            aria-label="下载 右栏 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-panel-right" /></svg></span
+            ><small>右栏</small></button
+          ><button class="tile" data-name="settings" title="下载 settings.svg" aria-label="下载 设置 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-settings" /></svg></span
+            ><small>设置</small></button
+          ><button
+            class="tile"
+            data-name="messages-square"
+            title="下载 messages-square.svg"
+            aria-label="下载 多条会话 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-messages-square" /></svg></span
+            ><small>多条会话</small></button
+          ><button
+            class="tile"
+            data-name="message-circle-question"
+            title="下载 message-circle-question.svg"
+            aria-label="下载 待回答 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-message-circle-question" /></svg></span
+            ><small>待回答</small></button
+          ><button class="tile" data-name="bell" title="下载 bell.svg" aria-label="下载 通知 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-bell" /></svg></span
+            ><small>通知</small></button
+          ><button class="tile" data-name="inbox" title="下载 inbox.svg" aria-label="下载 收件箱 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-inbox" /></svg></span
+            ><small>收件箱</small>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2>设置与连接</h2>
+        <div class="grid">
+          <button class="tile" data-name="sliders" title="下载 sliders.svg" aria-label="下载 通用 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-sliders" /></svg></span
+            ><small>通用</small></button
+          ><button class="tile" data-name="server" title="下载 server.svg" aria-label="下载 节点连接 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-server" /></svg></span
+            ><small>节点连接</small></button
+          ><button class="tile" data-name="crown" title="下载 crown.svg" aria-label="下载 Queen SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-crown" /></svg></span
+            ><small>Queen</small></button
+          ><button class="tile" data-name="cpu" title="下载 cpu.svg" aria-label="下载 模型 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-cpu" /></svg></span
+            ><small>模型</small></button
+          ><button class="tile" data-name="bot" title="下载 bot.svg" aria-label="下载 Agent SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-bot" /></svg></span
+            ><small>Agent</small></button
+          ><button class="tile" data-name="book-open" title="下载 book-open.svg" aria-label="下载 技能 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-book-open" /></svg></span
+            ><small>技能</small></button
+          ><button class="tile" data-name="plug" title="下载 plug.svg" aria-label="下载 MCP SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-plug" /></svg></span
+            ><small>MCP</small></button
+          ><button class="tile" data-name="brain" title="下载 brain.svg" aria-label="下载 记忆 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-brain" /></svg></span
+            ><small>记忆</small></button
+          ><button class="tile" data-name="archive" title="下载 archive.svg" aria-label="下载 归档 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-archive" /></svg></span
+            ><small>归档</small></button
+          ><button class="tile" data-name="team" title="下载 team.svg" aria-label="下载 成员与通道 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-team" /></svg></span
+            ><small>成员与通道</small></button
+          ><button class="tile" data-name="wrench" title="下载 wrench.svg" aria-label="下载 工具 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-wrench" /></svg></span
+            ><small>工具</small></button
+          ><button class="tile" data-name="palette" title="下载 palette.svg" aria-label="下载 个性化 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-palette" /></svg></span
+            ><small>个性化</small></button
+          ><button
+            class="tile"
+            data-name="monitor-smartphone"
+            title="下载 monitor-smartphone.svg"
+            aria-label="下载 多设备 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-monitor-smartphone" /></svg></span
+            ><small>多设备</small></button
+          ><button class="tile" data-name="laptop" title="下载 laptop.svg" aria-label="下载 本机 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-laptop" /></svg></span
+            ><small>本机</small></button
+          ><button class="tile" data-name="sparkles" title="下载 sparkles.svg" aria-label="下载 智能 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-sparkles" /></svg></span
+            ><small>智能</small></button
+          ><button class="tile" data-name="eye" title="下载 eye.svg" aria-label="下载 查看 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-eye" /></svg></span
+            ><small>查看</small></button
+          ><button class="tile" data-name="eye-off" title="下载 eye-off.svg" aria-label="下载 隐藏 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-eye-off" /></svg></span
+            ><small>隐藏</small></button
+          ><button class="tile" data-name="scan-eye" title="下载 scan-eye.svg" aria-label="下载 审查 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-scan-eye" /></svg></span
+            ><small>审查</small></button
+          ><button class="tile" data-name="lock" title="下载 lock.svg" aria-label="下载 锁定 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-lock" /></svg></span
+            ><small>锁定</small></button
+          ><button class="tile" data-name="key-round" title="下载 key-round.svg" aria-label="下载 密钥 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-key-round" /></svg></span
+            ><small>密钥</small></button
+          ><button
+            class="tile"
+            data-name="shield-check"
+            title="下载 shield-check.svg"
+            aria-label="下载 信任 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-shield-check" /></svg></span
+            ><small>信任</small></button
+          ><button class="tile" data-name="unplug" title="下载 unplug.svg" aria-label="下载 断开 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-unplug" /></svg></span
+            ><small>断开</small></button
+          ><button class="tile" data-name="database" title="下载 database.svg" aria-label="下载 数据库 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-database" /></svg></span
+            ><small>数据库</small></button
+          ><button class="tile" data-name="globe" title="下载 globe.svg" aria-label="下载 网络 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-globe" /></svg></span
+            ><small>网络</small></button
+          ><button class="tile" data-name="wifi-off" title="下载 wifi-off.svg" aria-label="下载 离线 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-wifi-off" /></svg></span
+            ><small>离线</small></button
+          ><button class="tile" data-name="git-branch" title="下载 git-branch.svg" aria-label="下载 分支 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-git-branch" /></svg></span
+            ><small>分支</small></button
+          ><button class="tile" data-name="git-commit" title="下载 git-commit.svg" aria-label="下载 提交 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-git-commit" /></svg></span
+            ><small>提交</small></button
+          ><button class="tile" data-name="flask" title="下载 flask.svg" aria-label="下载 实验 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-flask" /></svg></span
+            ><small>实验</small></button
+          ><button class="tile" data-name="gauge" title="下载 gauge.svg" aria-label="下载 用量 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-gauge" /></svg></span
+            ><small>用量</small>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2>会话与操作</h2>
+        <div class="grid">
+          <button class="tile" data-name="send" title="下载 send.svg" aria-label="下载 发送 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-send" /></svg></span
+            ><small>发送</small></button
+          ><button class="tile" data-name="copy" title="下载 copy.svg" aria-label="下载 复制 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-copy" /></svg></span
+            ><small>复制</small></button
+          ><button class="tile" data-name="pencil" title="下载 pencil.svg" aria-label="下载 编辑 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-pencil" /></svg></span
+            ><small>编辑</small></button
+          ><button class="tile" data-name="trash" title="下载 trash.svg" aria-label="下载 删除 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-trash" /></svg></span
+            ><small>删除</small></button
+          ><button class="tile" data-name="download" title="下载 download.svg" aria-label="下载 下载 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-download" /></svg></span
+            ><small>下载</small></button
+          ><button class="tile" data-name="upload" title="下载 upload.svg" aria-label="下载 上传 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-upload" /></svg></span
+            ><small>上传</small></button
+          ><button class="tile" data-name="save" title="下载 save.svg" aria-label="下载 保存 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-save" /></svg></span
+            ><small>保存</small></button
+          ><button class="tile" data-name="external" title="下载 external.svg" aria-label="下载 外部打开 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-external" /></svg></span
+            ><small>外部打开</small></button
+          ><button class="tile" data-name="link" title="下载 link.svg" aria-label="下载 链接 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-link" /></svg></span
+            ><small>链接</small></button
+          ><button class="tile" data-name="paperclip" title="下载 paperclip.svg" aria-label="下载 附件 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-paperclip" /></svg></span
+            ><small>附件</small></button
+          ><button class="tile" data-name="history" title="下载 history.svg" aria-label="下载 历史 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-history" /></svg></span
+            ><small>历史</small></button
+          ><button class="tile" data-name="undo" title="下载 undo.svg" aria-label="下载 撤销 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-undo" /></svg></span
+            ><small>撤销</small></button
+          ><button class="tile" data-name="rotate-ccw" title="下载 rotate-ccw.svg" aria-label="下载 重试 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-rotate-ccw" /></svg></span
+            ><small>重试</small></button
+          ><button class="tile" data-name="refresh" title="下载 refresh.svg" aria-label="下载 刷新 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-refresh" /></svg></span
+            ><small>刷新</small></button
+          ><button class="tile" data-name="open-app" title="下载 open-app.svg" aria-label="下载 打开应用 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-open-app" /></svg></span
+            ><small>打开应用</small></button
+          ><button class="tile" data-name="apps" title="下载 apps.svg" aria-label="下载 添加应用 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-apps" /></svg></span
+            ><small>添加应用</small></button
+          ><button class="tile" data-name="boxes" title="下载 boxes.svg" aria-label="下载 组件 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-boxes" /></svg></span
+            ><small>组件</small></button
+          ><button class="tile" data-name="plus" title="下载 plus.svg" aria-label="下载 添加 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-plus" /></svg></span
+            ><small>添加</small></button
+          ><button class="tile" data-name="minus" title="下载 minus.svg" aria-label="下载 减少 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-minus" /></svg></span
+            ><small>减少</small></button
+          ><button class="tile" data-name="close" title="下载 close.svg" aria-label="下载 关闭 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-close" /></svg></span
+            ><small>关闭</small></button
+          ><button class="tile" data-name="more" title="下载 more.svg" aria-label="下载 更多 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-more" /></svg></span
+            ><small>更多</small></button
+          ><button class="tile" data-name="grip" title="下载 grip.svg" aria-label="下载 拖动 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-grip" /></svg></span
+            ><small>拖动</small></button
+          ><button class="tile" data-name="stop" title="下载 stop.svg" aria-label="下载 停止 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-stop" /></svg></span
+            ><small>停止</small></button
+          ><button class="tile" data-name="pause" title="下载 pause.svg" aria-label="下载 暂停 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-pause" /></svg></span
+            ><small>暂停</small></button
+          ><button class="tile" data-name="play" title="下载 play.svg" aria-label="下载 继续 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-play" /></svg></span
+            ><small>继续</small></button
+          ><button class="tile" data-name="square" title="下载 square.svg" aria-label="下载 方框 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-square" /></svg></span
+            ><small>方框</small></button
+          ><button class="tile" data-name="share" title="下载 share.svg" aria-label="下载 分享 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-share" /></svg></span
+            ><small>分享</small></button
+          ><button class="tile" data-name="command" title="下载 command.svg" aria-label="下载 命令 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-command" /></svg></span
+            ><small>命令</small>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2>文件与内容</h2>
+        <div class="grid">
+          <button class="tile" data-name="file" title="下载 file.svg" aria-label="下载 文件 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-file" /></svg></span
+            ><small>文件</small></button
+          ><button class="tile" data-name="file-text" title="下载 file-text.svg" aria-label="下载 文档 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-file-text" /></svg></span
+            ><small>文档</small></button
+          ><button
+            class="tile"
+            data-name="file-plus"
+            title="下载 file-plus.svg"
+            aria-label="下载 新建文件 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-file-plus" /></svg></span
+            ><small>新建文件</small></button
+          ><button
+            class="tile"
+            data-name="file-code"
+            title="下载 file-code.svg"
+            aria-label="下载 代码文件 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-file-code" /></svg></span
+            ><small>代码文件</small></button
+          ><button
+            class="tile"
+            data-name="file-archive"
+            title="下载 file-archive.svg"
+            aria-label="下载 压缩包 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-file-archive" /></svg></span
+            ><small>压缩包</small></button
+          ><button class="tile" data-name="table" title="下载 table.svg" aria-label="下载 表格 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-table" /></svg></span
+            ><small>表格</small></button
+          ><button
+            class="tile"
+            data-name="clipboard-paste"
+            title="下载 clipboard-paste.svg"
+            aria-label="下载 粘贴 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-clipboard-paste" /></svg></span
+            ><small>粘贴</small></button
+          ><button class="tile" data-name="image" title="下载 image.svg" aria-label="下载 图片 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-image" /></svg></span
+            ><small>图片</small></button
+          ><button
+            class="tile"
+            data-name="image-plus"
+            title="下载 image-plus.svg"
+            aria-label="下载 添加图片 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-image-plus" /></svg></span
+            ><small>添加图片</small></button
+          ><button class="tile" data-name="code" title="下载 code.svg" aria-label="下载 代码 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-code" /></svg></span
+            ><small>代码</small></button
+          ><button class="tile" data-name="terminal" title="下载 terminal.svg" aria-label="下载 终端 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-terminal" /></svg></span
+            ><small>终端</small></button
+          ><button
+            class="tile"
+            data-name="square-terminal"
+            title="下载 square-terminal.svg"
+            aria-label="下载 终端窗口 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-square-terminal" /></svg></span
+            ><small>终端窗口</small></button
+          ><button class="tile" data-name="text" title="下载 text.svg" aria-label="下载 文本 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-text" /></svg></span
+            ><small>文本</small></button
+          ><button class="tile" data-name="wrap-text" title="下载 wrap-text.svg" aria-label="下载 换行 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-wrap-text" /></svg></span
+            ><small>换行</small></button
+          ><button class="tile" data-name="slides" title="下载 slides.svg" aria-label="下载 幻灯片 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-slides" /></svg></span
+            ><small>幻灯片</small></button
+          ><button class="tile" data-name="package" title="下载 package.svg" aria-label="下载 包 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-package" /></svg></span
+            ><small>包</small>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2>导航与状态</h2>
+        <div class="grid">
+          <button
+            class="tile"
+            data-name="chevron-left"
+            title="下载 chevron-left.svg"
+            aria-label="下载 上一级 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-chevron-left" /></svg></span
+            ><small>上一级</small></button
+          ><button
+            class="tile"
+            data-name="chevron-right"
+            title="下载 chevron-right.svg"
+            aria-label="下载 下一级 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-chevron-right" /></svg></span
+            ><small>下一级</small></button
+          ><button
+            class="tile"
+            data-name="chevron-down"
+            title="下载 chevron-down.svg"
+            aria-label="下载 展开 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-chevron-down" /></svg></span
+            ><small>展开</small></button
+          ><button class="tile" data-name="chevron-up" title="下载 chevron-up.svg" aria-label="下载 收起 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-chevron-up" /></svg></span
+            ><small>收起</small></button
+          ><button
+            class="tile"
+            data-name="chevrons-up-down"
+            title="下载 chevrons-up-down.svg"
+            aria-label="下载 下拉 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-chevrons-up-down" /></svg></span
+            ><small>下拉</small></button
+          ><button class="tile" data-name="arrow-left" title="下载 arrow-left.svg" aria-label="下载 返回 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-arrow-left" /></svg></span
+            ><small>返回</small></button
+          ><button
+            class="tile"
+            data-name="arrow-right"
+            title="下载 arrow-right.svg"
+            aria-label="下载 前进 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-arrow-right" /></svg></span
+            ><small>前进</small></button
+          ><button class="tile" data-name="arrow-up" title="下载 arrow-up.svg" aria-label="下载 提交 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-arrow-up" /></svg></span
+            ><small>提交</small></button
+          ><button
+            class="tile"
+            data-name="arrow-up-right"
+            title="下载 arrow-up-right.svg"
+            aria-label="下载 跳转 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-arrow-up-right" /></svg></span
+            ><small>跳转</small></button
+          ><button class="tile" data-name="switch" title="下载 switch.svg" aria-label="下载 切换 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-switch" /></svg></span
+            ><small>切换</small></button
+          ><button class="tile" data-name="loader" title="下载 loader.svg" aria-label="下载 加载 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-loader" /></svg></span
+            ><small>加载</small></button
+          ><button class="tile" data-name="check" title="下载 check.svg" aria-label="下载 勾选 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-check" /></svg></span
+            ><small>勾选</small></button
+          ><button
+            class="tile"
+            data-name="circle-check"
+            title="下载 circle-check.svg"
+            aria-label="下载 已完成 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-circle-check" /></svg></span
+            ><small>已完成</small></button
+          ><button
+            class="tile"
+            data-name="circle-alert"
+            title="下载 circle-alert.svg"
+            aria-label="下载 提醒 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-circle-alert" /></svg></span
+            ><small>提醒</small></button
+          ><button class="tile" data-name="circle-x" title="下载 circle-x.svg" aria-label="下载 失败 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-circle-x" /></svg></span
+            ><small>失败</small></button
+          ><button
+            class="tile"
+            data-name="triangle-alert"
+            title="下载 triangle-alert.svg"
+            aria-label="下载 警告 SVG"
+          >
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-triangle-alert" /></svg></span
+            ><small>警告</small></button
+          ><button class="tile" data-name="ban" title="下载 ban.svg" aria-label="下载 禁止 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-ban" /></svg></span
+            ><small>禁止</small></button
+          ><button class="tile" data-name="info" title="下载 info.svg" aria-label="下载 信息 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-info" /></svg></span
+            ><small>信息</small></button
+          ><button class="tile" data-name="help" title="下载 help.svg" aria-label="下载 帮助 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-help" /></svg></span
+            ><small>帮助</small>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2>预览与视图</h2>
+        <div class="grid">
+          <button class="tile" data-name="zoom-in" title="下载 zoom-in.svg" aria-label="下载 放大 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-zoom-in" /></svg></span
+            ><small>放大</small></button
+          ><button class="tile" data-name="zoom-out" title="下载 zoom-out.svg" aria-label="下载 缩小 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-zoom-out" /></svg></span
+            ><small>缩小</small></button
+          ><button class="tile" data-name="focus" title="下载 focus.svg" aria-label="下载 聚焦 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-focus" /></svg></span
+            ><small>聚焦</small></button
+          ><button class="tile" data-name="fit" title="下载 fit.svg" aria-label="下载 适应窗口 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-fit" /></svg></span
+            ><small>适应窗口</small></button
+          ><button class="tile" data-name="cube" title="下载 cube.svg" aria-label="下载 立方体 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-cube" /></svg></span
+            ><small>立方体</small></button
+          ><button class="tile" data-name="cylinder" title="下载 cylinder.svg" aria-label="下载 圆柱体 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-cylinder" /></svg></span
+            ><small>圆柱体</small></button
+          ><button class="tile" data-name="sphere" title="下载 sphere.svg" aria-label="下载 球体 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-sphere" /></svg></span
+            ><small>球体</small></button
+          ><button class="tile" data-name="front" title="下载 front.svg" aria-label="下载 正视 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-front" /></svg></span
+            ><small>正视</small></button
+          ><button class="tile" data-name="top" title="下载 top.svg" aria-label="下载 俯视 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-top" /></svg></span
+            ><small>俯视</small></button
+          ><button class="tile" data-name="move" title="下载 move.svg" aria-label="下载 移动 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-move" /></svg></span
+            ><small>移动</small></button
+          ><button class="tile" data-name="rotate" title="下载 rotate.svg" aria-label="下载 旋转 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-rotate" /></svg></span
+            ><small>旋转</small></button
+          ><button class="tile" data-name="select" title="下载 select.svg" aria-label="下载 选择 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-select" /></svg></span
+            ><small>选择</small>
+          </button>
+        </div>
+      </section>
+      <section>
+        <h2>设备与配对</h2>
+        <div class="grid">
+          <button class="tile" data-name="timer" title="下载 timer.svg" aria-label="下载 倒计时 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-timer" /></svg></span
+            ><small>倒计时</small></button
+          ><button class="tile" data-name="timer-off" title="下载 timer-off.svg" aria-label="下载 已过期 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-timer-off" /></svg></span
+            ><small>已过期</small></button
+          ><button class="tile" data-name="smartphone" title="下载 smartphone.svg" aria-label="下载 手机 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-smartphone" /></svg></span
+            ><small>手机</small></button
+          ><button class="tile" data-name="tablet" title="下载 tablet.svg" aria-label="下载 平板 SVG">
+            <span
+              ><svg class="glyph" aria-hidden="true"><use href="#i-tablet" /></svg></span
+            ><small>平板</small>
+          </button>
+        </div>
+      </section>
+      <p id="empty" hidden>没有匹配的图标</p>
+      <footer>点击图标可下载 SVG。</footer>
+    </main>
+    <script>
+      const body = document.body;
+      const get = (id) => document.getElementById(id);
+      const tiles = [...document.querySelectorAll(".tile")];
+      get("theme").onclick = () => {
+        const dark = body.classList.toggle("dark");
+        get("theme").setAttribute("aria-pressed", dark);
+        get("theme").textContent = dark ? "浅色" : "深色";
+      };
+      get("size").onchange = (e) => body.style.setProperty("--sz", e.target.value + "px");
+      get("search").oninput = (e) => {
+        const query = e.target.value.toLowerCase().trim();
+        let total = 0;
+        for (const t of tiles) {
+          t.hidden = !(t.dataset.name + " " + t.textContent).toLowerCase().includes(query);
+          if (!t.hidden) total++;
+        }
+        document
+          .querySelectorAll("section")
+          .forEach((s) => (s.hidden = !s.querySelector(".tile:not([hidden])")));
+        get("count").textContent = total + " / " + tiles.length;
+        get("empty").hidden = !!total;
+      };
+
+      tiles.forEach(
+        (t) =>
+          (t.onclick = () => {
+            const source = get("i-" + t.dataset.name);
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            const solid = source.getAttribute("fill") === "currentColor";
+            const attrs = {
+              width: 24,
+              height: 24,
+              "stroke-width": source.getAttribute("stroke-width") || "1.7",
+              viewBox: "0 0 24 24",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "fill-rule": source.getAttribute("fill-rule") || "nonzero",
+              fill: solid ? "#1a1a1e" : "none",
+              stroke: solid ? "none" : "#1a1a1e"
+            };
+            for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+            svg.innerHTML = source.innerHTML.replaceAll("currentColor", "#1a1a1e");
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(
+              new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" })
+            );
+            link.download = t.dataset.name + ".svg";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+          })
+      );
+    </script>
+  </body>
+</html>

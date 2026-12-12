@@ -24,6 +24,31 @@ function colorReader() {
   };
 }
 
+const unbounded = { top: -Infinity, bottom: Infinity };
+
+function nativeDrawingBounds(node) {
+  const style = getComputedStyle(node);
+  if (
+    style.opacity !== "1" ||
+    (style.transform !== "none" && !style.transform.startsWith("matrix(1, 0, 0, 1,"))
+  )
+    return null;
+  // The scroll timeline stays running even when the conversation is still.
+  // It changes only the edge mask, so the middle can keep its native layers.
+  const chat = node.matches(".chat-pane .chat-scroll");
+  for (const animation of node.getAnimations()) {
+    if (animation.playState !== "running" || animation.effect.target !== node) continue;
+    if (chat && animation.animationName === "chat-top-fade") continue;
+    return null;
+  }
+  if (!chat || style.maskImage === "none") return unbounded;
+  const rect = node.getBoundingClientRect();
+  return {
+    top: rect.top + parseFloat(style.getPropertyValue("--chat-top-fade")),
+    bottom: rect.bottom - parseFloat(style.getPropertyValue("--chat-bottom-fade"))
+  };
+}
+
 function uncovered(host, rect, radius) {
   // The indent slot can also contain a transparent hit target for the chevron.
   const row = host.closest(".conversation-row");
@@ -243,6 +268,9 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     });
     clips.observe(area);
     resize.observe(host);
+    // A growing composer moves the fade boundary without moving the glyph.
+    const chat = host.closest(".chat-pane .chat-scroll");
+    if (chat) resize.observe(chat);
     visibility.observe(area);
     const done = () => {
       if (candidates.get(host)?.animation === animation) {
@@ -281,17 +309,15 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     const style = getComputedStyle(host);
     const size = kind === "loader" ? parseFloat(style.width) : rect.width;
     if (size < 1 || size > 96 || !Number.isFinite(size) || style.visibility !== "visible") return;
+    // The checkmark scales up to 1.15 about its centre.
+    const overshoot = item.symbol ? rect.height * 0.075 : 0;
     for (let node = host.parentElement; node; node = node.parentElement) {
-      let stable = ancestors.get(node);
-      if (stable === undefined) {
-        const ancestor = getComputedStyle(node);
-        stable =
-          ancestor.opacity === "1" &&
-          (ancestor.transform === "none" || ancestor.transform.startsWith("matrix(1, 0, 0, 1,")) &&
-          !node.getAnimations().some((a) => a.playState === "running" && a.effect.target === node);
-        ancestors.set(node, stable);
+      let bounds = ancestors.get(node);
+      if (bounds === undefined) {
+        bounds = nativeDrawingBounds(node);
+        ancestors.set(node, bounds);
       }
-      if (!stable) return;
+      if (!bounds || rect.top - overshoot < bounds.top || rect.bottom + overshoot > bounds.bottom) return;
     }
     if (!uncovered(host, rect, Math.max(0, Math.min(rect.width, rect.height) / 2 - 0.6))) return;
     const timing = animation.effect.getComputedTiming();
@@ -460,6 +486,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     }
     active = next;
     if (!candidates.size) {
+      resize.disconnect();
       mutations.disconnect();
       shift.disconnect();
     }

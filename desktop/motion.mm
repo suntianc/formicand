@@ -95,7 +95,7 @@ static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *strip) {
     BOOL loader = [kind isEqual:@"loader"];
     CGFloat radius = loader ? size * 9 / 24 : (size - stroke) / 2;
     CGFloat start =
-        loader ? M_PI * .4 : ([item[@"top"] boolValue] ? M_PI / 4 : -M_PI / 4);
+        loader ? M_PI / 2 : ([item[@"top"] boolValue] ? M_PI / 4 : -M_PI / 4);
     CGFloat end = loader ? 2 * M_PI : start + M_PI / 2;
     if (!loader)
       [layer addSublayer:arc(layer.bounds, radius, stroke, end,
@@ -105,6 +105,15 @@ static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *strip) {
     if (loader)
       accent.lineCap = kCALineCapRound;
     [layer addSublayer:accent];
+    if (loader) {
+      // i-loader's detached dot, with AppKit's y axis pointing up.
+      CGFloat unit = size / 24;
+      CALayer *dot = [CALayer layer];
+      dot.frame = CGRectMake(16.35 * unit, 16.35 * unit, 4 * unit, 4 * unit);
+      dot.cornerRadius = 2 * unit;
+      dot.backgroundColor = ink.CGColor;
+      [layer addSublayer:dot];
+    }
     rotate(layer, item);
   } else if ([kind isEqual:@"checked"] || [kind isEqual:@"copied"]) {
     // The shared i-check glyph has a 24-unit viewBox and rounded strokes.
@@ -113,9 +122,9 @@ static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *strip) {
     glyph.contentsScale = scale;
     CGFloat unit = size / 24;
     CGMutablePathRef path = CGPathCreateMutable();
-    CGPathMoveToPoint(path, nil, 20 * unit, 18 * unit);
-    CGPathAddLineToPoint(path, nil, 9 * unit, 7 * unit);
-    CGPathAddLineToPoint(path, nil, 4 * unit, 12 * unit);
+    CGPathMoveToPoint(path, nil, 3.5 * unit, 11.75 * unit);
+    CGPathAddLineToPoint(path, nil, 9.25 * unit, 6 * unit);
+    CGPathAddLineToPoint(path, nil, 20.5 * unit, 17.75 * unit);
     glyph.path = path;
     CGPathRelease(path);
     glyph.fillColor = nil;

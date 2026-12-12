@@ -113,6 +113,17 @@ body {
   height: var(--ui-icon-size);
   stroke-width: 1.65;
 }
+/* The motion bridge reads the animated element's stroke for native drawing. */
+.ui-icon
+  > :is(
+    use[href="#i-check"],
+    use[href="#i-circle-check"],
+    use[href="#i-loader"],
+    use[href="#i-loader-circle"]
+  ),
+.project-progress-icon > .ui-icon {
+  stroke-width: 2.6;
+}
 .app-button {
   display: inline-flex;
   align-items: center;

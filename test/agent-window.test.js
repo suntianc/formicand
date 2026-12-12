@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { windowPresets, windowTokens } from "../scripts/agent-window-assets.mjs";
+import { parseHTML } from "linkedom";
+import { windowPage, windowPresets, windowTokens } from "../scripts/agent-window-assets.mjs";
 
 const defined = (css) => new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map(([, name]) => name));
+
+test("the built pairing page resolves its icons locally, including device and pairing state changes", async () => {
+  const { document } = parseHTML(await windowPage());
+  const targets = [...document.querySelectorAll("use")].map((use) => use.getAttribute("href"));
+  for (const href of [
+    ...targets,
+    "#i-copy",
+    "#i-timer",
+    "#i-timer-off",
+    "#i-smartphone",
+    "#i-tablet",
+    "#i-cpu",
+    "#i-circle-check",
+    "#i-eye-off"
+  ]) {
+    assert.equal(document.querySelectorAll(`symbol${href}`).length, 1, href);
+  }
+});
 
 test("the pairing window uses only Formicand's tokens and its own few", async () => {
   const [tokens, own, script] = await Promise.all([

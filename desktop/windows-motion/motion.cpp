@@ -94,13 +94,13 @@ void drawCheck(const Compositor& c, const ShapeVisual& visual, const Appearance&
   if (circled) {
     auto circle = c.CreateEllipseGeometry();
     circle.Center({12 * unit, 12 * unit});
-    circle.Radius({10 * unit, 10 * unit});
+    circle.Radius({9.25f * unit, 9.25f * unit});
     stroke(circle);
-    line(9, 12, 11, 14);
-    line(11, 14, 15, 10);
+    line(8, 12.2f, 10.8f, 15);
+    line(10.8f, 15, 16.2f, 9.5f);
   } else {
-    line(20, 6, 9, 17);
-    line(9, 17, 4, 12);
+    line(3.5f, 12.25f, 9.25f, 18);
+    line(9.25f, 18, 20.5f, 6.25f);
   }
   // WAAPI applies ease-out to the whole animation, then interpolates the
   // three keyframes at 0, .6 and 1. Drive both properties with that same clock.
@@ -161,8 +161,15 @@ ShapeVisual createDrawing(const Compositor& compositor, const Appearance& a, flo
     }
   } else {
     if (a.kind == Kind::Loader) {
-      // The shared SVG starts at three o'clock and sweeps clockwise through 288 degrees.
-      addArc(compositor, visual, a, a.color, 0, .8f, 0);
+      // i-loader sweeps clockwise from three o'clock, with a dot in the open quadrant.
+      addArc(compositor, visual, a, a.color, 0, .75f, 0);
+      const float unit = a.width / 24;
+      auto dot = compositor.CreateEllipseGeometry();
+      dot.Center({18.35f * unit, 5.65f * unit});
+      dot.Radius({2 * unit, 2 * unit});
+      auto shape = compositor.CreateSpriteShape(dot);
+      shape.FillBrush(compositor.CreateColorBrush(unpack(a.color)));
+      visual.Shapes().Append(shape);
     } else {
       float offset = a.top ? .75f : 0.f;
       addArc(compositor, visual, a, a.color, .125f, .875f, offset);

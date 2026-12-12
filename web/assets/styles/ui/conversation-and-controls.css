@@ -426,11 +426,12 @@ body {
      the edge; the bottom padding keeps the last line clear of the fade. Text
      scrolled up past the top fades the same way, the fade growing in over the
      first stretch of scroll so the first message stays crisp at rest. */
+  --chat-bottom-fade: 28px;
   mask-image: linear-gradient(
     to bottom,
     transparent,
     #000 var(--chat-top-fade),
-    #000 calc(100% - 28px),
+    #000 calc(100% - var(--chat-bottom-fade)),
     transparent
   );
   animation: chat-top-fade linear both;

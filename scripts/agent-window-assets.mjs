@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
+import { parseHTML } from "linkedom";
 
 /** The custom properties the rules for one selector in one of Formicand's stylesheets declare, in order. */
 async function declarations(file, selector) {
@@ -57,11 +58,42 @@ export async function windowPresets() {
   }));
 }
 
-/**
- * What the window takes from Formicand so the two look alike: the tokens and
- * font, the scrolling behaviour, the theme change, the provider presets and their logos.
- */
+/** Inline just the shared glyphs used by the pairing window, including its dynamic states. */
+export async function windowPage() {
+  const [template, shell] = await Promise.all([
+    readFile("agent/window/index.html", "utf8"),
+    readFile("web/index.html", "utf8")
+  ]);
+  const marker = "<!-- shared-icons -->";
+  if (!template.includes(marker)) throw new Error(`agent/window/index.html 缺少 ${marker}`);
+  const { document } = parseHTML(shell);
+  const names = [
+    "copy",
+    "check",
+    "cpu",
+    "plug",
+    "laptop",
+    "globe",
+    "refresh",
+    "circle-alert",
+    "circle-check",
+    "triangle-alert",
+    "arrow-up-right",
+    "lock",
+    "eye",
+    "eye-off"
+  ];
+  const symbols = names.map((name) => {
+    const symbol = document.getElementById(`i-${name}`);
+    if (symbol?.localName !== "symbol") throw new Error(`web/index.html 缺少图标 i-${name}`);
+    return symbol.outerHTML;
+  });
+  return template.replace(marker, () => symbols.join("\n"));
+}
+
+/** Build the pairing page alongside Formicand's shared visual assets. */
 export async function writeWindowAssets(target) {
+  await writeFile(join(target, "index.html"), await windowPage());
   await writeFile(join(target, "tokens.css"), await windowTokens());
   await copyFile("web/assets/styles/scrollbars.css", join(target, "scrollbars.css"));
   await copyFile("web/assets/styles/theme-sweep.css", join(target, "theme-sweep.css"));
