@@ -378,8 +378,12 @@ export function createProjectController({
     const pinned = separatePinned
       ? state.tasks.filter((task) => task.pinned && visibleTask(task)).sort(byRecent)
       : [];
+    const unseenMark = (unseen) =>
+      `role="img" aria-label="${esc(unseen === 1 ? ui("1 个会话有新结果") : ui`${unseen} 个会话有新结果`)}">${countText(unseen, 99)}`;
+    // Folded, 置顶 counts its unseen sessions the way a folded project does.
+    const pinnedUnseen = pinnedCollapsed ? pinned.filter((task) => isUnread(task.taskId)).length : 0;
     const pinnedMarkup = pinned.length
-      ? `<button class="pinned-heading" type="button" data-pinned-toggle aria-expanded="${!pinnedCollapsed}"><span>${esc(ui("置顶"))}</span><span class="pinned-chevron" aria-hidden="true">${icon(pinnedCollapsed ? "chevron-right" : "chevron-down")}</span></button><div class="pinned-list">${pinned.map(taskRow).join("")}</div>`
+      ? `<button class="pinned-heading" type="button" data-pinned-toggle aria-expanded="${!pinnedCollapsed}"><span>${esc(ui("置顶"))}</span><span class="pinned-chevron" aria-hidden="true">${icon(pinnedCollapsed ? "chevron-right" : "chevron-down")}</span>${pinnedUnseen ? `<span class="pinned-unseen" ${unseenMark(pinnedUnseen)}</span>` : ""}</button><div class="pinned-list">${pinned.map(taskRow).join("")}</div>`
       : "";
 
     const temporary = state.tasks
@@ -424,7 +428,7 @@ export function createProjectController({
           // collapsed rail (work-sidebar.css); it takes the place of the others.
           const unseen = projectTasks.filter((task) => !task.archived && isUnread(task.taskId)).length;
           const marks = unseen
-            ? `<span class="project-unseen" role="img" aria-label="${esc(unseen === 1 ? ui("1 个会话有新结果") : ui`${unseen} 个会话有新结果`)}">${countText(unseen, 99)}</span>`
+            ? `<span class="project-unseen" ${unseenMark(unseen)}</span>`
             : `${question ? `<span class="project-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : ""}${collapsed && projectTasks.length ? `<span class="project-count">${projectTasks.length}</span>` : ""}`;
           return ui`<section data-view-key="project:${esc(id)}" class="project-group ${collapsed ? "collapsed" : ""} ${state.selectedProjectId === id ? "is-selected" : ""}" data-project="${esc(id)}">
         <div class="project-heading"><button class="project-row" type="button" data-project-id="${esc(id)}" aria-expanded="${!collapsed}" title="${esc(project.projectDirectory || project.workspaceRoot || "")}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(collapsed ? "folder" : "folder-open")}</span></span><span class="project-name">${esc(project.projectName)}</span>${marks}</button><button class="project-settings" type="button" data-project-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="项目操作：${esc(project.projectName)}" title="项目操作">${icon("more")}</button><button class="project-create" type="button" data-project-create="${esc(id)}" aria-label="在 ${esc(project.projectName)} 中新建会话" title="在此项目新建会话">${icon("plus")}</button></div>
