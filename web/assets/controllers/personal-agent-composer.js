@@ -50,7 +50,8 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
   let thinking = null;
   /** The provider's models: null until read, then `{ models }` or `{ error }`. */
   let listed = null;
-  let listing = false;
+  // A new pairing, a settings change or another opening supersedes earlier answers.
+  let revision = 0;
   let switching = false;
   /** Files picked for the next message: `{ key, name, size, sent, kept, failed }`. */
   let files = [];
@@ -93,9 +94,10 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
         chosen: thinking?.chosen ?? null,
         fallback: thinking?.fallback ?? "off",
         notice: "",
-        modelsNote: listing
-          ? ui("正在读取模型列表…")
-          : listed?.error || (listed && !listed.models.length ? ui("没有读到模型列表") : "")
+        modelsNote:
+          offers.list && !listed
+            ? ui("正在读取模型列表…")
+            : listed?.error || (listed && !listed.models.length ? ui("没有读到模型列表") : "")
       };
     },
     chooseModel: (id) => void choose(id),
@@ -106,80 +108,111 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
     if (!panel.hidden) modelPicker.render({ focus });
   };
 
-  async function loadThinking() {
-    if (!offers.thinking) thinking = null;
-    else
-      try {
-        thinking = await client.request("/model/thinking");
-      } catch (error) {
-        thinking = null;
-        console.warn("Queen 的推理强度没读到", error);
-      }
-    paintChip();
-    repaintPicker();
+  async function readThinking() {
+    if (!offers.thinking) return null;
+    try {
+      return await client.request("/model/thinking");
+    } catch (error) {
+      console.warn("Queen 的推理强度没读到", error);
+      return null;
+    }
   }
 
-  async function loadModel() {
+  async function readList(mine) {
+    let answer;
     try {
-      model = (await client.request("/model")).model;
+      answer = await client.request("/model/list", { method: "POST", body: {} });
     } catch (error) {
+      answer = { error: error.message };
+    }
+    if (mine !== revision) return;
+    listed = answer;
+    if (modelPicker.page === "models") repaintPicker();
+  }
+
+  async function loadModel({ picking = false } = {}) {
+    const mine = ++revision;
+    listed = null;
+    switching = false;
+    if (!picking) {
+      menu.close();
       model = null;
+      thinking = null;
+      paintChip();
+    }
+    if (!offers.model) return;
+    try {
+      const [saved, effort] = await Promise.all([client.request("/model"), readThinking()]);
+      if (mine !== revision) return;
+      model = saved.model;
+      thinking = effort;
+      paintChip();
+      if (!picking || panel.hidden) return;
+      if (!model?.model) {
+        menu.close();
+        return;
+      }
+      // Without reasoning levels to set, the picker opens on the models.
+      modelPicker.open(thinking ? "effort" : "models");
+      if (offers.list) void readList(mine);
+    } catch (error) {
+      if (mine !== revision) return;
+      menu.close(true);
       showToast(error.message);
     }
-    paintChip();
-    await loadThinking();
   }
 
-  async function openMenu() {
+  function openMenu() {
     if (!panel.hidden) {
       menu.close(true);
       return;
     }
+    // Another device can change Queen's connection without reconnecting this window.
+    panel.innerHTML = `<p class="picker-note" role="status"><formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner>${esc(ui("正在读取模型列表…"))}</p>`;
     menu.open();
-    // Without reasoning levels to set, the picker opens on the models.
-    modelPicker.open(thinking ? "effort" : "models");
-    if (listed || listing || !offers.list) return;
-    listing = true;
-    repaintPicker();
-    try {
-      listed = await client.request("/model/list", { method: "POST", body: {} });
-    } catch (error) {
-      listed = { error: error.message };
-    } finally {
-      listing = false;
-    }
-    repaintPicker();
+    void loadModel({ picking: true });
   }
 
   async function choose(id) {
-    if (id === model?.model) return;
+    if (switching || id === model?.model) return;
+    const mine = ++revision;
     switching = true;
     paintChip();
     try {
-      model = (await client.request("/model", { method: "PUT", body: { model: id } })).model;
+      const saved = await client.request("/model", { method: "PUT", body: { model: id } });
+      if (mine !== revision) return;
+      model = saved.model;
       if (isBusy()) showToast(ui`这一轮结束后换成 ${id}`, { tone: "success" });
+      // Another model takes other levels.
+      const effort = await readThinking();
+      if (mine === revision) thinking = effort;
     } catch (error) {
-      showToast(error.message);
+      if (mine === revision) showToast(error.message);
     } finally {
-      switching = false;
-      paintChip();
+      if (mine === revision) {
+        switching = false;
+        paintChip();
+        repaintPicker();
+      }
     }
-    // Another model takes other levels.
-    await loadThinking();
   }
 
   async function chooseLevel(level) {
-    if (!thinking || level === thinking.chosen) return;
+    if (switching || !thinking || level === thinking.chosen) return;
+    const mine = revision;
     try {
-      thinking = await client.request("/model/thinking", { method: "PUT", body: { level } });
+      const effort = await client.request("/model/thinking", { method: "PUT", body: { level } });
+      if (mine !== revision) return;
+      thinking = effort;
     } catch (error) {
+      if (mine !== revision) return;
       showToast(error.message);
     }
     paintChip();
     repaintPicker(true);
   }
 
-  chip.addEventListener("click", () => void openMenu());
+  chip.addEventListener("click", openMenu);
 
   /* ---------------------------------------------------------------- files */
 
@@ -275,13 +308,7 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
         thinking: agentOffers(agentStatus, "thinking")
       };
       attach.hidden = !offers.files;
-      listed = null;
-      if (offers.model) void loadModel();
-      else {
-        model = null;
-        thinking = null;
-        paintChip();
-      }
+      void loadModel();
       if (!offers.files && files.length) {
         files = [];
         paintFiles();
@@ -289,8 +316,7 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
     },
     /** The model may have changed elsewhere (the settings page). */
     reloadModel() {
-      listed = null;
-      if (offers.model) void loadModel();
+      void loadModel();
     },
     /** Files still on their way to the Agent hold the message back. */
     uploading: () => files.some((file) => !file.kept),

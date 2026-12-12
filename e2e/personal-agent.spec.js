@@ -226,6 +226,16 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     },
     { models: [{ id: "protocol-fixture" }, { id: "fixture-2", display_name: "Fixture Two" }] }
   );
+  const other = await modelProtocolFixture("openai-completions", undefined, {
+    models: [{ id: "queen-remote" }, { id: "queen-alt" }]
+  });
+  const changeProvider = (provider, id) =>
+    control(home, "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: provider.baseUrl,
+      model: id,
+      apiKey: "sk-agent"
+    });
   let service = await startService(env);
   const host = createPersonalAgentHost({
     userData: join(root, "desktop"),
@@ -239,12 +249,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
   const bridge = await hostServer(host, () => nonce);
   const dashboard = await startConfiguredDashboard();
   try {
-    await control(home, "/model", "PUT", {
-      api: "openai-completions",
-      baseUrl: model.baseUrl,
-      model: "protocol-fixture",
-      apiKey: "sk-agent"
-    });
+    await changeProvider(model, "protocol-fixture");
     await page.exposeFunction("__personalAgent", (action, input) => {
       if (action === "pair")
         return host.pair(input, (notice) => page.evaluate((value) => window.__paPairing?.(value), notice));
@@ -535,12 +540,36 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await page.keyboard.press("Escape");
     await expect(picker).toBeHidden();
 
+    // Another device changes Queen's provider while the previous list is still on its way.
+    const pending = Promise.withResolvers();
+    await page.route("**/personal-agent/model/list", (route) => pending.resolve(route), { times: 1 });
+    const openModels = async () => {
+      await page.locator("[data-pa-model-select]").click();
+      await picker.locator('[data-picker-page="models"]').click();
+    };
+    await openModels();
+    await expect(picker.getByRole("status")).toHaveText("正在读取模型列表…");
+    const delayed = await pending.promise;
+    await page.keyboard.press("Escape");
+    await changeProvider(other, "queen-remote");
+    await openModels();
+    await expect(models.getByRole("option")).toHaveText(["queen-remote", "queen-alt"]);
+    const finished = page.waitForEvent("requestfinished", (request) => request === delayed.request());
+    await delayed.fulfill({ json: { models: [{ id: "late-model" }] } });
+    await finished;
+    await picker.locator('[data-picker-page="effort"]').click();
+    await picker.locator('[data-picker-page="models"]').click();
+    await expect(models.getByRole("option")).toHaveText(["queen-remote", "queen-alt"]);
+    await page.keyboard.press("Escape");
+    await changeProvider(model, "fixture-2");
+
     // Leaving for a work conversation puts the work column back.
     await page.locator("#new-conversation").click();
     await expect(page.locator("#personal-agent-pane")).toBeHidden();
     await expect(page.locator("#conversation-pane")).toBeVisible();
     // So does picking one in the sidebar; observing and coming back keeps the Agent's page.
     await sidebar.locator(".pa-heading").click();
+    await expect(page.locator("[data-pa-model-name]")).toHaveText("fixture-2");
     await page.locator('[data-entry-mode="observe"]').click();
     await expect(page.locator(".observe-nav")).toBeVisible();
     await page.locator('[data-entry-mode="work"]').click();
@@ -621,10 +650,32 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const listed = detail.getByRole("listbox", { name: "模型列表" });
     await expect(listed.getByRole("option")).toHaveCount(2);
     await expect(listed.getByRole("option", { selected: true })).toContainText("fixture-2");
+    await menu.getByRole("button", { name: /^设备/ }).click();
+    await changeProvider(other, "queen-remote");
+    await menu.getByRole("button", { name: /^模型/ }).click();
+    await expect(modelName).toHaveValue("queen-remote");
+    await expect(listed.getByRole("option")).toHaveText(["queen-remote", "queen-alt"]);
+    await detail.getByRole("button", { name: "测试连接" }).click();
+    await expect(detail.locator("[data-pa-model-result]")).toContainText("连接正常");
+    expect(other.requests.at(-1).body.model).toBe("queen-remote");
+    // Editing the endpoint clears the old list immediately and previews the new provider before save.
+    const address = detail.getByLabel("API 地址", { exact: true });
+    await address.fill("");
+    await expect(listed).toBeHidden();
+    await detail.getByRole("textbox", { name: /^API Key/ }).fill("sk-agent");
+    await address.fill(model.baseUrl);
+    await modelName.focus();
+    await expect(listed.getByRole("option")).toHaveCount(2);
+    expect((await control(home, "/model")).model.baseUrl).toBe(other.baseUrl);
     await listed.getByRole("option", { name: /protocol-fixture/ }).click();
     await expect(modelName).toHaveValue("protocol-fixture");
     await detail.getByRole("button", { name: "保存" }).click();
-    await expect.poll(async () => (await control(home, "/model")).model.model).toBe("protocol-fixture");
+    await expect
+      .poll(async () => (await control(home, "/model")).model)
+      .toMatchObject({
+        baseUrl: model.baseUrl,
+        model: "protocol-fixture"
+      });
 
     // Versions: a check from settings finds the newer release; this copy cannot put it in place itself.
     await menu.getByRole("button", { name: /^版本/ }).click();
@@ -737,6 +788,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await dashboard.stop();
     service.child.kill("SIGTERM");
     await service.exited;
+    await other.close();
     await model.close();
     await exa.close();
     releases.close();

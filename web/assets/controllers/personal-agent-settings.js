@@ -77,11 +77,13 @@ export function installPersonalAgentSettings({
   if (!panel || !navItem) return { open: () => {} };
   navItem.hidden = !client.available;
   let generation = 0;
+  let modelReading = 0;
   let section = "profile";
   /** What the Agent last said; null where it has not answered yet. */
   let status = null;
   let devices = null;
-  let model = null;
+  /** Undefined while reading, null if unavailable. */
+  let model;
   let profile = null;
   let memory = null;
   /** The avatar and instructions as edited and not yet saved. */
@@ -208,9 +210,10 @@ export function installPersonalAgentSettings({
   }
 
   function modelMarkup() {
+    if (model === undefined)
+      return `${detailHead("model", "")}<div class="fetch-loading" role="status"><formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner>${esc(ui("正在读取模型列表…"))}</div>`;
     return modelGroupMarkup(model, {
       canList: offers("model-list"),
-      listed: modelForm.listed(),
       head: (actions) => detailHead("model", summary("model").sub, actions)
     });
   }
@@ -342,15 +345,38 @@ export function installPersonalAgentSettings({
     if (!memoryView.editing && memory.memories.length) void openMemory(memory.memories[0].name);
   }
 
+  async function loadModel({ repaint = false } = {}) {
+    const mine = ++modelReading;
+    model = undefined;
+    try {
+      const saved = await client.request("/model");
+      if (mine !== modelReading) return;
+      model = saved;
+    } catch (error) {
+      if (mine !== modelReading) return;
+      model = null;
+      showToast(error.message);
+    }
+    if (repaint) {
+      paintMenu();
+      if (current().id === "model") paintDetail();
+    }
+  }
+
   async function render() {
     const mine = ++generation;
+    modelReading++;
+    model = undefined;
+    if (panel.querySelector("[data-pa-model]")) paintDetail();
     try {
-      status = await client.status();
+      const next = await client.status();
+      if (mine !== generation) return;
+      status = next;
     } catch (error) {
+      if (mine !== generation) return;
       panel.innerHTML = `${head()}<div class="pa-settings-plain"><p class="dialog-error" role="alert">${esc(error.message)}</p></div>`;
       return;
     }
-    if (mine !== generation) return;
     if (!status.agent) {
       devices = null;
       profile = null;
@@ -363,14 +389,17 @@ export function installPersonalAgentSettings({
     paint();
     const results = await Promise.allSettled([
       offers("devices") ? client.request("/devices").then((value) => (devices = value)) : null,
-      offers("model") ? client.request("/model").then((value) => (model = value)) : null,
+      offers("model") ? loadModel() : null,
       offers("profile") ? client.request("/profile").then((value) => (profile = value)) : null,
       offers("memory") ? loadMemory() : null
     ]);
     if (mine !== generation) return;
-    status = await client.status();
+    const refreshed = await client.status();
     if (mine !== generation) return;
-    paint();
+    status = refreshed;
+    // The owner may already be editing a freshly loaded model while other pages finish loading.
+    if (current().id === "model" && panel.querySelector("[data-pa-model]")) paintMenu();
+    else paint();
     const failed = results.find((result) => result.status === "rejected");
     if (failed) showToast(failed.reason.message);
   }
@@ -453,8 +482,7 @@ export function installPersonalAgentSettings({
   const modelForm = installModelForm(panel, {
     client,
     showToast,
-    onSaved: async (saved) => {
-      model = saved;
+    onSaved: async () => {
       await render();
       onChanged();
     }
@@ -504,6 +532,7 @@ export function installPersonalAgentSettings({
     const page = event.target.closest("[data-pa-section]");
     if (page) {
       section = page.dataset.paSection;
+      if (section === "model") void loadModel({ repaint: true });
       paintMenu();
       paintDetail();
       return;

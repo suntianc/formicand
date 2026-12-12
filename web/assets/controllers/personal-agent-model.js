@@ -56,7 +56,7 @@ function listMarkup(listed, chosen) {
  * format, the key, the model with the provider's models to pick from. `head`
  * draws the page's title row around the test and save buttons.
  */
-export function modelGroupMarkup(model, { canList = false, listed = null, head }) {
+export function modelGroupMarkup(model, { canList = false, head }) {
   if (!model) return `${head("")}<p class="pa-settings-muted">${esc(ui("连上 Queen 后显示。"))}</p>`;
   const saved = model.model;
   const api = saved?.api ?? "openai-completions";
@@ -100,7 +100,7 @@ export function modelGroupMarkup(model, { canList = false, listed = null, head }
       <label class="provider-field-label" for="pa-model-name">${esc(ui("模型"))}</label>
       <span class="provider-input"><input id="pa-model-name" name="model" spellcheck="false" autocomplete="off" value="${esc(saved?.model ?? "")}"></span>
       <small class="pa-field-error" hidden></small>
-      <div data-pa-model-listed>${listMarkup(listed, saved?.model)}</div>
+      <div data-pa-model-listed></div>
     </div>
   </div></div></form>`;
 }
@@ -171,9 +171,8 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     for (const button of buttons) button.disabled = true;
     try {
       if (action === "save") {
-        const saved = await client.request("/model", { method: "PUT", body: values(current) });
-        listed = null;
-        await onSaved(saved);
+        await client.request("/model", { method: "PUT", body: values(current) });
+        await onSaved();
         showToast(ui("模型设置已保存，大脑会在当前一轮结束后换上"), { tone: "success" });
         return;
       }
@@ -189,23 +188,29 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
   }
 
   /** Read the provider's models, when the Agent can and a key is saved or typed. */
-  async function readList(current) {
-    const { model: _model, ...endpoint } = values(current);
-    if (!("paCanList" in current.dataset) || !endpoint.baseUrl) return;
-    if (!endpoint.apiKey && !("paHasKey" in current.dataset)) return;
+  async function readList(current, saved = false) {
     const mine = ++reading;
+    const { model: _model, ...endpoint } = values(current);
+    if (
+      !("paCanList" in current.dataset) ||
+      !endpoint.baseUrl ||
+      (!endpoint.apiKey && !("paHasKey" in current.dataset))
+    ) {
+      listed = null;
+      paintList(current);
+      return;
+    }
     listed = { loading: true };
     paintList(current);
     let answer;
     try {
-      answer = await client.request("/model/list", { method: "POST", body: endpoint });
+      answer = await client.request("/model/list", { method: "POST", body: saved ? {} : endpoint });
     } catch (error) {
       answer = { error: error.message };
     }
-    if (mine !== reading) return;
+    if (mine !== reading || current !== form()) return;
     listed = answer;
-    const shown = form();
-    if (shown) paintList(shown);
+    paintList(current);
   }
 
   panel.addEventListener("submit", (event) => {
@@ -218,25 +223,28 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     const current = event.target.closest("[data-pa-model]");
     if (!current) return;
     if (event.target.name === "baseUrl" || event.target.name === "model") paintHead(current);
+    if (event.target.name === "apiKey" || event.target.name === "baseUrl") {
+      // Invalidate as soon as typing starts, even if the field is cleared and no new read follows.
+      reading++;
+      listed = null;
+      paintList(current);
+    }
     if (event.target.name === "model" && listed) paintList(current);
   });
   panel.addEventListener("change", (event) => {
+    const current = event.target.closest("[data-pa-model]");
+    if (!current) return;
     if (event.target.name === "apiKey" || event.target.name === "baseUrl") {
-      void readList(event.target.closest("[data-pa-model]"));
+      void readList(current);
       return;
     }
     const select = event.target.closest("[data-pa-preset]");
     if (!select) return;
-    const current = select.closest("[data-pa-model]");
     const preset = presetById(select.value);
     if (!preset) return;
     current.elements.baseUrl.value = preset.baseUrl;
     for (const button of current.querySelectorAll("[data-pa-api]"))
       button.setAttribute("aria-checked", String(button.dataset.paApi === preset.api));
-    // Another provider's models are not this one's.
-    listed = null;
-    reading++;
-    paintList(current);
     paintHead(current);
     void readList(current);
   });
@@ -248,6 +256,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
       for (const button of current.querySelectorAll("[data-pa-api]"))
         button.setAttribute("aria-checked", String(button === api));
       paintHead(current);
+      void readList(current);
       return;
     }
     const reveal = event.target.closest("[data-pa-reveal]");
@@ -268,13 +277,10 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
   });
 
   return {
-    /** The models read last, kept across the page's repaints until saved or the provider changes. */
-    listed: () => listed,
-    /** The group is on the page: read the provider's models unless they are already read. */
+    /** Each new form starts from Queen's saved connection. Only edits override it. */
     shown() {
       const current = form();
-      if (current && !listed) void readList(current);
-    },
-    form
+      if (current) void readList(current, true);
+    }
   };
 }
