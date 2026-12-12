@@ -31,7 +31,7 @@ test("returned async tools retain real work status through progress, callbacks a
         [
           "dispatch-two",
           "call_subagent",
-          { task: "核对点火顺序" },
+          { task: "核对点火顺序，" + "逐缸记录点火提前角与曲轴转角的对应关系".repeat(8) },
           { accepted: true, callId: "two", name: "Bea" }
         ],
         [
@@ -121,6 +121,11 @@ test("returned async tools retain real work status through progress, callbacks a
     });
     await expect(agent.locator(".subagent-status")).toHaveText("完成");
     await expect(page.locator(".subagent-group")).toHaveCount(1);
+    // A finished round's long task ellipsizes inside the reading column instead of widening its row past it.
+    const widths = await page.$$eval(".subagent-group > .subagent-step", (rows) =>
+      rows.map((row) => [row.getBoundingClientRect().width, row.parentElement.getBoundingClientRect().width])
+    );
+    for (const [row, group] of widths) expect(row).toBeLessThanOrEqual(group + 0.5);
   } finally {
     await dashboard.stop();
   }
