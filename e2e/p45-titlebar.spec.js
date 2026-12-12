@@ -135,7 +135,7 @@ test("a rail list taller than the room below its entry rises and stays inside th
   }
 });
 
-test("the rail's bubble pops once, mirrored below the rail, and not again when the rail comes back", async ({
+test("the rail's bubble pops once, its drops flying away from the rail, and not again when the rail comes back", async ({
   page
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -154,12 +154,19 @@ test("the rail's bubble pops once, mirrored below the rail, and not again when t
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-    // Below the rail the drops fly the mirror way of those above it.
+    // The drops fall away below the rail and, mirrored, fly away above it.
+    const drops = () => grip.evaluate((node) => getComputedStyle(node, "::before").transform);
     await toBottom();
     await expect(grip).toHaveAttribute("data-side", "bottom");
-    expect(await grip.evaluate((node) => getComputedStyle(node, "::before").transform)).toBe(
-      "matrix(1, 0, 0, -1, 0, 0)"
-    );
+    expect(await drops()).toBe("none");
+    expect(
+      await grip.evaluate((node) => {
+        node.dataset.side = "top";
+        const transform = getComputedStyle(node, "::before").transform;
+        node.dataset.side = "bottom";
+        return transform;
+      })
+    ).toBe("matrix(1, 0, 0, -1, 0, 0)");
     await page.mouse.move(700, 400);
     await expect(grip).toHaveClass(/is-in/);
     // Popped, it is done.
