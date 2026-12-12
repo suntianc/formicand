@@ -316,6 +316,9 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     background: transparent;
     box-shadow: none;
   }
+  html[data-theme] body.sidebar-collapsed .pa-sidebar .pa-link-mark {
+    background: var(--popover-fill);
+  }
   html[data-theme] body.sidebar-collapsed .pa-sidebar .pa-dot {
     box-shadow: 0 0 0 2px var(--popover-fill);
   }

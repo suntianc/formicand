@@ -13,7 +13,7 @@ import { proposalMarkup, proposalSecrets } from "./personal-agent-proposals.js";
 import { formatArtifactSize } from "../artifacts.js";
 import { letterMark } from "../ui/letter-mark.js";
 import { agentOffers, upgradeNeeded } from "./personal-agent-client.js";
-import { avatarMarkup, avatarSources } from "./personal-agent-avatar.js";
+import { avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
 import { createPersonalAgentComposer } from "./personal-agent-composer.js";
 import {
   asksToUpgrade,
@@ -397,7 +397,7 @@ export function createPersonalAgentView({
     sidebar.hidden = false;
     if (!paired()) {
       const problem = status?.problem;
-      sidebar.innerHTML = ui`<div class="pa-sidebar-empty"><button class="new-conversation pa-connect" type="button" data-pa-connect><span class="new-icon">${icon(problem ? "triangle-alert" : "plus")}</span><span class="new-label">${problem ? ui("Queen 配对需要重置") : ui("接入 Queen")}</span></button></div>`;
+      sidebar.innerHTML = ui`<div class="pa-sidebar-empty"><button class="new-conversation pa-connect" type="button" data-pa-connect><span class="new-icon"><span class="pa-avatar is-unlinked">${avatarMarkup(presetSources("queen"))}<span class="pa-link-mark">${icon(problem ? "triangle-alert" : "plus")}</span></span></span><span class="new-label">${problem ? ui("Queen 配对需要重置") : ui("接入 Queen")}</span></button></div>`;
       return;
     }
     const agent = status.agent;
