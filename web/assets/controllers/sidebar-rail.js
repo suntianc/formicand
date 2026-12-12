@@ -313,7 +313,6 @@ export function createSidebarRail({
   };
   grip.addEventListener("pointerup", drop);
   grip.addEventListener("pointercancel", drop);
-  grip.addEventListener("dblclick", () => keepOffset(0));
   // From the keyboard it stays out while focused, on the rail's top.
   grip.addEventListener("focus", () => {
     if (!grip.dataset.side) grip.dataset.side = "top";
