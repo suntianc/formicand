@@ -9,18 +9,19 @@ $ErrorActionPreference = 'Stop'
 
 function Stop-AgentPrograms {
   $prefix = $Destination.TrimEnd('\') + '\'
-  for ($attempt = 0; $attempt -lt 40; $attempt++) {
+  for ($remaining = 40; ; $remaining--) {
     $running = @(Get-CimInstance Win32_Process | Where-Object {
       $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
     })
     if (!$running.Count) { return }
+    # Reserve 11 for processes still present after the last stop attempt.
+    if ($remaining -eq 0) { exit 11 }
     foreach ($program in $running) {
       # A process may have exited already. The next scan checks for survivors.
       Stop-Process -Id $program.ProcessId -Force -ErrorAction SilentlyContinue
     }
     Start-Sleep -Milliseconds 250
   }
-  exit 11
 }
 
 if ($StopOnly) {

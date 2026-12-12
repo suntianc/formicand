@@ -87,6 +87,56 @@ test("the Windows application icon contains shell, taskbar and high-DPI sizes", 
 });
 
 test(
+  "a silent Windows upgrade retries both archives if parallel extraction fails",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const tar = join(process.env.SystemRoot, "System32", "tar.exe");
+    const options = { windowsHide: true, stdio: "pipe", encoding: "utf8", timeout: 30000 };
+    if (!existsSync(tar) || !execFileSync(tar, ["--version"], options).includes("liblzma/"))
+      return t.skip("System tar lacks the 7z decoder");
+    const { getMakeNsisPath, getNsisPluginsPath } = await import("app-builder-lib/out/toolsets/windows.js");
+    const nsis = await getMakeNsisPath();
+    const root = await mkdtemp(join(tmpdir(), "formicand 升级 "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, "scripts/windows-nsis"), { recursive: true });
+    await writeFile(
+      join(root, "scripts/windows-nsis/extract.ps1"),
+      'param($Stage)\nSet-Content "$PSScriptRoot/attempted" yes\nSet-Content "$Stage/partial" bad\nexit 7'
+    );
+    await mkdir(join(root, "resources/app/desktop"), { recursive: true });
+    await writeFile(join(root, "resources/app/desktop/main.cjs"), "desktop");
+    await writeFile(join(root, "Formicand.exe"), "runtime");
+    await writeFile(join(root, "LICENSE.electron.txt"), "probe".repeat(100));
+    const pack = (archive, ...files) =>
+      execFileSync(tar, ["-cf", archive, "--format", "7zip", ...files], { ...options, cwd: root });
+    pack("runtime.7z", "Formicand.exe", "LICENSE.electron.txt");
+    pack("resources.7z", "resources");
+    execFileSync(
+      nsis.path,
+      [
+        "-V2",
+        "-INPUTCHARSET",
+        "UTF8",
+        "-DPROJECT_DIR=" + resolve("."),
+        "-DPLUGINS=" + join(await getNsisPluginsPath(), "x86-unicode"),
+        "-DFIXTURE=" + root,
+        resolve("test/fixtures/windows-install-recovery.nsi")
+      ],
+      { ...options, env: { ...process.env, ...nsis.env } }
+    );
+    execFileSync(join(root, "recovery.exe"), ["/S"], options);
+    const installed = join(root, "installed");
+    assert.equal(await readFile(join(installed, "Formicand.exe"), "utf8"), "runtime");
+    assert.equal(await readFile(join(installed, "resources/app/desktop/main.cjs"), "utf8"), "desktop");
+    assert.deepEqual((await readdir(installed)).sort(), [
+      "Formicand.exe",
+      "LICENSE.electron.txt",
+      "resources"
+    ]);
+  }
+);
+
+test(
   "Windows extraction waits for both archives and reports a failure in either one",
   { skip: process.platform !== "win32" },
   async (t) => {
