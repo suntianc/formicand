@@ -221,6 +221,7 @@ function createStartupTrace(file) {
     const record = {
       at: new Date().toISOString(),
       attempt: id,
+      pid: process.pid,
       stage,
       ...(reason ? { reason } : {}),
       elapsedMs: Math.round(now - start),

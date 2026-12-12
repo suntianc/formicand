@@ -2,6 +2,7 @@ const base = require("./electron-builder.base.cjs");
 const signingConfigured = Boolean(process.env.CSC_NAME?.trim());
 module.exports = {
   ...base,
+  afterPack: "./scripts/mac-package-dependencies.mjs",
   extraMetadata: { ...base.extraMetadata, formicandDesktopTarget: { platform: "darwin", arch: "arm64" } },
   files: [
     ...base.files,

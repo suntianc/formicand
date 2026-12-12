@@ -13,6 +13,7 @@ export default {
   蚂蚁: "Ant",
   "已连接 · 端到端加密": "Connected · End-to-end encrypted",
   台设备: "devices",
+  " 条": "",
   搜索记忆: "Search memories",
   记忆列表: "Memories",
   没有找到: "Nothing found",

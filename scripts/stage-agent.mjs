@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { macDependencySource } from "./mac-package-dependencies.mjs";
 
 /**
  * The personal Agent's runtime for one installed copy: a pinned Node and an
@@ -218,7 +219,8 @@ export async function stageAgent({
         return (
           !relative.includes("/node_modules/") &&
           !relative.endsWith("/node_modules") &&
-          !SKIPPED.test(relative)
+          !SKIPPED.test(relative) &&
+          !(platform === "darwin" && macDependencySource(path + relative))
         );
       }
     });

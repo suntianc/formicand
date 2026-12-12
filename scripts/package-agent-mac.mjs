@@ -96,12 +96,8 @@ export async function packageAgentMac(root = process.cwd()) {
     await signWithReleaseCertificate({
       appPath,
       identity: packaging.env.CSC_NAME,
-      entitlements,
-      sign: async (options) =>
-        (await import("@electron/osx-sign")).signAsync({
-          ...options,
-          optionsForFile: () => ({ entitlements, hardenedRuntime: true })
-        })
+      developerId: true,
+      entitlements
     });
   else if (packaging.mode === "self-signed")
     await signWithReleaseCertificate({

@@ -146,6 +146,31 @@ async function downloadMacUpdate({ asset, directory, fetchImpl, onProgress, stal
   return file;
 }
 
+/** Both downloaded updates and local installs verify the staged copy before executing it. */
+async function verifyAndWarmMacBundle({ next, target, version, run = execute }) {
+  await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", `-R=${target.requirement}`, next]);
+  const { stdout } = await run("/usr/bin/plutil", [
+    "-extract",
+    "CFBundleShortVersionString",
+    "raw",
+    "-o",
+    "-",
+    path.join(next, "Contents/Info.plist")
+  ]);
+  if (stdout.trim() !== version) throw new Error("The update archive carries a different version");
+  // The first run of a new App waits seconds for the system's scan of the whole bundle. Running it once
+  // now, while the old App still serves, moves that wait out of the restart; the result survives the swap.
+  // It only saves time: if it fails, the restart pays the scan instead.
+  try {
+    await run(path.join(next, "Contents/MacOS", target.executable), ["-e", ""], {
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+      timeout: 120_000
+    });
+  } catch (error) {
+    console.warn("新版本 App 没能提前运行，重启时会多等系统扫描", error?.message);
+  }
+}
+
 /**
  * Unpack beside the installed App, so the final swap is two renames on one volume, and keep the new
  * App only if it is signed by the same certificate as this one and carries the release's version.
@@ -155,27 +180,7 @@ async function stageMacBundle({ archive, target, version, run = execute }) {
   try {
     await run("/usr/bin/ditto", ["-x", "-k", archive, stage]);
     const next = path.join(stage, "Formicand.app");
-    await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", `-R=${target.requirement}`, next]);
-    const { stdout } = await run("/usr/bin/plutil", [
-      "-extract",
-      "CFBundleShortVersionString",
-      "raw",
-      "-o",
-      "-",
-      path.join(next, "Contents/Info.plist")
-    ]);
-    if (stdout.trim() !== version) throw new Error("The update archive carries a different version");
-    // The first run of a new App waits seconds for the system's scan of the whole bundle. Running it once
-    // now, while the old App still serves, moves that wait out of the restart; the result survives the swap.
-    // It only saves time: if it fails, the restart pays the scan instead.
-    try {
-      await run(path.join(next, "Contents/MacOS", target.executable), ["-e", ""], {
-        env: { ELECTRON_RUN_AS_NODE: "1" },
-        timeout: 120_000
-      });
-    } catch (error) {
-      console.warn("新版本 App 没能提前运行，重启时会多等系统扫描", error?.message);
-    }
+    await verifyAndWarmMacBundle({ next, target, version, run });
     return stage;
   } catch (error) {
     await fs.rm(stage, { recursive: true, force: true });
@@ -213,5 +218,6 @@ module.exports = {
   macSwapScript,
   macUpdateAsset,
   removeMacLeftovers,
-  stageMacBundle
+  stageMacBundle,
+  verifyAndWarmMacBundle
 };
