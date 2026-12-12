@@ -411,12 +411,12 @@ test(
     assert.match(system, /submit_review/, "the process is told how its conclusion reaches Main");
     assert.match(
       system,
-      /run the tests and commands that prove or reproduce what you report/,
+      /Run the checks the brief names/,
       "the Reviewer is told it verifies in its own checkout"
     );
     assert.match(
       system,
-      /files you create stay in your checkout and never reach the candidate/,
+      /files you create never reach the candidate/,
       "the Reviewer is told its changes stay out of the candidate"
     );
     assert.doesNotMatch(system, /You run this work item as the Executor/);

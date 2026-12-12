@@ -191,11 +191,11 @@ Windows 安装版和 Linux AppImage 会自动检查 GitHub 上发布的新版本
 - 正被 Agent 或辅助模型使用的模型或供应商不能直接删除或停用，需先在「设置 → Agent」或「设置 → 通用」替换。
 - 「设置 → Agent」内置三个角色（职责与基础权限固定，模型、推理强度、技能、MCP 和附加提示词均可按全局或单项目覆盖）：
 
-| Agent    | 未指定模型时                 | 默认技能                                                                                                   | 默认 MCP         |
-| -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
-| Main     | 第一个启用供应商的第一个模型 | 全部                                                                                                       | 全部已启用的服务 |
-| Executor | 与 Main 一致                 | `implement`、`tdd`、`diagnosing-bugs`、`code-review`、`domain-modeling`、`codebase-design`、`computer-use` | 不用             |
-| Reviewer | 与 Main 一致                 | `code-review`、`domain-modeling`、`codebase-design`、`computer-use`                                        | 不用             |
+| Agent    | 未指定模型时                 | 默认技能                                             | 默认 MCP         |
+| -------- | ---------------------------- | ---------------------------------------------------- | ---------------- |
+| Main     | 第一个启用供应商的第一个模型 | 全部                                                 | 全部已启用的服务 |
+| Executor | 与 Main 一致                 | `domain-modeling`、`codebase-design`、`computer-use` | 不用             |
+| Reviewer | 与 Main 一致                 | `domain-modeling`、`codebase-design`、`computer-use` | 不用             |
 
 > [!NOTE]
 >

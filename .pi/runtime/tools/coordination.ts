@@ -151,7 +151,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "call_subagent",
     label: "Call Subagent",
     description:
-      "Delegate one work item to a collaborator. It returns a callId at once; the item runs in the background and its result arrives later as a callback message.",
+      "Delegate one independently checkable result. Give the goal, scope, inputs and what to return. Avoid duplicate work and edits to the same file. Check the evidence even when the collaborator succeeds. Answer questions promptly with send_subagent_message using callId and questionId. call_subagent returns a callId at once; the item runs in the background and its result arrives later as a callback message.",
     promptSnippet: "Delegate a concrete task",
     promptGuidelines: [
       "Send independent items together in one turn; use dependsOn only when an item needs an earlier one's result.",

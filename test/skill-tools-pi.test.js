@@ -224,14 +224,14 @@ test(
   async (t) => {
     const { dashboard, results, questions } = await skillTurn(t, () => assert.fail("nothing to confirm"), [
       { name: "enable_tools", arguments: { groups: ["setup"] } },
-      { name: "remove_skill", arguments: { name: "code-review", delete: true } }
+      { name: "remove_skill", arguments: { name: "codebase-design", delete: true } }
     ]);
     assert.equal(questions.length, 0, "the user is not asked about a delete that cannot happen");
     const refused = JSON.parse(results[1]);
     assert.equal(refused.changed, false);
     assert.match(refused.error, /只能删除 Formicand 安装的技能/);
     const bundled = (await api(dashboard, "/api/skills?scope=global")).skills.find(
-      (skill) => skill.name === "code-review" && skill.source === "bundled"
+      (skill) => skill.name === "codebase-design" && skill.source === "bundled"
     );
     assert.equal(bundled.deletable, false);
     const response = await fixtureFetch(`${dashboard.base}/api/skills/delete`, {

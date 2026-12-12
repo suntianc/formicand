@@ -245,21 +245,11 @@ export function parseBuiltinAgentSettings(value: unknown): BuiltinAgentSettings 
 
 /**
  * The bundled skills a delegated role sees until the user picks its skills.
- * Main's own method skills (routing, the record, interviews, specs, tickets)
- * need tools only Main has, so they are left out.
  */
 const DEFAULT_ROLE_SKILLS: Record<BuiltinRole, string[] | "all"> = {
   main: "all",
-  executor: [
-    "implement",
-    "tdd",
-    "diagnosing-bugs",
-    "code-review",
-    "domain-modeling",
-    "codebase-design",
-    "computer-use"
-  ],
-  reviewer: ["code-review", "domain-modeling", "codebase-design", "computer-use"]
+  executor: ["domain-modeling", "codebase-design", "computer-use"],
+  reviewer: ["domain-modeling", "codebase-design", "computer-use"]
 };
 
 /** What a built-in Agent runs with when the user has set nothing. */

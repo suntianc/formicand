@@ -10,7 +10,7 @@ Read every document and decide each one's fate:
 | terms                       | merge into `GLOSSARY.md`                                                                 |
 | notes for agents            | merge into `AGENTS.md`                                                                   |
 | plans, progress, handoffs   | delete                                                                                   |
-| traps and lessons           | leave to the retro; do not rewrite them                                                  |
+| traps and lessons           | do not rewrite them                                                                      |
 | generated                   | register as generated                                                                    |
 
 Classify the `unsorted` rows too. Ask the user only about documents you cannot place, and about which old decisions still hold.

@@ -191,11 +191,11 @@ A connection has four core parts:
 - A model or provider actively used by an Agent or as the utility model cannot be deleted or disabled until reassigned under **Settings → Agents** or **Settings → General**.
 - **Settings → Agents** includes three built-in Agents whose core duties, permissions and tools are fixed, while models, reasoning effort, skills, MCP servers and extra prompts can be customized globally or per project:
 
-| Agent    | With no model chosen                          | Default skills                                                                                             | Default MCP          |
-| -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- |
-| Main     | The first model of the first enabled provider | Everything                                                                                                 | Every enabled server |
-| Executor | Same as Main                                  | `implement`, `tdd`, `diagnosing-bugs`, `code-review`, `domain-modeling`, `codebase-design`, `computer-use` | None                 |
-| Reviewer | Same as Main                                  | `code-review`, `domain-modeling`, `codebase-design`, `computer-use`                                        | None                 |
+| Agent    | With no model chosen                          | Default skills                                       | Default MCP          |
+| -------- | --------------------------------------------- | ---------------------------------------------------- | -------------------- |
+| Main     | The first model of the first enabled provider | Everything                                           | Every enabled server |
+| Executor | Same as Main                                  | `domain-modeling`, `codebase-design`, `computer-use` | None                 |
+| Reviewer | Same as Main                                  | `domain-modeling`, `codebase-design`, `computer-use` | None                 |
 
 > [!NOTE]
 >
