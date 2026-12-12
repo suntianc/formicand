@@ -1,0 +1,36 @@
+/* The light/dark change, shared with the Queen window (scripts/agent-window-assets.mjs
+   copies this file). The script that changes the theme sets data-theme-sweep and
+   starts a view transition: the old theme stays as a still snapshot and the new one
+   spreads over it from the top-left corner; with reduced motion it only fades in. */
+:root[data-theme-sweep]::view-transition-old(root),
+:root[data-theme-sweep]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root[data-theme-sweep="arc"]::view-transition-new(root) {
+  animation: theme-sweep var(--motion-theme-sweep) var(--ease-theme-sweep) both;
+}
+
+:root[data-theme-sweep="fade"]::view-transition-new(root) {
+  animation: theme-sweep-fade var(--motion-fade) var(--ease-out) both;
+}
+
+/* 142% of the circle's reference length reaches the far corner of any window. */
+@keyframes theme-sweep {
+  from {
+    clip-path: circle(0 at 0 0);
+  }
+  to {
+    clip-path: circle(142% at 0 0);
+  }
+}
+
+@keyframes theme-sweep-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

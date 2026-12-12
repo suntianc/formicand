@@ -29,6 +29,7 @@
   --motion-spin-thinking: 850ms;
   --motion-ant: 1.2s;
   --motion-sweep: 2.2s;
+  --motion-theme-sweep: 600ms;
   --motion-enter: var(--motion-base) var(--ease-standard);
   --ease-default: ease;
   --ease-in-out: ease-in-out;
@@ -36,6 +37,7 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-theme-sweep: cubic-bezier(0.4, 0, 0.2, 1);
   --shell-toolbar-height: 64px;
   --shell-section-height: 72px;
   --conversation-width: 232px;

@@ -25,6 +25,12 @@ test("the pairing window uses only Formicand's tokens and its own few", async ()
   const light = defined(tokens.slice(tokens.indexOf("@media (prefers-color-scheme: light)")));
   for (const name of ["--color-bg", "--color-text", "--color-surface", "--color-line", "--color-accent"])
     assert.ok(light.has(name), name);
+  // Once the script sets data-scheme the attribute decides, so a system change
+  // keeps the old colours until the script spreads the new ones over them.
+  assert.match(tokens, /@media \(prefers-color-scheme: light\) \{\n {2}:root:not\(\[data-scheme\]\)/);
+  const chosen = defined(tokens.slice(tokens.indexOf(':root[data-scheme="light"]')));
+  for (const name of ["--color-bg", "--color-text", "--color-surface", "--color-line", "--color-accent"])
+    assert.ok(chosen.has(name), name);
 });
 
 test("the pairing window's presets are Formicand's, each with its logo", async () => {
