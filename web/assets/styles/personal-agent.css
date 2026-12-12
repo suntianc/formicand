@@ -116,6 +116,32 @@ html[data-theme]
   width: 100%;
   color: var(--color-text-2);
 }
+/* Not yet linked, Queen shows its avatar faded with a plus (or a warning) on its corner,
+   so it reads apart from the plain plus of a new conversation. */
+.pa-avatar.is-unlinked .agent-avatar {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+html[data-theme] .pa-avatar.is-unlinked .pa-link-mark {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  color: var(--color-text);
+  background: var(--codex-sidebar);
+}
+html[data-theme] .pa-avatar.is-unlinked .pa-link-mark .ui-icon {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.5;
+}
+.pa-connect:is(:hover, :focus-visible) .pa-avatar.is-unlinked .agent-avatar {
+  opacity: 0.85;
+}
 
 /* ---------------------------------------------------------------- conversation */
 
