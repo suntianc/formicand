@@ -42,7 +42,7 @@ desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome
 scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项；安装、卸载前停止从安装目录启动的进程（包括退出窗口后常驻的后端），卸载有文件删不掉时保留卸载登记并返回失败
 scripts/windows-nsis/installer.nsh  Windows 首次安装时在目标卷解压并移动顶层文件和目录
 scripts/windows-nsis/installSection.nsh  空目录首次安装跳过进程检查，其余情况停止本安装的进程
-scripts/windows-setup/  Windows 组合安装包与 Agent 独立更新包共用的 NSIS 脚本，install-agent.ps1 负责解包、替换和停止旧版进程
+scripts/windows-setup/  Windows 组合安装包与 Agent 独立更新包共用的 NSIS 脚本，install-agent.ps1 校验归档、按组件更新并在替换失败时还原旧版
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
 desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、看本机有没有在运行的 Agent（经它的本机通道）、直接接入本机 Agent（Agent 列出 local-join 才提供；POST /devices 的答复要和 Agent 数据目录里的 local-join.json 一致，防止 Windows 上别的用户抢先建同名管道冒充，再经 127.0.0.1 连上才记下）、取消、解除，记录或密钥不能用时重置；等对方主人允许时经 formicand:personal-agent-pairing 把截止时间、对方指纹和机器名发给页面核对）
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
@@ -355,7 +355,9 @@ Mac 的 DMG 里同时放 `Formicand.app` 和 `Formicand Queen.app`，拖哪个�
 
 Windows 上 `npm run desktop:dist` 之后运行 `npm run agent:package:windows`，在 `.tmp/release` 生成两个安装程序和各自的 SHA-256。`Formicand-<版本>-win-x64-setup.exe` 是带勾选页的安装程序（`scripts/windows-setup/setup.nsi`，用 electron-builder 下载的 makensis 编译），勾 Formicand 就静默运行里面带的 Formicand 安装包（它仍是 Formicand 自动更新下载的那个文件），勾 Formicand Agent 就把 `node\`、`app\` 装到 `%LOCALAPPDATA%\Programs\Formicand Agent`，带自己的卸载程序、开始菜单快捷方式和登录启动项（覆盖安装时沿用主人对登录启动的选择），没有可用的浏览器扩展本机通信程序时用 `app\browser-handoff\install.ps1` 登记。`formicand-agent-<版本>-win-x64-setup.exe` 是同一个脚本不带 Formicand 编出的只装 Agent 的版本，供 Agent 自动更新时静默运行。托盘程序在安装版里同样拉起和看管服务（退出时直接结束服务进程），右键可关登录启动。
 
-两个安装程序都由 [打包脚本](../scripts/package-windows-setup.mjs) 把 Agent 的 `node\` 和 `app\` 存入一个 ZIP，再交给 NSIS 压缩。两个组件独立读取，只选 Agent 时可以直接跳到它的归档。安装时用系统 `tar.exe` 一次解到安装目录下的临时文件夹，系统没有 tar 时用 .NET 解压。检查 Node、命令入口和托盘程序都在之后，再停旧版进程并换入两个目录，替换失败时还原旧版。
+两个安装程序共用[打包脚本](../scripts/package-windows-setup.mjs)生成的压缩 ZIP。NSIS 原样嵌入 ZIP 和校验清单。只选 Agent 时直接读取它的归档。首次安装用系统 `tar.exe` 解到安装目录下的临时文件夹。没有 tar 的系统用 .NET 完整解压。
+
+Windows 自动更新仍下载完整的 Agent 安装程序。安装时先校验 ZIP 的 SHA-256，再按 Node、第三方依赖、托盘和凭据助手、窗口驱动、其余应用文件五组比较包内文件路径和内容的 SHA-256。安装目录下的 `app/.windows-components.json` 记录每组的摘要和本机文件清单摘要（路径、大小、最后写入时间）。两项都匹配才复用该组，其余组重新解压。旧版缺少记录时完整安装。安装程序检查关键文件后才停止旧进程，通过同卷重命名换入新目录，替换失败时按相反顺序还原。
 
 Linux 上运行 `npm run agent:package:linux`，生成 `.tmp/release/formicand-agent-<版本>-linux-<架构>.tar.gz` 和它的 SHA-256，包里是 `node/` 和 `app/`。用户用 [安装脚本](../scripts/agent-install.sh) 一条命令安装，不用 sudo：脚本找发布页上最新的这个包，核对 SHA-256 后解到 `~/.local/share/formicand-agent/versions/<版本>`，再运行这个版本的 `formicand-agent setup`：让 `current` 指向它，写 `~/.local/bin/formicand-agent` 和 systemd 用户服务 `formicand-agent.service`（`Restart=always`），启用并重启服务，只留这一版和上一版。没人登录也要运行的服务器对该用户开 `loginctl enable-linger`。`formicand-agent uninstall` 停掉并删除服务、命令和程序，数据目录保留。
 

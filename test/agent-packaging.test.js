@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -102,7 +102,7 @@ test("the Windows tray executable carries Queen's actual small and large icons",
   }
 });
 
-test("Windows setup replaces the Agent only after extracting a complete archive", windowsOnly, async (t) => {
+async function windowsSetup(t) {
   const { archiveWindowsAgent } = await import("../scripts/package-windows-setup.mjs");
   const root = await mkdtemp(join(tmpdir(), "queen 安装 "));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -111,10 +111,14 @@ test("Windows setup replaces the Agent only after extracting a complete archive"
   const destination = join(root, "installed");
   const menu = "app/dist/agent/native/formicand-agent-menu.exe";
   const dependency = "app/node_modules/示例/index.js";
-  for (const path of ["app/dist/agent/native", "app/node_modules/示例", "node"])
-    await mkdir(join(stage, path), { recursive: true });
-  for (const path of [menu, dependency, "app/dist/agent/cli.js", "node/node.exe"])
+  const driver = "app/dist/src/gui/driver.exe";
+  const cli = "app/dist/agent/cli.js";
+  const node = "node/node.exe";
+  const files = [cli, node, dependency, menu, driver];
+  for (const path of files) {
+    await mkdir(join(stage, path, ".."), { recursive: true });
     await writeFile(join(stage, path), path);
+  }
   const install = () =>
     execFileSync(
       "powershell.exe",
@@ -132,17 +136,76 @@ test("Windows setup replaces the Agent only after extracting a complete archive"
       ],
       { windowsHide: true, stdio: "pipe" }
     );
-  await archiveWindowsAgent(stage, archive);
+  const pack = () => archiveWindowsAgent(stage, archive);
+  return { stage, destination, archive, menu, dependency, cli, node, driver, files, pack, install };
+}
+
+test(
+  "Windows upgrades reuse each unchanged component across builds and repair local damage",
+  windowsOnly,
+  async (t) => {
+    const { stage, destination, archive, menu, dependency, cli, node, driver, files, pack, install } =
+      await windowsSetup(t);
+    const ids = () =>
+      Promise.all(files.map(async (file) => (await stat(join(destination, file), { bigint: true })).ino));
+    const changed = async (before) => {
+      const after = await ids();
+      return files.filter((_, index) => before[index] !== after[index]);
+    };
+    await writeFile(join(stage, dependency), "A".repeat(65536));
+    await pack();
+    assert.ok((await stat(archive)).size < 16384, "the ZIP must be compressed before NSIS packages it");
+    // A legacy install has no record of the old component hashes.
+    await mkdir(join(destination, "app"), { recursive: true });
+    await writeFile(join(destination, "app/old.js"), "legacy");
+    install();
+    assert.ok(!(await readdir(join(destination, "app"))).includes("old.js"));
+    let before = await ids();
+    await utimes(join(stage, dependency), new Date(2020, 1, 1), new Date(2020, 1, 1));
+    await writeFile(join(stage, cli), "new code");
+    await pack();
+    install();
+    assert.deepEqual(await changed(before), [cli]);
+    before = await ids();
+    await writeFile(join(stage, menu), "new tray");
+    await writeFile(join(stage, node), "new runtime");
+    await pack();
+    install();
+    assert.deepEqual(await changed(before), [node, menu]);
+    before = await ids();
+    await writeFile(join(stage, dependency), "B".repeat(65536));
+    await pack();
+    install();
+    assert.deepEqual(await changed(before), [dependency]);
+    assert.equal(await readFile(join(destination, dependency), "utf8"), "B".repeat(65536));
+    before = await ids();
+    await rm(join(destination, driver));
+    await writeFile(join(destination, dependency), "damaged");
+    install();
+    assert.deepEqual(await changed(before), [dependency, driver]);
+    assert.equal(await readFile(join(destination, driver), "utf8"), driver);
+    before = await ids();
+    install();
+    assert.deepEqual(await changed(before), []);
+    await writeFile(join(destination, "app/.windows-components.json"), "{broken");
+    install();
+    assert.deepEqual(await changed(before), files);
+  }
+);
+
+test("Windows setup replaces the Agent only after extracting a complete archive", windowsOnly, async (t) => {
+  const { stage, destination, archive, menu, dependency, cli, pack, install } = await windowsSetup(t);
+  await pack();
   install();
   assert.equal(await readFile(join(destination, dependency), "utf8"), dependency);
   await writeFile(join(destination, "app/obsolete"), "old");
   await writeFile(join(stage, dependency), "updated");
-  await archiveWindowsAgent(stage, archive);
+  await pack();
   install();
   assert.equal(await readFile(join(destination, dependency), "utf8"), "updated");
   assert.ok(!(await readdir(join(destination, "app"))).includes("obsolete"));
   await rm(join(stage, menu));
-  await archiveWindowsAgent(stage, archive);
+  await pack();
   assert.throws(install);
   await writeFile(archive, "truncated");
   assert.throws(install);
@@ -151,12 +214,15 @@ test("Windows setup replaces the Agent only after extracting a complete archive"
   assert.deepEqual((await readdir(destination)).sort(), ["app", "node"]);
 
   // A collision on the second directory must roll back the first one too.
+  await writeFile(join(stage, cli), "replacement");
   await writeFile(join(stage, menu), "replacement");
-  await archiveWindowsAgent(stage, archive);
+  await pack();
   await rm(join(destination, "node"), { recursive: true });
   await writeFile(join(destination, "node"), "in the way");
   assert.throws(install);
   assert.equal(await readFile(join(destination, menu), "utf8"), menu);
+  assert.equal(await readFile(join(destination, cli), "utf8"), cli);
+  assert.equal(await readFile(join(destination, dependency), "utf8"), "updated");
   assert.equal(await readFile(join(destination, "node"), "utf8"), "in the way");
   assert.deepEqual((await readdir(destination)).sort(), ["app", "node"]);
 });

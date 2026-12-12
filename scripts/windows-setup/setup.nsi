@@ -10,7 +10,7 @@
 ;   VERSION          the release version
 ;   OUTFILE          the setup program to write
 ;   FORMICAND_SETUP  Formicand's installer (only in the setup with a choice)
-;   AGENT_ARCHIVE    the staged node\ and app\ folders in one ZIP
+;   AGENT_ARCHIVE    compressed ZIP with component hashes in the adjacent .json
 ;   ICON             the brand icon
 
 Unicode true
@@ -117,7 +117,10 @@ Section "Formicand Agent" SecAgent
   InitPluginsDir
   DetailPrint "$(agentExtract)"
   SetDetailsPrint none
+  SetCompress off
   File "/oname=$PLUGINSDIR\agent.zip" "${AGENT_ARCHIVE}"
+  SetCompress auto
+  File "/oname=$PLUGINSDIR\agent.zip.json" "${AGENT_ARCHIVE}.json"
   !insertmacro runAgentSetup '-Archive "$PLUGINSDIR\agent.zip"'
   SetDetailsPrint both
   ${If} $0 == 11

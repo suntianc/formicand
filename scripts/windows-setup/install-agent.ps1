@@ -28,46 +28,154 @@ if ($StopOnly) {
   exit 0
 }
 
+# Use these fixed paths for all filesystem operations. The business code is the
+# rest of app/ after its three independently replaceable subtrees are removed.
+$nested = @('app/node_modules', 'app/dist/agent/native', 'app/dist/src/gui')
+$components = @('app', 'node') + $nested
+$record = 'app/.windows-components.json'
+
+# Detect local changes without reopening thousands of JS files. Record a digest
+# of the actual directory entries after extraction, including mtimes and sizes.
+function Get-Inventory([string]$Root, [string]$Component) {
+  $start = [IO.DirectoryInfo]::new((Join-Path $Root $Component))
+  if (!$start.Exists) { return $null }
+  $pending = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+  $pending.Push($start)
+  $items = [Collections.Generic.List[string]]::new()
+  while ($pending.Count) {
+    $dir = $pending.Pop()
+    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+    foreach ($entry in $dir.GetFileSystemInfos()) {
+      $path = $entry.FullName.Substring($Root.Length + 1).Replace('\', '/')
+      if ($path -eq $record -or $path -in $nested) { continue }
+      if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+      if ($entry -is [IO.DirectoryInfo]) {
+        $pending.Push($entry)
+      } else {
+        $items.Add("$path|$($entry.Length)|$($entry.LastWriteTimeUtc.Ticks)")
+      }
+    }
+  }
+  $items.Sort([StringComparer]::Ordinal)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    return [Convert]::ToBase64String($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($items -join "|"))))
+  } finally {
+    $sha.Dispose()
+  }
+}
+
+function Read-InstalledState {
+  $path = Join-Path $Destination $record
+  if (![IO.File]::Exists($path)) { return }
+  try {
+    $state = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+    if ($state.format -eq 1) { return $state.components }
+  } catch [ArgumentException] {
+    # An unreadable JSON record can be rebuilt from the full package.
+    return
+  }
+}
+
+$manifest = [IO.File]::ReadAllText("$Archive.json") | ConvertFrom-Json
+if ($manifest.format -ne 1 -or $manifest.sha256 -ne (Get-FileHash -LiteralPath $Archive).Hash) {
+  throw 'Invalid Agent archive or manifest'
+}
+$system = if ([Environment]::Is64BitProcess) { 'System32' } else { 'Sysnative' }
+$tar = Join-Path $env:WINDIR "$system\tar.exe"
+$hasTar = [IO.File]::Exists($tar)
+$installed = Read-InstalledState
+$next = @{}
+$changed = @()
+foreach ($name in $components) {
+  $hash = $manifest.components.$name
+  if ($hash -notmatch '^[a-f0-9]{64}$') { throw "Invalid Agent component: $name" }
+  $previous = $installed.$name
+  if ($hasTar -and $previous.hash -eq $hash -and $previous.inventory -and
+      $previous.inventory -ceq (Get-Inventory $Destination $name)) {
+    $next[$name] = $previous
+  } else {
+    $changed += $name
+  }
+}
+
+# Record inverse moves so reused folders also go back if a later swap fails.
+$moves = [Collections.Generic.Stack[object]]::new()
+function Move-Component([string]$Source, [string]$Target) {
+  [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Target))
+  [IO.Directory]::Move($Source, $Target)
+  $moves.Push(@{ source = $Source; target = $Target })
+}
+
+if (!$changed.Count) {
+  # Setup starts the tray again after refreshing its shortcuts and registration.
+  Stop-AgentPrograms
+  exit 0
+}
+
 # Extract on the destination volume before stopping a working installation.
 $stage = Join-Path $Destination ('.install-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)
 $keepBackup = $false
 try {
-  $system = if ([Environment]::Is64BitProcess) { 'System32' } else { 'Sysnative' }
-  $tar = Join-Path $env:WINDIR "$system\tar.exe"
-  if ([IO.File]::Exists($tar)) {
-    & $tar -xf $Archive -C $stage
+  $folders = $changed
+  $reuse = @()
+  $exclude = @()
+  if ('app' -in $changed) {
+    # Swap app/ whole, carrying forward any unchanged subtrees by rename.
+    $folders = @($changed | Where-Object { $_ -notin $nested })
+    $reuse = @($nested | Where-Object { $_ -notin $changed })
+    foreach ($name in $reuse) { $exclude += "--exclude=$name" }
+  }
+  if ($hasTar) {
+    & $tar -xf $Archive -C $stage @exclude @folders
     if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
   } else {
     # Windows 10 before 1803 does not ship tar.
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
   }
-  foreach ($file in 'node\node.exe', 'app\dist\agent\cli.js', 'app\dist\agent\native\formicand-agent-menu.exe') {
-    if (![IO.File]::Exists((Join-Path $stage $file))) { throw "Missing Agent file: $file" }
+  $required = @{
+    'node' = 'node/node.exe'
+    'app' = 'app/dist/agent/cli.js'
+    'app/dist/agent/native' = 'app/dist/agent/native/formicand-agent-menu.exe'
   }
+  foreach ($name in $changed) {
+    if ($required[$name] -and ![IO.File]::Exists((Join-Path $stage $required[$name]))) {
+      throw "Missing Agent file: $($required[$name])"
+    }
+    $inventory = Get-Inventory $stage $name
+    if (!$inventory) { throw "Missing Agent component: $name" }
+    $next[$name] = @{ hash = $manifest.components.$name; inventory = $inventory }
+  }
+  $newRecord = Join-Path $stage 'components.json'
+  $json = @{ format = 1; components = $next } | ConvertTo-Json -Depth 4
+  [IO.File]::WriteAllText($newRecord, $json)
 
-  $folders = 'app', 'node'
   if ([IO.Directory]::Exists("$Destination\app") -or [IO.Directory]::Exists("$Destination\node")) {
     Stop-AgentPrograms
   }
   try {
+    foreach ($name in $reuse) {
+      Move-Component "$Destination\$name" "$stage\$name"
+    }
     foreach ($name in $folders) {
       if ([IO.Directory]::Exists("$Destination\$name")) {
-        [IO.Directory]::Move("$Destination\$name", "$stage\old-$name")
+        Move-Component "$Destination\$name" "$stage\old\$name"
       }
-      [IO.Directory]::Move("$stage\$name", "$Destination\$name")
+      Move-Component "$stage\$name" "$Destination\$name"
+    }
+    $target = Join-Path $Destination $record
+    if ([IO.File]::Exists($target)) {
+      [IO.File]::Replace($newRecord, $target, "$stage\previous.json")
+    } else {
+      [IO.File]::Move($newRecord, $target)
     }
   } catch {
-    # Keep the backup on disk if even restoring it fails.
     $keepBackup = $true
-    foreach ($name in $folders) {
-      if (![IO.Directory]::Exists("$stage\$name")) {
-        [IO.Directory]::Move("$Destination\$name", "$stage\$name")
-      }
-      if ([IO.Directory]::Exists("$stage\old-$name")) {
-        [IO.Directory]::Move("$stage\old-$name", "$Destination\$name")
-      }
+    while ($moves.Count) {
+      $move = $moves.Pop()
+      [IO.Directory]::Move($move.target, $move.source)
     }
     $keepBackup = $false
     throw

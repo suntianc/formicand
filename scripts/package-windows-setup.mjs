@@ -5,6 +5,7 @@ import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import JSZip from "jszip";
 import { stageAgent } from "./stage-agent.mjs";
 
 const exec = promisify(execFile);
@@ -26,8 +27,26 @@ export function setupDefines({ version, output, formicandSetup, agentArchive, ic
   ];
 }
 
-// Store the files together so NSIS compresses them once and the Windows
-// extractor can write the whole tree without thousands of installer UI updates.
+// Bind each replaceable tree to its member names and contents. ZIP timestamps,
+// compression and enumeration order may differ between clean builds.
+async function componentHashes(bytes) {
+  const zip = await JSZip.loadAsync(bytes);
+  const roots = ["node", "app/node_modules", "app/dist/agent/native", "app/dist/src/gui", "app"];
+  const hashes = new Map(roots.map((root) => [root, createHash("sha256")]));
+  for (const name of Object.keys(zip.files).sort()) {
+    const entry = zip.files[name];
+    if (entry.dir) continue;
+    const root = roots.find((folder) => name.startsWith(folder + "/"));
+    if (!root) throw new Error(`Unexpected Agent archive member: ${name}`);
+    const digest = createHash("sha256")
+      .update(await entry.async("nodebuffer"))
+      .digest();
+    hashes.get(root).update(name).update("\0").update(digest);
+  }
+  return Object.fromEntries([...hashes].map(([root, hash]) => [root, hash.digest("hex")]));
+}
+
+// Windows tar can inflate the ZIP directly. NSIS only copies the compressed bytes.
 export async function archiveWindowsAgent(stage, archive) {
   const tar = join(process.env.WINDIR ?? "C:\\Windows", "System32", "tar.exe");
   await exec(tar, [
@@ -36,12 +55,19 @@ export async function archiveWindowsAgent(stage, archive) {
     "--format",
     "zip",
     "--options",
-    "zip:compression=store",
+    "zip:compression=deflate",
     "-C",
     stage,
     "node",
     "app"
   ]);
+  const bytes = await readFile(archive);
+  const manifest = {
+    format: 1,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    components: await componentHashes(bytes)
+  };
+  await writeFile(`${archive}.json`, JSON.stringify(manifest) + "\n");
 }
 
 /** The setup program with a choice, and the Agent's own that its updates download. */
