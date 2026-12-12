@@ -6,7 +6,7 @@ metadata:
   summary-en: Split a spec into tickets that ship on their own
 ---
 
-<!-- Adapted from mattpocock/skills (MIT), skills/engineering/to-tickets at abeeaf9. Changes: tickets go to project_development's propose_tickets instead of an issue tracker or local files; the user confirms them through the program's confirmation. -->
+<!-- Adapted from mattpocock/skills (MIT), skills/engineering/to-tickets at abeeaf9. Changes: tickets go to project_development's propose_tickets instead of an issue tracker or local files; technical splits can be frozen within existing criteria. -->
 
 # To Tickets
 
@@ -46,6 +46,6 @@ Avoid specific code snippets and line numbers: they go stale fast. Exception: a 
 
 ### 5. Propose
 
-Send the tickets with `propose_tickets`. The program asks the user to confirm them; that confirmation is how the user checks the breakdown: the granularity, the dependencies, what to merge or split. Revise and propose again on their answer. Confirmed criteria change only by the user's decision, recorded with `revise_ticket`.
+Use `propose_tickets` with `technicalSplit: true` to freeze a technical split inside agreed criteria. For a scope decision or outstanding drafts, omit the flag and use the confirmation card. Revise from the answer. Confirmed criteria change only by the user's decision, recorded with `revise_ticket`.
 
 The program starts every ticket whose dependencies are merged; follow its `next`.

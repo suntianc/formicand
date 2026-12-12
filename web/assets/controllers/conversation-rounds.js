@@ -482,7 +482,10 @@ export function createConversationRounds({
         const finalMessage = tail.messages[finalIndex];
         const finalMarkup =
           renderFinalBubble(finalMessage, false, isCurrent) + (windowDividers.get(finalMessage) ?? "");
-        rendered = `${leadUsers}${fold}${middle}${finalMarkup}`;
+        const preview = historyOpen
+          ? ""
+          : (segmentResults.findLast((result) => result.previewMarkup)?.previewMarkup() ?? "");
+        rendered = `${leadUsers}${fold}${middle}${preview}${finalMarkup}`;
       } else {
         rendered = round.exchanges
           .map((ex, segIndex) => {

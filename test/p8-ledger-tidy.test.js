@@ -26,7 +26,7 @@ const feature = (requirementId, title, summary, extra = {}) => ({
   ...extra
 });
 
-test("every tenth merged development asks for a tidy", () => {
+test("delivery never starts ledger maintenance, including the tenth merge", () => {
   const merged = {
     route: "quick",
     workspaceReady: true,
@@ -35,7 +35,7 @@ test("every tenth merged development asks for a tidy", () => {
     delivery: { state: "synced" }
   };
   assert.doesNotMatch(developmentNext({ ...merged, mergedSinceTidy: 9 }), /tidy/);
-  assert.match(developmentNext({ ...merged, mergedSinceTidy: 10 }), /10 developments .* project_ledger tidy/);
+  assert.doesNotMatch(developmentNext({ ...merged, mergedSinceTidy: 10 }), /tidy/);
 });
 
 async function openLedger(t, root) {

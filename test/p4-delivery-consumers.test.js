@@ -307,19 +307,14 @@ test(
       basis: "单文件小改动，Main 自检",
       checks: [{ name: "自检", command: "test -f quick.txt", exitCode: 0, output: "" }]
     });
-    // The merge request must say what the ledger is after this development.
     const quickChecks = [{ name: "组合检查", command: "test -f quick.txt" }];
-    await assert.rejects(
-      execution.requestMerge(project.projectId, { developmentId: quick.developmentId, checks: quickChecks }),
-      { code: "ledger_update_missing" }
-    );
     await assert.rejects(
       execution.requestMerge(project.projectId, {
         developmentId: quick.developmentId,
         checks: quickChecks,
-        ledger: { summary: "新的现状", history: "加了 quick.txt" }
+        ledger: { summary: "有变化", summaryUnchanged: "无变化" }
       }),
-      /descriptionUnchanged/
+      /summaryUnchanged/
     );
     const ledgerBefore = await request(projectPath(project.projectId, "/ledger"), {
       action: "get",

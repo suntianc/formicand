@@ -285,10 +285,12 @@ export function createDevelopmentReviewStartService({
     return review;
   }
 
-  async function setReviewPlan(projectId: string, input: Record<string, unknown>) {
+  async function setReviewPlan(projectId: string, input: Record<string, unknown>, expectedCommit?: string) {
     const developmentId = developmentIdentifier(input.developmentId, "开发记录 ID");
     const record = await openDevelopment(projectId, developmentId);
     const current = await inspectWorkspace(record);
+    if (expectedCommit !== undefined && current.commit !== expectedCommit)
+      throw conflict("自查期间候选版本有变化，请重新验证", "self_check_stale");
     // A self check belongs to the integration version it actually ran on. The
     // program records that version here, so a later commit cannot inherit it.
     const plan = reviewPlanInput({
@@ -445,6 +447,7 @@ export function createDevelopmentReviewStartService({
       await documentsAt(directory, base),
       []
     );
+    if (before.missing && registryProblems(registry, [], []).missing) return;
     // Building the table checks all of it; otherwise only what this requirement brought.
     const problems = before.missing
       ? registryProblems(registry, documents, documents)
@@ -471,5 +474,5 @@ export function createDevelopmentReviewStartService({
     );
   }
 
-  return { changeApproach, setReviewPlan, startReview };
+  return { changeApproach, setReviewPlan, startReview, selfCheckRefusal };
 }

@@ -1,3 +1,4 @@
+import { createDirectWorkspaceService } from "./direct-workspace-service.js";
 import { briefReview } from "../runtime/project-development-tool.js";
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
 import { createDevelopmentAuthorityService } from "./development-authority-service.js";
@@ -162,20 +163,21 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     ports
   });
 
-  const { changeApproach, setReviewPlan, startReview } = createDevelopmentReviewStartService({
-    gateway,
-    currentCandidate,
-    lastIntegration,
-    requireTicket,
-    requireCall,
-    inspectDirectory,
-    inspectWorkspace,
-    ticketChangedPaths,
-    openDevelopment,
-    inDevelopment,
-    requiredMergeConfig,
-    fromIntegration
-  });
+  const { changeApproach, setReviewPlan, startReview, selfCheckRefusal } =
+    createDevelopmentReviewStartService({
+      gateway,
+      currentCandidate,
+      lastIntegration,
+      requireTicket,
+      requireCall,
+      inspectDirectory,
+      inspectWorkspace,
+      ticketChangedPaths,
+      openDevelopment,
+      inDevelopment,
+      requiredMergeConfig,
+      fromIntegration
+    });
 
   const { deliveryQualification, nextStep, recordedMergeChecks, acceptanceReasons } =
     createDevelopmentReadinessService({
@@ -214,6 +216,9 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
   });
 
   const { requestMerge } = createDevelopmentMergeRequestService({
+    currentCandidate,
+    selfCheckRefusal,
+    setReviewPlan,
     gateway,
     project,
     reviewDevelopment,
@@ -385,6 +390,24 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       return create(projectId, input);
     },
 
+    directForTask: createDirectWorkspaceService(
+      ports,
+      requiredMergeConfig,
+      (taskId, projectId, input, site) =>
+        create(
+          projectId,
+          {
+            requirementId: input.requirementId,
+            request: input.request,
+            goal: input.goal,
+            completionCriteria: input.completionCriteria,
+            route: "quick",
+            continues: input.continues
+          },
+          taskId,
+          site
+        )
+    ),
     async createForTask(taskId: string, input: DevelopmentCreate) {
       const found = await taskProject(taskId);
       return create(found.projectId, input, taskId);
@@ -587,27 +610,39 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       const found = await taskProject(taskId);
       const notify = ports.notifyTask;
       if (!notify) return { merge: await requestMerge(found.projectId, input) };
-      const applying = { started: false };
-      const merge = await requestMerge(
-        found.projectId,
-        input,
-        async (merge) => {
-          await notify(taskId, `merge-finished-${merge.mergeId}-${merge.revision}`, {
-            type: "development.merge_finished",
-            developmentId: merge.developmentId,
-            mergeId: merge.mergeId,
-            state: merge.state,
-            ...(merge.detail ? { detail: merge.detail } : {}),
-            ...(merge.reasons.length ? { reasons: merge.reasons } : {}),
-            failedChecks: failedChecks(merge.checks),
-            next: await nextStep(found.projectId, merge.developmentId)
-          });
-        },
-        () => {
-          applying.started = true;
-        }
-      );
-      return applying.started ? { merge, pending: true } : { merge };
+      return new Promise<Record<string, unknown>>((resolve, reject) => {
+        let startedId: string | undefined;
+        const request = requestMerge(found.projectId, input, (developmentId, merge) => {
+          startedId = developmentId;
+          resolve({ developmentId, ...(merge ? { merge } : {}), pending: true });
+        });
+        void request
+          .then(
+            async (merge) => {
+              if (!startedId) return resolve({ merge });
+              await notify(taskId, `merge-finished-${merge.mergeId}-${merge.revision}`, {
+                type: "development.merge_finished",
+                developmentId: merge.developmentId,
+                mergeId: merge.mergeId,
+                state: merge.state,
+                ...(merge.detail ? { detail: merge.detail } : {}),
+                ...(merge.reasons.length ? { reasons: merge.reasons } : {}),
+                failedChecks: failedChecks(merge.checks),
+                next: await nextStep(found.projectId, merge.developmentId)
+              });
+            },
+            async (error: unknown) => {
+              if (!startedId) return reject(error instanceof Error ? error : new Error(String(error)));
+              await notify(taskId, `merge-interrupted-${startedId}-${Date.now()}`, {
+                type: "development.merge_interrupted",
+                developmentId: startedId,
+                detail: error instanceof Error ? error.message : String(error),
+                next: "Read the development before retrying. Fix the reported cause first."
+              });
+            }
+          )
+          .catch((error: unknown) => console.error("通知 Main 合入结果失败", error));
+      });
     },
 
     async applyMerges(projectId: string) {

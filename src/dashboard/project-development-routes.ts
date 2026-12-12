@@ -156,6 +156,20 @@ export async function handleDevelopmentRequest(
   const body = await readJsonBody(request);
   try {
     switch (body.action) {
+      case "direct":
+      case "preview_direct":
+      case "promote_direct": {
+        if (
+          !taskId ||
+          declared ||
+          readOnly ||
+          itemId !== undefined ||
+          (request.headers["x-formicand-task-id"] !== undefined &&
+            request.headers["x-formicand-task-id"] !== taskId)
+        )
+          throw new HttpError(403, "Direct 仅在所属会话的执行后端可用", "direct_scope_denied");
+        return reply(response, 200, await ports.service.directForTask(taskId, body));
+      }
       case "context_handoff": {
         if (!taskId) throw new HttpError(400, "交接页需要会话 ID");
         return reply(response, 200, { development: await ports.service.contextHandoffForTask(taskId) });

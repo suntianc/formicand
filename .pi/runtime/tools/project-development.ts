@@ -67,7 +67,10 @@ export function registerProjectDevelopmentTool(pi: ExtensionAPI, context: Formic
           ...(answer ? { answer } : {})
         };
       });
-      return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
+      // The diff belongs to the conversation view. Main already has the checkout.
+      const preview = result.direct as Record<string, unknown> | undefined;
+      const visible = preview ? { ...result, direct: { ...preview, patch: undefined } } : result;
+      return { content: [{ type: "text", text: JSON.stringify(visible) }], details: result };
     }
   });
 }

@@ -10,12 +10,12 @@ metadata:
 
 `project_development` keeps the record, tickets, reviews and merge; every result carries `next`, the step the program expects. Follow it. Results are brief: they say what the call changed. `get` with `full: true` returns the whole record with its tickets, reviews, merges, diff and delivery.
 
-Start with `create` for the feature `project_ledger lookup` settled. When the requirement already has an open development, `create` returns it instead (`continued: true`) and prepares its checkout on this machine; continue it. Work happens in the record's checkout, never the user's working tree.
+Use `project_ledger lookup` with the user's words. Reuse the owning feature even if named differently, use misc for changes no feature owns, and create only a missing feature. Read its `context` for current rules. Call `create` or, for a Direct draft, `promote_direct` with the same fields (Quick). Keep any no-commit or no-merge instruction. When the requirement already has an open development, `create` returns it instead (`continued: true`) and prepares its checkout on this machine; continue it. Work happens in the record's checkout, never the user's working tree.
 
 ## Choosing the route
 
-- `quick` is the default, also when the work has several parts. You write the whole change in the checkout yourself, commit it, check it, and `request_merge` with `checks`, the checks you ran. The program refuses your own checks when the change touches a path the project's `AGENTS.md` lists under "Independent review"; then `freeze_candidate` sends it to an independent Reviewer, who only checks the candidate against the criteria; you fix what it finds.
-- `full` is for work too large to check as one change, or that the user wants to accept part by part. The spec becomes tickets the user confirms. You write them yourself, one at a time: `start_ticket` opens a ticket's own checkout. Give an Executor only a ticket that can be built beside yours without touching it. Each ticket is reviewed, then a final review covers the whole requirement.
+- `quick` is the default, also when the work has several parts. Write the whole change, review the diff and commit it. For reproducible local checks use `request_merge` with `selfCheck: true` and `mergeChecks` including setup. The backend runs them against a clean checkout and verifies again if the target moves. For external state, separate clean installs, remote execution or manual checks, supply actual `checks` and `mergeChecks` instead. The program refuses your own checks when the change touches a path the project's `AGENTS.md` lists under "Independent review"; then `freeze_candidate` sends it to an independent Reviewer, who only checks the candidate against the criteria; you fix what it finds.
+- `full` is for work too large to check as one change, or that the user wants to accept part by part. Freeze technical splits directly within the agreed scope. Ask about scope trade-offs only. You write them yourself, one at a time: `start_ticket` opens a ticket's own checkout. Give an Executor only a ticket that can be built beside yours without touching it. Review risky tickets independently. For low-risk tickets you write yourself within scope and with executable criteria, check the diff and use `integrate_ticket` with `selfCheck: true`. The program runs the acceptance commands and rejects protected paths. A final independent review covers the whole requirement.
 
 When the target branch moves on, merge it in and check again (`sync_target` on `full`).
 
@@ -46,7 +46,7 @@ After two failed rework rounds, the program asks for `change_approach` on the fa
 
 ## Merging and reporting
 
-`request_merge` carries `ledger`: rewrite the whole summary as the feature now behaves and the rules it keeps, since the next developer reads only this, and add one history line saying what changed. The merge runs in the background; its result wakes you, so do not poll it.
+Report changed business rules in `ledger.summary`, and changed scope in `ledger.description`. Routine history is automatic. Supply self-contained `mergeChecks` for a fresh checkout including required dependency setup. On a setup failure fix the command and retry the same candidate. For a code defect change the candidate and recheck. For a conflict reconcile the latest target first. The result wakes you. Do not poll or repeat an unexplained failure.
 
 A requirement is done only when merged. Report what changed, the evidence (checks, review, merge commit) and what is left open; from `get` with `full: true`, its `reviewReport` gives each dismissal and change of approach with its reason, and how many suggestions were left.
 
@@ -62,7 +62,7 @@ Records:
 
 Tickets (`full` route):
 
-- `propose_tickets`: `developmentId`, `tickets`: drafts with ids like `01`, `02`, each with `ticketId`, `title`, `scope` (paths or directories it is meant to change; the Reviewer judges any file changed outside them), `criteria` (each `{text, command}` or `{text, manual}`, `manual` saying why no command can check it), `preserve`, `outOfScope`, `dependsOn` (ticket ids that must be merged first). They replace earlier unconfirmed drafts; confirmed tickets stay. The user confirms them on a card.
+- `propose_tickets`: `developmentId`, `tickets`: drafts with ids like `01`, `02`, each with `ticketId`, `title`, `scope` (paths or directories it is meant to change; the Reviewer judges any file changed outside them), `criteria` (each `{text, command}` or `{text, manual}`, `manual` saying why no command can check it), `preserve`, `outOfScope`, `dependsOn` (ticket ids that must be merged first). They replace earlier unconfirmed drafts; confirmed tickets stay. Set `technicalSplit: true` for implementation details within agreed criteria. Omit it for scope decisions and pending drafts to use the confirmation card.
 - `revise_ticket`: `developmentId`, `ticketId`, `changes` (only the fields that change), `reason`. The user confirms the change on a card.
 - `start_ticket`: `developmentId`, `ticketId`: opens the ticket's own checkout for you to write it.
 - `integrate_ticket`: `developmentId`, `ticketId`, `mergeChecks` (`{name, command}`: the tests of the modules the ticket changes, run with its acceptance commands; the whole suite only when it changes something every module depends on, such as shared models, migrations, dependency locks or build configuration).
@@ -80,5 +80,5 @@ Review:
 
 Merge:
 
-- `request_merge`: `developmentId`; `checks` (each `{name, command, exitCode, output}`) when you checked a `quick` change yourself, with `basis` if more needs saying; `mergeChecks` (commands to run on the target-plus-candidate version; omit to reuse the recorded checks); `ledger` (`summary`, the whole summary rewritten as the feature now is and its rules, or `summaryUnchanged` saying why it stays; `history`, one line on what this development changed; `description` when what the feature does, whom it serves or its scope changed, otherwise `descriptionUnchanged: true`); `retro` only when `next` asks for one (`pitfalls`: which entries in `docs/pitfalls/` were added, merged or removed, committed on top of the approved version and touching only that directory; or `nothing`: why there is nothing to keep; `improvements`: up to five `{title, content}` changes to the agents' environment that would stop a trap better than a pitfall, each becoming a ledger requirement to develop after this merge). A retry reuses the earlier request's ledger.
+- `request_merge`: `developmentId`; for Quick choose either `selfCheck: true` with executable `mergeChecks`, or `checks` (each `{name, command, exitCode, output}`) when you checked a `quick` change yourself, with `basis` if more needs saying; `mergeChecks` (commands to run on the target-plus-candidate version; omit to reuse the recorded checks); optional `ledger` (`summary`, `description`, or a custom one-line `history`). An explicit `retro` may document pitfalls or register improvements for later. Never start another requirement without a request.
 - `apply_merge`: on the backend that owns the target, applies merge requests other machines left waiting.

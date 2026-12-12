@@ -1,9 +1,9 @@
 ---
 name: retro
-description: A requirement's retro, once before its last merge. It turns its lessons into environment improvements and pitfalls in docs/pitfalls/. Use when project_development's next asks for one, or when the user asks for a retro.
+description: On request, review a requirement for repeated or serious problems and record lessons or backlog improvements.
 metadata:
-  summary-zh: 需求合入前复盘，把教训变成改进和坑点
-  summary-en: Look back before the last merge and turn lessons into fixes and pitfalls
+  summary-zh: 按需复盘，记录坑点和改进建议
+  summary-en: Review lessons and record follow-up work on request
 ---
 
 # Retro
@@ -12,7 +12,7 @@ A retro looks back over one whole requirement, whatever its tickets and rework r
 
 ## What to look for
 
-Read the requirement's records first: reviews and their findings, rework, changes of approach, dismissals, failed merges, and the collaborators' reports. `next` names the signals it counted. Look for:
+Read the requirement's records first: reviews and their findings, rework, changes of approach, dismissals, failed merges, and the collaborators' reports. Look for:
 
 - an external dependency, tool or environment that kept failing here;
 - a meaning in this domain that was misunderstood more than once;
@@ -35,7 +35,7 @@ Take the first that would stop the trap:
 5. information or a tool the agents can use;
 6. only when none of these can stop it: a pitfall.
 
-Items 1–5 are **improvements**. Do not make them now: pass each in `retro.improvements` as a title and content (what to change, and the trap it stops). The program registers each as a requirement and `next` sends you to it after this merge. An improvement's own retro keeps pitfalls only.
+Items 1–5 are **improvements**. Do not make them now: pass each in `retro.improvements` as a title and content (what to change, and the trap it stops). The program registers each as a requirement for later. Start it only when requested. An improvement's own retro keeps pitfalls only.
 
 ## What is a pitfall
 
@@ -67,4 +67,4 @@ Each time you write, go over the whole directory:
 
 ## Record it
 
-Commit the pitfall changes in the requirement's checkout, on top of the approved version, touching only `docs/pitfalls/`. Then `request_merge` with `retro.pitfalls`: what was added, merged and removed. With no pitfall to keep, commit nothing and pass `retro.nothing` with why. Either way, add `retro.improvements` when the retro found any.
+For work already delivered, report the lessons or record requested improvements separately. For an open requirement with a requested retro, commit the pitfall changes in the requirement's checkout, on top of the approved version, touching only `docs/pitfalls/`. Then `request_merge` with `retro.pitfalls`: what was added, merged and removed. With no pitfall to keep, commit nothing and pass `retro.nothing` with why. Either way, add `retro.improvements` when the retro found any.

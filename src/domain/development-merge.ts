@@ -112,15 +112,15 @@ export interface MergeLedgerUpdate {
 const SUMMARY_MAX = 20000;
 const UNCHANGED_MAX = 1000;
 
-/** The ledger update Main hands in with request_merge. */
-export function ledgerUpdateInput(value: unknown): MergeLedgerUpdate | undefined {
-  if (value === undefined || value === null) return undefined;
+/** Main may supply just the rules that changed. Validate conflicts before applying defaults. */
+export function ledgerUpdateInput(value: unknown, fallback: MergeLedgerUpdate): MergeLedgerUpdate {
+  if (value === undefined || value === null) return fallback;
   if (typeof value !== "object" || Array.isArray(value))
     throw new ProjectDataInvalidError(
       "台账更新须为对象：{ summary 或 summaryUnchanged, history, description 或 descriptionUnchanged }"
     );
   const input = value as Record<string, unknown>;
-  if ((input.summary === undefined) === (input.summaryUnchanged === undefined))
+  if (input.summary !== undefined && input.summaryUnchanged !== undefined)
     throw new ProjectDataInvalidError(
       "台账更新须且只能写一项：summary（新的现状）或 summaryUnchanged（现状为什么不变）"
     );
@@ -128,11 +128,20 @@ export function ledgerUpdateInput(value: unknown): MergeLedgerUpdate | undefined
     throw new ProjectDataInvalidError(
       "台账更新只能写一项：description（新的功能描述）或 descriptionUnchanged"
     );
-  if (input.description === undefined && input.descriptionUnchanged !== true)
+  if (input.descriptionUnchanged !== undefined && input.descriptionUnchanged !== true)
     throw new ProjectDataInvalidError(
       "功能有了大的变动（做的事、服务的人或范围变了）时写 description（新的功能描述），否则写 descriptionUnchanged: true"
     );
-  return storedLedgerUpdate(input);
+  return storedLedgerUpdate({
+    ...(input.summary === undefined && input.summaryUnchanged === undefined
+      ? { summary: fallback.summary, summaryUnchanged: fallback.summaryUnchanged }
+      : {}),
+    ...(input.description === undefined && input.descriptionUnchanged === undefined
+      ? { description: fallback.description }
+      : {}),
+    history: fallback.history,
+    ...input
+  });
 }
 
 /** A stored ledger update, or Main's input once its choices are checked. */
@@ -180,7 +189,7 @@ export interface MergeRetro {
    * is registered as a ledger requirement whose source is `retro:<requirementId>`.
    */
   improvements?: RetroImprovement[];
-  /** Recorded by the program because every signal was zero. */
+  /** Recorded by the program when Main submitted no retrospective. */
   auto?: true;
   at: string;
 }
@@ -211,10 +220,6 @@ export function retroSignals(reviews: DevelopmentReview[], merges: DevelopmentMe
     failedMerges: merges.filter((merge) => ["conflict", "check_failed", "failed"].includes(merge.state))
       .length
   };
-}
-
-export function hasRetroSignals(signals: RetroSignals): boolean {
-  return Object.values(signals).some((count) => count > 0);
 }
 
 /** The retro Main hands in with request_merge. */

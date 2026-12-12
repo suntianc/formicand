@@ -6,6 +6,7 @@ import type { TaskPatch } from "../workspace/workspace-store.js";
 import type { TaskLocation } from "./workspace-directory.js";
 
 interface TaskLifecyclePorts {
+  closeDirect?(projectId: string, taskId: string): Promise<void>;
   locateTask(taskId: string): Promise<TaskLocation>;
   serialize<T>(taskId: string, action: () => Promise<T>): Promise<T>;
   coordinator: Pick<CoordinatorRuntime, "waitForSubagents">;
@@ -15,6 +16,7 @@ interface TaskLifecyclePorts {
 }
 
 export function createTaskLifecycle({
+  closeDirect,
   locateTask,
   serialize,
   coordinator,
@@ -93,6 +95,7 @@ export function createTaskLifecycle({
       const refusal = "请先停止任务，再删除会话";
       if ((await hasIdleMainToClose(location, refusal)) && !(await closeIdleMain(taskId)))
         throw new RequestInputError(refusal);
+      if (location.projectId) await closeDirect?.(location.projectId, taskId);
       await location.store.deleteTask(taskId);
     });
   }

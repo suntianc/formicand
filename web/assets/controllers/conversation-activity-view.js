@@ -1,5 +1,6 @@
 import { ui } from "../ui/language.js";
 import { outstandingWork } from "../tool-lifecycle.js";
+import { diffBlock } from "../rich-blocks.js";
 import { presentToolCall } from "../tool-presentation.js";
 import {
   projectLiveActivity,
@@ -133,9 +134,10 @@ export function createConversationActivityView({
           }</div>`
         : "";
     return `<div class="tool-details-body">${errorNotice}${sections
-      .map(
-        (section) =>
-          `<section><span class="activity-data-label">${esc(section.label)}</span><pre class="tool-copy" data-reading-key="${esc(section.label)}">${esc(section.text)}</pre></section>`
+      .map((section) =>
+        section.diff
+          ? diffBlock(section.text, section.label)
+          : `<section><span class="activity-data-label">${esc(section.label)}</span><pre class="tool-copy" data-reading-key="${esc(section.label)}">${esc(section.text)}</pre></section>`
       )
       .join("")}</div>`;
   }
@@ -472,6 +474,15 @@ export function createConversationActivityView({
       return `${segmentMarkup}${trailingThinking}${endNotice}${retryBanner}`;
     };
 
+    // Keep the most recent Direct result reachable in a folded conversation.
+    // The full diff still loads only when the user opens this tool row.
+    const preview = activity.findLast(
+      (item) => item.type === "tool" && presentations.get(item.call)?.directPreview
+    );
+    const previewMarkup = () =>
+      preview
+        ? `<div class="execution-timeline direct-preview">${renderToolStep(preview.call, false, preview.key, taskId, detail, presentations.get(preview.call))}</div>`
+        : "";
     if (rawL1 || !collapsible) {
       const markup = renderL1();
       const expectedKey =
@@ -482,6 +493,7 @@ export function createConversationActivityView({
           : undefined;
       return {
         markup,
+        ...(rawL1 && preview ? { previewMarkup } : {}),
         hasActivity: true,
         collapsible,
         streamedAnswer,
@@ -495,7 +507,7 @@ export function createConversationActivityView({
     const heading = settled ? ui`用时 ${settled}` : ui("处理过程");
     const body = l0Open ? `<div class="execution-timeline">${renderL1()}</div>` : "";
     return {
-      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${!l0Open && !stoppedRow ? endNotice : ""}`,
+      markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${!l0Open ? previewMarkup() : ""}${!l0Open && !stoppedRow ? endNotice : ""}`,
       hasActivity: true,
       collapsible: true,
       streamedAnswer,

@@ -68,7 +68,7 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 | 新增一个 Main 工具         | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                                                                               |
 | 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)、[Pi 搜索命令](../scripts/search-tool-adapter.mjs)（macOS 和 Linux 优先用 PATH 中的原生 rg、fd，缺少时安装 Pi 适配脚本）                                                                                            |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                                                                                     |
-| 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                                                                                         |
+| 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[Direct 工作树](../src/dashboard/direct-workspace-service.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                          |
 | 模型连接和请求重试         | 连接测试 [connection-test](../src/kit/model/connection-test.ts)、后端直连 [role-completion](../src/runtime/role-completion.ts)、[model-profile](../src/kit/model/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)、推理档位 [model-levels](../src/kit/model/model-levels.ts)（[models.dev 资料](../src/kit/model/models-dev.ts)） |
 | 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)、模型部分 [model-settings](../src/kit/model/model-settings.ts)                                                                                                                                                                                                      |
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                                                                                    |
@@ -187,19 +187,31 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 ## 需求交付流程
 
-Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，状态和规则由程序保存和执行：
+Main 根据用户想拿到的结果选流程。问答、排查和只读审查直接处理。Git 项目中的改动默认在隔离的工作树里完成。用户对提交、合入和发布的限制在后续调整和流程切换时继续生效。
 
-1. **需求台账**（`project_ledger`）：每个项目的长期需求、现状和历史。
-2. **需求开发记录**（`project_development`）：为需求建一个独立的 `git worktree` 现场，放在 `~/.formicand/runtime/development-workspaces/` 下，不碰用户自己的工作目录。
-3. **票**：范围、带检查方式的验收标准、保留不变的部分、本次不做的事和依赖。用户确认后冻结。
-4. **写票**：Main 用 `start_ticket` 开工，程序从需求现场分出这张票自己的 worktree，Main 在里面写、提交后送审。能和 Main 并行、互不干扰的票才派给 Executor，它在自己的 worktree 里工作，交回时用 `submit_report` 逐条报告验收标准。
-5. **审查**：Reviewer 审一个冻结的候选提交，用 `submit_review` 交回 `pass` 或 `changes_requested`。拦截的发现必须引用验收标准，或属于回归、数据丢失、安全、项目规则四类底线之一。
-6. **返修**：票回到返修状态后先检查剩余轮数。Main 写的票由 Main 在原 worktree 里改好再送审；Executor 写的票用 `continueCallId` 在原 Executor 的会话和工作区继续。用尽轮数时，Main 在最近一次失败的审查上记录下一步做法；若选择更换 Executor，票留在返修状态，供新的 Executor 接手。
-7. **并入需求现场**：每张票审查通过后由程序并进需求现场（`integrate_ticket`），先跑项目检查，再跑本票的验收命令；`full` 的整体终审只在全部票并入之后冻结。
-8. **终审**：`full` 路线冻结整体终审时必须先写对照表（`mapping`，每行一条要求和证明它的测试、命令或文件），程序编行号，拦截发现可以直接引用行号。冻结前程序还检查项目 `AGENTS.md` 的文档登记表：还没有表就要求建表并登记现有文档，新加或改名的 Markdown 没登记、登记行指向已删文档、同类同领域出现两份时拒绝冻结，用修复票改好。
-9. **合入目标分支**：满足这条路线的验收后，才在临时组合现场合并到配置的目标分支并跑项目检查；`full` 路线还要求同一版本通过整体终审。
+| 用户目标                                 | 工作方式                                                  | 结果在哪里看                               |
+| ---------------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| Direct 试改或连续微调                    | 同一会话复用一份未提交的修改，按影响范围验证              | 对话中的文件、差异和自查结果               |
+| Quick 完整交付一个可整体验收的功能或修复 | Main 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
+| Full 按阶段验收                          | 拆票、按依赖并入、独立终审                                | 需求面板和票的进度                         |
 
-路线分两种：`quick` 是默认路线，由 Main 自己改、自己检查；改动碰到项目 `AGENTS.md`“独立审查”表里的路径时，程序拒绝只靠自查（`request_merge` 带上自己的检查结果），要求独立审查。`full` 按票冻结、审查后再并入；目标分支有新提交时，`sync_target` 把它们干净地合进需求现场，不用另开票。票改到范围以外的文件不拦截，交给 Reviewer 判断。
+### Direct 连续调整
+
+Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的工作树，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
+
+`preview_direct` 用独立的临时索引收集已跟踪和未忽略的新文件，保留实际暂存区。对话预览最多列出 100 个文件和 24,000 个字符，审查规则检查完整路径列表。自查结果由 Main 提供。Direct 无需登记需求，也不会生成交付进度。删除会话或项目时清理空闲且干净的工作树，存在未交付修改时提示先交付或另存。
+
+用户要求交付时，先用 `project_ledger` 定位所属需求，再用 `promote_direct` 携带需求 ID、原话、目标和完成条件。程序把原工作树移交 Quick，保留起始提交和现有修改。移交失败时按错误提示重试或用 `create` 接续。正式验收以最终候选为准。
+
+### 正式交付
+
+1. Main 查询需求台账，读取所属功能的现状与规则。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。可一次验收的改动默认用 Quick。
+2. Quick 在提交后自查。程序按实际差异检查基线 `AGENTS.md` 的独立审查表，命中时要求独立 Reviewer。已经送审的候选不能降为自查。候选改变后重新验收。
+3. Full 用 `propose_tickets` 按依赖拆分。约定范围内的技术拆分用 `technicalSplit: true` 直接冻结。范围取舍、未决草稿和已确认条件的调整走用户确认卡。Main 用 `start_ticket` 在独立工作树写票，能并行的票可交给 Executor。
+4. Main 自己完成、范围内且验收条件均可执行的低风险票可用 `integrate_ticket` 和 `selfCheck: true`。程序检查实际路径和基线规则。越界、受保护、委派、已有审查或需要人工验收的票须由 Reviewer 审查。并入时运行项目检查和验收命令，失败后退回并入前的版本。目标推进时可用 `sync_target` 更新需求工作树。
+5. 独立审查冻结候选提交。Reviewer 用 `submit_review` 提交结论。阻塞发现须引用验收标准、回归、数据丢失、安全或项目规则。返修在原现场进行，Executor 通过 `continueCallId` 接续。Full 全部票并入后，Main 提供要求和证据的对照表 `mapping`，由独立 Reviewer 终审。项目已有或本次引入文档登记表时检查登记。未采用登记表的项目可直接终审。
+6. 合入服务在临时工作树组合候选和目标。本机 Quick 的可重复检查可用 `request_merge`、`selfCheck: true` 和 `mergeChecks` 一次执行。目标仍在基线、组合内容等于候选、命令一致时，同一进程直接发布这次验证过的合并提交。目标推进时重跑组合检查，配置变更时停止。跨后端、依赖外部状态或需单独安装验收时，Main 提交 `checks`，合入服务另跑 `mergeChecks` 或已记录的验收命令。需要安装依赖时把准备步骤写进命令。环境失败可修正命令后重试原候选。发布前再次核对目标，目标推进时重新组合。
+7. 普通历史取自开发目标。业务规则或范围变化时用 `ledger.summary` 或 `ledger.description` 更新。合入成功后后台同步交付记录。失败次数保留在记录里，复盘按需进行。改进建议留在待办，台账去重和文档整理单独执行。
 
 工具只让 Main 做要判断的事，记账由程序顺带完成：同一需求已有进行中的开发时，`create` 直接接上它，必要时在本机准备现场；`freeze_candidate` 冻结候选时顺带记下独立审查通道；Reviewer 跑完后，程序在通知 Main 之前把它绑到所审的审查上并导入发现，通知里列出这些发现；`request_merge` 带上 Main 自己的检查结果时，先把它记为自查再申请合入；审查发现用 `rule_findings` 一次判完；合入结果由程序叫醒 Main，不用轮询。每次返回只带这一步改了什么和下一步提示，`get` 带 `full: true` 才返回整条记录及其票、审查、合入和交付。各动作的参数写在 `requirement-delivery` 技能里，不放进工具定义。
 
@@ -218,7 +230,7 @@ Main 按 Workloop 式的流程交付需求，代码默认由 Main 自己写，�
 │   └── <taskId>/                  每个任务的数据，见下
 ├── runtime/
 │   ├── project-data.sqlite        项目数据库（默认引擎）
-│   ├── development-workspaces/    需求开发现场
+│   ├── development-workspaces/    需求开发现场和 direct/ 下的会话工作树
 │   └── main-capacity/state.json   外部 Main 名额
 ├── pi/                            Pi 的状态目录
 ├── memory/                        Main 的记忆：user/ 和 projects/<projectId>/
