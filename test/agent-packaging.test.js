@@ -88,6 +88,38 @@ test("each platform's Agent package is named as the installed service looks for 
 
 const windowsOnly = { skip: process.platform !== "win32" };
 
+test("Queen only reports a busy installation if a final scan finds survivors", windowsOnly, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "queen-stop-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  // Simulate the process table, never stop real processes or wait for the retry delay.
+  const probe = [
+    "$ErrorActionPreference = 'Stop'",
+    "$global:attempts = 0",
+    "function Start-Sleep {}",
+    "function Stop-Process { $global:attempts++ }",
+    "function Get-CimInstance {",
+    "  if ($env:SCENARIO -eq 'error') { throw 'CIM unavailable' }",
+    "  if ($env:SCENARIO -eq 'last' -and $global:attempts -eq 40) { return }",
+    "  [pscustomobject]@{ ExecutablePath = $env:TARGET + '\\node\\node.exe'; ProcessId = 42 }",
+    "}",
+    "& .\\scripts\\windows-setup\\install-agent.ps1 -StopOnly -Destination $env:TARGET",
+    "exit $LASTEXITCODE"
+  ].join("\n");
+  const stop = (scenario) =>
+    execFileSync(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", probe],
+      {
+        windowsHide: true,
+        stdio: "pipe",
+        env: { ...process.env, TARGET: root, SCENARIO: scenario }
+      }
+    );
+  stop("last");
+  assert.throws(() => stop("busy"), { status: 11 });
+  assert.throws(() => stop("error"), { status: 1 });
+});
+
 test("the Windows tray executable carries Queen's actual small and large icons", windowsOnly, async () => {
   const exe = NtExecutable.from(await readFile("dist/agent/native/formicand-agent-menu.exe"));
   const { entries } = NtExecutableResource.from(exe);
@@ -251,4 +283,5 @@ test("the Windows setup program receives every value its script reads", async ()
   assert.match(tray, /const string RunName = "Formicand Agent";/);
   assert.match(script, /!define AGENT_NAME "Formicand Agent"/);
   assert.match(script, /WriteRegStr HKCU "\$\{RUN_KEY\}" "\$\{AGENT_NAME\}" '"\$\{MENU_EXE\}" --background'/);
+  assert.match(script, /!insertmacro runAgentSetup "-StopOnly"\s+\$\{If\} \$0 == "11"/);
 });

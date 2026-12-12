@@ -193,10 +193,12 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro runAgentSetup "-StopOnly"
-  ${If} $0 != "0"
+  ${If} $0 == "11"
     MessageBox MB_OK|MB_ICONSTOP "$(agentStopFailed)" /SD IDOK
     SetErrorLevel 1
     Quit
+  ${ElseIf} $0 != "0"
+    DetailPrint "Could not check Formicand Agent processes ($0): $1"
   ${EndIf}
   DeleteRegValue HKCU "${RUN_KEY}" "${AGENT_NAME}"
   !insertmacro removeHost "Google\Chrome"

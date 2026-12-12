@@ -48,7 +48,15 @@
     ${EndIf}
     ${If} $2 == "0"
       !insertmacro formicandExtractStaged
-    ${Else}
+      ${If} ${Errors}
+        ; The previous version may already be gone. Retry both embedded
+        ; archives without depending on PowerShell or the system tar.
+        DetailPrint "Retrying Formicand extraction with the bundled 7z plugin."
+        StrCpy $2 "retry"
+        ClearErrors
+      ${EndIf}
+    ${EndIf}
+    ${If} $2 != "0"
       ; Upstream uses fixed labels and one temporary output directory. Reuse
       ; the macro in a loop, clearing its output before copying the next part.
       StrCpy $R2 "runtime"
@@ -60,6 +68,14 @@
         ${EndIf}
         StrCpy $R2 "resources"
       ${Loop}
+      ; Nsis7z can silently skip files. Never register an unusable install.
+      IfFileExists "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 formicandInstallFailed
+      IfFileExists "$INSTDIR\resources\app\desktop\main.cjs" formicandInstalled 0
+      formicandInstallFailed:
+        MessageBox MB_OK|MB_ICONSTOP "$(decompressionFailed)$\r$\n$INSTDIR" /SD IDOK
+        SetErrorLevel 1
+        Quit
+      formicandInstalled:
     ${EndIf}
     !insertmacro formicandInstallPhase "Finishing installation..." "正在完成安装…"
   !macroend
@@ -69,7 +85,7 @@
     ; CreateDirectoryW succeeds only if this invocation owns the new directory.
     StrCpy $R2 "$INSTDIR\.formicand-installing"
     System::Call 'kernel32::CreateDirectoryW(w R2, p 0)i.r0'
-    StrCmp $0 0 formicandInstallFailed
+    StrCmp $0 0 formicandRetry
     ; The legacy NSIS extractor silently skips files beyond MAX_PATH. The native
     ; Windows tar supports long member paths and returns an exit code on failure.
     File /oname=$PLUGINSDIR\extract.ps1 "${PROJECT_DIR}\scripts\windows-nsis\extract.ps1"
@@ -103,7 +119,7 @@
     ${LoopUntil} $R4 == ""
     ClearErrors
     RMDir "$R2"
-    IfErrors formicandInstallFailed formicandInstalled
+    IfErrors formicandRetry formicandStageDone
 
     formicandRollBack:
       FindClose $R3
@@ -115,10 +131,8 @@
     formicandCleanStage:
       SetOutPath "$INSTDIR"
       RMDir /r "$R2"
-    formicandInstallFailed:
-      MessageBox MB_OK|MB_ICONSTOP "$(decompressionFailed)$\r$\n$INSTDIR" /SD IDOK
-      SetErrorLevel 1
-      Quit
-    formicandInstalled:
+    formicandRetry:
+      SetErrors
+    formicandStageDone:
   !macroend
 !endif

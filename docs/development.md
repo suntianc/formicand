@@ -375,6 +375,8 @@ Windows 上 `npm run desktop:dist` 之后运行 `npm run agent:package:windows`�
 
 Windows 自动更新仍下载完整的 Agent 安装程序。安装时先校验 ZIP 的 SHA-256，再按 Node、第三方依赖、托盘和凭据助手、窗口驱动、其余应用文件五组比较包内文件路径和内容的 SHA-256。安装目录下的 `app/.windows-components.json` 记录每组的摘要和本机文件清单摘要（路径、大小、最后写入时间）。两项都匹配才复用该组，其余组重新解压。旧版缺少记录时完整安装。安装程序检查关键文件后才停止旧进程，通过同卷重命名换入新目录，替换失败时按相反顺序还原。
 
+卸载 Agent 时，停止进程的脚本在最后一次尝试后再次检查安装目录下的进程。只有仍有进程运行时才返回 11，提示用户退出后重试。脚本启动或查询出错时，卸载程序记录错误并继续清理。安装和升级仍要求脚本成功。
+
 Linux 上运行 `npm run agent:package:linux`，生成 `.tmp/release/formicand-agent-<版本>-linux-<架构>.tar.gz` 和它的 SHA-256，包里是 `node/` 和 `app/`。用户用 [安装脚本](../scripts/agent-install.sh) 一条命令安装，不用 sudo：脚本找发布页上最新的这个包，核对 SHA-256 后解到 `~/.local/share/formicand-agent/versions/<版本>`，再运行这个版本的 `formicand-agent setup`：让 `current` 指向它，写 `~/.local/bin/formicand-agent` 和 systemd 用户服务 `formicand-agent.service`（`Restart=always`），启用并重启服务，只留这一版和上一版。没人登录也要运行的服务器对该用户开 `loginctl enable-linger`。`formicand-agent uninstall` 停掉并删除服务、命令和程序，数据目录保留。
 
 Agent 的自动更新在服务里（[agent/update.ts](../agent/update.ts)）：读 GitHub 上已发布的版本（含 Pre-release），找比当前高、带本平台更新包和 `.sha256` 的最新版本，下载到数据目录的 `updates/` 并核对 SHA-256。只有能自己换上新版本的副本才在启动 1 分钟后检查、之后每 6 小时检查：Linux 是安装脚本装的、由 systemd 用户服务启动的；Mac 是 Formicand Queen.app 拉起的、用发版证书签名、放在可写目录的；Windows 是安装程序装的。其余副本（源码检出、ad-hoc 包、容器）只在主人检查时报告新版本和发布页。默认自动更新：下载完等大脑没有正在跑的一轮时换上，`formicand-agent update auto off` 关掉后只检查、提醒，不下载；`formicand-agent update` 立即更新。同一时间只换一次。换上前先在 `updates/attempt` 记下目标版本，之后启动的服务版本比它低就记为失败（`updates/failed`），这个版本不再自动尝试，主人仍可手动更新。换上的方式：Linux 解到旁边的版本目录，先运行新版本的 `self-check`（加载全部模块并答出版本号），再让 `previous` 指向当前版本、`current` 指向新版本后退出，由 systemd 拉起新版本；服务 2 分钟内启动 5 次都失败时，systemd 放弃它并启动 `formicand-agent-rollback.service`，它运行安装目录里的 `recover.sh`：留着可用的 `previous` 就用旧版本的 `rollback` 命令把 `current` 指回去并重新启动；没有、或退回失败时等 30 秒再启动，所以与更新无关的失败也会一直重试。新版本一次连续运行满 2 分钟后删掉 `previous`；`previous` 指向的版本已不在、或留了超过一天（首次启动时间记在 `trial-started`）时启动就删掉。每次启动时，服务把命令、两个服务文件和 `recover.sh` 写成本版应有的内容（有变化才写，先写临时文件再改名），服务文件有改动就让 systemd 重新加载，所以更新也带上这些文件的变化；这一步出错时照常检查更新，错误显示在更新状态里。`self-check` 只加载命令行直接导入的模块，大脑进程（Pi 扩展）和按需加载的模块不在其中；大脑坏了服务照常运行，这类问题回退发现不了。Mac 解到 App 旁边，核对签名身份要求、版本号并运行 `self-check`，确认拉起服务的还是那个 App（它把自己的进程号传给服务）后启动替换脚本，服务以退出码 75 退出让 App 退出，脚本等 App 退出后换掉 App 并打开新的；替换失败时放回旧 App，2 分钟还没等到就放弃这次替换，两种情况都记下这个版本，并在 App 退出后重新打开旧 App。Windows 静默运行只装 Agent 的安装程序，由它结束旧进程、覆盖并重新打开托盘程序；10 分钟后服务还在就算失败。`FORMICAND_AGENT_RELEASES_URL` 可换版本列表地址，设成空串关掉检查。
@@ -385,7 +387,7 @@ Agent 的自动更新在服务里（[agent/update.ts](../agent/update.ts)）：�
 
 Windows 桌面独立包也供组合安装器调用。构建时，安装器把 electron-builder 生成的非固实 7z 按顶层 `resources` 目录和其余文件拆成两份，直接复用压缩数据。首次安装时，确认没有已注册的旧版、目标目录为空或尚未创建后，跳过 PowerShell 进程扫描。覆盖安装和完整包自动更新仍先检查运行中的程序并卸载旧版。
 
-解压前再次检查目标目录。目录为空且系统 `tar.exe` 支持 LZMA 时，两个进程在目标卷的临时目录中并行解压。两个进程都成功且入口文件齐全后，安装器才重命名顶层文件和目录。系统缺少对应解码器或目标目录仍有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次安装和覆盖安装后分别逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
+解压前再次检查目标目录。目录为空且系统 `tar.exe` 支持 LZMA 时，两个进程在目标卷的临时目录中并行解压。两个进程都成功且入口文件齐全后，安装器才重命名顶层文件和目录。并行解压或移动失败时，安装器撤回已移动的文件，清理本次临时目录，再用内置 7z 插件重新解压两个分包。系统缺少对应解码器或目标目录仍有其他文件时，直接走这条兼容路径。解压后缺少主程序或桌面入口时，安装仍会报错。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次安装和覆盖安装后分别逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
 
 桌面后端启动时只需读取[连接配置](../src/kit/model/connection-profile.ts)。模型探测和会话操作按需加载 Pi 模型目录及 SDK，MCP 资源和代理传输也在第一次使用时加载。
 
