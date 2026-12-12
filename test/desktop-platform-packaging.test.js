@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { Data } from "resedit";
@@ -83,6 +85,46 @@ test("the Windows application icon contains shell, taskbar and high-DPI sizes", 
   const sizes = Data.IconFile.from(file).icons.map(({ data }) => data.width);
   for (const size of [16, 32, 48, 256]) assert.ok(sizes.includes(size));
 });
+
+test(
+  "Windows extraction waits for both archives and reports a failure in either one",
+  { skip: process.platform !== "win32" },
+  async (t) => {
+    const tar = join(process.env.SystemRoot, "System32", "tar.exe");
+    const options = { windowsHide: true, stdio: "pipe", encoding: "utf8" };
+    if (!existsSync(tar) || !execFileSync(tar, ["--version"], options).includes("liblzma/"))
+      return t.skip("System tar lacks the 7z decoder");
+    const root = await mkdtemp(join(tmpdir(), "formicand 解压 "));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const script = join(root, "extract.ps1");
+    await copyFile("scripts/windows-nsis/extract.ps1", script);
+    const files = { runtime: "Formicand.exe", resources: "resources/app/desktop/main.cjs" };
+    await mkdir(join(root, "resources/app/desktop"), { recursive: true });
+    for (const [part, file] of Object.entries(files)) {
+      await writeFile(join(root, file), part);
+      execFileSync(tar, ["-cf", part + ".7z", "--format", "7zip", file], { ...options, cwd: root });
+    }
+    const extract = (stage) =>
+      execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Stage", stage],
+        options
+      );
+    const stage = await mkdtemp(join(root, "install "));
+    extract(stage);
+    for (const [part, file] of Object.entries(files)) {
+      assert.equal(await readFile(join(stage, file), "utf8"), part);
+      const archive = join(root, part + ".7z");
+      const intact = await readFile(archive);
+      await writeFile(archive, "broken");
+      const failed = await mkdtemp(join(root, "failed "));
+      assert.throws(() => extract(failed), /tar failed/);
+      const other = part === "runtime" ? "resources" : "runtime";
+      assert.equal(await readFile(join(failed, files[other]), "utf8"), other);
+      await writeFile(archive, intact);
+    }
+  }
+);
 
 test("Windows dependency archives preserve public exports and can be packaged again", async (t) => {
   const modules = await mkdtemp(join(tmpdir(), "formicand-package-exports-"));

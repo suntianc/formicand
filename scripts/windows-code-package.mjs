@@ -64,6 +64,8 @@ export async function buildWindowsCodeUpdate({ appOutDir, packager }) {
     "electron-builder.base.cjs",
     "electron-builder.win.cjs",
     "scripts/windows-nsis/installer.nsh",
+    "scripts/windows-nsis/split.mjs",
+    "scripts/windows-nsis/extract.ps1",
     "scripts/windows-browser-handoff.nsh",
     "build/formicand.ico",
     "scripts/build-computer-use.mjs",

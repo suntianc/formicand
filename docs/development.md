@@ -40,7 +40,7 @@ src/gui/、src/security/ 独立浏览器、窗口操作的原生小程序和执�
 scripts/browser-handoff/extension/  两个平台共用的浏览器扩展，_locales/ 保存界面翻译；browser-extension/ 保留 macOS 加载入口
 desktop/browser-handoff.cjs、scripts/browser-handoff/install.ps1  注册 Chrome 应用商店版和随包扩展的本机通信宿主
 scripts/windows-browser-handoff.nsh  Windows 安装和升级时调用 install.ps1 注册浏览器宿主，卸载时清理本安装的注册项；安装、卸载前停止从安装目录启动的进程（包括退出窗口后常驻的后端），卸载有文件删不掉时保留卸载登记并返回失败
-scripts/windows-nsis/installer.nsh  Windows 首次安装时在目标卷解压并移动顶层文件和目录
+scripts/windows-nsis/installer.nsh  Windows 桌面安装器，构建时由 split.mjs 拆分 7z，安装时由 extract.ps1 并行解压到目标卷
 scripts/windows-nsis/installSection.nsh  空目录首次安装跳过进程检查，其余情况停止本安装的进程
 scripts/windows-setup/  Windows 组合安装包与 Agent 独立更新包共用的 NSIS 脚本，install-agent.ps1 校验归档、按组件更新并在替换失败时还原旧版
 scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归档和运行时指纹
@@ -367,7 +367,9 @@ Agent 的自动更新在服务里（[agent/update.ts](../agent/update.ts)）：�
 
 在 Windows x64 运行 `npm run desktop:pack` 生成 `.tmp/release/win-unpacked/Formicand.exe`，`npm run desktop:dist` 生成 `.tmp/release/Formicand-<版本>-win-x64.exe`（NSIS）。Linux x64 的相同命令分别生成 `.tmp/release/linux-unpacked/formicand` 和 `.tmp/release/Formicand-<版本>-linux-x64.AppImage`。桌面启动器与 NSIS 共用品牌 ICO，应用标识沿用桌面宿主的 AppUserModelID。
 
-Windows 首次安装时，安装器确认没有已注册的旧版、目标目录为空或尚未创建后，跳过 PowerShell 进程扫描。覆盖安装仍会检查正在运行的程序。首次解压前再次检查目录，调用支持 LZMA 的系统 `tar.exe` 解压到目标卷，检查退出码后通过重命名将文件和目录移到位。系统缺少对应解码器、已有安装、自动更新和目标目录含有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次启动前逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
+Windows 桌面独立包也供组合安装器调用。构建时，安装器把 electron-builder 生成的非固实 7z 按顶层 `resources` 目录和其余文件拆成两份，直接复用压缩数据。首次安装时，确认没有已注册的旧版、目标目录为空或尚未创建后，跳过 PowerShell 进程扫描。覆盖安装和完整包自动更新仍先检查运行中的程序并卸载旧版。
+
+解压前再次检查目标目录。目录为空且系统 `tar.exe` 支持 LZMA 时，两个进程在目标卷的临时目录中并行解压。两个进程都成功且入口文件齐全后，安装器才重命名顶层文件和目录。系统缺少对应解码器或目标目录仍有其他文件时，沿用 electron-builder 的复制与重试流程。Windows 安装冒烟覆盖解压路径超过 260 字符的文件，在首次安装和覆盖安装后分别逐文件核对目录包的 SHA-256，并记录每轮安装耗时。
 
 桌面后端启动时只需读取[连接配置](../src/kit/model/connection-profile.ts)。模型探测和会话操作按需加载 Pi 模型目录及 SDK，MCP 资源和代理传输也在第一次使用时加载。
 

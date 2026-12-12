@@ -28,7 +28,7 @@ function Invoke-Installer {
   }
   $code = $process.ExitCode
   Write-Host ("NSIS install #{0} exited {1} after {2:N1}s" -f $script:round,$code,$timer.Elapsed.TotalSeconds)
-  if ($code -eq 0 -and $sawStage -ne ($script:round -eq 1 -and $canStage)) {
+  if ($code -eq 0 -and $sawStage -ne $canStage) {
     throw "Unexpected extraction path for install #$script:round"
   }
   return $code
@@ -59,18 +59,24 @@ function Install-AndCheckHost {
   }
 }
 
+function Assert-InstalledPayload {
+  if (Test-Path -LiteralPath (Join-Path $Destination '.formicand-installing')) {
+    throw 'Installation left its staging directory behind'
+  }
+  $payload = (Get-Item -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'win-unpacked')).FullName
+  foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File -Force) {
+    $relative = $file.FullName.Substring($payload.Length + 1)
+    $installed = Get-FileHash -LiteralPath (Join-Path $Destination $relative)
+    if ($installed.Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+      throw "Installed payload differs from the directory package: $relative"
+    }
+  }
+}
+
 # Check before first launch. A locked extension file must fail a silent upgrade;
 # retrying after release must restore the extension and the missing registration.
 Install-AndCheckHost
-# Check the first install before an upgrade can repair a missing file.
-$payload = (Get-Item -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'win-unpacked')).FullName
-foreach ($file in Get-ChildItem -LiteralPath $payload -Recurse -File -Force) {
-  $relative = $file.FullName.Substring($payload.Length + 1)
-  $installed = Get-FileHash -LiteralPath (Join-Path $Destination $relative)
-  if ($installed.Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
-    throw "Installed payload differs from the directory package: $relative"
-  }
-}
+Assert-InstalledPayload
 Remove-Item -LiteralPath $keys[0]
 Set-Content -LiteralPath (Join-Path $extension '_locales\en\messages.json') -Value '{}'
 $installedManifest = Join-Path $extension 'manifest.json'
@@ -80,6 +86,7 @@ try {
   if ((Invoke-Installer) -eq 0) { throw 'NSIS reported success after host registration failed' }
 } finally { $lock.Dispose() }
 Install-AndCheckHost
+Assert-InstalledPayload
 $env:FORMICAND_DESKTOP_APP = $Destination
 node scripts/desktop-smoke.mjs --basic
 if ($LASTEXITCODE -ne 0) { throw "Installed app smoke failed ($LASTEXITCODE)" }
