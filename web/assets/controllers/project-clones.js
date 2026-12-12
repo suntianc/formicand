@@ -1,0 +1,244 @@
+import { icon } from "../ui/icons.js";
+import { ui } from "../ui/language.js";
+import { escapeHtml as esc } from "../ui/html.js";
+import { createMenu } from "../ui/menu.js";
+
+const POLL_MS = 500;
+const ACTIVE = new Set(["cloning", "registering"]);
+
+/** A ring that fills with the clone's progress, in the folder icon's place. */
+function ring(progress) {
+  const filled = Math.max(0, Math.min(100, Math.round(progress)));
+  return `<svg class="project-clone-ring" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle class="project-clone-track" cx="8" cy="8" r="6"/><circle class="project-clone-bar" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="${filled} 100"/></svg>`;
+}
+
+/**
+ * Clones running in the background, listed under the projects until each
+ * becomes one.
+ *
+ * The add-project dialog hands a started clone over and closes. This list
+ * polls while a clone runs; a finished one refreshes the catalog so its
+ * project takes the row's place, and a failed one keeps its row for retry or
+ * removal. Both are announced once: a notice in the window when it is in
+ * front, a system notification otherwise.
+ */
+export function createProjectClones({
+  api,
+  showToast,
+  notify,
+  getBackendId = () => undefined,
+  onChanged = () => {},
+  onCompleted = async () => {}
+}) {
+  let clones = [];
+  let markup = "";
+  let timer;
+  let pending;
+  let again = false;
+  let backend;
+  // The state each clone had at the last look, so a finish is announced once.
+  let seen = new Map();
+  // Clones started or retried here that a list read before the request may not show yet.
+  const expected = new Set();
+
+  function announce(clone) {
+    const success = clone.state === "completed";
+    const title = success ? ui`${clone.name} 已克隆完成` : ui`${clone.name} 克隆失败`;
+    const detail = success ? clone.destination : clone.error || ui("未知原因");
+    const toast = () =>
+      showToast(title, {
+        tone: success ? "success" : "danger",
+        icon: success ? undefined : "circle-alert",
+        detail
+      });
+    const backendId = getBackendId();
+    if ((document.visibilityState === "visible" && document.hasFocus()) || !notify || !backendId) {
+      toast();
+      return;
+    }
+    Promise.resolve(
+      notify({
+        backendId,
+        completionId: `clone:${clone.cloneId}:${clone.state}:${Date.now()}`,
+        title,
+        body: detail,
+        ...(success && clone.project ? { projectId: clone.project.projectId } : {})
+      })
+    ).then(
+      (shown) => {
+        if (!shown) toast();
+      },
+      () => toast()
+    );
+  }
+
+  function row(clone) {
+    const id = esc(clone.cloneId);
+    const failed = clone.state === "failed";
+    const retrying = !failed && clone.attempt > 0;
+    const status = failed
+      ? ui("克隆失败")
+      : retrying
+        ? ui`重试 ${clone.attempt}/2`
+        : `${Math.round(clone.progress)}%`;
+    const actions = failed
+      ? `${clone.retryable ? `<button class="project-settings" type="button" data-clone-retry="${id}" aria-label="${esc(ui`重试克隆 ${clone.name}`)}" title="${esc(ui("重试"))}">${icon("rotate-ccw")}</button>` : ""}<button class="project-create" type="button" data-clone-remove="${id}" aria-label="${esc(ui`移除 ${clone.name}`)}" title="${esc(ui("移除"))}">${icon("close")}</button>`
+      : `<button class="project-create" type="button" data-clone-cancel="${id}" aria-label="${esc(ui`取消克隆 ${clone.name}`)}" title="${esc(ui("取消克隆"))}">${icon("close")}</button>`;
+    return `<section data-view-key="clone:${id}" class="project-group project-clone" data-clone="${id}" data-clone-state="${failed ? "failed" : retrying ? "retrying" : "cloning"}"><div class="project-heading"><div class="project-row" title="${esc(clone.destination)}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${failed ? icon("circle-alert") : ring(clone.progress)}</span></span><span class="project-name">${esc(clone.name)}</span><span class="project-clone-status" role="status">${esc(status)}</span></div>${actions}</div></section>`;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = clones.some((clone) => ACTIVE.has(clone.state))
+      ? setTimeout(() => void refresh(), POLL_MS)
+      : undefined;
+  }
+
+  async function load() {
+    const backendId = getBackendId();
+    if (backendId !== backend) {
+      // Another backend has other clones; nothing seen there is announced here.
+      backend = backendId;
+      seen = new Map();
+      expected.clear();
+    }
+    const { clones: listed } = await api("/api/project-clones");
+    const finished = listed.filter(
+      (clone) => ACTIVE.has(seen.get(clone.cloneId)) && !ACTIVE.has(clone.state)
+    );
+    seen = new Map(listed.map((clone) => [clone.cloneId, clone.state]));
+    for (const id of expected) {
+      if (seen.has(id)) expected.delete(id);
+      else seen.set(id, "cloning");
+    }
+    // The project is listed before its clone row goes, so the row never blinks out.
+    if (finished.some((clone) => clone.state === "completed"))
+      await onCompleted(
+        finished.filter((clone) => clone.state === "completed").map((clone) => clone.project)
+      );
+    clones = listed.filter((clone) => clone.state !== "completed");
+    const next = clones.map(row).join("");
+    if (next !== markup) {
+      markup = next;
+      onChanged();
+    }
+    for (const clone of finished)
+      if (clone.state === "completed" || clone.state === "failed") announce(clone);
+  }
+
+  /** Reads the list again; overlapping calls share one request and one more after it. */
+  function refresh() {
+    if (pending) {
+      again = true;
+      return pending;
+    }
+    pending = load()
+      .catch((error) => {
+        if (clones.length) showToast(error.message, { tone: "danger" });
+      })
+      .finally(() => {
+        pending = undefined;
+        if (again) {
+          again = false;
+          void refresh();
+        } else schedule();
+      });
+    return pending;
+  }
+
+  async function act(path, method = "POST") {
+    try {
+      await api(path, { method });
+    } catch (error) {
+      showToast(error.message, { tone: "danger" });
+    }
+    await refresh();
+  }
+  const cancel = (id) => act(`/api/project-clones/${encodeURIComponent(id)}/cancel`);
+  const retry = (id) => {
+    // The ring shows at once; the next read brings git's progress.
+    seen.set(id, "cloning");
+    expected.add(id);
+    return act(`/api/project-clones/${encodeURIComponent(id)}/retry`);
+  };
+  const remove = (id) => act(`/api/project-clones/${encodeURIComponent(id)}`, "DELETE");
+
+  let menu, menuPanel, menuCloneId;
+  function openMenu(node, id, at) {
+    const clone = clones.find((entry) => entry.cloneId === id);
+    if (!clone) return;
+    if (!menuPanel) {
+      menuPanel = document.createElement("div");
+      menuPanel.className = "session-menu conversation-context-menu project-menu project-clone-menu";
+      menuPanel.setAttribute("role", "menu");
+      menuPanel.hidden = true;
+      document.body.append(menuPanel);
+      menu = createMenu(node, menuPanel, { toggleOnClick: false });
+      menuPanel.addEventListener("click", (event) => {
+        const action = event.target.closest("[data-clone-action]")?.dataset.cloneAction;
+        if (action === "cancel") void cancel(menuCloneId);
+        else if (action === "retry") void retry(menuCloneId);
+        else if (action === "remove") void remove(menuCloneId);
+      });
+    }
+    menu.close();
+    menuCloneId = id;
+    const item = (action, iconName, label) =>
+      `<button type="button" role="menuitem" data-clone-action="${action}">${icon(iconName)}<span data-menu-label>${esc(ui(label))}</span></button>`;
+    menuPanel.innerHTML = `<div class="session-menu-main">${
+      clone.state === "failed"
+        ? `${clone.retryable ? item("retry", "rotate-ccw", "重试") : ""}${item("remove", "close", "移除")}`
+        : item("cancel", "close", "取消克隆")
+    }</div>`;
+    menuPanel.setAttribute("aria-label", ui`克隆操作：${clone.name}`);
+    menu.setTrigger(node);
+    menu.open();
+    const { width, height } = menuPanel.getBoundingClientRect();
+    menuPanel.style.left = `${Math.max(8, Math.min(at.x, innerWidth - width - 8))}px`;
+    menuPanel.style.top = `${Math.max(8, Math.min(at.y, innerHeight - height - 8))}px`;
+  }
+
+  /** Wires the rows' buttons and menu inside the project list, once. */
+  function bind(root) {
+    if (!root || root.dataset.clonesBound) return;
+    root.dataset.clonesBound = "1";
+    root.addEventListener("click", (event) => {
+      const button = event.target.closest?.("[data-clone-cancel], [data-clone-retry], [data-clone-remove]");
+      if (!button || !root.contains(button)) return;
+      event.stopPropagation();
+      if (button.dataset.cloneCancel) void cancel(button.dataset.cloneCancel);
+      else if (button.dataset.cloneRetry) void retry(button.dataset.cloneRetry);
+      else void remove(button.dataset.cloneRemove);
+    });
+    root.addEventListener("contextmenu", (event) => {
+      const heading = event.target.closest?.("[data-clone] .project-heading");
+      if (!heading || !root.contains(heading)) return;
+      event.preventDefault();
+      openMenu(heading, heading.closest("[data-clone]").dataset.clone, {
+        x: event.clientX,
+        y: event.clientY
+      });
+    });
+  }
+
+  return {
+    /** The rows, drawn after the projects. */
+    markup: () => markup,
+    get count() {
+      return clones.length;
+    },
+    bind,
+    refresh,
+    /** A clone the dialog just started: shown at once, then followed. */
+    started(clone) {
+      if (getBackendId() !== backend) {
+        backend = getBackendId();
+        seen = new Map();
+        expected.clear();
+      }
+      seen.set(clone.cloneId, clone.state);
+      expected.add(clone.cloneId);
+      return refresh();
+    }
+  };
+}

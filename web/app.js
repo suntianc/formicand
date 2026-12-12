@@ -35,6 +35,7 @@ import { configureLinkPreviews } from "./assets/link-previews.js";
 import { createNewSessionView } from "./assets/controllers/new-session.js";
 import { createFirstUseView } from "./assets/controllers/first-use.js";
 import { createAddProjectController } from "./assets/controllers/add-project.js";
+import { createProjectClones } from "./assets/controllers/project-clones.js";
 import { createHumanQuestions } from "./assets/human-questions.js";
 import { installComputerUse } from "./assets/controllers/computer-use.js";
 import { installCodeBlockActions } from "./assets/ui/code-blocks.js";
@@ -408,7 +409,17 @@ const connection = createConnectionController({
 });
 const connectEventStream = connection.connect;
 
+const projectClones = createProjectClones({
+  api,
+  showToast,
+  notify: window.formicandDesktop?.notify,
+  getBackendId: () => catalog.backendId,
+  onChanged: () => projectController.render(),
+  // A finished clone stays where it is; its project just joins the list.
+  onCompleted: () => refresh()
+});
 const projectController = createProjectController({
+  clones: projectClones,
   openAddProject: () => addProjectController.open(),
   state,
   $,
@@ -459,7 +470,8 @@ const addProjectController = createAddProjectController({
     projectController.select(project.projectId);
     beginNewConversation(project.projectId);
   },
-  onListed: () => refresh()
+  onListed: () => refresh(),
+  onCloneStarted: (clone) => projectClones.started(clone)
 });
 configureLinkPreviews((url) => api(`/api/link-preview?url=${encodeURIComponent(url)}`));
 const newSession = createNewSessionView({
@@ -824,6 +836,7 @@ backendConnection = createBackendConnection({
     void computerUse.refresh();
     await composerModel.refresh();
     await refresh();
+    void projectClones.refresh();
     updateSendButton();
   }
 });
@@ -833,6 +846,13 @@ window.formicandDesktop?.onOpenTask?.((taskId) => {
   if (!state.tasks.some((task) => task.taskId === taskId)) return;
   observation.settingsPages.close({ restoreFocus: false });
   openConversation(taskId);
+});
+// A clicked notice about a finished clone opens a new conversation in its project.
+window.formicandDesktop?.onOpenProject?.((projectId) => {
+  if (!state.projects?.some((project) => project.projectId === projectId)) return;
+  observation.settingsPages.close({ restoreFocus: false });
+  projectController.select(projectId);
+  beginNewConversation(projectId);
 });
 installLanguageSettings({ prepareClose: prepareInterfaceClose, storage: draftStorage });
 installSelectMenus();

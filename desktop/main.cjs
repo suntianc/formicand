@@ -400,25 +400,27 @@ function reportComputerConnection(target) {
   console.warn("窗口访问连接失败", target.error);
 }
 
-/** A clicked notice brings the window forward on the conversation it is about. */
-function openNoticedTask(backendId, taskId) {
+/** A clicked notice brings the window forward on the conversation or project it is about. */
+function openNotice(backendId, { taskId, projectId }) {
   if (!mainWindow) {
     app.emit("activate");
     return;
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
   revealWindow(mainWindow, background);
-  if (backendId === selectedBackend?.backendId) mainWindow.webContents.send("formicand:open-task", taskId);
+  if (backendId !== selectedBackend?.backendId) return;
+  if (taskId) mainWindow.webContents.send("formicand:open-task", taskId);
+  else if (projectId) mainWindow.webContents.send("formicand:open-project", projectId);
 }
 const desktopNotifications = createDesktopNotifications({
   getBackendId: () => selectedBackend?.backendId,
   supported: () => Notification.isSupported(),
-  show: ({ title, body, backendId, taskId }) => {
+  show: ({ title, body, backendId, taskId, projectId }) => {
     const notice = new Notification({ title, body });
     shownNotices.add(notice);
     notice.on("click", () => {
       shownNotices.delete(notice);
-      openNoticedTask(backendId, taskId);
+      openNotice(backendId, { taskId, projectId });
     });
     notice.on("close", () => shownNotices.delete(notice));
     notice.show();

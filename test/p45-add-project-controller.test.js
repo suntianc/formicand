@@ -20,6 +20,7 @@ function fixture(t, { api, command } = {}) {
   const created = [];
   const listed = [];
   const toasts = [];
+  const started = [];
   const controller = createAddProjectController({
     api: async (path, options) => {
       calls.push({ path, options });
@@ -33,7 +34,8 @@ function fixture(t, { api, command } = {}) {
     onCreated: (project) => {
       created.push(project);
     },
-    onListed: (project) => listed.push(project)
+    onListed: (project) => listed.push(project),
+    onCloneStarted: (clone) => started.push(clone)
   });
   const $ = (selector) => document.querySelector(selector);
   const submit = () =>
@@ -45,7 +47,7 @@ function fixture(t, { api, command } = {}) {
       else globalThis[key] = value;
     }
   });
-  return { controller, calls, created, listed, toasts, $, submit, window };
+  return { controller, calls, created, listed, started, toasts, $, submit, window };
 }
 
 test("adding a local project sends the folder, closes and hands the project over", async (t) => {
@@ -110,23 +112,9 @@ test("a failed local attempt keeps the dialog and its inputs", async (t) => {
   assert.deepEqual(f.created, []);
 });
 
-test("the Git panel starts a clone, shows progress and keeps the input after a failure", async (t) => {
-  let polled = 0;
+test("the Git panel starts a clone, closes and hands it to the project list", async (t) => {
   const f = fixture(t, {
-    api: async (path) => {
-      if (path === "/api/project-clones")
-        return { clone: { cloneId: "clone_1", state: "cloning", progress: 0 } };
-      polled += 1;
-      if (polled === 1) return { clone: { cloneId: "clone_1", state: "cloning", progress: 42 } };
-      return {
-        clone: {
-          cloneId: "clone_1",
-          state: "failed",
-          progress: 0,
-          error: "Permission denied (publickey)"
-        }
-      };
-    }
+    api: async () => ({ clone: { cloneId: "clone_1", state: "cloning", progress: 0, name: "website" } })
   });
   f.controller.open();
   f.$("#add-project-tab-git").click();
@@ -138,39 +126,33 @@ test("the Git panel starts a clone, shows progress and keeps the input after a f
   f.$("#add-project-branch").value = "release";
   f.submit();
   await delay(0);
+  assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].path, "/api/project-clones");
   assert.equal(f.calls[0].options.json.remoteUrl, "git@github.com:acme/website.git");
   assert.equal(f.calls[0].options.json.destination, "/tmp/website");
   assert.equal(f.calls[0].options.json.branch, "release");
   assert.match(f.calls[0].options.json.operationId, /^clone:/);
-  assert.match(f.$("#add-project-state").textContent, /克隆中 · 0%/);
-  await delay(450);
-  assert.match(f.$("#add-project-state").textContent, /克隆中 · 42%/);
-  await delay(450);
-  assert.match(f.$("#add-project-state").textContent, /克隆失败：Permission denied \(publickey\)/);
-  assert.equal(f.$("#add-project-modal").hidden, false);
-  assert.equal(f.$("#add-project-remote").value, "git@github.com:acme/website.git");
+  assert.equal(f.$("#add-project-modal").hidden, true);
+  assert.deepEqual(
+    f.started.map((clone) => clone.cloneId),
+    ["clone_1"]
+  );
 });
 
-test("closing the dialog cancels the running clone", async (t) => {
+test("a clone refused at the start keeps the dialog and its inputs", async (t) => {
   const f = fixture(t, {
-    api: async (path) => {
-      if (path === "/api/project-clones")
-        return { clone: { cloneId: "clone_9", state: "cloning", progress: 0 } };
-      return { clone: { cloneId: "clone_9", state: "cancelled", progress: 0 } };
+    api: async () => {
+      throw new Error("目标文件夹已存在，请选择其他位置");
     }
   });
   f.controller.open();
   f.$("#add-project-tab-git").click();
-  f.$("#add-project-remote").value = "https://example.test/slow.git";
-  f.$("#add-project-destination").value = "/tmp/slow";
+  f.$("#add-project-remote").value = "https://example.test/acme/site.git";
+  f.$("#add-project-destination").value = "/tmp/site";
   f.submit();
   await delay(0);
-  f.$("#add-project-cancel").click();
-  await delay(0);
-  assert.equal(f.$("#add-project-modal").hidden, true);
-  assert.equal(
-    f.calls.some((call) => call.path === "/api/project-clones/clone_9/cancel"),
-    true
-  );
+  assert.equal(f.$("#add-project-modal").hidden, false);
+  assert.match(f.$("#add-project-state").textContent, /目标文件夹已存在/);
+  assert.equal(f.$("#add-project-remote").value, "https://example.test/acme/site.git");
+  assert.deepEqual(f.started, []);
 });

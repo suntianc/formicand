@@ -5,20 +5,23 @@ import { escapeHtml as esc } from "./html.js";
 /**
  * One transient notice card.
  *
- * Every caller gets the same stack: a title, an optional second line and a
- * tone. The stack keeps at most three cards so notices about another session,
+ * Every caller gets the same stack: a title, an optional second line, a
+ * tone and, if the tone's icon does not fit, another icon. The stack keeps at most three cards so notices about another session,
  * a question or a connection never cover the whole conversation.
  */
 export function showToast(message, options = {}) {
   const toast = document.querySelector("#toast");
   if (!toast) return;
   const tone = ["success", "warn", "info", "danger"].includes(options.tone) ? options.tone : "info";
-  const iconName = {
-    success: "circle-check",
-    warn: "message-circle-question",
-    danger: "wifi-off",
-    info: "info"
-  }[tone];
+  // The tone's icon fits most notices; a caller may name a closer one.
+  const iconName =
+    options.icon ||
+    {
+      success: "circle-check",
+      warn: "message-circle-question",
+      danger: "wifi-off",
+      info: "info"
+    }[tone];
   const card = document.createElement("div");
   card.className = `toast-card is-${tone}`;
   card.innerHTML = ui`${icon(iconName)}<span class="toast-copy"><span class="toast-title">${esc(message)}</span>${options.detail ? ui`<span class="toast-detail">${esc(options.detail)}</span>` : ""}</span>`;

@@ -205,6 +205,22 @@ test("desktop suppresses repeated or foreign completion notices across window re
   assert.equal(shown[1].backendId, "backend-b");
   selected = "backend-a";
   assert.equal(notices.notify(notice), false);
+  // A finished clone names its project; a failed one names nothing to open.
+  const clone = {
+    backendId: "backend-a",
+    completionId: "clone:1",
+    title: "site 已克隆完成",
+    body: "/work/site"
+  };
+  assert.equal(notices.notify({ ...clone, projectId: "project-one" }), true);
+  assert.equal(shown.at(-1).projectId, "project-one");
+  assert.equal(shown.at(-1).taskId, undefined);
+  assert.equal(notices.notify({ ...clone, completionId: "clone:2" }), true);
+  assert.equal(
+    notices.notify({ ...clone, completionId: "clone:3", taskId: "task-one", projectId: "project-one" }),
+    false
+  );
+  assert.equal(notices.notify({ ...clone, completionId: "clone:4", projectId: "" }), false);
 });
 
 test("desktop session credentials are encrypted per backend and recover after a failed write", async (t) => {

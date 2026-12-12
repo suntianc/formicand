@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseHTML } from "linkedom";
+import { createProjectClones } from "../web/assets/controllers/project-clones.js";
+
+const view = (cloneId, state, extra = {}) => ({
+  cloneId,
+  state,
+  progress: 0,
+  name: cloneId,
+  destination: `/work/${cloneId}`,
+  ...extra
+});
+
+function fixture(t, { focused = true, notify } = {}) {
+  const { window, document } = parseHTML('<html><body><div id="project-list"></div></body></html>');
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    innerWidth: globalThis.innerWidth,
+    innerHeight: globalThis.innerHeight
+  };
+  globalThis.window = window;
+  globalThis.document = document;
+  globalThis.innerWidth = 1200;
+  globalThis.innerHeight = 800;
+  Object.defineProperty(document, "visibilityState", { value: focused ? "visible" : "hidden" });
+  document.hasFocus = () => focused;
+  let listed = [];
+  const calls = [];
+  const toasts = [];
+  const completed = [];
+  let changes = 0;
+  const clones = createProjectClones({
+    api: async (path, options = {}) => {
+      calls.push(`${options.method ?? "GET"} ${path}`);
+      if (path === "/api/project-clones") return { clones: listed };
+      return {};
+    },
+    showToast: (message, options) => toasts.push({ message, ...options }),
+    notify,
+    getBackendId: () => "backend-a",
+    onChanged: () => {
+      changes += 1;
+      root.innerHTML = clones.markup();
+    },
+    onCompleted: async (projects) => {
+      completed.push(...projects);
+    }
+  });
+  const root = document.querySelector("#project-list");
+  clones.bind(root);
+  t.after(async () => {
+    // An empty list ends the polling a running clone keeps up.
+    listed = [];
+    await clones.refresh();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  return {
+    clones,
+    root,
+    calls,
+    toasts,
+    completed,
+    window,
+    changes: () => changes,
+    list: (next) => {
+      listed = next;
+    }
+  };
+}
+
+test("a running clone is a row with its progress and a cancel button", async (t) => {
+  const f = fixture(t);
+  f.list([
+    view("site", "cloning", { progress: 42 }),
+    view("big", "failed", { error: "early EOF", retryable: true })
+  ]);
+  await f.clones.refresh();
+  const rows = [...f.root.querySelectorAll("[data-clone]")];
+  assert.deepEqual(
+    rows.map((row) => [row.dataset.clone, row.dataset.cloneState]),
+    [
+      ["site", "cloning"],
+      ["big", "failed"]
+    ]
+  );
+  assert.equal(rows[0].querySelector(".project-clone-status").textContent, "42%");
+  assert.ok(rows[0].querySelector("[data-clone-cancel]"));
+  assert.equal(rows[1].querySelector(".project-clone-status").textContent, "克隆失败");
+  assert.ok(rows[1].querySelector("[data-clone-retry]"));
+  assert.ok(rows[1].querySelector("[data-clone-remove]"));
+  // Nothing finished while this list was watching, so nothing is announced.
+  assert.deepEqual(f.toasts, []);
+});
+
+test("an automatic retry shows its count instead of the percentage", async (t) => {
+  const f = fixture(t);
+  f.list([view("site", "cloning", { progress: 12, attempt: 1 })]);
+  await f.clones.refresh();
+  const row = f.root.querySelector("[data-clone]");
+  assert.equal(row.dataset.cloneState, "retrying");
+  assert.equal(row.querySelector(".project-clone-status").textContent, "重试 1/2");
+});
+
+test("a finished clone lists its project first, leaves the rows and is announced in the window", async (t) => {
+  const f = fixture(t);
+  await f.clones.started(view("site", "cloning"));
+  const project = { projectId: "project_1", projectName: "site" };
+  f.list([view("site", "completed", { progress: 100, project })]);
+  await f.clones.refresh();
+  assert.deepEqual(f.completed, [project]);
+  assert.equal(f.root.querySelector("[data-clone]"), null);
+  assert.deepEqual(f.toasts, [
+    { message: "site 已克隆完成", tone: "success", icon: undefined, detail: "/work/site" }
+  ]);
+});
+
+test("away from the window a failure becomes a system notice naming no project", async (t) => {
+  const notices = [];
+  const f = fixture(t, {
+    focused: false,
+    notify: async (notice) => {
+      notices.push(notice);
+      return true;
+    }
+  });
+  await f.clones.started(view("big", "cloning"));
+  f.list([view("big", "failed", { error: "early EOF", retryable: true })]);
+  await f.clones.refresh();
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].title, "big 克隆失败");
+  assert.equal(notices[0].body, "early EOF");
+  assert.equal(notices[0].backendId, "backend-a");
+  assert.equal("projectId" in notices[0], false);
+  assert.deepEqual(f.toasts, []);
+  // The failed row stays for retry or removal.
+  assert.equal(f.root.querySelector("[data-clone]").dataset.cloneState, "failed");
+});
+
+test("a notice the host cannot show falls back to the window's own", async (t) => {
+  const f = fixture(t, { focused: false, notify: async () => false });
+  await f.clones.started(view("site", "cloning"));
+  f.list([view("site", "completed", { progress: 100, project: { projectId: "project_1" } })]);
+  await f.clones.refresh();
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(f.toasts.length, 1);
+  assert.equal(f.toasts[0].message, "site 已克隆完成");
+});
+
+test("the row's buttons and menu cancel, retry and remove", async (t) => {
+  const f = fixture(t);
+  f.list([view("site", "cloning"), view("big", "failed", { retryable: true })]);
+  await f.clones.refresh();
+  f.root.querySelector("[data-clone-cancel]").click();
+  f.root.querySelector("[data-clone-retry]").click();
+  f.root.querySelector("[data-clone-remove]").click();
+  await new Promise((done) => setTimeout(done, 0));
+  for (const call of [
+    "POST /api/project-clones/site/cancel",
+    "POST /api/project-clones/big/retry",
+    "DELETE /api/project-clones/big"
+  ])
+    assert.ok(f.calls.includes(call), call);
+
+  const heading = f.root.querySelector('[data-clone="big"] .project-heading');
+  heading.dispatchEvent(new f.window.Event("contextmenu", { bubbles: true, cancelable: true }));
+  const menu = globalThis.document.querySelector(".project-clone-menu");
+  assert.deepEqual(
+    [...menu.querySelectorAll("[data-clone-action]")].map((item) => item.dataset.cloneAction),
+    ["retry", "remove"]
+  );
+});
+
+test("a failed clone that cannot be retried offers only removal", async (t) => {
+  const f = fixture(t);
+  f.list([view("big", "failed", { retryable: false })]);
+  await f.clones.refresh();
+  assert.equal(f.root.querySelector("[data-clone-retry]"), null);
+  assert.ok(f.root.querySelector("[data-clone-remove]"));
+});

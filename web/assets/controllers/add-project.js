@@ -3,8 +3,6 @@ import { ui } from "../ui/language.js";
 import { createModal } from "../ui/modal.js";
 import { escapeHtml as esc } from "../ui/html.js";
 
-const POLL_MS = 400;
-
 function operationId() {
   const random = globalThis.crypto?.randomUUID?.();
   return `clone:${random ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -30,25 +28,24 @@ function joinPath(parent, name) {
 /**
  * Add a project from a local folder or a Git clone.
  *
- * The dialog keeps its inputs across a failed attempt, owns the clone's
- * progress polling, and cancels a running clone when the dialog closes. A
- * finished clone or a created folder is handed to `onCreated`; the caller
- * refreshes the catalog so the sidebar shows the project.
+ * The dialog keeps its inputs across a failed attempt. A created folder is
+ * handed to `onCreated`; the caller refreshes the catalog so the sidebar shows
+ * the project. A clone runs in the background: once git has started, the
+ * dialog closes and hands it to `onCloneStarted`, whose list follows it.
  */
 export function createAddProjectController({
   api,
   command,
   showToast = () => {},
   onCreated = () => {},
-  onListed = () => {}
+  onListed = () => {},
+  onCloneStarted = () => {}
 }) {
   let panel,
     dialog,
     epoch = 0,
     source = "local",
-    busy = false,
-    cloneId,
-    timer;
+    busy = false;
   const markup = ui`<section class="add-project-dialog" role="dialog" aria-modal="true" aria-labelledby="add-project-title">
     <div class="add-project-head"><h2 id="add-project-title">添加项目</h2><button class="add-project-close" type="button" aria-label="关闭">${icon("close")}</button></div>
     <div class="add-project-sources" role="tablist" aria-label="添加方式">
@@ -91,23 +88,7 @@ export function createAddProjectController({
     row.hidden = false;
     row.className = `add-project-state is-${kind}`;
     row.setAttribute("role", kind === "error" ? "alert" : "status");
-    row.innerHTML = `${kind === "progress" ? `<i class="project-progress-icon">${icon("loader-circle")}</i>` : icon("circle-alert")}<span>${esc(message)}</span>`;
-  }
-
-  function showProgress(progress) {
-    const row = stateRow();
-    const label = `克隆中 · ${Math.round(progress)}%`;
-    // Rewriting the row would restart the spinner every poll; only the label moves.
-    if (!row.hidden && row.classList.contains("is-progress")) {
-      row.querySelector("span").textContent = label;
-      return;
-    }
-    showState("progress", label);
-  }
-
-  function stopPolling() {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
+    row.innerHTML = `${icon("circle-alert")}<span>${esc(message)}</span>`;
   }
 
   function setSource(next) {
@@ -125,26 +106,16 @@ export function createAddProjectController({
     hideState();
   }
 
-  function setBusy(next, { cancellable = false } = {}) {
+  function setBusy(next) {
     busy = next;
     $("section.add-project-dialog").setAttribute("aria-busy", next ? "true" : "false");
     for (const control of panel.querySelectorAll("input, button")) control.disabled = next;
-    if (next) {
-      $("#add-project-cancel").disabled = !cancellable;
-      $(".add-project-close").disabled = !cancellable;
-    }
   }
 
   function resetForm() {
     for (const input of panel.querySelectorAll("input")) input.value = "";
     hideState();
     setSource("local");
-  }
-
-  function closeWithCancel() {
-    // `onClose` cancels the running clone, whether the dialog was dismissed by
-    // this button, the close control, Escape or a click on the backdrop.
-    dialog?.close();
   }
 
   async function pickFolder(input, { forClone = false } = {}) {
@@ -164,8 +135,6 @@ export function createAddProjectController({
   }
 
   function complete(project) {
-    cloneId = undefined;
-    stopPolling();
     setBusy(false);
     resetForm();
     dialog.close();
@@ -176,35 +145,6 @@ export function createAddProjectController({
       .catch((error) => showToast(error.message));
   }
 
-  async function poll(runEpoch) {
-    const id = cloneId;
-    if (!id || runEpoch !== epoch) return;
-    let clone;
-    try {
-      ({ clone } = await api(`/api/project-clones/${encodeURIComponent(id)}`));
-    } catch (failure) {
-      if (runEpoch !== epoch) return;
-      cloneId = undefined;
-      setBusy(false);
-      showState("error", failure.message);
-      return;
-    }
-    if (runEpoch !== epoch) return;
-    if (clone.state === "cloning" || clone.state === "registering") {
-      showProgress(clone.progress);
-      timer = setTimeout(() => void poll(runEpoch), POLL_MS);
-      return;
-    }
-    cloneId = undefined;
-    if (clone.state === "completed") {
-      complete(clone.project);
-      return;
-    }
-    setBusy(false);
-    if (clone.state === "failed") showState("error", `${ui("克隆失败：")}${clone.error || ui("未知原因")}`);
-    else showState("error", ui("克隆已取消"));
-  }
-
   async function startClone() {
     const remoteUrl = remoteInput().value.trim();
     const destination = destinationInput().value.trim();
@@ -213,8 +153,7 @@ export function createAddProjectController({
       showState("error", ui("请填写仓库地址和克隆位置"));
       return;
     }
-    setBusy(true, { cancellable: true });
-    showProgress(0);
+    setBusy(true);
     const runEpoch = epoch;
     let clone;
     try {
@@ -233,17 +172,14 @@ export function createAddProjectController({
       showState("error", failure.message);
       return;
     }
-    if (runEpoch !== epoch) {
-      // The dialog closed while the start request was in flight; the clone it
-      // just started must not keep running unseen.
-      void api(`/api/project-clones/${encodeURIComponent(clone.cloneId)}/cancel`, {
-        method: "POST"
-      }).catch((error) => showToast(error.message));
-      return;
-    }
-    cloneId = clone.cloneId;
-    showProgress(clone.progress);
-    timer = setTimeout(() => void poll(runEpoch), POLL_MS);
+    // The clone runs on in the project list, also when the dialog was closed meanwhile.
+    void Promise.resolve()
+      .then(() => onCloneStarted(clone))
+      .catch((error) => showToast(error.message));
+    if (runEpoch !== epoch) return;
+    setBusy(false);
+    resetForm();
+    dialog.close();
   }
 
   async function createLocalProject() {
@@ -287,16 +223,9 @@ export function createAddProjectController({
     const closeButton = panel.querySelector(".add-project-close");
     dialog = createModal(panel, closeButton, {
       onClose: () => {
-        const running = cloneId;
-        cloneId = undefined;
-        stopPolling();
         epoch++;
         busy = false;
         hideState();
-        if (running)
-          void api(`/api/project-clones/${encodeURIComponent(running)}/cancel`, {
-            method: "POST"
-          }).catch((error) => showToast(error.message));
       }
     });
     for (const button of panel.querySelectorAll("[data-add-project-source]"))
@@ -307,7 +236,7 @@ export function createAddProjectController({
       setSource(source === "local" ? "git" : "local");
       panel.querySelector(`[data-add-project-source="${source}"]`).focus();
     });
-    $("#add-project-cancel").addEventListener("click", closeWithCancel);
+    $("#add-project-cancel").addEventListener("click", () => dialog.close());
     $("#add-project-directory-choose").addEventListener("click", () => void pickFolder(directoryInput()));
     $("#add-project-destination-choose").addEventListener(
       "click",
