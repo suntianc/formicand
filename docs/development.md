@@ -204,7 +204,7 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 
 删除会话或项目时清理干净的工作树。有未交付修改时，两个删除接口会返回 `direct_changes`。用户可取消、保留完整工作树（`?direct=save`）或明确放弃（`?direct=discard`）。原仓库失联或选择保留移交中断的草稿时，后端把工作树移到 `direct/saved-*/`，以免丢失唯一副本。已改名的正式分支随草稿归档到 `formicand/saved/`，供同一开发重新接入时复用原分支名。响应中的 `savedDirect` 列出保留路径。明确选择放弃时，即使原仓库失联也移除对应的本地副本。
 
-通过「设置 → 通用 → 管理草稿」可查看和删除已保留的工作树。列表按需读取 `direct/saved-*/` 归档和当前工作区有 `.saved` 标记的原位草稿。标记与目录身份绑定。仍有会话的工作树和旧版未标记的原位目录不会列出。原仓库失联时显示目录里的文件名。后端的[草稿服务](../src/dashboard/direct-drafts.ts)在 `GET /api/direct-drafts` 返回本机列表，`GET /api/direct-drafts/:id` 返回预览，`DELETE /api/direct-drafts/:id` 删除单份草稿。使用列表返回的标识，后端在持锁时再次核对会话归属和目录身份。
+通过「设置 → 通用 → 管理草稿」可查看和删除已保留的工作树。列表按需读取 `direct/saved-*/` 归档和当前工作区有 `.saved` 标记的原位草稿。标记与目录身份绑定。仍有会话的工作树和旧版未标记的原位目录不会列出。原仓库失联时显示目录里的文件名。后端的[草稿服务](../src/dashboard/direct-drafts.ts)在 `GET /api/direct-drafts` 返回本机列表，`GET /api/direct-drafts/:id` 返回预览，`DELETE /api/direct-drafts/:id` 删除单份草稿。使用列表返回的标识，后端在持锁时再次核对会话归属和目录身份。原仓库失联期间删除或归档的工作树会在 Git 里留下登记和分支。仓库恢复后，新开 Direct、删除会话或删除草稿时，后端移除指向已不存在的 `direct/<hash>` 目录的登记，仍有归档副本或已锁定的登记保留。分支没有新提交时一并删除，在设置里删除的草稿连同提交一起删除。
 
 用户要求交付时，先用 `project_ledger` 定位所属需求，再用 `promote_direct` 携带需求 ID、原话、目标和完成条件。程序把原工作树移交 Quick，保留起始提交和现有修改。移交失败时按错误提示重试或用 `create` 接续。正式验收以最终候选为准。
 

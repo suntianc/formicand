@@ -10,6 +10,7 @@ import {
   directDirectory,
   disconnected,
   originalCommit,
+  pruneDirectLeftovers,
   removeDirectCheckout,
   savedStamp
 } from "./direct-workspace-service.js";
@@ -106,7 +107,7 @@ export function createDirectDrafts(developmentRoot: string, workspaceRoot: strin
     if (!draft) throw missing();
     const { directory } = draft;
     const parent = dirname(directory);
-    const result = await withFileLock(directory, async () => {
+    const { result, repository } = await withFileLock(directory, async () => {
       // Recheck both ownership and identity under the same lock as Direct.
       if (
         !(await stat(root))?.isDirectory() ||
@@ -135,19 +136,26 @@ export function createDirectDrafts(developmentRoot: string, workspaceRoot: strin
           await removeDirectCheckout(entries[0].directory, directory, branch);
         } else if (base) {
           const { files, patch, truncated } = await workingPreview(directory, base);
-          return { files: files.slice(0, 100), patch, truncated: truncated || files.length > 100 };
+          return {
+            result: { files: files.slice(0, 100), patch, truncated: truncated || files.length > 100 }
+          };
         }
       }
       if (discard && parent === root) await rm(directory + ".saved", { force: true });
-      if (discard) return { deleted: true };
+      if (discard) return { result: { deleted: true }, repository: entries[0]?.directory };
       // The original Git history may be gone. Only list the surviving files.
       const files = (await readdir(directory)).filter((file) => file !== ".git");
-      return { files: files.slice(0, 100), truncated: files.length > 100 };
+      return { result: { files: files.slice(0, 100), truncated: files.length > 100 } };
     });
     if (discard && parent !== root) {
       await rmdir(parent).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY") throw error;
       });
+    }
+    // An archived copy moved without Git leaves its old registration behind.
+    if (repository) {
+      const name = basename(directory);
+      await pruneDirectLeftovers(developmentRoot, repository, hash.test(name) ? name : undefined);
     }
     return result;
   }

@@ -349,6 +349,55 @@ test("discard removes disconnected files and saved drafts remain manageable afte
   assert.equal(await readFile(join(broken, ".git"), "utf8"), "damaged");
 });
 
+test("registrations left while the repository was away are cleared once it returns", async (t) => {
+  const { repo, create, remove, dashboard } = await directFixture(t);
+  const { rename } = await import("node:fs/promises");
+  const drafts = (path = "", method = "GET") =>
+    fixtureFetch(dashboard.base + "/api/direct-drafts" + path, { method });
+  const branchOf = (dir) => git(dir, "branch", "--show-current");
+  const branches = async () =>
+    (await git(repo, "branch", "--list", "formicand/direct/*", "--format=%(refname:short)"))
+      .split("\n")
+      .filter(Boolean)
+      .sort();
+  const registered = async () =>
+    (await git(repo, "worktree", "list", "--porcelain"))
+      .split("\n")
+      .filter((line) => line.startsWith("worktree ")).length - 1;
+
+  const discarded = await create();
+  await writeFile(join(discarded.dir, "draft"), "gone");
+  const committed = await create();
+  await writeFile(join(committed.dir, "draft"), "kept");
+  await git(committed.dir, "add", "draft");
+  await git(committed.dir, "commit", "-m", "draft");
+  const kept = await branchOf(committed.dir);
+  assert.ok((await remove(committed.taskId, "save")).ok);
+  const archived = await create();
+  await writeFile(join(archived.dir, "draft"), "archived");
+  const archivedBranch = await branchOf(archived.dir);
+  await rename(repo, repo + "-away");
+  assert.ok((await remove(discarded.taskId, "discard")).ok);
+  const [inPlace] = (await (await drafts()).json()).drafts;
+  assert.equal(inPlace.directory, committed.dir);
+  assert.ok((await drafts("/" + inPlace.id, "DELETE")).ok);
+  assert.ok((await remove(archived.taskId)).ok);
+  await rename(repo + "-away", repo);
+  assert.equal(await registered(), 3);
+
+  // A new checkout clears the deleted ones. Commits and the archived copy stay.
+  const next = await create();
+  assert.equal(await registered(), 2);
+  assert.deepEqual(await branches(), [kept, archivedBranch, await branchOf(next.dir)].sort());
+  assert.equal(await git(repo, "log", "-1", "--format=%s", kept), "draft");
+
+  // Deleting the archived copy removes its old registration and branch.
+  const [copy] = (await (await drafts()).json()).drafts;
+  assert.ok((await drafts("/" + copy.id, "DELETE")).ok);
+  assert.equal(await registered(), 1);
+  assert.deepEqual(await branches(), [kept, await branchOf(next.dir)].sort());
+});
+
 test("a moved repository cannot block deleting a conversation or project and its drafts survive", async (t) => {
   const { repo, create, remove } = await directFixture(t);
   const a = await create();
