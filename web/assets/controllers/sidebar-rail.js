@@ -392,13 +392,25 @@ export function createSidebarRail({
     });
   });
 
-  // A list opens level with its entry, and no taller than the window below it.
+  // A list opens level with its entry; when the window below is too short it
+  // rises until it fits, and past the window's height it scrolls.
   const place = (event) => {
     const entry = isRail() && event.target.closest?.(FLYOUT_ENTRIES);
     if (!entry) return;
     sidebar.classList.remove("rail-dismissed");
-    const top = Math.min(entry.getBoundingClientRect().top - FLYOUT_INSET, window.innerHeight - 160);
-    sidebar.style.setProperty("--rail-flyout-top", `${Math.max(EDGE, top)}px`);
+    const list = entry.nextElementSibling;
+    const fit = () => {
+      const cap = Math.min(window.innerHeight * 0.7, 560, window.innerHeight - EDGE * 2);
+      const height = Math.min(list.scrollHeight + list.offsetHeight - list.clientHeight, cap);
+      const top = Math.min(
+        entry.getBoundingClientRect().top - FLYOUT_INSET,
+        window.innerHeight - EDGE - height
+      );
+      sidebar.style.setProperty("--rail-flyout-top", `${Math.round(Math.max(EDGE, top))}px`);
+    };
+    fit();
+    // The list shows on the entry's hover, which may land after this event.
+    if (!list.offsetHeight) requestAnimationFrame(fit);
   };
   sidebar.addEventListener("pointerover", place);
   sidebar.addEventListener("focusin", place);

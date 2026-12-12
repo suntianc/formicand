@@ -435,7 +435,7 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
     flex-direction: column;
     gap: 1px;
     width: 264px;
-    max-height: min(70vh, 560px);
+    max-height: min(70vh, 560px, calc(100vh - var(--rail-flyout-top, 52px) - 28px));
     margin: 0;
     padding: 8px;
     overflow: auto;

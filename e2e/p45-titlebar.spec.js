@@ -110,6 +110,31 @@ test("the title row names the project, the requirement and walks back and forwar
   }
 });
 
+test("a rail list taller than the room below its entry rises and stays inside the window", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    for (let index = 0; index < 12; index += 1)
+      await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
+        data: { taskId: `fit-${index}`, goal: `贴边 ${index}` }
+      });
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await page.goto(dashboard.base);
+    await page.locator("#sidebar-toggle").click();
+    const projects = page.locator("#sidebar-projects");
+    await page.locator("#rail-projects").hover();
+    await expect(projects).toBeVisible();
+    const entry = await page.locator("#rail-projects").boundingBox();
+    const box = await projects.boundingBox();
+    expect(box.y).toBeLessThan(entry.y);
+    expect(box.y).toBeGreaterThanOrEqual(28);
+    expect(box.y + box.height).toBeLessThanOrEqual(420 - 28 + 1);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("the sidebar toggle collapses the sidebar on a wide window and remembers it", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
