@@ -64,6 +64,67 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   }
 }
 
+/* Gone, the bubble pops: it swells, its skin goes and leaves a ring that
+   spreads and fades, and droplets fly off it. */
+@keyframes rail-bubble-pop {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  30% {
+    border-color: var(--settings-glass-edge);
+    background: var(--settings-glass-fill);
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  38% {
+    border-color: var(--settings-glass-edge);
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    transform: scale(1.26);
+  }
+  70%,
+  100% {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    opacity: 1;
+    transform: scale(1.42);
+  }
+}
+@keyframes rail-bubble-drops {
+  0%,
+  34% {
+    opacity: 0;
+    box-shadow:
+      8.8px 1.9px 0 0,
+      3.8px 6.3px 0 0,
+      -2.9px 9.6px 0 0,
+      -7.2px 3.8px 0 0,
+      -9.1px -2.8px 0 0,
+      -3.9px -6.7px 0 0,
+      2.4px -9.6px 0 0,
+      7.3px -4.2px 0 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    box-shadow:
+      16.6px 3.5px 0 -1px,
+      7.2px 11.9px 0 -1px,
+      -5.6px 18.2px 0 -1px,
+      -13.5px 7.2px 0 -1px,
+      -17.2px -5.3px 0 -1px,
+      -7.3px -12.7px 0 -1px,
+      4.5px -18.1px 0 -1px,
+      13.8px -8px 0 -1px;
+  }
+}
+
 @media (min-width: 640px) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar {
     position: relative;
@@ -339,8 +400,26 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-out::after {
     animation: rail-bubble-neck 440ms var(--ease-standard);
   }
-  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-in::after {
-    animation: rail-bubble-neck 200ms var(--ease-exit) reverse;
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-in {
+    transition: none;
+    animation: rail-bubble-pop 320ms var(--ease-exit);
+  }
+  /* The droplets, thrown off when it pops. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 3px;
+    height: 3px;
+    margin: -1.5px;
+    border-radius: 50%;
+    color: color-mix(in srgb, currentColor 32%, transparent);
+    opacity: 0;
+    content: "";
+    pointer-events: none;
+  }
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-in::before {
+    animation: rail-bubble-drops 320ms var(--ease-exit);
   }
 
   /* The owner's order (set by sidebar-rail.js) and the entries they unpinned. */
