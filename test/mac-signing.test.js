@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -102,7 +102,7 @@ test("an explicit Developer ID name preserves its configured credentials and add
   assert.throws(() => macPackagingArguments("/fixture/root", "unknown"), /Unknown/);
 });
 
-test("a release certificate builds ad hoc first, then re-signs every nested binary with hardened runtime", async () => {
+test("a release certificate signs the unsigned build once with hardened runtime", async () => {
   const source = {
     PATH: "/fixture/bin",
     CSC_LINK: "fixture certificate path",
@@ -114,7 +114,7 @@ test("a release certificate builds ad hoc first, then re-signs every nested bina
   assert.equal(packaging.identity, "Formicand Release");
   assert.equal(packaging.keychain, "/fixture/signing.keychain-db");
   assert.equal("CSC_LINK" in packaging.env, false);
-  assert.ok(macPackagingArguments("/fixture/root", packaging.mode).includes("--config.mac.identity=-"));
+  assert.ok(!macPackagingArguments("/fixture/root", packaging.mode).includes("--config.mac.identity=-"));
   assert.equal(macPackagingEnvironment({ ...source, CSC_NAME: "Fixture Team" }).mode, "developer-id");
 
   let signed;
@@ -133,6 +133,62 @@ test("a release certificate builds ad hoc first, then re-signs every nested bina
     hardenedRuntime: true,
     timestamp: "none"
   });
+});
+
+test("Developer ID uses the standard nested code selection and timestamp", async () => {
+  let signed;
+  await signWithReleaseCertificate({
+    identity: "Developer ID Application: Fixture",
+    appPath: "/fixture/Queen.app",
+    entitlements: "fixture.plist",
+    developerId: true,
+    sign: async (options) => {
+      signed = options;
+    }
+  });
+  assert.equal(signed.ignore, undefined);
+  assert.deepEqual(signed.optionsForFile(), { entitlements: "fixture.plist", hardenedRuntime: true });
+});
+
+test("fixed signing visits nested apps and Mach-O files once, leaving ordinary resources sealed in their bundle", async (t) => {
+  const { appPath } = await fixture(t);
+  let ignore;
+  await signWithReleaseCertificate({
+    appPath,
+    identity: "Fixture",
+    sign: async (options) => {
+      ignore = options.ignore;
+    }
+  });
+  const nested = join(appPath, "Contents/Helper.app");
+  await mkdir(nested);
+  assert.equal(ignore(nested), false);
+  assert.equal(ignore(appPath), false);
+  for (const magic of [
+    "feedface",
+    "cefaedfe",
+    "feedfacf",
+    "cffaedfe",
+    "cafebabe",
+    "bebafeca",
+    "cafebabf",
+    "bfbafeca",
+    "abcdef00",
+    "00"
+  ]) {
+    const binary = join(nested, magic);
+    await writeFile(binary, Buffer.from(magic, "hex"));
+    assert.equal(ignore(binary), magic.startsWith("ab") || magic === "00");
+    assert.equal(ignore(binary), true);
+  }
+  if (process.platform !== "win32") {
+    const alias = join(appPath, "Current");
+    await symlink(nested, alias);
+    assert.equal(ignore(join(alias, "cffaedfe")), true);
+    const escape = join(appPath, "Outside");
+    await symlink("..", escape);
+    assert.throws(() => ignore(escape), /outside application/);
+  }
 });
 
 test("a release-certificate report records the certificate its designated requirement names", async (t) => {

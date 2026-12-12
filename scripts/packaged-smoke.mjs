@@ -221,7 +221,11 @@ export async function runPackagedSmoke() {
           backendReadyMs: Math.round(performance.now() - start)
         })
       );
-      if (process.platform === "win32" && attempt === 2) await checkPackagedAgent(page, project);
+      if (["win32", "darwin"].includes(process.platform) && attempt === 2) {
+        if (process.platform === "darwin")
+          await expect(page.locator(".provider-dialog.is-add")).toBeVisible({ timeout: 16000 });
+        await checkPackagedAgent(page, project);
+      }
       await quitDesktop(native);
       native = undefined;
     }

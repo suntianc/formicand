@@ -47,7 +47,12 @@ scripts/windows-code-package.mjs   生成 Windows 快速更新的应用代码归
 desktop/personal-agent.cjs         配对 personal Agent：设备密钥由系统密钥存储加密，配对记录在 personal-agent.json；主窗口带本窗口凭据请求 /personal-agent/…，由宿主经加密连接转发（IPC formicand:personal-agent 查状态、配对、看本机有没有在运行的 Agent（经它的本机通道）、直接接入本机 Agent（Agent 列出 local-join 才提供；POST /devices 的答复要和 Agent 数据目录里的 local-join.json 一致，防止 Windows 上别的用户抢先建同名管道冒充，再经 127.0.0.1 连上才记下）、取消、解除，记录或密钥不能用时重置；等对方主人允许时经 formicand:personal-agent-pairing 把截止时间、对方指纹和机器名发给页面核对）
 desktop/windows-code-update.cjs    在后台校验和准备 Windows 应用代码更新
 desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪，恢复未通过试运行的版本
-scripts/windows-package-dependencies.mjs  Windows 目录包中纯 JS 依赖的 ASAR 归档与模块入口
+scripts/package-dependencies.mjs   Mac、Windows 主应用共用的按包 ASAR 归档与模块入口
+scripts/mac-package-dependencies.mjs  Mac 主应用和 Queen 的依赖裁剪规则，主应用签名前归档
+scripts/windows-package-dependencies.mjs  Windows 目录包校验、归档及代码更新包入口
+scripts/mac-application.mjs        Mac 主应用目录打包、签名和版本验证
+scripts/install-mac.mjs            本机安装主应用，同卷暂存、替换和回滚
+scripts/mac-install-runtime.mjs    核对进程归属、空闲停机和新窗口就绪
 src/kit/computer/computer-platform.ts 按平台装配窗口驱动
 src/platform/           平台相关的小工具
 .pi/extensions/         Pi 扩展入口
@@ -366,10 +371,17 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 公开 Beta 使用 Apple Silicon 的 DMG，用固定的自签名发版证书签名，尚未公证。不设证书时本地打出 ad-hoc 包，发版构建会拒绝 ad-hoc。开发构建在各目标系统运行 `npm ci` 后使用下表入口。Windows 和 Linux 的分发范围按原生安装验收记录确定。
 
-| 命令                   | 产物                                                                       |
-| ---------------------- | -------------------------------------------------------------------------- |
-| `npm run desktop:pack` | `.tmp/release/mac-arm64/Formicand.app`，用来跑 `npm run test:desktop`      |
-| `npm run desktop:dist` | `release/Formicand-<版本>-mac-arm64.dmg`、更新用的 `.zip` 及各自的 SHA-256 |
+| 命令                      | 产物                                                                       |
+| ------------------------- | -------------------------------------------------------------------------- |
+| `npm run desktop:pack`    | `.tmp/release/mac-arm64/Formicand.app`，用来跑 `npm run test:desktop`      |
+| `npm run desktop:install` | Apple Silicon Mac 上安装并启动独立的 `/Applications/Formicand.app`         |
+| `npm run desktop:dist`    | `release/Formicand-<版本>-mac-arm64.dmg`、更新用的 `.zip` 及各自的 SHA-256 |
+
+本地只装主应用时用 `npm run desktop:install`。`desktop:prepare-app` 通过 `build:desktop` 构建主应用所需的运行时、Web 资源和原生工具，跳过 Queen 的原生宿主。安装命令从当前源码构建，默认使用钥匙串中与仓库指纹匹配的证书。也可以用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定身份，已有应用要求签名匹配。用 `-- --destination "$HOME/Applications/Formicand.app"` 指定其他安装位置，父目录须已存在。测试副本还要用 `FORMICAND_DESKTOP_DATA` 指定独立的数据目录。
+
+安装时旧应用可以继续工作。新包在目标目录旁克隆或复制，严格验签、核对版本并预热。安装器核对数据目录、窗口和后端归属，确认任务空闲后请旧窗口正常保存并退出，再检查一次任务并停止驻留后端。重命名换入新包后，等新窗口确认连接、草稿初始化完成且本地后端运行正常才删除旧包。启动失败时尝试恢复旧包，无法安全恢复时按终端提示保留备份。此命令不生成 Queen、更新 ZIP 或 DMG。
+
+Mac 主应用与 Windows 共用按包归档的 JS 依赖清单，Pi、原生库和外部工具仍在真实路径。Mac 主应用和 Queen 省去依赖类型声明及 OpenAI、Anthropic SDK 和 Zod 的 TypeScript 源码，Queen 的独立 Node 直接加载普通文件。
 
 Mac 的 DMG 里同时放 `Formicand.app` 和 `Formicand Queen.app`，拖哪个装哪个。personal Agent 在 Mac 上的 App 叫 Formicand Queen，各种语言的系统里都显示这个名字；应用标识、里面的程序名、formicand-agent 命令和数据目录沿用原名，所以系统授权、钥匙串和配对不受影响。图标是 `web/assets/brand/queen-icon.svg`，打包用它导出的 `queen-icon.png`（改了 SVG 要重新导出 1024 像素的 PNG），菜单栏的王冠在 `agent/native/macos-menu.swift` 里画。`node scripts/package-agent-mac.mjs` 单独打出 `.tmp/release/mac-arm64/Formicand Queen.app`：主程序是菜单栏图标 formicand-agent-menu，Resources 下是 `scripts/stage-agent.mjs` 备好的 `node/`（按版本和 SHA-256 从 nodejs.org 下载，缓存在 `.tmp/agent-node`）和 `app/`（编好的服务、能力包、窗口小程序和服务导入到的 npm 包），签名方式跟 Formicand 一致。App 首次打开时登记为登录项，之后登录时只放图标、拉起服务；服务停了按 1 秒起翻倍、最多 1 分钟的间隔重启，退出 App 时一起停掉，日志写在数据目录的 `logs/service.log`。`npm run desktop:dist` 同时生成 Agent 更新用的 `release/formicand-agent-<版本>-mac-arm64.zip` 和它的 SHA-256。
 
@@ -407,7 +419,7 @@ Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构�
 
 已安装的 App 读取 GitHub 上最新发布的版本（含 Pre-release），高于当前版本才提示，见 [发版更新](../desktop/release-updates.cjs)。默认在后台下载并校验，下载好后右下角询问“立即重启”或“稍后”，“稍后”在退出 App 时安装，有任务在运行就留到下次；关掉“自动下载更新”后只提醒，“跳过此版本”的版本不再提醒也不下载。这几项设置存在用户数据目录的 `updates/preferences.json`，见 [更新设置](../desktop/update-preferences.cjs)。“关于”里列出的本版变化取自发布说明“本版变化”一节的前三条。Windows 和 Linux 的打包配置写入 GitHub 发布源，构建时生成 `latest.yml`、`latest-linux.yml` 和 Windows 的 `.blockmap`。暂存脚本核对更新文件里的 SHA-512 与安装包一致，并随安装包一起上传。三端文件都进了草稿再点 Publish，否则已安装的 App 会读到缺文件的版本。
 
-Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Release`，指纹固定在 [mac-release-certificate.json](../scripts/mac-release-certificate.json)，发版构建和产物检查都拒绝别的证书，没填指纹时 Mac 发版直接失败，所以建好证书后先提交指纹再打 tag。electron-builder 只认受信任的证书，所以打包脚本先出 ad-hoc 包，再用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定的证书从里到外重签（钥匙串不在默认搜索列表时用 `FORMICAND_MAC_SIGNING_KEYCHAIN` 指定）。签名的身份要求写的是证书指纹而不是这一版的代码哈希，所以已安装的 App 只接受同一证书签的新版本，系统权限也按这张证书识别。App 下载 `.zip`，核对发布里的 SHA-256、签名和版本号，再把新 App 空跑一次，让系统对新 App 的首次扫描（约 3 秒）在后台做完。等 App 退出后在原位置替换，先打开新 App 再删旧 App；替换失败时放回旧 App，这个版本改为打开发布页。只有拖进可写目录、没有被系统隔离运行的 App 才走这条路，否则打开发布页。工作流从密钥 `MAC_SIGNING_P12`（base64 的 .p12）和 `MAC_SIGNING_PASSWORD` 导入证书；仓库变量 `CSC_NAME` 设了 Developer ID 时改用 Developer ID。证书要一直沿用并另外备份：换证书后，已安装的 App 无法自动更新，用户要手动重装并重新授权。
+Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Release`，指纹固定在 [mac-release-certificate.json](../scripts/mac-release-certificate.json)，发版构建和产物检查都拒绝别的证书，没填指纹时 Mac 发版直接失败，所以建好证书后先提交指纹再打 tag。固定证书模式先生成未签名的目录包，再用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定的证书从里到外签一次。脚本按真实路径去重，单独签 Mach-O 和嵌套应用、框架，静态资源由所在包的签名覆盖（钥匙串不在默认搜索列表时用 `FORMICAND_MAC_SIGNING_KEYCHAIN` 指定）。签名的身份要求写的是证书指纹而不是这一版的代码哈希，所以已安装的 App 只接受同一证书签的新版本，系统权限也按这张证书识别。App 下载 `.zip`，核对发布里的 SHA-256、签名和版本号，再把新 App 空跑一次，让系统对新 App 的首次扫描（约 3 秒）在后台做完。等 App 退出后在原位置替换，先打开新 App 再删旧 App；替换失败时放回旧 App，这个版本改为打开发布页。只有拖进可写目录、没有被系统隔离运行的 App 才走这条路，否则打开发布页。工作流从密钥 `MAC_SIGNING_P12`（base64 的 .p12）和 `MAC_SIGNING_PASSWORD` 导入证书；仓库变量 `CSC_NAME` 设了 Developer ID 时改用 Developer ID。证书要一直沿用并另外备份：换证书后，已安装的 App 无法自动更新，用户要手动重装并重新授权。
 
 [桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验；没配 Windows 证书（`WIN_CSC_LINK`）时，测试版 tag（版本号带 `-` 后缀，如 `v0.1.0-beta.1`）发不签名的安装包，发布说明会注明，正式版 tag 直接失败。草稿说明来自发布模板 `.github/RELEASE_TEMPLATE.md`，下载表按实际产物自动生成，发布前把“待填写”换成本版变化和验证情况；想在打 tag 前写好，可放在 `docs/releases/<版本>.md`，它会代替模板。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
 

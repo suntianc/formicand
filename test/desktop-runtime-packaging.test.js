@@ -111,7 +111,8 @@ test("the desktop build ships no removed voice input resources or privacy declar
   const config = require("../electron-builder.config.cjs");
   assert.equal("build:speech-input" in pkg.scripts, false);
   assert.doesNotMatch(pkg.scripts["build:base"], /speech/);
-  assert.ok(pkg.scripts["build:base"].includes("build-computer-use"));
+  assert.doesNotMatch(pkg.scripts["build:desktop"], /speech/);
+  assert.ok(pkg.scripts["build:desktop"].includes("build-computer-use"));
   assert.equal(config.asar, false);
   assert.ok(config.files.includes("!dist/src/gui/formicand-speech-input"));
   assert.ok(config.files.includes("!dist/src/gui/formicand-speech-input.sha256"));

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 const execute = promisify(execFile);
@@ -21,7 +22,7 @@ export async function pinnedReleaseCertificate(root = process.cwd()) {
 
 /**
  * A certificate import/notary upload requires an explicitly selected signing name. Without one,
- * FORMICAND_MAC_SIGNING_IDENTITY names a fixed release certificate that re-signs the ad-hoc build.
+ * FORMICAND_MAC_SIGNING_IDENTITY names a fixed release certificate for the unsigned directory build.
  */
 export function macPackagingEnvironment(source = process.env) {
   const env = { ...source };
@@ -37,18 +38,49 @@ export function macPackagingEnvironment(source = process.env) {
   return { env, mode, ...(identity ? { identity, ...(keychain ? { keychain } : {}) } : {}) };
 }
 
-/**
- * electron-builder only signs with trusted identities, so the release certificate re-signs its ad-hoc
- * build inside out. The designated requirement then names this certificate instead of one build's code
- * hash, which keeps macOS permissions and lets the installed App accept the next version in place.
- */
-export async function signWithReleaseCertificate({ appPath, identity, keychain, entitlements, sign }) {
+// osx-sign visits framework aliases as well as the real paths. It also treats
+// arbitrary binary resources (pak, ASAR, fonts...) as standalone code. Those
+// are sealed by the containing bundle. Sign each nested bundle and Mach-O once.
+const machHeaders = new Set([
+  0xfeedface, 0xcefaedfe, 0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca
+]);
+
+function ignoreResource(appPath) {
+  const visited = new Set();
+  let root;
+  return (path) => {
+    root ??= realpathSync.native(appPath);
+    const file = realpathSync.native(path);
+    if (file !== root && !file.startsWith(root + sep))
+      throw new Error(`Signing target outside application: ${path}`);
+    if (visited.has(file)) return true;
+    visited.add(file);
+    if (statSync(file).isDirectory()) return false;
+    const header = Buffer.alloc(4);
+    const fd = openSync(file, "r");
+    try {
+      return readSync(fd, header) !== header.length || !machHeaders.has(header.readUInt32BE());
+    } finally {
+      closeSync(fd);
+    }
+  };
+}
+
+export async function signWithReleaseCertificate({
+  appPath,
+  identity,
+  keychain,
+  entitlements,
+  sign,
+  developerId = false
+}) {
   // Loaded only to sign: the release draft check imports this module before dependencies are installed.
   const signApp = sign ?? (await import("@electron/osx-sign")).signAsync;
   await signApp({
     app: appPath,
     identity,
     identityValidation: false,
+    ...(developerId ? {} : { ignore: ignoreResource(appPath) }),
     ...(keychain ? { keychain } : {}),
     platform: "darwin",
     type: "distribution",
@@ -56,7 +88,11 @@ export async function signWithReleaseCertificate({ appPath, identity, keychain, 
     preAutoEntitlements: false,
     preEmbedProvisioningProfile: false,
     // A self-signed certificate has no Apple timestamp to anchor.
-    optionsForFile: () => ({ entitlements, hardenedRuntime: true, timestamp: "none" })
+    optionsForFile: () => ({
+      entitlements,
+      hardenedRuntime: true,
+      ...(developerId ? {} : { timestamp: "none" })
+    })
   });
 }
 
@@ -71,7 +107,8 @@ export function macPackagingArguments(root, mode) {
     "--dir",
     "--publish",
     "never",
-    ...(mode === "developer-id" ? [] : ["--config.mac.identity=-", "--config.mac.notarize=false"])
+    ...(mode === "adhoc" ? ["--config.mac.identity=-"] : []),
+    ...(mode === "developer-id" ? [] : ["--config.mac.notarize=false"])
   ];
 }
 

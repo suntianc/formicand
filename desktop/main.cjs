@@ -116,6 +116,7 @@ let updateStoppedBackend = false;
 let updateComputerTransition = false;
 // Timing of an install, in the startup log, so one file shows the old App leaving and the new one starting.
 let updateTrace;
+let rendererTrace;
 // “立即重启” handed the install over: the page is saved and the backend stopped, only quitting remains.
 let updateHandedOver = false;
 // Windows put away once the install no longer needs the page; a failed install shows them again.
@@ -212,6 +213,7 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
     reportComputerConnection(target);
     computerTargets.endSwitch();
     if (window !== mainWindow) return;
+    rendererTrace = trace;
     trace?.mark("renderer_connect");
     await connectSelectedRenderer(selectedBackend);
     if (window && !window.isDestroyed()) trace?.mark("renderer_loaded");
@@ -563,7 +565,11 @@ ipcMain.handle("formicand:documents-ready", (event, requestId, saved) => {
 });
 ipcMain.on("formicand:renderer-ready", (event, backendId) => {
   trust(event);
-  if (backendId === selectedBackend?.backendId && backend) process.emit("formicand-windows-release-healthy");
+  if (backendId === selectedBackend?.backendId && backend) {
+    rendererTrace?.mark("renderer_ready");
+    rendererTrace = undefined;
+    process.emit("formicand-windows-release-healthy");
+  }
 });
 async function initializeUpdates(userData) {
   updates = await createApplicationUpdateHost({

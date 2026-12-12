@@ -9,10 +9,11 @@ import { Data } from "resedit";
 import { getFileMatchers } from "app-builder-lib/out/fileMatcher.js";
 import { doMergeConfigs } from "app-builder-lib/out/util/config/config.js";
 import { join, resolve } from "node:path";
-import { extractFile } from "@electron/asar";
+import { extractFile, listPackage } from "@electron/asar";
 import { desktopPackagingArgs } from "../scripts/package-desktop.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
-import { archivePackage } from "../scripts/windows-package-dependencies.mjs";
+import { archivePackage, archivedPackages } from "../scripts/package-dependencies.mjs";
+import packageMacDependencies from "../scripts/mac-package-dependencies.mjs";
 
 const require = createRequire(import.meta.url);
 const { APPLICATION_ID } = require("../desktop/product-name.cjs");
@@ -206,4 +207,30 @@ test("Windows dependency archives preserve public exports and can be packaged ag
     "./private": null,
     "./package.json": "./package.json"
   });
+});
+
+test("Mac staging keeps real Pi paths, native files and licenses, pruning only SDK sources and declarations before ASAR", async (t) => {
+  const appOutDir = await mkdtemp(join(tmpdir(), "formicand-mac-package-"));
+  t.after(() => rm(appOutDir, { recursive: true, force: true }));
+  const modules = join(appOutDir, "Formicand.app/Contents/Resources/app/node_modules");
+  for (const name of [...archivedPackages, "pi"]) {
+    const dir = join(modules, name);
+    await mkdir(join(dir, "src"), { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name, exports: "./entry.js" }));
+    for (const file of ["entry.js", "entry.d.mts", "src/tool.ts", "src/tool.js", "LICENSE"])
+      await writeFile(join(dir, file), name);
+  }
+  await writeFile(join(modules, "pi", "tool.node"), "native");
+  await packageMacDependencies({ appOutDir });
+  for (const name of archivedPackages) {
+    const dir = join(modules, name);
+    const files = listPackage(join(dir, "package.asar")).map((file) => file.replaceAll("\\", "/"));
+    assert.equal(files.includes("/src/tool.ts"), !["openai", "zod", "@anthropic-ai/sdk"].includes(name));
+    assert.ok(files.includes("/src/tool.js"));
+    assert.ok(!files.includes("/entry.d.mts"));
+    assert.equal(await readFile(join(dir, "LICENSE"), "utf8"), name);
+  }
+  assert.equal(await readFile(join(modules, "pi/src/tool.ts"), "utf8"), "pi");
+  assert.equal(await readFile(join(modules, "pi/tool.node"), "utf8"), "native");
+  assert.equal(existsSync(join(modules, "pi/entry.d.mts")), false);
 });

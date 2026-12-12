@@ -7,14 +7,8 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { releaseMetadata, validateRelease, releaseRepository } from "./release-metadata.mjs";
 import { AGENT_APP_NAME, packageAgentMac } from "./package-agent-mac.mjs";
-import {
-  macPackagingArguments,
-  macPackagingEnvironment,
-  pinnedReleaseCertificate,
-  signWithReleaseCertificate,
-  verifyDeveloperIdApplication,
-  verifyMacApplication
-} from "./mac-signing.mjs";
+import { macPackagingEnvironment } from "./mac-signing.mjs";
+import { buildMacApplication } from "./mac-application.mjs";
 
 if (process.platform !== "darwin" || process.arch !== "arm64")
   throw new Error("Mac packaging currently requires an Apple Silicon Mac");
@@ -34,44 +28,16 @@ if (source && packaging.mode === "adhoc")
     "Release Mac packages need the fixed release certificate (FORMICAND_MAC_SIGNING_IDENTITY) or a Developer ID (CSC_NAME)"
   );
 const signingConfigured = packaging.mode === "developer-id";
-const appPath = resolve(".tmp/release/mac-arm64/Formicand.app");
 const signingReport = resolve(`release/Formicand-${version}-mac-arm64.signing.json`);
 await rm(signingReport, { force: true });
-console.log(
-  {
-    "developer-id": "Building the Developer ID app",
-    "self-signed": "Building the app signed with the release certificate",
-    adhoc: "Building the ad-hoc beta app"
-  }[packaging.mode]
-);
-const { stdout } = await exec(process.execPath, macPackagingArguments(process.cwd(), packaging.mode), {
-  maxBuffer: 4 * 1024 * 1024,
-  env: packaging.env
+const { appPath, signature } = await buildMacApplication({
+  output: resolve(".tmp/release"),
+  version,
+  packaging,
+  release: Boolean(source)
 });
-if (packaging.mode === "self-signed")
-  await signWithReleaseCertificate({
-    appPath,
-    identity: packaging.identity,
-    keychain: packaging.keychain,
-    entitlements: resolve("desktop/entitlements.mac.plist")
-  });
-const signature = await verifyMacApplication({ appPath, version, mode: packaging.mode });
-if (source && packaging.mode === "self-signed") {
-  const pinned = await pinnedReleaseCertificate();
-  if (!pinned || signature.parent.certificate !== pinned)
-    throw new Error(
-      "The Mac release must be signed by the certificate pinned in scripts/mac-release-certificate.json"
-    );
-}
-if (signingConfigured) await verifyDeveloperIdApplication(appPath);
 await mkdir(resolve("release"), { recursive: true });
 await writeFile(signingReport, `${JSON.stringify(signature, null, 2)}\n`);
-console.log(
-  stdout
-    .split("\n")
-    .filter((line) => !line.includes("duplicate dependency references"))
-    .join("\n")
-);
 async function sha256Of(path) {
   const digest = createHash("sha256");
   for await (const chunk of createReadStream(path)) digest.update(chunk);

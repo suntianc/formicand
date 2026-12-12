@@ -79,7 +79,7 @@ FORMICAND_DESKTOP_APP=.tmp/release/mac-arm64/Formicand.app node scripts/desktop-
 FORMICAND_DESKTOP_APP=.tmp/release/mac-arm64/Formicand.app node scripts/desktop-smoke.mjs --settings-only
 ```
 
-三端从 `npm run desktop:pack` 产出的目录包执行 `node scripts/desktop-smoke.mjs --basic`。脚本用包内 Electron 实际加载 FFF 搜索夹具文件，两次启动同一隔离数据根，检查版本、后端连接和重启复用。Linux CI 使用 Xvfb 的 X11 会话和临时 Secret Service。真实 DPI、Wayland 和干净机安装由目标平台验收。
+三端从 `npm run desktop:pack` 产出的目录包执行 `node scripts/desktop-smoke.mjs --basic`。脚本用包内 Electron 实际加载 FFF 搜索夹具文件，两次启动同一隔离数据根，检查版本、后端连接和重启复用。macOS 和 Windows 在第二次启动后配置本地模拟模型，让包内 Pi 完成一次对话，验证归档依赖可以加载。Linux CI 使用 Xvfb 的 X11 会话和临时 Secret Service。真实 DPI、Wayland 和干净机安装由目标平台验收。
 
 **原生窗口和输入。** 运行 `npm run test:release -- --native --stage app` 选取当前平台的 Electron 用例。macOS 的 Computer Use 验收还需要解锁和相应系统权限。
 
