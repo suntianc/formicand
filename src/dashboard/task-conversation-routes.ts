@@ -22,7 +22,6 @@ import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
 import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";
-import { applyTicketAnswer } from "./ticket-answer.js";
 import { publishTask } from "./catalog-publication.js";
 
 /** A message with what its `/` and `@` references resolve to in front of it. */
@@ -388,11 +387,8 @@ export async function handleTaskConversationRequest(
       throw new RequestInputError("请先选择选项或填写回答");
     // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
     const applied = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
-    const submitted = human.submitAnswer(taskId, requestId, body.answer, async (record, decision) => {
+    const submitted = human.submitAnswer(taskId, requestId, body.answer, async () => {
       if (applied) return { mcpOutcome: applied.outcome };
-      if (record.proposal?.kind !== "tickets") return;
-      if (!ports.developments) throw new HttpError(503, "开发票服务不可用");
-      await applyTicketAnswer(ports.developments, record, decision);
     });
     let result: Awaited<typeof submitted>;
     try {

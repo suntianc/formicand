@@ -361,7 +361,6 @@ export default {
   本次不做: "Not in this change",
   先完成: "After",
   已修改: "Changed",
-  "票 ": "Tickets ",
   " 已并入": " in checkout",
   "在 ": "after ",
   " 之后": "",

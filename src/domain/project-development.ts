@@ -7,15 +7,14 @@ import {
 
 /**
  * A requirement's development record: the agreed goal, completion criteria,
- * suggested route and the code baseline it starts from, plus the isolated Git
+ * and the code baseline it starts from, plus the isolated Git
  * workspace a backend checked out for it.
  *
  * The record is shared project data; the workspace directory is a per-backend
  * execution fact, so the same development can be found on every backend while
  * only the backend that created the checkout reports that directory. Delivery
- * is recorded by later tickets; this record stays `active` until then.
+ * recorded after a successful merge.
  */
-export type DevelopmentRoute = "quick" | "full";
 /**
  * `active` while the work goes on; `paused` when the user stops it for now and
  * it keeps its checkout to resume; `merged` once its merge was delivered;
@@ -32,7 +31,6 @@ export type DevelopmentStatus = "active" | "paused" | "merged" | "withdrawn";
  */
 export type DevelopmentWorkspaceState = "ready" | "failed" | "removed";
 
-export const DEVELOPMENT_ROUTES: readonly DevelopmentRoute[] = ["quick", "full"];
 export const DEVELOPMENT_STATUSES: readonly DevelopmentStatus[] = ["active", "paused", "merged", "withdrawn"];
 export const DEVELOPMENT_WORKSPACE_STATES: readonly DevelopmentWorkspaceState[] = [
   "ready",
@@ -66,7 +64,8 @@ export interface DevelopmentRecord {
   requirementTitle: string;
   goal: string;
   completionCriteria: string[];
-  route: DevelopmentRoute;
+  /** Checkout paths preserved during migration for manual integration. */
+  unintegratedWorkspaces?: string[];
   status: DevelopmentStatus;
   /** Why the user paused or withdrew it, as Main recorded it. */
   reason?: string;
@@ -85,8 +84,8 @@ export interface DevelopmentRecord {
 
 /**
  * The project's merge entry: where the target branch lives and which backend
- * performs updates. Later tickets use it for the shared merge queue; this
- * ticket only needs a stable, locatable repository to branch workspaces from.
+ * A stable repository for the shared target branch.
+
  */
 export interface MergeConfig {
   projectId: string;
@@ -140,16 +139,6 @@ export function developmentCompletionCriteria(value: unknown): string[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > 20)
     throw new ProjectDataInvalidError("完成标准须为 1–20 条");
   return value.map((item) => bounded(item, "完成标准", 1000));
-}
-
-export function developmentRoute(value: unknown, fallback?: DevelopmentRoute): DevelopmentRoute {
-  if (value === undefined || value === null) {
-    if (fallback) return fallback;
-    throw new ProjectDataInvalidError(`开发路线须为 ${DEVELOPMENT_ROUTES.join(" / ")}`);
-  }
-  if (typeof value !== "string" || !DEVELOPMENT_ROUTES.includes(value as DevelopmentRoute))
-    throw new ProjectDataInvalidError(`开发路线须为 ${DEVELOPMENT_ROUTES.join(" / ")}`);
-  return value as DevelopmentRoute;
 }
 
 export function developmentStatus(value: unknown): DevelopmentStatus {

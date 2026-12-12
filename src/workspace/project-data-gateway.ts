@@ -7,7 +7,6 @@ import {
 } from "../domain/project-ledger.js";
 import { type DevelopmentReview, type ReviewPlan } from "../domain/development-review.js";
 import { type DevelopmentMerge, type MergeCreate } from "../domain/development-merge.js";
-import { type TicketSet, type TicketSummary, type TicketWrite } from "../domain/development-ticket.js";
 import { type DevelopmentDelivery, type DeliveryPhase } from "../domain/development-delivery.js";
 import { type DevelopmentRecord, type MergeConfig } from "../domain/project-development.js";
 import {
@@ -99,7 +98,6 @@ export interface DevelopmentCreate {
   request?: unknown;
   goal?: unknown;
   completionCriteria?: unknown;
-  route?: unknown;
   baseline?: unknown;
   sessionId?: unknown;
   taskId?: unknown;
@@ -111,7 +109,6 @@ export interface DevelopmentUpdate {
   expectedRevision?: unknown;
   goal?: unknown;
   completionCriteria?: unknown;
-  route?: unknown;
   /** `paused`, `active` (resume a paused one) or `withdrawn`. */
   status?: unknown;
   /** Why the user paused or withdrew it; required with those two. */
@@ -226,18 +223,11 @@ export interface ProjectDataGateway {
     developmentId: unknown,
     workspace: unknown
   ): Promise<DevelopmentRecord>;
-  // A requirement's tickets: one set per development, written as a whole.
   readonly phaseReads:
     | {
-        local(
-          projectId: unknown,
-          ids: string[]
-        ): Promise<{ plans: ReviewPlan[]; ticketSets: Pick<TicketSet, "developmentId" | "tickets">[] }>;
+        local(projectId: unknown, ids: string[]): Promise<{ plans: ReviewPlan[] }>;
       }
     | { remote(projectId: string, backendId: string): Promise<Record<string, DeliveryPhase>> };
-  ticketSummaries(projectId: unknown, ids: string[]): Promise<TicketSummary[]>;
-  tickets(projectId: unknown, developmentId: unknown): Promise<TicketSet>;
-  writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite): Promise<TicketSet>;
   // Review plans and fixed-candidate reviews are shared delivery facts too.
   reviewPlan(projectId: unknown, developmentId: unknown): Promise<ReviewPlan | undefined>;
   setReviewPlan(projectId: unknown, developmentId: unknown, input: unknown): Promise<ReviewPlan>;

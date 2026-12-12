@@ -24,10 +24,7 @@ import {
   type SubagentCancelAccepted,
   type SubagentCancelRequest,
   type SubagentDispatchAccepted,
-  type SubagentDispatchRequest,
-  type TicketDispatch,
-  type TicketDispatchInput,
-  type TicketStartInput
+  type SubagentDispatchRequest
 } from "../runtime/subagent-dispatch.js";
 import {
   claimSubagentOwnership,
@@ -57,10 +54,7 @@ export interface SubagentBackendPorts {
   resolveMainModel(request: ModelRoleRequest): ResolvedModelRole;
   /** The requirement checkout a bound work item forks from. */
   development(input: { taskId: string; developmentId: string }): Promise<{ directory: string } | undefined>;
-  /** The ticket a delegation implements: its brief, after its rules are checked. */
-  ticket?(input: TicketDispatchInput): Promise<TicketDispatch>;
-  /** Record that the ticket's Executor was dispatched. */
-  ticketStarted?(input: TicketStartInput): Promise<void>;
+  reviewDevelopment(input: { taskId: string; reviewId: string }): Promise<string>;
   /** The candidate frozen for the requirement's open review. */
   frozenCandidate(input: {
     taskId: string;
@@ -72,7 +66,7 @@ export interface SubagentBackendPorts {
     taskId: string;
     reviewId: string;
     callId: string;
-    review: ReviewConclusion;
+    review?: ReviewConclusion;
   }): Promise<string>;
   /** The custom Agent a delegation names, resolved for the Task's project. */
   agent?(input: { taskId: string; name: string }): Promise<AgentEntry & { definition: AgentDefinition }>;
@@ -139,10 +133,9 @@ export function createSubagentBackend(ports: SubagentBackendPorts): SubagentBack
       ...(ports.pollMs === undefined ? {} : { pollMs: ports.pollMs }),
       ...(ports.leaseMs === undefined ? {} : { leaseMs: ports.leaseMs }),
       development: (input) => ports.development(input),
+      reviewDevelopment: ports.reviewDevelopment,
       frozenCandidate: (input) => ports.frozenCandidate(input),
       ...(ports.importReview ? { importReview: ports.importReview } : {}),
-      ...(ports.ticket ? { ticket: ports.ticket } : {}),
-      ...(ports.ticketStarted ? { ticketStarted: ports.ticketStarted } : {}),
       grants: (input) => ports.grants(input),
       ...(ports.agent ? { agent: (input) => ports.agent!(input) } : {}),
       builtinAgent: ({ role, projectDirectory }) =>

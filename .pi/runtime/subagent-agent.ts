@@ -42,7 +42,6 @@ import { registerSubagentInbox } from "./subagent-inbox.ts";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
 import { shellTools } from "../../dist/src/kit/shell-tools.js";
 import { processKillRefusal } from "../../dist/src/kit/process-kill.js";
-import { parseTicketCriteria, type ExecutorReport } from "../../dist/src/runtime/executor-report.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
 import { registerLoadSkillTool } from "./tools/workspace.ts";
 import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
@@ -118,11 +117,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   const name = agentDisplayName(agentId);
   const deliverablesDirectory = join(taskWorkspace, "agents", "subagents", agentId, "deliverables");
   let submittedReview: ReviewConclusion | undefined;
-  let submittedReport: ExecutorReport | undefined;
-  // A ticket Executor answers each of the ticket's criteria through submit_report.
-  const ticketCriteria =
-    role === "executor" ? parseTicketCriteria(process.env.FORMICAND_TICKET_CRITERIA) : undefined;
-  const reportTool = ticketCriteria ? ["submit_report"] : [];
   const agent = customAgent();
   const builtin = agent ? undefined : builtinAgent();
   // Only the servers the definition or the role's setting names; they connect when the session starts.
@@ -270,7 +264,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
       agent
         ? [
             ...shellTools(agentToolNames(agent)),
-            ...reportTool,
             ...SESSION_HISTORY_TOOLS,
             "clear_context",
             ...capabilityToolNames(grants),
@@ -278,7 +271,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
           ]
         : [
             ...shellTools(subagentToolNames(role, grants)),
-            ...reportTool,
             ...SESSION_HISTORY_TOOLS,
             "clear_context",
             // The servers the role's setting names were the only ones registered.
@@ -325,12 +317,8 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     ...(role === "reviewer" && process.env.FORMICAND_REVIEW_SCOPE
       ? { reviewScope: parseReviewScope(process.env.FORMICAND_REVIEW_SCOPE) }
       : {}),
-    ...(ticketCriteria ? { ticketCriteria } : {}),
     submitReview: (review) => {
       submittedReview = review;
-    },
-    submitReport: (report) => {
-      submittedReport = report;
     }
   });
 
@@ -409,9 +397,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     const error = completed
       ? role === "reviewer" && !agent && !submittedReview
         ? "Reviewer ended without submitting a review conclusion; call submit_review with a verdict and findings."
-        : ticketCriteria && !submittedReport
-          ? "Executor ended without a ticket report; call submit_report with each acceptance criterion."
-          : undefined
+        : undefined
       : (last?.errorMessage ?? `Subagent turn ended with stop reason ${last?.stopReason ?? "missing"}`);
     const termination = completed && !error && response ? "completed" : "failed";
     await atomicWrite(
@@ -430,7 +416,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
           response,
           outputFiles,
           ...(submittedReview ? { review: submittedReview } : {}),
-          ...(submittedReport ? { report: submittedReport } : {}),
           diagnostics: {
             tracePath: relative(taskWorkspace, join(taskWorkspace, "sessions", agentId, "pi", callId))
               .split(sep)

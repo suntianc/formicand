@@ -204,10 +204,8 @@ for (const engine of PROJECT_DATA_ENGINES) {
         developmentId: remoteDevelopment.developmentId,
         status: "completed"
       };
-      let review = await second.startReview(project.projectId, "task-second", {
-        developmentId: remoteDevelopment.developmentId,
-        kind: "independent",
-        authorCallId: "call-executor"
+      let review = await second.startReview(project.projectId, {
+        developmentId: remoteDevelopment.developmentId
       });
       const reviewerSite = join(secondRoot, "development-workspaces", "work-items", "call-reviewer");
       await prepareWorkItemSite({
@@ -219,6 +217,8 @@ for (const engine of PROJECT_DATA_ENGINES) {
         callId: "call-reviewer",
         agentId: "agent-reviewer",
         role: "reviewer",
+        reviewId: review.reviewId,
+        review: { verdict: "pass", findings: [], report: "远端候选通过独立审查" },
         workspace: reviewerSite,
         developmentId: remoteDevelopment.developmentId,
         status: "completed"
@@ -226,12 +226,6 @@ for (const engine of PROJECT_DATA_ENGINES) {
       review = await second.attachReviewer(project.projectId, "task-second", {
         reviewId: review.reviewId,
         callId: "call-reviewer"
-      });
-      review = await second.completeReview(project.projectId, {
-        reviewId: review.reviewId,
-        verdict: "passed",
-        summary: "远端候选通过独立审查",
-        checks: [{ name: "审查检查", command: "test -f report.txt", exitCode: 0, output: "" }]
       });
       assert.equal(review.state, "passed");
       assert.equal(review.candidate.commit, remoteCandidate);

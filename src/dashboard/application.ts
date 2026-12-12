@@ -394,14 +394,12 @@ export function createDashboardApplication(options: {
       const site = await developments.dispatchSiteForTask(taskId, developmentId);
       return { directory: site.directory };
     },
+    reviewDevelopment: async ({ taskId, reviewId }) =>
+      (await developments.getReviewForTask(taskId, reviewId)).developmentId,
     frozenCandidate: async ({ taskId, developmentId, reviewId }) =>
       await developments.frozenCandidateForTask(taskId, developmentId, reviewId),
     importReview: async ({ taskId, reviewId, callId, review }) =>
       await developments.importReviewerForTask(taskId, { reviewId, callId, review }),
-    ticket: async ({ taskId, developmentId, ticketId, continuation }) =>
-      await developments.ticketForDispatch(taskId, developmentId, ticketId, continuation),
-    ticketStarted: async ({ taskId, developmentId, ticketId, work }) =>
-      await developments.ticketStarted(taskId, developmentId, ticketId, work),
     grants: async ({ taskId, attachments }) => {
       const location = await locateTask(taskId);
       return await attachmentGrants(join(location.workspaceRoot, taskId), attachments);

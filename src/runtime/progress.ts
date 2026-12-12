@@ -208,7 +208,8 @@ export interface SubagentCallFact {
   developmentId?: string;
   status: string;
   /** The call this one explicitly continued, when it is a rework. */
-  continuationFrom?: string;
+  reviewId?: string;
+  customAgent?: boolean;
   /** A finished Reviewer's submitted conclusion, as its process recorded it. */
   review?: ReviewConclusion;
 }
@@ -258,7 +259,8 @@ export async function findSubagentCall(input: {
           workItemSite?: { directory?: string };
           reviewSite?: { directory?: string };
           developmentId?: string;
-          continuation?: { fromCallId?: string };
+          reviewId?: string;
+          agentDefinition?: unknown;
         };
       }>
     >(join(runsRoot, run.runId, "queue.json"), []);
@@ -280,9 +282,8 @@ export async function findSubagentCall(input: {
       ...(workspace ? { workspace } : {}),
       ...(item.payload?.developmentId ? { developmentId: item.payload.developmentId } : {}),
       status: item.status,
-      ...(item.payload?.continuation?.fromCallId
-        ? { continuationFrom: item.payload.continuation.fromCallId }
-        : {}),
+      ...(item.payload?.reviewId ? { reviewId: item.payload.reviewId } : {}),
+      ...(item.payload?.agentDefinition ? { customAgent: true } : {}),
       ...(review ? { review } : {})
     };
   }
@@ -291,6 +292,7 @@ export async function findSubagentCall(input: {
 
 /** One delegated work item as the Task's durable queue holds it. */
 export interface SubagentWorkItem {
+  executor?: { agentId: string; state: string };
   callId: string;
   /** The requirement development it was bound to, when it ran in that development's checkout. */
   developmentId?: string;
@@ -315,12 +317,21 @@ export async function subagentWorkItems(input: {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const queue = await readJson<
-      Array<{ stepId: string; status: WorkStatus; payload?: { developmentId?: string } }>
+      Array<{
+        stepId: string;
+        agentId: string;
+        status: WorkStatus;
+        attempts: number;
+        payload?: { developmentId?: string; delegation?: { role?: string } };
+      }>
     >(join(runsRoot, entry.name, "queue.json"), []);
     for (const item of queue)
       items.push({
         callId: item.stepId,
         ...(item.payload?.developmentId ? { developmentId: item.payload.developmentId } : {}),
+        ...(item.payload?.delegation?.role === "executor" && item.attempts > 0
+          ? { executor: { agentId: item.agentId, state: item.status } }
+          : {}),
         finished: isTerminalWorkStatus(item.status)
       });
   }

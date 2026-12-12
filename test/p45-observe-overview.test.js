@@ -9,7 +9,7 @@ import { createObserveOverview } from "../web/assets/controllers/observe-overvie
  * phase matrix, the attention list and the running table from them.
  *
  * The phase comes from the shared requirement mapping, so a self-checked
- * development is under review, a failed review is rework and a delivered
+ * development is ready to merge, a failed review is rework and a delivered
  * requirement leaves the matrix. Reads only happen while the view is shown.
  */
 
@@ -171,18 +171,15 @@ test("the overview folds recorded phases into the design's five columns", async 
         cell.textContent
       ])
     );
-    // The unclaimed need is pending, the self-check and the failed review are
-    // both under review, the running requirement is in development, and the
-    // delivered requirement is settled history that the matrix does not count.
     assert.deepEqual(cells, {
       pending: "1",
       development: "1",
-      review: "2",
-      merge: "·",
+      review: "1",
+      merge: "1",
       release: "·"
     });
-    overview.dispose();
   } finally {
+    overview.dispose();
     delete globalThis.document;
     delete globalThis.window;
   }
@@ -229,9 +226,8 @@ test("the overview names what needs attention and what is running, and reads onl
     assert.equal(offline.querySelector('[data-stat="lastSeen"] .oo-stat-key').textContent, "最后在线");
     assert.match(offline.querySelector('[data-stat="lastSeen"] .oo-stat-value').textContent, /小时前/);
     assert.equal(offline.querySelector('[data-stat="resident"]'), null);
-
-    overview.dispose();
   } finally {
+    overview.dispose();
     delete globalThis.document;
     delete globalThis.window;
   }

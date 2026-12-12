@@ -1,77 +1,16 @@
 import { ProjectDataInvalidError, ledgerIdentifier, ledgerProjectDirectory } from "./project-ledger.js";
 import { now } from "./types.js";
 
-/**
- * A fixed candidate and the independent review of it.
- *
- * The candidate is a Git commit plus the tree it resolved to, frozen by the
- * program before the Reviewer starts. Everything about the review that must be
- * auditable later — who reviewed, what they found, the checks that failed, what
- * Main ruled and which candidate a fix produced — is recorded as a fact here.
- * Main decides the substance; the program only keeps the versions, identity,
- * drift and delivery prerequisites consistent.
- */
-export type ReviewChannel = "self" | "independent" | "combined";
-export type ReviewKind = "independent" | "combined";
+export type ReviewChannel = "self" | "independent";
 export type ReviewState = "in_review" | "passed" | "failed" | "drifted";
-/**
- * `open` blocks until Main rules it; `suggestion` is a non-blocking finding Main
- * may still choose to fix; `reopened` is a claimed fix the re-review found not
- * fixed, carried into that re-review under the same id.
- */
-export type FindingState = "open" | "suggestion" | "fix_claimed" | "fixed" | "reopened" | "dismissed";
-export type RulingDecision = "fix" | "dismiss";
-export type DismissalCategory = "false_positive" | "out_of_scope" | "deferred" | "other";
-/**
- * What Main does once a review chain has used its rework rounds: re-split or
- * revise the ticket, hand it to a fresh Executor, make a new plan for the whole
- * requirement, or deliver what is done and record what is not.
- */
-export type ApproachKind = "fresh_executor" | "revised_ticket" | "new_plan" | "deliver_partial";
-
-export const REVIEW_CHANNELS: readonly ReviewChannel[] = ["self", "independent", "combined"];
-export const REVIEW_KINDS: readonly ReviewKind[] = ["independent", "combined"];
+export const REVIEW_CHANNELS: readonly ReviewChannel[] = ["self", "independent"];
 export const REVIEW_STATES: readonly ReviewState[] = ["in_review", "passed", "failed", "drifted"];
-export const FINDING_STATES: readonly FindingState[] = [
-  "open",
-  "suggestion",
-  "fix_claimed",
-  "fixed",
-  "reopened",
-  "dismissed"
-];
-export const RULING_DECISIONS: readonly RulingDecision[] = ["fix", "dismiss"];
-export const DISMISSAL_CATEGORIES: readonly DismissalCategory[] = [
-  "false_positive",
-  "out_of_scope",
-  "deferred",
-  "other"
-];
-export const APPROACH_KINDS: readonly ApproachKind[] = [
-  "fresh_executor",
-  "revised_ticket",
-  "new_plan",
-  "deliver_partial"
-];
-/** Failed reviews a chain may have before Main must change approach. */
-export const REWORK_ROUNDS = 2;
-
 /** One recorded check: the command that ran, its exit code and its captured output. */
 export interface ReviewCheck {
   name: string;
   command?: string;
   exitCode: number;
   output: string;
-  at: string;
-}
-
-/** Main's ruling on one finding; a dismissal always says why the finding does not stand. */
-export interface ReviewRuling {
-  rulingId: string;
-  decision: RulingDecision;
-  category?: DismissalCategory;
-  basis: string;
-  candidateCommit: string;
   at: string;
 }
 
@@ -86,17 +25,11 @@ export interface ReviewFinding {
   basis?: string;
   /** The candidate that was under review when this was found. */
   candidateCommit: string;
-  state: FindingState;
   checks: ReviewCheck[];
   /** The verbatim failure the Reviewer produced, kept so it can be read again. */
   rawFailure?: string;
   /** Fixed at recording time, so a later rebind or history edit cannot move it. */
   source?: ReviewFindingSource;
-  ruling?: ReviewRuling;
-  /** The candidate a recorded rework produced; set when the fix is verified. */
-  fixedCommit?: string;
-  /** The later review on the previousReview chain that verified the fix. */
-  verifiedByReviewId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -126,7 +59,7 @@ export interface ReviewReviewer {
   conclusion?: ReviewerConclusion;
 }
 
-/** What the Reviewer itself concluded, kept beside Main's rulings. */
+/** The conclusion the Reviewer submitted. */
 export interface ReviewerConclusion {
   verdict: "pass" | "changes_requested";
   /** On a re-review: whether each finding of the previous round is fixed. */
@@ -134,77 +67,26 @@ export interface ReviewerConclusion {
   at: string;
 }
 
-/** Main's change of approach on a failed review that used the chain's rounds. */
-export interface ReviewApproach {
-  kind: ApproachKind;
-  basis: string;
-  at: string;
-}
-
-/** The call that produced the candidate, when it came from a delegated Executor. */
-export interface ReviewAuthor {
-  role: "executor";
-  callId: string;
-  agentId: string;
-  workspace: string;
-}
-
-/**
- * A rework that continued the author's original session and checkout.
- *
- * Both call ids are recorded so a later reader can tell a real continuation
- * from a fresh Agent that was handed a summary: the agent id and workspace must
- * be the same, and the continuation must reference the call it resumed.
- */
-export interface ReviewRework {
-  fromCallId: string;
-  fromAgentId: string;
-  continuationCallId: string;
-  agentId: string;
-  workspace: string;
-  findingIds: string[];
-  at: string;
-}
-
 export interface ReviewVerdict {
   summary: string;
   checks: ReviewCheck[];
   at: string;
-  /** Set on a failed review when its chain hit the round limit. */
-  approach?: ReviewApproach;
 }
-
-/**
- * One row of the acceptance mapping Main writes before a final review: a
- * requirement of the plan and what on the integrated tree shows it holds. The
- * final Reviewer verifies each row; a blocking finding may cite its id.
- */
-export interface MappingRow {
-  rowId: string;
-  requirement: string;
-  evidence: string;
-}
-
-export const MAX_MAPPING_ROWS = 50;
 
 export interface DevelopmentReview {
   projectId: string;
   reviewId: string;
   developmentId: string;
-  kind: ReviewKind;
   state: ReviewState;
   revision: number;
   candidate: ReviewCandidate;
-  author?: ReviewAuthor;
   previousReviewId?: string;
   previousCandidateCommit?: string;
   /** Files changed between the previous candidate and this one, for a re-review. */
   changedPaths: string[];
-  /** A final review's acceptance mapping, written for this candidate. */
-  mapping?: MappingRow[];
+  protectedPaths?: string;
   reviewer?: ReviewReviewer;
   findings: ReviewFinding[];
-  reworks: ReviewRework[];
   verdict?: ReviewVerdict;
   /** Why the reviewed content no longer matches the fixed candidate. */
   drift?: string;
@@ -242,10 +124,7 @@ export interface ReviewQualification {
   /** The candidate an independent review actually approved. */
   approved?: ReviewCandidate;
   reviewId?: string;
-  kind?: ReviewKind;
   independentReview: boolean;
-  /** The candidate is the approved version plus a retro commit that touches only the pitfalls. */
-  pitfallsAfterApproval?: true;
   reasons: string[];
 }
 
@@ -271,35 +150,10 @@ export function reviewChannel(value: unknown): ReviewChannel {
   return value as ReviewChannel;
 }
 
-export function reviewKind(value: unknown): ReviewKind {
-  if (typeof value !== "string" || !REVIEW_KINDS.includes(value as ReviewKind))
-    throw new ProjectDataInvalidError(`审查类型须为 ${REVIEW_KINDS.join(" / ")}`);
-  return value as ReviewKind;
-}
-
 export function reviewState(value: unknown): ReviewState {
   if (typeof value !== "string" || !REVIEW_STATES.includes(value as ReviewState))
     throw new ProjectDataInvalidError(`审查状态须为 ${REVIEW_STATES.join(" / ")}`);
   return value as ReviewState;
-}
-
-export function findingState(value: unknown): FindingState {
-  if (typeof value !== "string" || !FINDING_STATES.includes(value as FindingState))
-    throw new ProjectDataInvalidError(`发现状态须为 ${FINDING_STATES.join(" / ")}`);
-  return value as FindingState;
-}
-
-export function rulingDecision(value: unknown): RulingDecision {
-  if (typeof value !== "string" || !RULING_DECISIONS.includes(value as RulingDecision))
-    throw new ProjectDataInvalidError(`裁定须为 ${RULING_DECISIONS.join(" / ")}`);
-  return value as RulingDecision;
-}
-
-export function dismissalCategory(value: unknown): DismissalCategory | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string" || !DISMISSAL_CATEGORIES.includes(value as DismissalCategory))
-    throw new ProjectDataInvalidError(`不采纳类别须为 ${DISMISSAL_CATEGORIES.join(" / ")}`);
-  return value as DismissalCategory;
 }
 
 export function reviewCommit(value: unknown, label = "审查提交"): string {
@@ -312,84 +166,8 @@ export function reviewCallId(value: unknown, label = "工作项 callId"): string
   return ledgerIdentifier(value, label);
 }
 
-export function approachKind(value: unknown): ApproachKind {
-  if (typeof value !== "string" || !APPROACH_KINDS.includes(value as ApproachKind))
-    throw new ProjectDataInvalidError(`换办法须为 ${APPROACH_KINDS.join(" / ")}`);
-  return value as ApproachKind;
-}
-
-/** A failed review Main accepted as it is, delivering what was done. */
-export function acceptedPartially(review: DevelopmentReview): boolean {
-  return review.state === "failed" && review.verdict?.approach?.kind === "deliver_partial";
-}
-
-/** A review whose candidate may go on: passed, or accepted as partial delivery. */
-export function reviewApproved(review: DevelopmentReview): boolean {
-  return review.state === "passed" || acceptedPartially(review);
-}
-
-/**
- * What a requirement's reviews let through, for the completion report.
- *
- * Main decides each of these alone, so each is listed with its reason: the
- * blocking findings it dismissed, the chains where it changed approach after
- * the rework rounds ran out, and every suggestion — the ones it picked up and
- * the ones left as they are.
- */
-export interface ReviewReport {
-  dismissed: {
-    reviewId: string;
-    ticketId?: string;
-    findingId: string;
-    title: string;
-    category: DismissalCategory;
-    basis: string;
-  }[];
-  approaches: { reviewId: string; ticketId?: string; kind: ApproachKind; basis: string; at: string }[];
-  suggestions: {
-    reviewId: string;
-    ticketId?: string;
-    findingId: string;
-    title: string;
-    location?: string;
-    picked: boolean;
-  }[];
-}
-
-export function reviewReport(
-  reviews: DevelopmentReview[],
-  ticketOf: (reviewId: string) => string | undefined
-): ReviewReport {
-  const report: ReviewReport = { dismissed: [], approaches: [], suggestions: [] };
-  for (const review of reviews) {
-    const ticketId = ticketOf(review.reviewId);
-    const where = { reviewId: review.reviewId, ...(ticketId ? { ticketId } : {}) };
-    for (const finding of review.findings) {
-      if (!finding.blocking)
-        report.suggestions.push({
-          ...where,
-          findingId: finding.findingId,
-          title: finding.title,
-          ...(finding.location ? { location: finding.location } : {}),
-          picked: finding.state !== "suggestion"
-        });
-      else if (finding.state === "dismissed" && finding.ruling?.category)
-        report.dismissed.push({
-          ...where,
-          findingId: finding.findingId,
-          title: finding.title,
-          category: finding.ruling.category,
-          basis: finding.ruling.basis
-        });
-    }
-    const approach = review.verdict?.approach;
-    if (approach) report.approaches.push({ ...where, ...approach });
-  }
-  return report;
-}
-
 export function reviewBasis(value: unknown): string {
-  return bounded(value, "裁定依据", 2000);
+  return bounded(value, "审查依据", 2000);
 }
 
 export function reviewChecks(value: unknown, label = "检查记录"): ReviewCheck[] {
@@ -442,18 +220,6 @@ export function reviewCandidate(value: unknown): ReviewCandidate {
   };
 }
 
-export function reviewAuthor(value: unknown): ReviewAuthor {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new ProjectDataInvalidError("候选执行身份必须是对象");
-  const input = value as Record<string, unknown>;
-  return {
-    role: "executor",
-    callId: reviewCallId(input.callId, "执行工作项 callId"),
-    agentId: reviewCallId(input.agentId, "执行工作项身份"),
-    workspace: ledgerProjectDirectory(input.workspace)
-  };
-}
-
 export function reviewReviewer(value: unknown): ReviewReviewer {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new ProjectDataInvalidError("审查身份必须是对象");
@@ -498,51 +264,6 @@ function reviewerConclusion(value: unknown): ReviewerConclusion {
   };
 }
 
-function reviewApproach(value: unknown): ReviewApproach {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new ProjectDataInvalidError("换办法记录必须是对象");
-  const input = value as Record<string, unknown>;
-  return {
-    kind: approachKind(input.kind),
-    basis: bounded(input.basis, "换办法理由", 2000),
-    at: bounded(input.at, "换办法时间", 100)
-  };
-}
-
-export function reviewRework(value: unknown): ReviewRework {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new ProjectDataInvalidError("返修记录必须是对象");
-  const input = value as Record<string, unknown>;
-  if (!Array.isArray(input.findingIds) || input.findingIds.length === 0)
-    throw new ProjectDataInvalidError("返修记录须关联至少一条发现");
-  return {
-    fromCallId: reviewCallId(input.fromCallId, "原执行工作项 callId"),
-    fromAgentId: reviewCallId(input.fromAgentId, "原执行工作项身份"),
-    continuationCallId: reviewCallId(input.continuationCallId, "返修工作项 callId"),
-    agentId: reviewCallId(input.agentId, "返修工作项身份"),
-    workspace: ledgerProjectDirectory(input.workspace),
-    findingIds: input.findingIds.map((entry) => reviewCallId(entry, "返修发现")),
-    at: input.at === undefined ? now() : bounded(input.at, "返修时间", 100)
-  };
-}
-
-function reviewRuling(value: unknown): ReviewRuling {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new ProjectDataInvalidError("裁定记录必须是对象");
-  const input = value as Record<string, unknown>;
-  const decision = rulingDecision(input.decision);
-  const category = dismissalCategory(input.category);
-  if (decision === "dismiss" && !category) throw new ProjectDataInvalidError("不采纳的裁定须记录原因类别");
-  return {
-    rulingId: ledgerIdentifier(input.rulingId, "裁定 ID"),
-    decision,
-    ...(category ? { category } : {}),
-    basis: reviewBasis(input.basis),
-    candidateCommit: reviewCommit(input.candidateCommit, "裁定时候选提交"),
-    at: input.at === undefined ? now() : bounded(input.at, "裁定时间", 100)
-  };
-}
-
 function reviewFindingSource(value: unknown): ReviewFindingSource {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new ProjectDataInvalidError("发现来源必须是对象");
@@ -571,50 +292,15 @@ export function reviewFinding(value: unknown): ReviewFinding {
       ? { basis: optionalBounded(input.basis, "发现依据", 40)! }
       : {}),
     candidateCommit: reviewCommit(input.candidateCommit, "发现时候选提交"),
-    state: findingState(input.state),
     checks: reviewChecks(input.checks, "发现检查记录"),
     ...(optionalBounded(input.rawFailure, "失败原件", 8000)
       ? { rawFailure: optionalBounded(input.rawFailure, "失败原件", 8000)! }
       : {}),
     ...(input.source === undefined ? {} : { source: reviewFindingSource(input.source) }),
-    ...(input.ruling === undefined ? {} : { ruling: reviewRuling(input.ruling) }),
-    ...(input.fixedCommit === undefined ? {} : { fixedCommit: reviewCommit(input.fixedCommit, "修复提交") }),
-    ...(input.verifiedByReviewId === undefined
-      ? {}
-      : { verifiedByReviewId: ledgerIdentifier(input.verifiedByReviewId, "验证审查 ID") }),
     createdAt: bounded(input.createdAt, "发现创建时间", 100),
     updatedAt: bounded(input.updatedAt, "发现更新时间", 100)
   };
 }
-
-export function reviewFindingInput(value: unknown): {
-  title: string;
-  detail: string;
-  location?: string;
-  blocking: boolean;
-  basis?: string;
-  checks: ReviewCheck[];
-  rawFailure?: string;
-} {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new ProjectDataInvalidError("审查发现必须是对象");
-  const input = value as Record<string, unknown>;
-  const location = optionalBounded(input.location, "发现位置", 1000);
-  const rawFailure = optionalBounded(input.rawFailure, "失败原件", 8000);
-  const basis = optionalBounded(input.basis, "发现依据", 40);
-  if (typeof input.blocking !== "boolean")
-    throw new ProjectDataInvalidError("发现须写明是否拦截（blocking）");
-  return {
-    title: bounded(input.title, "发现标题", 300),
-    detail: bounded(input.detail, "发现说明", 4000),
-    ...(location ? { location } : {}),
-    blocking: input.blocking,
-    ...(basis ? { basis } : {}),
-    checks: reviewChecks(input.checks, "发现检查记录"),
-    ...(rawFailure ? { rawFailure } : {})
-  };
-}
-
 export function reviewVerdict(value: unknown): ReviewVerdict {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new ProjectDataInvalidError("审查结论必须是对象");
@@ -622,8 +308,7 @@ export function reviewVerdict(value: unknown): ReviewVerdict {
   return {
     summary: bounded(input.summary, "审查结论", 2000),
     checks: reviewChecks(input.checks, "复审检查记录"),
-    at: input.at === undefined ? now() : bounded(input.at, "结论时间", 100),
-    ...(input.approach === undefined ? {} : { approach: reviewApproach(input.approach) })
+    at: input.at === undefined ? now() : bounded(input.at, "结论时间", 100)
   };
 }
 
@@ -634,56 +319,17 @@ export function reviewChangedPaths(value: unknown): string[] {
     throw new ProjectDataInvalidError("复审改动文件须为不超过 200 条");
   return value.map((entry) => bounded(entry, "复审改动文件", 500));
 }
-
-/** Main's mapping as freeze_candidate takes it: rows of requirement and evidence, numbered here M1, M2… */
-export function reviewMappingInput(value: unknown): MappingRow[] {
-  if (!Array.isArray(value) || !value.length || value.length > MAX_MAPPING_ROWS)
-    throw new ProjectDataInvalidError(`对照表须为 1–${MAX_MAPPING_ROWS} 行`);
-  return value.map((entry, index) => {
-    const row = (entry && typeof entry === "object" && !Array.isArray(entry) ? entry : {}) as Record<
-      string,
-      unknown
-    >;
-    return {
-      rowId: `M${index + 1}`,
-      requirement: bounded(row.requirement, `对照表第 ${index + 1} 行的要求`, 1000),
-      evidence: bounded(row.evidence, `对照表第 ${index + 1} 行的证据`, 2000)
-    };
-  });
-}
-
-/** A stored mapping, re-checked as it is read. */
-export function reviewMapping(value: unknown): MappingRow[] {
-  if (!Array.isArray(value) || value.length > MAX_MAPPING_ROWS)
-    throw new ProjectDataInvalidError("对照表记录无效");
-  return value.map((entry, index) => {
-    const row = (entry ?? {}) as Record<string, unknown>;
-    if (row.rowId !== `M${index + 1}`) throw new ProjectDataInvalidError("对照表行号须依次为 M1、M2…");
-    return {
-      rowId: row.rowId,
-      requirement: bounded(row.requirement, "对照表要求", 1000),
-      evidence: bounded(row.evidence, "对照表证据", 2000)
-    };
-  });
-}
-
-/** Validate a new review row; the identifier and timestamps are assigned by the store. */
 export function reviewCreate(value: Record<string, unknown>): {
   developmentId: string;
-  kind: ReviewKind;
   candidate: ReviewCandidate;
-  author?: ReviewAuthor;
   previousReviewId?: string;
   previousCandidateCommit?: string;
   changedPaths: string[];
-  mapping?: MappingRow[];
+  protectedPaths?: string;
 } {
-  const author = value.author === undefined ? undefined : reviewAuthor(value.author);
   return {
     developmentId: ledgerIdentifier(value.developmentId, "开发记录 ID"),
-    kind: reviewKind(value.kind),
     candidate: reviewCandidate(value.candidate),
-    ...(author ? { author } : {}),
     ...(value.previousReviewId === undefined
       ? {}
       : { previousReviewId: ledgerIdentifier(value.previousReviewId, "上一次审查 ID") }),
@@ -691,7 +337,7 @@ export function reviewCreate(value: Record<string, unknown>): {
       ? {}
       : { previousCandidateCommit: reviewCommit(value.previousCandidateCommit, "上一次候选提交") }),
     changedPaths: reviewChangedPaths(value.changedPaths),
-    ...(value.mapping === undefined ? {} : { mapping: reviewMapping(value.mapping) })
+    ...(typeof value.protectedPaths === "string" ? { protectedPaths: value.protectedPaths } : {})
   };
 }
 
@@ -700,7 +346,6 @@ export function reviewUpdate(value: Record<string, unknown>): {
   state?: ReviewState;
   reviewer?: ReviewReviewer;
   findings?: ReviewFinding[];
-  reworks?: ReviewRework[];
   verdict?: ReviewVerdict;
   drift?: string;
 } {
@@ -713,18 +358,11 @@ export function reviewUpdate(value: Record<string, unknown>): {
       throw new ProjectDataInvalidError("审查发现须为不超过 50 条");
     findings = value.findings.map(reviewFinding);
   }
-  let reworks: ReviewRework[] | undefined;
-  if (value.reworks !== undefined) {
-    if (!Array.isArray(value.reworks) || value.reworks.length > 20)
-      throw new ProjectDataInvalidError("返修记录须为不超过 20 条");
-    reworks = value.reworks.map(reviewRework);
-  }
   return {
     expectedRevision,
     ...(value.state === undefined ? {} : { state: reviewState(value.state) }),
     ...(value.reviewer === undefined ? {} : { reviewer: reviewReviewer(value.reviewer) }),
     ...(findings ? { findings } : {}),
-    ...(reworks ? { reworks } : {}),
     ...(value.verdict === undefined ? {} : { verdict: reviewVerdict(value.verdict) }),
     ...(value.drift === undefined ? {} : { drift: bounded(value.drift, "漂移原因", 2000) })
   };

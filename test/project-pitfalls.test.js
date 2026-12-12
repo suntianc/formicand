@@ -11,7 +11,6 @@ import { startDashboard } from "./dashboard-fixture.mjs";
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
 import { createProjectDevelopmentTool } from "../dist/src/runtime/project-development-tool.js";
 import { PITFALLS_INDEX, pitfallsHint } from "../dist/src/runtime/project-pitfalls.js";
-import { pitfallAnchor, pitfallProblems } from "../dist/src/domain/pitfall-entries.js";
 
 const run = promisify(execFile);
 const git = (cwd, args) => run("git", args, { cwd });
@@ -70,31 +69,6 @@ const entry = (fields = {}) =>
 const indexFor = (anchor) =>
   `# Pitfalls\n\n| Trigger | Entry |\n| --- | --- |\n| 合入检查 | [组合版本](merge.md#${anchor}) |\n`;
 
-test("pitfall entries keep five short fields, no run details, and a row in the index", () => {
-  const anchor = pitfallAnchor("合入检查在组合版本上运行");
-  assert.deepEqual(pitfallProblems({ "merge.md": entry() }, indexFor(anchor)), []);
-  assert.deepEqual(
-    pitfallProblems({ "merge.md": entry() }, indexFor(encodeURIComponent(anchor))),
-    [],
-    "an encoded anchor is the same link"
-  );
-  const one = (page, index = indexFor(anchor)) => pitfallProblems({ "merge.md": page }, index).join("\n");
-  assert.match(
-    one(entry().replace("- **Confirm:** 在组合版本上运行同一检查命令。\n", "")),
-    /须且只能依次写五项/
-  );
-  assert.match(one(entry({ trigger: "提交 1a2b3c4d 之后失败。" })), /Trigger 含 commit SHA/);
-  assert.match(one(entry({ trigger: "读取 /opt/app/list.txt 的文件。" })), /Trigger 含 absolute path/);
-  assert.match(one(entry({ trigger: "返修 3 轮后才发现。" })), /Trigger 含 round or test count/);
-  assert.match(one(entry({ trigger: "第一句。第二句。第三句。" })), /Trigger 超过两句话/);
-  assert.match(one(entry({ sources: "分页修复" })), /Sources 须写需求标题和日期/);
-  assert.match(one(entry({ sources: "[复盘](x.md) 2026-11-22" })), /Sources 只写需求标题和日期/);
-  assert.match(one(entry(), "# Pitfalls\n"), /索引缺少 merge\.md「合入检查在组合版本上运行」/);
-  assert.match(one("# Merge\n", indexFor(anchor)), /在页面里没有对应条目/);
-  assert.match(pitfallProblems({ "merge.md": undefined }, indexFor(anchor)).join(), /已删除的 merge\.md/);
-  assert.deepEqual(pitfallProblems({ "merge.md": entry() }, undefined), ["缺少索引 README.md"]);
-});
-
 test(
   "opening a requirement's checkout tells Main to read the project's pitfalls, and only then",
   { timeout: 120_000 },
@@ -148,13 +122,11 @@ test(
     const none = await open("无坑点", { "README.md": "# fixture\n" });
     assert.equal(none.development.workspace.state, "ready");
     assert.equal("pitfalls" in none, false);
-    // Main may leave the route out: the default route is quick.
-    assert.equal(none.development.route, "quick");
   }
 );
 
 test(
-  "a corrected merge can retry directly, and explicit retros validate their pitfalls commit",
+  "a corrected merge can retry directly, but a changed candidate needs fresh checks",
   { timeout: 180_000 },
   async (t) => {
     const dashboard = await startDashboard({ defaultProject: false });
@@ -170,7 +142,7 @@ test(
       assert.ok(response.ok, `${path} ${response.status} ${JSON.stringify(json)}`);
       return json;
     };
-    const root = await mkdtemp(join(tmpdir(), "retro-project-"));
+    const root = await mkdtemp(join(tmpdir(), "retry-project-"));
     t.after(() => rm(root, { recursive: true, force: true }));
     const directory = await repository(root, { "list.txt": "1\n" });
     const { project } = await post("/api/projects", { projectName: "复盘", projectDirectory: directory });
@@ -194,8 +166,7 @@ test(
         request: "这个功能",
         requirementId: await requirement(title),
         goal,
-        completionCriteria: [title],
-        route: "quick"
+        completionCriteria: [title]
       });
       const checkout = development.workspace.directory;
       await writeFile(join(checkout, "list.txt"), change);
@@ -230,7 +201,7 @@ test(
     const verified = await selfChecked("自查合入", "v1\n");
     const once = join(root, "checks");
     const request = { action: "request_merge", developmentId: verified.developmentId, selfCheck: true };
-    for (const bad of [{ ledger: { history: " " } }, { retro: { improvements: 7 } }]) {
+    for (const bad of [{ ledger: { history: " " } }]) {
       await assert.rejects(
         tool.execute({
           ...request,
@@ -347,7 +318,7 @@ test(
     assert.equal((await git(directory, ["rev-parse", "HEAD"])).stdout, oldTarget);
     assert.match(rejected.merge.detail, /已跟踪/);
 
-    // A missing setup step can be fixed without repeating self-review, ledger or retro work.
+    // A missing setup step can be fixed without repeating self-review, ledger work.
     const quiet = await selfChecked("第一项", "1\n2\n", "a".repeat(999) + "🥲\n规格");
     const attempt = await settled(
       await tool.execute({
@@ -369,7 +340,7 @@ test(
     assert.deepEqual(changed.merge.reasons, ["candidate_changed"]);
     assert.match(
       (await tool.execute({ action: "get", developmentId: quiet.developmentId })).next,
-      /tracked files/
+      /已跟踪文件/
     );
     const plain = await settled(
       await tool.execute({
@@ -380,124 +351,7 @@ test(
     );
     assert.equal(plain.merge.state, "merged", JSON.stringify(plain.merge));
     assert.equal(plain.merge.candidate.commit, attempt.merge.candidate.commit);
-    assert.equal(plain.merge.acceptance.retro.signals.failedMerges, 2);
     assert.equal(plain.merge.acceptance.ledger.history, "第一项");
-    assert.deepEqual(
-      { outcome: plain.merge.acceptance.retro.outcome, auto: plain.merge.acceptance.retro.auto },
-      { outcome: "nothing", auto: true }
-    );
-
-    // An explicit retro may still record pitfalls after a failure.
-    const noisy = await selfChecked("第二项", "1\n2\n3\n");
-    const failed = await settled(
-      await tool.execute({
-        action: "request_merge",
-        developmentId: noisy.developmentId,
-        checks: noisy.checks,
-        ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-        mergeChecks: [{ name: "fails", command: "false" }]
-      })
-    );
-    assert.equal(failed.merge.state, "check_failed");
-    const { next } = await tool.execute({ action: "get", developmentId: noisy.developmentId });
-    assert.doesNotMatch(next, /load the retro/);
-    assert.match(next, /mergeChecks/);
-
-    // The retro writes its pitfalls on top of the approved version; only that directory may change.
-    await mkdir(join(noisy.checkout, "docs", "pitfalls"), { recursive: true });
-    await writeFile(join(noisy.checkout, "docs", "pitfalls", "merge.md"), entry({ sources: "第二项" }));
-    await writeFile(
-      join(noisy.checkout, PITFALLS_INDEX),
-      indexFor(pitfallAnchor("合入检查在组合版本上运行"))
-    );
-    await git(noisy.checkout, ["add", "."]);
-    await git(noisy.checkout, ["commit", "-m", "docs(pitfalls): merge checks"]);
-    await assert.rejects(
-      tool.execute({
-        action: "request_merge",
-        developmentId: noisy.developmentId,
-        ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-        mergeChecks,
-        retro: { pitfalls: "新增一条：合入检查命令在组合版本上运行" }
-      }),
-      /坑点格式不符[^]*Sources 须写需求标题和日期/
-    );
-    await writeFile(
-      join(noisy.checkout, "docs", "pitfalls", "merge.md"),
-      entry({ sources: "第二项，2026-11-22" })
-    );
-    await git(noisy.checkout, ["commit", "-am", "docs(pitfalls): date the source"]);
-    await assert.rejects(
-      tool.execute({
-        action: "request_merge",
-        developmentId: noisy.developmentId,
-        ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-        mergeChecks,
-        retro: { nothing: "没有要记的" }
-      }),
-      /用 retro\.pitfalls 说明写了哪些坑点/
-    );
-    const improvement = { title: "合入检查加环境预检", content: "第一条合入检查先确认依赖已装。" };
-    const merged = await settled(
-      await tool.execute({
-        action: "request_merge",
-        developmentId: noisy.developmentId,
-        ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-        mergeChecks,
-        retro: { pitfalls: "新增一条：合入检查命令在组合版本上运行", improvements: [improvement] }
-      })
-    );
-    assert.equal(merged.merge.state, "merged", JSON.stringify(merged.merge));
-    assert.equal(merged.merge.acceptance.retro.signals.failedMerges, 1);
-    assert.notEqual(merged.merge.acceptance.approvedCommit, merged.merge.candidate.commit);
-    assert.match(await git(directory, ["show", `main:${PITFALLS_INDEX}`]).then((r) => r.stdout), /Pitfalls/);
-    const { view } = await tool.execute({ action: "get", developmentId: noisy.developmentId, full: true });
-    assert.equal(view.retro.outcome, "pitfalls", "the delivery shows the retro");
-
-    // The retro's environment improvement stays in the backlog until requested.
-    const [registered] = merged.merge.acceptance.retro.improvements;
-    assert.equal(registered.title, improvement.title);
-    const { requirement: created } = await post(
-      `/api/projects/${encodeURIComponent(project.projectId)}/ledger`,
-      {
-        action: "get",
-        requirementId: registered.requirementId
-      }
-    );
-    assert.deepEqual(created.source, {
-      kind: "internal",
-      reference: `retro:${requirementIds.get("第二项")}`
-    });
-    const after = await tool.execute({ action: "get", developmentId: noisy.developmentId });
-    assert.doesNotMatch(
-      after.next,
-      new RegExp(`develop the environment improvements[^]*${registered.requirementId}`)
-    );
-
-    // An improvement's own retro keeps pitfalls only.
-    const { development: nested } = await tool.execute({
-      action: "create",
-      request: "这个功能",
-      requirementId: registered.requirementId,
-      goal: improvement.title,
-      completionCriteria: [improvement.title],
-      route: "quick"
-    });
-    await writeFile(join(nested.workspace.directory, "list.txt"), "precheck\n");
-    await git(nested.workspace.directory, ["commit", "-am", "precheck"]);
-    await assert.rejects(
-      tool.execute({
-        action: "request_merge",
-        developmentId: nested.developmentId,
-        checks: [{ name: "list", command: "cat list.txt", exitCode: 0, output: "precheck" }],
-        ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-        mergeChecks,
-        retro: { nothing: "没有坑", improvements: [{ title: "再改", content: "再改" }] }
-      }),
-      /复盘登记的环境改进[^]*不能再登记改进/
-    );
-
-    // Anything outside the pitfalls after approval still voids it.
     const third = await selfChecked("第三项", "1\n2\n3\n4\n");
     // A malformed ledger is refused after the self-check was bound to the exact candidate.
     await assert.rejects(
@@ -562,8 +416,7 @@ test(
       goal: "自查",
       requirementId,
       request: "自查",
-      completionCriteria: ["自查"],
-      route: "quick"
+      completionCriteria: ["自查"]
     });
     const { developmentId, workspace } = development;
     await writeFile(join(workspace.directory, "list.txt"), "2\n");

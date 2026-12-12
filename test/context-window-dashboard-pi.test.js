@@ -109,26 +109,8 @@ test(
       action: "create",
       requirementId: requirement.requirementId,
       goal: "DURABLE GOAL",
-      completionCriteria: ["DURABLE COMPLETION CRITERION"],
-      route: "full"
+      completionCriteria: ["DURABLE COMPLETION CRITERION"]
     });
-    await request(
-      taskPath + "/developments",
-      {
-        action: "write_tickets",
-        op: "propose",
-        developmentId: development.developmentId,
-        tickets: [
-          {
-            ticketId: "01",
-            title: "AUTHORITATIVE TICKET",
-            scope: ["README.md"],
-            criteria: [{ text: "README exists", command: "test -f README.md" }]
-          }
-        ]
-      },
-      200
-    );
     const next = await request(
       taskPath + "/developments",
       { action: "next", developmentId: development.developmentId },
@@ -165,8 +147,6 @@ test(
       "DURABLE GOAL",
       "DURABLE COMPLETION CRITERION",
       development.developmentId,
-      "Route: full",
-      "01 [draft] AUTHORITATIVE TICKET",
       next.next,
       "MODEL SUMMARY 1"
     ]) {

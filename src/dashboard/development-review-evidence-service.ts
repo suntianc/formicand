@@ -6,18 +6,12 @@ import {
   type ReviewScope
 } from "../runtime/subagent-review.js";
 import {
-  dismissalCategory,
-  reviewBasis,
-  reviewFindingInput,
   reviewVerdict,
-  rulingDecision,
   type DevelopmentReview,
   type ReviewCandidate,
   type ReviewFinding
 } from "../domain/development-review.js";
-import { completionCriterionIds, ticketOfReview, type RereviewBrief } from "../domain/development-ticket.js";
 import { developmentIdentifier } from "../domain/project-development.js";
-import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
 import { id, now } from "../domain/types.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
 import { git } from "../workspace/development-workspace.js";
@@ -76,74 +70,36 @@ export function createDevelopmentReviewEvidenceService({
     // A drift ends this review's verdict; its checkout can no longer support
     // any conclusion about the candidate.
     await releaseReviewerSite(review);
-    await ticketVerdict(projectId, review, false);
   }
-
-  /** A ticket review's verdict moves its ticket: passed, or back to rework. */
-  async function ticketVerdict(projectId: string, review: DevelopmentReview, passed: boolean): Promise<void> {
-    const service = await gateway();
-    const ticket = ticketOfReview(
-      (await service.tickets(projectId, review.developmentId)).tickets,
-      review.reviewId
-    );
-    if (ticket?.state !== "in_review" || ticket.reviewIds.at(-1) !== review.reviewId) return;
-    await service.writeTickets(projectId, review.developmentId, {
-      op: "verdict",
-      ticketId: ticket.ticketId,
-      passed
-    });
-  }
-
-  /**
-   * What one review may cite and, on a re-review, the previous round it answers.
-   * Read before the conclusion is imported: the previous round's claimed fixes
-   * are what the re-review must answer.
-   */
   async function reviewScopeOf(projectId: string, review: DevelopmentReview) {
     const service = await gateway();
     const record = await service.getDevelopment(projectId, review.developmentId, ports.backendId);
-    const { tickets } = await service.tickets(projectId, review.developmentId);
-    const ticket = ticketOfReview(tickets, review.reviewId);
     const previous = review.previousReviewId
       ? await service.getReview(projectId, review.previousReviewId)
       : undefined;
-    const toFix = previous?.findings.filter((finding) => finding.state === "fix_claimed") ?? [];
+    const toFix = previous?.findings.filter((f) => f.blocking) ?? [];
     const scope: ReviewScope = {
-      criteria: ticket
-        ? ticket.criteria.map((criterion) => criterion.criterionId)
-        : [
-            ...completionCriterionIds(record.completionCriteria),
-            ...(review.mapping ?? []).map((row) => row.rowId)
-          ],
+      criteria: record.completionCriteria.map((_, i) => `CC${i + 1}`),
       ...(previous
         ? {
-            previous: toFix.map((finding) => ({ findingId: finding.findingId, title: finding.title })),
+            previous: toFix.map(({ findingId, title }) => ({ findingId, title })),
             changedPaths: review.changedPaths
           }
         : {})
     };
-    const rereview: RereviewBrief | undefined = previous
+    const rereview = previous
       ? {
-          previous: toFix.map((finding) => ({
-            findingId: finding.findingId,
-            title: finding.title,
-            ...(finding.location ? { location: finding.location } : {}),
-            detail: finding.detail
+          previous: toFix.map(({ findingId, title, location, detail }) => ({
+            findingId,
+            title,
+            location,
+            detail
           })),
           changedPaths: review.changedPaths
         }
       : undefined;
-    return { record, tickets, ticket, previous, scope, rereview, mapping: review.mapping };
+    return { record, previous, scope, rereview };
   }
-
-  /**
-   * Write a finished Reviewer's conclusion into its review.
-   *
-   * The program imports it, so Main neither transcribes nor drops a finding:
-   * blocking findings open, the rest are suggestions, and on a re-review each
-   * claimed fix of the previous round becomes fixed or is carried here, under
-   * its id, as an open finding.
-   */
   async function importConclusion(
     projectId: string,
     review: DevelopmentReview,
@@ -168,7 +124,6 @@ export function createDevelopmentReviewEvidenceService({
           blocking: true,
           ...(before.basis ? { basis: before.basis } : {}),
           candidateCommit: review.candidate.commit,
-          state: "open",
           checks: [],
           source,
           createdAt: timestamp,
@@ -183,30 +138,14 @@ export function createDevelopmentReviewEvidenceService({
       blocking: finding.blocking,
       ...(finding.basis ? { basis: finding.basis } : {}),
       candidateCommit: review.candidate.commit,
-      state: finding.blocking ? "open" : "suggestion",
       checks: [],
       source,
       createdAt: timestamp,
       updatedAt: timestamp
     }));
-    if (previous && answers.length)
-      await service.updateReview(projectId, previous.reviewId, {
-        expectedRevision: previous.revision,
-        findings: previous.findings.map((finding) => {
-          const answer = answers.find((entry) => entry.findingId === finding.findingId);
-          if (!answer || finding.state !== "fix_claimed") return finding;
-          return answer.fixed
-            ? {
-                ...finding,
-                state: "fixed" as const,
-                fixedCommit: review.candidate.commit,
-                verifiedByReviewId: review.reviewId,
-                updatedAt: timestamp
-              }
-            : { ...finding, state: "reopened" as const, updatedAt: timestamp };
-        })
-      });
-    return service.updateReview(projectId, review.reviewId, {
+    const result = await service.updateReview(projectId, review.reviewId, {
+      state: parsed.review.verdict === "pass" ? "passed" : "failed",
+      verdict: reviewVerdict({ summary: parsed.review.report || parsed.review.verdict }),
       expectedRevision: review.revision,
       reviewer: {
         ...reviewer,
@@ -218,6 +157,8 @@ export function createDevelopmentReviewEvidenceService({
       },
       findings: [...review.findings, ...carried, ...found]
     });
+    await releaseReviewerSite(result);
+    return result;
   }
 
   /** A conclusion checked against the review it belongs to; refused before anything is bound or written. */
@@ -242,7 +183,7 @@ export function createDevelopmentReviewEvidenceService({
    * The site is evidence only while the review is open: Main binds the review
    * and checks the candidate for drift after the Reviewer's process ends. When
    * the review reaches a verdict — passed, failed or drifted — that check has
-   * already run and the recorded findings, checks and rulings are the facts
+   * already run and the recorded findings, checks are the facts
    * that outlive it. The worktree would otherwise accumulate one copy per
    * review for the life of the requirement.
    */
@@ -256,7 +197,7 @@ export function createDevelopmentReviewEvidenceService({
    * Release every Reviewer checkout of a requirement that has just landed.
    *
    * A merged requirement is the end of its review cycle: the verdicts,
-   * findings, rulings and delivery records are the durable facts, and the
+   * findings and delivery records are the durable facts, and the
    * checkouts would otherwise stay on disk for the life of the project.
    */
   async function releaseDevelopmentReviewSites(projectId: string, developmentId: string): Promise<void> {
@@ -301,6 +242,7 @@ export function createDevelopmentReviewEvidenceService({
     if (review.state !== "in_review")
       throw conflict(`审查已经是 ${review.state}，不能再绑定会话`, "review_closed");
     const fact = await requireCall(taskId, input.callId);
+    if (fact.reviewId !== reviewId) throw conflict("工作项没有审查这份候选", "review_candidate_mismatch");
     if (fact.role !== "reviewer")
       throw conflict("该工作项不是 Reviewer，不能记为独立审查", "review_reviewer_role");
     if (fact.developmentId !== review.developmentId)
@@ -337,8 +279,6 @@ export function createDevelopmentReviewEvidenceService({
         "review_reviewer_bound"
       );
     }
-    if (review.author && (review.author.callId === fact.callId || review.author.agentId === fact.agentId))
-      throw conflict("审查会话与执行身份相同，不能记为独立审查", "review_not_independent");
     const site = await readReviewSite(fact.workspace);
     if (!site) throw conflict("审查工作项现场不可读", "review_site_unavailable");
     const reason = driftReason(site, review.candidate);
@@ -349,250 +289,17 @@ export function createDevelopmentReviewEvidenceService({
       await releaseSite(review, derived);
       throw conflict(reason, "review_drifted");
     }
-    const conclusion = fact.review ?? settled;
-    if (conclusion) await checkedConclusion(projectId, review, conclusion);
-    const bound = await service.updateReview(projectId, reviewId, {
-      expectedRevision: review.revision,
-      reviewer: {
-        role: "reviewer",
-        taskId: taskId!,
-        callId: fact.callId,
-        agentId: fact.agentId,
-        workspace: derived
-      }
-    });
-    return conclusion ? importConclusion(projectId, bound, conclusion) : bound;
-  }
-
-  async function recordFinding(
-    projectId: string,
-    input: Record<string, unknown>
-  ): Promise<DevelopmentReview> {
-    const service = await gateway();
-    const reviewId = developmentIdentifier(input.reviewId, "审查 ID");
-    const review = await service.getReview(projectId, reviewId);
-    if (review.state !== "in_review") throw conflict("审查已结束，不能再追加发现", "review_closed");
-    if (!review.reviewer) throw conflict("还没有绑定独立审查会话", "review_reviewer_missing");
-    if (review.reviewer.conclusion)
-      throw conflict("Reviewer 的结论已由程序导入审查记录；不要再手抄发现", "review_conclusion_imported");
-    const fact = ports.call ? await ports.call(review.reviewer.taskId, review.reviewer.callId) : undefined;
-    if (fact?.review)
-      throw conflict(
-        "Reviewer 交回了结构化结论；用 attach_reviewer 导入，不要手抄",
-        "review_conclusion_imported"
-      );
-    const parsed = reviewFindingInput(input);
-    // A custom Reviewer answers in prose, so Main records what it found under
-    // the same rule: a blocking finding cites a criterion or a floor class.
-    const { scope } = await reviewScopeOf(projectId, review);
-    const check = parseReviewConclusion(
-      {
-        verdict: parsed.blocking ? "changes_requested" : "pass",
-        findings: [
-          {
-            title: parsed.title,
-            location: parsed.location ?? "-",
-            evidence: parsed.detail,
-            blocking: parsed.blocking,
-            ...(parsed.basis ? { basis: parsed.basis } : {})
-          }
-        ]
-      },
-      { criteria: scope.criteria }
-    );
-    if (!check.ok) throw conflict(check.errors.join("；"), "review_finding_basis");
-    const timestamp = now();
-    const finding: ReviewFinding = {
-      findingId: id("finding"),
-      title: parsed.title,
-      detail: parsed.detail,
-      ...(parsed.location ? { location: parsed.location } : {}),
-      blocking: parsed.blocking,
-      ...(parsed.blocking && parsed.basis ? { basis: parsed.basis } : {}),
-      candidateCommit: review.candidate.commit,
-      state: parsed.blocking ? "open" : "suggestion",
-      checks: parsed.checks,
-      ...(parsed.rawFailure ? { rawFailure: parsed.rawFailure } : {}),
-      source: {
-        role: "reviewer",
-        callId: review.reviewer.callId,
-        agentId: review.reviewer.agentId
-      },
-      createdAt: timestamp,
-      updatedAt: timestamp
+    const conclusion = settled ?? fact.review;
+    const reviewer = {
+      role: "reviewer" as const,
+      taskId: taskId!,
+      callId: fact.callId,
+      agentId: fact.agentId,
+      workspace: derived
     };
-    return service.updateReview(projectId, reviewId, {
-      expectedRevision: review.revision,
-      findings: [...review.findings, finding]
-    });
-  }
-
-  async function ruleFinding(projectId: string, input: Record<string, unknown>): Promise<DevelopmentReview> {
-    const service = await gateway();
-    const reviewId = developmentIdentifier(input.reviewId, "审查 ID");
-    const review = await service.getReview(projectId, reviewId);
-    // A failed or drifted review is terminal for its verdict, not for the
-    // findings it recorded: Main still has to rule them so a repair or a
-    // reasoned dismissal can settle them later.
-    if (review.state === "passed") throw conflict("审查已通过，不能再裁定", "review_closed");
-    const findingId = developmentIdentifier(input.findingId, "发现 ID");
-    const decision = rulingDecision(input.decision);
-    const category = decision === "dismiss" ? dismissalCategory(input.category) : undefined;
-    if (decision === "dismiss" && !category)
-      throw conflict("不采纳的裁定须记录原因类别", "review_ruling_category");
-    const basis = reviewBasis(input.basis);
-    const target = review.findings.find((finding) => finding.findingId === findingId);
-    if (!target) throw new ProjectDataNotFoundError("审查发现不存在");
-    // A suggestion blocks nothing, so Main only picks it up to fix; a claimed fix
-    // of a failed review may still be given up with a recorded dismissal.
-    const rulable =
-      target.state === "open" ||
-      (target.state === "suggestion" && decision === "fix") ||
-      (target.state === "fix_claimed" && decision === "dismiss" && review.state === "failed");
-    if (!rulable)
-      throw conflict(
-        target.state === "suggestion"
-          ? `发现 ${findingId} 是建议，不拦截，不需要放行`
-          : `发现 ${findingId} 已有裁定`,
-        "review_finding_ruled"
-      );
-    const timestamp = now();
-    const findings = review.findings.map((finding) =>
-      finding.findingId === findingId
-        ? {
-            ...finding,
-            state: decision === "fix" ? ("fix_claimed" as const) : ("dismissed" as const),
-            ruling: {
-              rulingId: id("ruling"),
-              decision,
-              ...(category ? { category } : {}),
-              basis,
-              candidateCommit: review.candidate.commit,
-              at: timestamp
-            },
-            updatedAt: timestamp
-          }
-        : finding
-    );
-    return service.updateReview(projectId, reviewId, {
-      expectedRevision: review.revision,
-      findings
-    });
-  }
-
-  async function recordRework(
-    projectId: string,
-    taskId: string | undefined,
-    input: Record<string, unknown>
-  ): Promise<DevelopmentReview> {
-    const service = await gateway();
-    const reviewId = developmentIdentifier(input.reviewId, "审查 ID");
-    const review = await service.getReview(projectId, reviewId);
-    if (review.state === "passed") throw conflict("审查已通过，不能记录返修", "review_closed");
-    const from = await requireCall(taskId, input.fromCallId);
-    const continuation = await requireCall(taskId, input.continuationCallId);
-    if (from.role !== "executor" || continuation.role !== "executor")
-      throw conflict("返修须由 Executor 工作项执行", "review_rework_role");
-    if (from.developmentId !== review.developmentId || continuation.developmentId !== review.developmentId)
-      throw conflict("返修工作项不属于这个需求的现场", "review_development_mismatch");
-    if (continuation.continuationFrom !== from.callId)
-      throw conflict("返修工作项不是从原执行工作项续接的", "review_rework_not_continuation");
-    if (continuation.agentId !== from.agentId)
-      throw conflict("返修没有复用原执行身份", "review_rework_identity");
-    if (
-      !from.workspace ||
-      !continuation.workspace ||
-      resolve(from.workspace) !== resolve(continuation.workspace)
-    )
-      throw conflict("返修没有复用原执行现场", "review_rework_site");
-    if (continuation.status !== "completed")
-      throw conflict(`返修工作项还没有完成（${continuation.status}）`, "review_rework_unfinished");
-    if (
-      review.author &&
-      (from.agentId !== review.author.agentId ||
-        resolve(from.workspace ?? "") !== resolve(review.author.workspace))
-    )
-      throw conflict("返修没有复用候选执行者的原身份与现场", "review_rework_author_mismatch");
-    if (review.reworks.some((rework) => rework.continuationCallId === continuation.callId))
-      throw conflict("该返修工作项已经记录", "review_rework_duplicate");
-    const findingIds = Array.isArray(input.findingIds)
-      ? input.findingIds.map((entry) => developmentIdentifier(entry, "返修发现"))
-      : [];
-    if (!findingIds.length) throw conflict("返修须关联至少一条发现", "review_rework_findings");
-    for (const findingId of findingIds) {
-      const finding = review.findings.find((entry) => entry.findingId === findingId);
-      if (!finding) throw new ProjectDataNotFoundError(`审查发现 ${findingId} 不存在`);
-      if (finding.ruling?.decision !== "fix")
-        throw conflict(`发现 ${findingId} 没有要求修复的裁定`, "review_rework_ruling");
-    }
-    const reworks = [
-      ...review.reworks,
-      {
-        fromCallId: from.callId,
-        fromAgentId: from.agentId,
-        continuationCallId: continuation.callId,
-        agentId: continuation.agentId,
-        workspace: from.workspace,
-        findingIds,
-        at: now()
-      }
-    ];
-    return service.updateReview(projectId, reviewId, {
-      expectedRevision: review.revision,
-      reworks
-    });
-  }
-
-  /**
-   * Settle fix-claimed findings along the explicit previousReview chain.
-   *
-   * A passing review verifies the whole chain it descends from, not just its
-   * immediate predecessor. Each finding is settled at the first review on that
-   * chain created after its fix evidence (the recorded rework, or the ruling
-   * when Main repaired directly), so a long rework keeps the candidate that
-   * actually carried the repair. Findings outside the chain are not touched.
-   */
-  async function settleLinkedFindings(
-    projectId: string,
-    passed: DevelopmentReview,
-    service: ProjectDataGateway
-  ): Promise<void> {
-    const all = await service.queryReviews(projectId, passed.developmentId);
-    const byId = new Map(all.map((entry) => [entry.reviewId, entry] as const));
-    const chain: DevelopmentReview[] = [passed];
-    const seen = new Set([passed.reviewId]);
-    let parentId = passed.previousReviewId;
-    while (parentId && !seen.has(parentId)) {
-      const parent = byId.get(parentId) ?? (await service.getReview(projectId, parentId));
-      chain.unshift(parent);
-      seen.add(parentId);
-      parentId = parent.previousReviewId;
-    }
-    const timestamp = now();
-    for (let index = 0; index < chain.length - 1; index += 1) {
-      const parent = chain[index];
-      if (!parent.findings.some((finding) => finding.state === "fix_claimed")) continue;
-      const evidenceAt = new Map<string, string>();
-      for (const rework of parent.reworks)
-        for (const findingId of rework.findingIds) evidenceAt.set(findingId, rework.at);
-      const findings = parent.findings.map((finding) => {
-        if (finding.state !== "fix_claimed") return finding;
-        const since = evidenceAt.get(finding.findingId) ?? finding.ruling?.at ?? finding.updatedAt;
-        const carrier = chain.slice(index + 1).find((candidate) => candidate.createdAt >= since);
-        if (!carrier) return finding;
-        return {
-          ...finding,
-          state: "fixed" as const,
-          fixedCommit: carrier.candidate.commit,
-          verifiedByReviewId: passed.reviewId,
-          updatedAt: timestamp
-        };
-      });
-      await service.updateReview(projectId, parent.reviewId, {
-        expectedRevision: parent.revision,
-        findings
-      });
-    }
+    if (conclusion) return importConclusion(projectId, { ...review, reviewer }, conclusion);
+    if (!fact.customAgent) throw conflict("内置审查员须提交 submit_review", "review_conclusion_missing");
+    return service.updateReview(projectId, reviewId, { expectedRevision: review.revision, reviewer });
   }
 
   async function completeReview(
@@ -605,7 +312,10 @@ export function createDevelopmentReviewEvidenceService({
     if (review.state !== "in_review") throw conflict("审查已经结束", "review_closed");
     if (!review.reviewer) throw conflict("还没有绑定独立审查会话", "review_reviewer_missing");
     const reviewer = review.reviewer;
-    const verdict = reviewVerdict({ summary: input.summary, checks: input.checks });
+    const fact = await requireCall(reviewer.taskId, reviewer.callId);
+    if (!fact.customAgent || fact.review || reviewer.conclusion)
+      throw conflict("仅自定义审查员的文字答复可手动登记", "review_custom_only");
+    const verdict = reviewVerdict({ summary: input.summary });
     if (input.verdict !== "passed" && input.verdict !== "failed")
       throw conflict("审查结论须为 passed / failed", "review_verdict_invalid");
     const site = await readReviewSite(reviewer.workspace);
@@ -619,25 +329,12 @@ export function createDevelopmentReviewEvidenceService({
       await markDrifted(projectId, review, reason);
       throw conflict(reason, "review_drifted");
     }
-    if (input.verdict === "passed") {
-      if (verdict.checks.length === 0) throw conflict("通过审查须记录检查回执", "review_checks_missing");
-      const unresolved = review.findings.filter(
-        (finding) => finding.state === "open" || finding.state === "fix_claimed"
-      );
-      if (unresolved.length)
-        throw conflict(
-          `发现 ${unresolved.map((finding) => finding.findingId).join("、")} 拦着这次审查：裁定不修并写理由，或修复后复审新候选`,
-          "review_findings_open"
-        );
-    }
-    if (input.verdict === "passed" && review.previousReviewId)
-      await settleLinkedFindings(projectId, review, service);
     const completed = await service.updateReview(projectId, reviewId, {
       expectedRevision: review.revision,
       state: input.verdict === "passed" ? "passed" : "failed",
       verdict
     });
-    await ticketVerdict(projectId, completed, input.verdict === "passed");
+    await releaseReviewerSite(completed);
     return completed;
   }
 
@@ -645,9 +342,6 @@ export function createDevelopmentReviewEvidenceService({
     reviewScopeOf,
     releaseDevelopmentReviewSites,
     attachReviewer,
-    recordFinding,
-    ruleFinding,
-    recordRework,
     completeReview
   };
 }

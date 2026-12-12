@@ -32,8 +32,6 @@ export interface WindowDevelopment {
   developmentId: string;
   goal: string;
   completionCriteria: string[];
-  route: string;
-  tickets: { ticketId: string; title: string; state: string }[];
   next: string;
 }
 
@@ -112,9 +110,7 @@ export async function sessionHandoff(input: {
         `Development ${development.developmentId}`,
         `Goal: ${development.goal}`,
         `Completion criteria: ${development.completionCriteria.join("; ")}`,
-        `Route: ${development.route}`,
-        `Next: ${development.next}`,
-        ...development.tickets.map(({ ticketId, state, title }) => `- ${ticketId} [${state}] ${title}`)
+        `Next: ${development.next}`
       ].join("\n")
     : "";
   return kitSessionHandoff({

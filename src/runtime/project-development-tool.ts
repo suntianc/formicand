@@ -5,26 +5,11 @@ import {
 } from "./project-development-client.js";
 import { pitfallsHint } from "./project-pitfalls.js";
 
-import type { TicketsProposal } from "./human.js";
-export type TicketProposal = TicketsProposal & { expectedRevision: number };
-
-export interface TicketConfirmation {
-  confirmed: boolean;
-  requestId?: string;
-  /** answered or cancelled. */
-  status: string;
-  answer?: string;
-}
-
 export interface ProjectDevelopmentToolOptions {
   dashboardUrl: string;
   taskId: string;
   token?: string;
 }
-
-/** Shows the proposal to the user and waits; absent where no one can be asked. */
-export type ConfirmTickets = (proposal: TicketProposal) => Promise<TicketConfirmation>;
-
 const CHECK = {
   type: "object",
   properties: {
@@ -34,22 +19,6 @@ const CHECK = {
     output: { type: "string" }
   },
   required: ["name", "exitCode"]
-} as const;
-
-const TICKET_FIELDS = {
-  title: { type: "string" },
-  scope: { type: "array", items: { type: "string" } },
-  criteria: {
-    type: "array",
-    items: {
-      type: "object",
-      properties: { text: { type: "string" }, command: { type: "string" }, manual: { type: "string" } },
-      required: ["text"]
-    }
-  },
-  preserve: { type: "array", items: { type: "string" } },
-  outOfScope: { type: "array", items: { type: "string" } },
-  dependsOn: { type: "array", items: { type: "string" } }
 } as const;
 
 const ACTIONS = [
@@ -63,17 +32,8 @@ const ACTIONS = [
   "pause",
   "resume",
   "withdraw",
-  "propose_tickets",
-  "revise_ticket",
-  "start_ticket",
-  "integrate_ticket",
-  "sync_target",
   "freeze_candidate",
   "attach_reviewer",
-  "record_finding",
-  "rule_findings",
-  "record_rework",
-  "change_approach",
   "complete_review",
   "request_merge",
   "apply_merge"
@@ -105,7 +65,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     name: "project_development",
     label: "Project Development",
     description:
-      "For small or iterative edits, direct opens this conversation's isolated checkout without a requirement. preview_direct shows its diff with checks. For formal delivery, create or continue one with its isolated Git checkout, split tickets when needed, review a fixed candidate, merge it through the project's shared entry. Load requirement-delivery for formal work: promote_direct accepts create fields and transfers the draft to Quick. Results are brief; get with full=true returns the whole record with its tickets, reviews, merges and delivery. Each result's next field is the step the program expects. The project and Task come from this conversation.",
+      "Open an isolated Direct preview or develop a ledger requirement in its checkout. Freeze a candidate for independent review and request a checked merge. get with full=true includes reviews, merges and delivery. The project and Task come from this conversation.",
     parameters: {
       type: "object",
       properties: {
@@ -116,63 +76,15 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         request: STRING,
         goal: STRING,
         completionCriteria: STRINGS,
-        route: { type: "string", enum: ["quick", "full"] },
         continues: STRING,
         expectedRevision: { type: "integer" },
         reason: STRING,
-        technicalSplit: { type: "boolean" },
         selfCheck: { type: "boolean" },
-        tickets: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: { ticketId: STRING, ...TICKET_FIELDS },
-            required: ["ticketId", "title", "criteria"]
-          }
-        },
-        ticketId: STRING,
-        changes: { type: "object", properties: TICKET_FIELDS },
-        kind: { type: "string", enum: ["independent", "combined"] },
         basis: STRING,
         checks: { type: "array", items: CHECK },
         previousReviewId: STRING,
-        authorCallId: STRING,
-        mapping: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: { requirement: STRING, evidence: STRING },
-            required: ["requirement", "evidence"]
-          }
-        },
         reviewId: STRING,
         callId: STRING,
-        title: STRING,
-        detail: STRING,
-        location: STRING,
-        blocking: { type: "boolean" },
-        findingBasis: STRING,
-        rawFailure: STRING,
-        rulings: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              findingId: STRING,
-              decision: { type: "string", enum: ["fix", "dismiss"] },
-              category: { type: "string", enum: ["false_positive", "out_of_scope", "deferred", "other"] },
-              basis: STRING
-            },
-            required: ["findingId", "decision", "basis"]
-          }
-        },
-        findingIds: STRINGS,
-        fromCallId: STRING,
-        continuationCallId: STRING,
-        approach: {
-          type: "string",
-          enum: ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"]
-        },
         verdict: { type: "string", enum: ["passed", "failed"] },
         summary: STRING,
         mergeChecks: {
@@ -181,21 +93,6 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
             type: "object",
             properties: { name: STRING, command: STRING },
             required: ["name", "command"]
-          }
-        },
-        retro: {
-          type: "object",
-          properties: {
-            pitfalls: STRING,
-            nothing: STRING,
-            improvements: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: { title: STRING, content: STRING },
-                required: ["title", "content"]
-              }
-            }
           }
         },
         ledger: {
@@ -212,12 +109,9 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       required: ["action"],
       additionalProperties: false
     },
-    async execute(
-      input: Record<string, unknown>,
-      confirm?: ConfirmTickets
-    ): Promise<Record<string, unknown>> {
+    async execute(input: Record<string, unknown>): Promise<Record<string, unknown>> {
       const request = bridge();
-      const raw = await run(request, input, confirm);
+      const raw = await run(request, input);
       // A full read is the whole record by request; everything else is the
       // part that changed, so the conversation does not carry each record
       // again with every step.
@@ -241,90 +135,9 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
     }
   };
 
-  async function proposeTickets(
-    request: ProjectDevelopmentClient,
-    input: Record<string, unknown>,
-    confirm: ConfirmTickets | undefined
-  ) {
-    const developmentId = input.developmentId;
-    const { tickets: drafted } = await request({
-      action: "write_tickets",
-      op: "propose",
-      ...(input.technicalSplit === true ? { technicalSplit: true } : {}),
-      developmentId,
-      tickets: input.tickets
-    });
-    const set = drafted as TicketSetView;
-    const drafts = set.tickets.filter((ticket) => ticket.state === "draft");
-    if (!drafts.length) return { confirmed: true, tickets: set };
-    if (!confirm)
-      return {
-        confirmed: false,
-        tickets: set,
-        instruction: "The drafts are saved; only Main can ask the user to confirm them."
-      };
-    const { development } = await request({ action: "get", developmentId });
-    const answer = await confirm({
-      kind: "tickets",
-      action: "propose",
-      developmentId: String(developmentId),
-      requirementTitle: titleOf(development),
-      expectedRevision: set.revision,
-      tickets: drafts
-    });
-    if (!answer.confirmed) return unconfirmed(answer, set, "The drafts stay unconfirmed.");
-    const { tickets } = await request({
-      action: "write_tickets",
-      op: "confirm",
-      decisionId: answer.requestId,
-      developmentId,
-      expectedRevision: set.revision
-    });
-    return { confirmed: true, tickets };
-  }
-
-  async function reviseTicket(
-    request: ProjectDevelopmentClient,
-    input: Record<string, unknown>,
-    confirm: ConfirmTickets | undefined
-  ) {
-    const developmentId = input.developmentId;
-    const { tickets: current } = await request({ action: "tickets", developmentId });
-    const set = current as TicketSetView;
-    const write = {
-      action: "write_tickets",
-      op: "revise",
-      developmentId,
-      ticketId: input.ticketId,
-      changes: input.changes,
-      reason: input.reason,
-      expectedRevision: set.revision
-    };
-    const { tickets: preview } = await request({ ...write, dryRun: true });
-    if ((preview as TicketSetView).revision === set.revision) return { confirmed: true, tickets: set };
-    if (!confirm) throw new Error("A confirmed ticket changes only after the user confirms it on Main.");
-    const { development } = await request({ action: "get", developmentId });
-    const pick = (view: TicketSetView) => view.tickets.find((ticket) => ticket.ticketId === input.ticketId)!;
-    const answer = await confirm({
-      kind: "tickets",
-      action: "revise",
-      developmentId: String(developmentId),
-      requirementTitle: titleOf(development),
-      tickets: [pick(preview as TicketSetView)],
-      previous: pick(set),
-      expectedRevision: set.revision,
-      changes: input.changes as Record<string, unknown>,
-      reason: String(input.reason ?? "")
-    });
-    if (!answer.confirmed) return unconfirmed(answer, set, "The ticket is unchanged.");
-    const { tickets } = await request({ ...write, decision: answer.answer, decisionId: answer.requestId });
-    return { confirmed: true, tickets };
-  }
-
   async function run(
     request: ProjectDevelopmentClient,
-    input: Record<string, unknown>,
-    confirm?: ConfirmTickets
+    input: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const action = typeof input.action === "string" ? input.action : "";
     if (action === "direct") return request({ action });
@@ -350,8 +163,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         developmentId: input.developmentId,
         expectedRevision: input.expectedRevision,
         ...(input.goal === undefined ? {} : { goal: input.goal }),
-        ...(input.completionCriteria === undefined ? {} : { completionCriteria: input.completionCriteria }),
-        ...(input.route === undefined ? {} : { route: input.route })
+        ...(input.completionCriteria === undefined ? {} : { completionCriteria: input.completionCriteria })
       });
     if (action === "pause" || action === "withdraw")
       return request({
@@ -370,69 +182,29 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
       });
       return {
         ...(await withWorkspace(request, resumed)),
-        note: "The target branch may have moved while this was paused: merge its new commits into the checkout (sync_target on the full route) and rerun the checks before continuing."
+        note: "The target branch may have moved while this was paused: merge its new commits into the checkout and rerun the checks before continuing."
       };
     }
-    if (action === "propose_tickets") return proposeTickets(request, input, confirm);
-    if (action === "revise_ticket") return reviseTicket(request, input, confirm);
-    if (action === "sync_target") return request({ action, developmentId: input.developmentId });
-    if (action === "start_ticket")
-      return request({ action, developmentId: input.developmentId, ticketId: input.ticketId });
-    if (action === "integrate_ticket")
-      return request({
-        action,
-        developmentId: input.developmentId,
-        ticketId: input.ticketId,
-        ...(input.selfCheck === true ? { selfCheck: true } : {}),
-        ...(input.mergeChecks === undefined ? {} : { checks: input.mergeChecks })
-      });
 
     const review = request.reviews;
-    if (action === "freeze_candidate") return freezeCandidate(review, input);
+    if (action === "freeze_candidate")
+      return review({
+        action: "start",
+        developmentId: input.developmentId,
+        previousReviewId: input.previousReviewId
+      });
     if (action === "attach_reviewer")
       return review({ action: "attach_reviewer", reviewId: input.reviewId, callId: input.callId });
-    if (action === "record_finding")
-      return review({
-        action: "record_finding",
-        reviewId: input.reviewId,
-        title: input.title,
-        detail: input.detail,
-        ...(input.location === undefined ? {} : { location: input.location }),
-        blocking: input.blocking,
-        ...(input.findingBasis === undefined ? {} : { basis: input.findingBasis }),
-        ...(input.checks === undefined ? {} : { checks: input.checks }),
-        ...(input.rawFailure === undefined ? {} : { rawFailure: input.rawFailure })
-      });
-    if (action === "rule_findings") return ruleFindings(review, input);
-    if (action === "record_rework")
-      return review({
-        action: "record_rework",
-        reviewId: input.reviewId,
-        findingIds: input.findingIds,
-        fromCallId: input.fromCallId,
-        continuationCallId: input.continuationCallId
-      });
-    if (action === "change_approach")
-      return review({
-        action: "change_approach",
-        reviewId: input.reviewId,
-        approach: input.approach,
-        basis: input.basis
-      });
     if (action === "complete_review")
       return review({
         action: "complete",
         reviewId: input.reviewId,
         verdict: input.verdict,
-        summary: input.summary,
-        checks: input.checks
+        summary: input.summary
       });
 
     const merges = request.merges;
     if (action === "request_merge") {
-      // Main's own checks go with the request: on the quick route they are
-      // the review, recorded first so the program can refuse them when the
-      // project's rules ask for an independent Reviewer.
       if (input.selfCheck === true && input.checks !== undefined)
         throw new Error("selfCheck 使用 mergeChecks，由执行后端记录结果，不再传 checks");
       if (input.checks !== undefined)
@@ -448,7 +220,6 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
         developmentId: input.developmentId,
         ...(input.selfCheck === true ? { selfCheck: true } : {}),
         ...(input.mergeChecks === undefined ? {} : { checks: input.mergeChecks }),
-        ...(input.retro === undefined ? {} : { retro: input.retro }),
         ...(input.ledger === undefined ? {} : { ledger: input.ledger })
       });
     }
@@ -488,7 +259,6 @@ async function create(request: ProjectDevelopmentClient, input: Record<string, u
       request: input.request,
       goal: input.goal,
       completionCriteria: input.completionCriteria,
-      route: input.route ?? "quick",
       ...(input.continues === undefined ? {} : { continues: input.continues })
     });
   } catch (error) {
@@ -536,67 +306,6 @@ async function withWorkspace(request: ProjectDevelopmentClient, result: Record<s
   return request({ action: "ensure_workspace", developmentId: development.developmentId });
 }
 
-/**
- * Freeze a candidate for an independent Reviewer. On the quick route the
- * review starts by recording that channel; Main no longer records it as a
- * separate step.
- */
-async function freezeCandidate(review: ProjectDevelopmentClient["reviews"], input: Record<string, unknown>) {
-  const start = () =>
-    review({
-      action: "start",
-      developmentId: input.developmentId,
-      ...(input.kind === undefined ? {} : { kind: input.kind }),
-      ...(input.ticketId === undefined ? {} : { ticketId: input.ticketId }),
-      ...(input.previousReviewId === undefined ? {} : { previousReviewId: input.previousReviewId }),
-      ...(input.authorCallId === undefined ? {} : { authorCallId: input.authorCallId }),
-      ...(input.mapping === undefined ? {} : { mapping: input.mapping })
-    });
-  try {
-    return await start();
-  } catch (error) {
-    const code = (error as ProjectDevelopmentClientError).code;
-    if (code !== "review_plan_missing" && code !== "review_channel_mismatch") throw error;
-  }
-  await review({
-    action: "plan",
-    developmentId: input.developmentId,
-    channel: input.kind ?? "independent",
-    basis: input.basis ?? "An independent Reviewer checks this candidate.",
-    checks: input.checks ?? []
-  });
-  return start();
-}
-
-/** All of a review's rulings in one call; one that is refused stops the rest and says which stood. */
-async function ruleFindings(review: ProjectDevelopmentClient["reviews"], input: Record<string, unknown>) {
-  if (!Array.isArray(input.rulings) || !input.rulings.length)
-    throw new Error("rule_findings 需要 rulings：每条发现一项 findingId、decision、basis");
-  const rulings = input.rulings as Record<string, unknown>[];
-  let result: Record<string, unknown> = {};
-  for (const [index, ruling] of rulings.entries()) {
-    try {
-      result = await review({
-        action: "rule_finding",
-        reviewId: input.reviewId,
-        findingId: ruling.findingId,
-        decision: ruling.decision,
-        ...(ruling.category === undefined ? {} : { category: ruling.category }),
-        basis: ruling.basis
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const done = rulings.slice(0, index).map((item) => String(item.findingId));
-      throw new Error(
-        `${String(ruling.findingId)}：${message}${done.length ? `（之前的 ${done.join("、")} 已判，不要重复）` : ""}`,
-        { cause: error }
-      );
-    }
-  }
-  return result;
-}
-
-/** The longest finding text a brief result carries; get with full=true has the rest. */
 const DETAIL_LIMIT = 1500;
 
 type Row = Record<string, unknown>;
@@ -612,7 +321,7 @@ function briefDevelopment(value: Row): Row {
       "developmentId",
       "requirementId",
       "requirementTitle",
-      "route",
+      "unintegratedWorkspaces",
       "status",
       "revision",
       "reason"
@@ -622,16 +331,10 @@ function briefDevelopment(value: Row): Row {
 }
 
 function briefFinding(value: Row): Row {
-  const ruling = value.ruling as Row | undefined;
   const detail = typeof value.detail === "string" ? value.detail : "";
   return {
-    ...pick(value, ["findingId", "title", "blocking", "basis", "location", "state"]),
-    // Main reads a finding to rule it; once ruled, its text is in the conversation already.
-    ...(ruling
-      ? { ruling: pick(ruling, ["decision", "category"]) }
-      : detail
-        ? { detail: detail.length > DETAIL_LIMIT ? `${detail.slice(0, DETAIL_LIMIT)}…` : detail }
-        : {})
+    ...pick(value, ["findingId", "title", "blocking", "basis", "location"]),
+    ...(detail ? { detail: detail.length > DETAIL_LIMIT ? `${detail.slice(0, DETAIL_LIMIT)}…` : detail } : {})
   };
 }
 
@@ -641,12 +344,12 @@ export function briefReview(value: Row): Row {
   const verdict = value.verdict as Row | undefined;
   const conclusion = reviewer?.conclusion as Row | undefined;
   return {
-    ...pick(value, ["reviewId", "developmentId", "kind", "state", "previousReviewId", "drift"]),
+    ...pick(value, ["reviewId", "developmentId", "protectedPaths", "state", "previousReviewId", "drift"]),
     ...(candidate ? { commit: candidate.commit } : {}),
     ...(reviewer
       ? { reviewer: { callId: reviewer.callId, ...(conclusion ? { verdict: conclusion.verdict } : {}) } }
       : {}),
-    ...(verdict ? { verdict: pick(verdict, ["summary", "approach"]) } : {}),
+    ...(verdict ? { verdict: pick(verdict, ["summary"]) } : {}),
     findings: ((value.findings as Row[] | undefined) ?? []).map(briefFinding)
   };
 }
@@ -658,15 +361,6 @@ function briefMerge(value: Row): Row {
     ...pick(value, ["mergeId", "developmentId", "state", "targetBranch", "mergeCommit", "detail"]),
     ...((value.reasons as unknown[] | undefined)?.length ? { reasons: value.reasons } : {}),
     ...(failed.length ? { failedChecks: failed.map((check) => check.name) } : {})
-  };
-}
-
-function briefTickets(value: Row): Row {
-  return {
-    ...pick(value, ["developmentId", "revision"]),
-    tickets: ((value.tickets as Row[] | undefined) ?? []).map((ticket) =>
-      pick(ticket, ["ticketId", "title", "state", "dependsOn", "reviewId"])
-    )
   };
 }
 
@@ -686,7 +380,6 @@ function brief(result: Row): Row {
     development: briefDevelopment,
     review: briefReview,
     merge: briefMerge,
-    tickets: briefTickets,
     plan: briefPlan
   };
   return Object.fromEntries(
@@ -699,30 +392,6 @@ function brief(result: Row): Row {
         : [key, value];
     })
   );
-}
-
-interface TicketSetView {
-  developmentId: string;
-  revision: number;
-  tickets: (Record<string, unknown> & { ticketId: string; state: string })[];
-}
-
-function titleOf(development: unknown): string {
-  const record = development as { requirementTitle?: string; goal?: string } | undefined;
-  return record?.requirementTitle || record?.goal || "";
-}
-
-function unconfirmed(answer: TicketConfirmation, tickets: TicketSetView, unchanged: string) {
-  return {
-    confirmed: false,
-    status: answer.status,
-    ...(answer.answer ? { answer: answer.answer } : {}),
-    tickets,
-    instruction:
-      answer.status === "answered"
-        ? `${unchanged} If the answer asks for changes, apply them and call again; otherwise stop and tell the user.`
-        : `${unchanged} The card was cancelled; work only on confirmed tickets as they stand.`
-  };
 }
 
 /** What a new development picks up: the withdrawn one's reason and any branch still holding its work. */
@@ -744,7 +413,7 @@ async function pickedUp(request: ProjectDevelopmentClient, developmentId: string
 /** The development a call acted on, from its arguments or from what it returned. */
 function developmentOf(input: Record<string, unknown>, result: Record<string, unknown>): string | undefined {
   if (typeof input.developmentId === "string" && input.developmentId) return input.developmentId;
-  for (const key of ["development", "review", "merge", "tickets", "plan", "qualification", "view"]) {
+  for (const key of ["development", "review", "merge", "plan", "qualification", "view"]) {
     const value = result[key] as { developmentId?: unknown } | null | undefined;
     if (value && typeof value.developmentId === "string") return value.developmentId;
   }

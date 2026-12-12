@@ -1,4 +1,3 @@
-import { requirementTickets } from "../requirement-stages.js";
 import { fileIcon } from "../ui/file-icons.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
@@ -6,7 +5,7 @@ import { escapeHtml as esc } from "../ui/html.js";
 
 /**
  * The parts of a requirement both the work entry's panel and the observation
- * detail draw: the phase, completion criteria, tickets, the change and the
+ * detail draw: the phase, completion criteria, the change and the
  * row that folds a long list. Each list folds by a key the caller keeps in
  * `unfolded`, and a `[data-unfold]` press toggles that key.
  */
@@ -16,22 +15,6 @@ export const FLAT_LIMIT = 5;
 export const FOLDED_ROWS = 3;
 
 export const shortCommit = (commit) => (typeof commit === "string" ? commit.slice(0, 8) : "");
-
-/** A step's ring cut into one arc per ticket; finished tickets' arcs are green. */
-function segmentRing({ done, total }) {
-  const radius = 8.25;
-  const circumference = 2 * Math.PI * radius;
-  const gap = total > 8 ? 1.2 : 2.4;
-  const length = circumference / total - gap;
-  const arcs = Array.from(
-    { length: total },
-    (_, index) =>
-      `<circle class="rp-arc${index < done ? " is-done" : ""}" cx="9" cy="9" r="${radius}" stroke-dasharray="${length.toFixed(
-        2
-      )} ${(circumference - length).toFixed(2)}" stroke-dashoffset="${(-(index * circumference) / total - gap / 2).toFixed(2)}"/>`
-  ).join("");
-  return `<svg class="rp-ring" viewBox="0 0 18 18" aria-hidden="true">${arcs}</svg>`;
-}
 
 /** The phase in words over a row of dots, one per step. */
 export function phaseMarkup(progress) {
@@ -45,21 +28,18 @@ export function phaseMarkup(progress) {
     progress.paused ? ' data-paused="true"' : ""
   } aria-label="${ui("需求阶段")}">${progress.steps
     .map((step) => {
-      const ring = step.segments && step.state !== "done" ? segmentRing(step.segments) : "";
       const node =
         step.state === "done"
           ? `<span class="rp-node">${icon("check")}</span>`
           : step.state === "pending"
-            ? `<span class="rp-node is-pending${ring ? " is-segmented" : ""}">${ring}</span>`
-            : `<span class="rp-node is-current${ring ? " is-segmented" : ""}">${ring}<span class="rp-pulse"></span></span>`;
+            ? `<span class="rp-node is-pending"></span>`
+            : `<span class="rp-node is-current"><span class="rp-pulse"></span></span>`;
       const active = step.state === "current" || step.state === "blocked";
       const label = ui(step.label);
       return `<li class="rp-step" data-step="${esc(step.id)}" data-state="${esc(step.state)}"${
         active ? ' aria-current="step"' : ""
       } title="${esc(
-        [label, step.segments ? ui`票 ${step.segments.done}/${step.segments.total}` : "", step.meta]
-          .filter(Boolean)
-          .join(" · ")
+        [label, step.meta].filter(Boolean).join(" · ")
       )}">${node}<span class="rp-step-label">${esc(
         label
       )}</span><span class="rp-step-meta">${esc(step.meta)}</span></li>`;
@@ -113,26 +93,6 @@ export function criteriaMarkup(criteria, unfolded, attributes = "") {
         )}<span>${esc(entry.text)}</span></li>`
     )
     .join("")}</ul>${fold}</section>`;
-}
-
-/** The tickets and their state; `order` also names the tickets each one waits for. */
-export function ticketsMarkup(tickets, { order = false, attributes = "" } = {}) {
-  const { rows, merged } = requirementTickets(tickets);
-  if (!rows.length) return "";
-  return `<section class="rp-section"${attributes}><h3 class="rp-label">${ui`票 ${merged}/${rows.length} 已并入`}</h3><ul class="rp-tickets">${rows
-    .map(
-      (ticket) =>
-        `<li class="rp-ticket" data-ticket-state="${esc(ticket.state)}"><span class="rp-ticket-id">${esc(
-          ticket.ticketId
-        )}</span><span class="rp-ticket-title" title="${esc(ticket.title)}">${esc(
-          ticket.title
-        )}</span><span class="rp-spacer"></span>${
-          order && ticket.dependsOn.length
-            ? `<span class="rp-ticket-after">${esc(ui`在 ${ticket.dependsOn.join("、")} 之后`)}</span>`
-            : ""
-        }<span class="rp-ticket-state">${esc(ui(ticket.label))}</span></li>`
-    )
-    .join("")}</ul></section>`;
 }
 
 /**

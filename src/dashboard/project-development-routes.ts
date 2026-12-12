@@ -6,7 +6,6 @@ import { handleDeliveryRequest } from "./development-delivery-routes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { DevelopmentExistsError, developmentWorkspace } from "../domain/project-development.js";
-import { ticketWrite } from "../domain/development-ticket.js";
 export type { DevelopmentProject } from "./project-development-service.js";
 
 const PROJECT_PATH =
@@ -128,19 +127,13 @@ export async function handleDevelopmentRequest(
     });
   }
 
-  // The list carries each development's tickets, so a page that groups
-  // requirements by phase reads them in the same request.
   const listing = async () => {
     const developments = taskId
       ? await ports.service.listForTask(taskId, backendId, { readOnly })
       : await ports.service.list(projectId, backendId, { readOnly });
     return {
       projectId,
-      developments,
-      tickets: await ports.service.ticketSummaries(
-        projectId,
-        developments.map((development) => development.developmentId)
-      )
+      developments
     };
   };
   if (request.method === "GET") {
@@ -226,60 +219,6 @@ export async function handleDevelopmentRequest(
           : await ports.service.find(projectId, body.requirementId, backendId, { readOnly });
         if (!development) throw new HttpError(404, "该需求还没有开发记录", "not_found");
         return reply(response, 200, { development });
-      }
-      case "tickets": {
-        if (typeof body.developmentId !== "string") throw new HttpError(400, "tickets 需要 developmentId");
-        return reply(response, 200, {
-          tickets: taskId
-            ? await ports.service.ticketsForTask(taskId, body.developmentId)
-            : await ports.service.tickets(projectId, body.developmentId)
-        });
-      }
-      case "write_tickets": {
-        if (typeof body.developmentId !== "string")
-          throw new HttpError(400, "write_tickets 需要 developmentId");
-        // Execution progress is the program's own record; only an
-        // authenticated backend relays it to the authority.
-        const write = ticketWrite(body, { progress: Boolean(declared) });
-        return reply(response, 200, {
-          tickets: taskId
-            ? await ports.service.writeTicketsForTask(taskId, body.developmentId, write)
-            : await ports.service.writeTickets(projectId, body.developmentId, write)
-        });
-      }
-      case "integrate_ticket": {
-        if (declared)
-          throw new HttpError(403, "票只能在需求现场所在后端并入", "development_workspace_owner_only");
-        if (typeof body.developmentId !== "string")
-          throw new HttpError(400, "integrate_ticket 需要 developmentId");
-        return reply(
-          response,
-          200,
-          taskId
-            ? await ports.service.integrateTicketForTask(taskId, body)
-            : await ports.service.integrateTicket(projectId, body)
-        );
-      }
-      case "start_ticket": {
-        if (declared)
-          throw new HttpError(403, "票只能在需求现场所在后端开工", "development_workspace_owner_only");
-        if (!taskId) throw new HttpError(400, "start_ticket 只能由对话里的 Main 调用");
-        if (typeof body.developmentId !== "string")
-          throw new HttpError(400, "start_ticket 需要 developmentId");
-        return reply(response, 200, await ports.service.startTicketForTask(taskId, body));
-      }
-      case "sync_target": {
-        if (declared)
-          throw new HttpError(403, "目标分支只能在需求现场所在后端合并", "development_workspace_owner_only");
-        if (typeof body.developmentId !== "string")
-          throw new HttpError(400, "sync_target 需要 developmentId");
-        return reply(
-          response,
-          200,
-          taskId
-            ? await ports.service.syncTargetForTask(taskId, body)
-            : await ports.service.syncTarget(projectId, body)
-        );
       }
       case "next": {
         if (typeof body.developmentId !== "string") throw new HttpError(400, "next 需要 developmentId");

@@ -8,15 +8,7 @@ import { test } from "node:test";
 import { promisify } from "node:util";
 import { createProjectDevelopmentService } from "../dist/src/dashboard/project-development-service.js";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
-import { SqliteDatabase } from "../dist/src/storage/project-data/sqlite-database.js";
 import { independentReviewReason, parseReviewRules } from "../dist/src/domain/review-rules.js";
-
-/**
- * Two routes, and when the program, not the model, decides a change needs an
- * independent Reviewer: the paths a project's AGENTS.md lists, or more files
- * than one person checks. A development stored on the old direct route reads
- * as full.
- */
 
 const run = promisify(execFile);
 const git = (cwd, args) => run("git", ["-C", cwd, ...args]).then((result) => result.stdout.trim());
@@ -106,8 +98,7 @@ test("a quick change on a listed path cannot rest on Main's own checks", { timeo
   const development = await service.create(projectId, {
     requirementId: requirement.requirementId,
     goal: "改存储",
-    completionCriteria: ["存储可用"],
-    route: "quick"
+    completionCriteria: ["存储可用"]
   });
   const { developmentId } = development;
   const checkout = development.workspace.directory;
@@ -143,58 +134,16 @@ test("a quick change on a listed path cannot rest on Main's own checks", { timeo
     basis: "存储改动"
   });
   assert.equal(plan.channel, "independent");
-});
-
-test("a version 14 database reads its direct developments as full", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "formicand-direct-v14-"));
-  deferCleanup(t, () => rm(root, { recursive: true, force: true }));
-  const open = async () => {
-    const runtime = new ProjectDataRuntime({
-      config: { sqlite: { path: join(root, "project-data.sqlite") } },
-      env: {},
-      configPath: join(root, "config.json"),
-      dataRoot: root
-    });
-    return { runtime, service: await runtime.service() };
-  };
-  const first = await open();
-  await first.service.ensureProject({
-    projectId: "project_v14",
-    projectName: "旧项目",
-    projectDirectory: root,
-    backendId: "backend_local"
-  });
-  const requirement = await first.service.createRequirement("project_v14", {
-    title: "旧",
-    summary: "旧需求"
-  });
-  await first.runtime.close();
-
-  const database = await SqliteDatabase.open(join(root, "project-data.sqlite"));
-  const at = new Date().toISOString();
-  await database.execute(
-    `INSERT INTO project_data_developments (project_id, development_id, requirement_id, goal, completion_criteria,
-       route, status, revision, baseline_branch, baseline_commit, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'direct', 'merged', 1, 'main', ?, ?, ?)`,
-    ["project_v14", "development_old", requirement.requirementId, "旧", '["做完"]', "0".repeat(40), at, at]
-  );
-  // Back to version 15's developments table before claiming that version.
-  await database.execute("DROP INDEX project_data_developments_open");
-  await database.execute("ALTER TABLE project_data_developments DROP COLUMN status_reason");
-  await database.execute("ALTER TABLE project_data_developments DROP COLUMN continues_development_id");
-  await database.execute("UPDATE project_data_migrations SET version = 14 WHERE version = 16");
-  await database.close();
-
-  const again = await open();
-  deferCleanup(t, () => again.runtime.close());
-  assert.equal(again.service.description.schemaVersion, 16);
-  const reopened = await SqliteDatabase.open(join(root, "project-data.sqlite"));
-  const rows = await reopened.query("SELECT route FROM project_data_developments WHERE development_id = ?", [
-    "development_old"
-  ]);
-  await reopened.close();
-  assert.deepEqual(
-    rows.map((row) => row.route),
-    ["full"]
+  const review = await service.startReview(projectId, { developmentId });
+  assert.match(review.protectedPaths, /持久格式/);
+  assert.match(review.protectedPaths, /src\/storage\/db.js/);
+  assert.doesNotMatch(review.protectedPaths, /schema.js/);
+  await assert.rejects(
+    service.requestMerge(projectId, {
+      developmentId,
+      selfCheck: true,
+      checks: [{ name: "check", command: "true" }]
+    }),
+    { code: "independent_review_required" }
   );
 });

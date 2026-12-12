@@ -75,7 +75,7 @@ export interface SubagentWorkPayload {
   delegation?: { role?: string };
   dependsOn?: string[];
   /** The Executor session this item appends to; absent for a fresh call. */
-  continuation?: { fromCallId: string; reviewId?: string; sessionCallId?: string };
+  continuation?: { fromCallId: string; sessionCallId?: string };
   /** Capability grants this work item was dispatched with. */
   capabilityGrants?: unknown[];
   /** The custom Agent's definition, fixed when the item was dispatched. */
@@ -84,6 +84,4 @@ export interface SubagentWorkPayload {
   builtinAgent?: BuiltinAgentSettings;
   /** What a Reviewer's findings may cite, fixed when its candidate was frozen. */
   reviewScope?: ReviewScope;
-  /** A ticket Executor's criterion ids, each answered in its report. */
-  ticketCriteria?: string[];
 }

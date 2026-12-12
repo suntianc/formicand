@@ -228,8 +228,8 @@ export function ledgerDescription(value: unknown): string {
 }
 
 /**
- * A description for a requirement recorded without one — from the board, a
- * retro or an older ledger: the summary's first sentence, else the title.
+ * A description for a requirement recorded without one — from the board or
+ * an older ledger: the summary's first sentence, else the title.
  */
 export function describeFeature(summary: string, title: string): string {
   const first =

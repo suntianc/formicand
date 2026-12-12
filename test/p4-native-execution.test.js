@@ -199,8 +199,7 @@ test(
                 requirementId: requirement.body.requirement.requirementId,
                 request: "报表页加个导出按钮",
                 goal: "报表页提供导出当前报表的入口",
-                completionCriteria: ["点击导出得到当前报表文件"],
-                route: "full"
+                completionCriteria: ["点击导出得到当前报表文件"]
               }
             };
           }

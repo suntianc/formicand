@@ -116,8 +116,7 @@ async function fixture(t, items = {}) {
       requirementId: (await requirement(title)).requirementId,
       request: title,
       goal: title,
-      completionCriteria: [`${title}完成`],
-      route: "quick"
+      completionCriteria: [`${title}完成`]
     });
   const workItem = async (development, name) => {
     const site = {

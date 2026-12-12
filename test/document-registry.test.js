@@ -150,8 +150,7 @@ test("a small change is not held to the registry, as in Workloop", { timeout: 60
   const development = await service.create(projectId, {
     requirementId: requirement.requirementId,
     goal: "加一份说明",
-    completionCriteria: ["有说明"],
-    route: "quick"
+    completionCriteria: ["有说明"]
   });
   await commit(development.workspace.directory, { "PLAN.md": "# Plan\n" }, "plan");
   await service.setReviewPlan(projectId, {
@@ -170,85 +169,18 @@ test("a small change is not held to the registry, as in Workloop", { timeout: 60
 });
 
 for (const register of [false, true])
-  test("full review respects opt-in document registration: " + register, { timeout: 120_000 }, async (t) => {
-    const { gateway, projectId, calls, developmentRoot, service } = await project(t);
-    const requirement = await gateway.createRequirement(projectId, { title: "接口", summary: "两张票" });
+  test("freezing respects opt-in document registration: " + register, { timeout: 120_000 }, async (t) => {
+    const { gateway, projectId, service } = await project(t);
+    const requirement = await gateway.createRequirement(projectId, { title: "接口", summary: "文档登记" });
     const development = await service.create(projectId, {
       requirementId: requirement.requirementId,
       goal: "接口文档",
-      completionCriteria: ["有接口文档"],
-      route: "full"
+      completionCriteria: ["有接口文档"]
     });
     const { developmentId } = development;
     const integration = development.workspace.directory;
-    const passing = [{ name: "存在", command: "ls", exitCode: 0, output: "ok" }];
-    const mapping = [{ requirement: "有接口文档", evidence: "test -f docs/api.md" }];
-    // One ticket through its review into the requirement checkout, the way p48-ticket-flow does it.
-    const deliver = async (ticketId, files) => {
-      let set = await service.writeTickets(projectId, developmentId, {
-        op: "propose",
-        tickets: [
-          {
-            ticketId,
-            title: `票 ${ticketId}`,
-            scope: Object.keys(files),
-            criteria: Object.keys(files).map((file) => ({ text: `${file} 存在`, command: `test -f ${file}` }))
-          }
-        ]
-      });
-      set = await service.writeTickets(projectId, developmentId, {
-        op: "confirm",
-        expectedRevision: set.revision
-      });
-      await service.ticketForDispatch("task-r", developmentId, ticketId);
-      const callId = `call-e${ticketId}`;
-      const directory = join(developmentRoot, "work-items", callId);
-      await prepareWorkItemSite({
-        developmentDirectory: integration,
-        directory,
-        branch: `formicand/work/${callId}`
-      });
-      await service.ticketStarted("task-r", developmentId, ticketId, {
-        callId,
-        agentId: `agent-${callId}`,
-        workspace: directory
-      });
-      calls[callId] = {
-        callId,
-        agentId: `agent-${callId}`,
-        role: "executor",
-        workspace: directory,
-        developmentId
-      };
-      await commit(directory, files, `ticket ${ticketId}`);
-      calls[callId].status = "completed";
-      const review = await service.startReview(projectId, "task-r", { developmentId, ticketId });
-      const reviewerId = `call-r${ticketId}`;
-      const site = join(developmentRoot, "work-items", reviewerId);
-      await git(integration, ["worktree", "add", "--detach", site, review.candidate.commit]);
-      calls[reviewerId] = {
-        callId: reviewerId,
-        agentId: `agent-${reviewerId}`,
-        role: "reviewer",
-        workspace: site,
-        developmentId,
-        status: "completed"
-      };
-      await service.attachReviewer(projectId, "task-r", { reviewId: review.reviewId, callId: reviewerId });
-      await service.completeReview(projectId, {
-        reviewId: review.reviewId,
-        verdict: "passed",
-        summary: "可以",
-        checks: passing
-      });
-      const done = await service.integrateTicket(projectId, {
-        developmentId,
-        ticketId,
-        checks: [{ name: "项目检查", command: "test -f README.md" }]
-      });
-      assert.equal(done.integrated, true, JSON.stringify(done));
-    };
-    const freeze = () => service.startReview(projectId, "task-r", { developmentId, mapping });
+    const deliver = (id, files) => commit(integration, files, "change " + id);
+    const freeze = () => service.startReview(projectId, { developmentId });
 
     await deliver("01", { "docs/api.md": "# API\n" });
     if (!register) {

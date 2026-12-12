@@ -453,17 +453,13 @@
             "type": "string",
             "description": "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory."
           },
-          "ticketId": {
-            "type": "string",
-            "description": "With developmentId: the confirmed ticket this Executor implements. Its scope, acceptance criteria, what must keep working and what is out of scope are written into the task; add only the background. A continuation keeps the original's ticket."
-          },
           "continueCallId": {
             "type": "string",
-            "description": "Rework by continuing this Run's finished Executor call: same agent identity, checkpoint history and checkout, with this task appended as the next turn. The finished call stays finished; this creates one new call instead of repeating it."
+            "description": "Continue a finished Executor call in this Run with the same session and checkout."
           },
           "reviewId": {
             "type": "string",
-            "description": "role=reviewer: the frozen review this Reviewer examines; needed when several are frozen. With continueCallId: the review whose findings this rework answers, recorded on the new call; the program appends how to answer it (reproduce, fix the cause, check the change)."
+            "description": "The frozen candidate for role=reviewer. Use the reviewId returned by freeze_candidate."
           },
           "profileId": {
             "type": "string",
@@ -908,17 +904,8 @@
               "pause",
               "resume",
               "withdraw",
-              "propose_tickets",
-              "revise_ticket",
-              "start_ticket",
-              "integrate_ticket",
-              "sync_target",
               "freeze_candidate",
               "attach_reviewer",
-              "record_finding",
-              "rule_findings",
-              "record_rework",
-              "change_approach",
               "complete_review",
               "request_merge",
               "apply_merge"
@@ -945,10 +932,6 @@
               "type": "string"
             }
           },
-          "route": {
-            "type": "string",
-            "enum": ["quick", "full"]
-          },
           "continues": {
             "type": "string"
           },
@@ -958,125 +941,8 @@
           "reason": {
             "type": "string"
           },
-          "technicalSplit": {
-            "type": "boolean"
-          },
           "selfCheck": {
             "type": "boolean"
-          },
-          "tickets": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "ticketId": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "scope": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "criteria": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "text": {
-                        "type": "string"
-                      },
-                      "command": {
-                        "type": "string"
-                      },
-                      "manual": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["text"]
-                  }
-                },
-                "preserve": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "outOfScope": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "dependsOn": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": ["ticketId", "title", "criteria"]
-            }
-          },
-          "ticketId": {
-            "type": "string"
-          },
-          "changes": {
-            "type": "object",
-            "properties": {
-              "title": {
-                "type": "string"
-              },
-              "scope": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "criteria": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "text": {
-                      "type": "string"
-                    },
-                    "command": {
-                      "type": "string"
-                    },
-                    "manual": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["text"]
-                }
-              },
-              "preserve": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "outOfScope": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "dependsOn": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["independent", "combined"]
           },
           "basis": {
             "type": "string"
@@ -1105,86 +971,11 @@
           "previousReviewId": {
             "type": "string"
           },
-          "authorCallId": {
-            "type": "string"
-          },
-          "mapping": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "requirement": {
-                  "type": "string"
-                },
-                "evidence": {
-                  "type": "string"
-                }
-              },
-              "required": ["requirement", "evidence"]
-            }
-          },
           "reviewId": {
             "type": "string"
           },
           "callId": {
             "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "location": {
-            "type": "string"
-          },
-          "blocking": {
-            "type": "boolean"
-          },
-          "findingBasis": {
-            "type": "string"
-          },
-          "rawFailure": {
-            "type": "string"
-          },
-          "rulings": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "findingId": {
-                  "type": "string"
-                },
-                "decision": {
-                  "type": "string",
-                  "enum": ["fix", "dismiss"]
-                },
-                "category": {
-                  "type": "string",
-                  "enum": ["false_positive", "out_of_scope", "deferred", "other"]
-                },
-                "basis": {
-                  "type": "string"
-                }
-              },
-              "required": ["findingId", "decision", "basis"]
-            }
-          },
-          "findingIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "fromCallId": {
-            "type": "string"
-          },
-          "continuationCallId": {
-            "type": "string"
-          },
-          "approach": {
-            "type": "string",
-            "enum": ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"]
           },
           "verdict": {
             "type": "string",
@@ -1206,32 +997,6 @@
                 }
               },
               "required": ["name", "command"]
-            }
-          },
-          "retro": {
-            "type": "object",
-            "properties": {
-              "pitfalls": {
-                "type": "string"
-              },
-              "nothing": {
-                "type": "string"
-              },
-              "improvements": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "title": {
-                      "type": "string"
-                    },
-                    "content": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["title", "content"]
-                }
-              }
             }
           },
           "ledger": {

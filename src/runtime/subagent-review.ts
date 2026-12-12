@@ -41,6 +41,7 @@ export interface PreviousFindingAnswer {
 }
 
 export interface ReviewConclusion {
+  report?: string;
   verdict: ReviewVerdict;
   findings: ReviewFinding[];
   /** Present on a re-review: one answer per finding of the previous round. */
@@ -93,7 +94,15 @@ export function parseReviewConclusion(value: unknown, scope?: ReviewScope): Revi
   const errors: string[] = [];
   if (!value || typeof value !== "object" || Array.isArray(value))
     return { ok: false, errors: ["conclusion must be an object with verdict and findings"] };
-  const input = value as { verdict?: unknown; findings?: unknown; previousFindings?: unknown };
+  const input = value as {
+    report?: unknown;
+    verdict?: unknown;
+    findings?: unknown;
+    previousFindings?: unknown;
+  };
+  const report = text(input.report);
+  if (input.report !== undefined && (!report || report.length > 2000))
+    errors.push("report must be 1–2000 characters");
   const verdict = input.verdict;
   if (verdict !== "pass" && verdict !== "changes_requested")
     errors.push('verdict must be "pass" or "changes_requested"');
@@ -162,7 +171,12 @@ export function parseReviewConclusion(value: unknown, scope?: ReviewScope): Revi
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
-    review: { verdict: verdict as ReviewVerdict, findings, ...(answers ? { previousFindings: answers } : {}) }
+    review: {
+      verdict: verdict as ReviewVerdict,
+      ...(report ? { report } : {}),
+      findings,
+      ...(answers ? { previousFindings: answers } : {})
+    }
   };
 }
 

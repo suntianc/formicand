@@ -38,7 +38,6 @@ import type {
 import { DevelopmentExistsError } from "../domain/project-development.js";
 import type { DevelopmentRecord, MergeConfig } from "../domain/project-development.js";
 import type { DevelopmentReview, ReviewPlan } from "../domain/development-review.js";
-import type { TicketSet, TicketSummary, TicketWrite } from "../domain/development-ticket.js";
 import type { DevelopmentMerge, MergeCreate } from "../domain/development-merge.js";
 import type { DevelopmentDelivery, DeliveryPhase } from "../domain/development-delivery.js";
 import type { MainSessionRun } from "../domain/main-session.js";
@@ -501,27 +500,6 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     if (!result.phases || typeof result.phases !== "object" || Array.isArray(result.phases))
       throw new ProjectDataUnavailableError("共享服务返回了无效的交付阶段");
     return result.phases as Record<string, DeliveryPhase>;
-  }
-
-  async ticketSummaries(projectId: unknown, ids: string[]) {
-    const result = await this.request(projectPath(projectId, "/developments"), { read: true });
-    if (!Array.isArray(result.tickets)) throw new ProjectDataUnavailableError("共享服务返回了无效的票摘要");
-    const selected = new Set(ids);
-    return (result.tickets as TicketSummary[]).filter((ticket) => selected.has(ticket.developmentId));
-  }
-
-  async tickets(projectId: unknown, developmentId: unknown): Promise<TicketSet> {
-    const result = await this.request(projectPath(projectId, "/developments"), {
-      body: { action: "tickets", developmentId }
-    });
-    return result.tickets as TicketSet;
-  }
-
-  async writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite): Promise<TicketSet> {
-    const result = await this.request(projectPath(projectId, "/developments"), {
-      body: { action: "write_tickets", developmentId, ...write }
-    });
-    return result.tickets as TicketSet;
   }
 
   /**

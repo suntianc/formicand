@@ -4,7 +4,6 @@ import {
   ProjectDataInvalidError
 } from "../domain/project-ledger.js";
 import { type MergeCreate } from "../domain/development-merge.js";
-import { type TicketWrite } from "../domain/development-ticket.js";
 import {
   deliveryReceipt,
   type DeliveryReceipt,
@@ -206,30 +205,10 @@ export class ProjectDataService implements ProjectDataGateway {
   phaseRecords(projectId: unknown, ids: string[]) {
     return this.transaction(
       async (repository) => ({
-        plans: await repository.reviewPlans(projectId, ids),
-        ticketSets: await repository.ticketSets(projectId, ids)
+        plans: await repository.reviewPlans(projectId, ids)
       }),
       "read"
     );
-  }
-  async ticketSummaries(projectId: unknown, ids: string[]) {
-    const sets = await this.transaction((repository) => repository.ticketSets(projectId, ids), "read");
-    return sets.flatMap(({ developmentId, tickets }) =>
-      tickets.map(({ ticketId, title, state, dependsOn, reviewIds }) => ({
-        developmentId,
-        ticketId,
-        title,
-        state,
-        dependsOn,
-        reviewIds
-      }))
-    );
-  }
-  tickets(projectId: unknown, developmentId: unknown) {
-    return this.transaction((repository) => repository.tickets(projectId, developmentId));
-  }
-  writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite) {
-    return this.transaction((repository) => repository.writeTickets(projectId, developmentId, write));
   }
   reviewPlan(projectId: unknown, developmentId: unknown) {
     return this.transaction((repository) => repository.reviewPlan(projectId, developmentId));

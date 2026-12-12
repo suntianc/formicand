@@ -275,8 +275,7 @@ test(
                   requirementId: f.requirementId,
                   request: "报表页加个导出入口",
                   goal: "报表页提供导出入口",
-                  completionCriteria: ["导出文件包含实现结果"],
-                  route: "quick"
+                  completionCriteria: ["导出文件包含实现结果"]
                 }
               };
             if (step === 1) {
@@ -325,10 +324,7 @@ test(
                 name: "project_development",
                 arguments: {
                   action: "freeze_candidate",
-                  developmentId,
-                  kind: "independent",
-                  basis: "实现结果需要独立核验",
-                  authorCallId: calls.a.callId
+                  developmentId
                 }
               };
             if (step === 5) {
@@ -357,7 +353,7 @@ test(
                   task: "审查者工作项 B：独立核验冻结候选的导出实现。",
                   wait: true,
                   role: "reviewer",
-                  developmentId
+                  reviewId: reviewIds.first
                 }
               };
             }
@@ -366,7 +362,13 @@ test(
               assert.equal(calls.b.status, "succeeded", JSON.stringify(calls.b));
               assert.equal(calls.b.role, "reviewer");
               assert.notEqual(calls.b.workspace, calls.a.workspace);
-              reviewerPin = { head: await runGit(calls.b.workspace, ["rev-parse", "HEAD"]) };
+              const review = (
+                await f.request(`/api/tasks/${f.taskId}/reviews`, {
+                  action: "get",
+                  reviewId: reviewIds.first
+                })
+              ).body.review;
+              reviewIds.finding = review.findings[0].findingId;
               return {
                 name: "call_subagent",
                 arguments: {
@@ -374,8 +376,7 @@ test(
                   wait: true,
                   role: "executor",
                   developmentId,
-                  continueCallId: calls.a.callId,
-                  reviewId: reviewIds.first
+                  continueCallId: calls.a.callId
                 }
               };
             }
@@ -406,7 +407,6 @@ test(
                 arguments: {
                   action: "freeze_candidate",
                   developmentId,
-                  kind: "independent",
                   previousReviewId: reviewIds.first
                 }
               };
@@ -439,7 +439,9 @@ test(
             return { text: "A 完成：impl.txt 第一版已提交。" };
           }
           if (role === "B") {
-            if (step === 0)
+            if (step === 0) return { name: "bash", arguments: { command: "git rev-parse HEAD" } };
+            if (step === 1) {
+              reviewerPin = { head: lastToolText(body).trim().split("\n").at(-1) };
               return {
                 name: "submit_review",
                 arguments: {
@@ -455,7 +457,8 @@ test(
                   ]
                 }
               };
-            return { text: "B 完成：候选需要返修。" };
+            }
+            return { text: "B 完成，候选需要修改。" };
           }
           if (role === "D") {
             // The rework appends one turn to A's own session: the first
@@ -480,7 +483,15 @@ test(
           }
           // Reviewer C is the one whose settlement happens after the backend
           // was restarted underneath it.
-          if (step === 0) return { name: "submit_review", arguments: { verdict: "pass", findings: [] } };
+          if (step === 0)
+            return {
+              name: "submit_review",
+              arguments: {
+                verdict: "pass",
+                findings: [],
+                previousFindings: [{ findingId: reviewIds.finding, fixed: true, evidence: "impl v2" }]
+              }
+            };
           return { text: "C 完成：返修后的候选通过审查。" };
         } catch (error) {
           failures.push(error.stack ?? error.message);
@@ -572,8 +583,7 @@ test(
                   requirementId: f.requirementId,
                   request: "报表页加个导出入口",
                   goal: "报表页提供导出入口",
-                  completionCriteria: ["导出文件包含实现结果"],
-                  route: "quick"
+                  completionCriteria: ["导出文件包含实现结果"]
                 }
               };
             if (step === 1) {
@@ -727,8 +737,7 @@ test(
                   requirementId: f.requirementId,
                   request: "报表页加个导出入口",
                   goal: "报表页提供导出入口",
-                  completionCriteria: ["导出文件包含实现结果"],
-                  route: "quick"
+                  completionCriteria: ["导出文件包含实现结果"]
                 }
               };
             if (step === 1) {
@@ -856,8 +865,7 @@ test("closing the session stops the delegated process it started", { timeout: 18
                 requirementId: f.requirementId,
                 request: "报表页加个导出入口",
                 goal: "报表页提供导出入口",
-                completionCriteria: ["导出文件包含实现结果"],
-                route: "quick"
+                completionCriteria: ["导出文件包含实现结果"]
               }
             };
           if (step === 1) {
@@ -975,8 +983,7 @@ test("a dependent item the backend owns is never recovered in-process", { timeou
                 requirementId: f.requirementId,
                 request: "报表页加个导出入口",
                 goal: "报表页提供导出入口",
-                completionCriteria: ["导出文件包含实现结果"],
-                route: "quick"
+                completionCriteria: ["导出文件包含实现结果"]
               }
             };
           if (step === 1) {

@@ -142,7 +142,6 @@ const develop = (service, projectId, requirementId, request, continues) =>
     ...(continues ? { continues } : {}),
     goal: "做这次改动",
     completionCriteria: ["测试通过"],
-    route: "full",
     baseline: { branch: "main", commit: "0".repeat(40) }
   });
 

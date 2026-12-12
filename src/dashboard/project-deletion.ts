@@ -112,14 +112,15 @@ export function createProjectDeletion(ports: {
     developments = developments.filter((record) => !saved.has(record.developmentId));
     const ids = developments.map((development) => development.developmentId).filter((id) => NAME.test(id));
     const calls = await projectCalls(ports.storageRoot, taskIds);
-    const tickets = ids.map((id) => `main-${id}-`);
+    const legacyPrefixes = ids.map((id) => `main-${id}-`);
     const workItems = join(ports.developmentRoot, "work-items");
     const merges = join(ports.developmentRoot, "merges");
     const directories = [
       ...ids.map((id) => join(ports.developmentRoot, id)),
       ...(await entries(workItems))
         .filter(
-          (name) => NAME.test(name) && (calls.has(name) || tickets.some((prefix) => name.startsWith(prefix)))
+          (name) =>
+            NAME.test(name) && (calls.has(name) || legacyPrefixes.some((prefix) => name.startsWith(prefix)))
         )
         .map((name) => join(workItems, name)),
       ...mergeIds.filter((id) => NAME.test(id)).map((id) => join(merges, id))

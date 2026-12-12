@@ -68,7 +68,7 @@ test("the detail shows the recorded requirement and offers no session or diff", 
     await expect(developments.locator(".rp-count")).toHaveText("1");
     await expect(developments.locator(".or-development-state")).toHaveText(/^已合入 · [0-9a-f]{8}$/);
     await expect(detail.locator(".rp-status-label")).toHaveText("已交付");
-    await expect(detail.locator(".or-tag")).toHaveText(["内部", "Full"]);
+    await expect(detail.locator(".or-tag")).toHaveText(["内部"]);
 
     // The phase strip highlights the current phase and marks the settled ones.
     const stepper = detail.locator(".rp-stepper");
@@ -96,16 +96,14 @@ test("the detail shows the recorded requirement and offers no session or diff", 
       await criteria.locator(".rp-check").evaluateAll((nodes) => nodes.map((node) => node.dataset.checked))
     ).toEqual(["true", "true", "true"]);
 
-    // The review conclusion names the verdict and how many blocking findings
-    // were let through; expanding it lists them with why.
     const review = detail.locator('[data-or-section="review"]');
     await expect(review.locator(".or-review-text")).toHaveText("独立审查通过");
-    await expect(review.locator(".or-review-findings")).toHaveText("放行 3");
+    await expect(review.locator(".or-review-findings")).toHaveText("候选满足完成标准");
     await expect(review.locator(".or-findings")).toBeHidden();
     await review.locator("[data-observe-review]").click();
     await expect(review.locator(".or-findings")).toBeVisible();
     await expect(review.locator(".or-findings li")).toHaveCount(3);
-    await expect(review.locator(".or-findings li").first()).toContainText("已放行");
+    await expect(review.locator(".or-findings li").first()).toContainText("建议");
 
     // The change is only the file and its line counts.
     const change = detail.locator('[data-or-section="change"]');

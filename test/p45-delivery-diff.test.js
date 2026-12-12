@@ -118,8 +118,7 @@ test(
     const development = await execution.create(project.projectId, {
       requirementId: requirement.requirementId,
       goal: "新增 summarize.sh",
-      completionCriteria: ["bash summarize.sh 输出 30", "文件不存在时退出码 1"],
-      route: "quick"
+      completionCriteria: ["bash summarize.sh 输出 30", "文件不存在时退出码 1"]
     });
     await commitFile(
       development.workspace.directory,

@@ -1,10 +1,9 @@
 import { deferCleanup } from "./fixtures/cleanup.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
-import { developmentNext } from "../dist/src/domain/development-ticket.js";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 import { SqliteDatabase } from "../dist/src/storage/project-data/sqlite-database.js";
 
@@ -24,18 +23,6 @@ const feature = (requirementId, title, summary, extra = {}) => ({
   summary,
   history: [],
   ...extra
-});
-
-test("delivery never starts ledger maintenance, including the tenth merge", () => {
-  const merged = {
-    route: "quick",
-    workspaceReady: true,
-    tickets: [],
-    merge: { mergeId: "m1", state: "merged", mergeCommit: "abc" },
-    delivery: { state: "synced" }
-  };
-  assert.doesNotMatch(developmentNext({ ...merged, mergedSinceTidy: 9 }), /tidy/);
-  assert.doesNotMatch(developmentNext({ ...merged, mergedSinceTidy: 10 }), /tidy/);
 });
 
 async function openLedger(t, root) {
@@ -68,7 +55,6 @@ const develop = (service, projectId, requirementId) =>
     requirementId,
     goal: "做这次改动",
     completionCriteria: ["测试通过"],
-    route: "full",
     baseline: { branch: "main", commit: "0".repeat(40) }
   });
 
@@ -373,6 +359,22 @@ test("merging moves everything to the feature that stays and deletes the duplica
   );
 });
 
+// Reconstruct the version 16 columns before applying each older fixture's own changes.
+async function restoreVersion16(database) {
+  const schema = JSON.parse(
+    await readFile(new URL("./fixtures/project-data-schema-v16.json", import.meta.url))
+  );
+  await database.execute(
+    schema.find((sql) => sql.startsWith("CREATE TABLE IF NOT EXISTS project_data_development_tickets "))
+  );
+  await database.execute("ALTER TABLE project_data_developments DROP COLUMN unintegrated_workspaces");
+  await database.execute(
+    "ALTER TABLE project_data_developments ADD COLUMN route TEXT NOT NULL DEFAULT 'quick'"
+  );
+  await database.execute("ALTER TABLE project_data_development_reviews DROP COLUMN protected_paths");
+  for (const name of ["kind", "mapping", "author", "reworks"])
+    await database.execute(`ALTER TABLE project_data_development_reviews ADD COLUMN ${name} TEXT`);
+}
 test("a version 9 ledger gains the tidy mark and each requirement a description", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-tidy-v9-"));
   deferCleanup(t, () => rm(root, { recursive: true, force: true }));
@@ -391,6 +393,7 @@ test("a version 9 ledger gains the tidy mark and each requirement a description"
 
   // Put the file back to version 9: no tidy mark, recorded at 9.
   const database = await SqliteDatabase.open(join(root, "project-data.sqlite"));
+  await restoreVersion16(database);
   await database.execute("ALTER TABLE project_data_projects DROP COLUMN ledger_tidied_at");
   for (const table of ["project_data_requirements", "project_data_requirement_revisions"])
     await database.execute(`ALTER TABLE ${table} DROP COLUMN description`);
@@ -408,7 +411,7 @@ test("a version 9 ledger gains the tidy mark and each requirement a description"
 
   const again = await openLedger(t, root);
   deferCleanup(t, () => again.runtime.close());
-  assert.equal(again.service.description.schemaVersion, 16);
+  assert.equal(again.service.description.schemaVersion, 17);
   // A version 9 requirement takes its summary's first sentence as its description.
   const upgraded = await again.service.getRequirement(project.projectId, exported.requirementId);
   assert.equal(upgraded.description, "export 输出 CSV。");
@@ -430,6 +433,7 @@ test("a version 12 ledger drops the per-project tidy read time", async (t) => {
   await first.runtime.close();
 
   const database = await SqliteDatabase.open(join(root, "project-data.sqlite"));
+  await restoreVersion16(database);
   await database.execute("ALTER TABLE project_data_projects ADD COLUMN ledger_tidy_read_at TEXT");
   await database.execute("ALTER TABLE project_data_projects DROP COLUMN ledger_clock");
   // Without version 16's development pause columns and open index.
@@ -444,7 +448,7 @@ test("a version 12 ledger drops the per-project tidy read time", async (t) => {
 
   const again = await openLedger(t, root);
   deferCleanup(t, () => again.runtime.close());
-  assert.equal(again.service.description.schemaVersion, 16);
+  assert.equal(again.service.description.schemaVersion, 17);
   const reopened = await SqliteDatabase.open(join(root, "project-data.sqlite"));
   const columns = await reopened.query("PRAGMA table_info(project_data_projects)");
   await reopened.close();
@@ -466,6 +470,7 @@ for (const completed of [false, true])
     const at = "2026-01-02T00:00:00.000Z";
     await recordMerges(root, projectId, development.developmentId, requirement.requirementId, [at, at]);
     const database = await SqliteDatabase.open(join(root, "project-data.sqlite"));
+    await restoreVersion16(database);
     await database.execute("ALTER TABLE project_data_projects DROP COLUMN ledger_clock");
     await database.execute("UPDATE project_data_projects SET ledger_tidied_at = ? WHERE project_id = ?", [
       completed ? at : null,
@@ -475,7 +480,7 @@ for (const completed of [false, true])
     await database.execute("DROP INDEX project_data_developments_open");
     await database.execute("ALTER TABLE project_data_developments DROP COLUMN status_reason");
     await database.execute("ALTER TABLE project_data_developments DROP COLUMN continues_development_id");
-    await database.execute("UPDATE project_data_migrations SET version = 13 WHERE version = 16");
+    await database.execute("UPDATE project_data_migrations SET version = 13 WHERE version = 17");
     await database.close();
 
     const upgraded = await openLedger(t, root);

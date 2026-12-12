@@ -12,7 +12,7 @@ Questions and diagnosis need no record: answer from evidence and change code onl
 
 ## Direct preview
 
-For a small trial, a visual tweak, ongoing refinement or "don't commit": `project_development` `direct`. Your file and command tools then work in its directory. Check what changed, preview it where possible, call `preview_direct` with the checks you ran and leave it uncommitted. When the user asks to deliver it, `promote_direct` with the fields of `create` and continue at step 3 below.
+For a small trial, a visual tweak, ongoing refinement or "don't commit": `project_development` `direct`. Your file and command tools then work in its directory. Check what changed, preview it where possible, call `preview_direct` with the checks you ran and leave it uncommitted. When the user asks to deliver it, `promote_direct` with the fields of `create` and continue at step 5 below.
 
 ## Delivering a requirement
 
@@ -27,7 +27,7 @@ A requirement is done only when merged. Report what changed, the evidence and wh
 
 ## Independent review
 
-When the change touches a path the project's `AGENTS.md` lists under independent review, or the user asks for a review, the program refuses your own checks. `freeze_candidate`, then delegate `role=reviewer` with the `reviewId`. Fix what it reports in the checkout, `freeze_candidate` with `previousReviewId` and send the review back. Merge once it passes. When you think a finding is wrong, say why in the re-review brief; if the Reviewer still holds it, ask the user.
+When the change touches a path the project's `AGENTS.md` lists under independent review, or the user asks for a review, the program refuses your own checks. `freeze_candidate`, then delegate `role=reviewer` with the `reviewId`. Fix what it reports in the checkout, `freeze_candidate` with `previousReviewId` and send the review back. Once it passes, use `request_merge` with `mergeChecks` and omit `selfCheck`. When you think a finding is wrong, say why in the re-review brief; if the Reviewer still holds it, ask the user.
 
 ## Scope and criteria
 

@@ -3,7 +3,6 @@ import type { ReviewConclusion, ReviewScope } from "./subagent-review.js";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { reworkMethod } from "../domain/development-ticket.js";
 import { id, now, transitionCall, type Call } from "../domain/types.js";
 import { JsonlEventStore } from "../storage/event-store.js";
 import { git } from "../workspace/development-workspace.js";
@@ -49,8 +48,6 @@ export interface SubagentDispatchRequest {
   developmentId?: string;
   continueCallId?: string;
   reviewId?: string;
-  /** The confirmed ticket this Executor implements; its brief is written into the task. */
-  ticketId?: string;
   /** Explicit upload IDs this work item may inspect. */
   attachments?: unknown;
   /** One-off connection choice, resolved on this host when the item starts. */
@@ -70,35 +67,9 @@ export interface SubagentDispatchAccepted {
   /** The custom Agent this item runs as. */
   agent?: string;
   developmentId?: string;
-  ticketId?: string;
   workspace?: string;
   continuedFrom?: string;
   dependsOn?: string[];
-}
-
-export interface TicketDispatchInput {
-  taskId: string;
-  developmentId: string;
-  ticketId: string;
-  /** A rework continues the Executor that already has the brief. */
-  continuation: boolean;
-}
-
-export interface TicketDispatch {
-  ticketId: string;
-  /** Written ahead of Main's task; absent on a continuation. */
-  brief?: string;
-  /** The ticket's criterion ids, each answered in the Executor's report. */
-  criteria: string[];
-  /** Whether this dispatch starts the ticket (or its rework). */
-  start: boolean;
-}
-
-export interface TicketStartInput {
-  taskId: string;
-  developmentId: string;
-  ticketId: string;
-  work: { callId: string; agentId: string; workspace: string };
 }
 
 export interface SubagentDispatchPorts {
@@ -108,6 +79,7 @@ export interface SubagentDispatchPorts {
   leaseMs?: number;
   pollMs?: number;
   /** The requirement checkout a bound item forks from. */
+  reviewDevelopment?(input: { taskId: string; reviewId: string }): Promise<string>;
   development?(input: { taskId: string; developmentId: string }): Promise<{ directory: string } | undefined>;
   /**
    * The frozen candidate a Reviewer must examine.
@@ -121,13 +93,9 @@ export interface SubagentDispatchPorts {
     developmentId: string;
     /** The review to examine; required when several are frozen at once. */
     reviewId?: string;
-    /** What the Reviewer examines, written from the records: a ticket, the whole requirement or a quick change. */
   }): Promise<
     { repository: string; commit: string; reviewId?: string; brief?: string; scope?: ReviewScope } | undefined
   >;
-  /** The ticket a delegation implements; refused when it is not ready to start. */
-  ticket?(input: TicketDispatchInput): Promise<TicketDispatch>;
-  ticketStarted?(input: TicketStartInput): Promise<void>;
   /** The custom Agent a delegation names, fixed for the item; an error names a missing one. */
   agent?(input: { taskId: string; name: string }): Promise<AgentEntry & { definition: AgentDefinition }>;
   /** What the user set for a built-in role in this project, read when the item is dispatched. */
@@ -161,7 +129,7 @@ export interface SubagentDispatchPorts {
     taskId: string;
     reviewId: string;
     callId: string;
-    review: ReviewConclusion;
+    review?: ReviewConclusion;
   }): Promise<string>;
 }
 
@@ -181,7 +149,6 @@ export interface SubagentCancelAccepted {
 
 interface StoredContinuation {
   fromCallId: string;
-  reviewId?: string;
   /**
    * The call whose Pi session this turn continues.
    *
@@ -197,7 +164,6 @@ interface StoredPayload {
   workItemSite?: WorkItemSite;
   reviewSite?: { repository: string; commit: string; directory: string };
   developmentId?: string;
-  ticketId?: string;
   continuation?: StoredContinuation;
   dependsOn?: string[];
   delegation?: DelegatedModelRequest;
@@ -299,30 +265,20 @@ export class SubagentDispatchService {
     if (continued && request.agent && continued.agentDefinition?.name !== request.agent)
       throw new Error(`工作项 ${request.continueCallId} 不是 Agent ${request.agent} 做的，不能以它续接`);
     if (continued && role !== "executor")
-      throw new Error("continueCallId 只能续接 Executor 工作项，Reviewer 不能以原上下文返修");
-    const requestedDevelopment = request.developmentId?.trim() || undefined;
+      throw new Error("continueCallId 只能续接 Executor 工作项，Reviewer 不能续接");
+    if (request.reviewId && (role !== "reviewer" || continued)) throw new Error("reviewId 只能用于独立审查");
+    const requestedDevelopment =
+      request.developmentId?.trim() ||
+      (request.reviewId
+        ? await this.ports.reviewDevelopment?.({ taskId, reviewId: request.reviewId })
+        : undefined);
+    if (request.reviewId && !requestedDevelopment) throw new Error("审查没有对应的开发记录");
     if (continued && requestedDevelopment && continued.developmentId !== requestedDevelopment)
       throw new Error(`工作项 ${request.continueCallId} 不属于需求 ${requestedDevelopment}`);
     const developmentId = continued?.developmentId ?? requestedDevelopment;
     const development = developmentId ? await this.ports.development?.({ taskId, developmentId }) : undefined;
     if (developmentId && !development?.directory)
       throw new Error(`需求 ${developmentId} 没有本机就绪的现场；先用同一需求的 create 接上它再派单`);
-    const requestedTicket = request.ticketId?.trim() || undefined;
-    if (continued && requestedTicket && continued.ticketId !== requestedTicket)
-      throw new Error(`工作项 ${request.continueCallId} 不是票 ${requestedTicket} 的 Executor`);
-    const ticketId = continued?.ticketId ?? requestedTicket;
-    if (ticketId && role !== "executor")
-      throw new Error("票只派给 Executor；审查用 freeze_candidate 后派 Reviewer");
-    if (ticketId && !developmentId) throw new Error("带票派单须同时给 developmentId");
-    if (ticketId && !this.ports.ticket) throw new Error("当前服务不能读取需求的票");
-    const ticket = ticketId
-      ? await this.ports.ticket!({
-          taskId,
-          developmentId: developmentId!,
-          ticketId,
-          continuation: Boolean(continued)
-        })
-      : undefined;
     const callId = `call-${randomUUID()}`;
     const boundWorkspace = development
       ? {
@@ -370,14 +326,6 @@ export class SubagentDispatchService {
       // The user's project, not the item's checkout: its role settings are keyed by it.
       ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {})
     };
-    // The ticket moves before the item exists, so a refused start leaves no work item behind.
-    if (ticket?.start)
-      await this.ports.ticketStarted?.({
-        taskId,
-        developmentId: developmentId!,
-        ticketId: ticket.ticketId,
-        work: { callId, agentId, workspace: workItemSite!.directory }
-      });
     const call: Call = {
       callId,
       callerAgentId: "main",
@@ -398,26 +346,16 @@ export class SubagentDispatchService {
       agentId,
       importance: "normal",
       payload: {
-        // A rework is told how to answer the review after Main's message, by the program.
-        task: [
-          ticket?.brief ?? reviewed?.brief,
-          request.task,
-          continued && request.reviewId?.trim() ? reworkMethod(request.reviewId.trim()) : undefined
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        task: [reviewed?.brief, request.task].filter(Boolean).join("\n\n"),
         projectDirectory,
         ...(workItemSite ? { workItemSite } : {}),
         ...(reviewSite ? { reviewSite } : {}),
         ...(reviewed?.reviewId ? { reviewId: reviewed.reviewId } : {}),
         ...(developmentId ? { developmentId } : {}),
-        ...(ticketId ? { ticketId } : {}),
-        ...(ticket ? { ticketCriteria: ticket.criteria } : {}),
         ...(continued
           ? {
               continuation: {
                 fromCallId: request.continueCallId!,
-                ...(request.reviewId?.trim() ? { reviewId: request.reviewId.trim() } : {}),
                 ...(continued.sessionCallId !== request.continueCallId
                   ? { sessionCallId: continued.sessionCallId }
                   : {})
@@ -453,7 +391,6 @@ export class SubagentDispatchService {
         event({ taskId, runId }, callId, "call.continued", agentId, {
           callId,
           fromCallId: request.continueCallId,
-          ...(request.reviewId?.trim() ? { reviewId: request.reviewId.trim() } : {}),
           agentId
         })
       );
@@ -467,7 +404,6 @@ export class SubagentDispatchService {
       role,
       ...(agentDefinition ? { agent: agentDefinition.name } : {}),
       ...(developmentId ? { developmentId } : {}),
-      ...(ticketId ? { ticketId } : {}),
       ...(workItemSite ? { workspace: workItemSite.directory } : {}),
       ...(request.continueCallId ? { continuedFrom: request.continueCallId } : {}),
       ...(dependsOn.length > 0 ? { dependsOn } : {})
@@ -538,7 +474,6 @@ export class SubagentDispatchService {
     agentId: string;
     workItemSite: WorkItemSite;
     developmentId: string;
-    ticketId?: string;
     sessionCallId: string;
     agentDefinition?: AgentDefinition;
     builtinAgent?: BuiltinAgentSettings;
@@ -547,7 +482,7 @@ export class SubagentDispatchService {
     if (!original) throw new Error(`continueCallId 引用了本 Run 中不存在的工作项：${fromCallId}`);
     const payload = (original.payload ?? {}) as StoredPayload;
     if ((payload.delegation?.role ?? "executor") !== "executor")
-      throw new Error(`工作项 ${fromCallId} 不是 Executor，不能以原上下文返修`);
+      throw new Error(`工作项 ${fromCallId} 不是 Executor，不能续接`);
     if (!terminal(original.status))
       throw new Error(`工作项 ${fromCallId} 还没有结束（${original.status}）；不能重复执行正在运行的工作项`);
     const inFlight = items.find(
@@ -568,7 +503,6 @@ export class SubagentDispatchService {
       agentId: original.agentId,
       workItemSite: payload.workItemSite,
       developmentId: payload.developmentId,
-      ...(payload.ticketId ? { ticketId: payload.ticketId } : {}),
       sessionCallId,
       ...(payload.agentDefinition ? { agentDefinition: payload.agentDefinition } : {}),
       ...(payload.builtinAgent ? { builtinAgent: payload.builtinAgent } : {})

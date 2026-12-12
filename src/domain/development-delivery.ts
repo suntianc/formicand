@@ -1,12 +1,6 @@
-import type { DevelopmentTicket } from "./development-ticket.js";
-import type { DevelopmentMerge, MergeReceipt, MergeRetro } from "./development-merge.js";
+import type { DevelopmentMerge, MergeReceipt } from "./development-merge.js";
 import { developmentBranch } from "./project-development.js";
-import type {
-  DevelopmentReview,
-  ReviewPlan,
-  ReviewQualification,
-  ReviewReport
-} from "./development-review.js";
+import type { DevelopmentReview, ReviewPlan, ReviewQualification } from "./development-review.js";
 import { ProjectDataInvalidError, ledgerIdentifier } from "./project-ledger.js";
 import type { BoardEntry } from "./project-board.js";
 import type { DevelopmentRecord } from "./project-development.js";
@@ -128,7 +122,7 @@ export type DeliveryFileContent =
  * Everything a project, Task or requirement reader needs to see one delivery.
  *
  * It joins the existing shared records instead of duplicating them: the
- * development phase, role progress, plan/checks, findings and rulings, actual
+ * development phase, role progress, plan/checks, findings, actual
  * commits, the merge operation and its receipt, the board projection and the
  * synchronization state all remain their own facts.
  */
@@ -144,14 +138,8 @@ export interface DeliveryView {
   board?: BoardEntry;
   diff?: DeliveryDiff;
   roles: DeliveryRoleProgress[];
-  /** The requirement's tickets, in the order they were proposed. */
-  tickets: DevelopmentTicket[];
   /** A local fact this host published but the shared delivery has not accepted yet. */
   pendingSync?: { mergeId: string; error?: string };
-  /** What the reviews let through and how: reported to the user or the project owner. */
-  reviewReport: ReviewReport;
-  /** The requirement's retro: the pitfalls it kept, or why there were none. */
-  retro?: MergeRetro;
 }
 
 /**
@@ -159,10 +147,7 @@ export interface DeliveryView {
  * from: what a list of requirements needs, without the diff, role progress or
  * review report that a single requirement's view adds.
  */
-export type DeliveryPhase = Pick<
-  DeliveryView,
-  "development" | "plan" | "reviews" | "merges" | "delivery" | "tickets"
->;
+export type DeliveryPhase = Pick<DeliveryView, "development" | "plan" | "reviews" | "merges" | "delivery">;
 
 const CONTROL = /[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const COMMIT = /^[0-9a-f]{7,64}$/;

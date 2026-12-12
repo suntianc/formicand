@@ -7,8 +7,7 @@ import {
   requirementStage,
   requirementSteps,
   requirementTab,
-  requirementTabCounts,
-  requirementTickets
+  requirementTabCounts
 } from "../web/assets/requirement-stages.js";
 
 const commit = (value) => value.repeat(40).slice(0, 40);
@@ -20,7 +19,6 @@ const development = (overrides = {}) => ({
   requirementTitle: "按分数文件汇总总分",
   goal: "新增 summarize.sh",
   completionCriteria: ["bash summarize.sh 输出 30", "文件不存在时退出码 1"],
-  route: "full",
   status: "active",
   revision: 1,
   baseline: { branch: "main", commit: commit("a") },
@@ -57,7 +55,6 @@ const review = (state, extra = {}) => ({
   },
   changedPaths: [],
   findings: [],
-  reworks: [],
   createdAt: "2026-11-09T00:00:00.000Z",
   updatedAt: "2026-11-09T00:00:00.000Z",
   ...extra
@@ -89,7 +86,7 @@ test("an unclaimed board requirement is pending rather than in development", () 
   assert.equal(requirementStage(input).stage, "pending");
   assert.deepEqual(
     requirementSteps(input).map((step) => step.state),
-    ["pending", "pending", "pending", "pending", "pending"]
+    ["pending", "pending", "pending", "pending"]
   );
 });
 
@@ -102,7 +99,6 @@ test("a recorded requirement without a development is at the record step", () =>
     [
       ["requirement", "current", "v2"],
       ["development", "pending", ""],
-      ["review", "pending", ""],
       ["merge", "pending", ""],
       ["delivery", "pending", ""]
     ]
@@ -413,90 +409,12 @@ test("a paused development keeps its progress under 已暂停; a withdrawn one k
   assert.equal(requirementProgress({ requirement: { revision: 2, status: "retired" } }).label, "已撤回");
 });
 
-test("with tickets the phase is the requirement's, and finishing a ticket never moves it back", () => {
-  const ticket = (ticketId, state, reviewIds = []) => ({
-    ticketId,
-    title: `票 ${ticketId}`,
-    state,
-    dependsOn: [],
-    reviewIds
-  });
-  // Ticket 01 passed its own review and is in; ticket 02 is still being written.
-  const working = {
-    development: development(),
-    reviews: [review("passed", { reviewId: "review-01" })],
-    tickets: [ticket("01", "merged", ["review-01"]), ticket("02", "in_progress")]
-  };
-  const stageWith = (tickets, reviews = working.reviews) =>
-    requirementStage({ ...working, tickets, reviews }).stage;
-  assert.equal(requirementStage(working).stage, "development");
-  const progress = requirementProgress(working);
-  assert.deepEqual(
-    progress.criteria.map((entry) => entry.checked),
-    [false, false]
-  );
-  assert.equal(progress.steps.find((step) => step.id === "review").state, "pending");
-  // One ticket in review while another is written: still development, not review.
-  assert.equal(stageWith([ticket("01", "in_review"), ticket("02", "in_progress")]), "development");
-  assert.equal(stageWith([ticket("01", "merged", ["review-01"]), ticket("02", "in_review")]), "review");
-  assert.equal(stageWith([ticket("01", "rework"), ticket("02", "in_review")]), "rework");
-  // Every ticket in, but the final review has not passed: the requirement is in review.
-  const allIn = [ticket("01", "merged", ["review-01"]), ticket("02", "merged", ["review-02"])];
-  const ticketReviews = [
-    review("passed", { reviewId: "review-01" }),
-    review("passed", { reviewId: "review-02" })
-  ];
-  assert.equal(stageWith(allIn, ticketReviews), "review");
-  assert.equal(stageWith(allIn, [...ticketReviews, review("failed", { reviewId: "final" })]), "rework");
-  const passed = {
-    ...working,
-    tickets: allIn,
-    reviews: [...ticketReviews, review("passed", { reviewId: "final" })]
-  };
-  assert.equal(requirementStage(passed).stage, "merge");
-  assert.deepEqual(
-    requirementProgress(passed).criteria.map((entry) => entry.checked),
-    [true, true]
-  );
-  assert.deepEqual(requirementTickets(allIn).merged, 2);
-});
-
-test("with several tickets, development and review are rings cut one piece per ticket", () => {
-  const ticket = (ticketId, state) => ({
-    ticketId,
-    title: `票 ${ticketId}`,
-    state,
-    dependsOn: [],
-    reviewIds: []
-  });
-  const steps = (tickets) =>
-    Object.fromEntries(
-      requirementSteps({ development: development(), tickets }).map((step) => [
-        step.id,
-        [step.state, step.segments]
-      ])
-    );
-  assert.deepEqual(steps([ticket("01", "merged"), ticket("02", "in_progress"), ticket("03", "confirmed")]), {
-    requirement: ["done", undefined],
-    development: ["current", { done: 1, total: 3 }],
-    review: ["pending", { done: 1, total: 3 }],
-    merge: ["pending", undefined],
-    delivery: ["pending", undefined]
-  });
-  const written = steps([ticket("01", "merged"), ticket("02", "in_review"), ticket("03", "passed")]);
-  assert.deepEqual(written.development, ["done", { done: 3, total: 3 }]);
-  assert.deepEqual(written.review, ["current", { done: 2, total: 3 }]);
-  // One ticket draws a whole ring, as before.
-  assert.equal(steps([ticket("01", "in_progress")]).development[1], undefined);
-});
-
-test("development names its own live Executors and assigned tickets before review", () => {
+test("development names only its live Executors", () => {
   const input = {
-    development: development(),
-    tickets: [{ state: "in_progress", work: { agentId: "subagent_1" } }]
+    development: development()
   };
   const label = () => requirementSteps(input)[1].meta;
-  assert.equal(label(), "Executor Atta");
+  assert.equal(label(), "Main");
   input.agents = [
     { role: "executor", developmentId: "another", status: "running", agentId: "subagent_3" },
     { role: "reviewer", developmentId: "development-1", status: "running", agentId: "subagent_4" },
@@ -504,6 +422,5 @@ test("development names its own live Executors and assigned tickets before revie
   ];
   assert.match(label(), /Lasius/);
   assert.doesNotMatch(label(), /Messor|Myrmica/);
-  input.tickets = [];
   assert.equal(label(), "Executor Lasius");
 });

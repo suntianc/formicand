@@ -128,7 +128,6 @@ test(
     assert.equal((await main.execute({ action: "direct" })).direct.directory, dir);
     await git(root, "worktree", "unlock", dir);
     const { development } = await main.execute(promote);
-    assert.equal(development.route, "quick");
     const dst = development.workspace.directory;
     assert.equal(await currentDirectory(), dst);
     assert.equal(development.workspace.state, "ready", JSON.stringify(development.workspace));

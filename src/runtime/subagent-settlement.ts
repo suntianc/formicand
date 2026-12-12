@@ -13,7 +13,6 @@ import { DurableScheduler, type WorkItem } from "./scheduler.js";
 import { isTerminalWorkStatus, type SubagentWorkPayload as WorkPayload } from "./subagent-work.js";
 import { enqueueMainCallback, formatSubagentSummary } from "./subagent-callback.js";
 import { parseReviewConclusion, type ReviewConclusion } from "./subagent-review.js";
-import { executorReportText, parseExecutorReport } from "./executor-report.js";
 
 export interface SubagentProcessResult {
   taskId: string;
@@ -42,7 +41,6 @@ interface AgentResultRecord {
   outputFiles?: unknown;
   diagnostics?: unknown;
   review?: unknown;
-  report?: unknown;
   error?: unknown;
 }
 
@@ -66,7 +64,7 @@ export class SubagentSettlement {
       taskId: string;
       reviewId: string;
       callId: string;
-      review: ReviewConclusion;
+      review?: ReviewConclusion;
     }) => Promise<string>
   ) {}
 
@@ -80,7 +78,13 @@ export class SubagentSettlement {
     result: SubagentProcessResult,
     reviewId: unknown
   ): Promise<string | undefined> {
-    if (!this.importReview || result.status !== "succeeded" || !result.review) return undefined;
+    if (
+      !this.importReview ||
+      result.status !== "succeeded" ||
+      record.role !== "reviewer" ||
+      (!result.review && !record.agent)
+    )
+      return undefined;
     if (typeof reviewId !== "string" || !reviewId) return undefined;
     try {
       return await this.importReview({
@@ -294,23 +298,10 @@ export class SubagentSettlement {
           outputFiles,
           error: `Reviewer result has no valid review conclusion: ${parsed.errors.join("; ")}`
         };
-      review = parsed.review;
-    }
-    // A ticket Executor's report answers each criterion; without it Main would
-    // have to read the criteria out of prose, so it is a failed call.
-    let reported = response;
-    const payload = (item?.payload ?? {}) as WorkPayload;
-    if (record.role === "executor" && payload.ticketCriteria?.length && result.termination === "completed") {
-      const parsed = parseExecutorReport(result.report, payload.ticketCriteria);
-      if (!parsed.ok)
-        return {
-          ...base,
-          status: "failed",
-          response,
-          outputFiles,
-          error: `Executor result has no valid ticket report: ${parsed.errors.join("; ")}`
-        };
-      reported = `${response}\n\n${executorReportText(parsed.report)}`;
+      review = {
+        ...parsed.review,
+        ...(!parsed.review.report && response.trim() ? { report: response.trim().slice(0, 2000) } : {})
+      };
     }
     if (result.termination !== "completed")
       return {
@@ -331,7 +322,7 @@ export class SubagentSettlement {
         outputFiles,
         error: "Subagent completed without returning a textual summary"
       };
-    return { ...base, status: "succeeded", response: reported, outputFiles, ...(review ? { review } : {}) };
+    return { ...base, status: "succeeded", response, outputFiles, ...(review ? { review } : {}) };
   }
 
   async projectFailure(

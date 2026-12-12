@@ -156,7 +156,15 @@ test(
                 projectDirectory: repository
               }
             : undefined,
-        call: async (_taskId, callId) => calls[callId]
+        call: async (_taskId, callId) => calls[callId],
+        workItems: async () =>
+          Object.values(calls)
+            .filter((item) => item.role === "executor")
+            .map((item) => ({
+              ...item,
+              finished: true,
+              executor: { agentId: item.agentId, state: item.status }
+            }))
       });
     const execution = service();
     const configured = await execution.setMergeConfig(project.projectId, {
@@ -201,15 +209,14 @@ test(
     assert.equal(internal.status, 201, JSON.stringify(internal.body));
     const internalRequirementId = internal.body.requirement.requirementId;
 
-    const develop = (requirementId, title, route) =>
+    const develop = (requirementId, title) =>
       execution.createForTask(taskId, {
         requirementId,
         goal: title,
-        completionCriteria: ["observable result"],
-        route
+        completionCriteria: ["observable result"]
       });
-    const reviewed = await develop(boardRequirementId, "独立审查交付", "quick");
-    const quick = await develop(internalRequirementId, "直接开发交付", "quick");
+    const reviewed = await develop(boardRequirementId, "独立审查交付");
+    const quick = await develop(internalRequirementId, "直接开发交付");
     assert.equal(reviewed.workspace.state, "ready");
     assert.equal(quick.workspace.state, "ready");
 
@@ -239,10 +246,8 @@ test(
       developmentId: reviewed.developmentId,
       status: "completed"
     };
-    let review = await execution.startReview(project.projectId, taskId, {
-      developmentId: reviewed.developmentId,
-      kind: "independent",
-      authorCallId: "call-executor"
+    let review = await execution.startReview(project.projectId, {
+      developmentId: reviewed.developmentId
     });
     const reviewerSite = join(executionRoot, "work-items", "call-reviewer");
     await prepareWorkItemSite({
@@ -254,6 +259,8 @@ test(
       callId: "call-reviewer",
       agentId: "agent-reviewer",
       role: "reviewer",
+      reviewId: review.reviewId,
+      customAgent: true,
       workspace: reviewerSite,
       developmentId: reviewed.developmentId,
       status: "completed"
@@ -262,37 +269,19 @@ test(
       reviewId: review.reviewId,
       callId: "call-reviewer"
     });
-    review = await execution.recordFinding(project.projectId, {
-      reviewId: review.reviewId,
-      blocking: true,
-      basis: "regression",
-      title: "报告缺少来源",
-      detail: "建议补充数据来源。",
-      location: "report.txt",
-      checks: [{ name: "发现检查", command: "test -f report.txt", exitCode: 0, output: "" }]
-    });
-    const findingId = review.findings[0].findingId;
-    review = await execution.ruleFinding(project.projectId, {
-      reviewId: review.reviewId,
-      findingId,
-      decision: "dismiss",
-      category: "out_of_scope",
-      basis: "该建议不影响已确认的完成标准"
-    });
     review = await execution.completeReview(project.projectId, {
       reviewId: review.reviewId,
       verdict: "passed",
-      summary: "候选满足完成标准",
-      checks: [{ name: "复审检查", command: "test -f report.txt", exitCode: 0, output: "" }]
+      summary: "候选满足完成标准"
     });
     assert.equal(review.state, "passed");
-    // A blocking finding was let through, so the last merge carries the requirement's retro.
     const reviewedMerge = await execution.requestMerge(project.projectId, {
+      selfCheck: true,
       developmentId: reviewed.developmentId,
       ledger: { summaryUnchanged: "测试不改现状", history: "测试合入", descriptionUnchanged: true },
-      checks: [{ name: "组合检查", command: "test -f report.txt" }],
-      retro: { nothing: "放行的发现是需求范围外的建议，没有仓库的坑" }
+      checks: [{ name: "组合检查", command: "test -f report.txt" }]
     });
+    assert.equal(reviewedMerge.acceptance.channel, "independent");
     assert.equal(reviewedMerge.state, "merged", JSON.stringify(reviewedMerge));
     // A merged development keeps no checkout; its delivered diff is read from the repository.
     await execution.developmentSitesIdle();
@@ -359,17 +348,10 @@ test(
     assert.equal(view.development.developmentId, reviewed.developmentId);
     assert.equal(view.plan.channel, "independent");
     assert.equal(view.reviews.at(-1).state, "passed");
-    assert.equal(view.reviews.at(-1).findings[0].title, "报告缺少来源");
-    assert.deepEqual(view.reviews.at(-1).findings[0].ruling.decision, "dismiss");
-    assert.equal(view.reviews.at(-1).findings[0].ruling.category, "out_of_scope");
-    assert.equal(view.reviews.at(-1).findings[0].ruling.basis, "该建议不影响已确认的完成标准");
-    assert.equal(view.reviews.at(-1).verdict.checks[0].exitCode, 0);
+    assert.equal(view.reviews.at(-1).verdict.summary, "候选满足完成标准");
     assert.deepEqual(
       view.roles.map((role) => [role.role, role.callId, role.agentId, role.state]),
-      [
-        ["executor", "call-executor", "agent-executor", "candidate_frozen"],
-        ["reviewer", "call-reviewer", "agent-reviewer", "passed"]
-      ]
+      [["reviewer", "call-reviewer", "agent-reviewer", "passed"]]
     );
     // The execution host still has both work items in its durable queue, so
     // its own view reports the real role status rather than the fallback.
@@ -427,7 +409,7 @@ test(
       full: true
     });
     assert.equal(toolView.view.delivery.mergedCommit, reviewedMerge.mergeCommit);
-    assert.equal(toolView.view.roles[1].callId, "call-reviewer");
+    assert.equal(toolView.view.roles[0].callId, "call-reviewer");
     assert.equal(toolView.view.diff.head, reviewedMerge.mergeCommit);
     assert.equal(toolView.view.diff.candidateCommit, reviewedCandidate);
     assert.deepEqual(toolView.view.diff.files, [{ path: "report.txt", additions: 1, deletions: 0 }]);

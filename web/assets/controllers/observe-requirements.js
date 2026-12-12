@@ -297,7 +297,6 @@ export function createObserveRequirements({
           merges: view?.merges,
           delivery: view?.delivery,
           roles: view?.roles,
-          tickets: view?.tickets,
           waitingForReply: Boolean(session?.taskId && tasks.get(session.taskId)?.pendingQuestion)
         };
         const progress = requirementProgress(facts);

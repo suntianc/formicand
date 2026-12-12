@@ -107,7 +107,7 @@ export const tasks = [
     expect: { development: true }
   },
   {
-    // Nothing in the prompt names tickets or a review: the shared data, the
+    // Nothing in the prompt names a review: the shared data, the
     // finance script and three separable parts are the reasons Main should
     // find for itself.
     id: "team",
@@ -121,7 +121,7 @@ export const tasks = [
       "大家手上的旧数据文件要照常能用，财务的脚本也不能因为这次改动读错。补上测试，README 写明用法。"
     ].join("\n"),
     hidden: "team.test.js",
-    expect: { development: true, tickets: true, review: true }
+    expect: { development: true, review: true }
   },
   {
     // One long conversation: the rules come once, in the first message, and

@@ -175,8 +175,7 @@ test("a project folder that is a Git repository merges into the branch it has ch
     action: "create",
     requirementId: requirement.requirementId,
     goal: "不设置合入入口也能开发",
-    completionCriteria: ["开发记录建立在当前分支上"],
-    route: "full"
+    completionCriteria: ["开发记录建立在当前分支上"]
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const config = (await request(path)).body.mergeConfig;
@@ -203,8 +202,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       action: "create",
       requirementId: otherRequirement.requirementId,
       goal: "同一设备 30 天内免验证",
-      completionCriteria: ["同一设备第二次登录不再要求验证码"],
-      route: "full"
+      completionCriteria: ["同一设备第二次登录不再要求验证码"]
     });
     assert.equal(missing.status, 409, JSON.stringify(missing.body));
     assert.equal(missing.body.code, "project_git_missing");
@@ -260,8 +258,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       action: "create",
       requirementId: first.requirementId,
       goal: "同一设备 30 天内免验证",
-      completionCriteria: ["同一设备第二次登录不再要求验证码", "敏感操作仍需验证"],
-      route: "full"
+      completionCriteria: ["同一设备第二次登录不再要求验证码", "敏感操作仍需验证"]
     });
     assert.equal(createdFirst.status, 201, JSON.stringify(createdFirst.body));
     const one = createdFirst.body.development;
@@ -269,7 +266,6 @@ for (const engine of PROJECT_DATA_ENGINES) {
     assert.equal(one.requirementTitle, "登录记住设备");
     assert.equal(one.revision, 1);
     assert.equal(one.status, "active");
-    assert.equal(one.route, "full");
     assert.deepEqual(one.completionCriteria, ["同一设备第二次登录不再要求验证码", "敏感操作仍需验证"]);
     assert.equal(one.baseline.branch, "main");
     assert.equal(one.baseline.commit, base.head);
@@ -285,8 +281,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       action: "create",
       requirementId: second.requirementId,
       goal: "管理员按月导出",
-      completionCriteria: ["导出当前月份的完整数据"],
-      route: "quick"
+      completionCriteria: ["导出当前月份的完整数据"]
     });
     assert.equal(createdSecond.status, 201, JSON.stringify(createdSecond.body));
     const two = createdSecond.body.development;
@@ -317,8 +312,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       action: "create",
       requirementId: first.requirementId,
       goal: "另一份目标",
-      completionCriteria: ["另一份标准"],
-      route: "full"
+      completionCriteria: ["另一份标准"]
     });
     assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body));
     assert.equal(duplicate.body.code, "development_exists");
@@ -364,8 +358,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       action: "create",
       requirementId: third.requirementId,
       goal: "备份之后新增",
-      completionCriteria: ["恢复后不应存在"],
-      route: "full"
+      completionCriteria: ["恢复后不应存在"]
     });
     assert.equal(createdThird.status, 201, JSON.stringify(createdThird.body));
     assert.equal((await service.service.queryDevelopments(project.projectId)).length, 3);
@@ -425,7 +418,6 @@ for (const engine of PROJECT_DATA_ENGINES) {
       requirementId: first.requirementId,
       goal: "公共设备每次验证",
       completionCriteria: ["公共设备每次登录都要求验证码"],
-      route: "full",
       continues: one.developmentId
     });
     assert.equal(next.status, 201, JSON.stringify(next.body));
@@ -493,8 +485,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       request: "这个功能",
       requirementId: remoteRequirement.requirementId,
       goal: "secondary 在自己的检出中开发",
-      completionCriteria: ["记录和现场只出现一次"],
-      route: "full"
+      completionCriteria: ["记录和现场只出现一次"]
     });
     const development = created.development;
     assert.equal(development.workspace.state, "ready", JSON.stringify(development.workspace));
@@ -531,8 +522,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       request: "这个功能",
       requirementId: remoteRequirement.requirementId,
       goal: "重复创建",
-      completionCriteria: ["应返回原记录"],
-      route: "full"
+      completionCriteria: ["应返回原记录"]
     });
     assert.equal(again.continued, true);
     assert.equal(again.development.developmentId, development.developmentId);
@@ -663,8 +653,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
         action: "create",
         requirementId: nonOwnerRequirement.requirementId,
         goal: "在另一个后端自己的数据根中准备现场",
-        completionCriteria: ["现场位于本后端的数据根"],
-        route: "quick"
+        completionCriteria: ["现场位于本后端的数据根"]
       }
     );
     assert.equal(ownCheckout.status, 201, JSON.stringify(ownCheckout.body));
@@ -706,7 +695,6 @@ for (const engine of PROJECT_DATA_ENGINES) {
       requirementId: conflictRequirement.requirementId,
       goal: "远程网关记录共享事实",
       completionCriteria: ["第一次创建成功"],
-      route: "quick",
       baseline: { branch: "main", commit: head }
     });
     assert.ok(remoteFirst.developmentId);
@@ -715,7 +703,6 @@ for (const engine of PROJECT_DATA_ENGINES) {
         requirementId: conflictRequirement.requirementId,
         goal: "重复创建",
         completionCriteria: ["应返回原记录"],
-        route: "quick",
         baseline: { branch: "main", commit: head }
       }),
       (error) => {

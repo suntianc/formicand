@@ -108,7 +108,6 @@ export async function seedRequirement(page, dashboard, project, input) {
         requirementId: requirement.requirementId,
         goal: input.title,
         completionCriteria: criteria,
-        route: input.route ?? "full",
         baseline: { branch: "main", commit: checkout.baseline }
       },
       declared
@@ -154,14 +153,7 @@ export async function seedRequirement(page, dashboard, project, input) {
       {
         action: "start",
         developmentId: development.developmentId,
-        kind: "independent",
-        candidate,
-        author: {
-          role: "executor",
-          callId: "call-executor",
-          agentId: "subagent_1",
-          workspace: candidate.workspace
-        }
+        candidate
       },
       declared
     )
@@ -173,51 +165,6 @@ export async function seedRequirement(page, dashboard, project, input) {
     agentId: "subagent_2",
     workspace: candidate.workspace
   };
-  // Findings can only be recorded while the review is open and ruled by Main,
-  // so a case that wants them binds the reviewer and settles each finding
-  // before the verdict below closes the review.
-  if (input.findings?.length) {
-    review = (
-      await api(
-        projectPath("/reviews"),
-        {
-          action: "update",
-          reviewId: review.reviewId,
-          expectedRevision: review.revision,
-          state: "in_review",
-          reviewer
-        },
-        declared
-      )
-    ).review;
-    for (const finding of input.findings) {
-      review = (
-        await api(projectPath("/reviews"), {
-          action: "record_finding",
-          reviewId: review.reviewId,
-          expectedRevision: review.revision,
-          // Dismissed below, so each one blocks on a floor class.
-          blocking: true,
-          basis: "regression",
-          title: finding.title,
-          detail: finding.detail ?? finding.title,
-          checks: []
-        })
-      ).review;
-      const recorded = review.findings.at(-1);
-      review = (
-        await api(projectPath("/reviews"), {
-          action: "rule_finding",
-          reviewId: review.reviewId,
-          expectedRevision: review.revision,
-          findingId: recorded.findingId,
-          decision: "dismiss",
-          category: finding.category ?? "out_of_scope",
-          basis: finding.basis ?? "不属于本次改动的范围"
-        })
-      ).review;
-    }
-  }
   const state = input.phase === "review" ? "in_review" : input.phase === "rework" ? "failed" : "passed";
   review = (
     await api(
@@ -228,6 +175,16 @@ export async function seedRequirement(page, dashboard, project, input) {
         expectedRevision: review.revision,
         state,
         reviewer,
+        findings: (input.findings ?? []).map((f, i) => ({
+          findingId: "finding_" + i,
+          title: f.title,
+          detail: f.title,
+          blocking: false,
+          checks: [],
+          candidateCommit: candidate.commit,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        })),
         ...(state === "failed"
           ? {
               verdict: {
