@@ -10,6 +10,7 @@ test("Windows caption symbols follow appearance while the acrylic background sta
   const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: true });
   const overlays = [];
   const window = Object.assign(new EventEmitter(), {
+    webContents: Object.assign(new EventEmitter(), { ipc: { handle() {} } }),
     isDestroyed: () => false,
     setTitleBarOverlay: (overlay) => overlays.push(overlay)
   });
@@ -22,6 +23,38 @@ test("Windows caption symbols follow appearance while the acrylic background sta
   ]);
   window.emit("closed");
   assert.equal(nativeTheme.listenerCount("updated"), 0);
+});
+
+test("only a trusted image preview can cover the caption, and renderer loss restores the current theme", () => {
+  const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: false });
+  const handlers = new Map();
+  const contents = Object.assign(new EventEmitter(), { ipc: { handle: handlers.set.bind(handlers) } });
+  let caption;
+  const window = Object.assign(new EventEmitter(), {
+    webContents: contents,
+    isDestroyed: () => false,
+    minimizable: true,
+    maximizable: false,
+    closable: true,
+    setTitleBarOverlay: (overlay) => (caption = overlay)
+  });
+  const trusted = {};
+  followNativeTheme(window, nativeTheme, windowPolicy("win32", "10.0.22621"), (event) => {
+    if (event !== trusted) throw new Error("Untrusted sender");
+  });
+  const preview = handlers.get("formicand:image-preview");
+  assert.throws(() => preview({}, true), /Untrusted/);
+  assert.throws(() => preview(trusted, "true"), /Invalid/);
+  assert.equal(caption.symbolColor, "#171717");
+  preview(trusted, true);
+  preview(trusted, true);
+  nativeTheme.shouldUseDarkColors = true;
+  nativeTheme.emit("updated");
+  assert.deepEqual([window.minimizable, window.maximizable, window.closable], [false, false, false]);
+  assert.equal(caption.symbolColor, "#00000000");
+  contents.emit("render-process-gone");
+  assert.deepEqual([window.minimizable, window.maximizable, window.closable], [true, false, true]);
+  assert.equal(caption.symbolColor, "#ffffff");
 });
 
 test("painted window background follows initial native appearance and updates until closed", () => {

@@ -148,6 +148,74 @@ test("settings group headings share the panel background in light and dark theme
   }
 });
 
+test("Windows image preview covers the caption buttons and restores them on dismissal", async () => {
+  test.skip(process.platform !== "win32", "Requires the Windows window manager");
+  test.setTimeout(120_000);
+  const { native, page, root } = await bootDesktop();
+  try {
+    const win = await native.browserWindow(page);
+    const buttons = () =>
+      win.evaluate((window) => [window.isMinimizable(), window.isMaximizable(), window.isClosable()]);
+    const enabled = [true, true, true];
+    const disabled = [false, false, false];
+    expect(await buttons()).toEqual(enabled);
+    const titleBottom = await page.evaluate(
+      () => navigator.windowControlsOverlay.getTitlebarAreaRect().bottom
+    );
+    await page.locator("#file-input").setInputFiles(resolve("web/assets/brand/formicand-icon.png"));
+    const preview = page.locator("#attachment-strip [data-upload-preview]");
+    // Electron's bundled protocol handles this request before Playwright routing.
+    const pending = await page.evaluateHandle(() => {
+      const fetch = window.fetch;
+      const reply = Promise.withResolvers();
+      window.fetch = (url, options) => {
+        if (!String(url).includes("/preview?page=")) return fetch(url, options);
+        window.fetch = fetch;
+        return reply.promise;
+      };
+      return () => reply.resolve(Response.json({ error: "preview unavailable" }, { status: 400 }));
+    });
+    await preview.click();
+    await expect(page.locator(".attachment-preview")).toHaveAttribute("data-kind", "loading");
+    await expect.poll(buttons).toEqual(disabled);
+    await pending.evaluate((fail) => fail());
+    await expect(page.locator(".attachment-preview [role=alert]")).toBeVisible();
+    await expect.poll(buttons).toEqual(enabled);
+    await page.keyboard.press("Escape");
+    await preview.click();
+    const tools = page.locator("[data-preview-tools]");
+    await expect(tools).toBeVisible();
+    await expect.poll(buttons).toEqual(disabled);
+    expect((await tools.boundingBox()).y).toBeGreaterThanOrEqual(titleBottom);
+    await page.locator('[data-zoom="in"]').click();
+    await expect(page.locator(".preview-zoom-level")).toHaveText("125%");
+    await page.locator("[data-preview-image-close]").click();
+    await expect.poll(buttons).toEqual(enabled);
+    await win.evaluate((window) => window.maximize());
+    await expect.poll(() => win.evaluate((window) => window.isMaximized())).toBe(true);
+    await preview.click();
+    await expect.poll(buttons).toEqual(disabled);
+    expect(await win.evaluate((window) => window.isMaximized())).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect.poll(buttons).toEqual(enabled);
+    expect(await win.evaluate((window) => window.isMaximized())).toBe(true);
+    await preview.click();
+    await expect.poll(buttons).toEqual(disabled);
+    await page.reload();
+    await expect.poll(buttons).toEqual(enabled);
+    await dismissModelSetup(page);
+    // Quitting from the tray must still work with the image open.
+    await preview.click();
+    await expect(tools).toBeVisible();
+    await expect.poll(buttons).toEqual(disabled);
+    await quitDesktop(native);
+  } finally {
+    await quitDesktop(native);
+    await stopNativeBackend(root);
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("Windows integrates native caption buttons, theme and the material setting", async () => {
   test.skip(process.platform !== "win32", "Requires the Windows window manager");
   test.setTimeout(120_000);

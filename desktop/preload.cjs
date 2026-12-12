@@ -198,6 +198,10 @@ const transportNonce = initial?.transportNonce;
 contextBridge.exposeInMainWorld("formicandDesktop", {
   rendererReady: (backendId) => ipcRenderer.send("formicand:renderer-ready", backendId),
   capabilities,
+  setImagePreview:
+    capabilities?.titleBar === "overlay"
+      ? (open) => ipcRenderer.invoke("formicand:image-preview", open)
+      : undefined,
   motion: capabilities?.nativeMotion
     ? {
         kinds: capabilities.nativeMotionKinds,

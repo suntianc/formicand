@@ -7,6 +7,13 @@ const $ = (id) => document.getElementById(id);
 const mac = window.webkit?.messageHandlers?.agent;
 const native = mac ?? window.chrome?.webview;
 
+// WebView2 uses the desktop scrollbars. WKWebView keeps its system overlay.
+if (window.chrome?.webview) {
+  document.documentElement.dataset.theme = "system";
+  document.documentElement.dataset.desktopPlatform = "win32";
+  window.formicandScrollbars.revealScrollbarsWhileScrolling();
+}
+
 const STORE_NAMES = {
   keychain: "系统钥匙串",
   windows: "Windows 数据保护",
