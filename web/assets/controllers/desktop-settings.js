@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { installDirectDrafts } from "./direct-drafts.js";
 import { installWebSearchSettings } from "./web-search-settings.js";
 import { createSettingsBackend } from "./settings-backend.js";
 import { installModelProviders } from "./model-providers.js";
@@ -28,6 +29,7 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
       throw new Error(typeof result?.error === "string" ? result.error : ui("模型设置无法读取"));
     return result;
   };
+  installDirectDrafts({ identity, api: transport, showToast });
   // Each form keeps the backend that supplied its own values, including while sibling forms refresh.
   function modelSettingsRequests() {
     const backend = createSettingsBackend({ identity, api: transport });

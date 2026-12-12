@@ -278,3 +278,42 @@ html[data-theme="dark"] {
     background: var(--ui-bg);
   }
 }
+
+.direct-drafts {
+  --dialog-width: 620px;
+}
+.direct-drafts details {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ui-border);
+  overflow-wrap: anywhere;
+  font: 400 var(--ui-type-control)/1.5 var(--ui-font);
+}
+.direct-drafts summary {
+  cursor: pointer;
+}
+.direct-drafts time {
+  margin-inline-start: 12px;
+  color: var(--ui-muted);
+  font-size: var(--ui-type-caption);
+}
+.direct-drafts code {
+  display: block;
+  padding: 8px 0;
+  user-select: text;
+}
+.direct-drafts pre {
+  max-height: 32vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--dialog-field-bg);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: var(--ui-type-caption);
+  user-select: text;
+}
+.direct-drafts details .dialog-actions {
+  margin-top: 8px;
+}
+.direct-drafts [data-delete] {
+  color: var(--ui-danger);
+}

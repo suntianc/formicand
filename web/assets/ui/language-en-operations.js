@@ -1,4 +1,16 @@
 export default {
+  本地数据: "Local data",
+  "已保留的 Direct 草稿": "Saved Direct drafts",
+  管理草稿: "Manage drafts",
+  复制路径: "Copy path",
+  删除草稿: "Delete draft",
+  永久删除: "Delete permanently",
+  "可在「设置 → 通用」查看或删除草稿。": "View or delete saved drafts in Settings → General.",
+  没有已保留的草稿: "No saved drafts",
+  "此操作将永久删除这份工作树、其中的文件和专用分支。":
+    "This permanently deletes this worktree, its files and its dedicated branch.",
+  保留目录中的文件: "Files in saved folder",
+  仅显示部分内容: "Partial preview",
   "项目里有未交付的修改。放弃会永久删除这些会话的临时工作树和修改。":
     "This project has undelivered changes. Discarding permanently removes the affected conversations’ worktrees and edits.",
   "会话里有未交付的修改。放弃会永久删除临时工作树和修改。":

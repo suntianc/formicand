@@ -1,6 +1,6 @@
 import { deletionOptions } from "./development-route-scope.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
-import { readJsonBody, sendJson } from "./http.js";
+import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { type LocalPrincipal } from "./local-access.js";
 import { commandContent, runCommand, sendCommandOutcome } from "./management-commands.js";
 
@@ -13,10 +13,31 @@ export async function handleProjectCatalogRequest(
   url: URL,
   ports: Pick<
     DashboardRoutePorts,
-    "commands" | "createProject" | "updateProject" | "archiveProject" | "deleteProject" | "events"
+    | "commands"
+    | "createProject"
+    | "updateProject"
+    | "archiveProject"
+    | "deleteProject"
+    | "directDrafts"
+    | "events"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
+  const draft = /^\/api\/direct-drafts(?:\/([a-f0-9]{64}))?$/.exec(url.pathname);
+  if (draft && ports.directDrafts) {
+    deletionOptions(request, url);
+    const id = draft[1];
+    response.setHeader("cache-control", "no-store");
+    if (request.method === "GET")
+      sendJson(
+        response,
+        200,
+        id ? await ports.directDrafts.preview(id) : { drafts: await ports.directDrafts.list() }
+      );
+    else if (request.method === "DELETE" && id) sendJson(response, 200, await ports.directDrafts.discard(id));
+    else throw new HttpError(405, "method not allowed");
+    return true;
+  }
   if (request.method === "POST" && url.pathname === "/api/projects") {
     const body = await readJsonBody(request);
     sendCommandOutcome(

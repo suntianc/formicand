@@ -120,6 +120,25 @@ test("Direct keeps its inline preview and self-check after refresh without start
     await expect(readFile(join(direct.directory, "preview.txt"))).rejects.toHaveProperty("code", "ENOENT");
     expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
     expect(await readFile(join(root, "preview.txt"), "utf8")).toBe("original\n");
+
+    await page.reload();
+    await page.locator("#user-menu-button").click();
+    await page.locator('[data-settings-section="general"]').click();
+    await page.locator("#manage-direct-drafts").click();
+    const drafts = page.getByRole("dialog", { name: /已保留的 Direct 草稿|Saved Direct drafts/ });
+    await drafts.locator("summary").click();
+    await expect(drafts.locator("code")).toHaveText(directory);
+    await expect(drafts.locator("pre")).toContainText("+green preview");
+    await page.setViewportSize({ width: 360, height: 740 });
+    expect(await drafts.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+    await drafts.getByRole("button", { name: /删除草稿|Delete draft/ }).click();
+    await drafts.getByRole("button", { name: /取消|Cancel/ }).click();
+    expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
+    await drafts.getByRole("button", { name: /删除草稿|Delete draft/ }).click();
+    await drafts.getByRole("button", { name: /永久删除|Delete permanently/ }).click();
+    await expect(drafts).toContainText(/没有已保留的草稿|No saved drafts/);
+    await expect(readFile(join(directory, "preview.txt"))).rejects.toHaveProperty("code", "ENOENT");
+    expect(await readFile(join(root, "preview.txt"), "utf8")).toBe("original\n");
   } finally {
     await dashboard?.stop();
     await provider.close();

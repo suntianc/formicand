@@ -192,7 +192,7 @@ test("the next step follows the records", () => {
   );
   assert.match(
     developmentNext({ ...base, tickets: [at("in_progress", { work: { workspace: "/w/main-01" } })] }),
-    /^Ticket 01 is yours: write it in \/w\/main-01, commit, then integrate_ticket with selfCheck=true[^]*freeze_candidate with ticketId/
+    /^Ticket 01 is yours: write it in \/w\/main-01, commit, then integrate_ticket with selfCheck=true[^]*freeze_candidate with ticketId[^]*fresh checkout[^]*mergeChecks[^]*npm ci/
   );
   assert.match(
     developmentNext({
@@ -218,7 +218,10 @@ test("the next step follows the records", () => {
     }),
     /Ticket 01: Review r1 is frozen: delegate the Reviewer with role=reviewer/
   );
-  assert.match(developmentNext({ ...base, tickets: [at("passed")] }), /01 passed review: integrate_ticket/);
+  assert.match(
+    developmentNext({ ...base, tickets: [at("passed")] }),
+    /01 passed review: integrate_ticket[^]*fresh checkout[^]*mergeChecks[^]*npm ci/
+  );
   assert.match(developmentNext({ ...base, tickets: [at("rework")] }), /01 need rework: .*continueCallId/);
   assert.match(
     developmentNext({

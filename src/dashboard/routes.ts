@@ -106,6 +106,7 @@ export interface DashboardRoutePorts {
   projectForId: WorkspaceDirectory["projectForId"];
   availableModels(): Promise<Array<{ id: string } & ModelLevels>>;
   resolveWorkspacePath(value: unknown): Promise<string>;
+  directDrafts?: ReturnType<typeof import("./direct-drafts.js").createDirectDrafts>;
   createProject: WorkspaceDirectory["createProject"];
   updateProject(
     projectId: string,

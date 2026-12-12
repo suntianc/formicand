@@ -181,6 +181,18 @@ export class LocalWorkspaceStore implements WorkspaceStore {
     return rows?.length ? taskRecord(rows[0]) : undefined;
   }
 
+  /** Include archived projects and avoid loading messages or skipping an unreadable task. */
+  async projectTaskKeys() {
+    return (
+      (await withExistingLocalIndex(this.root, (index) =>
+        index.query<{ taskId: string; projectId: string }>(
+          "SELECT task_id AS taskId, json_extract(record, '$.projectId') AS projectId FROM tasks WHERE json_type(record, '$.projectId') = 'text'",
+          []
+        )
+      )) ?? []
+    );
+  }
+
   /** Conversations, for the sidebar, newest first. */
   async listTasks(): Promise<TaskRecord[]> {
     const rows = (await withExistingLocalIndex(this.root, (index) => queryTasks(index))) ?? [];
