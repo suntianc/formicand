@@ -257,7 +257,7 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(grip).toHaveCSS("opacity", "0");
 
     // It moves the rail down the panel, never past the settings pill; the
-    // place is kept, and a double-click puts it back.
+    // place is kept, a double-click leaves it there, and Home puts it back.
     await drag(120, 10);
     expect(await railTop()).toBe(home + 120);
     await bubble(-10);
@@ -284,6 +284,9 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect.poll(railTop).toBe(home + 94);
     await bubble(-10);
     await grip.dblclick();
+    expect(await railTop()).toBe(home + 94);
+    await grip.focus();
+    await page.keyboard.press("Home");
     expect(await railTop()).toBe(home);
     await page.mouse.move(700, 400);
 
