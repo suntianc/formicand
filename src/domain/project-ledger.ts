@@ -65,7 +65,7 @@ export interface RequirementHistoryEntry {
 /** Another name users give a feature. */
 export interface RequirementAlias {
   alias: string;
-  /** The development whose request brought the name in; absent for one written by hand. */
+  /** Source development retained on aliases recorded by older versions. */
   developmentId?: string;
   createdAt: string;
 }
@@ -228,8 +228,8 @@ export function ledgerDescription(value: unknown): string {
 }
 
 /**
- * A description for a requirement recorded without one — from the board, a
- * retro or an older ledger: the summary's first sentence, else the title.
+ * A description for a requirement recorded without one — from the board or
+ * an older ledger: the summary's first sentence, else the title.
  */
 export function describeFeature(summary: string, title: string): string {
   const first =
@@ -303,7 +303,7 @@ export function ledgerSearchText(value: unknown): string | undefined {
   return text;
 }
 
-/** The user's own words, as `lookup` and a new development take them. */
+/** The user's own words for a text lookup. */
 export function ledgerRequestText(value: unknown): string {
   return boundedText(value, "用户原话", 2000);
 }

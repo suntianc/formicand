@@ -59,47 +59,6 @@ const STEPS = [
 
 const MERGED = new Set(["merged"]);
 
-/** A ticket's state as the page names it. */
-export const TICKET_STATE_LABELS = {
-  draft: "草稿",
-  confirmed: "已确认",
-  in_progress: "执行中",
-  in_review: "审查中",
-  passed: "已通过",
-  merged: "已并入",
-  rework: "返修"
-};
-
-const ticketList = (tickets) => (Array.isArray(tickets) ? tickets : []);
-const allTicketsIn = (tickets) =>
-  ticketList(tickets).length > 0 && ticketList(tickets).every((ticket) => ticket?.state === "merged");
-/** A ticket whose work is written: handed to review, or back from it for a fix. */
-const DEVELOPED = new Set(["in_review", "rework", "passed", "merged"]);
-/** A ticket whose own review passed. */
-const REVIEWED = new Set(["passed", "merged"]);
-const countIn = (tickets, states) => ticketList(tickets).filter((ticket) => states.has(ticket?.state)).length;
-
-/** The requirement's final review: the last review no ticket owns. */
-function finalReview(tickets, reviews) {
-  const owned = new Set(ticketList(tickets).flatMap((ticket) => ticket?.reviewIds ?? []));
-  return (Array.isArray(reviews) ? reviews : []).filter((review) => !owned.has(review?.reviewId)).at(-1);
-}
-
-/**
- * A requirement's tickets for display: id, title, state and what it waits for,
- * plus how many are already in the requirement checkout.
- */
-export function requirementTickets(tickets) {
-  const rows = ticketList(tickets).map((ticket) => ({
-    ticketId: ticket.ticketId,
-    title: ticket.title,
-    state: ticket.state,
-    label: TICKET_STATE_LABELS[ticket.state] ?? ticket.state,
-    dependsOn: Array.isArray(ticket.dependsOn) ? ticket.dependsOn : []
-  }));
-  return { rows, merged: rows.filter((row) => row.state === "merged").length };
-}
-
 function lastReview(reviews) {
   return Array.isArray(reviews) && reviews.length ? reviews.at(-1) : undefined;
 }
@@ -115,11 +74,8 @@ function mergedOperation(merges) {
  * a merge only happens after that acceptance. Checks are commands such as
  * `npm test` that do not map onto individual criteria, so they never tick one.
  */
-function criteriaMet({ reviews, merges, tickets }) {
+function criteriaMet({ reviews, merges }) {
   if (mergedOperation(merges)) return true;
-  // A ticket's passed review covers that ticket, not the whole requirement.
-  if (ticketList(tickets).length)
-    return allTicketsIn(tickets) && finalReview(tickets, reviews)?.state === "passed";
   return lastReview(reviews)?.state === "passed";
 }
 
@@ -148,21 +104,10 @@ function workStage(input) {
     return board?.state === "pending_release" ? "release" : "merged";
   if (Array.isArray(merges) && merges.some((entry) => ["waiting", "applying"].includes(entry?.state)))
     return "merge";
-  const tickets = ticketList(input.tickets);
-  if (tickets.length) {
-    // The phase is the requirement's, not one ticket's: it stays in development
-    // until every ticket is written, so finishing a ticket never moves it back.
-    // A fix asked for, by a ticket's review or the final one, comes first.
-    const final = finalReview(tickets, reviews);
-    if (tickets.some((ticket) => ticket?.state === "rework") || final?.state === "failed") return "rework";
-    if (countIn(tickets, DEVELOPED) < tickets.length) return "development";
-    if (!allTicketsIn(tickets) || final?.state !== "passed") return "review";
-    return "merge";
-  }
   if (review?.state === "failed") return "rework";
   if (review?.state === "in_review") return "review";
-  // A self-checked channel records the plan instead of an independent review.
-  if (development) return plan?.channel === "self" ? "review" : "development";
+  if (review?.state === "passed") return "merge";
+  if (development) return plan?.channel === "self" ? "merge" : "development";
   if (board?.state === "pending") return "pending";
   if (requirement) return "requirement";
   return "pending";
@@ -219,8 +164,6 @@ function roleAgent(roles, role) {
 }
 
 function executorLabel(input) {
-  const tickets = ticketList(input.tickets);
-  const assigned = tickets.filter((ticket) => ["in_progress", "rework"].includes(ticket.state));
   const live = (input.agents || []).filter(
     (agent) =>
       input.development?.developmentId &&
@@ -228,19 +171,10 @@ function executorLabel(input) {
       agent.role === "executor" &&
       agent.status === "running"
   );
-  const executors = new Set(
-    [...live.map((agent) => agent.agentId), ...assigned.map((ticket) => ticket.work?.agentId)].filter(Boolean)
-  );
+  const executors = new Set(live.map((agent) => agent.agentId).filter(Boolean));
   if (executors.size) return `Executor ${[...executors].map(agentDisplayName).join("、")}`;
-  // A ticket held without an Executor call is one Main writes itself.
-  if (assigned.some((ticket) => ticket.work && !ticket.work.callId)) return "Main";
-  const review = lastReview(input.reviews);
-  const agentId = roleAgent(input.roles, "executor") ?? review?.author?.agentId;
+  const agentId = roleAgent(input.roles, "executor");
   if (agentId) return `Executor ${agentDisplayName(agentId)}`;
-  const previous =
-    tickets.filter((ticket) => ticket.work && ticket.state !== "merged").at(-1) ??
-    tickets.findLast((ticket) => ticket.work);
-  if (previous) return previous.work.agentId ? `Executor ${agentDisplayName(previous.work.agentId)}` : "Main";
   // Before a delegated Executor is recorded, the session's own Main does the work.
   return input.development ? "Main" : "";
 }
@@ -264,19 +198,10 @@ export function requirementSteps(input = {}) {
   const development = input.development;
   const review = lastReview(input.reviews);
   const merged = mergedOperation(input.merges);
-  const tickets = ticketList(input.tickets);
-  const reviewed =
-    (tickets.length
-      ? allTicketsIn(tickets) && finalReview(tickets, input.reviews)?.state === "passed"
-      : review?.state === "passed") ||
-    input.plan?.channel === "self" ||
-    Boolean(merged) ||
-    input.delivery?.state === "synced" ||
-    Boolean(input.delivery);
+  const reviewed = review?.state === "passed";
   const reached = {
     requirement: Boolean(input.requirement) || Boolean(development),
-    development:
-      Boolean(development) && stage !== "development" && countIn(tickets, DEVELOPED) === tickets.length,
+    development: Boolean(development) && stage !== "development",
     review: reviewed,
     merge: Boolean(merged) || stage === "merged" || stage === "release" || stage === "delivered",
     delivery: stage === "delivered"
@@ -296,22 +221,12 @@ export function requirementSteps(input = {}) {
     merge: merged?.targetBranch ?? input.delivery?.targetBranch ?? development?.baseline?.branch ?? "",
     delivery: ""
   };
-  // With several tickets, development and review are rings cut one piece per
-  // ticket; a piece turns green as its ticket is written or passes review.
-  const segments =
-    tickets.length > 1
-      ? {
-          development: { done: countIn(tickets, DEVELOPED), total: tickets.length },
-          review: { done: countIn(tickets, REVIEWED), total: tickets.length }
-        }
-      : {};
-  return STEPS.map((step) => {
+  return STEPS.filter((step) => step.id !== "review" || review).map((step) => {
     const done = reached[step.id];
     const current = currentStep === step.id;
     return {
       id: step.id,
       label: step.label,
-      ...(segments[step.id] ? { segments: segments[step.id] } : {}),
       state:
         current && !withdrawn
           ? stage === "rework" && step.id === "review"

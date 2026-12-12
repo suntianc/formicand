@@ -6,11 +6,11 @@ metadata:
   summary-en: Write documents and skills for agents
 ---
 
-<!-- Adapted from mattpocock/skills (MIT), skills/productivity/writing-for-agents at abeeaf9. Changes: the skill mechanics follow Formicand, where every skill is model-invoked and task-routing is the router. -->
+<!-- Adapted from mattpocock/skills (MIT), skills/productivity/writing-for-agents at abeeaf9. Changes: the skill mechanics follow Formicand, where every skill is model-invoked. -->
 
 Reference for writing any document an agent consumes: a skill, an `AGENTS.md` / `CLAUDE.md`, a doc reached by a pointer. The packaging differs; the writing does not: the same levers make each one predictable, since the agent takes the same _process_ every run rather than producing the same output.
 
-When the document you're writing is a skill, read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for where a skill lives, its frontmatter, invocation, and the router.
+When the document you're writing is a skill, read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for where a skill lives, its frontmatter and invocation.
 
 ## Context pointers
 

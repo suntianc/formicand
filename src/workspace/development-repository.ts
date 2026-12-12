@@ -1,6 +1,4 @@
 import {
-  ALIAS_LIMIT,
-  ledgerAlias,
   ledgerIdentifier,
   ledgerProjectId,
   ledgerRevision,
@@ -9,21 +7,12 @@ import {
   ProjectDataNotFoundError
 } from "../domain/project-ledger.js";
 import {
-  applyTicketWrite,
-  checkTicketSet,
-  storedTickets,
-  type TicketSet,
-  type TicketWrite
-} from "../domain/development-ticket.js";
-import {
   DevelopmentExistsError,
   developmentBaseline,
   developmentCompletionCriteria,
   developmentGoal,
   developmentIdentifier,
-  developmentNotActive,
   developmentReason,
-  developmentRoute,
   developmentStatus,
   developmentWorkspace,
   type DevelopmentRecord,
@@ -31,24 +20,15 @@ import {
 } from "../domain/project-development.js";
 import { id, now } from "../domain/types.js";
 import type { SqlTransaction } from "../storage/project-data/database.js";
-import { lookupRequirements, type LookupEntry } from "../domain/ledger-lookup.js";
 
 import type { DevelopmentCreate, DevelopmentUpdate, RequirementUpdate } from "./project-data-gateway.js";
 import type { RequirementRow } from "./project-ledger-repository.js";
 import type { ProjectBoardRepository } from "./project-board.js";
-import { storedJson } from "./project-data-json.js";
+import { storedArray } from "./project-data-json.js";
 
 interface DevelopmentLedger {
   requireProject(projectId: string): Promise<unknown>;
   requireRequirement(projectId: string, requirementId: string): Promise<RequirementRow>;
-  lookupEntries(projectId: string): Promise<LookupEntry[]>;
-  insertAlias(
-    projectId: string,
-    requirementId: string,
-    alias: string,
-    developmentId: string,
-    timestamp: string
-  ): Promise<void>;
   updateRequirement(projectId: string, requirementId: string, input: RequirementUpdate): Promise<unknown>;
   board(): ProjectBoardRepository;
 }
@@ -59,7 +39,7 @@ interface DevelopmentRow {
   requirement_id: string;
   goal: string;
   completion_criteria: string;
-  route: string;
+  unintegrated_workspaces: string;
   status: string;
   status_reason: string | null;
   continues_development_id: string | null;
@@ -85,24 +65,12 @@ interface DevelopmentWorkspaceRow {
   created_at: string;
   updated_at: string;
 }
-interface TicketSetRow {
-  project_id: string;
-  development_id: string;
-  tickets: string;
-  revision: number;
-  created_at: string;
-  updated_at: string;
+function recoveredWorkspaces(value: string) {
+  const paths = storedArray(value, "未并入的副本");
+  if (!paths.every((path): path is string => typeof path === "string"))
+    throw new ProjectDataInvalidError("未并入的副本路径已损坏");
+  return paths.length ? { unintegratedWorkspaces: paths } : {};
 }
-function ticketSetOf(row: TicketSetRow): TicketSet {
-  return {
-    projectId: row.project_id,
-    developmentId: row.development_id,
-    revision: Number(row.revision),
-    tickets: storedTickets(storedJson(row.tickets, "票记录")),
-    updatedAt: row.updated_at
-  };
-}
-
 function criteriaOf(raw: string): string[] {
   let value: unknown;
   try {
@@ -121,7 +89,7 @@ function developmentOf(row: DevelopmentRow, workspace?: DevelopmentWorkspace): D
     requirementTitle: row.requirement_title ?? "",
     goal: row.goal,
     completionCriteria: criteriaOf(row.completion_criteria),
-    route: developmentRoute(row.route),
+    ...recoveredWorkspaces(row.unintegrated_workspaces),
     status: developmentStatus(row.status),
     ...(row.status_reason ? { reason: row.status_reason } : {}),
     ...(row.continues_development_id ? { continues: row.continues_development_id } : {}),
@@ -155,7 +123,7 @@ export class DevelopmentRepository {
   ) {}
 
   /**
-   * One development record per requirement: the goal, criteria, route and
+   * One development record per requirement: the goal, criteria and
    * baseline the Main agreed before any checkout exists.
    */
   async createDevelopment(projectIdValue: unknown, input: DevelopmentCreate): Promise<DevelopmentRecord> {
@@ -183,7 +151,6 @@ export class DevelopmentRepository {
       );
     const goal = developmentGoal(input.goal);
     const completionCriteria = developmentCompletionCriteria(input.completionCriteria);
-    const route = developmentRoute(input.route);
     const baseline = developmentBaseline(input.baseline);
     const sessionId =
       input.sessionId === undefined || input.sessionId === null
@@ -193,8 +160,6 @@ export class DevelopmentRepository {
       input.taskId === undefined || input.taskId === null
         ? undefined
         : ledgerIdentifier(input.taskId, "Task ID");
-    const request =
-      input.request === undefined || input.request === null ? undefined : ledgerAlias(input.request);
     const timestamp = now();
     const developmentId = id("development");
     // Picking up a withdrawn development brings its retired feature back.
@@ -206,17 +171,16 @@ export class DevelopmentRepository {
       });
     await this.transaction.execute(
       `INSERT INTO project_data_developments
-         (project_id, development_id, requirement_id, goal, completion_criteria, route, status,
+         (project_id, development_id, requirement_id, goal, completion_criteria, status,
           continues_development_id, revision, baseline_branch, baseline_commit, session_id, task_id,
           created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         projectId,
         developmentId,
         requirementId,
         goal,
         JSON.stringify(completionCriteria),
-        route,
         "active",
         continues ?? null,
         1,
@@ -228,32 +192,10 @@ export class DevelopmentRepository {
         timestamp
       ]
     );
-    if (request) await this.learnAlias(projectId, requirementId, developmentId, request, timestamp);
     return developmentOf(await this.requireDevelopment(projectId, developmentId));
   }
 
-  /**
-   * Keep the user's words as an alias of the feature when lookup would not
-   * have put this requirement first with confidence, so the same words find it
-   * next time. The alias names the development it came from.
-   */
-  private async learnAlias(
-    projectId: string,
-    requirementId: string,
-    developmentId: string,
-    request: string,
-    timestamp: string
-  ): Promise<void> {
-    const entries = await this.ledger.lookupEntries(projectId);
-    const result = lookupRequirements(entries, request);
-    if (result.verdict === "likely" && result.candidates[0]?.requirementId === requirementId) return;
-    const entry = entries.find((item) => item.requirementId === requirementId)!;
-    const known = [entry.title, ...entry.aliases].map((text) => text.toLowerCase());
-    if (known.includes(request.toLowerCase()) || entry.aliases.length >= ALIAS_LIMIT) return;
-    await this.ledger.insertAlias(projectId, requirementId, request, developmentId, timestamp);
-  }
-
-  /** A newer revision replaces goal, criteria or route; a stale one is refused. */
+  /** A newer revision replaces goal, or criteria; a stale one is refused. */
   async updateDevelopment(
     projectIdValue: unknown,
     developmentIdValue: unknown,
@@ -288,7 +230,7 @@ export class DevelopmentRepository {
     if (
       current.status === "paused" &&
       status !== "withdrawn" &&
-      (input.goal !== undefined || input.completionCriteria !== undefined || input.route !== undefined)
+      (input.goal !== undefined || input.completionCriteria !== undefined)
     )
       throw new ProjectDataConflictError("这次开发已暂停，先 resume 再改", undefined, "development_paused");
     const reason =
@@ -314,20 +256,16 @@ export class DevelopmentRepository {
       input.completionCriteria === undefined
         ? criteriaOf(current.completion_criteria)
         : developmentCompletionCriteria(input.completionCriteria);
-    const route = input.route === undefined ? developmentRoute(current.route) : developmentRoute(input.route);
-    if (route !== current.route)
-      checkTicketSet((await this.tickets(projectId, developmentId)).tickets, route);
     const revision = expectedRevision + 1;
     const timestamp = now();
     const changed = await this.transaction.execute(
       `UPDATE project_data_developments
-          SET goal = ?, completion_criteria = ?, route = ?, status = ?, status_reason = ?, revision = ?,
+          SET goal = ?, completion_criteria = ?, status = ?, status_reason = ?, revision = ?,
               updated_at = ?
         WHERE project_id = ? AND development_id = ? AND revision = ?`,
       [
         goal,
         JSON.stringify(completionCriteria),
-        route,
         status,
         reason,
         revision,
@@ -493,79 +431,6 @@ export class DevelopmentRepository {
         ]
       );
     return this.getDevelopment(projectId, developmentId, workspace.backendId);
-  }
-
-  async ticketSets(projectId: unknown, ids: string[]): Promise<TicketSet[]> {
-    const project = ledgerProjectId(projectId);
-    const result: TicketSet[] = [];
-    for (let index = 0; index < ids.length; index += 250) {
-      const batch = ids.slice(index, index + 250);
-      const rows = await this.transaction.query<TicketSetRow>(
-        `SELECT * FROM project_data_development_tickets WHERE project_id = ? AND development_id IN (${batch.map(() => "?").join(",")})`,
-        [project, ...batch]
-      );
-      result.push(...rows.map(ticketSetOf));
-    }
-    return result;
-  }
-
-  async tickets(projectIdValue: unknown, developmentIdValue: unknown): Promise<TicketSet> {
-    const projectId = ledgerProjectId(projectIdValue);
-    const developmentId = developmentIdentifier(developmentIdValue, "开发记录 ID");
-    await this.requireDevelopment(projectId, developmentId);
-    const rows = await this.transaction.query<TicketSetRow>(
-      `SELECT * FROM project_data_development_tickets WHERE project_id = ? AND development_id = ?`,
-      [projectId, developmentId]
-    );
-    const row = rows.at(0);
-    if (!row) return { projectId, developmentId, revision: 0, tickets: [] };
-    return ticketSetOf(row);
-  }
-
-  /** Apply one ticket write against the development's current route; a dry run stores nothing. */
-  async writeTickets(
-    projectIdValue: unknown,
-    developmentIdValue: unknown,
-    write: TicketWrite
-  ): Promise<TicketSet> {
-    const projectId = ledgerProjectId(projectIdValue);
-    const developmentId = developmentIdentifier(developmentIdValue, "开发记录 ID");
-    const development = await this.requireDevelopment(projectId, developmentId);
-    // Main's writes and an Executor's start are new work; a review or verdict
-    // already under way may still land on a paused development.
-    const status = developmentStatus(development.status);
-    if (status !== "active" && ["propose", "confirm", "revise", "start"].includes(write.op))
-      throw new ProjectDataConflictError(
-        developmentNotActive(status),
-        undefined,
-        status === "paused" ? "development_paused" : "development_closed"
-      );
-    const current = await this.tickets(projectId, developmentId);
-    const timestamp = now();
-    const next = applyTicketWrite(current, write, developmentRoute(development.route), timestamp);
-    if (next === current || ("dryRun" in write && write.dryRun)) return next;
-    const tickets = JSON.stringify(next.tickets);
-    if (current.revision === 0)
-      await this.transaction.execute(
-        `INSERT INTO project_data_development_tickets
-           (project_id, development_id, tickets, revision, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [projectId, developmentId, tickets, next.revision, timestamp, timestamp]
-      );
-    else {
-      const changed = await this.transaction.execute(
-        `UPDATE project_data_development_tickets SET tickets = ?, revision = ?, updated_at = ?
-          WHERE project_id = ? AND development_id = ? AND revision = ?`,
-        [tickets, next.revision, timestamp, projectId, developmentId, current.revision]
-      );
-      if (changed !== 1)
-        throw new ProjectDataConflictError(
-          "票已被另一写入更新，请重新读取",
-          undefined,
-          "ticket_revision_conflict"
-        );
-    }
-    return this.tickets(projectId, developmentId);
   }
 
   private async developmentByRequirement(

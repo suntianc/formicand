@@ -7,8 +7,7 @@ import {
   foldedRows,
   phaseMarkup,
   sectionHead,
-  shortCommit,
-  ticketsMarkup
+  shortCommit
 } from "./requirement-sections.js";
 
 /**
@@ -17,27 +16,11 @@ import {
  * read-only, so the change lists files without opening a diff or a file.
  */
 
-const ROUTE_LABELS = { quick: "快速", direct: "直接", full: "Full" };
 const REVIEW_LABEL = {
   in_review: "审查中",
   passed: "独立审查通过",
   failed: "审查未通过",
   drifted: "候选已变化"
-};
-const FINDING_LABEL = {
-  open: "待处理",
-  suggestion: "建议",
-  fix_claimed: "已声明修复",
-  fixed: "已修复",
-  reopened: "未修好",
-  dismissed: "已放行"
-};
-const DISMISS_LABEL = { false_positive: "误报", out_of_scope: "范围外", deferred: "推迟", other: "其他" };
-const APPROACH_LABEL = {
-  fresh_executor: "换执行者",
-  revised_ticket: "改票",
-  new_plan: "重新规划",
-  deliver_partial: "先交付已完成部分"
 };
 const LEDGER_STATUS = { active: "在用", retired: "停用" };
 const DEVELOPMENT_STATUS = { active: "进行中", paused: "已暂停", merged: "已合入", withdrawn: "已撤回" };
@@ -48,8 +31,6 @@ const section = (name, inner) => `<section class="rp-section" data-or-section="$
 function tagValues(row) {
   const values = [];
   if (row.source) values.push(ui(row.source));
-  const route = row.view?.development?.route;
-  if (route) values.push(ui(ROUTE_LABELS[route] ?? route));
   return values;
 }
 
@@ -94,55 +75,16 @@ function reviewSection(row, unfolded) {
   const review = [...(row.facts.reviews ?? [])].at(-1);
   if (!review) return "";
   const findings = review.findings ?? [];
-  const report = row.view?.reviewReport ?? { dismissed: [], approaches: [], suggestions: [] };
-  const where = (entry) => (entry.ticketId ? `${entry.ticketId} · ` : "");
   const item = (state, title, label, detail) =>
     `<li data-finding-state="${esc(state)}"${detail ? ` title="${esc(detail)}"` : ""}><span class="or-finding-title">${esc(
       title
     )}</span><span class="rp-spacer"></span><span class="or-finding-state">${esc(ui(label))}</span></li>`;
-  const items = [
-    ...findings
-      .filter((finding) => finding.blocking !== false)
-      .map((finding) =>
-        item(
-          finding.state,
-          finding.title,
-          FINDING_LABEL[finding.state] ?? finding.state,
-          finding.ruling?.basis
-        )
-      ),
-    ...report.approaches.map((entry) =>
-      item(
-        "approach",
-        `${where(entry)}${ui(APPROACH_LABEL[entry.kind] ?? entry.kind)}`,
-        "换办法",
-        entry.basis
-      )
-    ),
-    ...report.dismissed
-      .filter((entry) => entry.reviewId !== review.reviewId)
-      .map((entry) =>
-        item(
-          "dismissed",
-          `${where(entry)}${entry.title}`,
-          DISMISS_LABEL[entry.category] ?? entry.category,
-          entry.basis
-        )
-      ),
-    ...report.suggestions.map((entry) =>
-      item(
-        entry.picked ? "fix_claimed" : "suggestion",
-        `${where(entry)}${entry.title}`,
-        entry.picked ? "已采纳" : "建议",
-        entry.location
-      )
-    )
-  ];
-  const counts = [
-    report.dismissed.length ? ui`放行 ${report.dismissed.length}` : "",
-    report.approaches.length ? ui`换办法 ${report.approaches.length}` : "",
-    report.suggestions.length ? ui`建议 ${report.suggestions.length}` : ""
-  ].filter(Boolean);
+  const items = findings.map((finding) =>
+    finding.blocking === false
+      ? item("suggestion", finding.title, "建议", finding.location)
+      : item("open", finding.title, "必须修", finding.location)
+  );
+  const counts = [review.verdict?.summary].filter(Boolean);
   const open = unfolded.has("review");
   const conclusion = `${icon("shield-check")}<span class="or-review-text">${esc(
     ui(REVIEW_LABEL[review.state] ?? review.state)
@@ -244,10 +186,7 @@ export function requirementDetailMarkup(row, entry, unfolded = new Set()) {
     row.progress.criteria,
     unfolded,
     ' data-or-section="criteria"'
-  )}${ticketsMarkup(row.facts.tickets, { order: true, attributes: ' data-or-section="tickets"' })}${reviewSection(
-    row,
-    unfolded
-  )}${changesMarkup({
+  )}${reviewSection(row, unfolded)}${changesMarkup({
     files: row.view?.diff?.files ?? [],
     commit: shortCommit(row.view?.diff?.candidateCommit),
     unfolded,

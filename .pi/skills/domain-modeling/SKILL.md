@@ -46,9 +46,9 @@ Create files lazily: only when you have something to write. If no `GLOSSARY.md` 
 
 ## Where to write them
 
-- During a requirement, write `GLOSSARY.md` and ADRs in the development record's checkout, never the user's working tree, and commit them before the first ticket starts, so every Executor and Reviewer starts from a version that has them. Terms and decisions settled before the record exists are written there as soon as it does.
+- During a requirement, write `GLOSSARY.md` and ADRs in the development record's checkout, never the user's working tree. Terms and decisions settled before the record exists are written there as soon as it does.
 - Outside a requirement, write them in the project as the user asks.
-- An Executor or Reviewer only reads them. An ADR is a decision the user made earlier: an Executor that cannot do its ticket without contradicting one asks Main with `ask_main`, naming the ADR; a Reviewer reports a violation as a blocking finding with the `project_rule` basis.
+- An Executor or Reviewer only reads them. An ADR is a decision the user made earlier: an Executor that cannot complete its assignment without contradicting one asks Main with `ask_main`, naming the ADR; a Reviewer reports a violation as a blocking finding with the `project_rule` basis.
 
 ## During the session
 

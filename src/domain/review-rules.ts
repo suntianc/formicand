@@ -57,7 +57,7 @@ export function independentReviewReason(rules: ReviewRule[], changed: string[]):
   const hits = rules.flatMap((rule) => {
     const files = changed.filter((file) => covers(rule.path, file));
     return files.length
-      ? [`${rule.path}（${rule.reason || "AGENTS.md 独立审查表"}）：${files.slice(0, 5).join("、")}`]
+      ? [`${rule.path}（${rule.reason || "AGENTS.md 独立审查表"}）：${files.join("、")}`]
       : [];
   });
   return hits.length ? hits.join("；") : undefined;

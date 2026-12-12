@@ -151,7 +151,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "call_subagent",
     label: "Call Subagent",
     description:
-      "Delegate one work item to a collaborator. It returns a callId at once; the item runs in the background and its result arrives later as a callback message.",
+      "Delegate one independently checkable result. Give the goal, scope, inputs and what to return. Avoid duplicate work and edits to the same file. Check the evidence even when the collaborator succeeds. Answer questions promptly with send_subagent_message using callId and questionId. call_subagent returns a callId at once; the item runs in the background and its result arrives later as a callback message.",
     promptSnippet: "Delegate a concrete task",
     promptGuidelines: [
       "Send independent items together in one turn; use dependsOn only when an item needs an earlier one's result.",
@@ -196,22 +196,15 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
               "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory."
           })
         ),
-        ticketId: Type.Optional(
-          Type.String({
-            description:
-              "With developmentId: the confirmed ticket this Executor implements. Its scope, acceptance criteria, what must keep working and what is out of scope are written into the task; add only the background. A continuation keeps the original's ticket."
-          })
-        ),
         continueCallId: Type.Optional(
           Type.String({
-            description:
-              "Rework by continuing this Run's finished Executor call: same agent identity, checkpoint history and checkout, with this task appended as the next turn. The finished call stays finished; this creates one new call instead of repeating it."
+            description: "Continue a finished Executor call in this Run with the same session and checkout."
           })
         ),
         reviewId: Type.Optional(
           Type.String({
             description:
-              "role=reviewer: the frozen review this Reviewer examines; needed when several are frozen. With continueCallId: the review whose findings this rework answers, recorded on the new call; the program appends how to answer it (reproduce, fix the cause, check the change)."
+              "The frozen candidate for role=reviewer. Use the reviewId returned by freeze_candidate."
           })
         ),
         profileId: Type.Optional(
@@ -250,8 +243,8 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         : [];
       const continueCallId = typeof params.continueCallId === "string" ? params.continueCallId.trim() : "";
       const requestedReview = typeof params.reviewId === "string" ? params.reviewId.trim() : "";
-      if (requestedReview && !continueCallId && role !== "reviewer")
-        throw new Error("reviewId 只能用于 Reviewer（审查哪一份冻结候选）或与 continueCallId 一起用于返修");
+      if (requestedReview && (continueCallId || (role !== "reviewer" && !params.agent)))
+        throw new Error("reviewId 只能用于独立审查");
       // Main asks for a work item and the backend owns the process:
       // registration, dependencies, checkout, role connection and settlement
       // all happen there.
@@ -266,9 +259,6 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           : {}),
         ...(continueCallId ? { continueCallId } : {}),
         ...(requestedReview ? { reviewId: requestedReview } : {}),
-        ...(typeof params.ticketId === "string" && params.ticketId.trim()
-          ? { ticketId: params.ticketId.trim() }
-          : {}),
         ...(params.attachments === undefined ? {} : { attachments: [...new Set(params.attachments)] }),
         ...(typeof params.profileId === "string" && params.profileId.trim()
           ? { profileId: params.profileId.trim() }
@@ -287,7 +277,6 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         ...(accepted.developmentId
           ? { developmentId: accepted.developmentId, workspace: accepted.workspace }
           : {}),
-        ...(accepted.ticketId ? { ticketId: accepted.ticketId } : {}),
         ...(accepted.continuedFrom ? { continuedFrom: accepted.continuedFrom } : {}),
         ...(Array.isArray(accepted.dependsOn) ? { dependsOn: accepted.dependsOn } : {})
       };

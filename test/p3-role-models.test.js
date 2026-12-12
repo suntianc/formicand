@@ -346,15 +346,7 @@ test("a project's built-in settings win field by field over the host's, and effo
   assert.equal(host.model, "model-a");
   assert.equal(host.thinkingLevel, "medium");
   assert.deepEqual(builtinAgentSettings(config, "executor"), {
-    skills: [
-      "implement",
-      "tdd",
-      "diagnosing-bugs",
-      "code-review",
-      "domain-modeling",
-      "codebase-design",
-      "computer-use"
-    ],
+    skills: ["domain-modeling", "codebase-design", "computer-use"],
     mcp: ["db"],
     prompt: "先跑测试"
   });
@@ -381,7 +373,7 @@ test("a project's built-in settings win field by field over the host's, and effo
   // no server and only the bundled skills its work uses.
   assert.deepEqual(builtinAgentSettings(config, "main"), { skills: "all", mcp: "all", prompt: "" });
   assert.deepEqual(builtinAgentSettings(config, "reviewer"), {
-    skills: ["code-review", "domain-modeling", "codebase-design", "computer-use"],
+    skills: ["domain-modeling", "codebase-design", "computer-use"],
     mcp: [],
     prompt: ""
   });

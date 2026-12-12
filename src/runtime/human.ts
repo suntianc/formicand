@@ -29,19 +29,6 @@ export interface AgentProposal {
   definition: AgentDefinition;
 }
 
-/** Tickets Main wants frozen, or a change to a frozen ticket; see the project_development tool. */
-export interface TicketsProposal {
-  kind: "tickets";
-  action: "propose" | "revise";
-  developmentId: string;
-  requirementTitle: string;
-  tickets: Record<string, unknown>[];
-  expectedRevision?: number;
-  changes?: Record<string, unknown>;
-  previous?: Record<string, unknown>;
-  reason?: string;
-}
-
 /** Skills Main wants to install from a folder or a Git repository; see the install_skill tool. */
 export interface SkillProposal {
   kind: "skill";
@@ -105,7 +92,7 @@ export interface McpOutcome {
 }
 
 export type HumanProposal =
-  AgentProposal | TicketsProposal | SkillProposal | SkillRemovalProposal | McpProposal | McpRemovalProposal;
+  AgentProposal | SkillProposal | SkillRemovalProposal | McpProposal | McpRemovalProposal;
 
 /** One question with its choices. */
 export interface HumanQuestion {

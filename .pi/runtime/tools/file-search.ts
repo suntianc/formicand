@@ -43,10 +43,20 @@ function output(text: string, details: SearchDetails) {
   };
 }
 
-export function registerSearchTools(pi: ExtensionAPI, cwd: string): void {
-  const index = new IndexedFileSearch(resolve(cwd));
-  const find = createFindToolDefinition(cwd);
-  const grep = createGrepToolDefinition(cwd);
+export function registerSearchTools(pi: ExtensionAPI, initial: string, directory = () => initial): void {
+  let root = resolve(initial);
+  let index = new IndexedFileSearch(root);
+  async function search(cwd: string) {
+    if (root !== cwd) {
+      const previous = index;
+      root = cwd;
+      index = new IndexedFileSearch(root);
+      await previous.close();
+    }
+    return index;
+  }
+  const find = createFindToolDefinition(initial);
+  const grep = createGrepToolDefinition(initial);
   pi.on("session_shutdown", () => index.close());
   pi.registerTool({
     ...find,
@@ -56,6 +66,7 @@ export function registerSearchTools(pi: ExtensionAPI, cwd: string): void {
       pattern: Type.String({ description: "Fuzzy filename, exact path, or glob such as './src/*.ts'." })
     }),
     async execute(_id, params, signal) {
+      const cwd = directory();
       const pattern = assertPattern(params.pattern);
       const limit = resultLimit(params.limit, 1000);
       if (
@@ -67,7 +78,7 @@ export function registerSearchTools(pi: ExtensionAPI, cwd: string): void {
         const body = result.paths.join("\n") || "No files found matching pattern";
         return output(body, result.limitReached ? { resultLimitReached: limit } : {});
       }
-      const result = await index.names(pattern, limit, params.path, signal);
+      const result = await (await search(cwd)).names(pattern, limit, params.path, signal);
       return output(
         result.paths.join("\n") || "No files found matching pattern",
         result.truncated ? { resultLimitReached: limit } : {}
@@ -92,6 +103,7 @@ export function registerSearchTools(pi: ExtensionAPI, cwd: string): void {
       )
     }),
     async execute(_id, params, signal) {
+      const cwd = directory();
       const pattern = assertPattern(params.pattern);
       const limit = resultLimit(params.limit, 100);
       const disk =
@@ -116,7 +128,7 @@ export function registerSearchTools(pi: ExtensionAPI, cwd: string): void {
           ...(result.skippedFiles.length ? { skippedFiles: result.skippedFiles } : {})
         });
       }
-      const result = await index.content(pattern, limit, params.path, signal);
+      const result = await (await search(cwd)).content(pattern, limit, params.path, signal);
       return output(result.text, {
         ...(result.truncated ? { matchLimitReached: limit } : {}),
         ...(result.linesTruncated ? { linesTruncated: true } : {})

@@ -1,5 +1,5 @@
 import { access, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, basename } from "node:path";
 import type { DevelopmentRecord } from "../domain/project-development.js";
 import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
 import { withFileLock } from "../storage/file-lock.js";
@@ -65,14 +65,16 @@ export function createDevelopmentSiteCleanup({
     );
   }
 
-  /** Work-item checkout names: dispatched items by call, Main's own tickets by prefix. */
+  /** Work-item checkout names: dispatched items by call, legacy checkouts by prefix. */
   async function workItemNames(record: DevelopmentRecord, repository: string, calls: string[]) {
     const prefix = `main-${record.developmentId}-`;
     const present = (await names(workItemsRoot)).filter((name) => name.startsWith(prefix));
     const branched = (await appBranches(repository, [`${WORK_BRANCH}${prefix}`])).map((branch) =>
       branch.slice(WORK_BRANCH.length)
     );
-    return [...new Set([...calls, ...present, ...branched])].filter((name) => SITE_NAME.test(name));
+    return [...new Set([...calls, ...present, ...branched])].filter(
+      (name) => SITE_NAME.test(name) && !record.unintegratedWorkspaces?.includes(join(workItemsRoot, name))
+    );
   }
 
   async function removeClosed(
@@ -86,7 +88,7 @@ export function createDevelopmentSiteCleanup({
     const directory = join(ports.developmentRoot, record.developmentId);
     const branch = `${DEVELOPMENT_BRANCH}${record.developmentId}`;
     if (workspace.state === "removed" && !listed.includes(branch) && !(await exists(directory))) return;
-    // The requirement checkout's lock: a ticket integration still checking holds it.
+    // The requirement checkout's lock: integration may still hold it.
     await withFileLock(directory, async () => {
       const items = await itemsOf(record);
       if (items.some((item) => !item.finished)) return;
@@ -125,7 +127,9 @@ export function createDevelopmentSiteCleanup({
   ) {
     const kept = new Set<string>();
     const keptPrefixes: string[] = [];
-    for (const record of developments.filter(open)) {
+    for (const record of developments) {
+      for (const path of record.unintegratedWorkspaces ?? []) kept.add(WORK_BRANCH + basename(path));
+      if (!open(record)) continue;
       kept.add(`${DEVELOPMENT_BRANCH}${record.developmentId}`);
       keptPrefixes.push(`${WORK_BRANCH}main-${record.developmentId}-`);
       for (const item of await itemsOf(record)) kept.add(`${WORK_BRANCH}${item.callId}`);

@@ -12,13 +12,11 @@ import {
   criteriaMarkup,
   foldRow,
   phaseMarkup,
-  shortCommit,
-  ticketsMarkup
+  shortCommit
 } from "./requirement-sections.js";
 import { escapeHtml as esc } from "../ui/html.js";
 
 const SOURCE_LABELS = { internal: "内部", external: "外部", legacy: "遗留" };
-const ROUTE_LABELS = { quick: "快速", direct: "直接", full: "Full" };
 const REFRESH_MS = 4_000;
 
 const enc = encodeURIComponent;
@@ -192,7 +190,6 @@ export function createRequirementPanel({
       delivery: view?.delivery,
       roles: view?.roles,
       agents: state.detail?.progress?.agents,
-      tickets: view?.tickets,
       waitingForReply: (state.detail?.humanRequests || []).some((request) => request.status === "pending")
     });
   }
@@ -203,8 +200,6 @@ export function createRequirementPanel({
     const values = [];
     const source = requirement.source?.kind;
     if (source) values.push(ui(SOURCE_LABELS[source] ?? source));
-    const route = view?.development?.route;
-    if (route) values.push(ui(ROUTE_LABELS[route] ?? route));
     const owner = view?.board?.assignment;
     if (owner?.kind === "user") values.push(ui("归属 我"));
     else if (owner?.actorId) values.push(ui`归属 ${agentDisplayName(owner.actorId)}`);
@@ -306,7 +301,7 @@ export function createRequirementPanel({
       values.length
         ? `<div class="rp-tags">${values.map((value) => `<span class="rp-tag">${esc(value)}</span>`).join("")}</div>`
         : ""
-    }</div>${phaseMarkup(progress)}${criteriaMarkup(progress.criteria, unfolded)}${ticketsMarkup(loaded.view?.tickets)}${renderChanges(loaded.view)}${attachments}`;
+    }</div>${phaseMarkup(progress)}${criteriaMarkup(progress.criteria, unfolded)}${renderChanges(loaded.view)}${attachments}`;
   }
 
   function modelName() {
@@ -350,7 +345,6 @@ export function createRequirementPanel({
       0
     );
     const subagents = agents.filter((agent) => agent.agentId !== "main").length;
-    const reworks = (view?.reviews || []).reduce((count, review) => count + (review.reworks?.length || 0), 0);
     const usage = statistics?.usage;
     // Cache writes are input the provider billed while filling its cache.
     const split =
@@ -373,8 +367,7 @@ export function createRequirementPanel({
       largest,
       facts: [
         toolCalls ? ui("{count} 次工具调用").replace("{count}", String(toolCalls)) : "",
-        subagents ? ui("{count} 个子 Agent").replace("{count}", String(subagents)) : "",
-        reworks ? ui("{count} 次返修").replace("{count}", String(reworks)) : ""
+        subagents ? ui("{count} 个子 Agent").replace("{count}", String(subagents)) : ""
       ].filter(Boolean)
     };
   }
@@ -566,8 +559,6 @@ export function createRequirementPanel({
             loaded.view.reviews,
             loaded.view.merges,
             loaded.view.roles,
-            loaded.view.tickets,
-            loaded.view.development?.route,
             loaded.view.development?.status,
             loaded.view.development?.reason,
             loaded.view.board?.assignment

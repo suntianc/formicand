@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reviewBrief } from "../dist/src/domain/development-ticket.js";
 import { locationPath, parseReviewConclusion } from "../dist/src/runtime/subagent-review.js";
 
 const finding = (extra = {}) => ({
@@ -110,22 +109,4 @@ test("a re-review answers the previous round and blocks only on this round's cha
   );
   assert.equal(unfixed.ok, true, "an unfixed previous finding is reason enough to request changes");
   assert.equal(locationPath("src/export.ts:12:4"), "src/export.ts");
-});
-
-test("a re-review brief lists the previous round and the files changed since", () => {
-  const brief = reviewBrief({
-    goal: "export has a total row",
-    criteria: ["the last line is total"],
-    tickets: [],
-    rereview: {
-      previous: [
-        { findingId: "finding-1", title: "total row missing", location: "export.txt:3", detail: "body" }
-      ],
-      changedPaths: ["export.txt"]
-    }
-  });
-  assert.match(brief, /CC1 the last line is total/);
-  assert.match(brief, /re-review after a fix\. Do only three things/);
-  assert.match(brief, /finding-1 total row missing \(export.txt:3\): body/);
-  assert.match(brief, /Files changed this round:\n- export.txt/);
 });

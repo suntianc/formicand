@@ -80,7 +80,7 @@ async function readDirect(directory: string, owner: string, target: string) {
   return { directory, branch, commit, head, target };
 }
 
-async function directoryExists(directory: string) {
+export async function directoryExists(directory: string) {
   const stat = await lstat(directory).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
     throw e;
@@ -342,8 +342,6 @@ export function createDirectWorkspaceService(
       const site = await readDirect(directory, directory, target);
       const { commit } = site;
       if (input.action === "promote_direct") {
-        if (typeof input.request !== "string" || !input.request.trim())
-          throw new ProjectDataInvalidError("升级需要用户原话");
         if (!(await workingPreview(directory, commit)).files.length)
           throw new ProjectDataInvalidError("Direct 没有待交付的改动");
         const development = await promote(taskId, projectId, input, site);

@@ -15,6 +15,7 @@ import {
   mergeReasons,
   mergeState,
   mergeUpdate,
+  mergePaths,
   type DevelopmentMerge,
   type MergeCheck,
   type MergeCreate
@@ -61,6 +62,7 @@ interface MergeRow {
   combined_base: string | null;
   expected_target: string | null;
   merge_commit: string | null;
+  changed_paths: string | null;
   owner_started_at: string | null;
   detail: string | null;
   created_at: string;
@@ -95,6 +97,9 @@ function mergeOf(row: MergeRow): DevelopmentMerge {
     reasons: mergeReasons(storedArray(row.reasons, "合入原因")),
     ...(row.combined_base ? { combinedBase: row.combined_base } : {}),
     ...(row.expected_target ? { expectedTarget: row.expected_target } : {}),
+    ...(row.changed_paths !== null
+      ? { changedPaths: mergePaths(storedArray(row.changed_paths, "合入改动路径")) }
+      : {}),
     ...(row.merge_commit ? { mergeCommit: row.merge_commit } : {}),
     ...(row.owner_started_at ? { ownerStartedAt: row.owner_started_at } : {}),
     ...(row.detail ? { detail: row.detail } : {}),
@@ -238,6 +243,17 @@ export class DevelopmentMergeRepository {
     return mergeOf(await this.requireMerge(projectId, mergeId));
   }
 
+  async missingMergePaths(projectId: string) {
+    const rows = await this.transaction.query<{ merge_id: string; merge_commit: string; revision: number }>(
+      "SELECT merge_id,merge_commit,revision FROM project_data_development_merges WHERE project_id = ? AND state = 'merged' AND changed_paths IS NULL AND merge_commit IS NOT NULL",
+      [projectId]
+    );
+    return rows.map((row) => ({
+      mergeId: row.merge_id,
+      mergeCommit: row.merge_commit,
+      revision: Number(row.revision)
+    }));
+  }
   async queryMerges(projectIdValue: unknown, developmentIdValue?: unknown): Promise<DevelopmentMerge[]> {
     const projectId = ledgerProjectId(projectIdValue);
     await this.requireProject(projectId);
@@ -317,11 +333,19 @@ export class DevelopmentMergeRepository {
     const mergeId = ledgerIdentifier(mergeIdValue, "合入操作 ID");
     const current = await this.requireMerge(projectId, mergeId);
     const input = mergeUpdate(recordOf(inputValue));
+    if (current.state === "merged" && input.changedPaths !== undefined) {
+      // Indexing history never changes its timestamps or the delivery revision.
+      await this.transaction.execute(
+        "UPDATE project_data_development_merges SET changed_paths = ? WHERE project_id = ? AND merge_id = ? AND revision = ? AND changed_paths IS NULL",
+        [JSON.stringify(input.changedPaths), projectId, mergeId, input.expectedRevision]
+      );
+      return this.getMerge(projectId, mergeId);
+    }
     const timestamp = now();
     const changed = await this.transaction.execute(
       `UPDATE project_data_development_merges
           SET state = ?, revision = ?, checks = ?, reasons = ?, combined_base = ?,
-              expected_target = ?, merge_commit = ?, detail = ?, updated_at = ?
+              expected_target = ?, merge_commit = ?, changed_paths = ?, detail = ?, updated_at = ?
         WHERE project_id = ? AND merge_id = ? AND revision = ?`,
       [
         input.state ?? current.state,
@@ -331,6 +355,11 @@ export class DevelopmentMergeRepository {
         input.combinedBase === undefined ? current.combined_base : input.combinedBase,
         input.expectedTarget === undefined ? current.expected_target : input.expectedTarget,
         input.mergeCommit === undefined ? current.merge_commit : input.mergeCommit,
+        input.changedPaths !== undefined
+          ? JSON.stringify(input.changedPaths)
+          : input.mergeCommit !== undefined && input.mergeCommit !== current.merge_commit
+            ? null
+            : current.changed_paths,
         input.detail === undefined ? current.detail : input.detail,
         timestamp,
         projectId,

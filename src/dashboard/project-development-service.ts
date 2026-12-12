@@ -1,4 +1,9 @@
-import { createDirectWorkspaceService, transferPending } from "./direct-workspace-service.js";
+import {
+  createDirectWorkspaceService,
+  directDirectory,
+  directoryExists,
+  transferPending
+} from "./direct-workspace-service.js";
 import { briefReview } from "../runtime/project-development-tool.js";
 import { recordCheck, recoverChecks } from "./check-recovery.js";
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
@@ -7,7 +12,6 @@ import { conflict } from "./development-errors.js";
 import type { SubagentWorkItem } from "../runtime/progress.js";
 import type { WindowDevelopment } from "../runtime/session-handoff.js";
 import { type ReviewConclusion } from "../runtime/subagent-review.js";
-import { reviewBrief } from "../domain/development-ticket.js";
 import type {
   DevelopmentCreate,
   DevelopmentUpdate,
@@ -17,7 +21,6 @@ import { createDevelopmentMergeService } from "./project-development-merge-servi
 import { createDevelopmentWorkspaceService } from "./development-workspace-service.js";
 
 import { createDevelopmentReviewEvidenceService } from "./development-review-evidence-service.js";
-import { createDevelopmentTicketService } from "./development-ticket-service.js";
 import { createDevelopmentReviewStartService } from "./development-review-start-service.js";
 import { createDevelopmentReadinessService } from "./development-readiness-service.js";
 import { createDevelopmentMergeRequestService } from "./development-merge-request-service.js";
@@ -52,7 +55,8 @@ export interface WorkItemCallFact {
   workspace?: string;
   developmentId?: string;
   status: string;
-  continuationFrom?: string;
+  reviewId?: string;
+  customAgent?: boolean;
   /** A finished Reviewer's submitted conclusion. */
   review?: ReviewConclusion;
 }
@@ -127,69 +131,27 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     inspectWorkspace,
     currentCandidate,
     requireCall,
-    inDevelopment,
-    integrating
+    inDevelopment
   } = createDevelopmentWorkspaceService({ gateway, ports });
 
-  const {
-    reviewScopeOf,
-    releaseDevelopmentReviewSites,
-    attachReviewer,
-    recordFinding,
-    ruleFinding,
-    recordRework,
-    completeReview
-  } = createDevelopmentReviewEvidenceService({ gateway, ports, requireCall });
+  const { reviewScopeOf, releaseDevelopmentReviewSites, attachReviewer, completeReview } =
+    createDevelopmentReviewEvidenceService({ gateway, ports, requireCall });
 
-  const {
-    ticketRoute,
-    fromIntegration,
-    syncTarget,
-    requireTicket,
-    inspectDirectory,
-    lastIntegration,
-    ticketChangedPaths,
-    integrateTicket,
-    integrateTicketInBackground,
-    ticketForDispatch,
-    ticketStarted,
-    startTicket
-  } = createDevelopmentTicketService({
+  const { setReviewPlan, startReview, selfCheckRefusal } = createDevelopmentReviewStartService({
     gateway,
-    inDevelopment,
-    integrating,
+    currentCandidate,
     inspectWorkspace,
-    taskProject,
-    requiredMergeConfig,
-    ports
+    openDevelopment,
+    inDevelopment,
+    requiredMergeConfig
   });
-
-  const { changeApproach, setReviewPlan, startReview, selfCheckRefusal } =
-    createDevelopmentReviewStartService({
-      gateway,
-      currentCandidate,
-      lastIntegration,
-      requireTicket,
-      requireCall,
-      inspectDirectory,
-      inspectWorkspace,
-      ticketChangedPaths,
-      openDevelopment,
-      inDevelopment,
-      requiredMergeConfig,
-      fromIntegration
-    });
 
   const { deliveryQualification, nextStep, recordedMergeChecks, acceptanceReasons } =
     createDevelopmentReadinessService({
       reviewDevelopment,
       gateway,
       inspectWorkspace,
-      ticketRoute,
-      lastIntegration,
-      fromIntegration,
-      ports,
-      requiredMergeConfig
+      ports
     });
 
   const sites = createDevelopmentSiteCleanup({ gateway, ports });
@@ -226,7 +188,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     requiredMergeConfig,
     deliveryQualification,
     recordedMergeChecks,
-    ticketRoute,
     ports,
     mergeService
   });
@@ -281,8 +242,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     deliveriesForTask: taskRecords.deliveries,
     getDeliveryForTask: taskRecords.getDelivery,
     retryDeliveryForTask: taskRecords.retryDelivery,
-    ticketsForTask: taskRecords.tickets,
-    writeTicketsForTask: taskRecords.writeTickets,
     reviewPlanForTask: taskRecords.reviewPlan,
     queryReviewsForTask: taskRecords.queryReviews,
     getReviewForTask: taskRecords.getReview,
@@ -313,10 +272,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       };
     },
 
-    /**
-     * The candidate a Reviewer examines. Several tickets can be in review at
-     * once, so a dispatch then names the review instead of getting the latest.
-     */
     async frozenCandidateForTask(taskId: string, developmentId: string, reviewId?: string) {
       const { directory, open, projectId } = await dispatchSite(taskId, developmentId);
       if (open.length > 1 && !reviewId)
@@ -328,19 +283,27 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       if (reviewId && !named)
         throw conflict(`审查 ${reviewId} 不是这个需求里正在进行的审查`, "review_not_frozen");
       if (!named) return;
-      const { record, tickets, ticket, scope, rereview, mapping } = await reviewScopeOf(projectId, named);
+      const { record, scope, rereview } = await reviewScopeOf(projectId, named);
+      const brief = [
+        `Base: ${record.baseline.commit}. Candidate: ${named.candidate.commit}.`,
+        `Requirement: ${record.goal}`,
+        ...record.completionCriteria.map((text, index) => `CC${index + 1} ${text}`),
+        ...(named.protectedPaths
+          ? [`Protected paths and reasons from AGENTS.md: ${named.protectedPaths}`]
+          : []),
+        ...(rereview
+          ? [
+              `Previous findings: ${JSON.stringify(rereview.previous)}`,
+              `Files changed since: ${JSON.stringify(rereview.changedPaths)}`
+            ]
+          : [])
+      ].join("\n");
       return {
         repository: directory,
         commit: named.candidate.commit,
         reviewId: named.reviewId,
-        brief: reviewBrief({
-          goal: record.goal,
-          criteria: record.completionCriteria,
-          tickets,
-          ...(ticket ? { ticket } : {}),
-          ...(mapping ? { mapping } : {}),
-          ...(rereview ? { rereview } : {})
-        }),
+        brief,
+
         scope
       };
     },
@@ -402,10 +365,8 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
           projectId,
           {
             requirementId: input.requirementId,
-            request: input.request,
             goal: input.goal,
             completionCriteria: input.completionCriteria,
-            route: "quick",
             continues: input.continues
           },
           taskId,
@@ -416,13 +377,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
         const record = await (
           await gateway()
         ).findDevelopmentByRequirement(projectId, requirementId, ports.backendId);
-        if (
-          record?.taskId !== taskId ||
-          record.route !== "quick" ||
-          record.status !== "active" ||
-          !transferPending(record)
-        )
-          return;
+        if (record?.taskId !== taskId || record.status !== "active" || !transferPending(record)) return;
         return ensureWorkspace(projectId, record.developmentId);
       }
     ),
@@ -459,64 +414,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     ensureWorkspace,
     ensureWorkspaceForTask: forTask(ensureWorkspace),
 
-    // ---- tickets ---------------------------------------------------------------
-
-    /** Every development's tickets in one project, flat, for the overview's phase columns. */
-    async ticketSummaries(projectId: string, developmentIds: string[]) {
-      if (!developmentIds.length) return [];
-      const rows = await (await gateway()).ticketSummaries(projectId, developmentIds);
-      const byId = new Map<string, typeof rows>();
-      for (const row of rows) {
-        const group = byId.get(row.developmentId) ?? [];
-        group.push(row);
-        byId.set(row.developmentId, group);
-      }
-      return developmentIds.flatMap((id) => byId.get(id) ?? []);
-    },
-
-    async integrateTicket(projectId: string, input: Record<string, unknown>) {
-      return integrateTicket(projectId, input);
-    },
-
-    async syncTarget(projectId: string, input: Record<string, unknown>) {
-      return syncTarget(projectId, input);
-    },
-
-    async syncTargetForTask(taskId: string, input: Record<string, unknown>) {
-      return syncTarget((await taskProject(taskId)).projectId, input);
-    },
-
-    /**
-     * Main's integration: its tool call cannot wait for a project's checks, so
-     * it returns once they start and Main is woken with their outcome.
-     */
-    async integrateTicketForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      const notify = ports.notifyTask;
-      if (!notify) return integrateTicket(found.projectId, input);
-      return integrateTicketInBackground(found.projectId, input, async (result) => {
-        const developmentId = String(result.developmentId ?? input.developmentId);
-        const tickets = result.tickets as { revision?: number } | undefined;
-        await notify(
-          taskId,
-          `ticket-integrated-${developmentId}-${result.ticketId}-${tickets?.revision ?? Date.now()}`,
-          {
-            type: "development.ticket_integrated",
-            developmentId,
-            ticketId: result.ticketId,
-            integrated: result.integrated,
-            ...(typeof result.detail === "string" ? { detail: result.detail } : {}),
-            failedChecks: failedChecks(result.checks),
-            next: await nextStep(found.projectId, developmentId)
-          }
-        );
-      });
-    },
-
-    ticketForDispatch,
-    ticketStarted,
-    startTicketForTask: startTicket,
-
     async next(projectId: string, developmentId: string) {
       await project(projectId);
       return nextStep(projectId, developmentId);
@@ -525,6 +422,16 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     async nextForTask(taskId: string, developmentId: string) {
       const found = await taskProject(taskId);
       return nextStep(found.projectId, developmentId);
+    },
+
+    async workingDirectoryForTask(projectId: string, taskId: string) {
+      const direct = directDirectory(ports, projectId, taskId);
+      if (await directoryExists(direct)) return { directory: direct };
+      const records = await (await gateway()).queryDevelopments(projectId, ports.backendId);
+      const current = records.find(
+        (r) => r.taskId === taskId && r.status === "active" && r.workspace?.state === "ready"
+      );
+      return current ? { developmentId: current.developmentId, directory: current.workspace?.directory } : {};
     },
 
     async contextHandoffForTask(taskId: string): Promise<WindowDevelopment | undefined> {
@@ -537,16 +444,13 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
         ? records.find((record) => record.requirementId === requirement)
         : records.find((record) => record.taskId === taskId);
       if (!current) return;
-      const { developmentId, route, goal, completionCriteria } = current;
-      const tickets = await service.tickets(projectId, developmentId);
-      const next = await nextStep(projectId, developmentId, { record: current, tickets });
+      const { developmentId, goal, completionCriteria } = current;
+      const next = await nextStep(projectId, developmentId, { record: current });
       return {
         developmentId,
-        route,
         goal,
         completionCriteria,
-        next,
-        tickets: tickets.tickets.map(({ ticketId, title, state }) => ({ ticketId, title, state }))
+        next
       };
     },
 
@@ -555,13 +459,13 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     setReviewPlan,
     setReviewPlanForTask: forTask(setReviewPlan),
 
-    async startReview(projectId: string, taskId: string | undefined, input: Record<string, unknown>) {
-      return startReview(projectId, taskId, input);
+    async startReview(projectId: string, input: Record<string, unknown>) {
+      return startReview(projectId, input);
     },
 
     async startReviewForTask(taskId: string, input: Record<string, unknown>) {
       const found = await taskProject(taskId);
-      return startReview(found.projectId, taskId, input);
+      return startReview(found.projectId, input);
     },
 
     async attachReviewer(projectId: string, taskId: string | undefined, input: Record<string, unknown>) {
@@ -579,7 +483,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
      */
     async importReviewerForTask(
       taskId: string,
-      input: { reviewId: string; callId: string; review: ReviewConclusion }
+      input: { reviewId: string; callId: string; review?: ReviewConclusion }
     ) {
       const found = await taskProject(taskId);
       const review = await attachReviewer(
@@ -593,24 +497,6 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
         { review: briefReview(review as unknown as Record<string, unknown>), next }
       )}`;
     },
-
-    recordFinding,
-    recordFindingForTask: forTask(recordFinding),
-
-    ruleFinding,
-    ruleFindingForTask: forTask(ruleFinding),
-
-    async recordRework(projectId: string, taskId: string | undefined, input: Record<string, unknown>) {
-      return recordRework(projectId, taskId, input);
-    },
-
-    async recordReworkForTask(taskId: string, input: Record<string, unknown>) {
-      const found = await taskProject(taskId);
-      return recordRework(found.projectId, taskId, input);
-    },
-
-    changeApproach,
-    changeApproachForTask: forTask(changeApproach),
 
     completeReview,
     completeReviewForTask: forTask(completeReview),

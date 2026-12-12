@@ -5,21 +5,17 @@ import {
   ProjectDataNotFoundError
 } from "../domain/project-ledger.js";
 import {
-  reviewAuthor,
   reviewCandidate,
   reviewChangedPaths,
   reviewChecks,
   reviewCreate,
-  reviewMapping,
   reviewFinding,
   reviewPlanInput,
-  reviewRework,
   reviewReviewer,
   reviewState,
   reviewUpdate,
   reviewVerdict,
   type DevelopmentReview,
-  type ReviewKind,
   type ReviewPlan
 } from "../domain/development-review.js";
 import { developmentIdentifier } from "../domain/project-development.js";
@@ -47,21 +43,18 @@ interface ReviewRow {
   project_id: string;
   review_id: string;
   development_id: string;
-  kind: string;
   state: string;
   revision: number;
   candidate_commit: string;
   candidate_tree: string;
   candidate_branch: string;
   candidate_workspace: string;
-  author: string | null;
   previous_review_id: string | null;
   previous_candidate_commit: string | null;
   changed_paths: string;
-  mapping: string | null;
+  protected_paths: string | null;
   reviewer: string | null;
   findings: string;
-  reworks: string;
   verdict: string | null;
   drift: string | null;
   created_at: string;
@@ -91,7 +84,6 @@ function reviewOf(row: ReviewRow): DevelopmentReview {
     projectId: row.project_id,
     reviewId: row.review_id,
     developmentId: row.development_id,
-    kind: row.kind as ReviewKind,
     state: reviewState(row.state),
     revision: Number(row.revision),
     candidate: reviewCandidate({
@@ -100,14 +92,12 @@ function reviewOf(row: ReviewRow): DevelopmentReview {
       branch: row.candidate_branch,
       workspace: row.candidate_workspace
     }),
-    ...(row.author ? { author: reviewAuthor(storedJson(row.author, "候选执行身份")) } : {}),
     ...(row.previous_review_id ? { previousReviewId: row.previous_review_id } : {}),
     ...(row.previous_candidate_commit ? { previousCandidateCommit: row.previous_candidate_commit } : {}),
+    ...(row.protected_paths ? { protectedPaths: row.protected_paths } : {}),
     changedPaths: reviewChangedPaths(storedJson(row.changed_paths, "复审改动文件")),
-    ...(row.mapping ? { mapping: reviewMapping(storedJson(row.mapping, "对照表")) } : {}),
     ...(row.reviewer ? { reviewer: reviewReviewer(storedJson(row.reviewer, "审查身份")) } : {}),
     findings: storedArray(row.findings, "审查发现").map(reviewFinding),
-    reworks: storedArray(row.reworks, "返修记录").map(reviewRework),
     ...(row.verdict ? { verdict: reviewVerdict(storedJson(row.verdict, "审查结论")) } : {}),
     ...(row.drift ? { drift: row.drift } : {}),
     createdAt: row.created_at,
@@ -222,44 +212,45 @@ export class DevelopmentReviewRepository {
         : {}),
       developmentId
     });
-    if (input.mapping) {
-      // requireDevelopment holds the parent row until this insert commits.
-      const open = await this.transaction.query<{ review_id: string }>(
-        `SELECT review_id FROM project_data_development_reviews
-          WHERE project_id = ? AND development_id = ? AND mapping IS NOT NULL AND state = 'in_review' LIMIT 1`,
+    // The development row stays locked while the new review joins its chain.
+    const previous = (
+      await this.transaction.query<ReviewRow>(
+        "SELECT * FROM project_data_development_reviews WHERE project_id = ? AND development_id = ? ORDER BY created_at DESC, review_id DESC LIMIT 1",
         [projectId, developmentId]
-      );
-      if (open.length)
-        throw new ProjectDataConflictError("已有一份进行中的整体终审", undefined, "review_open");
-    }
-    if (input.previousReviewId) await this.requireReview(projectId, input.previousReviewId);
+      )
+    ).at(0);
+    if (previous?.state === "in_review")
+      throw new ProjectDataConflictError("上一次审查还没有结束", undefined, "review_previous_open");
+    if (input.previousReviewId !== previous?.review_id)
+      throw new ProjectDataConflictError("复审须接续最新的审查", undefined, "review_previous_mismatch");
     const reviewId = id("review");
-    const timestamp = now();
+    const current = now();
+    const timestamp =
+      previous && previous.created_at >= current
+        ? new Date(Date.parse(previous.created_at) + 1).toISOString()
+        : current;
     await this.transaction.execute(
       `INSERT INTO project_data_development_reviews
-         (project_id, review_id, development_id, kind, state, revision,
+         (project_id, review_id, development_id, state, revision,
           candidate_commit, candidate_tree, candidate_branch, candidate_workspace,
-          author, previous_review_id, previous_candidate_commit, changed_paths, mapping,
-          reviewer, findings, reworks, verdict, drift, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          previous_review_id, previous_candidate_commit, changed_paths, protected_paths,
+          reviewer, findings, verdict, drift, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         projectId,
         reviewId,
         developmentId,
-        input.kind,
         "in_review",
         1,
         input.candidate.commit,
         input.candidate.tree,
         input.candidate.branch,
         input.candidate.workspace,
-        input.author ? JSON.stringify(input.author) : null,
         input.previousReviewId ?? null,
         input.previousCandidateCommit ?? null,
         JSON.stringify(input.changedPaths),
-        input.mapping ? JSON.stringify(input.mapping) : null,
+        input.protectedPaths ?? null,
         null,
-        "[]",
         "[]",
         null,
         null,
@@ -307,14 +298,13 @@ export class DevelopmentReviewRepository {
     const timestamp = now();
     const changed = await this.transaction.execute(
       `UPDATE project_data_development_reviews
-          SET state = ?, revision = ?, reviewer = ?, findings = ?, reworks = ?, verdict = ?, drift = ?, updated_at = ?
+          SET state = ?, revision = ?, reviewer = ?, findings = ?, verdict = ?, drift = ?, updated_at = ?
         WHERE project_id = ? AND review_id = ? AND revision = ?`,
       [
         input.state ?? current.state,
         Number(current.revision) + 1,
         input.reviewer === undefined ? current.reviewer : JSON.stringify(input.reviewer),
         input.findings === undefined ? current.findings : JSON.stringify(input.findings),
-        input.reworks === undefined ? current.reworks : JSON.stringify(input.reworks),
         input.verdict === undefined ? current.verdict : JSON.stringify(input.verdict),
         input.drift === undefined ? current.drift : input.drift,
         timestamp,

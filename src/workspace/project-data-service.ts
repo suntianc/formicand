@@ -4,7 +4,6 @@ import {
   ProjectDataInvalidError
 } from "../domain/project-ledger.js";
 import { type MergeCreate } from "../domain/development-merge.js";
-import { type TicketWrite } from "../domain/development-ticket.js";
 import {
   deliveryReceipt,
   type DeliveryReceipt,
@@ -27,6 +26,7 @@ import type { SqlDatabase } from "../storage/project-data/database.js";
 import { ProjectMainSessionRepository } from "./project-main-session.js";
 import { RemoteProjectDataService } from "./project-data-remote.js";
 
+import { MergePathBackfill } from "./merge-path-backfill.js";
 import { ProjectDataRepository } from "./project-data-repository.js";
 import { backupProjectData, restoreProjectData } from "./project-data-snapshot.js";
 import type {
@@ -80,8 +80,20 @@ export class ProjectDataService implements ProjectDataGateway {
     );
   }
 
-  ensureProject(input: Parameters<ProjectDataRepository["ensureProject"]>[0]) {
-    return this.transaction((repository) => repository.ensureProject(input));
+  private backfill = new MergePathBackfill();
+  async ensureProject(
+    input: Parameters<ProjectDataRepository["ensureProject"]>[0],
+    options?: { bindingOnly?: boolean }
+  ) {
+    const project = await this.transaction((repository) => repository.ensureProject(input));
+    if (!options?.bindingOnly)
+      void this.backfill.open(this, project.projectId, project.projectDirectory, input.backendId, () =>
+        this.transaction((repository) => repository.missingMergePaths(project.projectId), "read")
+      );
+    return project;
+  }
+  mergePathsSettled() {
+    return this.backfill.settled();
   }
   releaseProject(projectId: unknown, backendId: string) {
     return this.transaction((repository) => repository.releaseProject(projectId, backendId));
@@ -101,8 +113,8 @@ export class ProjectDataService implements ProjectDataGateway {
   queryRequirements(projectId: unknown, query: RequirementQuery = {}) {
     return this.transaction((repository) => repository.query(projectId, query));
   }
-  lookupRequirements(projectId: unknown, request: unknown) {
-    return this.transaction((repository) => repository.lookup(projectId, request));
+  lookupRequirements(projectId: unknown, request: unknown, paths?: unknown) {
+    return this.transaction((repository) => repository.lookup(projectId, request, paths));
   }
   mergedSinceTidy(projectId: unknown) {
     return this.transaction((repository) => repository.mergedSinceTidy(projectId), "read");
@@ -206,30 +218,10 @@ export class ProjectDataService implements ProjectDataGateway {
   phaseRecords(projectId: unknown, ids: string[]) {
     return this.transaction(
       async (repository) => ({
-        plans: await repository.reviewPlans(projectId, ids),
-        ticketSets: await repository.ticketSets(projectId, ids)
+        plans: await repository.reviewPlans(projectId, ids)
       }),
       "read"
     );
-  }
-  async ticketSummaries(projectId: unknown, ids: string[]) {
-    const sets = await this.transaction((repository) => repository.ticketSets(projectId, ids), "read");
-    return sets.flatMap(({ developmentId, tickets }) =>
-      tickets.map(({ ticketId, title, state, dependsOn, reviewIds }) => ({
-        developmentId,
-        ticketId,
-        title,
-        state,
-        dependsOn,
-        reviewIds
-      }))
-    );
-  }
-  tickets(projectId: unknown, developmentId: unknown) {
-    return this.transaction((repository) => repository.tickets(projectId, developmentId));
-  }
-  writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite) {
-    return this.transaction((repository) => repository.writeTickets(projectId, developmentId, write));
   }
   reviewPlan(projectId: unknown, developmentId: unknown) {
     return this.transaction((repository) => repository.reviewPlan(projectId, developmentId));
@@ -400,12 +392,15 @@ export class ProjectDataService implements ProjectDataGateway {
     return backupProjectData(this.database, this.description, path);
   }
 
-  restoreFrom(path: string) {
+  async restoreFrom(path: string) {
+    await this.backfill.stop();
+    this.backfill = new MergePathBackfill();
     return restoreProjectData(this.database, this.description, path);
   }
 
-  close(): Promise<void> {
-    return this.database.close();
+  async close(): Promise<void> {
+    await this.backfill.stop();
+    await this.database.close();
   }
 }
 

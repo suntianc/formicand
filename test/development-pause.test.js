@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
-import { developmentNext } from "../dist/src/domain/development-ticket.js";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 
 /**
@@ -41,7 +40,6 @@ const develop = (service, projectId, requirementId, extra = {}) =>
     requirementId,
     goal: "做这次改动",
     completionCriteria: ["测试通过"],
-    route: "quick",
     baseline: { branch: "main", commit: "0".repeat(40) },
     ...extra
   });
@@ -90,13 +88,6 @@ test("pausing keeps the development and its card; resuming puts both back", asyn
     (await service.findDevelopmentByRequirement(projectId, card.requirementId)).developmentId,
     development.developmentId
   );
-  // Nor does it take new tickets, an Executor's start or a merge.
-  await assert.rejects(
-    service.writeTickets(projectId, development.developmentId, { op: "propose", tickets: [] }),
-    {
-      code: "development_paused"
-    }
-  );
   const commit = "1".repeat(40);
   await assert.rejects(
     service.createMerge(projectId, development.developmentId, {
@@ -108,16 +99,6 @@ test("pausing keeps the development and its card; resuming puts both back", asyn
       targetBranch: "main"
     }),
     { code: "development_closed" }
-  );
-  assert.match(
-    developmentNext({
-      route: "quick",
-      status: "paused",
-      reason: "客户先不要了",
-      workspaceReady: true,
-      tickets: []
-    }),
-    /resume/
   );
 
   const resumed = await update(service, projectId, paused, { status: "active" });

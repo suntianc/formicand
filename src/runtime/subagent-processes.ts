@@ -55,7 +55,7 @@ export interface SubagentProcessServiceOptions {
     taskId: string;
     reviewId: string;
     callId: string;
-    review: ReviewConclusion;
+    review?: ReviewConclusion;
   }) => Promise<string>;
 }
 /** The roles this service launches and settles; Main belongs to the run service. */
@@ -520,11 +520,7 @@ export class SubagentProcessService {
         : undefined,
       FORMICAND_BUILTIN_AGENT: payload.builtinAgent ? JSON.stringify(payload.builtinAgent) : undefined,
       FORMICAND_REVIEW_SCOPE:
-        role === "reviewer" && payload.reviewScope ? JSON.stringify(payload.reviewScope) : undefined,
-      FORMICAND_TICKET_CRITERIA:
-        role === "executor" && payload.ticketCriteria?.length
-          ? JSON.stringify(payload.ticketCriteria)
-          : undefined
+        role === "reviewer" && payload.reviewScope ? JSON.stringify(payload.reviewScope) : undefined
     };
   }
 
@@ -645,10 +641,10 @@ function delegatedPrompt(task: string, pitfalls?: string): string {
 /** The transcript a continuation appends to; absent when the earlier attempt left none. */
 async function resumeSessionFile(directory: string): Promise<string> {
   const files = // No session folder means no record to continue; the caller reports it.
-  (await readdir(directory).catch(whenMissing([] as string[])))
-    .filter((file) => file.endsWith(".jsonl"))
-    .sort()
-    .reverse();
+    (await readdir(directory).catch(whenMissing([] as string[])))
+      .filter((file) => file.endsWith(".jsonl"))
+      .sort()
+      .reverse();
   if (!files[0])
     throw new Error(`没有可续接的会话记录：${directory} 中没有 Pi 会话文件；不能新建 Agent 冒充原上下文`);
   return join(directory, files[0]);

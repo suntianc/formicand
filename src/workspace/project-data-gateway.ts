@@ -7,7 +7,6 @@ import {
 } from "../domain/project-ledger.js";
 import { type DevelopmentReview, type ReviewPlan } from "../domain/development-review.js";
 import { type DevelopmentMerge, type MergeCreate } from "../domain/development-merge.js";
-import { type TicketSet, type TicketSummary, type TicketWrite } from "../domain/development-ticket.js";
 import { type DevelopmentDelivery, type DeliveryPhase } from "../domain/development-delivery.js";
 import { type DevelopmentRecord, type MergeConfig } from "../domain/project-development.js";
 import {
@@ -95,11 +94,8 @@ export interface RequirementUpdate {
 
 export interface DevelopmentCreate {
   requirementId?: unknown;
-  /** The user's own words for the feature; kept as an alias when lookup would not have found it. */
-  request?: unknown;
   goal?: unknown;
   completionCriteria?: unknown;
-  route?: unknown;
   baseline?: unknown;
   sessionId?: unknown;
   taskId?: unknown;
@@ -111,7 +107,6 @@ export interface DevelopmentUpdate {
   expectedRevision?: unknown;
   goal?: unknown;
   completionCriteria?: unknown;
-  route?: unknown;
   /** `paused`, `active` (resume a paused one) or `withdrawn`. */
   status?: unknown;
   /** Why the user paused or withdrew it; required with those two. */
@@ -155,7 +150,10 @@ export interface ProjectDataRestore {
  */
 export interface ProjectDataGateway {
   readonly description: ProjectDataDescription;
-  ensureProject(input: Parameters<ProjectDataRepository["ensureProject"]>[0]): Promise<ProjectIdentity>;
+  ensureProject(
+    input: Parameters<ProjectDataRepository["ensureProject"]>[0],
+    options?: { bindingOnly?: boolean }
+  ): Promise<ProjectIdentity>;
   /** This backend stops using the project; the last one to go deletes its records. */
   releaseProject(projectId: unknown, backendId: string): Promise<{ deleted: boolean }>;
   projects(): Promise<SharedProject[]>;
@@ -167,8 +165,8 @@ export interface ProjectDataGateway {
   ): Promise<RequirementDetail>;
   getRequirement(projectId: unknown, requirementId: unknown): Promise<RequirementDetail>;
   queryRequirements(projectId: unknown, query?: RequirementQuery): Promise<RequirementSummary[]>;
-  /** Which feature the user's own words are about; see `lookupRequirements`. */
-  lookupRequirements(projectId: unknown, request: unknown): Promise<LookupResult>;
+  /** Match text or a set of repository-relative paths to features. */
+  lookupRequirements(projectId: unknown, request: unknown, paths?: unknown): Promise<LookupResult>;
   mergedSinceTidy(projectId: unknown): Promise<number>;
   tidyLedger(projectId: unknown): Promise<LedgerTidy>;
   finishLedgerTidy(projectId: unknown, documents: unknown, readAt: unknown): Promise<LedgerTidyFinished>;
@@ -226,18 +224,11 @@ export interface ProjectDataGateway {
     developmentId: unknown,
     workspace: unknown
   ): Promise<DevelopmentRecord>;
-  // A requirement's tickets: one set per development, written as a whole.
   readonly phaseReads:
     | {
-        local(
-          projectId: unknown,
-          ids: string[]
-        ): Promise<{ plans: ReviewPlan[]; ticketSets: Pick<TicketSet, "developmentId" | "tickets">[] }>;
+        local(projectId: unknown, ids: string[]): Promise<{ plans: ReviewPlan[] }>;
       }
     | { remote(projectId: string, backendId: string): Promise<Record<string, DeliveryPhase>> };
-  ticketSummaries(projectId: unknown, ids: string[]): Promise<TicketSummary[]>;
-  tickets(projectId: unknown, developmentId: unknown): Promise<TicketSet>;
-  writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite): Promise<TicketSet>;
   // Review plans and fixed-candidate reviews are shared delivery facts too.
   reviewPlan(projectId: unknown, developmentId: unknown): Promise<ReviewPlan | undefined>;
   setReviewPlan(projectId: unknown, developmentId: unknown, input: unknown): Promise<ReviewPlan>;

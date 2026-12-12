@@ -43,7 +43,6 @@ const record = (overrides = {}) => ({
   requirementTitle: "导出合计行",
   goal: "导出文件带合计行",
   completionCriteria: ["最后一行是 total"],
-  route: "quick",
   status: "active",
   revision: 3,
   baseline: { branch: "main", commit: "a".repeat(40) },
@@ -95,7 +94,6 @@ test("create stops at a withdrawn development until the user confirms it is the 
   const result = await toolFor(server).execute({
     action: "create",
     requirementId: "requirement_1",
-    request: "合计行",
     goal: "再做一次",
     completionCriteria: ["x"]
   });
@@ -104,7 +102,7 @@ test("create stops at a withdrawn development until the user confirms it is the 
   assert.ok(!server.calls.some((call) => call.action === "create"), "nothing new was created");
 });
 
-test("create opens a development when the requirement has none, and needs the user's words", async (t) => {
+test("create opens a development when the requirement has none, without the user's words", async (t) => {
   const server = await backend((kind, body) => {
     if (body.action === "find_by_requirement") return undefined;
     if (body.action === "create") return [201, { development: record() }];
@@ -112,61 +110,43 @@ test("create opens a development when the requirement has none, and needs the us
   });
   t.after(server.close);
   const tool = toolFor(server);
-  await assert.rejects(
-    tool.execute({ action: "create", requirementId: "requirement_1" }),
-    /create 需要 request/
-  );
   const created = await tool.execute({
     action: "create",
     requirementId: "requirement_1",
-    request: "合计行",
     goal: "导出文件带合计行",
     completionCriteria: ["最后一行是 total"]
   });
   assert.equal(created.development.developmentId, "development_1");
   assert.equal(created.continued, undefined);
   const sent = server.calls.find((call) => call.action === "create");
-  assert.equal(sent.route, "quick");
+  assert.ok(!("request" in sent));
+  assert.equal(sent.goal, "导出文件带合计行");
 });
 
-test("freeze_candidate records the independent channel when none is recorded yet", async (t) => {
-  let planned = false;
+test("freeze_candidate freezes the candidate with one backend call", async (t) => {
   const review = {
     reviewId: "review_1",
     developmentId: "development_1",
-    kind: "independent",
     state: "in_review",
     candidate: { commit: "b".repeat(40), tree: "c".repeat(40), branch: "x", workspace: "/w" },
     findings: [],
-    reworks: [],
     changedPaths: []
   };
   const server = await backend((kind, body) => {
-    if (body.action === "start")
-      return planned
-        ? [201, { review }]
-        : [409, { error: "先记录审查通道（review_plan），再冻结候选", code: "review_plan_missing" }];
-    if (body.action === "plan") {
-      planned = true;
-      return [200, { plan: { developmentId: "development_1", channel: body.channel, checks: [] } }];
-    }
+    if (body.action === "start") return [201, { review }];
     if (body.action === "next") return [200, { next: "Delegate the Reviewer." }];
   });
   t.after(server.close);
   const result = await toolFor(server).execute({
     action: "freeze_candidate",
-    developmentId: "development_1",
-    basis: "导出格式要独立核验"
+    developmentId: "development_1"
   });
   assert.equal(result.review.reviewId, "review_1");
   assert.equal(result.review.commit, "b".repeat(40));
   assert.equal(result.review.candidate, undefined);
-  const plan = server.calls.find((call) => call.action === "plan");
-  assert.equal(plan.channel, "independent");
-  assert.equal(plan.basis, "导出格式要独立核验");
   assert.deepEqual(
     server.calls.filter((call) => call.kind === "reviews").map((call) => call.action),
-    ["start", "plan", "start"]
+    ["start"]
   );
 });
 
@@ -216,64 +196,8 @@ test("request_merge records Main's own checks first, and a refused self check st
   assert.equal(server.calls.filter((call) => call.kind === "merges").length, 1, "no second merge request");
 });
 
-test("rule_findings rules every finding in one call and says which stood when one is refused", async (t) => {
-  const finding = (findingId, ruling) => ({
-    findingId,
-    title: `发现 ${findingId}`,
-    detail: "x".repeat(2000),
-    blocking: true,
-    basis: "CC1",
-    state: ruling ? "fix_claimed" : "open",
-    checks: [{ name: "c", exitCode: 1, output: "long output" }],
-    ...(ruling ? { ruling: { decision: "fix", basis: "改", rulingId: "r" } } : {})
-  });
-  const server = await backend((kind, body) => {
-    if (body.action === "rule_finding")
-      return body.findingId === "f3"
-        ? [409, { error: "依据必须是字符串", code: "invalid" }]
-        : [
-            200,
-            {
-              review: {
-                reviewId: "review_1",
-                state: "in_review",
-                findings: [finding("f1", true), finding("f2", false)]
-              }
-            }
-          ];
-  });
-  t.after(server.close);
-  const tool = toolFor(server);
-  const ruled = await tool.execute({
-    action: "rule_findings",
-    reviewId: "review_1",
-    rulings: [
-      { findingId: "f1", decision: "fix", basis: "改" },
-      { findingId: "f2", decision: "dismiss", category: "false_positive", basis: "不成立" }
-    ]
-  });
-  const [first, second] = ruled.review.findings;
-  // A ruled finding is not repeated; an open one keeps a bounded text to rule on.
-  assert.deepEqual(first.ruling, { decision: "fix" });
-  assert.equal(first.detail, undefined);
-  assert.equal(first.checks, undefined);
-  assert.equal(second.detail.length, 1501);
-  assert.equal(server.calls.length, 2);
-  await assert.rejects(
-    tool.execute({
-      action: "rule_findings",
-      reviewId: "review_1",
-      rulings: [
-        { findingId: "f1", decision: "fix", basis: "改" },
-        { findingId: "f3", decision: "fix", basis: 1 }
-      ]
-    }),
-    /^Error: f3：依据必须是字符串（之前的 f1 已判，不要重复）$/
-  );
-});
-
 test("get with full=true returns the whole delivery view", async (t) => {
-  const view = { development: record(), reviews: [], merges: [], tickets: [], stage: "developing" };
+  const view = { development: record(), reviews: [], merges: [], stage: "developing" };
   const server = await backend((kind, body) => {
     if (kind === "deliveries" && body.action === "view") return [200, { view }];
     if (body.action === "next") return [200, { next: "n" }];

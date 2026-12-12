@@ -50,13 +50,17 @@ function partAnswer(question, part = {}) {
   return choice && text ? ui`${choice}\n\n补充说明：${text}` : choice || text;
 }
 
+const PROPOSAL_KINDS = new Set(["agent", "skill", "skill_removal", "mcp", "mcp_removal"]);
+/** A card of a retired proposal kind (tickets before v17) is shown and answered as a plain question. */
+const isProposal = (request) => PROPOSAL_KINDS.has(request.proposal?.kind);
+
 /**
  * The one answer a request gets: a proposal's typed change, or every
  * question's choices and words, numbered when there are several. Empty until
  * each question has an answer.
  */
 export function humanAnswer(request, draft = {}) {
-  if (request.proposal) return String(draft.text || "").trim();
+  if (isProposal(request)) return String(draft.text || "").trim();
   const questions = questionsOf(request);
   const answers = questions.map((question, index) => partAnswer(question, draft.parts?.[index]));
   if (answers.some((answer) => !answer)) return "";
@@ -211,95 +215,6 @@ function renderMcpProposal(request, draft, { busy, error, index, total }) {
     ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「换成远程地址」")))}</form>`;
 }
 
-/** The order tickets can run in: each step after the ones it depends on. */
-export function ticketFlow(tickets) {
-  const depth = new Map();
-  const level = (ticket, seen = new Set()) => {
-    if (depth.has(ticket.ticketId)) return depth.get(ticket.ticketId);
-    if (seen.has(ticket.ticketId)) return 0;
-    seen.add(ticket.ticketId);
-    const parents = (ticket.dependsOn ?? [])
-      .map((id) => tickets.find((entry) => entry.ticketId === id))
-      .filter(Boolean);
-    const value = parents.length ? 1 + Math.max(...parents.map((parent) => level(parent, seen))) : 0;
-    depth.set(ticket.ticketId, value);
-    return value;
-  };
-  const steps = [];
-  for (const ticket of tickets) (steps[level(ticket)] ??= []).push(ticket.ticketId);
-  return steps.filter(Boolean);
-}
-
-/**
- * Tickets Main asks the user to confirm before their acceptance criteria are
- * frozen, or one change to a frozen ticket with the reason for it: the order
- * they run in, then each ticket folded to its scope until opened.
- */
-function renderTicketProposal(request, draft, { busy, error, index, total }) {
-  const { proposal } = request;
-  const previous = proposal.previous;
-  const none = `<span class="proposal-plain">${esc(ui("无"))}</span>`;
-  const lines = (items) =>
-    items?.length
-      ? `<ul class="ticket-lines">${items.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>`
-      : none;
-  const chips = (items) =>
-    items?.length ? items.map((item) => `<span class="proposal-chip">${esc(item)}</span>`).join("") : none;
-  const criteria = (items) =>
-    `<ol class="ticket-lines">${(items ?? [])
-      .map(
-        (item) =>
-          `<li>${esc(item.text)}<span class="ticket-check">${
-            item.check?.command
-              ? `<code>${esc(item.check.command)}</code>`
-              : esc(ui`人工检查：${item.check?.manual ?? ""}`)
-          }</span></li>`
-      )
-      .join("")}</ol>`;
-  const changed = (field) =>
-    previous && JSON.stringify(previous[field]) !== JSON.stringify(proposal.tickets[0]?.[field]);
-  const mark = (field) => (changed(field) ? ` <span class="proposal-tag">${esc(ui("已修改"))}</span>` : "");
-  const row = (field, label, value) => `<dt>${label}${mark(field)}</dt><dd>${value}</dd>`;
-  const scope = (items = []) =>
-    items
-      .slice(0, 2)
-      .map((item) => `<span class="proposal-chip">${icon("folder")}${esc(item)}</span>`)
-      .join("") + (items.length > 2 ? `<span class="proposal-plain">+${items.length - 2}</span>` : "");
-  const ticket = (entry, position) => `<details class="ticket-card" ${position === 0 ? "open" : ""}>
-    <summary>${icon("chevron-right")}<span class="proposal-chip">${esc(entry.ticketId)}</span><span class="ticket-title">${esc(entry.title)}</span><span class="ticket-scope">${scope(entry.scope)}</span><span class="ticket-count">${esc(ui`${(entry.criteria ?? []).length} 条验收`)}</span></summary>
-    <dl class="ticket-detail">${[
-      row("criteria", ui("验收标准"), criteria(entry.criteria)),
-      // The folded row already shows up to two paths.
-      ...((entry.scope ?? []).length > 2 || changed("scope")
-        ? [row("scope", ui("改动范围"), chips(entry.scope))]
-        : []),
-      row("preserve", ui("保留不变"), lines(entry.preserve)),
-      row("outOfScope", ui("本次不做"), lines(entry.outOfScope)),
-      ...(entry.dependsOn?.length || changed("dependsOn")
-        ? [row("dependsOn", ui("先完成"), chips(entry.dependsOn))]
-        : [])
-    ].join("")}</dl></details>`;
-  const steps = ticketFlow(proposal.tickets);
-  const flow =
-    proposal.tickets.length > 1
-      ? `<span class="ticket-flow" title="${esc(ui("箭头前的先做，加号连着的可以同时做"))}">${steps
-          .map((group) =>
-            group.map((id) => `<span class="proposal-chip">${esc(id)}</span>`).join("<span>+</span>")
-          )
-          .join(icon("arrow-right"))}</span>`
-      : "";
-  return ui`<form class="human-question-form human-confirm ticket-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("list-checks", proposal.action === "revise" ? ui("修改已确认的票") : ui("确认要做的票"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.requirementTitle)}</h3>${flow}</div>
-    ${proposal.reason ? `<p class="human-question-context">${esc(ui`修改理由：${proposal.reason}`)}</p>` : ""}<div class="ticket-list">${proposal.tickets.map(ticket).join("")}</div></div>
-    ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「02 和 03 合成一张」")))}</form>`;
-}
-
-/**
- * Main's own questions: numbered options the keyboard can pick, the last row
- * typed, and when there are several, steps answered one after another and
- * sent together.
- */
 function renderAsk(request, draft, { busy, error, index, total }) {
   const questions = questionsOf(request);
   const step = Math.min(Math.max(0, draft.step ?? 0), questions.length - 1);
@@ -347,8 +262,6 @@ export function renderHumanQuestion(
 ) {
   if (request.proposal?.kind === "agent")
     return renderAgentProposal(request, draft, { busy, error, index, total });
-  if (request.proposal?.kind === "tickets")
-    return renderTicketProposal(request, draft, { busy, error, index, total });
   if (request.proposal?.kind === "skill")
     return renderSkillProposal(request, draft, { busy, error, index, total });
   if (request.proposal?.kind === "skill_removal")
@@ -537,7 +450,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       })
     );
     const form = root.querySelector("form");
-    const steps = request.proposal ? 1 : questionsOf(request).length;
+    const steps = isProposal(request) ? 1 : questionsOf(request).length;
     const goTo = (step) => {
       const current = draftFor(key);
       const next = { ...current, step: Math.min(Math.max(0, step), steps - 1) };
@@ -548,7 +461,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       root.querySelector('input[name="human-choice"], textarea')?.focus({ preventScroll: true });
     };
     const validateStep = (all) => {
-      if (request.proposal) return true;
+      if (isProposal(request)) return true;
       const current = draftFor(key);
       const missing = questionsOf(request).findIndex(
         (question, i) => (all || i === (current.step ?? 0)) && !partAnswer(question, current.parts?.[i])
@@ -562,7 +475,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       const current = draftFor(key);
       const text = form.querySelector("textarea")?.value ?? "";
       let draft;
-      if (request.proposal) draft = { text };
+      if (isProposal(request)) draft = { text };
       else {
         const step = Math.min(current.step ?? 0, steps - 1);
         const parts = Array.from(
@@ -647,7 +560,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       const forward = form.querySelector('[data-human-move="1"]');
       if (forward) forward.click();
       // A proposal with nothing typed has one answer to Enter: confirm it.
-      else if (request.proposal && !humanAnswer(request, draftFor(key)))
+      else if (isProposal(request) && !humanAnswer(request, draftFor(key)))
         form.querySelector(".human-submit[data-human-answer]")?.click();
       else form.requestSubmit();
     });
@@ -663,7 +576,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     });
     restoreFocus(key, ownedFocus);
     if (takeFocus)
-      (request.proposal
+      (isProposal(request)
         ? form.querySelector(".human-submit[data-human-answer]")
         : form.querySelector('input[name="human-choice"]:checked, input[name="human-choice"], textarea')
       )?.focus({ preventScroll: true });

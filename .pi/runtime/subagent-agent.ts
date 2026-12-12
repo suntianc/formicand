@@ -42,7 +42,6 @@ import { registerSubagentInbox } from "./subagent-inbox.ts";
 import { blockedToolCall, taskProtectedPaths } from "./protected-call.ts";
 import { shellTools } from "../../dist/src/kit/shell-tools.js";
 import { processKillRefusal } from "../../dist/src/kit/process-kill.js";
-import { parseTicketCriteria, type ExecutorReport } from "../../dist/src/runtime/executor-report.js";
 import { registerSubagentTools } from "./tools/subagent.ts";
 import { registerLoadSkillTool } from "./tools/workspace.ts";
 import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
@@ -118,11 +117,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   const name = agentDisplayName(agentId);
   const deliverablesDirectory = join(taskWorkspace, "agents", "subagents", agentId, "deliverables");
   let submittedReview: ReviewConclusion | undefined;
-  let submittedReport: ExecutorReport | undefined;
-  // A ticket Executor answers each of the ticket's criteria through submit_report.
-  const ticketCriteria =
-    role === "executor" ? parseTicketCriteria(process.env.FORMICAND_TICKET_CRITERIA) : undefined;
-  const reportTool = ticketCriteria ? ["submit_report"] : [];
   const agent = customAgent();
   const builtin = agent ? undefined : builtinAgent();
   // Only the servers the definition or the role's setting names; they connect when the session starts.
@@ -270,7 +264,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
       agent
         ? [
             ...shellTools(agentToolNames(agent)),
-            ...reportTool,
             ...SESSION_HISTORY_TOOLS,
             "clear_context",
             ...capabilityToolNames(grants),
@@ -278,7 +271,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
           ]
         : [
             ...shellTools(subagentToolNames(role, grants)),
-            ...reportTool,
             ...SESSION_HISTORY_TOOLS,
             "clear_context",
             // The servers the role's setting names were the only ones registered.
@@ -325,12 +317,8 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     ...(role === "reviewer" && process.env.FORMICAND_REVIEW_SCOPE
       ? { reviewScope: parseReviewScope(process.env.FORMICAND_REVIEW_SCOPE) }
       : {}),
-    ...(ticketCriteria ? { ticketCriteria } : {}),
     submitReview: (review) => {
       submittedReview = review;
-    },
-    submitReport: (report) => {
-      submittedReport = report;
     }
   });
 
@@ -409,9 +397,7 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
     const error = completed
       ? role === "reviewer" && !agent && !submittedReview
         ? "Reviewer ended without submitting a review conclusion; call submit_review with a verdict and findings."
-        : ticketCriteria && !submittedReport
-          ? "Executor ended without a ticket report; call submit_report with each acceptance criterion."
-          : undefined
+        : undefined
       : (last?.errorMessage ?? `Subagent turn ended with stop reason ${last?.stopReason ?? "missing"}`);
     const termination = completed && !error && response ? "completed" : "failed";
     await atomicWrite(
@@ -430,7 +416,6 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
           response,
           outputFiles,
           ...(submittedReview ? { review: submittedReview } : {}),
-          ...(submittedReport ? { report: submittedReport } : {}),
           diagnostics: {
             tracePath: relative(taskWorkspace, join(taskWorkspace, "sessions", agentId, "pi", callId))
               .split(sep)
@@ -492,7 +477,8 @@ export function subagentRolePrompt(input: {
   if (input.agent && input.role === "reviewer")
     return [
       ...shared,
-      "You work in a checkout of the project that is yours alone. You have no edit or write tool; files you create stay in that checkout and never reach the project. Run the commands that support your conclusion.",
+      "You examine a checkout of the candidate that is yours alone. You have no edit or write tool; files you create never reach the candidate or the project.",
+      "Read the AGENTS.md of the directories the change touches, not every document in the repository.",
       ASK_MAIN_GUIDANCE,
       SEND_PEER_MESSAGE_GUIDANCE,
       ...extra
@@ -500,12 +486,13 @@ export function subagentRolePrompt(input: {
   if (input.role === "reviewer")
     return [
       ...shared,
-      "You examine a checkout of the candidate that is yours alone: run the tests and commands that prove or reproduce what you report. You have no edit or write tool, so files you create stay in your checkout and never reach the candidate, the Executor's checkout or the project.",
-      "Run every acceptance command in the brief yourself: the Executor's report is a claim, not evidence. Then check the criteria that have no command.",
-      "A finding blocks only on a basis: an acceptance criterion it violates (cite its id), or a floor problem — regression (behaviour that worked before is broken), data_loss, security, or project_rule (it breaks the project's stated rules, such as its AGENTS.md). Anything else, however worthwhile, is a non-blocking suggestion: another design, style, extra tests or features nobody asked for.",
-      "On a re-review the brief lists the previous round's findings: answer each, re-run the acceptance commands, and look only at the files changed this round.",
-      "When you review a code change, load the code-review skill with load_skill and follow it.",
-      "Your verdict reaches Main only through submit_review: pass or changes_requested, and every finding states its title, location, evidence, whether it blocks and, if it does, its basis. A work item that ends without one is recorded as a failure; a malformed submission returns an error you can correct.",
+      "You examine a checkout of the candidate that is yours alone. You have no edit or write tool; files you create never reach the candidate or the project.",
+      "Get the change with `git diff <base>...HEAD` against the base the brief names. Run the checks the brief names and the tests of the code the change touches.",
+      "Look for real defects: the change not doing what the goal and criteria ask, and code that calls or reads what it changed now breaking. When the brief lists a protected path, check first the risk its reason names.",
+      "Read the AGENTS.md of the directories the change touches, not every document in the repository.",
+      "Report only what should stop the merge: the goal or a criterion not met, something that worked now broken, lost or corrupted data, a security hole, or a broken written project rule. Leave out style and alternative designs.",
+      "On a re-review, check that each previous finding is fixed, then look at the files changed since.",
+      "Your verdict reaches Main only through submit_review: pass or changes_requested, each finding with its location and evidence. A work item that ends without one is recorded as a failure.",
       ASK_MAIN_GUIDANCE,
       SEND_PEER_MESSAGE_GUIDANCE,
       ...extra
@@ -513,9 +500,6 @@ export function subagentRolePrompt(input: {
   return [
     ...shared,
     "Stay inside the brief: when the task needs a change it does not cover, ask Main rather than widening it yourself.",
-    ...(input.agent
-      ? []
-      : ["When the brief asks you to change code, load the implement skill with load_skill and follow it."]),
     `Put substantial reusable candidate outputs under ${input.deliverablesDirectory}; keep scratch files and intermediate logs in the work site. Do not write to Task artifacts/ — Main publishes accepted files.`,
     ASK_MAIN_GUIDANCE,
     SEND_PEER_MESSAGE_GUIDANCE,

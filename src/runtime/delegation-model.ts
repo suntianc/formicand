@@ -97,6 +97,6 @@ export function resolveWorkItemModel(input: {
 /** The role line a delegated Subagent sees, so its summary names the right job. */
 export function delegationRoleGuidance(request: DelegatedModelRequest): string {
   if (request.role === "reviewer")
-    return "You run this work item as the independent Reviewer: examine the candidate you were given against its criteria. The Executor's report is a claim to check, not proof, and staying unconvinced is a valid outcome.";
-  return "You run this work item as the Executor: make the assigned change in your checkout and prove it with the checks you run.";
+    return "You run this work item as the independent Reviewer: check the candidate you were given. The author's account is a claim to check, not proof, and staying unconvinced is a valid outcome.";
+  return "You run this work item as the Executor: do what the brief asks (investigate, change or verify) in your working directory, and back each conclusion with what you ran or read.";
 }

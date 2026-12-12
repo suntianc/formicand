@@ -146,11 +146,9 @@ test("the Main tool records and reads developments only for its own project", as
   const created = remember(
     await tool.execute({
       action: "create",
-      request: "这个功能",
       requirementId: f.requirementA.requirementId,
       goal: "同一设备 30 天内免验证",
-      completionCriteria: ["同一设备第二次登录不再要求验证码", "敏感操作仍需验证"],
-      route: "full"
+      completionCriteria: ["同一设备第二次登录不再要求验证码", "敏感操作仍需验证"]
     })
   );
   const development = created.development;
@@ -208,11 +206,9 @@ test("the Main tool records and reads developments only for its own project", as
   });
   const secondCreated = await secondTool.execute({
     action: "create",
-    request: "这个功能",
     requirementId: secondRequirement.body.requirement.requirementId,
     goal: "第二个需求的目标",
-    completionCriteria: ["第二个需求完成"],
-    route: "quick"
+    completionCriteria: ["第二个需求完成"]
   });
   assert.notEqual(secondCreated.development.developmentId, development.developmentId);
   const secondRecord = await fullRecord(secondTool, secondCreated.development.developmentId);
@@ -340,8 +336,7 @@ test("a failed record with an intact checkout returns to ready without a second 
   const created = await service.create(projectId, {
     requirementId: requirement.requirementId,
     goal: "恢复同一现场",
-    completionCriteria: ["恢复后不创建第二个 checkout"],
-    route: "full"
+    completionCriteria: ["恢复后不创建第二个 checkout"]
   });
   assert.equal(created.workspace.state, "failed", JSON.stringify(created.workspace));
   assert.match(created.workspace.error, /ready write failed/, "the first failure receipt is kept");

@@ -209,28 +209,12 @@ test("the settings service saves, renames, switches off and deletes, and names b
     role: "executor",
     settings: {},
     defaults: {
-      skills: [
-        "implement",
-        "tdd",
-        "diagnosing-bugs",
-        "code-review",
-        "domain-modeling",
-        "codebase-design",
-        "computer-use"
-      ],
+      skills: ["domain-modeling", "codebase-design", "computer-use"],
       mcp: [],
       prompt: ""
     },
     effective: {
-      skills: [
-        "implement",
-        "tdd",
-        "diagnosing-bugs",
-        "code-review",
-        "domain-modeling",
-        "codebase-design",
-        "computer-use"
-      ],
+      skills: ["domain-modeling", "codebase-design", "computer-use"],
       mcp: [],
       prompt: ""
     }

@@ -1,3 +1,4 @@
+import { MergePathBackfill } from "./merge-path-backfill.js";
 import {
   type BoardActor,
   type BoardAction,
@@ -38,7 +39,6 @@ import type {
 import { DevelopmentExistsError } from "../domain/project-development.js";
 import type { DevelopmentRecord, MergeConfig } from "../domain/project-development.js";
 import type { DevelopmentReview, ReviewPlan } from "../domain/development-review.js";
-import type { TicketSet, TicketSummary, TicketWrite } from "../domain/development-ticket.js";
 import type { DevelopmentMerge, MergeCreate } from "../domain/development-merge.js";
 import type { DevelopmentDelivery, DeliveryPhase } from "../domain/development-delivery.js";
 import type { MainSessionRun } from "../domain/main-session.js";
@@ -177,12 +177,16 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     }
   }
 
-  async ensureProject(input: {
-    projectId: unknown;
-    projectName: unknown;
-    projectDirectory: unknown;
-    backendId: string;
-  }): Promise<ProjectIdentity> {
+  private readonly backfill = new MergePathBackfill();
+  async ensureProject(
+    input: {
+      projectId: unknown;
+      projectName: unknown;
+      projectDirectory: unknown;
+      backendId: string;
+    },
+    options?: { bindingOnly?: boolean }
+  ): Promise<ProjectIdentity> {
     const result = await this.request("/api/project-data/bindings", {
       body: {
         projectId: ledgerProjectId(input.projectId),
@@ -190,7 +194,24 @@ export class RemoteProjectDataService implements ProjectDataGateway {
         projectDirectory: ledgerProjectDirectory(input.projectDirectory)
       }
     });
-    return result.project as ProjectIdentity;
+    const project = result.project as ProjectIdentity;
+    if (!options?.bindingOnly)
+      void this.backfill.open(
+        this,
+        ledgerProjectId(input.projectId),
+        ledgerProjectDirectory(input.projectDirectory),
+        input.backendId,
+        async () =>
+          (await this.queryMerges(input.projectId)).flatMap((merge) =>
+            merge.state === "merged" &&
+            merge.executionBackendId === input.backendId &&
+            merge.mergeCommit &&
+            merge.changedPaths === undefined
+              ? [{ mergeId: merge.mergeId, mergeCommit: merge.mergeCommit, revision: merge.revision }]
+              : []
+          )
+      );
+    return project;
   }
 
   async releaseProject(projectId: unknown, _backendId: string): Promise<{ deleted: boolean }> {
@@ -245,9 +266,9 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     return (result.requirements as RequirementSummary[] | undefined) ?? [];
   }
 
-  async lookupRequirements(projectId: unknown, request: unknown): Promise<LookupResult> {
+  async lookupRequirements(projectId: unknown, request: unknown, paths?: unknown): Promise<LookupResult> {
     const result = await this.request(projectPath(projectId, "/ledger"), {
-      body: { action: "lookup", request }
+      body: { action: "lookup", request, paths }
     });
     return result.lookup as LookupResult;
   }
@@ -503,27 +524,6 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     return result.phases as Record<string, DeliveryPhase>;
   }
 
-  async ticketSummaries(projectId: unknown, ids: string[]) {
-    const result = await this.request(projectPath(projectId, "/developments"), { read: true });
-    if (!Array.isArray(result.tickets)) throw new ProjectDataUnavailableError("共享服务返回了无效的票摘要");
-    const selected = new Set(ids);
-    return (result.tickets as TicketSummary[]).filter((ticket) => selected.has(ticket.developmentId));
-  }
-
-  async tickets(projectId: unknown, developmentId: unknown): Promise<TicketSet> {
-    const result = await this.request(projectPath(projectId, "/developments"), {
-      body: { action: "tickets", developmentId }
-    });
-    return result.tickets as TicketSet;
-  }
-
-  async writeTickets(projectId: unknown, developmentId: unknown, write: TicketWrite): Promise<TicketSet> {
-    const result = await this.request(projectPath(projectId, "/developments"), {
-      body: { action: "write_tickets", developmentId, ...write }
-    });
-    return result.tickets as TicketSet;
-  }
-
   /**
    * Review facts travel through the same authority surface. The backend that
    * owns the checkout decides the candidate and drift, then stores the result;
@@ -727,7 +727,9 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     throw new ProjectDataInvalidError("共享项目数据需要在权威服务所在后端恢复，当前后端只读取同一服务");
   }
 
-  async close(): Promise<void> {}
+  async close(): Promise<void> {
+    await this.backfill.stop();
+  }
 }
 
 /** Keep a refusal's own code; only a transport failure becomes "unavailable". */

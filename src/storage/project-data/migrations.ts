@@ -6,12 +6,12 @@ import type { SqlDatabase, SqlTransaction } from "./database.js";
  * The project data schema this build writes.
  *
  * A new database is created at this version. A database at an earlier
- * version this build knows (8 to 15) is converted in the same transaction that
+ * version this build knows (8 to 17) is converted in the same transaction that
  * records the new version; any other version is refused with its location and
  * version, without being rewritten. Date/time values are ISO text and booleans
  * are integers so one business query serves both engines.
  */
-export const PROJECT_DATA_SCHEMA_VERSION = 16;
+export const PROJECT_DATA_SCHEMA_VERSION = 18;
 
 /** The title of the requirement every project keeps for changes no feature owns. */
 export const MISC_REQUIREMENT_TITLE = "杂项";
@@ -218,7 +218,7 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
      requirement_id TEXT NOT NULL,
      goal TEXT NOT NULL,
      completion_criteria TEXT NOT NULL,
-     route TEXT NOT NULL,
+     unintegrated_workspaces TEXT NOT NULL DEFAULT '[]',
      status TEXT NOT NULL,
      status_reason TEXT,
      continues_development_id TEXT,
@@ -262,11 +262,6 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS project_data_developments_project
      ON project_data_developments(project_id, updated_at)`,
   // The review record a requirement's delivery is qualified against. A plan is
-  // Main's channel decision; a review freezes one candidate and keeps the
-  // independent Reviewer's findings, Main's rulings and the rework that
-  // continued the author's original session. Findings and reworks are a bounded
-  // JSON array on the review row so one version and one revision cover the whole
-  // record atomically.
   `CREATE TABLE IF NOT EXISTS project_data_development_review_plans (
      project_id TEXT NOT NULL,
      development_id TEXT NOT NULL,
@@ -284,39 +279,22 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
      FOREIGN KEY (project_id, development_id)
        REFERENCES project_data_developments(project_id, development_id) ON DELETE CASCADE
    )`,
-  // A requirement's tickets as one set: one revision covers a proposal, a
-  // confirmation or a ticket revision, and the dependency graph is checked
-  // against the whole set it lives in.
-  `CREATE TABLE IF NOT EXISTS project_data_development_tickets (
-     project_id TEXT NOT NULL,
-     development_id TEXT NOT NULL,
-     tickets TEXT NOT NULL,
-     revision INTEGER NOT NULL,
-     created_at TEXT NOT NULL,
-     updated_at TEXT NOT NULL,
-     PRIMARY KEY (project_id, development_id),
-     FOREIGN KEY (project_id, development_id)
-       REFERENCES project_data_developments(project_id, development_id) ON DELETE CASCADE
-   )`,
   `CREATE TABLE IF NOT EXISTS project_data_development_reviews (
      project_id TEXT NOT NULL,
      review_id TEXT NOT NULL,
      development_id TEXT NOT NULL,
-     kind TEXT NOT NULL,
      state TEXT NOT NULL,
      revision INTEGER NOT NULL,
      candidate_commit TEXT NOT NULL,
      candidate_tree TEXT NOT NULL,
      candidate_branch TEXT NOT NULL,
      candidate_workspace TEXT NOT NULL,
-     author TEXT,
      previous_review_id TEXT,
      previous_candidate_commit TEXT,
      changed_paths TEXT NOT NULL,
-     mapping TEXT,
+     protected_paths TEXT,
      reviewer TEXT,
      findings TEXT NOT NULL,
-     reworks TEXT NOT NULL,
      verdict TEXT,
      drift TEXT,
      created_at TEXT NOT NULL,
@@ -350,6 +328,7 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
      combined_base TEXT,
      expected_target TEXT,
      merge_commit TEXT,
+     changed_paths TEXT,
      owner_started_at TEXT,
      detail TEXT,
      created_at TEXT NOT NULL,
@@ -396,10 +375,6 @@ const PROJECT_DATA_SCHEMA: readonly string[] = [
 ];
 
 /**
- * Create this build's schema in one transaction, add version 11's final review
- * mapping to a version 10 database, version 10's tidy mark too to a version 9
- * one, drop version 12's tidy read time, fold version 14's direct route into full, add version 16's paused developments, convert a version 8 database, or refuse a file recorded at a version this build does not know.
- *
  * The version row is written in the same transaction as the tables, so a
  * database is either empty or complete at the current version. A file at an
  * unknown version is left byte for byte as it was: the transaction rolls back
@@ -418,7 +393,7 @@ export async function migrateProjectData(database: SqlDatabase): Promise<number>
     );
     const version = Number(rows[0]?.version ?? 0);
     if (version === PROJECT_DATA_SCHEMA_VERSION) return version;
-    if (![0, 8, 9, 10, 11, 12, 13, 14, 15].includes(version))
+    if (![0, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(version))
       throw incompatibleVersion(database.label, version);
     if (version === 9) await upgradeVersion9(transaction);
     if (version === 9 || version === 10) await upgradeVersion10(transaction);
@@ -431,8 +406,9 @@ export async function migrateProjectData(database: SqlDatabase): Promise<number>
       if (previous) await writeFromVersion8(transaction, previous);
     }
     if (version > 0 && version < 14) await initializeLedgerClocks(transaction);
-    if (version > 0) await upgradeVersion14(transaction);
-    if (version >= 9) await upgradeVersion15(transaction);
+    if (version >= 9 && version < 16) await upgradeVersion15(transaction);
+    if (version >= 9 && version < 17) await upgradeVersion16(transaction);
+    if (version >= 9) await upgradeVersion17(transaction);
     await transaction.execute("INSERT INTO project_data_migrations (version, applied_at) VALUES (?, ?)", [
       PROJECT_DATA_SCHEMA_VERSION,
       now()
@@ -498,14 +474,6 @@ async function upgradeVersion12(transaction: SqlTransaction): Promise<void> {
 }
 
 /**
- * Version 15 drops the direct route: a development recorded on it carries
- * tickets reviewed one by one, which is the full route.
- */
-async function upgradeVersion14(transaction: SqlTransaction): Promise<void> {
-  await transaction.execute("UPDATE project_data_developments SET route = 'full' WHERE route = 'direct'");
-}
-
-/**
  * Version 16 lets a development pause: a paused one still holds the
  * requirement's single open slot, and a paused or withdrawn one keeps why, and
  * a new one names the withdrawn development it picks up again.
@@ -518,6 +486,94 @@ async function upgradeVersion15(transaction: SqlTransaction): Promise<void> {
     `CREATE UNIQUE INDEX project_data_developments_open
        ON project_data_developments(project_id, requirement_id) WHERE status IN ('active', 'paused')`
   );
+}
+
+// Keep unfinished checkouts discoverable. The migration never touches Git or the filesystem.
+function remainingWorkspaces(row: Row): string {
+  const items = JSON.parse(String(row.tickets)) as { state: string; work?: { workspace: string } }[];
+  return JSON.stringify([
+    ...new Set(
+      items.flatMap((item) => (item.state !== "merged" && item.work?.workspace ? [item.work.workspace] : []))
+    )
+  ]);
+}
+
+function reviewFields(row: Row) {
+  const findings = JSON.parse(String(row.findings)) as Record<string, unknown>[];
+  for (const finding of findings) {
+    delete finding.ruling;
+    delete finding.fixedCommit;
+    delete finding.verifiedByReviewId;
+    delete finding.state;
+  }
+  const verdict = row.verdict ? (JSON.parse(String(row.verdict)) as Record<string, unknown>) : undefined;
+  if (verdict) delete verdict.approach;
+  const reviewer = row.reviewer
+    ? (JSON.parse(String(row.reviewer)) as { conclusion?: { verdict: string } })
+    : undefined;
+  const decision = reviewer?.conclusion?.verdict;
+  const state =
+    row.state === "in_review" && decision ? (decision === "pass" ? "passed" : "failed") : row.state;
+  return { findings: JSON.stringify(findings), verdict: verdict ? JSON.stringify(verdict) : null, state };
+}
+
+function acceptanceOf(row: Row) {
+  const acceptance = JSON.parse(String(row.acceptance)) as Record<string, unknown>;
+  delete acceptance.tickets;
+  delete acceptance.retro;
+  if (acceptance.channel === "combined") acceptance.channel = "independent";
+  return JSON.stringify(acceptance);
+}
+
+/** Version 17 retains development and delivery identities and the review evidence. */
+async function upgradeVersion16(transaction: SqlTransaction): Promise<void> {
+  await transaction.execute(
+    "ALTER TABLE project_data_developments ADD COLUMN unintegrated_workspaces TEXT NOT NULL DEFAULT '[]'"
+  );
+  for (const row of await transaction.query<Row>(
+    "SELECT project_id,development_id,tickets FROM project_data_development_tickets"
+  )) {
+    await transaction.execute(
+      "UPDATE project_data_developments SET unintegrated_workspaces = ? WHERE project_id = ? AND development_id = ?",
+      [remainingWorkspaces(row), row.project_id, row.development_id]
+    );
+    // An unfinished review of a smaller checkout cannot authorize the whole development.
+    const items = JSON.parse(String(row.tickets)) as { reviewIds?: string[] }[];
+    for (const id of items.flatMap((item) => item.reviewIds ?? []))
+      await transaction.execute(
+        "UPDATE project_data_development_reviews SET state = 'drifted', drift = '原副本的审查已结束，请重新冻结开发候选' WHERE project_id = ? AND review_id = ? AND state = 'in_review'",
+        [row.project_id, id]
+      );
+  }
+  await transaction.execute("DROP TABLE project_data_development_tickets");
+  await transaction.execute("ALTER TABLE project_data_developments DROP COLUMN route");
+  await transaction.execute(
+    "UPDATE project_data_development_review_plans SET channel = 'independent' WHERE channel = 'combined'"
+  );
+  for (const row of await transaction.query<Row>(
+    "SELECT project_id,review_id,state,reviewer,findings,verdict FROM project_data_development_reviews"
+  )) {
+    const fields = reviewFields(row);
+    await transaction.execute(
+      "UPDATE project_data_development_reviews SET findings = ?,verdict = ?,state = ? WHERE project_id = ? AND review_id = ?",
+      [fields.findings, fields.verdict, fields.state, row.project_id, row.review_id]
+    );
+  }
+  await transaction.execute("ALTER TABLE project_data_development_reviews ADD COLUMN protected_paths TEXT");
+  for (const column of ["kind", "author", "mapping", "reworks"])
+    await transaction.execute(`ALTER TABLE project_data_development_reviews DROP COLUMN ${column}`);
+  for (const row of await transaction.query<Row>(
+    "SELECT project_id,merge_id,acceptance FROM project_data_development_merges"
+  ))
+    await transaction.execute(
+      "UPDATE project_data_development_merges SET acceptance = ? WHERE project_id = ? AND merge_id = ?",
+      [acceptanceOf(row), row.project_id, row.merge_id]
+    );
+}
+
+/** NULL means Git has yet to supply the paths. An empty array is a known empty diff. */
+async function upgradeVersion17(transaction: SqlTransaction): Promise<void> {
+  await transaction.execute("ALTER TABLE project_data_development_merges ADD COLUMN changed_paths TEXT");
 }
 
 /** Version 8's tables, parents before children. */
@@ -649,18 +705,36 @@ async function writeFromVersion8(transaction: SqlTransaction, rows: Version8Rows
         delivery.development_id === row.development_id &&
         delivery.state === "synced"
     );
-    await insert(transaction, "project_data_developments", { ...row, status: merged ? "merged" : "active" });
+    const legacy = rows.project_data_development_tickets.find(
+      (t) => t.project_id === row.project_id && t.development_id === row.development_id
+    );
+    delete row.route;
+    await insert(transaction, "project_data_developments", {
+      ...row,
+      status: merged ? "merged" : "active",
+      unintegrated_workspaces: legacy ? remainingWorkspaces(legacy) : "[]"
+    });
   }
   for (const table of [
     "project_data_development_workspaces",
     "project_data_merge_configs",
     "project_data_development_review_plans",
-    "project_data_development_tickets",
     "project_data_development_reviews",
     "project_data_development_merges",
     "project_data_deliveries"
   ] as const)
-    for (const row of rows[table]) await insert(transaction, table, row);
+    for (const row of rows[table]) {
+      if (table === "project_data_development_review_plans" && row.channel === "combined")
+        row.channel = "independent";
+      if (table === "project_data_development_reviews") {
+        delete row.kind;
+        delete row.author;
+        delete row.reworks;
+        Object.assign(row, reviewFields(row));
+      }
+      if (table === "project_data_development_merges") row.acceptance = acceptanceOf(row);
+      await insert(transaction, table, row);
+    }
   const timestamp = now();
   for (const project of rows.project_data_projects)
     await insertMiscRequirement(transaction, String(project.project_id), timestamp);

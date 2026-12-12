@@ -456,7 +456,6 @@ body {
   color: var(--ui-muted);
 }
 .human-questions button:focus-visible,
-.ticket-card summary:focus-visible,
 .proposal-prompt summary:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: -2px;
@@ -771,120 +770,10 @@ body {
   background: var(--ui-hover);
   font-size: 13px;
 }
-.ticket-flow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-.ticket-flow .ui-icon {
-  width: 12px;
-  height: 12px;
-}
-.ticket-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0 -4px 4px;
-}
-.ticket-card {
-  border-radius: 10px;
-}
-.ticket-card[open] {
-  background: var(--ui-hover);
-}
-.ticket-card summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  list-style: none;
-  cursor: pointer;
-}
-.ticket-card summary::-webkit-details-marker {
-  display: none;
-}
-.ticket-card:not([open]) summary:hover {
-  background: var(--ui-hover);
-}
-.ticket-card summary > .ui-icon {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--ui-muted);
-}
-.ticket-card[open] summary > .ui-icon {
-  transform: rotate(90deg);
-}
-.ticket-title {
-  overflow: hidden;
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ticket-scope {
-  display: inline-flex;
-  overflow: hidden;
-  gap: 6px;
-  min-width: 0;
-}
-.ticket-count {
-  flex: none;
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-.ticket-detail {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 18px;
-  margin: 0;
-  padding: 2px 14px 12px 58px;
-  font-size: 13px;
-  line-height: 1.6;
-}
-.ticket-detail dt {
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-.ticket-detail dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  color: var(--ui-secondary);
-  overflow-wrap: anywhere;
-}
-.ticket-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding-left: 18px;
-}
-.ticket-check {
-  display: block;
-  color: var(--ui-muted);
-}
-.ticket-check code {
-  font: 400 12px/1.4 var(--ui-mono);
-  overflow-wrap: anywhere;
-}
 @media (max-width: 720px) {
-  .ticket-scope,
   .proposal-path,
   .human-hint {
     display: none;
-  }
-  .ticket-detail {
-    padding-left: 14px;
   }
 }
 .sr-only {

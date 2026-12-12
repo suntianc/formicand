@@ -59,17 +59,15 @@ test("usage stays folded until asked, and diff and attachments preview inside th
 
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(panel.locator(".rp-role")).toHaveCount(3);
+    await expect(panel.locator(".rp-role")).toHaveCount(2);
+    await expect(panel.locator('[data-role="executor"]')).toHaveCount(0);
     const roles = panel.locator(".rp-role");
     await expect(roles.nth(0)).toContainText("Main");
     await expect(roles.nth(0).locator(".rp-role-agent")).toHaveText("deepseek-v4.1-flash");
     await expect(roles.nth(0).locator(".rp-role-value")).toHaveText("1.21M");
-    await expect(roles.nth(1)).toContainText("Executor");
-    await expect(roles.nth(1)).toContainText("Atta");
-    await expect(roles.nth(1).locator(".rp-role-value")).toHaveText("1.34M");
-    await expect(roles.nth(2)).toContainText("Reviewer");
-    await expect(roles.nth(2)).toContainText("Lasius");
-    await expect(roles.nth(2).locator(".rp-role-value")).toHaveText("0.43M");
+    await expect(roles.nth(1)).toContainText("Reviewer");
+    await expect(roles.nth(1)).toContainText("Lasius");
+    await expect(roles.nth(1).locator(".rp-role-value")).toHaveText("0.43M");
     // The tokens split by kind; cache writes would count as input.
     const split = panel.locator(".rp-split-item");
     await expect(split).toHaveCount(3);

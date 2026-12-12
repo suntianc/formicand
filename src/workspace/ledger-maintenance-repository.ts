@@ -1,3 +1,5 @@
+import { mergePaths } from "../domain/development-merge.js";
+import { storedArray } from "./project-data-json.js";
 import { documentsNext, tidyDocumentsInput } from "../domain/project-documents.js";
 import {
   ledgerIdentifier,
@@ -19,6 +21,7 @@ import { now } from "../domain/types.js";
 import type { SqlTransaction } from "../storage/project-data/database.js";
 import {
   catalogOf,
+  lookupByPaths,
   lookupRequirements,
   type LookupEntry,
   type LookupResult
@@ -64,9 +67,25 @@ export class LedgerMaintenanceRepository {
     private readonly ledger: LedgerMaintenanceLedger
   ) {}
 
-  async lookup(projectIdValue: unknown, requestValue: unknown): Promise<LookupResult> {
+  async lookup(projectIdValue: unknown, requestValue: unknown, pathsValue?: unknown): Promise<LookupResult> {
     const projectId = ledgerProjectId(projectIdValue);
     await this.ledger.requireProject(projectId);
+    if (pathsValue !== undefined) {
+      const paths = mergePaths(pathsValue);
+      if (!paths.length) throw new ProjectDataInvalidError("按文件查找需要至少一个路径");
+      const rows = await this.transaction.query<{ requirement_id: string; changed_paths: string }>(
+        "SELECT requirement_id,changed_paths FROM project_data_development_merges WHERE project_id = ? AND state = 'merged' AND changed_paths IS NOT NULL",
+        [projectId]
+      );
+      return lookupByPaths(
+        await this.lookupEntries(projectId),
+        paths,
+        rows.map((row) => ({
+          requirementId: row.requirement_id,
+          changedPaths: mergePaths(storedArray(row.changed_paths, "合入改动路径"))
+        }))
+      );
+    }
     return lookupRequirements(await this.lookupEntries(projectId), ledgerRequestText(requestValue));
   }
 

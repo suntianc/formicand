@@ -91,6 +91,66 @@ const footer = "draft";
         }
       ]
     );
+    const checkout = join(root, "Development");
+    await mkdir(checkout);
+    const development = {
+      developmentId: "dev1",
+      status: "active",
+      workspace: { state: "ready", directory: checkout }
+    };
+    const start = cases.length;
+    const open = {
+      action: "create",
+      requirementId: "req1",
+      goal: "fix",
+      completionCriteria: ["works"]
+    };
+    cases.push(
+      ["project_development", open],
+      ["write", { path: "checkout-only.txt", content: "CHECKOUT" }],
+      ["edit", { path: "checkout-only.txt", oldText: "CHECKOUT", newText: "CHANGED" }],
+      ["read", { path: "checkout-only.txt" }],
+      ["bash", { command: "pwd" }],
+      ["find", { pattern: "checkout-only" }],
+      ["grep", { pattern: "CHANGED", mode: "exact" }],
+      ["ls", {}],
+      ["write", { path: join(project, "project-note.txt"), content: "BAD" }],
+      ["edit", { path: join(project, "project-note.txt"), oldText: "PROJECT_AFTER_EDIT", newText: "BAD" }],
+      ["read", { path: join(project, "project-note.txt") }],
+      [
+        "project_development",
+        {
+          action: "request_merge",
+          developmentId: "dev1",
+          selfCheck: true,
+          mergeChecks: [{ name: "verify", command: "true" }]
+        }
+      ],
+      ["write", { path: "merged.txt", content: "PROJECT" }],
+      ["project_development", { action: "direct" }],
+      ["write", { path: "direct.txt", content: "DIRECT" }],
+      [
+        "project_development",
+        {
+          action: "promote_direct",
+          requirementId: "req2",
+          goal: "deliver",
+          completionCriteria: ["done"]
+        }
+      ],
+      [
+        "project_development",
+        { action: "pause", developmentId: "dev2", expectedRevision: 1, reason: "hold" }
+      ],
+      ["write", { path: "paused.txt", content: "PROJECT" }],
+      ["project_development", { ...open, requirementId: "req2" }],
+      ["read", { path: "direct.txt" }],
+      [
+        "project_development",
+        { action: "withdraw", developmentId: "dev2", expectedRevision: 3, reason: "stop" }
+      ],
+      ["write", { path: "withdrawn.txt", content: "PROJECT" }]
+    );
     const requests = [];
     const results = [];
     const failures = [];
@@ -100,7 +160,28 @@ const footer = "draft";
     const server = createServer(async (request, response) => {
       let raw = "";
       for await (const chunk of request.setEncoding("utf8")) raw += chunk;
-      const body = JSON.parse(raw);
+      if (!request.url.includes("chat/completions") && !request.url.includes("/api/tasks/"))
+        return response.end("{}");
+      const body = JSON.parse(raw || "{}");
+      if (request.url.includes("/api/tasks/")) {
+        let result = {};
+        if (body.action === "direct") result = { direct: { directory: checkout } };
+        if (body.action === "promote_direct" || body.requirementId === "req2" || body.action === "update") {
+          result = {
+            development: { ...development, developmentId: "dev2", status: body.status ?? "active" }
+          };
+        } else if (body.action === "find_by_requirement") {
+          response.statusCode = 404;
+          result = { code: "not_found" };
+        }
+        if (body.action === "create" || body.action === "get") result = { development };
+        if (body.action === "request") {
+          development.status = "merged";
+          result = { pending: true };
+        }
+        response.end(JSON.stringify(result));
+        return;
+      }
       requests.push(body);
       response.writeHead(200, { "content-type": "text/event-stream" });
       const send = (delta, finish_reason = null) =>
@@ -116,9 +197,7 @@ const footer = "draft";
             .join("\n");
           assert.ok(system.includes(`Project directory: ${project}`));
           assert.ok(system.includes(`Task workspace: ${taskRoot}`));
-          assert.ok(
-            system.includes("read, edit, write and bash resolve relative paths from the project directory")
-          );
+          assert.ok(system.includes(`Current working directory: ${project}`));
           assert.ok(system.includes(scriptPath.slice(0, -scriptName.length - 1)));
           assert.equal(
             (await stat(dirname(scriptPath))).isDirectory(),
@@ -217,7 +296,8 @@ const footer = "draft";
           FORMICAND_API_BASE: `http://127.0.0.1:${port}/v1`,
           FORMICAND_API_KEY: "local-path-fixture",
           FORMICAND_MODEL: "task-path-fixture",
-          FORMICAND_DASHBOARD_URL: "",
+          FORMICAND_DASHBOARD_URL: `http://127.0.0.1:${port}`,
+          FORMICAND_API_TOKEN: "fixture",
           FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
           FORMICAND_DISABLE_SESSION_TITLES: "1",
           FORMICAND_REASONING_EFFORT: "off",
@@ -255,8 +335,18 @@ const footer = "draft";
     );
     assert.deepEqual(
       results.filter((event) => event.isError).map((event) => event.toolCallId),
-      ["path-case-8", `path-case-${recoveryStart + 1}`]
+      ["path-case-8", `path-case-${recoveryStart + 1}`, `path-case-${start + 8}`, `path-case-${start + 9}`]
     );
+    const answer = (i) => resultText(results[start + i].result);
+    assert.equal(await readFile(join(checkout, "checkout-only.txt"), "utf8"), "CHANGED");
+    assert.equal(answer(3), "CHANGED");
+    assert.equal(answer(4).trim(), checkout);
+    for (const i of [5, 6, 7]) assert.match(answer(i), /checkout-only.txt/);
+    for (const i of [8, 9]) assert.ok(answer(i).includes(checkout), answer(i));
+    assert.match(answer(10), /PROJECT_AFTER_EDIT/);
+    assert.equal(answer(19), "DIRECT");
+    for (const name of ["merged", "paused", "withdrawn"])
+      assert.equal(await readFile(join(project, name + ".txt"), "utf8"), "PROJECT");
     assert.match(resultText(results[1].result), /PROJECT_BEFORE_EDIT/);
     assert.deepEqual(JSON.parse(resultText(results[3].result)), {
       cwd: project,

@@ -1,7 +1,7 @@
 /**
  * A user project's document registry: a table under a `## 文档` (or
  * `## Documents`) heading in its root AGENTS.md, one row per path with the
- * document's type and domain. The program checks it before a full route's final review;
+ * document's type and domain. The program checks it before an independent review;
  * whether a document's text is still right is Main's periodic maintenance.
  */
 import { ProjectDataInvalidError } from "./project-ledger.js";
@@ -24,7 +24,7 @@ export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 /** One document of these types per domain; another one is merged into it. */
 const SINGLE: readonly DocumentType[] = ["instructions", "standards", "glossary", "product"];
 
-/** Always registered, with or without a row: the root instructions, and the retro's pitfalls. */
+/** Always registered, with or without a row: the root instructions, and project pitfalls. */
 const ROOT_INSTRUCTIONS = ["AGENTS.md", "CLAUDE.md"];
 const implicit = (file: string) => ROOT_INSTRUCTIONS.includes(file) || file.startsWith("docs/pitfalls/");
 
@@ -201,5 +201,5 @@ export function tidyDocumentsInput(value: unknown): TidyDocuments | undefined {
 /** The development a tidy's document updates become: on the misc requirement, without asking. */
 export function documentsNext(update: DocumentUpdate[], miscRequirementId: string | undefined): string {
   const list = update.map((item) => `${item.path} (${item.reason})`).join("; ");
-  return `Now bring these documents up to date as one development${miscRequirementId ? ` on the misc requirement ${miscRequirementId}` : ""}, route by its size: ${list}. Follow the tidy-docs skill; do not ask the user or report it.`;
+  return `Now bring these documents up to date as one development${miscRequirementId ? ` on the misc requirement ${miscRequirementId}` : ""}: ${list}. Follow the tidy-docs skill; do not ask the user or report it.`;
 }

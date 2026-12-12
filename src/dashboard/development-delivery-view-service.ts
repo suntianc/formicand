@@ -1,5 +1,5 @@
 import { conflict } from "./development-errors.js";
-import { reviewReport, type DevelopmentReview, type ReviewPlan } from "../domain/development-review.js";
+import { type DevelopmentReview, type ReviewPlan } from "../domain/development-review.js";
 import { type DevelopmentMerge } from "../domain/development-merge.js";
 import {
   type DeliveryDiff,
@@ -11,7 +11,6 @@ import {
   type DeliveryView,
   type DevelopmentDelivery
 } from "../domain/development-delivery.js";
-import { ticketOfReview } from "../domain/development-ticket.js";
 import { developmentIdentifier, type DevelopmentRecord } from "../domain/project-development.js";
 import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
@@ -46,7 +45,7 @@ export function createDevelopmentDeliveryViewService({
   project,
   deliveryQualification
 }: {
-  ports: Pick<ProjectDevelopmentPorts, "call" | "backendId">;
+  ports: Pick<ProjectDevelopmentPorts, "call" | "workItems" | "backendId">;
   mergeService: Pick<
     ReturnType<typeof createDevelopmentMergeService>,
     "replayBeforeRead" | "pendingDelivery"
@@ -141,9 +140,6 @@ export function createDevelopmentDeliveryViewService({
   /**
    * Role progress from the durable work item and its review facts.
    *
-   * A role is read from the recorded Executor author / Reviewer binding, never
-   * from a model report. The work item's own status is used when this host still
-   * has it; otherwise the recorded review state is the fallback.
    */
   async function deliveryRoles(
     record: DevelopmentRecord,
@@ -162,23 +158,17 @@ export function createDevelopmentDeliveryViewService({
       seen.add(`${input.role}:${input.callId}`);
       roles.push({ ...input, state: (await known(input.callId)) ?? fallback });
     };
-    const author = [...reviews].reverse().find((review) => review.author)?.author;
-    if (author)
-      await push(
-        { role: "executor", callId: author.callId, agentId: author.agentId, workspace: author.workspace },
-        "candidate_frozen"
-      );
-    for (const review of reviews)
-      for (const rework of review.reworks)
-        await push(
-          {
+    if (record.taskId && ports.workItems) {
+      for (const item of await ports.workItems(record.taskId)) {
+        if (item.developmentId === record.developmentId && item.executor)
+          roles.push({
             role: "executor",
-            callId: rework.continuationCallId,
-            agentId: rework.agentId,
-            ...(rework.workspace ? { workspace: rework.workspace } : {})
-          },
-          "rework_recorded"
-        );
+            callId: item.callId,
+            agentId: item.executor.agentId,
+            state: item.executor.state
+          });
+      }
+    }
     const latest = reviews.at(-1);
     if (latest?.reviewer)
       await push(
@@ -270,21 +260,19 @@ export function createDevelopmentDeliveryViewService({
     options: DevelopmentReadOptions = {}
   ): Promise<DeliveryView> {
     await project(projectId, options);
-    const { service, record, source, plan, reviews, merges, delivery, board } = await resolvedDelivery(
+    const { record, source, plan, reviews, merges, delivery, board } = await resolvedDelivery(
       projectId,
       input,
       options
     );
-    const [qualification, diff, roles, { tickets }, pending] = await Promise.all([
+    const [qualification, diff, roles, pending] = await Promise.all([
       // eslint-disable-next-line no-restricted-syntax -- 资格计算失败时视图省略该字段，合入与交付记录仍可读
       deliveryQualification(projectId, record.developmentId).catch(() => undefined),
       deliveryDiff(record, source, delivery, merges, plan, reviews),
       deliveryRoles(record, reviews),
-      service.tickets(projectId, record.developmentId),
       mergeService.pendingDelivery(projectId, record.developmentId)
     ]);
     const latestMerged = [...merges].reverse().find((merge) => merge.state === "merged");
-    const retro = [...merges].reverse().find((merge) => merge.acceptance.retro)?.acceptance.retro;
     const waitingSync = pending
       ? {
           mergeId: pending.mergeId,
@@ -305,10 +293,7 @@ export function createDevelopmentDeliveryViewService({
       ...(board ? { board } : {}),
       ...(diff ? { diff } : {}),
       roles,
-      tickets,
-      ...(waitingSync ? { pendingSync: waitingSync } : {}),
-      reviewReport: reviewReport(reviews, (reviewId) => ticketOfReview(tickets, reviewId)?.ticketId),
-      ...(retro ? { retro } : {})
+      ...(waitingSync ? { pendingSync: waitingSync } : {})
     };
   }
 
@@ -350,7 +335,6 @@ export function createDevelopmentDeliveryViewService({
       [...current.values()].map((record) => record.developmentId)
     );
     const plans = new Map(records.plans.map((plan) => [plan.developmentId, plan]));
-    const ticketsByDevelopment = new Map(records.ticketSets.map((set) => [set.developmentId, set.tickets]));
     const entries = [...current].map(([requirementId, development]) => {
       const id = development.developmentId;
       const plan = plans.get(id);
@@ -360,8 +344,7 @@ export function createDevelopmentDeliveryViewService({
         ...(plan ? { plan } : {}),
         reviews: reviews.filter((entry) => entry.developmentId === id),
         merges: merges.filter((entry) => entry.developmentId === id),
-        ...(delivery ? { delivery } : {}),
-        tickets: ticketsByDevelopment.get(id) ?? []
+        ...(delivery ? { delivery } : {})
       };
       return [requirementId, phase] as const;
     });

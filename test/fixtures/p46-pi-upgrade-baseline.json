@@ -253,6 +253,93 @@
       }
     },
     {
+      "name": "ls",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory to list (default: current directory)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of entries to return (default: 500)"
+          }
+        }
+      }
+    },
+    {
+      "name": "find",
+      "parameters": {
+        "type": "object",
+        "required": ["pattern"],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Fuzzy filename, exact path, or glob such as './src/*.ts'."
+          },
+          "path": {
+            "type": "string",
+            "description": "Directory to search in (default: current directory)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of results (default: 1000)"
+          }
+        }
+      }
+    },
+    {
+      "name": "grep",
+      "parameters": {
+        "type": "object",
+        "required": ["pattern"],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Search pattern (regex or literal string)"
+          },
+          "path": {
+            "type": "string",
+            "description": "Directory or file to search (default: current directory)"
+          },
+          "glob": {
+            "type": "string",
+            "description": "Filter files by glob pattern relative to path, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth"
+          },
+          "ignoreCase": {
+            "type": "boolean",
+            "description": "Case-insensitive search (default: false)"
+          },
+          "literal": {
+            "type": "boolean",
+            "description": "Match literal text (exact mode default). Set false to use a regular expression."
+          },
+          "context": {
+            "type": "number",
+            "description": "Number of lines to show before and after each match (default: 0)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of matches to return (default: 100)"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "explore"
+              },
+              {
+                "type": "string",
+                "const": "exact"
+              }
+            ],
+            "description": "Choose indexed exploration or exact disk search."
+          }
+        }
+      }
+    },
+    {
       "name": "askhuman",
       "parameters": {
         "type": "object",
@@ -366,17 +453,13 @@
             "type": "string",
             "description": "Run this work item in its own checkout forked from the recorded requirement checkout. Its directory, not the user's working tree, becomes the delegate's project directory."
           },
-          "ticketId": {
-            "type": "string",
-            "description": "With developmentId: the confirmed ticket this Executor implements. Its scope, acceptance criteria, what must keep working and what is out of scope are written into the task; add only the background. A continuation keeps the original's ticket."
-          },
           "continueCallId": {
             "type": "string",
-            "description": "Rework by continuing this Run's finished Executor call: same agent identity, checkpoint history and checkout, with this task appended as the next turn. The finished call stays finished; this creates one new call instead of repeating it."
+            "description": "Continue a finished Executor call in this Run with the same session and checkout."
           },
           "reviewId": {
             "type": "string",
-            "description": "role=reviewer: the frozen review this Reviewer examines; needed when several are frozen. With continueCallId: the review whose findings this rework answers, recorded on the new call; the program appends how to answer it (reproduce, fix the cause, check the change)."
+            "description": "The frozen candidate for role=reviewer. Use the reviewId returned by freeze_candidate."
           },
           "profileId": {
             "type": "string",
@@ -679,6 +762,14 @@
             "maxLength": 2000,
             "description": "lookup: the user's request in their own words. The result says whether one feature is likely, several look alike or none fits, with the whole catalog when it is not sure or the ledger is small. A candidate marked retired is a feature the user dropped before, with why: tell the user it was dropped and why, and ask whether this is the same work before picking it up."
           },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "lookup: exact repository-relative file paths with / separators. Returns candidates ranked by the number of earlier merges touching any of these files, with matched paths. When supplied, paths take precedence over request."
+          },
           "q": {
             "type": "string",
             "description": "query: match requirement title, summary or aliases."
@@ -691,7 +782,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 300,
-            "description": "context/get/update target. context returns the summary, recent history, past developments, the architecture decisions it names and where its code usually changes."
+            "description": "context/get/update target. context returns the summary, recent history with up to 20 changedPaths and changedPathsTotal per entry, past developments, decisions and frequently changed directories."
           },
           "from": {
             "type": "string",
@@ -747,7 +838,7 @@
               "type": "string",
               "maxLength": 100
             },
-            "description": "Other names for the feature; update replaces the whole list."
+            "description": "Other names of the feature, not the user's request text. Update replaces the whole list."
           },
           "history": {
             "type": "string",
@@ -821,17 +912,8 @@
               "pause",
               "resume",
               "withdraw",
-              "propose_tickets",
-              "revise_ticket",
-              "start_ticket",
-              "integrate_ticket",
-              "sync_target",
               "freeze_candidate",
               "attach_reviewer",
-              "record_finding",
-              "rule_findings",
-              "record_rework",
-              "change_approach",
               "complete_review",
               "request_merge",
               "apply_merge"
@@ -846,9 +928,6 @@
           "full": {
             "type": "boolean"
           },
-          "request": {
-            "type": "string"
-          },
           "goal": {
             "type": "string"
           },
@@ -857,10 +936,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "route": {
-            "type": "string",
-            "enum": ["quick", "full"]
           },
           "continues": {
             "type": "string"
@@ -871,125 +946,8 @@
           "reason": {
             "type": "string"
           },
-          "technicalSplit": {
-            "type": "boolean"
-          },
           "selfCheck": {
             "type": "boolean"
-          },
-          "tickets": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "ticketId": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "scope": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "criteria": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "text": {
-                        "type": "string"
-                      },
-                      "command": {
-                        "type": "string"
-                      },
-                      "manual": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["text"]
-                  }
-                },
-                "preserve": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "outOfScope": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "dependsOn": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": ["ticketId", "title", "criteria"]
-            }
-          },
-          "ticketId": {
-            "type": "string"
-          },
-          "changes": {
-            "type": "object",
-            "properties": {
-              "title": {
-                "type": "string"
-              },
-              "scope": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "criteria": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "text": {
-                      "type": "string"
-                    },
-                    "command": {
-                      "type": "string"
-                    },
-                    "manual": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["text"]
-                }
-              },
-              "preserve": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "outOfScope": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "dependsOn": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["independent", "combined"]
           },
           "basis": {
             "type": "string"
@@ -1018,86 +976,11 @@
           "previousReviewId": {
             "type": "string"
           },
-          "authorCallId": {
-            "type": "string"
-          },
-          "mapping": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "requirement": {
-                  "type": "string"
-                },
-                "evidence": {
-                  "type": "string"
-                }
-              },
-              "required": ["requirement", "evidence"]
-            }
-          },
           "reviewId": {
             "type": "string"
           },
           "callId": {
             "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "location": {
-            "type": "string"
-          },
-          "blocking": {
-            "type": "boolean"
-          },
-          "findingBasis": {
-            "type": "string"
-          },
-          "rawFailure": {
-            "type": "string"
-          },
-          "rulings": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "findingId": {
-                  "type": "string"
-                },
-                "decision": {
-                  "type": "string",
-                  "enum": ["fix", "dismiss"]
-                },
-                "category": {
-                  "type": "string",
-                  "enum": ["false_positive", "out_of_scope", "deferred", "other"]
-                },
-                "basis": {
-                  "type": "string"
-                }
-              },
-              "required": ["findingId", "decision", "basis"]
-            }
-          },
-          "findingIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "fromCallId": {
-            "type": "string"
-          },
-          "continuationCallId": {
-            "type": "string"
-          },
-          "approach": {
-            "type": "string",
-            "enum": ["fresh_executor", "revised_ticket", "new_plan", "deliver_partial"]
           },
           "verdict": {
             "type": "string",
@@ -1119,32 +1002,6 @@
                 }
               },
               "required": ["name", "command"]
-            }
-          },
-          "retro": {
-            "type": "object",
-            "properties": {
-              "pitfalls": {
-                "type": "string"
-              },
-              "nothing": {
-                "type": "string"
-              },
-              "improvements": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "title": {
-                      "type": "string"
-                    },
-                    "content": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["title", "content"]
-                }
-              }
             }
           },
           "ledger": {
@@ -1419,77 +1276,6 @@
           }
         },
         "additionalProperties": false
-      }
-    },
-    {
-      "name": "find",
-      "parameters": {
-        "type": "object",
-        "required": ["pattern"],
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "Fuzzy filename, exact path, or glob such as './src/*.ts'."
-          },
-          "path": {
-            "type": "string",
-            "description": "Directory to search in (default: current directory)"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of results (default: 1000)"
-          }
-        }
-      }
-    },
-    {
-      "name": "grep",
-      "parameters": {
-        "type": "object",
-        "required": ["pattern"],
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "Search pattern (regex or literal string)"
-          },
-          "path": {
-            "type": "string",
-            "description": "Directory or file to search (default: current directory)"
-          },
-          "glob": {
-            "type": "string",
-            "description": "Filter files by glob pattern relative to path, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth"
-          },
-          "ignoreCase": {
-            "type": "boolean",
-            "description": "Case-insensitive search (default: false)"
-          },
-          "literal": {
-            "type": "boolean",
-            "description": "Match literal text (exact mode default). Set false to use a regular expression."
-          },
-          "context": {
-            "type": "number",
-            "description": "Number of lines to show before and after each match (default: 0)"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of matches to return (default: 100)"
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "explore"
-              },
-              {
-                "type": "string",
-                "const": "exact"
-              }
-            ],
-            "description": "Choose indexed exploration or exact disk search."
-          }
-        }
       }
     },
     {

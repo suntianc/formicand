@@ -5,13 +5,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
-import { lookupRequirements } from "../dist/src/domain/ledger-lookup.js";
+import { lookupByPaths, lookupRequirements } from "../dist/src/domain/ledger-lookup.js";
 import { requirementContext } from "../dist/src/dashboard/requirement-context.js";
 import { ProjectDataRuntime } from "../dist/src/workspace/project-data-service.js";
 
 /**
  * Finding a feature by the user's own words, reading one feature's context,
- * and learning the words as an alias when lookup would have missed them.
+ * and keeping aliases separate from free-form requests.
  */
 
 const feature = (requirementId, title, summary, extra = {}) => ({
@@ -142,58 +142,47 @@ const develop = (service, projectId, requirementId, request, continues) =>
     ...(continues ? { continues } : {}),
     goal: "做这次改动",
     completionCriteria: ["测试通过"],
-    route: "full",
     baseline: { branch: "main", commit: "0".repeat(40) }
   });
 
-test("a development keeps the user's words as an alias only when lookup would miss them", async (t) => {
+test("only explicitly supplied aliases enter the ledger", async (t) => {
   const { service, projectId } = await openLedger(t);
-  const created = await service.createRequirement(projectId, {
-    title: "创建日期",
-    summary: "add 时记下创建日期。"
-  });
-  await service.createRequirement(projectId, { title: "导出给财务的 CSV", summary: "export 输出 CSV。" });
-  const exported = (await service.queryRequirements(projectId, { text: "导出" }))[0];
-
-  // Found with confidence by these words: nothing to learn.
-  const first = await develop(service, projectId, exported.requirementId, "导出 CSV");
-  assert.deepEqual((await service.getRequirement(projectId, exported.requirementId)).aliases, []);
-  await service.updateDevelopment(projectId, first.developmentId, {
-    expectedRevision: first.revision,
-    status: "withdrawn",
-    reason: "用户不做了"
-  });
-
-  // Words lookup does not tie to this feature become its alias, naming the development.
-  assert.equal((await service.lookupRequirements(projectId, "添加时间")).verdict, "none");
-  const second = await develop(service, projectId, created.requirementId, "添加时间");
-  const aliases = (await service.getRequirement(projectId, created.requirementId)).aliases;
+  const created = await service.createRequirement(projectId, { title: "创建日期", aliases: ["日期"] });
+  await develop(service, projectId, created.requirementId, "给每一行加上添加时间");
   assert.deepEqual(
-    aliases.map((alias) => [alias.alias, alias.developmentId]),
-    [["添加时间", second.developmentId]]
+    (await service.getRequirement(projectId, created.requirementId)).aliases.map((a) => a.alias),
+    ["日期"]
   );
-  // The next time the same words find it.
-  const again = await service.lookupRequirements(projectId, "添加时间");
-  assert.equal(again.verdict, "likely");
-  assert.equal(again.candidates[0].requirementId, created.requirementId);
-
-  // A development without the user's words learns nothing; too long words are refused.
-  await service.updateDevelopment(projectId, second.developmentId, {
-    expectedRevision: second.revision,
-    status: "withdrawn",
-    reason: "用户不做了"
+  await service.updateRequirement(projectId, created.requirementId, {
+    expectedRevision: created.revision,
+    aliases: ["添加时间"]
   });
-  // That withdrawal retired the feature, which never merged; picking it up names the withdrawn one.
-  await assert.rejects(
-    develop(service, projectId, created.requirementId, "字".repeat(101), second.developmentId),
-    {
-      code: "invalid_project_data"
-    }
-  );
-  await develop(service, projectId, created.requirementId, undefined, second.developmentId);
-  assert.equal((await service.getRequirement(projectId, created.requirementId)).aliases.length, 1);
+  const result = await service.lookupRequirements(projectId, "添加时间");
+  assert.equal(result.candidates[0].requirementId, created.requirementId);
+  await assert.rejects(service.lookupRequirements(projectId, undefined, ["../bad"]), {
+    code: "invalid_project_data"
+  });
 });
 
+test("paths rank requirements by matching merge count and count a shared merge once", () => {
+  const found = lookupByPaths(
+    [feature("r1", "A", ""), feature("r2", "B", ""), feature("r3", "C", "")],
+    ["a", "b"],
+    [
+      { requirementId: "r1", changedPaths: ["a", "b"] },
+      { requirementId: "r2", changedPaths: ["b"] },
+      { requirementId: "r2", changedPaths: ["b", "other"] },
+      { requirementId: "r3", changedPaths: ["other"] }
+    ]
+  );
+  assert.deepEqual(
+    found.candidates.map((c) => [c.requirementId, c.mergeCount, c.matched]),
+    [
+      ["r2", 2, ["b"]],
+      ["r1", 1, ["a", "b"]]
+    ]
+  );
+});
 const run = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 test("context names the feature's decisions, developments and where its code changed", async (t) => {
@@ -234,7 +223,13 @@ test("context names the feature's decisions, developments and where its code cha
     baseline: { branch: "main", commit: baseline },
     createdAt
   });
+  history.at(-1).developmentId = "d1";
+  const files = ["src/commands/add.js", "src/commands/list.js", "src/store.js"];
   const service = {
+    queryMerges: async () => [
+      { state: "merged", developmentId: "d1", requirementId: "r_created", changedPaths: files },
+      { state: "failed", developmentId: "d1", requirementId: "r_created", changedPaths: ["other"] }
+    ],
     getRequirement: async () => ({
       requirementId: "r_created",
       kind: "feature",
@@ -289,8 +284,11 @@ test("context names the feature's decisions, developments and where its code cha
     { directory: "src", files: 1 }
   ]);
 
-  // Without a local checkout, presence and code locations are unknown, not false.
+  assert.deepEqual(context.history.at(-1).changedPaths, files);
+  assert.deepEqual(context.history[0].changedPaths, []);
+  // A remote backend still has the indexed paths.
   const remote = await requirementContext(service, "project_lookup", "", "r_created");
   assert.deepEqual(remote.decisions, [{ path: "docs/adr/0002-dates.md" }, { path: "docs/adr/0001-old.md" }]);
-  assert.equal(remote.directories, undefined);
+  assert.deepEqual(remote.directories, context.directories);
+  assert.deepEqual(remote.history, context.history);
 });

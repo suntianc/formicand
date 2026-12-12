@@ -177,8 +177,7 @@ test(
       const record = await main.create(project.projectId, {
         requirementId: requirement.requirementId,
         goal: title,
-        completionCriteria: ["observable result"],
-        route: "quick"
+        completionCriteria: ["observable result"]
       });
       assert.equal(record.workspace.state, "ready", JSON.stringify(record.workspace));
       return record;

@@ -18,7 +18,7 @@ const CASES = [
     phase: "development",
     title: "汇总分数文件",
     stage: "development",
-    steps: ["done", "current", "pending", "pending", "pending"],
+    steps: ["done", "current", "pending", "pending"],
     checks: ["false", "false"],
     meta: { development: "Main" }
   },
@@ -110,13 +110,13 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
       await expect(panel.locator(".rp-title")).toHaveText(entry.title);
       const stepper = panel.locator(".rp-stepper");
       await expect(stepper).toHaveAttribute("data-stage", entry.stage);
-      await expect(stepper.locator(".rp-step")).toHaveCount(5);
+      await expect(stepper.locator(".rp-step")).toHaveCount(entry.steps.length);
       expect(
         await stepper.locator(".rp-step").evaluateAll((nodes) => nodes.map((node) => node.dataset.state))
       ).toEqual(entry.steps);
       // The first detail read of the Task must not blank the records already shown.
       await detailRead;
-      await expect(stepper.locator(".rp-step")).toHaveCount(5);
+      await expect(stepper.locator(".rp-step")).toHaveCount(entry.steps.length);
       expect(await page.evaluate(() => window.__rpEmptied)).toBe(false);
       expect(
         await panel.locator(".rp-check").evaluateAll((nodes) => nodes.map((node) => node.dataset.checked))

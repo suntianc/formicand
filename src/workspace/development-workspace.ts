@@ -122,59 +122,6 @@ async function run(
   }
 }
 
-/**
- * Whether `to` is `from` plus commits that change only files under `directory`:
- * a requirement's retro writes its pitfalls on top of the approved version, and
- * that is the one change the approval carries over. The same commit is not a
- * delta; `from` must be an ancestor of `to`.
- */
-export async function onlyChangesUnder(
-  repository: string,
-  from: string,
-  to: string,
-  directory: string
-): Promise<boolean> {
-  if (from === to) return false;
-  if ((await git(repository, ["merge-base", from, to])) !== from) return false;
-  const files = await gitPaths(repository, ["diff", "--name-only", "--no-renames", `${from}..${to}`, "--"]);
-  return files.length > 0 && files.every((file) => file.startsWith(directory));
-}
-
-/**
- * Allow single-parent pitfall commits between validated target syncs. Each sync is a
- * two-parent merge whose second parent is on `target` and whose tree is what
- * Git's own merge of the two gives, so no hand edit rides along.
- */
-export async function onlyTargetMergedSince(
-  repository: string,
-  from: string,
-  to: string,
-  target: string | undefined,
-  allowedDirectory?: string
-): Promise<boolean> {
-  let commit = to;
-  for (let step = 0; step < 20 && commit !== from; step += 1) {
-    const parents = (await git(repository, ["rev-list", "--parents", "-n", "1", commit])).split(" ").slice(1);
-    if (
-      parents.length === 1 &&
-      allowedDirectory &&
-      (await onlyChangesUnder(repository, parents[0], commit, allowedDirectory))
-    ) {
-      commit = parents[0];
-      continue;
-    }
-    if (parents.length !== 2 || !target) return false;
-    const [first, second] = parents as [string, string];
-    if ((await gitProbe(repository, ["merge-base", "--is-ancestor", second, target])) === undefined)
-      return false;
-    // Exit 1 means the merge conflicts, which a clean sync never does.
-    const merged = await gitProbe(repository, ["merge-tree", "--write-tree", first, second]);
-    if (merged?.split("\n")[0] !== (await git(repository, ["rev-parse", `${commit}^{tree}`]))) return false;
-    commit = first;
-  }
-  return commit === from;
-}
-
 /** Every Markdown document a commit holds. */
 export async function documentsAt(repository: string, commit: string): Promise<string[]> {
   return (await gitPaths(repository, ["ls-tree", "-r", "--name-only", commit])).filter(isDocument);
@@ -185,26 +132,6 @@ export async function documentsAdded(repository: string, from: string, to: strin
   return (
     await gitPaths(repository, ["diff", "--name-only", "--diff-filter=AR", "-M", `${from}..${to}`, "--"])
   ).filter(isDocument);
-}
-
-/**
- * The top-level files under `directory` that changed between two commits, by
- * file name, with their text at `to` (undefined when removed there).
- */
-export async function changedPagesUnder(
-  repository: string,
-  from: string,
-  to: string,
-  directory: string
-): Promise<Record<string, string | undefined>> {
-  const names = (
-    await gitPaths(repository, ["diff", "--name-only", "--no-renames", `${from}..${to}`, "--", directory])
-  ).filter((file) => !file.slice(directory.length).includes("/"));
-  return Object.fromEntries(
-    await Promise.all(
-      names.map(async (file) => [file.slice(directory.length), await fileAt(repository, to, file)] as const)
-    )
-  );
 }
 
 /** A file's text at a commit, or undefined when the commit does not have it. */

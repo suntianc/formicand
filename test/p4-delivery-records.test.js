@@ -296,8 +296,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
         service.create(project.projectId, {
           requirementId,
           goal: title,
-          completionCriteria: ["observable result"],
-          route: "quick"
+          completionCriteria: ["observable result"]
         });
       const boardDevelopment = await develop(boardRequirementId, "看板交付");
       const internalDevelopment = await develop(internalRequirementId, "内部交付");
@@ -554,8 +553,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       const development = await execution.create(project.projectId, {
         requirementId: requirement.body.requirement.requirementId,
         goal: "中断后补齐",
-        completionCriteria: ["合入后自动补齐交付"],
-        route: "quick"
+        completionCriteria: ["合入后自动补齐交付"]
       });
       await commitFile(development.workspace.directory, "resilient.txt", "resilient\n");
       await execution.setReviewPlan(project.projectId, {
@@ -637,8 +635,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       const second = await restarted.create(project.projectId, {
         requirementId: secondRequirement.body.requirement.requirementId,
         goal: "同步失败可见",
-        completionCriteria: ["同步失败可重试"],
-        route: "quick"
+        completionCriteria: ["同步失败可重试"]
       });
       await commitFile(second.workspace.directory, "retry.txt", "retry\n");
       await restarted.setReviewPlan(project.projectId, {
@@ -747,8 +744,7 @@ test(
       service.create(project.projectId, {
         requirementId,
         goal: title,
-        completionCriteria: ["observable result"],
-        route: "quick"
+        completionCriteria: ["observable result"]
       });
     const boardDevelopment = await develop(boardRequirementId, "回执一致性看板");
     const internalDevelopment = await develop(internalRequirementId, "回执一致性内部");
@@ -956,8 +952,7 @@ test("a failed merge record keeps its published receipt when Git cannot verify t
   const development = await author.create(projectId, {
     requirementId: requirement.requirementId,
     goal: "Publish a fixture change",
-    completionCriteria: ["the fixture file exists"],
-    route: "quick"
+    completionCriteria: ["the fixture file exists"]
   });
   await commitFile(development.workspace.directory, "replay.txt", "fixture");
   const check = { name: "file exists", command: "test -f replay.txt" };
@@ -1095,8 +1090,7 @@ test(
     const development = await service.create(project.projectId, {
       requirementId: requirement.body.requirement.requirementId,
       goal: "自动补齐需求",
-      completionCriteria: ["共享服务恢复后自动补齐"],
-      route: "quick"
+      completionCriteria: ["共享服务恢复后自动补齐"]
     });
     await commitFile(development.workspace.directory, "auto.txt", "auto\n");
     await service.setReviewPlan(project.projectId, {
@@ -1170,8 +1164,7 @@ test(
     const secondDevelopment = await service.create(project.projectId, {
       requirementId: secondRequirement.body.requirement.requirementId,
       goal: "重启后自动补齐",
-      completionCriteria: ["重启后自动补齐"],
-      route: "quick"
+      completionCriteria: ["重启后自动补齐"]
     });
     await commitFile(secondDevelopment.workspace.directory, "restart.txt", "restart\n");
     await service.setReviewPlan(project.projectId, {

@@ -97,7 +97,7 @@ export async function handleReviewRequest(
         });
       const review = task
         ? await service.startReviewForTask(task, body)
-        : await service.startReview(scope.projectId, undefined, body);
+        : await service.startReview(scope.projectId, body);
       return reply(response, 201, { review });
     }
     case "update": {
@@ -109,32 +109,6 @@ export async function handleReviewRequest(
     case "attach_reviewer": {
       if (scope.declared) throw new HttpError(403, "审查须在执行后端进行", "review_owner_only");
       const review = await service.attachReviewerForTask(requireTask(), body);
-      return reply(response, 200, { review });
-    }
-    case "record_finding": {
-      if (scope.declared) throw new HttpError(403, "审查须在执行后端进行", "review_owner_only");
-      const review = task
-        ? await service.recordFindingForTask(task, body)
-        : await service.recordFinding(scope.projectId, body);
-      return reply(response, 200, { review });
-    }
-    case "rule_finding": {
-      if (scope.declared) throw new HttpError(403, "审查须在执行后端进行", "review_owner_only");
-      const review = task
-        ? await service.ruleFindingForTask(task, body)
-        : await service.ruleFinding(scope.projectId, body);
-      return reply(response, 200, { review });
-    }
-    case "record_rework": {
-      if (scope.declared) throw new HttpError(403, "审查须在执行后端进行", "review_owner_only");
-      const review = await service.recordReworkForTask(requireTask(), body);
-      return reply(response, 200, { review });
-    }
-    case "change_approach": {
-      if (scope.declared) throw new HttpError(403, "审查须在执行后端进行", "review_owner_only");
-      const review = task
-        ? await service.changeApproachForTask(task, body)
-        : await service.changeApproach(scope.projectId, body);
       return reply(response, 200, { review });
     }
     case "complete": {

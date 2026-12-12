@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: The interview primitive - rounds of numbered questions with recommended answers until you share an understanding of a plan, decision or idea. In a project, grill-with-docs runs it and also records terms and decisions; use it directly when there is nothing to record into, or when the user asks to be grilled.
+description: The interview primitive - rounds of numbered questions with recommended answers until you share an understanding of a plan, decision or idea.
 metadata:
   summary-zh: 逐轮提问，直到对计划的理解一致
   summary-en: Question a plan round by round until you agree on it

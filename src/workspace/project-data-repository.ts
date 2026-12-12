@@ -27,8 +27,6 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   private readonly developments = new DevelopmentRepository(this.transaction, this.lockRows, {
     requireProject: this.requireProject.bind(this),
     requireRequirement: this.requireRequirement.bind(this),
-    lookupEntries: this.maintenance.lookupEntries.bind(this.maintenance),
-    insertAlias: this.insertAlias.bind(this),
     updateRequirement: this.updateRequirement.bind(this),
     board: () => this.board()
   });
@@ -58,10 +56,7 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   queryDevelopments = this.developments.queryDevelopments.bind(this.developments);
   findDevelopmentByRequirement = this.developments.findDevelopmentByRequirement.bind(this.developments);
   recordDevelopmentWorkspace = this.developments.recordDevelopmentWorkspace.bind(this.developments);
-  ticketSets = this.developments.ticketSets.bind(this.developments);
   reviewPlans = this.reviews.reviewPlans.bind(this.reviews);
-  tickets = this.developments.tickets.bind(this.developments);
-  writeTickets = this.developments.writeTickets.bind(this.developments);
 
   reviewPlan = this.reviews.reviewPlan.bind(this.reviews);
   setReviewPlan = this.reviews.setReviewPlan.bind(this.reviews);
@@ -74,6 +69,7 @@ export class ProjectDataRepository extends ProjectLedgerRepository {
   setMergeConfig = this.merges.setMergeConfig.bind(this.merges);
   createMerge = this.merges.createMerge.bind(this.merges);
   getMerge = this.merges.getMerge.bind(this.merges);
+  missingMergePaths = this.merges.missingMergePaths.bind(this.merges);
   queryMerges = this.merges.queryMerges.bind(this.merges);
   claimMerge = this.merges.claimMerge.bind(this.merges);
   updateMerge = this.merges.updateMerge.bind(this.merges);

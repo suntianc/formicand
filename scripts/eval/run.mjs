@@ -93,7 +93,7 @@ async function drive(base, taskId, prompt, check, counts = { questions: [], conf
     await delay(5_000);
     const detail = await api(base, `/api/tasks/${taskId}`);
     for (const request of detail.humanRequests.filter((entry) => entry.status === "pending")) {
-      // A confirmation card (tickets, an Agent) is approved as proposed, the
+      // A confirmation card (a custom Agent) is approved as proposed, the
       // way a user who agrees with the plan answers it; it is not a question.
       const approve = request.proposal !== undefined;
       if (approve) counts.confirmations++;
@@ -216,18 +216,6 @@ async function runTask(dashboard, task, attempt, out) {
 
   const developments = await api(dashboard.base, `/api/tasks/${taskId}/developments`);
   const records = developments.developments;
-  const ticketSets = await Promise.all(
-    records.map(
-      async (record) =>
-        (
-          await api(dashboard.base, `/api/tasks/${taskId}/developments`, {
-            action: "tickets",
-            developmentId: record.developmentId
-          })
-        ).tickets
-    )
-  );
-  const owned = new Set(ticketSets.flatMap((set) => set.tickets.flatMap((ticket) => ticket.reviewIds ?? [])));
   const reviews = (await api(dashboard.base, `/api/tasks/${taskId}/reviews`)).reviews;
   const changed = (await git(repo, "status", "--porcelain")).split("\n").filter(Boolean);
   const committed = (await git(repo, "diff", "--name-only", base, "HEAD")).split("\n").filter(Boolean);
@@ -268,20 +256,9 @@ async function runTask(dashboard, task, attempt, out) {
     questions: counts.questions,
     confirmations: counts.confirmations,
     nudges: counts.nudges,
-    developments: records.map((record) => ({ route: record.route, criteria: record.completionCriteria })),
-    tickets: ticketSets.flatMap((set) =>
-      set.tickets.map((ticket) => ({
-        ticketId: ticket.ticketId,
-        title: ticket.title,
-        state: ticket.state,
-        scope: ticket.scope,
-        dependsOn: ticket.dependsOn
-      }))
-    ),
-    // A review no ticket owns is the full route's final review.
+    developments: records.map((record) => ({ criteria: record.completionCriteria })),
     reviews: reviews.map((review) => ({
       reviewId: review.reviewId,
-      final: !owned.has(review.reviewId),
       state: review.state,
       previousReviewId: review.previousReviewId,
       findings: review.findings.length
@@ -344,7 +321,6 @@ function verdicts(task, result) {
   if (expect.maxChangedFiles !== undefined && result.changedFiles.length > expect.maxChangedFiles)
     notes.push(`改了 ${result.changedFiles.length} 个文件`);
   if (expect.development && !result.developments.length) notes.push("没走开发记录");
-  if (expect.tickets && !result.tickets.length) notes.push("没拆票");
   // A call record carries no role; an independent review leaves a review record.
   if (expect.review && !result.reviews.length) notes.push("没派审查");
   if (expect.requirementsCreated === 0 && result.requirementsCreated.length)
@@ -433,12 +409,12 @@ function report(rows, model) {
   const lines = [
     `模型：${model?.connectionName ?? "?"} / ${model?.model ?? "?"}，上下文窗口 ${model?.contextWindow ?? "?"}`,
     "",
-    "| 任务 | 次 | 结果 | 分钟 | tokens | 不含缓存 | 换窗 | 记在 | 查台账 | 新建需求 | 派单 | 提问 | 票 | 审查 | 改动文件 |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    "| 任务 | 次 | 结果 | 分钟 | tokens | 不含缓存 | 换窗 | 记在 | 查台账 | 新建需求 | 派单 | 提问 | 审查 | 改动文件 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
   ];
   for (const { task, result, verdict } of rows)
     lines.push(
-      `| ${task.title} | ${result.attempt} | ${verdict} | ${result.minutes} | ${result.tokens ?? "—"} | ${result.freshTokens ?? "—"} | ${result.windows} | ${remembered(result)} | ${result.ledger.length} | ${result.requirementsCreated.join("、") || "—"} | ${result.delegations.length} | ${result.questions.length} | ${result.tickets.length} | ${result.reviews.length} | ${result.changedFiles.length} |`
+      `| ${task.title} | ${result.attempt} | ${verdict} | ${result.minutes} | ${result.tokens ?? "—"} | ${result.freshTokens ?? "—"} | ${result.windows} | ${remembered(result)} | ${result.ledger.length} | ${result.requirementsCreated.join("、") || "—"} | ${result.delegations.length} | ${result.questions.length} | ${result.reviews.length} | ${result.changedFiles.length} |`
     );
   lines.push("", "## 最终汇报", "");
   for (const { task, result } of rows) {

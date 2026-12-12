@@ -95,7 +95,7 @@ Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 
 
 personal Agent 在工作页侧栏的项目上方占一组（[视图](../web/assets/controllers/personal-agent-view.js)）：界面上统一叫 Queen。没配对时是「接入 Queen」：本机有同一个用户的 Agent 在运行就先给「接入」一键接上，其他电脑用配对码，配对后显示 Queen 的头像（默认是戴王冠的蚂蚁，深浅主题各一张 `web/assets/brand/queen-avatar-*.webp`；也可在设置里换成 `web/assets/brand/agents/plain/` 下去掉底色的角色蚂蚁或上传的图片，见 [头像](../web/assets/controllers/personal-agent-avatar.js)；角上是连接状态），点这一行就打开主会话：它替换主栏的工作会话（`#app-layout[data-view="personal-agent"]`，右侧任务面板收起），工作会话那一行不再显示选中。[发送区](../web/assets/controllers/personal-agent-composer.js) 和 Formicand 的一样能加文件（点按钮、拖进来或粘贴，选中就分段传给 Agent，传完才能发送）和 Formicand 的[模型与推理强度选择器](../web/assets/controllers/model-picker.js)：第一页是推理强度滑条（`GET|PUT /model/thinking`，从下一次请求起生效，可恢复默认），第二页是 `POST /model/list` 读到的模型（选中后 `PUT /model` 只改模型名，大脑在当前一轮结束后换上），各自在 Agent 提供 `files`、`model`、`thinking` 时才显示。一轮出错时和 Formicand 一样是一张卡片：标题和错误类型按 [请求错误分类](../web/assets/request-error.js) 给出，只说已知的类别，不显示服务商的原始长报错；有「查看详情」，最近一轮还有「重试」（`POST /brain/retry`，同一轮从中断处接着跑）。配对后页面一直跟着 `/brain/events` 事件流，侧栏因此能显示运行中和待审批数：事件流送来第一条状态后再读 `/brain/history` 和 `/proposals`，按事件编号去重，历史已含的流式片段丢掉；每一轮交给 Formicand 自己的[对话过程视图](../web/assets/controllers/conversation-activity-view.js)画：思考时是同一只蚂蚁，步骤折成「运行了 n 条命令」这样的行、点开看每一步，结束后收成「用时 n 秒」，回复下面有复制和时间，这一轮用 visit 读过网页时右边是来源（activity.ts 从工具结果里记下网址和标题；前 5 个首字母圆叠在一起、第 6、7 个渐隐，带个数，点开是浮在会话上的列表，离底部太近时往上开）；断线后按 2 秒起翻倍、最长 30 秒重连。跟事件流之前先读 `/status`：接口版本和本页不同时不跟事件流、不能发消息，提示条只说该升级哪一边（Agent 旧就读 `/update`，能自己升级时给「升级」按钮；本机旧就指向设置里的「关于」），每次状态轮询再看一次。事件流开头和更新状态变化时带 `update` 事件；Agent 不会自己换上新版本（关了自动升级或不能自己升级）时提示条提醒新版本，可关掉。点「升级」（大脑正忙时要再确认一次）调 `POST /update/install`；从这时起，Agent 自己开始换上新版本时也一样，提示条显示正在升级，断线后每 2 秒重连，连上后按版本号是否变了提示成功或失败，10 分钟还没连上就不再等（[升级判断](../web/assets/controllers/personal-agent-update.js)）。大脑提出的申请由 [审批卡片](../web/assets/controllers/personal-agent-proposals.js) 按结构化内容画出（不可见字符显示成转义），MCP 密钥随批准一起发出。[配对对话框](../web/assets/controllers/personal-agent-pairing.js) 贴配对码、等对方允许时并排显示两边指纹和倒计时；设置里的 [personal Agent 页](../web/assets/controllers/personal-agent-settings.js) 左边是菜单、右边是选中的一页：个性化（换头像、上传图片裁成 256 像素方图，自定义提示词）、记忆（搜索、查看和编辑一句话说明与正文、新建、删除，类型不在界面上显示：新建的记作关于主人，编辑保留原类型）、模型（[模型组](../web/assets/controllers/personal-agent-model.js) 按 Formicand 模型页的样子：选供应商预设填地址和格式，下拉按中国、国际、本地与自定义分组，每个供应商带 logo；打开页面时和换供应商、改 Key 或地址后经 `POST /model/list` 用填的或已存的 Key 读服务商模型列表、点选填入；Key 只写不读）、设备（可撤销别的设备）、连接（地址和指纹、取消配对）、版本（当前版本、更新状态、检查更新、升级、自动升级开关），未配对时只有接入或重置；接口版本不同时只留连接和版本。打开 Queen 的模型设置或聊天选择器时会重新读取配对的 Queen 保存的连接和模型列表。列表查询和连接测试都由 Queen 发起，地址中的 `localhost` 指 Queen 所在的电脑。切换连接或重新打开后，旧请求的结果会被丢弃。这些请求都经 [连接封装](../web/assets/controllers/personal-agent-client.js) 发往同源 `/personal-agent/…`，带本窗口凭据，由桌面宿主转发；配对和设备密钥只在宿主。回复里的 ```ui 块是大脑按系统提示词写的交互界面（JSON：共享变量、表达式和零件），只在这里的回复中渲染，Formicand 自己的会话仍显示成代码：[Markdown](../web/assets/markdown.js) 交给 [富块](../web/assets/rich-blocks.js) 生成占位（流式时只画骨架），[界面块绘制](../web/assets/ui/genui-blocks.js) 在块写完（流式中围栏闭合）时就画，按需加载 [渲染器](../web/assets/genui/render.js)（Vega 信号图联动、Vega-Lite 画图，表达式用解释器算、不生成代码，图表不许加载网址；纯函数在 [spec.js](../web/assets/genui/spec.js)），这一轮结束换成正式回复时把画好的界面连同读者设的值搬过去、不重画，切换深浅主题时带着读者设的值重画；JSON 读不通时先补齐、去掉多余的括号和括号前的逗号再读一次，单个零件出错只换成一行可展开原文的提示。发送按钮通过 `genui-send` 事件把选择当作主人的下一条消息发出，发出后按钮组收成「已选」。颜色取自 [样式](../web/assets/styles/genui.css) 的 `--genui-*` 变量。
 
-[项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询与票据写入逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/kit/computer/computer-use.ts) 管理授权与操作队列，[观察](../src/kit/computer/computer-observation.ts)、[等待](../src/kit/computer/computer-wait.ts) 和 [动作投递](../src/kit/computer/computer-dispatch.ts) 在该队列内执行。
+[项目开发路由](../src/dashboard/project-development-routes.ts) 统一解析项目与 Task 作用域，再分派给 [审查](../src/dashboard/development-review-routes.ts)、[合入](../src/dashboard/development-merge-routes.ts) 和 [交付](../src/dashboard/development-delivery-routes.ts)。[项目记录访问](../src/dashboard/development-record-access.ts) 共用项目和 Task 入口的查询逻辑。[权威服务](../src/dashboard/development-authority-service.ts) 核对执行后端身份并记录结果。原生窗口的 [窗口会话](../src/kit/computer/computer-use.ts) 管理授权与操作队列，[观察](../src/kit/computer/computer-observation.ts)、[等待](../src/kit/computer/computer-wait.ts) 和 [动作投递](../src/kit/computer/computer-dispatch.ts) 在该队列内执行。
 
 两端的接收端共用[后台输入格式](../src/kit/browser/browser-handoff-input.ts)及[上传和下载处理](../src/kit/browser/browser-handoff-files.ts)。Windows 扩展通过[本机会话发现](../scripts/browser-handoff/extension/browser-connection.js)连接请求浏览器的对话，通过[标签页管理](../scripts/browser-handoff/extension/browser-grant.js)首次观察时在会话标签组中按原网址创建后台副本，后续操作复用副本。用户在副本内操作后，Agent 重新观察以取得有效的元素标识；扩展和客户端都不提供结束控制，停 Agent 靠停任务。Agent 调用浏览器工具时检查连接。已有连接时复用；最后一个连接断开后，下次调用重新登记接收端，并通过 `list` 获取新的页面标识。
 
@@ -197,11 +197,12 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 
 Main 根据用户想拿到的结果选流程。问答、排查和只读审查直接处理。Git 项目中的改动默认在隔离的工作树里完成。用户对提交、合入和发布的限制在后续调整和流程切换时继续生效。
 
-| 用户目标                                 | 工作方式                                                  | 结果在哪里看                               |
-| ---------------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
-| Direct 试改或连续微调                    | 同一会话复用独立工作树，按影响范围验证                    | 对话中的文件、差异和自查结果               |
-| Quick 完整交付一个可整体验收的功能或修复 | Main 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
-| Full 按阶段验收                          | 拆票、按依赖并入、独立终审                                | 需求面板和票的进度                         |
+| 用户目标              | 工作方式                                                  | 结果在哪里看                               |
+| --------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| Direct 试改或连续微调 | 同一会话复用独立工作树，按影响范围验证                    | 对话中的文件、差异和自查结果               |
+| 交付功能或修复        | Main 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
+
+Main 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前会话切换目录。打开或接续开发、恢复开发、开始 Direct 和移交草稿后，相对路径指向对应的工作树。此时 `edit` 和 `write` 拒绝写回原项目，仍可读取。合入完成、暂停或撤回后回到项目目录。
 
 ### Direct 连续调整
 
@@ -213,21 +214,19 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 
 通过「设置 → 通用 → 管理草稿」可查看和删除已保留的工作树。列表按需读取 `direct/saved-*/` 归档和当前工作区有 `.saved` 标记的原位草稿。标记与目录身份绑定。仍有会话的工作树和旧版未标记的原位目录不会列出。原仓库失联时显示目录里的文件名。后端的[草稿服务](../src/dashboard/direct-drafts.ts)在 `GET /api/direct-drafts` 返回本机列表，`GET /api/direct-drafts/:id` 返回预览，`DELETE /api/direct-drafts/:id` 删除单份草稿。使用列表返回的标识，后端在持锁时再次核对会话归属和目录身份。原仓库失联期间删除或归档的工作树会在 Git 里留下登记和分支。仓库恢复后，新开 Direct、删除会话或删除草稿时，后端移除指向已不存在的 `direct/<hash>` 目录的登记，仍有归档副本或已锁定的登记保留。分支没有新提交时一并删除，在设置里删除的草稿连同提交一起删除。
 
-用户要求交付时，先用 `project_ledger` 定位所属需求，再用 `promote_direct` 携带需求 ID、原话、目标和完成条件。程序把原工作树移交 Quick，保留起始提交和现有修改。移交失败时按错误提示重试或用 `create` 接续。正式验收以最终候选为准。
+用户要求交付时，先用 `project_ledger` 定位所属需求，再用 `promote_direct` 携带需求 ID、目标和完成条件。程序把原工作树移交给开发记录，保留起始提交和现有修改。移交失败时按错误提示重试或用 `create` 接续。正式验收以最终候选为准。
 
 ### 正式交付
 
-1. Main 查询需求台账，读取所属功能的现状与规则。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。可一次验收的改动默认用 Quick。
-2. Quick 在提交后自查。程序按实际差异检查基线 `AGENTS.md` 的独立审查表，命中时要求独立 Reviewer。已经送审的候选不能降为自查。候选改变后重新验收。
-3. Full 用 `propose_tickets` 按依赖拆分。约定范围内的技术拆分用 `technicalSplit: true` 直接冻结。范围取舍、未决草稿和已确认条件的调整走用户确认卡。Main 用 `start_ticket` 在独立工作树写票，能并行的票可交给 Executor。
-4. Main 自己完成、范围内且验收条件均可执行的低风险票可用 `integrate_ticket` 和 `selfCheck: true`。程序检查实际路径和基线规则。越界、受保护、委派、已有审查或需要人工验收的票须由 Reviewer 审查。每次并入都在新的临时工作树中组合，未安装依赖。按需在 `mergeChecks` 开头准备依赖（如 npm 项目的 `npm ci`）并构建，接着检查受影响模块。程序最后执行票的验收命令。通过后把需求现场快进到已检查的提交。检查失败不改变原现场。仅改动 `docs/pitfalls/` 的复盘提交可继续开修复票和并入。目标推进时可用 `sync_target` 更新需求工作树。
-5. 独立审查冻结候选提交。Reviewer 用 `submit_review` 提交结论。阻塞发现须引用验收标准、回归、数据丢失、安全或项目规则。返修在原现场进行，Executor 通过 `continueCallId` 接续。Full 全部票并入后，Main 提供要求和证据的对照表 `mapping`，由独立 Reviewer 终审。项目已有或本次引入文档登记表时检查登记。未采用登记表的项目可直接终审。
-6. 合入服务在临时工作树组合候选和目标。本机 Quick 的可重复检查可用 `request_merge`、`selfCheck: true` 和 `mergeChecks` 一次执行。目标仍在基线、组合内容等于候选、命令一致时，同一进程直接发布这次验证过的合并提交。目标推进时重跑组合检查，配置变更时停止。跨后端、依赖外部状态或需单独安装验收时，Main 提交 `checks`，合入服务另跑 `mergeChecks` 或已记录的验收命令。验收命令可生成未跟踪文件。保持 HEAD、暂存区和已跟踪文件不变，安装依赖时用锁定版本的命令，格式化工具使用检查模式。环境失败可修正命令后重试原候选。发布前再次核对目标，目标推进时重新组合。
-7. 普通历史取自需求标题。业务规则或范围变化时用 `ledger.summary` 或 `ledger.description` 更新。合入成功后后台同步交付记录。失败次数保留在记录里，复盘按需进行。改进建议留在待办，台账去重和文档整理单独执行。
+1. Main 先按用户原话查询台账，再只读调查。确定改动文件后，用 `project_ledger lookup` 的 `paths` 按仓库相对路径精确查找。按命中的合入次数降序排列，一次合入只计一次。选定功能后读 `context`，最近十条历史各列出前 20 个文件和总数。别名是功能的其他叫法，仅由台账创建或更新时显式填写。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。Main 的文件和命令工具自动使用当前开发或 Direct 工作树，暂停、撤回或合入后回到项目目录。
+2. Main 在提交后自查。程序按实际差异检查基线 `AGENTS.md` 的独立审查表，命中时要求独立 Reviewer。已经送审的候选不能降为自查。候选改变后重新验收。
+3. `freeze_candidate` 冻结提交。程序从基线读取受保护路径和原因，列入 Reviewer 的任务说明。采用文档登记表的项目在冻结前检查登记。Reviewer 用 `submit_review` 提交结论、发现和报告。Main 修正后用 `previousReviewId` 送复审，合入以最新审查通过的候选为准。仅自定义 Reviewer 用文字答复时，Main 用 `complete_review` 记录结论。
+4. 合入服务在临时工作树组合候选和目标。本机的可重复检查可用 `request_merge`、`selfCheck: true` 和 `mergeChecks` 一次执行。目标仍在基线、组合内容等于候选、命令一致时，同一进程直接发布这次验证过的合并提交。目标推进时重跑组合检查，配置变更时停止。跨后端、依赖外部状态或需单独安装验收时，Main 提交 `checks`，合入服务另跑 `mergeChecks` 或已记录的验收命令。验收命令可生成未跟踪文件。保持 HEAD、暂存区和已跟踪文件不变，安装依赖时用锁定版本的命令，格式化工具使用检查模式。环境失败可修正命令后重试原候选。发布前再次核对目标，目标推进时重新组合。
+5. 普通历史取自需求标题。业务规则或范围变化时用 `ledger.summary` 或 `ledger.description` 更新。合入成功后后台同步交付记录。
 
-会话内 Quick 自查在返回 `pending` 前先校验输入并在 `development-workspaces/merges/` 落盘通知记录。后端重启时，[恢复服务](../src/dashboard/check-recovery.ts) 通知 Main 核对中断的操作，清理遗留的独立验收工作树。Main 先查询合入状态，再决定是否重新执行。合入请求和执行操作拒绝只读标记、跨会话身份及子资源路径。
+会话内 自查在返回 `pending` 前先校验输入并在 `development-workspaces/merges/` 落盘通知记录。后端重启时，[恢复服务](../src/dashboard/check-recovery.ts) 通知 Main 核对中断的操作，清理遗留的独立验收工作树。Main 先查询合入状态，再决定是否重新执行。合入请求和执行操作拒绝只读标记、跨会话身份及子资源路径。
 
-工具只让 Main 做要判断的事，记账由程序顺带完成：同一需求已有进行中的开发时，`create` 直接接上它，必要时在本机准备现场；`freeze_candidate` 冻结候选时顺带记下独立审查通道；Reviewer 跑完后，程序在通知 Main 之前把它绑到所审的审查上并导入发现，通知里列出这些发现；`request_merge` 带上 Main 自己的检查结果时，先把它记为自查再申请合入；审查发现用 `rule_findings` 一次判完；合入结果由程序叫醒 Main，不用轮询。每次返回只带这一步改了什么和下一步提示，`get` 带 `full: true` 才返回整条记录及其票、审查、合入和交付。各动作的参数写在 `requirement-delivery` 技能里，不放进工具定义。
+同一需求已有进行中的开发时，`create` 接续当前开发，在本机准备现场。升级前未并入的工作树保留在原处，`get` 的 `unintegratedWorkspaces` 列出路径。`get` 带 `full: true` 返回完整记录及审查、合入和交付。合入结果由程序唤醒 Main。各动作的参数见 `requirement-delivery` 技能。
 
 用户叫停时，Main 按用户的意思暂停（`pause`）或撤回（`withdraw`），都要写原因。暂停的开发仍占着这条需求，保留现场，用 `resume` 继续。撤回会取消需求的看板卡片；如果这个功能从没有开发合入过，台账里的需求随之停用。台账查找仍能找到停用的功能，并带上撤回原因。用户要把它拿回来时，Main 新建开发并用 `continues` 指明接续哪次撤回，停用的需求随之恢复，从目标分支重新开始。
 
@@ -278,7 +277,9 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 
 项目、需求台账、看板、Main 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和各会话的状态、标题、所属项目记在存储目录的 `index.sqlite`（[本机索引](../src/storage/local-index.ts)），不进共享数据，共享数据连不上时仍能列出本机项目和会话；会话只记项目 ID，文件夹从项目清单读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
 
-交付阶段视图按所选开发记录批量读取审查计划和票。远端从项目数据服务的一次响应获取同一开发记录的阶段和票据。
+合入服务按合入提交与第一父提交的差异记录文件路径。第 18 版项目库用 `NULL` 标记未补录的合入，后端首次打开本机项目时由[补录服务](../src/workspace/merge-path-backfill.ts)读取 Git。缺少仓库或提交时保留空值，后续打开仍可补录。已记录的空差异保存为 `[]`。
+
+交付阶段视图按所选开发记录批量读取审查计划。远端从项目数据服务的一次响应获取同一开发记录的阶段。
 
 ## 后端接口
 

@@ -1,5 +1,4 @@
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
-import type { TicketWrite } from "../domain/development-ticket.js";
 import { developmentIdentifier } from "../domain/project-development.js";
 import type { DevelopmentReadOptions } from "./project-development-service.js";
 
@@ -64,16 +63,6 @@ export function createDevelopmentRecordAccess(
     async retryDelivery(id: string, deliveryId: string) {
       const projectId = await resolveProject(id);
       return (await gateway()).retryDelivery(projectId, deliveryId);
-    },
-
-    async tickets(id: string, developmentId: string) {
-      const projectId = await resolveProject(id);
-      return (await gateway()).tickets(projectId, developmentId);
-    },
-
-    async writeTickets(id: string, developmentId: string, write: TicketWrite) {
-      const projectId = await resolveProject(id);
-      return (await gateway()).writeTickets(projectId, developmentId, write);
     },
 
     async reviewPlan(id: string, developmentId: string) {

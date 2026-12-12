@@ -1,6 +1,6 @@
 # Skill mechanics
 
-The skill-specific branch of [`writing-for-agents`](SKILL.md): what changes when the document is a skill (where it lives, frontmatter, invocation, and the router). Everything else about writing it is the universal reference in `SKILL.md`.
+The skill-specific branch of [`writing-for-agents`](SKILL.md): what changes when the document is a skill (where it lives, frontmatter and invocation). Everything else about writing it is the universal reference in `SKILL.md`.
 
 ## Where a skill lives
 
@@ -15,7 +15,3 @@ The description is the skill's top-level context pointer, forced to stay loaded 
 ## Splitting by invocation
 
 The invocation cut of splitting (the sequence cut lives in `SKILL.md`): split off a skill when you have a distinct leading word that should trigger it on its own (a trigger word you actually use in your prompts), or another skill must reach it. You pay context load for the new always-loaded description, so that independent reach has to be worth it.
-
-## The router
-
-Formicand's router skill is `task-routing`, loaded at the start of every task: it names the other skills and when to reach for each. When a new skill belongs to a flow, add it there at the step it serves, so Agents reach it in order rather than by its description alone.

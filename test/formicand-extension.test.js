@@ -256,7 +256,7 @@ test("call_subagent keeps task/mode required and dispatches one work item per ca
     const workspaceSection = sections.current_workspace;
     assert.ok(workspaceSection.includes(join(root, taskId, "artifacts")));
     assert.ok(workspaceSection.includes("Project directory"));
-    assert.ok(workspaceSection.includes("read, edit, write and bash"));
+    assert.ok(workspaceSection.includes("read, edit, write, bash, grep, find and ls"));
     assert.ok(workspaceSection.includes(join(root, taskId, "agents", "main", "work")));
     assert.ok(workspaceSection.includes("outputFiles"));
     const tool = pi.tools.get("call_subagent");
@@ -268,7 +268,6 @@ test("call_subagent keeps task/mode required and dispatches one work item per ca
       "role",
       "dependsOn",
       "developmentId",
-      "ticketId",
       "continueCallId",
       "reviewId",
       "profileId",

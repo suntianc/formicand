@@ -98,7 +98,6 @@ async function develop(f, projectId, taskId) {
     requirementId: requirement.requirementId,
     goal: "做提醒",
     completionCriteria: ["测试通过"],
-    route: "quick",
     baseline: { branch: "main", commit: head }
   });
   const checkout = join(f.developmentRoot, development.developmentId);
@@ -234,7 +233,6 @@ test("saving an interrupted Direct transfer survives rejoining and deleting a sh
     requirementId,
     goal: "调整",
     completionCriteria: ["测试通过"],
-    route: "quick",
     baseline: { branch: "main", commit }
   });
   const directory = join(f.developmentRoot, developmentId);
@@ -291,7 +289,6 @@ test("a project another backend still uses keeps its ledger; only this backend l
     requirementId: requirement.requirementId,
     goal: "共享开发",
     completionCriteria: ["测试通过"],
-    route: "quick",
     baseline: { branch: "main", commit: git(f.repository, "rev-parse", "HEAD") },
     sessionId: sessions[BACKEND].session.sessionId,
     taskId: `task-${BACKEND}`
