@@ -1063,7 +1063,16 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
   await service.writeTickets(projectId, developmentId, {
     op: "propose",
     technicalSplit: true,
-    tickets: [ticket("03", "src/c.txt")]
+    tickets: [
+      ticket("03", "src/c.txt", {
+        criteria: [
+          {
+            text: "加载本票依赖",
+            command: `test -f src/c.txt && node -e "require('./node_modules/fixture-check')"`
+          }
+        ]
+      })
+    ]
   });
   // A retro can add pitfalls, but cannot carry an unrecorded code change.
   const checkout = development.workspace.directory;
@@ -1097,6 +1106,19 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
   assert.equal(last.integration.selfChecked, true);
   assert.equal(last.integration.checks[0].exitCode, 0);
   assert.deepEqual(last.reviewIds, []);
-  assert.equal((await service.integrateTicket(projectId, { ...request, ticketId: "03" })).integrated, true);
+  // Each new integration needs its own setup, before the ticket's criteria.
+  const thirdRequest = { ...request, ticketId: "03" };
+  assert.equal((await service.integrateTicket(projectId, thirdRequest)).integrated, false);
+  const withSetup = await service.integrateTicket(projectId, {
+    ...thirdRequest,
+    checks: [
+      {
+        name: "setup",
+        command: "mkdir -p node_modules && echo 'module.exports = true' > node_modules/fixture-check.js"
+      }
+    ]
+  });
+  assert.equal(withSetup.integrated, true);
+  await assert.rejects(readFile(join(checkout, "node_modules", "fixture-check.js")), { code: "ENOENT" });
   assert.match(await service.next(projectId, developmentId), /final review/);
 });

@@ -32,7 +32,7 @@ function savedLocations(paths) {
   const panel = document.createElement("div");
   panel.className = "modal-backdrop app-dialog-backdrop";
   panel.hidden = true;
-  panel.innerHTML = `<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="direct-saved-title"><h2 id="direct-saved-title">${esc(ui("已保留工作树"))}</h2><ul class="dialog-list">${paths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul><div class="dialog-actions"><button type="button" class="app-button is-primary" data-close autofocus>${esc(ui("关闭"))}</button></div></section>`;
+  panel.innerHTML = `<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="direct-saved-title"><h2 id="direct-saved-title">${esc(ui("已保留工作树"))}</h2><ul class="dialog-list">${paths.map((path) => `<li><code>${esc(path)}</code></li>`).join("")}</ul><p class="dialog-help">${esc(ui("可在「设置 → 通用」查看或删除草稿。"))}</p><div class="dialog-actions"><button type="button" class="app-button is-primary" data-close autofocus>${esc(ui("关闭"))}</button></div></section>`;
   document.body.append(panel);
   createModal(panel, panel.querySelector("[data-close]"), { onClose: () => panel.remove() }).open();
 }

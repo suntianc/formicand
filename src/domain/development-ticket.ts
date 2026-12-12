@@ -868,7 +868,7 @@ function ticketSteps(facts: NextStepFacts): string {
   const passed = by("passed");
   if (passed.length)
     steps.push(
-      `Tickets ${ids(passed)} passed review: integrate_ticket brings each into the requirement checkout and runs the checks you pass, the tests of the modules it changes, with its acceptance commands.`
+      `Tickets ${ids(passed)} passed review: integrate_ticket verifies each ticket before advancing the requirement checkout.`
     );
   const atLimit = facts.ticketsAtLimit ?? [];
   for (const { ticketId, reviewId } of atLimit)
@@ -908,6 +908,10 @@ function ticketSteps(facts: NextStepFacts): string {
   const waiting = confirmed.filter((ticket) => !ready.includes(ticket));
   if (waiting.length && !steps.length)
     steps.push(`Tickets ${ids(waiting)} wait for their dependencies to be merged.`);
+  if (passed.length || own.length)
+    steps.push(
+      "Each integrate_ticket uses a fresh checkout without installed dependencies. Put required setup first in mergeChecks (e.g. npm ci for an npm lockfile), then test the affected modules. Ticket acceptance commands run last. Keep tracked files unchanged."
+    );
   if (steps.length) return steps.join(" ");
   if (facts.route === "full") {
     const final = facts.finalReview;

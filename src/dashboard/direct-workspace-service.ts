@@ -3,6 +3,7 @@ import { removeDevelopmentSites } from "../workspace/development-cleanup.js";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm } from "node:fs/promises";
 import { basename, join, dirname, resolve } from "node:path";
+import { atomicWriteDurable } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { reviewChecks } from "../domain/development-review.js";
 import { independentReviewReason, parseReviewRules } from "../domain/review-rules.js";
@@ -32,7 +33,7 @@ export interface DirectCheckout {
 }
 
 type Ports = Pick<ProjectDevelopmentPorts, "developmentRoot" | "taskProject">;
-function directDirectory(ports: Pick<Ports, "developmentRoot">, projectId: string, taskId: string) {
+export function directDirectory(ports: Pick<Ports, "developmentRoot">, projectId: string, taskId: string) {
   const key = createHash("sha256")
     .update(JSON.stringify([projectId, taskId]))
     .digest("hex");
@@ -45,12 +46,19 @@ function prefixFor(directory: string, target: string, length = 24) {
 }
 
 // Recognise both the short ref and checkouts created before the Windows path fix.
-function originalCommit(directory: string, branch: string, target?: string) {
+export function originalCommit(directory: string | undefined, branch: string, target?: string) {
   const match =
     /^formicand\/direct\/([0-9a-f]{24}|[0-9a-f]{64})-([0-9a-f]+)-([0-9a-f]{40}|[0-9a-f]{64})$/.exec(branch);
-  if (!match || match[1].length !== match[2].length || !basename(directory).startsWith(match[1]))
+  if (
+    !match ||
+    match[1].length !== match[2].length ||
+    (directory !== undefined && !basename(directory).startsWith(match[1]))
+  )
     throw stale();
-  if (target !== undefined && branch !== prefixFor(directory, target, match[1].length) + match[3])
+  if (
+    target !== undefined &&
+    (!directory || branch !== prefixFor(directory, target, match[1].length) + match[3])
+  )
     throw stale();
   return match[3];
 }
@@ -95,21 +103,26 @@ function preserveDraft(directory: string, options?: DirectDeletion) {
   );
 }
 
-async function disconnected(directory: string) {
+export async function directAdmin(directory: string) {
   // Only a missing Git administrative directory means the original repository
   // is gone. Permission errors, locks and timeouts must not authorize removal.
   const file = await readFile(join(directory, ".git"), "utf8").catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
     throw e;
   });
-  if (file === undefined) return true;
+  if (file === undefined) return undefined;
   if (!file.startsWith("gitdir: ")) throw stale();
-  return !(await directoryExists(resolve(directory, file.slice(8).trim())));
+  return resolve(directory, file.slice(8).trim());
+}
+
+export async function disconnected(directory: string) {
+  const admin = await directAdmin(directory);
+  return !admin || !(await directoryExists(admin));
 }
 
 async function archiveDraft(root: string, directory: string, options?: DirectDeletion, repository?: string) {
   const folder = join(root, "direct");
-  await mkdir(folder, { recursive: true, mode: 0o700 });
+  if (!(await directoryExists(folder))) await mkdir(folder, { recursive: true, mode: 0o700 });
   const saved = await mkdtemp(join(folder, "saved-"));
   const destination = join(saved, basename(directory));
   if (repository) {
@@ -142,22 +155,33 @@ export async function savePendingTransfer(root: string, developmentId: string, o
   return true;
 }
 
+// The same data home can be used with several workspace indexes. An absent
+// conversation alone never proves that its worktree was saved for cleanup.
+export async function savedStamp(directory: string, storageRoot: string) {
+  const info = await lstat(directory);
+  return createHash("sha256")
+    .update(JSON.stringify([storageRoot, directory, info.dev, info.ino, info.birthtimeMs]))
+    .digest("hex");
+}
+
 export async function closeDirect(
-  ports: Pick<Ports, "developmentRoot">,
+  ports: Pick<Ports, "developmentRoot"> & { storageRoot: string },
   projectId: string,
   taskId: string,
   options?: DirectDeletion,
   preflight = false
 ) {
   const directory = directDirectory(ports, projectId, taskId);
-  if (!(await directoryExists(directory))) return;
+  if (!(await directoryExists(dirname(directory))) || !(await directoryExists(directory))) return;
   await withFileLock(directory, async () => {
-    if (!(await directoryExists(directory))) return;
+    if (!(await directoryExists(dirname(directory))) || !(await directoryExists(directory))) return;
     if (await disconnected(directory)) {
       // Without Git, a clean checkout and the last copy of someone's edits
-      // cannot be told apart. Keep all files outside the conversation namespace.
+      // cannot be told apart. Preserve files unless the user chose discard.
       if (preflight) return;
-      await archiveDraft(ports.developmentRoot, directory, options);
+      if (options?.mode === "discard") await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      else await archiveDraft(ports.developmentRoot, directory, options);
+      await rm(directory + ".saved", { force: true });
       return;
     }
     const branch = await git(directory, ["branch", "--show-current"]);
@@ -172,32 +196,42 @@ export async function closeDirect(
         "utility"
       ));
     if (dirty && preserveDraft(directory, options)) {
-      options?.saved.push(directory);
+      if (!preflight) {
+        await atomicWriteDurable(directory + ".saved", await savedStamp(directory, ports.storageRoot), {
+          mode: 0o600
+        });
+        options?.saved.push(directory);
+      }
       return;
     }
     if (preflight) return;
-    // A clean initialized submodule still needs --force. Give dependency
-    // trees the longer maintenance timeout. Never force through a worktree lock.
-    const remove = ["worktree", "remove", "--force", directory];
-    const original = await lstat(directory);
-    const path = await realpath(directory);
-    try {
-      await git(repository, remove, "utility");
-    } catch (error) {
-      if (!(error instanceof GitCommandError)) throw error;
-      // Git can time out partway through a large dependency tree. Only finish
-      // this checkout, never prune unrelated registrations or override a lock.
-      const site = (await gitWorktrees(repository)).find((item) => resolve(item.directory) === path);
-      if (!site || site.locked || site.branch !== "refs/heads/" + branch) throw error;
-      if (await directoryExists(directory)) {
-        const current = await lstat(directory);
-        if (original.dev !== current.dev || original.ino !== current.ino) throw stale();
-        await rm(directory, { recursive: true, force: true, maxRetries: 3 });
-      }
-      await git(repository, remove, "utility");
-    }
-    await removeDevelopmentSites(repository, { directories: [], branches: [branch] });
+    await removeDirectCheckout(repository, directory, branch);
+    await rm(directory + ".saved", { force: true });
   });
+}
+
+export async function removeDirectCheckout(repository: string, directory: string, branch: string) {
+  // A clean initialized submodule still needs --force. Give dependency
+  // trees the longer maintenance timeout. Never force through a worktree lock.
+  const remove = ["worktree", "remove", "--force", directory];
+  const original = await lstat(directory);
+  const path = await realpath(directory);
+  try {
+    await git(repository, remove, "utility");
+  } catch (error) {
+    if (!(error instanceof GitCommandError)) throw error;
+    // Git can time out partway through a large dependency tree. Only finish
+    // this checkout, never prune unrelated registrations or override a lock.
+    const site = (await gitWorktrees(repository)).find((item) => resolve(item.directory) === path);
+    if (!site || site.locked || site.branch !== "refs/heads/" + branch) throw error;
+    if (await directoryExists(directory)) {
+      const current = await lstat(directory);
+      if (original.dev !== current.dev || original.ino !== current.ino) throw stale();
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    }
+    await git(repository, remove, "utility");
+  }
+  await removeDevelopmentSites(repository, { directories: [], branches: [branch] });
 }
 
 function stale() {

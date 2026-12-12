@@ -2,11 +2,12 @@ import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { createDirectDrafts } from "../dist/src/dashboard/direct-drafts.js";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { backendPaths, readBackendInstance } from "../dist/src/dashboard/backend-instance.js";
 import { createProjectDevelopmentTool } from "../dist/src/runtime/project-development-tool.js";
@@ -285,13 +286,81 @@ test("deleting a draft requires a choice and retains all files on save", async (
   assert.equal(await readFile(join(repo, "tracked"), "utf8"), "before\n");
 });
 
+test("discard removes disconnected files and saved drafts remain manageable after project removal", async (t) => {
+  const { root, repo, create, remove, dashboard } = await directFixture(t);
+  const drafts = (path = "", method = "GET", headers) =>
+    fixtureFetch(dashboard.base + "/api/direct-drafts" + path, { method, headers });
+  const active = await create();
+  const kept = await create();
+  await writeFile(join(kept.dir, "tracked"), "edit");
+  await writeFile(join(kept.dir, "draft"), "new");
+  assert.ok((await remove(kept.taskId, "save")).ok);
+  await dashboard.restart();
+  const { drafts: list } = await (await drafts()).json();
+  assert.deepEqual(
+    list.map((d) => d.directory),
+    [kept.dir]
+  );
+  const otherWorkspace = createDirectDrafts(dirname(dirname(kept.dir)), join(root, "other-workspace"));
+  assert.deepEqual(await otherWorkspace.list(), []);
+  const path = "/" + list[0].id;
+  const preview = await (await drafts(path)).json();
+  assert.deepEqual(preview.files, ["draft", "tracked"]);
+  assert.match(preview.patch, /\+edit/);
+  for (const headers of [
+    { "x-formicand-read-only": "1" },
+    { "x-formicand-task-id": active.taskId },
+    { "x-formicand-backend-id": "other" }
+  ])
+    assert.equal((await drafts(path, "DELETE", headers)).status, 403);
+  assert.equal((await drafts("/" + basename(active.dir), "DELETE")).status, 404);
+  const { symlink, rename } = await import("node:fs/promises");
+  const broken = join(dirname(kept.dir), "saved-012345", "c".repeat(64));
+  await mkdir(broken, { recursive: true });
+  await writeFile(join(broken, ".git"), "damaged");
+  const link = join(kept.dir, "..", "f".repeat(64));
+  await symlink(root, link, "junction");
+  assert.equal((await (await drafts()).json()).drafts.length, 1);
+  await git(repo, "worktree", "lock", kept.dir);
+  assert.equal((await drafts(path, "DELETE")).ok, false);
+  await git(repo, "worktree", "unlock", kept.dir);
+  assert.ok((await drafts(path, "DELETE")).ok);
+  assert.equal((await drafts(path, "DELETE")).status, 404);
+  assert.ok(!(await git(repo, "worktree", "list", "--porcelain")).includes(kept.dir));
+  assert.equal(await readFile(join(active.dir, "tracked"), "utf8"), "before\n");
+
+  await writeFile(join(active.dir, "draft"), "keep");
+  await rename(repo, repo + "-moved");
+  const { savedDirect } = await (await remove()).json();
+  const { drafts: saved } = await (await drafts()).json();
+  assert.deepEqual(
+    saved.map((d) => d.directory),
+    savedDirect
+  );
+  const archived = "/" + saved[0].id;
+  assert.ok((await (await drafts(archived)).json()).files.includes("draft"));
+  await rename(repo + "-moved", repo);
+  const restored = "/" + (await (await drafts()).json()).drafts[0].id;
+  assert.ok((await (await drafts(restored)).json()).files.includes("draft"));
+  assert.ok((await drafts(restored, "DELETE")).ok);
+  await assert.rejects(readFile(join(savedDirect[0], "draft")), { code: "ENOENT" });
+  assert.equal(await readFile(join(repo, "tracked"), "utf8"), "before\n");
+  assert.deepEqual((await (await drafts()).json()).drafts, []);
+  assert.equal(await readFile(join(broken, ".git"), "utf8"), "damaged");
+});
+
 test("a moved repository cannot block deleting a conversation or project and its drafts survive", async (t) => {
   const { repo, create, remove } = await directFixture(t);
   const a = await create();
   const b = await create();
+  const discard = await create();
   await writeFile(join(b.dir, "draft"), "unique");
   const { rename } = await import("node:fs/promises");
   await rename(repo, repo + "-moved");
+  const discarded = await remove(discard.taskId, "discard");
+  assert.equal(discarded.status, 200);
+  assert.equal((await discarded.json()).savedDirect, undefined);
+  await assert.rejects(readFile(join(discard.dir, "tracked")), { code: "ENOENT" });
   assert.equal((await remove(a.taskId)).status, 200);
   const res = await remove();
   assert.equal(res.status, 200);
@@ -382,6 +451,20 @@ exec "${stdout.trim()}" "$@"
         assert.equal(res.status, 200);
         const saved = (await res.json()).savedDirect;
         assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "keep");
+        const drafts = createDirectDrafts(dirname(dirname(dirname(saved[0]))), dashboard.workspaceRoot);
+        const [entry] = await drafts.list();
+        const branch = await git(saved[0], "branch", "--show-current");
+        await git(saved[0], "switch", "-c", "formicand/direct/manual");
+        await assert.rejects(drafts.discard(entry.id));
+        const [changed] = await drafts.list();
+        if (changed) await assert.rejects(drafts.discard(changed.id));
+        assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "keep");
+        await git(saved[0], "switch", branch);
+        await drafts.discard((await drafts.list())[0].id);
+        assert.equal(
+          await git(repo, "branch", "--list", "formicand/direct/manual"),
+          "formicand/direct/manual"
+        );
         return;
       }
       const { development } = await tool.execute(request);
