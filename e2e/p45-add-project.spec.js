@@ -93,10 +93,15 @@ test("the sidebar plus adds a project from a local folder and from a Git clone",
     await destination.fill(cloneDirectory);
     await dialog.locator("#add-project-branch").fill("release");
     await dialog.getByRole("button", { name: "克隆并添加" }).click();
-    await expect(dialog).toBeHidden({ timeout: 30_000 });
-    const cloneGroup = page.locator(".project-group", { hasText: "website" });
-    await expect(cloneGroup).toHaveCount(1);
+    // The dialog closes once git starts; the clone finishes in the list.
+    await expect(dialog).toBeHidden();
+    const cloneGroup = page.locator(".project-group:not(.project-clone)", { hasText: "website" });
+    await expect(cloneGroup).toHaveCount(1, { timeout: 30_000 });
     await expect(cloneGroup.locator(".project-name")).toHaveText("website");
+    await expect(page.locator(".project-clone")).toHaveCount(0);
+    await expect(page.locator(".toast-card", { hasText: "website 已克隆完成" })).toBeVisible();
+    // A finished clone is announced, not opened: the person stays where they were.
+    await expect(localGroup).toHaveClass(/is-selected/);
     expect(await readFile(join(cloneDirectory, "release.txt"), "utf8")).toBe("release branch\n");
     const catalog = await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks`)).json();
     expect(catalog.projects.map((project) => project.projectDirectory)).toHaveLength(2);
@@ -125,7 +130,7 @@ test("the sidebar plus adds a project from a local folder and from a Git clone",
   }
 });
 
-test("a clone shows progress, cancels on close, and keeps its input after a readable failure", async ({
+test("a clone runs in the project list, cancels from its row, and a failure stays for retry or removal", async ({
   page
 }, info) => {
   const root = await mkdtemp(join(tmpdir(), "add-project-clone-"));
@@ -149,31 +154,50 @@ test("a clone shows progress, cancels on close, and keeps its input after a read
     await dialog.locator("#add-project-remote").fill("https://example.test/slow.git");
     await dialog.locator("#add-project-destination").fill(destination);
     await dialog.getByRole("button", { name: "克隆并添加" }).click();
-    await expect(dialog.locator("#add-project-state")).toContainText("克隆中");
-    await expect(dialog.locator("#add-project-state")).toContainText("42%");
-    await screenshot(page, "add-project-cloning");
-    await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(dialog).toBeHidden();
+    const row = page.locator(".project-clone");
+    await expect(row).toHaveCount(1);
+    await expect(row.locator(".project-name")).toHaveText("slow-website");
+    // Receiving objects at 42% is 35% of the whole clone.
+    await expect(row.locator(".project-clone-status")).toHaveText("35%");
+    await screenshot(page, "add-project-cloning");
+    await row.locator(".project-heading").hover();
+    await row.getByRole("button", { name: "取消克隆 slow-website" }).click();
+    await expect(row).toHaveCount(0);
     await expect.poll(() => exists(destination)).toBe(false);
     await expect(page.locator(".project-group")).toHaveCount(0);
 
     await page.locator("#new-project").click();
-    await expect(dialog.getByRole("tab", { name: "Git 地址" })).toHaveAttribute("aria-selected", "true");
-    await expect(dialog.locator("#add-project-remote")).toHaveValue("https://example.test/slow.git");
-    await expect(dialog.locator("#add-project-destination")).toHaveValue(destination);
+    await dialog.getByRole("tab", { name: "Git 地址" }).click();
     await dialog.locator("#add-project-remote").fill("https://example.test/denied.git");
+    await dialog.locator("#add-project-destination").fill(destination);
     await dialog.getByRole("button", { name: "克隆并添加" }).click();
-    await expect(dialog.locator("#add-project-state")).toContainText(
-      "克隆失败：Permission denied (publickey)"
-    );
-    await expect(dialog).toBeVisible();
-    await expect(dialog.locator("#add-project-remote")).toHaveValue("https://example.test/denied.git");
-    await expect(dialog.locator("#add-project-destination")).toHaveValue(destination);
-    await expect(page.locator(".project-group")).toHaveCount(0);
+    await expect(dialog).toBeHidden();
+    await expect(row).toHaveAttribute("data-clone-state", "failed");
+    await expect(row.locator(".project-clone-status")).toHaveText("克隆失败");
+    const notice = page.locator(".toast-card", { hasText: "slow-website 克隆失败" });
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Permission denied (publickey)");
     await screenshot(page, "add-project-failed");
     await page.screenshot({ path: info.outputPath("clone-failure.png") });
-    await dialog.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(dialog).toBeHidden();
+
+    await row.locator(".project-heading").hover();
+    const retried = page.waitForResponse((response) => response.url().endsWith("/retry"));
+    await row.getByRole("button", { name: "重试克隆 slow-website" }).click();
+    expect((await retried).status()).toBe(200);
+    await expect(row).toHaveAttribute("data-clone-state", "failed");
+    // The retried clone fails again in a moment; its menu then offers the same two actions.
+    const menu = page.getByRole("menu", { name: "克隆操作：slow-website" });
+    await expect(async () => {
+      await page.keyboard.press("Escape");
+      await row.locator(".project-heading").click({ button: "right" });
+      await expect(menu.getByRole("menuitem")).toHaveText(["重试", "移除"], { timeout: 500 });
+    }).toPass();
+    await menu.getByRole("menuitem", { name: "移除" }).click();
+    await expect(row).toHaveCount(0);
+    await expect(page.locator(".project-group")).toHaveCount(0);
+    const listed = await (await fixtureRequest(page, "get", `${dashboard.base}/api/project-clones`)).json();
+    expect(listed.clones).toEqual([]);
   } finally {
     await dashboard.stop();
   }

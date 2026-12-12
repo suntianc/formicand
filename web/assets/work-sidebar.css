@@ -302,6 +302,51 @@ html[data-theme] .project-heading .project-settings .ui-icon {
   width: 14px;
   height: 14px;
 }
+/* A clone running or failed waits in the list until it becomes a project:
+   a progress ring for the folder, a dim name, and its state on the right. */
+html[data-theme] .project-clone .project-row {
+  cursor: default;
+}
+html[data-theme] .project-clone .project-name {
+  color: var(--color-text-3);
+}
+html[data-theme] .project-clone-ring {
+  width: 15px;
+  height: 15px;
+  transform: rotate(-90deg);
+}
+html[data-theme] .project-clone-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+html[data-theme] .project-clone-track {
+  stroke: var(--color-line-strong);
+}
+html[data-theme] .project-clone-bar {
+  stroke: var(--color-text-2);
+  stroke-linecap: round;
+}
+html[data-theme] .project-clone-status {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] .project-clone[data-clone-state="retrying"] :is(.project-clone-status, .project-clone-bar) {
+  color: var(--color-warn);
+  stroke: var(--color-warn);
+}
+html[data-theme]
+  .project-clone[data-clone-state="failed"]
+  :is(.project-clone-status, .project-folder .ui-icon) {
+  color: var(--color-danger);
+}
+html[data-theme] .project-heading:is(:hover, :has(:focus-visible)) .project-clone-status {
+  opacity: 0;
+}
 
 html[data-theme] .conversation-list {
   display: flex;

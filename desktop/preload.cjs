@@ -332,5 +332,14 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     };
     ipcRenderer.on("formicand:open-task", listener);
     return () => ipcRenderer.removeListener("formicand:open-task", listener);
+  },
+  // A clicked notice about a finished clone names the project to open.
+  onOpenProject: (handler) => {
+    if (typeof handler !== "function") return () => {};
+    const listener = (_event, projectId) => {
+      if (typeof projectId === "string") handler(projectId);
+    };
+    ipcRenderer.on("formicand:open-project", listener);
+    return () => ipcRenderer.removeListener("formicand:open-project", listener);
   }
 });

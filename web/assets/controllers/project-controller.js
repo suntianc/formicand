@@ -28,7 +28,9 @@ export function createProjectController({
   isTaskVisible = () => true,
   isUnread = () => false,
   openAddProject,
-  onUpdated = () => {}
+  onUpdated = () => {},
+  /** Clones running or failed, drawn after the projects (project-clones.js). */
+  clones = { markup: () => "", bind: () => {} }
 }) {
   /** Change commands carry an operation id; the fallback keeps partial handlers working. */
   const command = (path, options) => (api.command ? api.command(path, options) : api(path, options));
@@ -392,6 +394,7 @@ export function createProjectController({
     const temporaryMarkup = temporary.length
       ? ui`<section class="temporary-conversations"><div class="editor-empty-label">临时会话</div>${temporary.map(taskRow).join("")}</section>`
       : "";
+    const cloneMarkup = clones.markup();
     const markup =
       temporaryMarkup +
       (projects()
@@ -434,7 +437,9 @@ export function createProjectController({
         <div class="project-heading"><button class="project-row" type="button" data-project-id="${esc(id)}" aria-expanded="${!collapsed}" title="${esc(project.projectDirectory || project.workspaceRoot || "")}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(collapsed ? "folder" : "folder-open")}</span></span><span class="project-name">${esc(project.projectName)}</span>${marks}</button><button class="project-settings" type="button" data-project-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="项目操作：${esc(project.projectName)}" title="项目操作">${icon("more")}</button><button class="project-create" type="button" data-project-create="${esc(id)}" aria-label="在 ${esc(project.projectName)} 中新建会话" title="在此项目新建会话">${icon("plus")}</button></div>
         <div class="conversation-list" aria-label="${esc(project.projectName)}中的对话"><div class="project-rail-head"><span class="project-rail-name">${esc(project.projectName)}</span><button class="project-rail-action" type="button" data-rail-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(ui("项目操作"))}" title="${esc(ui("项目操作"))}">${icon("more")}</button><button class="project-rail-action" type="button" data-rail-create="${esc(id)}" aria-label="${esc(ui("新建会话"))}" title="${esc(ui("在此项目新建会话"))}">${icon("plus")}</button></div>${listBody}</div></section>`;
         })
-        .join("") || (temporary.length ? "" : ui('<div class="sidebar-empty-state">还没有项目</div>')));
+        .join("") ||
+        (temporary.length || cloneMarkup ? "" : ui('<div class="sidebar-empty-state">还没有项目</div>'))) +
+      cloneMarkup;
 
     const rootChanged = root.conversationMarkup !== markup;
     const pinnedChanged = Boolean(pinnedRoot && pinnedRoot.pinnedMarkup !== pinnedMarkup);
@@ -470,6 +475,7 @@ export function createProjectController({
 
     bindTree(root, root, pinnedRoot);
     bindTree(pinnedRoot, root, pinnedRoot);
+    clones.bind(root);
     // The icon rail's fixed hover panel follows its project heading.
     if (!root.dataset.railPinned) {
       root.dataset.railPinned = "1";
