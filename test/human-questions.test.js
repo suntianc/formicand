@@ -57,7 +57,7 @@ test("a ticket card left unanswered before the v17 upgrade is answered as a plai
   const request = {
     question: "确认这组票？",
     options: ["确认", "拒绝"],
-    proposal: { kind: "ticket", tickets: [] }
+    proposal: { kind: "tickets", tickets: [] }
   };
   assert.equal(humanAnswer(request, { parts: [{ choices: [0] }] }), "确认");
   assert.doesNotMatch(renderHumanQuestion(request, { parts: [{ choices: [0] }] }), /type="submit" disabled/);

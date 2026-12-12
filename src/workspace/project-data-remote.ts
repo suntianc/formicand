@@ -727,7 +727,9 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     throw new ProjectDataInvalidError("共享项目数据需要在权威服务所在后端恢复，当前后端只读取同一服务");
   }
 
-  async close(): Promise<void> {}
+  async close(): Promise<void> {
+    await this.backfill.stop();
+  }
 }
 
 /** Keep a refusal's own code; only a transport failure becomes "unavailable". */

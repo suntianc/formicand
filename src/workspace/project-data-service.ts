@@ -392,13 +392,14 @@ export class ProjectDataService implements ProjectDataGateway {
     return backupProjectData(this.database, this.description, path);
   }
 
-  restoreFrom(path: string) {
+  async restoreFrom(path: string) {
+    await this.backfill.stop();
     this.backfill = new MergePathBackfill();
     return restoreProjectData(this.database, this.description, path);
   }
 
   async close(): Promise<void> {
-    await this.backfill.settled();
+    await this.backfill.stop();
     await this.database.close();
   }
 }

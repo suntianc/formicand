@@ -14,9 +14,15 @@ interface MissingPaths {
  */
 export class MergePathBackfill {
   private readonly passes = new Map<string, Promise<void>>();
-  /** Resolves when every pass started so far has finished; for tests and shutdown. */
+  private stopped = false;
+  /** Resolves when every pass started so far has finished; for tests. */
   settled() {
     return Promise.all(this.passes.values()).then(() => undefined);
+  }
+  /** Stops each pass after its current merge; what is left is filled at the next opening. */
+  stop() {
+    this.stopped = true;
+    return this.settled();
   }
   open(
     service: ProjectDataGateway,
@@ -28,6 +34,7 @@ export class MergePathBackfill {
     const key = JSON.stringify([projectId, directory, backendId]);
     const running = this.passes.get(key);
     if (running) return running;
+    if (this.stopped) return Promise.resolve();
     const pass = this.fill(service, projectId, directory, backendId, missing).catch((error: unknown) => {
       this.passes.delete(key);
       console.error(
@@ -51,6 +58,7 @@ export class MergePathBackfill {
     const repositories = new Set([directory]);
     if (config?.executionBackendId === backendId) repositories.add(config.repository);
     for (const row of pending) {
+      if (this.stopped) return;
       for (const repository of repositories) {
         let changedPaths: string[];
         try {

@@ -51,6 +51,8 @@ function partAnswer(question, part = {}) {
 }
 
 const PROPOSAL_KINDS = new Set(["agent", "skill", "skill_removal", "mcp", "mcp_removal"]);
+/** A card of a retired proposal kind (tickets before v17) is shown and answered as a plain question. */
+const isProposal = (request) => PROPOSAL_KINDS.has(request.proposal?.kind);
 
 /**
  * The one answer a request gets: a proposal's typed change, or every
@@ -58,8 +60,7 @@ const PROPOSAL_KINDS = new Set(["agent", "skill", "skill_removal", "mcp", "mcp_r
  * each question has an answer.
  */
 export function humanAnswer(request, draft = {}) {
-  // A card of a retired proposal kind (tickets before v17) is shown and answered as a plain question.
-  if (PROPOSAL_KINDS.has(request.proposal?.kind)) return String(draft.text || "").trim();
+  if (isProposal(request)) return String(draft.text || "").trim();
   const questions = questionsOf(request);
   const answers = questions.map((question, index) => partAnswer(question, draft.parts?.[index]));
   if (answers.some((answer) => !answer)) return "";
@@ -449,7 +450,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       })
     );
     const form = root.querySelector("form");
-    const steps = request.proposal ? 1 : questionsOf(request).length;
+    const steps = isProposal(request) ? 1 : questionsOf(request).length;
     const goTo = (step) => {
       const current = draftFor(key);
       const next = { ...current, step: Math.min(Math.max(0, step), steps - 1) };
@@ -460,7 +461,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       root.querySelector('input[name="human-choice"], textarea')?.focus({ preventScroll: true });
     };
     const validateStep = (all) => {
-      if (request.proposal) return true;
+      if (isProposal(request)) return true;
       const current = draftFor(key);
       const missing = questionsOf(request).findIndex(
         (question, i) => (all || i === (current.step ?? 0)) && !partAnswer(question, current.parts?.[i])
@@ -474,7 +475,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       const current = draftFor(key);
       const text = form.querySelector("textarea")?.value ?? "";
       let draft;
-      if (request.proposal) draft = { text };
+      if (isProposal(request)) draft = { text };
       else {
         const step = Math.min(current.step ?? 0, steps - 1);
         const parts = Array.from(
@@ -559,7 +560,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       const forward = form.querySelector('[data-human-move="1"]');
       if (forward) forward.click();
       // A proposal with nothing typed has one answer to Enter: confirm it.
-      else if (request.proposal && !humanAnswer(request, draftFor(key)))
+      else if (isProposal(request) && !humanAnswer(request, draftFor(key)))
         form.querySelector(".human-submit[data-human-answer]")?.click();
       else form.requestSubmit();
     });
@@ -575,7 +576,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     });
     restoreFocus(key, ownedFocus);
     if (takeFocus)
-      (request.proposal
+      (isProposal(request)
         ? form.querySelector(".human-submit[data-human-answer]")
         : form.querySelector('input[name="human-choice"]:checked, input[name="human-choice"], textarea')
       )?.focus({ preventScroll: true });
