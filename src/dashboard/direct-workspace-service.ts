@@ -1,7 +1,7 @@
 import { HttpError } from "./http.js";
 import { removeDevelopmentSites } from "../workspace/development-cleanup.js";
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
 import { basename, join, dirname, resolve } from "node:path";
 import { atomicWriteDurable } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
@@ -11,6 +11,7 @@ import { REGISTRY_FILE } from "../domain/project-documents.js";
 import { ProjectDataInvalidError } from "../domain/project-ledger.js";
 import type { DevelopmentRecord, MergeConfig } from "../domain/project-development.js";
 import {
+  branchTip,
   fileAt,
   git,
   GitCommandError,
@@ -46,7 +47,7 @@ function prefixFor(directory: string, target: string, length = 24) {
 }
 
 // Recognise both the short ref and checkouts created before the Windows path fix.
-export function originalCommit(directory: string | undefined, branch: string, target?: string) {
+function directBranch(branch: string, directory?: string) {
   const match =
     /^formicand\/direct\/([0-9a-f]{24}|[0-9a-f]{64})-([0-9a-f]+)-([0-9a-f]{40}|[0-9a-f]{64})$/.exec(branch);
   if (
@@ -54,7 +55,12 @@ export function originalCommit(directory: string | undefined, branch: string, ta
     match[1].length !== match[2].length ||
     (directory !== undefined && !basename(directory).startsWith(match[1]))
   )
-    throw stale();
+    return undefined;
+  return match;
+}
+export function originalCommit(directory: string | undefined, branch: string, target?: string) {
+  const match = directBranch(branch, directory);
+  if (!match) throw stale();
   if (
     target !== undefined &&
     (!directory || branch !== prefixFor(directory, target, match[1].length) + match[3])
@@ -173,7 +179,7 @@ export async function closeDirect(
 ) {
   const directory = directDirectory(ports, projectId, taskId);
   if (!(await directoryExists(dirname(directory))) || !(await directoryExists(directory))) return;
-  await withFileLock(directory, async () => {
+  const reachable = await withFileLock(directory, async () => {
     if (!(await directoryExists(dirname(directory))) || !(await directoryExists(directory))) return;
     if (await disconnected(directory)) {
       // Without Git, a clean checkout and the last copy of someone's edits
@@ -202,12 +208,69 @@ export async function closeDirect(
         });
         options?.saved.push(directory);
       }
-      return;
+      return preflight ? undefined : repository;
     }
     if (preflight) return;
     await removeDirectCheckout(repository, directory, branch);
     await rm(directory + ".saved", { force: true });
+    return repository;
   });
+  if (reachable) await pruneDirectLeftovers(ports.developmentRoot, reachable);
+}
+
+async function present(path: string) {
+  return Boolean(
+    await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    })
+  );
+}
+
+async function archivedCopy(root: string, name: string) {
+  for (const bundle of await readdir(root, { withFileTypes: true }))
+    if (
+      bundle.isDirectory() &&
+      bundle.name.startsWith("saved-") &&
+      (await present(join(root, bundle.name, name)))
+    )
+      return true;
+  return false;
+}
+
+/**
+ * Clear Git registrations of Direct checkouts deleted or archived while their
+ * repository was unreachable. Only a missing `direct/<hash>` path on its own
+ * Direct branch qualifies, never while an archived copy still uses it. The
+ * branch goes too unless it holds commits; `discarded` names the checkout the
+ * user just chose to delete together with its commits.
+ */
+export async function pruneDirectLeftovers(developmentRoot: string, repository: string, discarded?: string) {
+  const root = join(developmentRoot, "direct");
+  if (!(await present(root))) return;
+  // Git lists checkouts by their real path.
+  const real = await realpath(root);
+  for (const site of (await gitWorktrees(repository)).slice(1)) {
+    const name = basename(site.directory);
+    const branch = site.branch?.slice("refs/heads/".length) ?? "";
+    const match = directBranch(branch, name);
+    if (site.locked || !match || !/^[0-9a-f]{64}$/.test(name) || resolve(dirname(site.directory)) !== real)
+      continue;
+    // Existing checkouts, including one whose lock the caller holds, stay untouched.
+    if (await present(site.directory)) continue;
+    // Take the lock Direct holds for this checkout, then check again.
+    await withFileLock(join(root, name), async () => {
+      if ((await present(site.directory)) || (await archivedCopy(root, name))) return;
+      try {
+        await git(repository, ["worktree", "remove", "--force", site.directory]);
+        if (name === discarded || (await branchTip(repository, branch)) === match[3])
+          await removeDevelopmentSites(repository, { directories: [], branches: [branch] });
+      } catch (error) {
+        if (!(error instanceof GitCommandError)) throw error;
+        console.warn("[formicand] 未能清理 Direct 残留登记", site.directory, error);
+      }
+    });
+  }
 }
 
 export async function removeDirectCheckout(repository: string, directory: string, branch: string) {
@@ -272,6 +335,9 @@ export function createDirectWorkspaceService(
         if (input.action !== "direct") throw conflict("当前会话没有可接续的 Direct 工作树", "direct_missing");
         const { commit } = await resolveDevelopmentBaseline({ repository, branch: target });
         await prepareDevelopmentWorkspace({ repository, branch: prefix + commit, commit, directory });
+        // A new checkout means the repository is reachable. Clear what earlier
+        // deletions could not reach; this checkout itself now exists.
+        await pruneDirectLeftovers(ports.developmentRoot, repository);
       } else if (!(await isRegisteredWorktree(repository, directory))) throw stale();
       const site = await readDirect(directory, directory, target);
       const { commit } = site;
