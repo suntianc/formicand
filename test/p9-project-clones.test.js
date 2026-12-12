@@ -9,6 +9,7 @@ const view = (cloneId, state, extra = {}) => ({
   progress: 0,
   name: cloneId,
   destination: `/work/${cloneId}`,
+  updatedAt: state === "cloning" ? "t0" : "t1",
   ...extra
 });
 
@@ -27,6 +28,8 @@ function fixture(t, { focused = true, notify } = {}) {
   Object.defineProperty(document, "visibilityState", { value: focused ? "visible" : "hidden" });
   document.hasFocus = () => focused;
   let listed = [];
+  let offline = false;
+  let refuse;
   const calls = [];
   const toasts = [];
   const completed = [];
@@ -34,7 +37,11 @@ function fixture(t, { focused = true, notify } = {}) {
   const clones = createProjectClones({
     api: async (path, options = {}) => {
       calls.push(`${options.method ?? "GET"} ${path}`);
-      if (path === "/api/project-clones") return { clones: listed };
+      if (path === "/api/project-clones") {
+        if (offline) throw new Error("后端连接中断");
+        return { clones: listed };
+      }
+      if (refuse) throw new Error(refuse);
       return {};
     },
     showToast: (message, options) => toasts.push({ message, ...options }),
@@ -53,6 +60,7 @@ function fixture(t, { focused = true, notify } = {}) {
   t.after(async () => {
     // An empty list ends the polling a running clone keeps up.
     listed = [];
+    offline = false;
     await clones.refresh();
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete globalThis[key];
@@ -69,6 +77,12 @@ function fixture(t, { focused = true, notify } = {}) {
     changes: () => changes,
     list: (next) => {
       listed = next;
+    },
+    offline: (value) => {
+      offline = value;
+    },
+    refuse: (message) => {
+      refuse = message;
     }
   };
 }
@@ -182,4 +196,48 @@ test("a failed clone that cannot be retried offers only removal", async (t) => {
   await f.clones.refresh();
   assert.equal(f.root.querySelector("[data-clone-retry]"), null);
   assert.ok(f.root.querySelector("[data-clone-remove]"));
+});
+
+test("a refused retry says why once and announces no second failure", async (t) => {
+  const f = fixture(t);
+  f.list([view("big", "failed", { error: "early EOF", retryable: true })]);
+  await f.clones.refresh();
+  f.refuse("目标文件夹已存在，请先移走它再重试");
+  f.root.querySelector("[data-clone-retry]").click();
+  await new Promise((done) => setTimeout(done, 10));
+  assert.deepEqual(
+    f.toasts.map((toast) => toast.message),
+    ["目标文件夹已存在，请先移走它再重试"]
+  );
+});
+
+test("a list read from before an accepted retry is no new failure; the retry's own is", async (t) => {
+  const f = fixture(t);
+  f.list([view("big", "failed", { error: "early EOF", retryable: true })]);
+  await f.clones.refresh();
+  f.root.querySelector("[data-clone-retry]").click();
+  await new Promise((done) => setTimeout(done, 10));
+  // The backend has not written the retry yet: the same failure, same time.
+  await f.clones.refresh();
+  assert.deepEqual(f.toasts, []);
+  f.list([view("big", "failed", { error: "early EOF", retryable: true, updatedAt: "t2" })]);
+  await f.clones.refresh();
+  assert.deepEqual(
+    f.toasts.map((toast) => toast.message),
+    ["big 克隆失败"]
+  );
+});
+
+test("an unreachable backend is reported once while the reads go on", async (t) => {
+  const f = fixture(t);
+  f.list([view("site", "cloning")]);
+  await f.clones.refresh();
+  f.offline(true);
+  await f.clones.refresh();
+  await f.clones.refresh();
+  await f.clones.refresh();
+  assert.deepEqual(
+    f.toasts.map((toast) => toast.message),
+    ["后端连接中断"]
+  );
 });

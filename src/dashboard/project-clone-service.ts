@@ -27,6 +27,8 @@ export interface ProjectCloneView {
   /** The folder's name, which becomes the project's. */
   name: string;
   destination: string;
+  /** When the state last changed; with the clone id it names one outcome. */
+  updatedAt: string;
   branch?: string;
   /** The automatic retry under way after a network failure, from 1. */
   attempt?: number;
@@ -50,7 +52,6 @@ interface ProjectCloneRecord extends Omit<ProjectCloneView, "name" | "attempt" |
   remoteUrl?: string;
   fingerprint: string;
   createdAt: string;
-  updatedAt: string;
 }
 
 export class ProjectCloneError extends Error {
@@ -76,6 +77,11 @@ interface RunningClone {
   percent: number;
   output: string;
   attempt: number;
+  /**
+   * The folder at the destination is this clone's own. Between emptying it
+   * for a retry and creating it again it is not, and nothing there is removed.
+   */
+  ownsFolder: boolean;
   /** Ends the pause before an automatic retry early. */
   wake?: () => void;
   done: Promise<void>;
@@ -167,7 +173,7 @@ export function parseProgress(output: string): number | undefined {
 const AUTHENTICATION = /permission denied|authentication failed|could not read username|publickey/i;
 /** Failures a second attempt can get past; a wrong address or credential cannot. */
 const NETWORK =
-  /early EOF|unexpected disconnect|remote end hung up unexpectedly|RPC failed|timed out|could not resolve host|connection reset|connection refused|failed to connect|recv failure|transfer closed|SSL_ERROR|gnutls_handshake|HTTP\/2 stream|index-pack failed|invalid index-pack output|empty reply from server|network is unreachable/i;
+  /early EOF|unexpected disconnect|remote end hung up unexpectedly|RPC failed|timed out|connection reset|connection refused|failed to connect|recv failure|transfer closed|SSL_ERROR|gnutls_handshake|HTTP\/2 stream|index-pack failed|invalid index-pack output|empty reply from server|network is unreachable/i;
 
 export function networkFailure(output: string): boolean {
   return NETWORK.test(output) && !AUTHENTICATION.test(output) && !/repository .*not found/i.test(output);
@@ -176,7 +182,9 @@ export function networkFailure(output: string): boolean {
 /**
  * Whether the remote may be written to the record so a clone can be retried
  * after a restart. An address with a password, a token as user name or a query
- * stays in this process only.
+ * stays in this process only. A token hidden in the path cannot be told from a
+ * repository name; such an address reaches only the record, which is private
+ * to the user (0600) and never returned by the API.
  */
 export function storableRemote(value: string): boolean {
   const scheme = value.match(/^([a-z][a-z0-9+.-]*):\/\//i);
@@ -339,6 +347,7 @@ export function createProjectCloneService(options: {
         record.state === "completed" ? 100 : live ? Math.max(live.percent, record.progress) : record.progress,
       name: basename(record.destination),
       destination: record.destination,
+      updatedAt: record.updatedAt,
       ...(record.branch === undefined ? {} : { branch: record.branch }),
       ...(attempt ? { attempt } : {}),
       ...(record.state === "failed"
@@ -381,14 +390,22 @@ export function createProjectCloneService(options: {
   }
 
   async function finish(record: ProjectCloneRecord, state: RunningClone, failure?: string): Promise<void> {
+    const removeOwnFolder = async () =>
+      state.ownsFolder ? removeDestination(record.destination) : undefined;
     if (state.interrupted && !state.cancelled) {
       // The app is quitting: like a crash, the folder goes and the next launch can retry.
-      await removeDestination(record.destination);
-      await write({ ...record, state: "failed", progress: 0, error: STALE_ERROR, updatedAt: now() });
+      const cleanup = await removeOwnFolder();
+      await write({
+        ...record,
+        state: "failed",
+        progress: 0,
+        error: cleanup ? `克隆被中断，未能清理目标文件夹：${cleanup}` : STALE_ERROR,
+        updatedAt: now()
+      });
       return;
     }
     if (state.cancelled) {
-      const cleanup = await removeDestination(record.destination);
+      const cleanup = await removeOwnFolder();
       await write({
         ...record,
         state: "cancelled",
@@ -400,7 +417,7 @@ export function createProjectCloneService(options: {
       return;
     }
     if (failure !== undefined) {
-      const cleanup = await removeDestination(record.destination);
+      const cleanup = await removeOwnFolder();
       await write({
         ...record,
         state: "failed",
@@ -547,6 +564,7 @@ export function createProjectCloneService(options: {
       percent: 0,
       output: "",
       attempt: 0,
+      ownsFolder: true,
       done: new Promise<void>((done) => {
         resolveDone = done;
       })
@@ -568,9 +586,12 @@ export function createProjectCloneService(options: {
           outcome = { failure: `${outcome.failure}（重试前未能清空目标文件夹：${cleanup}）`, network: false };
           break;
         }
+        state.ownsFolder = false;
         try {
           await mkdir(record.destination);
+          state.ownsFolder = true;
         } catch (error) {
+          // Whatever stands there now, such as a folder made meanwhile, is left alone.
           const reason = error instanceof Error ? error.message : String(error);
           outcome = { failure: `${outcome.failure}（重试前未能重建目标文件夹：${reason}）`, network: false };
           break;
@@ -582,9 +603,15 @@ export function createProjectCloneService(options: {
         outcome = await attemptClone(record, state);
       }
       await finish(record, state, outcome.failure);
+      // Only a failed clone may be retried; any other ends with no use for the address.
+      if (outcome.failure === undefined || state.cancelled) remotes.delete(initial.cloneId);
     })()
       .catch((error: unknown) => {
         outcomeWriteFailures.push(error);
+        // No caller waits on this loop; the record stays as it was until the next launch settles it.
+        console.error(
+          `[formicand] 克隆 ${initial.cloneId} 的结果未能写入：${error instanceof Error ? error.message : String(error)}`
+        );
       })
       .finally(() => {
         running.delete(initial.cloneId);
@@ -775,8 +802,27 @@ export function createProjectCloneService(options: {
     if (record.state !== "failed" || running.has(record.cloneId))
       throw new ProjectCloneError("只有失败的克隆可以重试", 409, "clone_not_failed");
     if (record.progress === 100) {
-      // The folder is complete; only the project is missing.
-      await complete(record);
+      // The folder is complete; only the project is missing. It counts as
+      // running meanwhile, so a removal or second retry waits and a stop finishes it.
+      let resolveDone = () => {};
+      running.set(record.cloneId, {
+        remoteUrl: "",
+        cancelled: false,
+        interrupted: false,
+        percent: 100,
+        output: "",
+        attempt: 0,
+        ownsFolder: false,
+        done: new Promise<void>((done) => {
+          resolveDone = done;
+        })
+      });
+      try {
+        await complete(record);
+      } finally {
+        running.delete(record.cloneId);
+        resolveDone();
+      }
       return view((await readRecord(record.cloneId)) ?? record);
     }
     const remoteUrl = record.remoteUrl ?? remotes.get(record.cloneId);

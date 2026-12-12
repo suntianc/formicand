@@ -695,7 +695,12 @@ test("progress adds git's phases by weight, so it never starts over between them
 
 test("only network failures are retried, never a wrong address or credential", () => {
   assert.equal(networkFailure("error: RPC failed; curl 18 transfer closed\nfatal: early EOF"), true);
-  assert.equal(networkFailure("fatal: unable to access 'x': Could not resolve host: example.test"), true);
+  assert.equal(
+    networkFailure("fatal: unable to access 'x': Failed to connect to example.test port 443"),
+    true
+  );
+  // A host that cannot be found is most often a mistyped address.
+  assert.equal(networkFailure("fatal: unable to access 'x': Could not resolve host: example.test"), false);
   assert.equal(
     networkFailure(
       "git@example.test: Permission denied (publickey).\nfatal: Could not read from remote repository."
@@ -710,7 +715,7 @@ test("an address with a credential is never written to the record", () => {
   assert.equal(storableRemote("https://github.com/acme/app.git"), true);
   assert.equal(storableRemote("ssh://git@github.com/acme/app.git"), true);
   assert.equal(storableRemote("git@github.com:acme/app.git"), true);
-  assert.equal(storableRemote("/Users/me/repos/app"), true);
+  assert.equal(storableRemote("/srv/repos/app"), true);
   assert.equal(storableRemote("https://ghp_token@github.com/acme/app.git"), false);
   assert.equal(storableRemote("https://user:secret@github.com/acme/app.git"), false);
   assert.equal(storableRemote("https://github.com/acme/app.git?access_token=secret"), false);
@@ -874,4 +879,32 @@ test("the clone list is served over HTTP and a failed clone can be removed", asy
   const removed = await request(dashboard, `/api/project-clones/${cloneId}`, { method: "DELETE" });
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   assert.deepEqual((await request(dashboard, "/api/project-clones")).body.clones, []);
+});
+
+test("a clone whose project could not be registered is retried by registering it, keeping the folder", async (t) => {
+  const root = await mkdtempForTest(t);
+  const git = await flakyGit(root, 0);
+  let refuse = true;
+  const service = createProjectCloneService({
+    dataRoot: join(root, "project-clones"),
+    gitCommand: git.path,
+    retryDelayMs: 10,
+    projectForDirectory: async () => undefined,
+    createProject: async (input) => {
+      if (refuse) throw new Error("catalog busy");
+      return { projectId: "project_late", ...input };
+    }
+  });
+  deferCleanup(t, () => service.stop());
+  const destination = join(root, "app");
+  const started = await service.start({ remoteUrl: "https://example.test/acme/app.git", destination });
+  const failed = await waitForServiceState(service, started.cloneId, "failed");
+  assert.equal(failed.progress, 100);
+  assert.equal(failed.retryable, true);
+  assert.equal(await exists(destination), true);
+  refuse = false;
+  const done = await service.retry(started.cloneId);
+  assert.equal(done.state, "completed");
+  assert.equal(done.project.projectId, "project_late");
+  assert.equal(await git.runs(), 1);
 });

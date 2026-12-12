@@ -284,6 +284,7 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 | `/api/tasks`                                     | 任务、消息、Run、派单、产出物、窗口操作                                                                                                                       |
 | `/api/events`                                    | SSE 事件流，断线后按序号补齐                                                                                                                                  |
 | `/api/projects`、`/api/tasks`                    | 项目、台账、看板、Main 会话、开发与合入记录；台账动作（`lookup`、`context`、`tidy` 等）是发到 `/api/projects/:id/ledger`（或 `/api/tasks/:id/ledger`）的 POST |
+| `/api/project-clones`                            | Git 克隆：开始、列表、进度、取消、重试（`POST /:id/retry`）和移除（`DELETE /:id`）                                                                            |
 | `/api/project-data`                              | 项目数据服务的描述、项目列表和目录绑定（`DELETE` 解除本后端的绑定，最后一个后端解除时删除该项目的共享记录）                                                   |
 | `/api/composer`、`/api/uploads`                  | 草稿和附件上传                                                                                                                                                |
 | `/api/model-settings`、`/api/models`             | 模型供应商和模型                                                                                                                                              |

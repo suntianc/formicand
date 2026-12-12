@@ -4,6 +4,9 @@ import { escapeHtml as esc } from "../ui/html.js";
 import { createMenu } from "../ui/menu.js";
 
 const POLL_MS = 500;
+/** A window out of sight still hears a clone finish, at a slower pace. */
+const HIDDEN_POLL_MS = 3000;
+const MAX_BACKOFF_MS = 10_000;
 const ACTIVE = new Set(["cloning", "registering"]);
 
 /** A ring that fills with the clone's progress, in the folder icon's place. */
@@ -36,10 +39,25 @@ export function createProjectClones({
   let pending;
   let again = false;
   let backend;
-  // The state each clone had at the last look, so a finish is announced once.
+  let failures = 0;
+  // Each clone's state and its time at the last look; a finish is a change to
+  // a new outcome, so it is announced once.
   let seen = new Map();
-  // Clones started or retried here that a list read before the request may not show yet.
-  const expected = new Set();
+  // Clones started or retried here, by the time of the state they left: a list
+  // read sent before the request still shows that state and changes nothing.
+  const expected = new Map();
+  function forget(backendId) {
+    if (backendId === backend) return;
+    // Another backend has other clones; nothing seen there is announced here.
+    backend = backendId;
+    seen = new Map();
+    expected.clear();
+  }
+  function expect(clone, since) {
+    forget(getBackendId());
+    seen.set(clone.cloneId, { state: "cloning", updatedAt: since });
+    expected.set(clone.cloneId, since);
+  }
 
   function announce(clone) {
     const success = clone.state === "completed";
@@ -59,7 +77,7 @@ export function createProjectClones({
     Promise.resolve(
       notify({
         backendId,
-        completionId: `clone:${clone.cloneId}:${clone.state}:${Date.now()}`,
+        completionId: `clone:${clone.cloneId}:${clone.state}:${clone.updatedAt}`,
         title,
         body: detail,
         ...(success && clone.project ? { projectId: clone.project.projectId } : {})
@@ -87,30 +105,40 @@ export function createProjectClones({
     return `<section data-view-key="clone:${id}" class="project-group project-clone" data-clone="${id}" data-clone-state="${failed ? "failed" : retrying ? "retrying" : "cloning"}"><div class="project-heading"><div class="project-row" title="${esc(clone.destination)}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${failed ? icon("circle-alert") : ring(clone.progress)}</span></span><span class="project-name">${esc(clone.name)}</span><span class="project-clone-status" role="status">${esc(status)}</span></div>${actions}</div></section>`;
   }
 
+  /**
+   * Reads again only while a clone runs. Unlike other polls (visible-poll.js)
+   * this one goes on out of sight: a finish must reach the person as a system
+   * notification when the window is hidden or minimised. It slows down there,
+   * and backs off while the backend cannot be reached.
+   */
   function schedule() {
     clearTimeout(timer);
-    timer = clones.some((clone) => ACTIVE.has(clone.state))
-      ? setTimeout(() => void refresh(), POLL_MS)
-      : undefined;
+    timer = undefined;
+    if (!clones.some((clone) => ACTIVE.has(clone.state))) return;
+    const base = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
+    timer = setTimeout(() => void refresh(), Math.min(MAX_BACKOFF_MS, base * 2 ** failures));
   }
 
   async function load() {
-    const backendId = getBackendId();
-    if (backendId !== backend) {
-      // Another backend has other clones; nothing seen there is announced here.
-      backend = backendId;
-      seen = new Map();
-      expected.clear();
-    }
+    forget(getBackendId());
     const { clones: listed } = await api("/api/project-clones");
-    const finished = listed.filter(
-      (clone) => ACTIVE.has(seen.get(clone.cloneId)) && !ACTIVE.has(clone.state)
-    );
-    seen = new Map(listed.map((clone) => [clone.cloneId, clone.state]));
-    for (const id of expected) {
-      if (seen.has(id)) expected.delete(id);
-      else seen.set(id, "cloning");
+    const previous = seen;
+    seen = new Map(listed.map((clone) => [clone.cloneId, clone]));
+    for (const [id, since] of expected) {
+      const current = seen.get(id);
+      if (current && (ACTIVE.has(current.state) || current.updatedAt !== since)) expected.delete(id);
+      else seen.set(id, { state: "cloning", updatedAt: since });
     }
+    const finished = listed.filter((clone) => {
+      const before = previous.get(clone.cloneId);
+      return (
+        before &&
+        ACTIVE.has(before.state) &&
+        !ACTIVE.has(clone.state) &&
+        !expected.has(clone.cloneId) &&
+        clone.updatedAt !== before.updatedAt
+      );
+    });
     // The project is listed before its clone row goes, so the row never blinks out.
     if (finished.some((clone) => clone.state === "completed"))
       await onCompleted(
@@ -133,8 +161,13 @@ export function createProjectClones({
       return pending;
     }
     pending = load()
+      .then(() => {
+        failures = 0;
+      })
       .catch((error) => {
-        if (clones.length) showToast(error.message, { tone: "danger" });
+        // One notice per outage; the reads go on, further apart.
+        if (failures === 0 && clones.length) showToast(error.message, { tone: "danger" });
+        failures = Math.min(failures + 1, 5);
       })
       .finally(() => {
         pending = undefined;
@@ -155,12 +188,17 @@ export function createProjectClones({
     await refresh();
   }
   const cancel = (id) => act(`/api/project-clones/${encodeURIComponent(id)}/cancel`);
-  const retry = (id) => {
-    // The ring shows at once; the next read brings git's progress.
-    seen.set(id, "cloning");
-    expected.add(id);
-    return act(`/api/project-clones/${encodeURIComponent(id)}/retry`);
-  };
+  async function retry(id) {
+    const before = clones.find((clone) => clone.cloneId === id);
+    try {
+      await api(`/api/project-clones/${encodeURIComponent(id)}/retry`, { method: "POST" });
+      // Only an accepted retry is followed; a refused one stays failed without a second notice.
+      if (before) expect(before, before.updatedAt);
+    } catch (error) {
+      showToast(error.message, { tone: "danger" });
+    }
+    await refresh();
+  }
   const remove = (id) => act(`/api/project-clones/${encodeURIComponent(id)}`, "DELETE");
 
   let menu, menuPanel, menuCloneId;
@@ -231,13 +269,7 @@ export function createProjectClones({
     refresh,
     /** A clone the dialog just started: shown at once, then followed. */
     started(clone) {
-      if (getBackendId() !== backend) {
-        backend = getBackendId();
-        seen = new Map();
-        expected.clear();
-      }
-      seen.set(clone.cloneId, clone.state);
-      expected.add(clone.cloneId);
+      expect(clone, clone.updatedAt);
       return refresh();
     }
   };
