@@ -221,6 +221,48 @@ test("deleting a project removes its app data, checkouts and branches but not th
   );
 });
 
+test("saving an interrupted Direct transfer survives rejoining and deleting a shared project", async (t) => {
+  const f = await fixture(t);
+  const input = { projectName: "Shared draft", projectDirectory: f.repository };
+  const { projectId } = await f.directory.createProject(input);
+  const service = await f.projectData.service();
+  for (const backendId of [BACKEND, "backend_other"])
+    await service.ensureProject({ ...input, projectId, backendId });
+  const { requirementId } = await service.createRequirement(projectId, { title: "共享", summary: "留着" });
+  const commit = git(f.repository, "rev-parse", "HEAD");
+  const { developmentId } = await service.createDevelopment(projectId, {
+    requirementId,
+    goal: "调整",
+    completionCriteria: ["测试通过"],
+    route: "quick",
+    baseline: { branch: "main", commit }
+  });
+  const directory = join(f.developmentRoot, developmentId);
+  const branch = "formicand/development/" + developmentId;
+  git(f.repository, "worktree", "add", "-q", "-b", branch, directory);
+  await writeFile(join(directory, "draft"), "unique");
+  await service.recordDevelopmentWorkspace(projectId, developmentId, {
+    workspaceId: "workspace_local",
+    backendId: BACKEND,
+    directory,
+    branch,
+    baseCommit: commit,
+    state: "failed",
+    error: "Direct 移交未完成"
+  });
+  const saved = [];
+  await f.deleteProject(projectId, { mode: "save", saved });
+  assert.equal(saved.length, 1);
+  assert.match(git(saved[0], "branch", "--show-current"), /^formicand\/saved\//);
+  await f.directory.createProject({ ...input, projectId });
+  await service.ensureProject({ ...input, projectId, backendId: BACKEND });
+  git(f.repository, "worktree", "add", "-q", "-b", branch, directory);
+  await f.deleteProject(projectId);
+  assert.equal(await exists(directory), false);
+  assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "unique");
+  assert.equal(git(saved[0], "rev-parse", "HEAD"), commit);
+});
+
 test("a project another backend still uses keeps its ledger; only this backend lets go", async (t) => {
   const f = await fixture(t);
   const project = await f.directory.createProject({ projectName: "Shared", projectDirectory: f.repository });

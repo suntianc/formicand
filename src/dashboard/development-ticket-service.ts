@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { conflict } from "./development-errors.js";
 import { chainOf, checkRound } from "./development-review-rounds.js";
-import { mergeCheckCommands } from "../domain/development-merge.js";
+import { checkedCommitIntact } from "./quick-verification.js";
+import { PITFALLS_DIRECTORY, mergeCheckCommands } from "../domain/development-merge.js";
 import {
   mainWritesTicket,
   ticketBrief,
@@ -12,7 +13,7 @@ import {
   type TicketWork
 } from "../domain/development-ticket.js";
 import { developmentNotActive, type DevelopmentRecord } from "../domain/project-development.js";
-import { now } from "../domain/types.js";
+import { id, now } from "../domain/types.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
 import { independentReviewReason, parseReviewRules } from "../domain/review-rules.js";
 import { REGISTRY_FILE } from "../domain/project-documents.js";
@@ -23,7 +24,7 @@ import {
   gitProbe,
   onlyTargetMergedSince
 } from "../workspace/development-workspace.js";
-import { runMergeChecks } from "../workspace/project-merge.js";
+import { removeMergeSite, runMergeChecks } from "../workspace/project-merge.js";
 import { prepareWorkItemSite } from "../workspace/work-item-workspace.js";
 import type { ProjectDevelopmentPorts } from "./project-development-service.js";
 import type { createDevelopmentWorkspaceService } from "./development-workspace-service.js";
@@ -46,7 +47,7 @@ export function createDevelopmentTicketService({
   inspectWorkspace: ReturnType<typeof createDevelopmentWorkspaceService>["inspectWorkspace"];
   taskProject: ReturnType<typeof createDevelopmentWorkspaceService>["taskProject"];
   requiredMergeConfig: ReturnType<typeof createDevelopmentWorkspaceService>["requiredMergeConfig"];
-  ports: Pick<ProjectDevelopmentPorts, "backendId">;
+  ports: Pick<ProjectDevelopmentPorts, "backendId" | "developmentRoot">;
 }) {
   /** Whether a development is split into tickets: the full route. */
   function ticketRoute(record: DevelopmentRecord): boolean {
@@ -99,12 +100,12 @@ export function createDevelopmentTicketService({
 
   /**
    * Whether `commit` is the version the program last integrated, or that
-   * version with only the target branch merged in by sync_target.
+   * version followed by verified target syncs or pitfall-only commits.
    */
   async function fromIntegration(projectId: string, repository: string, integration: string, commit: string) {
     if (integration === commit) return true;
     const target = await targetTip(projectId, repository);
-    return target !== undefined && (await onlyTargetMergedSince(repository, integration, commit, target));
+    return onlyTargetMergedSince(repository, integration, commit, target, PITFALLS_DIRECTORY);
   }
 
   /**
@@ -321,70 +322,85 @@ export function createDevelopmentTicketService({
     ];
     if (!checks.length)
       throw conflict("并进需求现场须至少有一项检查：传入项目检查命令", "merge_checks_missing");
+    // Verify in a disposable checkout. Fast-forward the requirement only to the exact
+    // commit checked, so neither setup files nor a failed merge touch the shared site.
+    const site = join(ports.developmentRoot, "merges", id("verify"));
     try {
-      await git(directory, [
-        "merge",
-        "--no-ff",
-        "-m",
-        `Merge ticket ${ticket.ticketId}: ${ticket.title}`,
-        item.commit
-      ]);
-    } catch (error) {
-      const paths = await gitPaths(directory, ["diff", "--name-only", "--diff-filter=U"])
-        // eslint-disable-next-line no-restricted-syntax -- 冲突文件列表读不到时仍按合并失败处理，原始 git 错误随后报告
-        .catch(() => [] as string[]);
-      // eslint-disable-next-line no-restricted-syntax -- 合并已失败，可能没有可中止的合并；中止失败不改变下面的拒绝结果
-      await git(directory, ["merge", "--abort"]).catch(() => undefined);
-      throw conflict(
-        paths.length
-          ? `票 ${ticket.ticketId} 与需求现场冲突：${paths.join("、")}。让原 Executor 在它的现场合并需求现场的最新提交后重新审查`
-          : `票 ${ticket.ticketId} 无法并进需求现场：${error instanceof Error ? error.message : String(error)}`,
-        "ticket_integration_conflict"
-      );
-    }
-    const checking = await inspectWorkspace(record);
-    checksStarted?.(
-      ticket.ticketId,
-      checks.map((check) => check.name)
-    );
-    const results = await runMergeChecks(directory, checks);
-    const after = await inspectWorkspace(record);
-    if (after.commit !== checking.commit || after.tree !== checking.tree || after.changes)
-      throw conflict(
-        "验收命令改变了需求现场。已保留现场，请核对差异并清理后再并入",
-        "ticket_candidate_changed"
-      );
-    const failed = results.filter((check) => check.exitCode !== 0);
-    if (failed.length) {
-      // Only the merge just made is undone; the checkout was clean before it.
-      await git(directory, ["reset", "--hard", before.commit]);
-      return {
-        integrated: false,
-        ticketId: ticket.ticketId,
-        developmentId,
-        checks: results,
-        detail: `检查未通过：${failed.map((check) => check.name).join("、")}；需求现场已回到并入前`
-      };
-    }
-    const tickets = await service.writeTickets(projectId, developmentId, {
-      op: "integrate",
-      ticketId: ticket.ticketId,
-      integration: {
-        commit: after.commit,
-        tree: after.tree,
-        itemCommit: item.commit,
-        ...(self ? { selfChecked: true as const } : {}),
-        checks: results.map((check): TicketCheckResult => ({
-          name: check.name,
-          command: check.command,
-          exitCode: check.exitCode ?? 0,
-          output: check.output ?? "",
-          at: check.at ?? now()
-        })),
-        at: now()
+      await git(directory, ["worktree", "add", "--detach", site, before.commit]);
+      try {
+        await git(site, [
+          "merge",
+          "--no-ff",
+          "-m",
+          `Merge ticket ${ticket.ticketId}: ${ticket.title}`,
+          item.commit
+        ]);
+      } catch (error) {
+        const paths = await gitPaths(site, ["diff", "--name-only", "--diff-filter=U"])
+          // eslint-disable-next-line no-restricted-syntax -- 冲突文件列表读不到时仍按合并失败处理，原始 git 错误随后报告
+          .catch(() => [] as string[]);
+        // eslint-disable-next-line no-restricted-syntax -- 合并已失败，可能没有可中止的合并；中止失败不改变下面的拒绝结果
+        await git(site, ["merge", "--abort"]).catch(() => undefined);
+        throw conflict(
+          paths.length
+            ? `票 ${ticket.ticketId} 与需求现场冲突：${paths.join("、")}。让原 Executor 在它的现场合并需求现场的最新提交后重新审查`
+            : `票 ${ticket.ticketId} 无法并进需求现场：${error instanceof Error ? error.message : String(error)}`,
+          "ticket_integration_conflict"
+        );
       }
-    });
-    return { integrated: true, ticketId: ticket.ticketId, developmentId, tickets };
+      const checked = await git(site, ["rev-parse", "HEAD"]);
+      checksStarted?.(
+        ticket.ticketId,
+        checks.map((check) => check.name)
+      );
+      const results = await runMergeChecks(site, checks);
+      const failed = results.filter((check) => check.exitCode !== 0);
+      if (failed.length)
+        return {
+          integrated: false,
+          ticketId: ticket.ticketId,
+          developmentId,
+          checks: results,
+          detail: `检查未通过：` + failed.map((check) => check.name).join("、") + "；需求现场保持不变"
+        };
+      if (!(await checkedCommitIntact(site, checked)))
+        throw conflict(
+          "验收命令改变了临时现场的提交、暂存区或已跟踪文件。请改用只检查的命令，需求现场保持不变",
+          "ticket_candidate_changed"
+        );
+      const current = await inspectWorkspace(record);
+      if (
+        current.commit !== before.commit ||
+        current.changes ||
+        (await git(directory, ["branch", "--show-current"])) !== before.branch
+      )
+        throw conflict("检查期间需求现场发生变化，请核对后重试", "ticket_candidate_changed");
+      await git(directory, ["merge", "--ff-only", checked]);
+      const after = await inspectWorkspace(record);
+      if (after.commit !== checked || after.changes)
+        throw conflict("需求现场在并入时发生变化，请核对现场", "ticket_candidate_changed");
+      const tickets = await service.writeTickets(projectId, developmentId, {
+        op: "integrate",
+        ticketId: ticket.ticketId,
+        integration: {
+          commit: after.commit,
+          tree: after.tree,
+          itemCommit: item.commit,
+          ...(self ? { selfChecked: true as const } : {}),
+          checks: results.map((check): TicketCheckResult => ({
+            name: check.name,
+            command: check.command,
+            exitCode: check.exitCode ?? 0,
+            output: check.output ?? "",
+            at: check.at ?? now()
+          })),
+          at: now()
+        }
+      });
+      return { integrated: true, ticketId: ticket.ticketId, developmentId, tickets };
+    } finally {
+      await removeMergeSite(directory, site);
+    }
   }
 
   /** The tickets a delegation implements: the brief the Executor reads, after its rules are checked. */

@@ -21,7 +21,8 @@ import {
   developmentNotActive,
   type DevelopmentRecord
 } from "../domain/project-development.js";
-import { now } from "../domain/types.js";
+import { ledgerHistoryText } from "../domain/project-ledger.js";
+import { id, now } from "../domain/types.js";
 import type { ProjectDataGateway } from "../workspace/project-data-service.js";
 import { changedPagesUnder, fileAt } from "../workspace/development-workspace.js";
 import { createDevelopmentMergeService } from "./project-development-merge-service.js";
@@ -125,7 +126,7 @@ export function createDevelopmentMergeRequestService({
     return { retro, improvements: improvements.filter((item) => !registered.has(item.title)) };
   }
 
-  /** Generate routine history from the recorded goal. Preserve explicit business rules across retries. */
+  /** Use the short, validated requirement title, even for multi-page specifications. Preserve explicit business rules across retries. */
   async function requirementLedgerUpdate(
     projectId: string,
     record: DevelopmentRecord,
@@ -137,7 +138,9 @@ export function createDevelopmentMergeRequestService({
       .find((merge) => merge.acceptance.ledger)?.acceptance.ledger;
     const fallback = previous ?? {
       summaryUnchanged: "本次未改写功能现状",
-      history: record.goal.replace(/\s+/g, " ").trim().slice(0, 1000)
+      history: ledgerHistoryText(
+        (await service.getRequirement(projectId, record.requirementId)).title.replace(/\s+/g, " ")
+      )
     };
     const update = ledgerUpdateInput(value, fallback);
     if (
@@ -175,7 +178,7 @@ export function createDevelopmentMergeRequestService({
   async function requestMerge(
     projectId: string,
     input: Record<string, unknown>,
-    started?: (developmentId: string, merge?: DevelopmentMerge) => void
+    started?: (developmentId: string, merge?: DevelopmentMerge, attempt?: string) => Promise<void>
   ): Promise<DevelopmentMerge> {
     await project(projectId);
     const developmentId = developmentIdentifier(input.developmentId, "开发记录 ID");
@@ -214,11 +217,16 @@ export function createDevelopmentMergeRequestService({
       );
       if (pending) return pending;
       if (!supplied?.length) throw conflict("自查需要可执行的 mergeChecks", "merge_checks_missing");
+      // Reject invalid input before releasing the tool call or executing commands.
+      // Read the live qualification, prior attempts and ledger again before publication.
+      await requirementRetro(projectId, record, input.retro, undefined);
+      await requirementLedgerUpdate(projectId, record, input.ledger);
       if (verifying.has(developmentId)) throw conflict("该候选正在自查，请等待结果", "quick_check_running");
       verifying.add(developmentId);
       try {
-        started?.(developmentId);
-        verification = await verifyQuick(ports.developmentRoot, config, record, candidate, supplied);
+        const attempt = id("verify");
+        await started?.(developmentId, undefined, attempt);
+        verification = await verifyQuick(ports.developmentRoot, config, record, candidate, supplied, attempt);
       } finally {
         verifying.delete(developmentId);
       }
@@ -307,7 +315,7 @@ export function createDevelopmentMergeRequestService({
     if (config.executionBackendId !== ports.backendId) return created;
     // The location that owns the target applies its own project queue; another
     // backend's request stays waiting until that location processes it.
-    if (!verification) started?.(developmentId, created);
+    if (!verification) await started?.(developmentId, created);
     const merges = await mergeService.applyMerges(
       projectId,
       verification ? { mergeId: created.mergeId, verification } : undefined

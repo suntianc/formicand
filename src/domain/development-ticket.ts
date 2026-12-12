@@ -832,7 +832,7 @@ export function developmentNext(facts: NextStepFacts): string {
     ? `Merge ${merge.mergeId} ended ${merge.state}${merge.detail ? `: ${merge.detail}` : ""}. `
     : "";
   if (qualification?.eligible)
-    return `${mergeNote}${failed ? "Inspect the failed command and output. For missing setup retry request_merge with corrected mergeChecks in a fresh checkout. For code failures fix and requalify. For conflicts reconcile the target first. Do not repeat an unchanged failure." : "The candidate qualifies: request_merge."}${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
+    return `${mergeNote}${failed ? "Inspect the failed command and output. Keep HEAD, the index and tracked files unchanged. Use frozen installs and check-only formatting. For missing setup retry request_merge with corrected mergeChecks in a fresh checkout. For code failures fix and requalify. For conflicts reconcile the target first. Do not repeat an unchanged failure." : "The candidate qualifies: request_merge. Leave HEAD, the index and tracked files unchanged during mergeChecks."}${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
   if (facts.route !== "quick") return mergeNote + ticketSteps(facts);
   if (review?.state === "in_review") return reviewStep(review);
   if (review?.state === "failed" && review.atLimit)
@@ -840,13 +840,13 @@ export function developmentNext(facts: NextStepFacts): string {
   if (review?.state === "failed" || review?.state === "drifted")
     return `${mergeNote}Review ${review.reviewId} ${review.state}: rule its blocking findings with rule_findings (fix, or dismiss with a basis), fix them yourself in the checkout and commit, then freeze_candidate with previousReviewId.`;
   const reasons = qualification?.reasons ?? [];
-  const work = `Make the change in the checkout and commit it. For reproducible local checks use request_merge with selfCheck=true and mergeChecks (include setup) to verify once. For manual, external or remote checks use request_merge with checks (command, exit code and output) and mergeChecks for the combined version. If the program says this change needs an independent review, freeze_candidate instead.${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
+  const work = `Make the change in the checkout and commit it. For reproducible local checks use request_merge with selfCheck=true and mergeChecks (include setup, leave HEAD, the index and tracked files unchanged) to verify once. For manual, external or remote checks use request_merge with checks (command, exit code and output) and mergeChecks for the combined version. If the program says this change needs an independent review, freeze_candidate instead.${facts.ledgerRecorded ? "" : LEDGER_STEP}`;
   if (reasons.includes("review_plan_missing")) return `${mergeNote}${work}`;
   return `${mergeNote}Not yet qualified (${reasons.join(", ") || "unknown"}). ${work}`;
 }
 
 const LEDGER_STEP =
-  " Supply ledger.summary if business rules changed and ledger.description if scope changed. History defaults to the development goal.";
+  " Supply ledger.summary if business rules changed and ledger.description if scope changed. History defaults to the requirement title.";
 
 function reviewStep(review: { reviewId: string; reviewer: boolean }): string {
   return review.reviewer

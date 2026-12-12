@@ -1,3 +1,4 @@
+import type { DirectDeletion } from "./direct-workspace-service.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, sendJson } from "./http.js";
 import type { DevelopmentProject, ProjectDevelopmentService } from "./project-development-service.js";
@@ -28,4 +29,18 @@ export function readOnlyRead(request: IncomingMessage): boolean {
 export function reply(response: ServerResponse, status: number, body: unknown): true {
   sendJson(response, status, body);
   return true;
+}
+
+export function deletionOptions(request: IncomingMessage, url: URL, taskId?: string): DirectDeletion {
+  const owner = request.headers["x-formicand-task-id"];
+  if (
+    readOnlyRead(request) ||
+    request.headers["x-formicand-backend-id"] !== undefined ||
+    (owner !== undefined && owner !== taskId)
+  )
+    throw new HttpError(403, "删除操作需要所属会话或项目的可写入口", "delete_scope_denied");
+  const mode = url.searchParams.get("direct") ?? "ask";
+  if (mode !== "ask" && mode !== "save" && mode !== "discard")
+    throw new HttpError(400, "无效的 Direct 清理选项");
+  return { mode, saved: [] };
 }

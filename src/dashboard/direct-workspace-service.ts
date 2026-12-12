@@ -1,8 +1,8 @@
-import { RequestInputError } from "../kit/request-input-error.js";
+import { HttpError } from "./http.js";
 import { removeDevelopmentSites } from "../workspace/development-cleanup.js";
-import { createHash } from "node:crypto";
-import { lstat, mkdir } from "node:fs/promises";
-import { basename, join, dirname } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm } from "node:fs/promises";
+import { basename, join, dirname, resolve } from "node:path";
 import { withFileLock } from "../storage/file-lock.js";
 import { reviewChecks } from "../domain/development-review.js";
 import { independentReviewReason, parseReviewRules } from "../domain/review-rules.js";
@@ -12,6 +12,7 @@ import type { DevelopmentRecord, MergeConfig } from "../domain/project-developme
 import {
   fileAt,
   git,
+  GitCommandError,
   gitProbe,
   gitWorktrees,
   isRegisteredWorktree,
@@ -26,6 +27,7 @@ export interface DirectCheckout {
   directory: string;
   branch: string;
   commit: string;
+  head: string;
   target: string;
 }
 
@@ -36,11 +38,34 @@ function directDirectory(ports: Pick<Ports, "developmentRoot">, projectId: strin
     .digest("hex");
   return join(ports.developmentRoot, "direct", key);
 }
-function prefixFor(directory: string, target: string) {
-  return (
-    "formicand/direct/" + basename(directory) + "-" + createHash("sha256").update(target).digest("hex") + "-"
-  );
+function prefixFor(directory: string, target: string, length = 24) {
+  const owner = basename(directory).slice(0, length);
+  const targetHash = createHash("sha256").update(target).digest("hex").slice(0, length);
+  return `formicand/direct/` + owner + "-" + targetHash + "-";
 }
+
+// Recognise both the short ref and checkouts created before the Windows path fix.
+function originalCommit(directory: string, branch: string, target?: string) {
+  const match =
+    /^formicand\/direct\/([0-9a-f]{24}|[0-9a-f]{64})-([0-9a-f]+)-([0-9a-f]{40}|[0-9a-f]{64})$/.exec(branch);
+  if (!match || match[1].length !== match[2].length || !basename(directory).startsWith(match[1]))
+    throw stale();
+  if (target !== undefined && branch !== prefixFor(directory, target, match[1].length) + match[3])
+    throw stale();
+  return match[3];
+}
+async function readDirect(directory: string, owner: string, target: string) {
+  const branch = await git(directory, ["branch", "--show-current"]);
+  const commit = originalCommit(owner, branch, target);
+  const head = await git(directory, ["rev-parse", "HEAD"]);
+  if (
+    head !== commit &&
+    (await gitProbe(directory, ["merge-base", "--is-ancestor", commit, head])) === undefined
+  )
+    throw stale();
+  return { directory, branch, commit, head, target };
+}
+
 async function directoryExists(directory: string) {
   const stat = await lstat(directory).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
@@ -49,26 +74,132 @@ async function directoryExists(directory: string) {
   if (stat && !stat.isDirectory()) throw stale();
   return Boolean(stat);
 }
-export async function closeDirect(ports: Pick<Ports, "developmentRoot">, projectId: string, taskId: string) {
+export interface DirectDeletion {
+  mode: "ask" | "save" | "discard";
+  saved: string[];
+}
+
+export const DIRECT_TRANSFER = "Direct 移交未完成";
+export function transferPending(record: DevelopmentRecord) {
+  return record.workspace?.state === "failed" && record.workspace.error?.startsWith(DIRECT_TRANSFER) === true;
+}
+
+/** Use the same decision for a draft in its original directory or in transit. */
+function preserveDraft(directory: string, options?: DirectDeletion) {
+  if (options?.mode === "save") return true;
+  if (options?.mode === "discard") return false;
+  throw new HttpError(
+    400,
+    "会话仍有未交付的 Direct 修改。请先交付、保留工作树或放弃修改：" + directory,
+    "direct_changes"
+  );
+}
+
+async function disconnected(directory: string) {
+  // Only a missing Git administrative directory means the original repository
+  // is gone. Permission errors, locks and timeouts must not authorize removal.
+  const file = await readFile(join(directory, ".git"), "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return undefined;
+    throw e;
+  });
+  if (file === undefined) return true;
+  if (!file.startsWith("gitdir: ")) throw stale();
+  return !(await directoryExists(resolve(directory, file.slice(8).trim())));
+}
+
+async function archiveDraft(root: string, directory: string, options?: DirectDeletion, repository?: string) {
+  const folder = join(root, "direct");
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const saved = await mkdtemp(join(folder, "saved-"));
+  const destination = join(saved, basename(directory));
+  if (repository) {
+    await git(repository, ["worktree", "move", directory, destination], "utility");
+    // A crash after the original rename left the formal branch checked out.
+    // Free that name for reattachment without changing the saved revision.
+    const branch = "formicand/development/" + basename(directory);
+    try {
+      if ((await git(destination, ["branch", "--show-current"])) === branch)
+        await git(destination, ["branch", "-m", branch, "formicand/saved/" + randomUUID()]);
+    } catch (error) {
+      // The move already succeeded. Always return the recovery path.
+      console.warn("[formicand] 草稿已保留，未能释放开发分支", destination, error);
+    }
+  } else await rename(directory, destination);
+  options?.saved.push(destination);
+}
+
+/** A shared development may be reattached after its local workspace record is
+ * released. Never leave a saved draft under that development's reusable id. */
+export async function savePendingTransfer(root: string, developmentId: string, options?: DirectDeletion) {
+  const directory = join(root, developmentId);
+  if (!(await directoryExists(directory)) || !preserveDraft(directory, options)) return false;
+  let repository: string | undefined;
+  if (!(await disconnected(directory))) {
+    repository = (await gitWorktrees(directory))[0]?.directory;
+    if (!repository || !(await isRegisteredWorktree(repository, directory))) throw stale();
+  }
+  await archiveDraft(root, directory, options, repository);
+  return true;
+}
+
+export async function closeDirect(
+  ports: Pick<Ports, "developmentRoot">,
+  projectId: string,
+  taskId: string,
+  options?: DirectDeletion,
+  preflight = false
+) {
   const directory = directDirectory(ports, projectId, taskId);
   if (!(await directoryExists(directory))) return;
   await withFileLock(directory, async () => {
     if (!(await directoryExists(directory))) return;
-    const branch = await git(directory, ["branch", "--show-current"]);
-    const commit = await git(directory, ["rev-parse", "HEAD"]);
-    if (
-      !branch.startsWith("formicand/direct/" + basename(directory) + "-") ||
-      !branch.endsWith("-" + commit) ||
-      (await git(directory, ["status", "--porcelain", "--untracked-files=normal"]))
-    ) {
-      throw new RequestInputError("会话仍有未交付的 Direct 修改。请先交付或另存并清理工作树：" + directory);
+    if (await disconnected(directory)) {
+      // Without Git, a clean checkout and the last copy of someone's edits
+      // cannot be told apart. Keep all files outside the conversation namespace.
+      if (preflight) return;
+      await archiveDraft(ports.developmentRoot, directory, options);
+      return;
     }
+    const branch = await git(directory, ["branch", "--show-current"]);
+    const base = originalCommit(directory, branch);
     const repository = (await gitWorktrees(directory))[0]?.directory;
     if (!repository || !(await isRegisteredWorktree(repository, directory))) throw stale();
-    await git(repository, ["worktree", "remove", directory]);
+    const dirty =
+      base !== (await git(directory, ["rev-parse", "HEAD"])) ||
+      (await git(
+        directory,
+        ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"],
+        "utility"
+      ));
+    if (dirty && preserveDraft(directory, options)) {
+      options?.saved.push(directory);
+      return;
+    }
+    if (preflight) return;
+    // A clean initialized submodule still needs --force. Give dependency
+    // trees the longer maintenance timeout. Never force through a worktree lock.
+    const remove = ["worktree", "remove", "--force", directory];
+    const original = await lstat(directory);
+    const path = await realpath(directory);
+    try {
+      await git(repository, remove, "utility");
+    } catch (error) {
+      if (!(error instanceof GitCommandError)) throw error;
+      // Git can time out partway through a large dependency tree. Only finish
+      // this checkout, never prune unrelated registrations or override a lock.
+      const site = (await gitWorktrees(repository)).find((item) => resolve(item.directory) === path);
+      if (!site || site.locked || site.branch !== "refs/heads/" + branch) throw error;
+      if (await directoryExists(directory)) {
+        const current = await lstat(directory);
+        if (original.dev !== current.dev || original.ino !== current.ino) throw stale();
+        await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      }
+      await git(repository, remove, "utility");
+    }
     await removeDevelopmentSites(repository, { directories: [], branches: [branch] });
   });
 }
+
 function stale() {
   return conflict("Direct 工作树与原基线或所属仓库不一致。已保留现场，请先核对修改。", "direct_drift");
 }
@@ -83,7 +214,12 @@ export function createDirectWorkspaceService(
     projectId: string,
     input: Record<string, unknown>,
     site: DirectCheckout
-  ) => Promise<DevelopmentRecord>
+  ) => Promise<DevelopmentRecord>,
+  resume?: (
+    taskId: string,
+    projectId: string,
+    requirementId: unknown
+  ) => Promise<DevelopmentRecord | undefined>
 ) {
   return async function directForTask(taskId: string, input: Record<string, unknown>) {
     const project = await ports.taskProject(taskId);
@@ -95,18 +231,20 @@ export function createDirectWorkspaceService(
       const prefix = prefixFor(directory, target);
       const exists = await directoryExists(directory);
       if (!exists) {
+        if (input.action === "promote_direct" && resume) {
+          const development = await resume(taskId, projectId, input.requirementId);
+          if (development) return { development };
+        }
         if (input.action !== "direct") throw conflict("当前会话没有可接续的 Direct 工作树", "direct_missing");
         const { commit } = await resolveDevelopmentBaseline({ repository, branch: target });
         await prepareDevelopmentWorkspace({ repository, branch: prefix + commit, commit, directory });
       } else if (!(await isRegisteredWorktree(repository, directory))) throw stale();
-      const commit = await git(directory, ["rev-parse", "HEAD"]);
-      const branch = await git(directory, ["branch", "--show-current"]);
-      if (branch !== prefix + commit) throw stale();
-      const site = { directory, branch, commit, target };
+      const site = await readDirect(directory, directory, target);
+      const { commit } = site;
       if (input.action === "promote_direct") {
         if (typeof input.request !== "string" || !input.request.trim())
           throw new ProjectDataInvalidError("升级需要用户原话");
-        if (!(await git(directory, ["status", "--porcelain", "--untracked-files=normal"])))
+        if (!(await workingPreview(directory, commit)).files.length)
           throw new ProjectDataInvalidError("Direct 没有待交付的改动");
         const development = await promote(taskId, projectId, input, site);
         if (development.workspace?.state !== "ready") {
@@ -126,7 +264,7 @@ export function createDirectWorkspaceService(
           next: "Edit only this checkout. Do not commit. Run relevant checks and use preview_direct with checks to show the change in this conversation."
         };
       const checks = reviewChecks(input.checks);
-      const { files, patch, truncated } = await workingPreview(directory);
+      const { files, patch, truncated } = await workingPreview(directory, commit);
       const reviewReason = independentReviewReason(
         parseReviewRules(await fileAt(directory, commit, REGISTRY_FILE)),
         files
@@ -162,7 +300,7 @@ export async function adoptDirect(
   if (
     !(await isRegisteredWorktree(repository, site.directory)) ||
     (await git(site.directory, ["branch", "--show-current"])) !== site.branch ||
-    (await git(site.directory, ["rev-parse", "HEAD"])) !== site.commit
+    (await git(site.directory, ["rev-parse", "HEAD"])) !== site.head
   )
     throw stale();
   if (await directoryExists(directory)) throw stale();
@@ -171,7 +309,14 @@ export async function adoptDirect(
   try {
     await git(directory, ["branch", "-m", branch]);
   } catch (error) {
-    await git(repository, ["worktree", "move", directory, site.directory]);
+    try {
+      await git(repository, ["worktree", "move", directory, site.directory]);
+    } catch (rollback) {
+      throw new Error(
+        `分支改名和移回都失败，修改已保留在 ` + directory + "。解除占用后重试 promote_direct。",
+        { cause: new AggregateError([error, rollback]) }
+      );
+    }
     throw error;
   }
 }
@@ -186,4 +331,33 @@ export async function verifyPromotion(
     (await gitProbe(repository, ["merge-base", "--is-ancestor", site.commit, baseline.commit])) === undefined
   )
     throw stale();
+}
+
+/** Resume between the worktree move and branch rename, including a failed rollback. */
+export async function finishDirectTransfer(
+  ports: Pick<Ports, "developmentRoot">,
+  record: DevelopmentRecord,
+  config: MergeConfig
+) {
+  const workspace = record.workspace;
+  if (
+    !workspace ||
+    !record.taskId ||
+    workspace.directory !== join(ports.developmentRoot, record.developmentId) ||
+    workspace.branch !== "formicand/development/" + record.developmentId ||
+    record.baseline.branch !== config.targetBranch
+  )
+    throw stale();
+  const owner = directDirectory(ports, record.projectId, record.taskId);
+  if ((await directoryExists(owner)) || !(await directoryExists(workspace.directory)))
+    throw conflict(workspace.error ?? "重试 promote_direct", "direct_transfer_failed");
+  if (!(await isRegisteredWorktree(config.repository, workspace.directory))) throw stale();
+  const site = await readDirect(workspace.directory, owner, config.targetBranch);
+  if (site.commit !== record.baseline.commit) throw stale();
+  await verifyPromotion(
+    site,
+    config.repository,
+    await resolveDevelopmentBaseline({ repository: config.repository, branch: config.targetBranch })
+  );
+  await git(workspace.directory, ["branch", "-m", workspace.branch]);
 }

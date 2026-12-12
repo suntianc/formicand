@@ -1,3 +1,4 @@
+import { deletionOptions } from "./development-route-scope.js";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { readJsonBody, sendJson } from "./http.js";
 import { type LocalPrincipal } from "./local-access.js";
@@ -85,10 +86,15 @@ export async function handleProjectCatalogRequest(
   }
   // Deleting removes the project's conversations and app data; its folder stays.
   if (request.method === "DELETE" && projectMatch) {
-    const deleted = await ports.deleteProject(decodeURIComponent(projectMatch[1]));
+    const options = deletionOptions(request, url);
+    const deleted = await ports.deleteProject(decodeURIComponent(projectMatch[1]), options);
     for (const taskId of deleted.taskIds) await ports.events?.taskDeleted(taskId);
     await ports.events?.projectDeleted(deleted.projectId);
-    sendJson(response, 200, { projectId: deleted.projectId, deleted: true });
+    sendJson(response, 200, {
+      projectId: deleted.projectId,
+      deleted: true,
+      ...(options.saved.length ? { savedDirect: options.saved } : {})
+    });
     return true;
   }
   return false;

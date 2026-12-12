@@ -78,6 +78,48 @@ test("Direct keeps its inline preview and self-check after refresh without start
     expect(
       (await post("/api/tasks/" + taskId + "/developments", { action: "query" })).developments
     ).toHaveLength(0);
+    const row = page.locator(`.conversation-item[data-task="${taskId}"]`);
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^(删除|Delete)$/ }).click();
+    await page
+      .getByRole("dialog", { name: /删除会话|Delete conversation/ })
+      .getByRole("button", { name: /^(删除|Delete)$/ })
+      .click();
+    const choice = page.getByRole("dialog", { name: /保留未交付|Keep undelivered/ });
+    await expect(choice).toBeVisible();
+    await choice.getByRole("button", { name: /保留修改并删除|Keep edits/ }).click();
+    await expect(page.getByRole("dialog", { name: /已保留工作树|Saved worktrees/ })).toContainText(directory);
+    await expect(row).toHaveCount(0);
+    expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
+    await page
+      .getByRole("dialog", { name: /已保留工作树|Saved worktrees/ })
+      .getByRole("button")
+      .click();
+
+    // A second draft belongs to the remaining project. Cancellation keeps the
+    // confirmation usable, then explicit discard leaves the first saved copy alone.
+    const other = await post("/api/tasks", { projectId: project.projectId, goal: "另一次试改" });
+    const { direct } = await post("/api/tasks/" + other.taskId + "/developments", { action: "direct" });
+    await writeFile(join(direct.directory, "preview.txt"), "discard me\n");
+    await page.reload();
+    const trigger = page.locator(`[data-project-settings="${project.projectId}"]`);
+    await trigger.locator("..").hover();
+    await trigger.click();
+    const name = /^(删除项目|Delete project)$/;
+    await page.getByRole("menuitem", { name }).click();
+    const confirmation = page.getByRole("dialog", { name });
+    await confirmation.getByRole("textbox").fill(project.projectName);
+    const confirm = confirmation.getByRole("button", { name });
+    await confirm.click();
+    await choice.getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+    await expect(confirm).toBeEnabled();
+    expect(await readFile(join(direct.directory, "preview.txt"), "utf8")).toBe("discard me\n");
+    await confirm.click();
+    await choice.getByRole("button", { name: /放弃修改并删除|Discard edits/ }).click();
+    await expect(trigger).toHaveCount(0);
+    await expect(readFile(join(direct.directory, "preview.txt"))).rejects.toHaveProperty("code", "ENOENT");
+    expect(await readFile(join(directory, "preview.txt"), "utf8")).toBe("green preview\n");
+    expect(await readFile(join(root, "preview.txt"), "utf8")).toBe("original\n");
   } finally {
     await dashboard?.stop();
     await provider.close();

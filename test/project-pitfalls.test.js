@@ -188,12 +188,12 @@ test(
     };
     const { taskId } = await post("/api/tasks", { goal: "复盘", projectId: project.projectId });
     const tool = createProjectDevelopmentTool({ dashboardUrl: dashboard.base, taskId, token });
-    const selfChecked = async (title, change) => {
+    const selfChecked = async (title, change, goal = title) => {
       const { development } = await tool.execute({
         action: "create",
         request: "这个功能",
         requirementId: await requirement(title),
-        goal: title,
+        goal,
         completionCriteria: [title],
         route: "quick"
       });
@@ -230,6 +230,34 @@ test(
     const verified = await selfChecked("自查合入", "v1\n");
     const once = join(root, "checks");
     const request = { action: "request_merge", developmentId: verified.developmentId, selfCheck: true };
+    for (const bad of [{ ledger: { history: " " } }, { retro: { improvements: 7 } }]) {
+      await assert.rejects(
+        tool.execute({
+          ...request,
+          ...bad,
+          mergeChecks: [{ name: "never", command: `echo ran >> "${once}"` }]
+        }),
+        /历史|复盘|改进/
+      );
+      await assert.rejects(readFile(once), { code: "ENOENT" });
+    }
+    for (const [suffix, headers] of [
+      ["", { "x-formicand-read-only": "1" }],
+      ["", { "x-formicand-task-id": "wrong" }],
+      ["/extra", {}]
+    ]) {
+      const res = await fixtureFetch(dashboard.base + "/api/tasks/" + taskId + "/merges" + suffix, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({
+          action: "request",
+          developmentId: verified.developmentId,
+          selfCheck: true,
+          checks: mergeChecks
+        })
+      });
+      assert.equal(res.status, 403);
+    }
     const failedVerification = await fixtureFetch(
       dashboard.base + "/api/projects/" + project.projectId + "/merges",
       {
@@ -320,7 +348,7 @@ test(
     assert.match(rejected.merge.detail, /已跟踪/);
 
     // A missing setup step can be fixed without repeating self-review, ledger or retro work.
-    const quiet = await selfChecked("第一项", "1\n2\n");
+    const quiet = await selfChecked("第一项", "1\n2\n", "a".repeat(999) + "🥲\n规格");
     const attempt = await settled(
       await tool.execute({
         action: "request_merge",
@@ -330,6 +358,19 @@ test(
       })
     );
     assert.equal(attempt.merge.state, "check_failed");
+    const changed = await settled(
+      await tool.execute({
+        action: "request_merge",
+        developmentId: quiet.developmentId,
+        mergeChecks: [{ name: "generated", command: "echo dirty >> list.txt" }]
+      })
+    );
+    assert.equal(changed.merge.state, "check_failed");
+    assert.deepEqual(changed.merge.reasons, ["candidate_changed"]);
+    assert.match(
+      (await tool.execute({ action: "get", developmentId: quiet.developmentId })).next,
+      /tracked files/
+    );
     const plain = await settled(
       await tool.execute({
         action: "request_merge",
@@ -339,7 +380,7 @@ test(
     );
     assert.equal(plain.merge.state, "merged", JSON.stringify(plain.merge));
     assert.equal(plain.merge.candidate.commit, attempt.merge.candidate.commit);
-    assert.equal(plain.merge.acceptance.retro.signals.failedMerges, 1);
+    assert.equal(plain.merge.acceptance.retro.signals.failedMerges, 2);
     assert.equal(plain.merge.acceptance.ledger.history, "第一项");
     assert.deepEqual(
       { outcome: plain.merge.acceptance.retro.outcome, auto: plain.merge.acceptance.retro.auto },
@@ -475,5 +516,90 @@ test(
       tool.execute({ action: "request_merge", developmentId: third.developmentId, mergeChecks }),
       /self_check_stale/
     );
+  }
+);
+
+test(
+  "a Quick check interrupted by a backend restart wakes Main once and releases the detached checkout",
+  { timeout: 60_000 },
+  async (t) => {
+    const dashboard = await startDashboard({ defaultProject: false });
+    t.after(() => dashboard.stop());
+    const directory = await repository(dashboard.root, { "list.txt": "1\n" });
+    const post = async (path, body) => {
+      const response = await fixtureFetch(dashboard.base + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const value = await response.json();
+      assert.ok(response.ok, JSON.stringify(value));
+      return value;
+    };
+    const {
+      project: { projectId }
+    } = await post("/api/projects", { projectName: "重启", projectDirectory: directory });
+    const {
+      requirement: { requirementId }
+    } = await post("/api/projects/" + projectId + "/ledger", {
+      action: "create",
+      title: "自查",
+      summary: "自查"
+    });
+    const { taskId } = await post("/api/tasks", { projectId, goal: "自查" });
+    const { LocalWorkspaceStore } = await import("../dist/src/workspace/workspace-store.js");
+    const store = new LocalWorkspaceStore(dashboard.workspaceRoot);
+    await store.createRun(taskId, "run-test");
+    await store.updateTask(taskId, { activeRunId: "run-test" });
+    const inbox = join(dashboard.workspaceRoot, taskId, "runs/run-test/agents/main/inbox-store.json");
+    const tool = createProjectDevelopmentTool({
+      taskId,
+      token: await servingToken(dashboard.root),
+      dashboardUrl: dashboard.base
+    });
+    const { development } = await tool.execute({
+      action: "create",
+      goal: "自查",
+      requirementId,
+      request: "自查",
+      completionCriteria: ["自查"],
+      route: "quick"
+    });
+    const { developmentId, workspace } = development;
+    await writeFile(join(workspace.directory, "list.txt"), "2\n");
+    await git(workspace.directory, ["commit", "-am", "two"]);
+    const marker = join(dashboard.root, "started");
+    const request = { action: "request_merge", developmentId, selfCheck: true };
+    const pending = await tool.execute({
+      ...request,
+      mergeChecks: [{ name: "wait", command: `echo running > "${marker}"; sleep 2` }]
+    });
+    assert.equal(pending.pending, true);
+    async function waitFor(ready) {
+      for (let i = 0; i < 200; i++) {
+        if (await ready()) return;
+        await delay(30);
+      }
+      assert.fail("missing check event");
+    }
+    const notices = async () =>
+      (await readFile(inbox, "utf8").catch(() => "")).match(/development\.merge_\w+/g) ?? [];
+    const worktrees = async () => (await git(directory, ["worktree", "list", "--porcelain"])).stdout;
+    await waitFor(() =>
+      readFile(marker).then(
+        () => true,
+        () => false
+      )
+    );
+    assert.match(await worktrees(), /merges\/verify_/);
+    await dashboard.restart();
+    await waitFor(async () => (await notices()).length && !(await worktrees()).includes("merges/verify_"));
+    assert.deepEqual(await notices(), ["development.merge_interrupted"]);
+    assert.equal((await git(directory, ["show", "main:list.txt"])).stdout, "1\n");
+    await dashboard.restart();
+    await tool.execute({ ...request, mergeChecks: [{ name: "retry", command: "test -f list.txt" }] });
+    await waitFor(async () => (await notices()).length >= 2);
+    assert.deepEqual(await notices(), ["development.merge_interrupted", "development.merge_finished"]);
+    assert.equal((await git(directory, ["show", "main:list.txt"])).stdout, "2\n");
   }
 );

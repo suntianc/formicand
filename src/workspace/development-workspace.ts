@@ -141,7 +141,7 @@ export async function onlyChangesUnder(
 }
 
 /**
- * Whether `to` is `from` with only the target branch merged in: each step a
+ * Allow single-parent pitfall commits between validated target syncs. Each sync is a
  * two-parent merge whose second parent is on `target` and whose tree is what
  * Git's own merge of the two gives, so no hand edit rides along.
  */
@@ -149,12 +149,21 @@ export async function onlyTargetMergedSince(
   repository: string,
   from: string,
   to: string,
-  target: string
+  target: string | undefined,
+  allowedDirectory?: string
 ): Promise<boolean> {
   let commit = to;
   for (let step = 0; step < 20 && commit !== from; step += 1) {
     const parents = (await git(repository, ["rev-list", "--parents", "-n", "1", commit])).split(" ").slice(1);
-    if (parents.length !== 2) return false;
+    if (
+      parents.length === 1 &&
+      allowedDirectory &&
+      (await onlyChangesUnder(repository, parents[0], commit, allowedDirectory))
+    ) {
+      commit = parents[0];
+      continue;
+    }
+    if (parents.length !== 2 || !target) return false;
     const [first, second] = parents as [string, string];
     if ((await gitProbe(repository, ["merge-base", "--is-ancestor", second, target])) === undefined)
       return false;
@@ -298,6 +307,7 @@ export async function resolveDevelopmentBaseline(input: {
 
 interface GitWorktree {
   directory: string;
+  locked?: true;
   branch?: string;
 }
 
@@ -343,6 +353,9 @@ export async function gitWorktrees(repository: string): Promise<GitWorktree[]> {
     const path = directory.slice("worktree ".length);
     worktrees.push({
       directory: separator === "\n" ? unquoteGitPath(path) : path,
+      ...(fields.some((field) => field === "locked" || field.startsWith("locked "))
+        ? { locked: true as const }
+        : {}),
       ...(branch ? { branch: branch.slice("branch ".length) } : {})
     });
   }
@@ -448,14 +461,14 @@ export async function prepareDevelopmentWorkspace(input: {
 }
 
 /** A disposable index shows new, non-ignored files without staging anything in Main's checkout. */
-export async function workingPreview(directory: string) {
+export async function workingPreview(directory: string, base = "HEAD") {
   const scratch = await mkdtemp(join(tmpdir(), "formicand-preview-"));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: join(scratch, "index") };
     await run(directory, ["read-tree", "HEAD"], env);
     await run(directory, ["add", "--intent-to-add", "--", "."], env);
     const args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"];
-    const files = (await run(directory, [...args, "--name-only", "-z", "HEAD", "--"], env)).stdout
+    const files = (await run(directory, [...args, "--name-only", "-z", base, "--"], env)).stdout
       .split("\0")
       .filter(Boolean);
     const limit = 24000;
@@ -463,7 +476,7 @@ export async function workingPreview(directory: string) {
     try {
       if (files.length)
         patch = (
-          await run(directory, [...args, "HEAD", "--", ...files.slice(0, 100)], {
+          await run(directory, [...args, base, "--", ...files.slice(0, 100)], {
             ...env,
             GIT_LITERAL_PATHSPECS: "1"
           })

@@ -1,5 +1,6 @@
-import { createDirectWorkspaceService } from "./direct-workspace-service.js";
+import { createDirectWorkspaceService, transferPending } from "./direct-workspace-service.js";
 import { briefReview } from "../runtime/project-development-tool.js";
+import { recordCheck, recoverChecks } from "./check-recovery.js";
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
 import { createDevelopmentAuthorityService } from "./development-authority-service.js";
 import { conflict } from "./development-errors.js";
@@ -361,6 +362,9 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
 
     /** Start the bounded retry responsibility for this process. */
     startDeliveryRecovery(intervalMs?: number) {
+      void recoverChecks(ports).catch((error: unknown) =>
+        console.error("[formicand] 扫描自查恢复记录失败", error)
+      );
       mergeService.startDeliveryRecovery(intervalMs);
     },
 
@@ -406,7 +410,21 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
           },
           taskId,
           site
+        ),
+      async (taskId, projectId, requirementId) => {
+        if (typeof requirementId !== "string") return;
+        const record = await (
+          await gateway()
+        ).findDevelopmentByRequirement(projectId, requirementId, ports.backendId);
+        if (
+          record?.taskId !== taskId ||
+          record.route !== "quick" ||
+          record.status !== "active" ||
+          !transferPending(record)
         )
+          return;
+        return ensureWorkspace(projectId, record.developmentId);
+      }
     ),
     async createForTask(taskId: string, input: DevelopmentCreate) {
       const found = await taskProject(taskId);
@@ -612,7 +630,13 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
       if (!notify) return { merge: await requestMerge(found.projectId, input) };
       return new Promise<Record<string, unknown>>((resolve, reject) => {
         let startedId: string | undefined;
-        const request = requestMerge(found.projectId, input, (developmentId, merge) => {
+        let checkId: string | undefined;
+        let clear: (() => Promise<void>) | undefined;
+        const request = requestMerge(found.projectId, input, async (developmentId, merge, attempt) => {
+          if (attempt) {
+            clear = await recordCheck(ports.developmentRoot, attempt, taskId, found.projectId, developmentId);
+            checkId = attempt;
+          }
           startedId = developmentId;
           resolve({ developmentId, ...(merge ? { merge } : {}), pending: true });
         });
@@ -620,7 +644,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
           .then(
             async (merge) => {
               if (!startedId) return resolve({ merge });
-              await notify(taskId, `merge-finished-${merge.mergeId}-${merge.revision}`, {
+              await notify(taskId, checkId ?? `merge-finished-${merge.mergeId}-${merge.revision}`, {
                 type: "development.merge_finished",
                 developmentId: merge.developmentId,
                 mergeId: merge.mergeId,
@@ -633,7 +657,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
             },
             async (error: unknown) => {
               if (!startedId) return reject(error instanceof Error ? error : new Error(String(error)));
-              await notify(taskId, `merge-interrupted-${startedId}-${Date.now()}`, {
+              await notify(taskId, checkId ?? `merge-interrupted-${startedId}-${Date.now()}`, {
                 type: "development.merge_interrupted",
                 developmentId: startedId,
                 detail: error instanceof Error ? error.message : String(error),
@@ -641,6 +665,7 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
               });
             }
           )
+          .then(() => clear?.())
           .catch((error: unknown) => console.error("通知 Main 合入结果失败", error));
       });
     },

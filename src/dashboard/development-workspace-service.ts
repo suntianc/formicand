@@ -1,4 +1,11 @@
-import { adoptDirect, verifyPromotion, type DirectCheckout } from "./direct-workspace-service.js";
+import {
+  DIRECT_TRANSFER,
+  transferPending,
+  adoptDirect,
+  finishDirectTransfer,
+  verifyPromotion,
+  type DirectCheckout
+} from "./direct-workspace-service.js";
 import { conflict } from "./development-errors.js";
 import { join } from "node:path";
 import { withFileLock } from "../storage/file-lock.js";
@@ -162,11 +169,19 @@ export function createDevelopmentWorkspaceService({
   ): Promise<DevelopmentRecord> {
     const directory = record.workspace?.directory ?? workspaceDirectory(record.developmentId);
     const branch = record.workspace?.branch ?? workspaceBranch(record.developmentId);
-    let transferring = Boolean(direct);
+    // Persist the handoff before moving any file. A killed process cannot run
+    // a catch block, and the destination may still have its original branch.
+    if (direct && !transferPending(record))
+      record = await markFailed(
+        projectId,
+        record,
+        directory,
+        branch,
+        DIRECT_TRANSFER + "，重试 promote_direct。"
+      );
     try {
       if (direct) {
         await adoptDirect(repository, direct, directory, branch);
-        transferring = false;
       } else
         await prepareDevelopmentWorkspace({
           repository,
@@ -189,7 +204,7 @@ export function createDevelopmentWorkspaceService({
         record,
         directory,
         branch,
-        (transferring ? "Direct 移交未完成，重试 promote_direct。" : "") +
+        (direct ? DIRECT_TRANSFER + "，重试 promote_direct。" : "") +
           (error instanceof Error ? error.message : String(error))
       );
     }
@@ -217,8 +232,7 @@ export function createDevelopmentWorkspaceService({
       existing?.taskId === taskId &&
       existing?.status === "active" &&
       existing.route === "quick" &&
-      existing.workspace?.state === "failed" &&
-      existing.workspace.error?.startsWith("Direct 移交未完成") &&
+      transferPending(existing) &&
       existing.baseline.commit === direct.commit &&
       existing.baseline.branch === direct.target
     ) {
@@ -275,6 +289,11 @@ export function createDevelopmentWorkspaceService({
     const config = await service.mergeConfig(projectId);
     if (!config) return markFailed(projectId, record, directory, branch, MISSING_MERGE_CONFIG);
     if (
+      transferPending(record) &&
+      !(await developmentWorkspaceIsIntact({ repository: config.repository, directory, branch }))
+    )
+      await finishDirectTransfer(ports, record, config);
+    if (
       record.workspace &&
       (await developmentWorkspaceIsIntact({
         repository: config.repository,
@@ -296,8 +315,8 @@ export function createDevelopmentWorkspaceService({
         state: "ready"
       });
     }
-    if (record.workspace?.state === "failed" && record.workspace.error?.startsWith("Direct 移交未完成"))
-      throw conflict(record.workspace.error, "direct_transfer_failed");
+    if (transferPending(record))
+      throw conflict(record.workspace?.error ?? DIRECT_TRANSFER, "direct_transfer_failed");
     return prepare(projectId, record, config.repository);
   }
 

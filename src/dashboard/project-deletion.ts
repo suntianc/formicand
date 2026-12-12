@@ -1,4 +1,9 @@
-import { closeDirect } from "./direct-workspace-service.js";
+import {
+  closeDirect,
+  savePendingTransfer,
+  transferPending,
+  type DirectDeletion
+} from "./direct-workspace-service.js";
 import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { ProjectDataNotFoundError } from "../domain/project-ledger.js";
@@ -76,7 +81,7 @@ export function createProjectDeletion(ports: {
   deliveryRoot: string;
 }) {
   /** This backend's development checkouts of the project, their work items and merge sites. */
-  async function removeDevelopments(project: ProjectRecord, taskIds: string[]) {
+  async function removeDevelopments(project: ProjectRecord, taskIds: string[], options?: DirectDeletion) {
     const service = await ports.projectData.service();
     let developments: DevelopmentRecord[];
     let mergeIds: string[];
@@ -92,6 +97,19 @@ export function createProjectDeletion(ports: {
     }
     // Every path is derived from an id, never taken from a record: a record
     // naming another directory or branch cannot widen what is removed.
+    // A crash or failed rollback may leave the only draft under the new id.
+    // Derive its location locally, never from a remote workspace path.
+    const pending = developments.filter(
+      (record) =>
+        transferPending(record) &&
+        NAME.test(record.developmentId) &&
+        record.workspace?.backendId === ports.backendId
+    );
+    const saved = new Set<string>();
+    for (const record of pending)
+      if (await savePendingTransfer(ports.developmentRoot, record.developmentId, options))
+        saved.add(record.developmentId);
+    developments = developments.filter((record) => !saved.has(record.developmentId));
     const ids = developments.map((development) => development.developmentId).filter((id) => NAME.test(id));
     const calls = await projectCalls(ports.storageRoot, taskIds);
     const tickets = ids.map((id) => `main-${id}-`);
@@ -116,9 +134,12 @@ export function createProjectDeletion(ports: {
     await removeDevelopmentSites(repository ?? project.projectDirectory, { directories, branches });
   }
 
-  async function purge(project: ProjectRecord, taskIds: string[]) {
-    for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId);
-    await removeDevelopments(project, taskIds);
+  async function purge(project: ProjectRecord, taskIds: string[], options?: DirectDeletion) {
+    // Ask about all drafts before removing even the first clean checkout.
+    if (!options || options.mode === "ask")
+      for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options, true);
+    await removeDevelopments(project, taskIds, options);
+    for (const taskId of taskIds) await closeDirect(ports, project.projectId, taskId, options);
     await new DeliveryOutbox(ports.deliveryRoot).discard(project.projectId);
     await rm(memoryDirectory(ports.home, { scope: "project", projectId: project.projectId }), {
       recursive: true,
@@ -127,7 +148,7 @@ export function createProjectDeletion(ports: {
     await (await ports.projectData.service()).releaseProject(project.projectId, ports.backendId);
   }
 
-  return async function deleteProject(projectId: string) {
+  return async function deleteProject(projectId: string, options?: DirectDeletion) {
     // Close what may be working before the idle check, which would refuse it;
     // closing takes each conversation's own queue, as the check does after it.
     for (const taskId of await ports.workspaces.projectTaskIds(projectId)) {
@@ -137,7 +158,7 @@ export function createProjectDeletion(ports: {
     return ports.workspaces.deleteProject(
       projectId,
       (taskIds, action) => ports.runs.withIdleProjectTasks(taskIds, action, "删除项目"),
-      purge
+      (project, taskIds) => purge(project, taskIds, options)
     );
   };
 }

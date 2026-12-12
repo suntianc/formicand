@@ -31,11 +31,12 @@ export async function verifyQuick(
   config: MergeConfig,
   record: DevelopmentRecord,
   candidate: ReviewCandidate,
-  checks: MergeCheck[]
+  checks: MergeCheck[],
+  attempt = id("verify")
 ): Promise<QuickVerification> {
   const { repository, targetBranch: target } = config;
   if (!checks.length) throw conflict("自查需要可执行的 mergeChecks", "merge_checks_missing");
-  const directory = join(root, "merges", id("verify"));
+  const directory = join(root, "merges", attempt);
   try {
     const combined = await mergeCandidate({
       repository,
