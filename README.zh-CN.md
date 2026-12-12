@@ -350,8 +350,6 @@ npm run data -- restore --from ~/backups/project-data.json
 
 | 字段                        | 环境变量                                 | 默认值                                 |
 | --------------------------- | ---------------------------------------- | -------------------------------------- |
-| `mainMaxTurns`              | `FORMICAND_MAIN_MAX_TURNS`               | 2000                                   |
-| `subagentMaxTurns`          | `FORMICAND_MAX_TURNS`                    | 200                                    |
 | `mainTimeoutMs`             | `FORMICAND_MAIN_TIMEOUT_MS`              | 0（不限时）                            |
 | `mainIdleTimeoutMs`         | `FORMICAND_MAIN_IDLE_TIMEOUT_MS`         | 300000（5 分钟）；0 表示空闲不退出     |
 | `subagentTimeoutMs`         | `FORMICAND_SUBAGENT_TIMEOUT_MS`          | 0（不限时）                            |

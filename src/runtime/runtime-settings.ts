@@ -11,13 +11,6 @@ import { formicandDataPaths } from "../../scripts/data-home.cjs";
  * interactive Main deadline (or vice versa).
  */
 
-export const DEFAULT_MAX_TURNS = 200;
-/**
- * Main runs the outer loop, so it spends turns across many rounds rather than
- * one task: reading results, revising a pipeline, launching work, polling it.
- * A limit sized for a single request would end an optimization mid-run.
- */
-export const DEFAULT_MAIN_MAX_TURNS = 2_000;
 /**
  * Deadline for one tool-invoked command when nothing supervises it.
  *
@@ -49,8 +42,6 @@ export interface RuntimeSettingsConfig extends ModelSettingsConfig {
   /** How long a resident Main stays idle before it exits and keeps its state. */
   mainIdleTimeoutMs?: number;
   subagentTimeoutMs?: number;
-  mainMaxTurns?: number;
-  subagentMaxTurns?: number;
   commandTimeoutMs?: number;
   maxAttempts?: number;
   subagentQuestionTimeoutMs?: number;
@@ -73,8 +64,6 @@ export function runtimeSettingsEnv(config: RuntimeSettingsConfig = {}): NodeJS.P
     ["mainTimeoutMs", "FORMICAND_MAIN_TIMEOUT_MS"],
     ["mainIdleTimeoutMs", "FORMICAND_MAIN_IDLE_TIMEOUT_MS"],
     ["subagentTimeoutMs", "FORMICAND_SUBAGENT_TIMEOUT_MS"],
-    ["mainMaxTurns", "FORMICAND_MAIN_MAX_TURNS"],
-    ["subagentMaxTurns", "FORMICAND_MAX_TURNS"],
     ["commandTimeoutMs", "FORMICAND_COMMAND_TIMEOUT_MS"],
     ["maxAttempts", "FORMICAND_MAX_ATTEMPTS"],
     ["subagentQuestionTimeoutMs", "FORMICAND_SUBAGENT_QUESTION_TIMEOUT_MS"],
@@ -134,14 +123,6 @@ export function configuredCommandTimeout(env: NodeJS.ProcessEnv = process.env): 
  */
 export function configuredMaxAttempts(env: NodeJS.ProcessEnv = process.env): number {
   return positiveCappedEnv(env, "FORMICAND_MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS, 20);
-}
-
-export function configuredMainMaxTurns(env: NodeJS.ProcessEnv = process.env): number {
-  return positiveCappedEnv(env, "FORMICAND_MAIN_MAX_TURNS", DEFAULT_MAIN_MAX_TURNS, 10_000);
-}
-
-export function configuredSubagentMaxTurns(env: NodeJS.ProcessEnv = process.env): number {
-  return positiveCappedEnv(env, "FORMICAND_MAX_TURNS", DEFAULT_MAX_TURNS, 10_000);
 }
 
 /**

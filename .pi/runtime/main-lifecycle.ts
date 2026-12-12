@@ -24,11 +24,7 @@ import {
   readMainInput
 } from "../../dist/src/runtime/main-continuation.js";
 import { readSleep } from "../../dist/src/runtime/main-sleep.js";
-import {
-  configuredMainMaxTurns,
-  configuredMainIdleTimeout,
-  configuredMainTimeout
-} from "../../dist/src/runtime/runtime-settings.js";
+import { configuredMainIdleTimeout, configuredMainTimeout } from "../../dist/src/runtime/runtime-settings.js";
 import { SubagentQuestionStore } from "../../dist/src/runtime/subagent-questions.js";
 import { assessTaskCompletion, isFinalAssistantMessage } from "../../dist/src/runtime/task-completion.js";
 import { JsonlEventStore } from "../../dist/src/storage/event-store.js";
@@ -211,9 +207,7 @@ export function registerMainLifecycle(
   const coordinator = new CoordinatorRuntime();
   const humanStore = new HumanRequestStore(workspaceRoot);
   const questionStore = new SubagentQuestionStore(workspaceRoot);
-  const mainMaxTurns = configuredMainMaxTurns(runtimeEnv);
   const mainTimeoutMs = configuredMainTimeout(runtimeEnv);
-  let mainTurns = 0;
   let retriedIncompleteResponse = false;
   let inboxDeliveryActive = false;
   // Every wake counts, so one that arrives while a delivery pass is running
@@ -606,7 +600,7 @@ export function registerMainLifecycle(
       // alive for outstanding one-shot work and let queued callbacks trigger
       // another turn before a final answer is accepted.
       let waitingFor = "";
-      while (!ctx.signal?.aborted && mainTurns < mainMaxTurns) {
+      while (!ctx.signal?.aborted) {
         const task = await new LocalWorkspaceStore(workspaceRoot).readTask(taskId);
         if (
           ["cancelled", "failed", "paused"].includes(task.status) ||
@@ -655,14 +649,7 @@ export function registerMainLifecycle(
       ctx.abort();
       return;
     }
-    mainTurns += 1;
-    if (mainTurns >= mainMaxTurns) {
-      ctx.abort();
-      ctx.ui.notify(`Main reached the ${mainMaxTurns}-turn session limit`, "warning");
-    } else if (
-      event.message.role === "assistant" &&
-      !["error", "aborted"].includes(event.message.stopReason)
-    ) {
+    if (event.message.role === "assistant" && !["error", "aborted"].includes(event.message.stopReason)) {
       // Drain accepted user messages before Pi chooses its next model call.
       // Leave follow-ups durable and promotable until the current work ends.
       await deliverCallbacks(event.message.stopReason === "stop");
@@ -840,10 +827,6 @@ export function registerMainLifecycle(
     },
     get sessionContext() {
       return sessionContext;
-    },
-    get turnCount() {
-      return mainTurns;
-    },
-    maxTurns: mainMaxTurns
+    }
   };
 }

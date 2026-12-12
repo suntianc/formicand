@@ -60,7 +60,7 @@ async function removeAfterAsyncWrites(path) {
   await rm(path, { recursive: true, force: true });
 }
 
-async function fixture(t, handle, maxTurns = 20, env = {}) {
+async function fixture(t, handle, env = {}) {
   const root = await mkdtemp(join(tmpdir(), "formicand-main-completion-"));
   let child;
   let output = "";
@@ -132,7 +132,6 @@ async function fixture(t, handle, maxTurns = 20, env = {}) {
       FORMICAND_DISABLE_MAIN_GUARDIAN: "1",
       FORMICAND_DISABLE_SESSION_TITLES: "1",
       FORMICAND_WEB_TOOLS: "0",
-      FORMICAND_MAIN_MAX_TURNS: String(maxTurns),
       ...env
     }
   });
@@ -343,23 +342,19 @@ test("an answer given after the process stopped still resumes the run", { timeou
   // restarted. The answer then arrives through the Inbox and resumes the run,
   // which is what `humanResumePending` reports.
   let requests = 0;
-  const f = await fixture(
-    t,
-    (_body, reply) => {
-      requests += 1;
-      if (requests === 1)
-        return reply({
-          calls: [
-            [
-              "askhuman",
-              { questions: [{ question: "继续撰写？", options: ["继续", "暂停"], recommended: [0] }] }
-            ]
+  const f = await fixture(t, (_body, reply) => {
+    requests += 1;
+    if (requests === 1)
+      return reply({
+        calls: [
+          [
+            "askhuman",
+            { questions: [{ question: "继续撰写？", options: ["继续", "暂停"], recommended: [0] }] }
           ]
-        });
-      reply({ text: "已根据回答继续并完成。" });
-    },
-    20
-  );
+        ]
+      });
+    reply({ text: "已根据回答继续并完成。" });
+  });
   const run = await f.start();
 
   // The question waits with no deadline; end the waiting process, so from here
@@ -611,39 +606,18 @@ for (const [name, args] of [
   );
 }
 
-test("A natural final answer at the turn limit completes", { timeout: 60_000 }, async (t) => {
+test("Main completes on the first final answer without calling a tool", { timeout: 60_000 }, async (t) => {
   let requests = 0;
-  const f = await fixture(
-    t,
-    (_body, reply) => {
-      requests += 1;
-      reply({ text: "Complete interpretation." });
-    },
-    1
-  );
+  const f = await fixture(t, (_body, reply) => {
+    requests += 1;
+    reply({ text: "Complete interpretation." });
+  });
   await f.start();
-  const detail = await until(f.detail, (value) => !value.runtime.active, "final answer at budget limit");
+  const detail = await until(f.detail, (value) => !value.runtime.active, "first final answer");
   assert.equal(requests, 1);
   assert.equal(detail.task.status, "completed");
   assert.equal(detail.task.completion.signal, "natural_stop");
 });
-
-test(
-  "A turn budget stop on a tool never promotes an incomplete response to a final answer",
-  { timeout: 60_000 },
-  async (t) => {
-    const f = await fixture(t, (_body, reply) => reply({ calls: [["bash", { command: "pwd" }]] }), 1);
-    await f.start();
-    const detail = await until(f.detail, (value) => !value.runtime.active, "budget-limited Main exit");
-    assert.ok(["waiting", "failed"].includes(detail.task.status), JSON.stringify(detail.task));
-    assert.notEqual(detail.task.completion.signal, "finish_task");
-    assert.equal(finalAnswerIndex(detail.messages, detail), -1);
-    assert.equal(
-      detail.events.some((event) => event.type === "main.run_completed"),
-      false
-    );
-  }
-);
 
 test(
   "Main's completion wait re-drives a queued Subagent retry without abandoning its callback",
@@ -679,7 +653,6 @@ test(
         // failure rather than silently repeat it. This exercises the machinery
         // that is still there for callers that do want it.
       },
-      20,
       { FORMICAND_MAX_ATTEMPTS: "3" }
     );
     await f.start();
@@ -818,7 +791,6 @@ test(
         }
         reply({ text: "等待协作者的问题被回答。" });
       },
-      20,
       { FORMICAND_SUBAGENT_QUESTION_TIMEOUT_MS: "600000" }
     );
     await f.start();
@@ -870,7 +842,6 @@ test(
         }
         reply({ text: "已按你的补充调整。" });
       },
-      20,
       // A resident Main serves the conversation between turns; this test also
       // covers the case where that process has idled out.
       { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "4000" }

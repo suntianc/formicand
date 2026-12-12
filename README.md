@@ -354,8 +354,6 @@ Mains created via external entry points require explicit capacity (none are acce
 
 | Field                       | Environment variable                     | Default                                         |
 | --------------------------- | ---------------------------------------- | ----------------------------------------------- |
-| `mainMaxTurns`              | `FORMICAND_MAIN_MAX_TURNS`               | 2000                                            |
-| `subagentMaxTurns`          | `FORMICAND_MAX_TURNS`                    | 200                                             |
 | `mainTimeoutMs`             | `FORMICAND_MAIN_TIMEOUT_MS`              | 0 (no limit)                                    |
 | `mainIdleTimeoutMs`         | `FORMICAND_MAIN_IDLE_TIMEOUT_MS`         | 300000 (5 min); 0 never idles out               |
 | `subagentTimeoutMs`         | `FORMICAND_SUBAGENT_TIMEOUT_MS`          | 0 (no limit)                                    |

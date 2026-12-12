@@ -348,6 +348,10 @@ const REMOVED = [
   // The removed in-process trace path, which nothing writes any more.
   pattern(/sessions\/\$\{[^`]*\}\.jsonl/, "an in-process trace path"),
 
+  // Main and Subagents no longer stop after a configured number of model turns.
+  pattern(/\b(?:main|subagent)MaxTurns\b/, "an agent turn limit setting"),
+  pattern(/\bFORMICAND_(?:MAIN_)?MAX_TURNS\b/, "an agent turn limit environment variable"),
+
   // Identifiers: the in-process execution loop.
   term("PiSession"),
   term("CoordinatorWorker"),

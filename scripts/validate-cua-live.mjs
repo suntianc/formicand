@@ -165,7 +165,6 @@ export async function validateCuaLive(args = process.argv.slice(2)) {
       JSON.stringify({
         ...publicConnection,
         mainTimeoutMs: Math.min(240_000, remaining()),
-        mainMaxTurns: 40,
         webSearch: { provider: "off" }
       }) + "\n",
       { mode: 0o600 }
