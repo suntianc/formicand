@@ -156,7 +156,8 @@ html[data-theme] .composer .model-picker {
 .effort-rail.is-dragging .effort-knob {
   transform: scale(1.08);
 }
-.effort-foot {
+.effort-foot,
+.picker-note {
   margin: 0;
   color: var(--color-text-3);
   font-size: 11px;

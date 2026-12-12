@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { formicandProviderId } from "../../src/kit/model/model-profile.js";
+import { DEFAULT_LEVELS, fitLevel } from "../../src/kit/model/model-levels.js";
 import { DEFAULT_CONTEXT_WINDOW, type PiThinkingLevel } from "../../src/kit/model/model-settings.js";
 import { modelsDevModel } from "../../src/kit/model/models-dev.js";
 import type { AgentModel } from "../model.js";
@@ -28,11 +29,34 @@ export interface BrainModel extends AgentModel {
 const DEFAULT_OUTPUT_TOKENS = 16_384;
 const PREFERRED_LEVELS: readonly PiThinkingLevel[] = ["medium", "high", "low"];
 
-/** The model's limits and thinking level from models.dev; unknown models get conservative defaults. */
+/**
+ * The thinking levels the brain's model takes (models.dev's, else every
+ * level), the one the owner chose, and the one it uses when none was chosen:
+ * medium where offered, and off for a model models.dev does not know, whose
+ * service may refuse reasoning settings.
+ */
+export function brainThinking(model: AgentModel): {
+  levels: PiThinkingLevel[];
+  chosen: PiThinkingLevel | null;
+  fallback: PiThinkingLevel;
+  thinking: PiThinkingLevel;
+} {
+  const listed = modelsDevModel(model.baseUrl, model.model)?.levels;
+  const reasoning: PiThinkingLevel[] = listed?.filter((level) => level !== "off") ?? [];
+  const fallback = PREFERRED_LEVELS.find((level) => reasoning.includes(level)) ?? reasoning.at(0) ?? "off";
+  const levels = listed ? [...listed] : [...DEFAULT_LEVELS];
+  return {
+    levels,
+    chosen: model.thinking ?? null,
+    fallback,
+    thinking: model.thinking ? fitLevel(model.thinking, levels) : fallback
+  };
+}
+
+/** The model's limits from models.dev, unknown models getting conservative defaults, and its thinking level. */
 export function brainModel(model: AgentModel): BrainModel {
   const known = modelsDevModel(model.baseUrl, model.model);
-  const levels: PiThinkingLevel[] = known?.levels?.filter((level) => level !== "off") ?? [];
-  const thinking = PREFERRED_LEVELS.find((level) => levels.includes(level)) ?? levels.at(0) ?? "off";
+  const { thinking } = brainThinking(model);
   return {
     ...model,
     contextWindow: known?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,

@@ -32,7 +32,8 @@ export function nearestLevel(level, levels) {
 /**
  * `view()` returns what to draw: { model, defaultModel, models, levels,
  * chosen (a level or null for the connection's default), fallback (the level
- * used when nothing is chosen), notice }.
+ * used when nothing is chosen), notice, modelsNote (a line under the model
+ * list, such as that it is still being read) }.
  */
 export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
   let page = "effort";
@@ -69,7 +70,7 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
    * model's profile id; without it the Main connection's models form one group.
    */
   const modelsPage = () => {
-    const { model, defaultModel, models, provider, groups } = view();
+    const { model, defaultModel, models, provider, groups, modelsNote } = view();
     const sections = groups?.length
       ? groups
       : [
@@ -92,7 +93,7 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
               `${group.name ? `<div class="picker-group" role="presentation">${esc(group.name)}</div>` : ""}${group.models.map((entry) => option(group, entry)).join("")}`
           )
           .join("")}
-      </div>`;
+      </div>${modelsNote ? `<p class="picker-note" role="status">${esc(modelsNote)}</p>` : ""}`;
   };
 
   function render({ focus = false } = {}) {

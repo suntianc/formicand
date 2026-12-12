@@ -148,7 +148,7 @@ export function activityRecord(record: PiRecord): { record: ActivityRecord; keep
         errorMessage: typeof record.errorMessage === "string" ? clipText(record.errorMessage) : undefined
       });
     case "auto_retry_end":
-      return kept({});
+      return kept({ success: record.success === true, attempt: record.attempt });
     default:
       return undefined;
   }

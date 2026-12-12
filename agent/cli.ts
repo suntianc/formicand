@@ -147,7 +147,7 @@ async function pair(home: string, args: string[]) {
   console.log(`配对码（${String(PAIRING_MINUTES)} 分钟内有效）：
 ${offer.code}
 本机指纹：${offer.fingerprint}
-${"name" in offer.host ? `机器名：${offer.host.name}` : `${offer.host.missing}：配对码里不带机器名，配对时要手动填地址`}`);
+${"name" in offer.host ? `地址：${offer.address === offer.host.name ? offer.host.name : `${String(offer.address)}（${offer.host.name}）`}` : `${offer.host.missing}：配对码里不带地址，配对时要手动填`}`);
   if (!new URL(offer.code).searchParams.has("p"))
     console.log("personal Agent 没能打开连接端口，设备暂时连不进来；请看服务日志");
   if (!wait) return;

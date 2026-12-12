@@ -1,7 +1,12 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NEW_CONNECTION_PROFILE } from "../src/kit/model/connection-profile.js";
-import { normalizeModelApi, type FormicandModelApi } from "../src/kit/model/model-settings.js";
+import { ALL_LEVELS } from "../src/kit/model/model-levels.js";
+import {
+  normalizeModelApi,
+  type FormicandModelApi,
+  type PiThinkingLevel
+} from "../src/kit/model/model-settings.js";
 import { RequestInputError } from "../src/kit/request-input-error.js";
 import type { SecretStore } from "./secrets.js";
 
@@ -10,6 +15,8 @@ export interface AgentModel {
   baseUrl: string;
   model: string;
   api: FormicandModelApi;
+  /** The thinking level the owner chose; absent, the brain picks one for the model. */
+  thinking?: PiThinkingLevel;
 }
 
 export const MODEL_KEY = "model-key";
@@ -54,11 +61,25 @@ function parseEndpoint(input: { baseUrl?: unknown; api?: unknown }): Omit<AgentM
   return { baseUrl: parseBaseUrl(input.baseUrl.trim()), api };
 }
 
-function parseModel(input: { baseUrl?: unknown; model?: unknown; api?: unknown }): AgentModel {
+/** A thinking level Pi knows, or undefined for the model's own. */
+export function parseThinking(value: unknown): PiThinkingLevel | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || !(ALL_LEVELS as readonly string[]).includes(value))
+    throw new RequestInputError(`思考强度须为 ${ALL_LEVELS.join("、")} 之一`);
+  return value as PiThinkingLevel;
+}
+
+function parseModel(input: {
+  baseUrl?: unknown;
+  model?: unknown;
+  api?: unknown;
+  thinking?: unknown;
+}): AgentModel {
   const endpoint = parseEndpoint(input);
   if (typeof input.model !== "string" || !input.model.trim())
     throw new ModelFieldError("model", "请填写模型名称");
-  return { ...endpoint, model: input.model.trim() };
+  const thinking = parseThinking(input.thinking);
+  return { ...endpoint, model: input.model.trim(), ...(thinking ? { thinking } : {}) };
 }
 
 /** undefined until the owner sets a model. */
@@ -110,9 +131,23 @@ export async function saveAgentModel(
   const value = await modelKey(store, key);
   await mkdir(home, { recursive: true, mode: 0o700 });
   if (key?.trim()) await store.set(MODEL_KEY, value);
+  await writeModel(home, model);
+}
+
+async function writeModel(home: string, model: AgentModel) {
   const staged = `${modelFile(home)}.${String(process.pid)}.tmp`;
   await writeFile(staged, JSON.stringify(model, null, 2) + "\n", { mode: 0o600 });
   await rename(staged, modelFile(home));
+}
+
+/** Keep the owner's thinking level with the saved model; undefined goes back to the model's own. */
+export async function saveAgentThinking(home: string, thinking: PiThinkingLevel | undefined) {
+  const saved = await readAgentModel(home);
+  if (!saved) throw new RequestInputError("还没有设置模型连接");
+  const { thinking: _before, ...model } = saved;
+  const next: AgentModel = thinking ? { ...model, thinking } : model;
+  await writeModel(home, next);
+  return next;
 }
 
 /** One real request with these settings; the key typed in, else the saved one. */

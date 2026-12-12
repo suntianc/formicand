@@ -13,6 +13,7 @@ import { PairingCodes } from "../dist/agent/pairing.js";
 import { terminalQr } from "../dist/agent/qr.js";
 import { openSecretStore } from "../dist/agent/secrets.js";
 import { tailscaleName } from "../dist/agent/tailscale.js";
+import { parsePairingCode } from "../dist/src/kit/link/pairing-code.js";
 
 const cli = resolve("dist/agent/cli.js");
 const unix = process.platform !== "win32";
@@ -56,7 +57,7 @@ async function pairCode(env) {
 }
 
 test(
-  "pair hands out a code with the Agent's key, a fresh token and the tailnet name",
+  "pair hands out a code with the Agent's key, a fresh token and, without a tailnet IPv4 address, the tailnet name",
   { skip: !unix },
   async () => {
     await withRoot(async (root) => {
@@ -77,7 +78,7 @@ test(
         assert.equal(first.code.searchParams.get("h"), "box.example.ts.net");
         assert.equal(Buffer.from(first.code.searchParams.get("k"), "base64url").length, 32);
         assert.match(first.code.searchParams.get("t"), /^[\w-]{22}$/);
-        assert.match(first.stdout, /本机指纹：[0-9a-f]{4}(?:-[0-9a-f]{4}){3}\n机器名：box\.example\.ts\.net/);
+        assert.match(first.stdout, /本机指纹：[0-9a-f]{4}(?:-[0-9a-f]{4}){3}\n地址：box\.example\.ts\.net\n/);
         // Piped output carries no terminal drawing.
         assert.ok(!first.stdout.includes("\u001b["), first.stdout);
         assert.equal((await stat(join(home, "secrets", IDENTITY_KEY))).mode & 0o777, 0o600);
@@ -190,6 +191,31 @@ test("a pairing token is good once, within its minutes, and only while it is the
     const latest = codes.issue(identity, host, 47821, now);
     assert.equal(codes.accept(token(stale), now), false);
     assert.equal(codes.accept(token(latest), now + 5 * 60_000), false);
+  });
+});
+
+test("a code carries the tailnet IPv4 address, which every client resolves, before the name", async () => {
+  await withRoot(async (root) => {
+    const store = await openSecretStore(root, { env: { FORMICAND_AGENT_SECRET_STORE: "file" } });
+    const identity = await loadIdentity(store);
+    const codes = new PairingCodes();
+    const offer = codes.issue(
+      identity,
+      { name: "box.example.ts.net", addresses: ["fd7a:115c:a1e0::1", "100.101.102.103"] },
+      47821
+    );
+    assert.equal(new URL(offer.code).searchParams.get("h"), "100.101.102.103");
+    assert.equal(offer.address, "100.101.102.103");
+    assert.equal(parsePairingCode(offer.code).host, "100.101.102.103");
+    const named = codes.issue(
+      identity,
+      { name: "box.example.ts.net", addresses: ["fd7a:115c:a1e0::1"] },
+      47821
+    );
+    assert.equal(new URL(named.code).searchParams.get("h"), "box.example.ts.net");
+    const none = codes.issue(identity, { missing: "没有找到 Tailscale", installed: false }, 47821);
+    assert.equal(new URL(none.code).searchParams.get("h"), null);
+    assert.equal(none.address, undefined);
   });
 });
 

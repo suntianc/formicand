@@ -9,7 +9,7 @@ import type { SecretStore } from "../secrets.js";
 import { envelope, type MessageSource } from "./incoming.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
 import { MCP_SECRETS_KEY, mcpSecretValues, parseMcpSecrets } from "./installed.js";
-import { brainLaunch, brainModel } from "./launch.js";
+import { brainLaunch, brainModel, type BrainModel } from "./launch.js";
 import { activityRecord, type ActivityRecord } from "./activity.js";
 import { PiRpc, type PiRecord } from "./pi-rpc.js";
 import { Transcript, type KeptEvent, type TurnEvent } from "./transcript.js";
@@ -43,7 +43,12 @@ interface Waiting {
   files: MessageFile[];
   source: MessageSource;
   at: Date;
+  /** The failed turn taken up again, under its own id. */
+  retry?: true;
 }
+
+/** What the brain is told when the owner retries a turn that broke off. */
+const RETRY_TEXT = "上一轮没有完成就中断了（见上面的错误）。请从中断的地方接着完成上一条消息。";
 
 /**
  * Pi's own settings for the brain, written at each start: retry a failed
@@ -76,6 +81,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private retryMs = FIRST_RETRY_MS;
   private retryTimer: NodeJS.Timeout | undefined;
   private reloadAfterTurn = false;
+  /** The model the running process was started with. */
+  private launched: BrainModel | undefined;
   private closing = false;
   private readonly transcript: Transcript;
 
@@ -138,7 +145,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       this.setState("unconfigured");
       return;
     }
-    const launch = brainLaunch(this.home, brainModel(model), key, mcpSecrets);
+    const declared = brainModel(model);
+    const launch = brainLaunch(this.home, declared, key, mcpSecrets);
     await Promise.all(
       Object.values(launch.paths).map((path) => mkdir(path, { recursive: true, mode: 0o700 }))
     );
@@ -153,6 +161,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     const rpc = new PiRpc(child);
     this.child = child;
     this.rpc = rpc;
+    this.launched = declared;
     const startedAt = Date.now();
     let stderr = "";
     // Pi's MCP errors can echo a server's secret; the log and the exit reason never show it.
@@ -191,6 +200,7 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
   private exited(reason: string, uptime: number) {
     this.child = undefined;
     this.rpc = undefined;
+    this.launched = undefined;
     const lost = this.current;
     this.current = undefined;
     this.stopping = undefined;
@@ -236,20 +246,47 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     return { id: waiting.id };
   }
 
+  /**
+   * Take up the latest turn again after it failed. The session keeps what the
+   * turn did before it broke off, so the brain is asked to go on from there
+   * rather than given the message twice.
+   */
+  retry(id: string, source: MessageSource): { id: string } {
+    if (this.closing) throw new Error("personal Agent 正在退出");
+    if (this.state === "unconfigured") throw new RequestInputError("还没有设置模型连接");
+    const entries = this.transcript.list();
+    let start = entries.length - 1;
+    while (start >= 0 && entries[start]?.type !== "message" && entries[start]?.type !== "retry") start--;
+    const failed =
+      start >= 0 &&
+      entries[start]?.id === id &&
+      !this.current &&
+      this.queue.length === 0 &&
+      entries.at(-1)?.type === "settled" &&
+      entries.slice(start).some((entry) => entry.type === "error");
+    if (!failed) throw new RequestInputError("只能重试最近一轮没有完成的对话");
+    this.queue.push({ id, text: RETRY_TEXT, files: [], source, at: new Date(), retry: true });
+    this.publish({ type: "state", ...this.status() });
+    this.pump();
+    return { id };
+  }
+
   private pump() {
     const rpc = this.rpc;
     if (this.state !== "ready" || this.current || this.reloadAfterTurn || !rpc) return;
     const next = this.queue.shift();
     if (!next) return;
     this.current = next;
-    this.keep({
-      type: "message",
-      id: next.id,
-      source: next.source,
-      text: next.text,
-      ...(next.files.length ? { files: next.files } : {}),
-      at: next.at.toISOString()
-    });
+    if (next.retry) this.keep({ type: "retry", id: next.id, at: next.at.toISOString() });
+    else
+      this.keep({
+        type: "message",
+        id: next.id,
+        source: next.source,
+        text: next.text,
+        ...(next.files.length ? { files: next.files } : {}),
+        at: next.at.toISOString()
+      });
     // Clients show the turn running (the sidebar's spinner, the stop key) from this state.
     this.publish({ type: "state", ...this.status() });
     rpc.command("prompt", { message: envelope(next.text, next.source, next.at, next.files) }).then(
@@ -317,6 +354,24 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
     this.stopping = this.current.id;
     await rpc.command("abort");
     return { stopped: true };
+  }
+
+  /**
+   * The owner chose another thinking level. A running brain takes it from its
+   * next request; one whose model was declared without reasoning, or with it
+   * where the new level is off, starts again with the new declaration.
+   */
+  async rethink(): Promise<void> {
+    const model = await readAgentModel(this.home);
+    const rpc = this.rpc;
+    const launched = this.launched;
+    const next = model && brainModel(model);
+    if (!next || !rpc || !launched || next.supportsReasoningEffort !== launched.supportsReasoningEffort) {
+      this.reload();
+      return;
+    }
+    await rpc.command("set_thinking_level", { level: next.thinking });
+    this.launched = next;
   }
 
   /** The saved model, skills or MCP servers changed: start again with them once the running turn ends. */
