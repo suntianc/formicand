@@ -114,7 +114,7 @@ const UNCHANGED_MAX = 1000;
 
 /** Main may supply just the rules that changed. Validate conflicts before applying defaults. */
 export function ledgerUpdateInput(value: unknown, fallback: MergeLedgerUpdate): MergeLedgerUpdate {
-  if (value === undefined || value === null) return fallback;
+  if (value === undefined || value === null) return storedLedgerUpdate({ ...fallback });
   if (typeof value !== "object" || Array.isArray(value))
     throw new ProjectDataInvalidError(
       "台账更新须为对象：{ summary 或 summaryUnchanged, history, description 或 descriptionUnchanged }"

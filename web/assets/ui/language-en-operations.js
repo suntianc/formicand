@@ -1,4 +1,12 @@
 export default {
+  "项目里有未交付的修改。放弃会永久删除这些会话的临时工作树和修改。":
+    "This project has undelivered changes. Discarding permanently removes the affected conversations’ worktrees and edits.",
+  "会话里有未交付的修改。放弃会永久删除临时工作树和修改。":
+    "This conversation has undelivered changes. Discarding permanently removes the worktree and edits.",
+  "保留未交付的修改？": "Keep undelivered changes?",
+  放弃修改并删除: "Discard edits and delete",
+  保留修改并删除: "Keep edits and delete",
+  已保留工作树: "Saved worktrees",
   选择共享应用或窗口: "Share an app or window",
   已共享目标数: "Shared targets",
   执行进程退出: "Execution process exited",

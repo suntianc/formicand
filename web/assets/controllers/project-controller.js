@@ -1,3 +1,4 @@
+import { deleteWithDirect } from "./direct-deletion.js";
 import { ui } from "../ui/language.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { icon } from "../ui/icons.js";
@@ -664,8 +665,7 @@ export function createProjectController({
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       try {
-        await submit(panel);
-        modal.close();
+        if ((await submit(panel)) !== false) modal.close();
       } catch (failure) {
         if (panel.isConnected) {
           error.textContent = failure.message;
@@ -748,7 +748,16 @@ export function createProjectController({
       danger: true,
       ready: (panel) => panel.querySelector("[name=confirmName]").value.trim() === project.projectName,
       async submit() {
-        await command(`/api/projects/${encodeURIComponent(project.projectId)}`, { method: "DELETE" });
+        if (
+          !(await deleteWithDirect(
+            (suffix) =>
+              command(`/api/projects/${encodeURIComponent(project.projectId)}${suffix}`, {
+                method: "DELETE"
+              }),
+            true
+          ))
+        )
+          return false;
         forgetProject(project);
         showToast(ui("项目已删除"));
       }

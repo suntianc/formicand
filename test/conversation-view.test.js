@@ -2659,9 +2659,9 @@ test("createBackendFiles.hydrateImages supports root arrays and ignores stale as
 test("a folded Direct round exposes its latest result and opens an escaped diff", () => {
   const { document, state, render } = fixture("direct-preview", "");
   const messages = [user, { role: "assistant", timestamp: 3, content: "已预览" }];
-  for (const id of ["old", "latest"]) {
+  for (const [index, id] of ["old", "latest"].entries()) {
     state.detail.runtimeEvents.push(
-      update("toolcall_end", 1, {
+      update("toolcall_end", index + 1, {
         toolCall: { id, name: "project_development", arguments: { action: "preview_direct" } }
       }),
       {
@@ -2681,6 +2681,18 @@ test("a folded Direct round exposes its latest result and opens an escaped diff"
       }
     );
   }
+  state.detail.runtimeEvents.push(
+    update("toolcall_end", 3, {
+      toolCall: { id: "failed", name: "project_development", arguments: { action: "preview_direct" } }
+    }),
+    {
+      type: "tool_execution_end",
+      toolCallId: "failed",
+      toolName: "project_development",
+      isError: true,
+      result: { content: [{ type: "text", text: "failed" }], details: { error: "failed" } }
+    }
+  );
   state.detail.runtime.active = false;
   state.detail.task.status = "completed";
   render(messages);

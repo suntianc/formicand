@@ -255,6 +255,16 @@ test(
     assert.equal(await git(integration, ["rev-parse", "HEAD"]), before);
     assert.equal(await git(integration, ["status", "--porcelain"]), "");
 
+    const files = [{ name: "report", command: "echo log > report.txt" }];
+    const failedWithOutput = await service.integrateTicket(projectId, {
+      developmentId,
+      ticketId: "01",
+      checks: [...files, { name: "failed", command: "exit 3" }]
+    });
+    assert.equal(failedWithOutput.integrated, false);
+    assert.equal(await git(integration, ["rev-parse", "HEAD"]), before);
+    assert.equal(await git(integration, ["status", "--porcelain"]), "");
+
     // Main's call answers once the checks start, and nothing else touches the
     // checkout until they finish; their outcome and the next step are a notice.
     const gate = join(root, "checks-may-finish");
@@ -523,6 +533,7 @@ test(
       op: "confirm",
       expectedRevision: set.revision
     });
+    await commit(integration, { "docs/pitfalls/check.md": "# Test\n" }, "record a pitfall");
     await service.ticketForDispatch("task-flow", developmentId, "04");
     await executor("call-e4", "04", { "src/README.txt": "a, b, c\n" });
     let fix = await service.startReview(projectId, "task-flow", { developmentId, ticketId: "04" });
@@ -544,7 +555,7 @@ test(
       previousReviewId: final.reviewId,
       mapping
     });
-    assert.deepEqual(again.changedPaths, ["src/README.txt"]);
+    assert.deepEqual(again.changedPaths, ["docs/pitfalls/check.md", "src/README.txt"]);
     again = await reviewer(again, "call-rf2");
     await service.completeReview(projectId, {
       reviewId: again.reviewId,
@@ -1054,6 +1065,13 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
     technicalSplit: true,
     tickets: [ticket("03", "src/c.txt")]
   });
+  // A retro can add pitfalls, but cannot carry an unrecorded code change.
+  const checkout = development.workspace.directory;
+  await commit(checkout, { "docs/pitfalls/lesson.md": "# Lesson\n", "src/extra.txt": "stray" }, "mixed");
+  await assert.rejects(service.startTicketForTask("task-flow", { developmentId, ticketId: "03" }), /未记录/);
+  await assert.rejects(service.integrateTicket(projectId, request), /未记录/);
+  await git(checkout, ["rm", "src/extra.txt"]);
+  await git(checkout, ["commit", "--amend", "-m", "pitfalls only"]);
   const third = await service.startTicketForTask("task-flow", { developmentId, ticketId: "03" });
   await commit(third.workspace, { "src/c.txt": "c" }, "parallel");
   // A self-checked ticket can resume even when its first parent came from sync_target.
@@ -1064,12 +1082,15 @@ test("Main writes a ticket itself in a checkout the program opens", { timeout: 1
       ...request,
       checks: [{ name: "dirty", command: "echo dirty >> src/b.txt" }]
     }),
-    /改变了需求现场/
+    /改变了临时现场/
   );
   assert.equal((await service.tickets(projectId, developmentId)).tickets[1].state, "in_progress");
-  await git(development.workspace.directory, ["restore", "src/b.txt"]);
-  await assert.rejects(service.integrateTicket(projectId, { ...request, ticketId: "03" }), /未记录/);
-  const done = await service.integrateTicket(projectId, request);
+  assert.equal(await git(development.workspace.directory, ["status", "--porcelain"]), "");
+  const done = await service.integrateTicket(projectId, {
+    ...request,
+    checks: [{ name: "report", command: "echo ok > report.txt" }]
+  });
+  assert.equal(await git(development.workspace.directory, ["status", "--porcelain"]), "");
   assert.equal(await readFile(join(development.workspace.directory, "upstream.txt"), "utf8"), "upstream\n");
   assert.equal(done.integrated, true);
   const last = done.tickets.tickets[1];

@@ -46,7 +46,7 @@ After two failed rework rounds, the program asks for `change_approach` on the fa
 
 ## Merging and reporting
 
-Report changed business rules in `ledger.summary`, and changed scope in `ledger.description`. Routine history is automatic. Supply self-contained `mergeChecks` for a fresh checkout including required dependency setup. On a setup failure fix the command and retry the same candidate. For a code defect change the candidate and recheck. For a conflict reconcile the latest target first. The result wakes you. Do not poll or repeat an unexplained failure.
+Report changed business rules in `ledger.summary`, and changed scope in `ledger.description`. History defaults to the requirement title. Run checks in read-only mode for tracked files, the index and HEAD. Use a frozen dependency install and check-only formatting. Untracked reports and caches can stay in the disposable checkout. Supply self-contained `mergeChecks` for a fresh checkout including required dependency setup. On a setup failure fix the command and retry the same candidate. For a code defect change the candidate and recheck. For a conflict reconcile the latest target first. The result wakes you. Do not poll or repeat an unexplained failure.
 
 A requirement is done only when merged. Report what changed, the evidence (checks, review, merge commit) and what is left open; from `get` with `full: true`, its `reviewReport` gives each dismissal and change of approach with its reason, and how many suggestions were left.
 

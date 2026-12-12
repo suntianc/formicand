@@ -1,3 +1,4 @@
+import type { DirectDeletion } from "./direct-workspace-service.js";
 import { RequestInputError } from "../kit/request-input-error.js";
 import type { CoordinatorRuntime } from "../runtime/coordinator-runtime.js";
 import { HumanRequestStore } from "../runtime/human.js";
@@ -6,7 +7,7 @@ import type { TaskPatch } from "../workspace/workspace-store.js";
 import type { TaskLocation } from "./workspace-directory.js";
 
 interface TaskLifecyclePorts {
-  closeDirect?(projectId: string, taskId: string): Promise<void>;
+  closeDirect?(projectId: string, taskId: string, options?: DirectDeletion): Promise<void>;
   locateTask(taskId: string): Promise<TaskLocation>;
   serialize<T>(taskId: string, action: () => Promise<T>): Promise<T>;
   coordinator: Pick<CoordinatorRuntime, "waitForSubagents">;
@@ -89,13 +90,13 @@ export function createTaskLifecycle({
     });
   }
 
-  function deleteTask(taskId: string) {
+  function deleteTask(taskId: string, options?: DirectDeletion) {
     return serialize(taskId, async () => {
       const location = await locateTask(taskId);
       const refusal = "请先停止任务，再删除会话";
       if ((await hasIdleMainToClose(location, refusal)) && !(await closeIdleMain(taskId)))
         throw new RequestInputError(refusal);
-      if (location.projectId) await closeDirect?.(location.projectId, taskId);
+      if (location.projectId) await closeDirect?.(location.projectId, taskId, options);
       await location.store.deleteTask(taskId);
     });
   }

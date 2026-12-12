@@ -438,7 +438,7 @@ export function createDashboardApplication(options: {
       ? () => {}
       : (location: TaskLocation) => sessionTitles.afterRun(location);
   const runs = createDashboardRunService({
-    closeDirect: (projectId, taskId) => closeDirect({ developmentRoot }, projectId, taskId),
+    closeDirect: (projectId, taskId, options) => closeDirect({ developmentRoot }, projectId, taskId, options),
     onTurnSettled: nameConversation,
     onRunFinalized: async (location, runId, status) => {
       nameConversation(location);

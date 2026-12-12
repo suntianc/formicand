@@ -1,3 +1,4 @@
+import type { DirectDeletion } from "./direct-workspace-service.js";
 import { type EndpointLimits } from "../kit/model/model-limits.js";
 import { type MessageEditRequest, type EditTextFile } from "../runtime/main-message-edit.js";
 import { InputStore } from "../workspace/input-store.js";
@@ -90,7 +91,7 @@ export function deferredMainLaunch(
 }
 
 export interface RunServicePorts {
-  closeDirect?(projectId: string, taskId: string): Promise<void>;
+  closeDirect?(projectId: string, taskId: string, options?: DirectDeletion): Promise<void>;
   uploads?: InputStore;
   projectRoot: string;
   dashboardUrl: string;

@@ -264,7 +264,7 @@ test("the next step follows the records", () => {
       tickets: [],
       qualification: { eligible: false, reasons: ["review_plan_missing"] }
     }),
-    /request_merge with checks[^]*needs an independent review, freeze_candidate instead[^]*History defaults to the development goal/
+    /tracked files unchanged[^]*request_merge with checks[^]*needs an independent review, freeze_candidate instead[^]*History defaults to the requirement title/
   );
 });
 

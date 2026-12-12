@@ -65,7 +65,7 @@ Run your personal coding agent team in one view — converse with Main, monitor 
   <img src="docs/assets/screenshots/workspace-en.png" alt="Formicand coding workspace and right-hand requirement delivery panel" width="100%">
 </p>
 
-For a preview in a Git project, ask Main to try a change. Direct keeps uncommitted edits in the same conversation and shows the diff and checks in chat. When you request delivery, Main can move that checkout into Quick. Quick handles a feature or fix that can be accepted as a whole. Full handles staged acceptance. The delivery panel tracks formal work, tickets and results.
+For a preview in a Git project, ask Main to try a change. Direct reuses the same worktree throughout the conversation and shows changes since the first preview session began, along with check results. You can keep undelivered edits when deleting the conversation. When you request delivery, Main can move that checkout into Quick. Quick handles a feature or fix that can be accepted as a whole. Full handles staged acceptance. The delivery panel tracks formal work, tickets and results.
 
 Deliver or save and clear pending Direct edits before deleting their conversation or project.
 

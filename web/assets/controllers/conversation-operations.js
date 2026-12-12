@@ -1,3 +1,4 @@
+import { deleteWithDirect } from "./direct-deletion.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createModal } from "../ui/modal.js";
@@ -36,14 +37,15 @@ export function createConversationOperations({
       dialog.open();
     });
   }
-  async function mutateConversation(taskId, options, leaveConversation = false) {
+  async function mutateConversation(taskId, options, leaveConversation = false, suffix = "") {
     const { token } = getNavigation();
-    await api(`/api/tasks/${encodeURIComponent(taskId)}`, options);
+    const result = await api(`/api/tasks/${encodeURIComponent(taskId)}${suffix}`, options);
     if (leaveConversation) {
       const current = getNavigation();
       if (current.taskId === taskId && current.token === token) openNewConversation();
     }
     await refresh({ poll: options.method === "PATCH", afterMutation: true });
+    return result;
   }
 
   function updateConversation(patch, taskId) {
@@ -104,7 +106,12 @@ export function createConversationOperations({
       if (action === "stop") return await stop(taskId);
       if (action === "delete") {
         if (!(await (confirmDelete ?? askDelete)(task))) return;
-        await mutateConversation(taskId, { method: "DELETE" }, true);
+        if (
+          !(await deleteWithDirect((suffix) =>
+            mutateConversation(taskId, { method: "DELETE" }, true, suffix)
+          ))
+        )
+          return;
         showToast(ui("会话已删除"));
         return;
       }

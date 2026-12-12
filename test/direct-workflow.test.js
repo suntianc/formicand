@@ -1,9 +1,10 @@
 import { fixtureFetch } from "./fixtures/backend-credentials.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { startDashboard } from "./dashboard-fixture.mjs";
@@ -147,3 +148,248 @@ test(
     assert.equal((await main.execute({ action: "query" })).developments.length, 1);
   }
 );
+
+async function directFixture(t, env = {}) {
+  const root = await mkdtemp(join(tmpdir(), "direct-delete-"));
+  const dashboard = await startDashboard({ defaultProject: false, env });
+  t.after(async () => {
+    await dashboard.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  const post = async (path, body) => {
+    const res = await fixtureFetch(dashboard.base + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    assert.ok(res.ok, JSON.stringify(data));
+    return data;
+  };
+  const repo = join(root, "repo");
+  await git(root, "init", "-b", "main", repo);
+  await git(repo, "config", "user.name", "Fixture");
+  await git(repo, "config", "user.email", "fixture@example.test");
+  await writeFile(join(repo, "tracked"), "before\n");
+  await git(repo, "add", ".");
+  await git(repo, "commit", "-m", "base");
+  const {
+    project: { projectId }
+  } = await post("/api/projects", { projectDirectory: repo, projectName: "Direct" });
+  const create = async () => {
+    const { taskId } = await post("/api/tasks", { projectId, goal: "调整" });
+    const tool = createProjectDevelopmentTool({
+      taskId,
+      token: dashboard.env.FORMICAND_API_TOKEN,
+      dashboardUrl: dashboard.base
+    });
+    const { direct } = await tool.execute({ action: "direct" });
+    return { dir: direct.directory, base: direct.baseCommit, taskId, tool };
+  };
+  const promote = async () => {
+    const {
+      requirement: { requirementId }
+    } = await post("/api/projects/" + projectId + "/ledger", {
+      action: "create",
+      title: "调整",
+      summary: "调整"
+    });
+    return {
+      action: "promote_direct",
+      requirementId,
+      request: "调整",
+      goal: "调整",
+      completionCriteria: ["调整完成"]
+    };
+  };
+  const remove = (taskId, mode, headers) =>
+    fixtureFetch(
+      dashboard.base +
+        (taskId ? "/api/tasks/" + taskId : "/api/projects/" + projectId) +
+        (mode ? "?direct=" + mode : ""),
+      { method: "DELETE", headers }
+    );
+  return { repo, root, create, remove, promote, dashboard };
+}
+
+test("Direct accepts descendant commits, previews from the initial base and preserves it on promotion", async (t) => {
+  const { create, promote, remove } = await directFixture(t);
+  const { dir, base, tool, taskId } = await create();
+  const branch = await git(dir, "branch", "--show-current");
+  assert.ok(branch.length < 120);
+  await writeFile(join(dir, "tracked"), "after\n");
+  await git(dir, "commit", "-am", "local change");
+  const head = await git(dir, "rev-parse", "HEAD");
+  assert.equal((await tool.execute({ action: "direct" })).direct.baseCommit, base);
+  assert.equal((await (await remove(taskId)).json()).code, "direct_changes");
+  await writeFile(join(dir, "draft"), "new\n");
+  const { direct } = await tool.execute({
+    action: "preview_direct",
+    checks: [{ name: "ok", exitCode: 0, output: "ok" }]
+  });
+  assert.deepEqual(direct.files, ["draft", "tracked"]);
+  assert.match(direct.patch, /\+after/);
+  await rm(join(dir, "draft"));
+  const { development } = await tool.execute(await promote());
+  const { view } = await tool.execute({
+    action: "get",
+    full: true,
+    developmentId: development.developmentId
+  });
+  assert.equal(view.development.workspace.baseCommit, base);
+  assert.equal(await git(development.workspace.directory, "rev-parse", "HEAD"), head);
+});
+
+test("Direct reopens legacy refs and cleans up initialized submodules without losing local edits", async (t) => {
+  const { root, repo, create, remove } = await directFixture(t);
+  const child = join(root, "child");
+  await git(root, "clone", "--quiet", repo, child);
+  await git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--quiet", child, "nested");
+  await git(repo, "commit", "-m", "add nested");
+  const { dir, taskId, tool, base } = await create();
+  if (process.platform !== "win32") {
+    const target = createHash("sha256").update("main").digest("hex");
+    await git(dir, "branch", "-m", "formicand/direct/" + basename(dir) + "-" + target + "-" + base);
+    assert.equal((await tool.execute({ action: "direct" })).direct.reused, true);
+  }
+  await git(dir, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--quiet");
+  const file = join(dir, "nested", "tracked");
+  await writeFile(file, "local edits");
+  assert.equal((await (await remove(taskId)).json()).code, "direct_changes");
+  assert.equal(await readFile(file, "utf8"), "local edits");
+  await writeFile(file, "before\n");
+  assert.equal((await remove(taskId)).status, 200);
+  assert.ok(!(await git(repo, "worktree", "list", "--porcelain")).includes(dir));
+});
+
+test("deleting a draft requires a choice and retains all files on save", async (t) => {
+  const { repo, create, remove } = await directFixture(t);
+  const saved = await create();
+  await writeFile(join(saved.dir, "draft"), "saved");
+  for (const headers of [{ "x-formicand-read-only": "1" }, { "x-formicand-task-id": "other" }]) {
+    assert.equal((await remove(saved.taskId, "discard", headers)).status, 403);
+    assert.equal((await remove(undefined, "discard", headers)).status, 403);
+  }
+  const kept = await remove(saved.taskId, "save");
+  assert.equal(kept.status, 200);
+  const data = await kept.json();
+  assert.equal(await readFile(join(data.savedDirect[0], "draft"), "utf8"), "saved");
+  const other = await create();
+  await writeFile(join(other.dir, "tracked"), "draft");
+  const refused = await remove();
+  assert.equal((await refused.json()).code, "direct_changes");
+  assert.equal((await remove(undefined, "discard")).status, 200);
+  const trees = await git(repo, "worktree", "list", "--porcelain");
+  assert.ok(trees.includes(saved.dir));
+  assert.ok(!trees.includes(other.dir));
+  assert.equal(await readFile(join(repo, "tracked"), "utf8"), "before\n");
+});
+
+test("a moved repository cannot block deleting a conversation or project and its drafts survive", async (t) => {
+  const { repo, create, remove } = await directFixture(t);
+  const a = await create();
+  const b = await create();
+  await writeFile(join(b.dir, "draft"), "unique");
+  const { rename } = await import("node:fs/promises");
+  await rename(repo, repo + "-moved");
+  assert.equal((await remove(a.taskId)).status, 200);
+  const res = await remove();
+  assert.equal(res.status, 200);
+  const saved = (await res.json()).savedDirect;
+  assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "unique");
+});
+
+test(
+  "a failed Git removal cleans only a confirmed clean, unlocked Direct checkout",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const bin = await mkdtemp(join(tmpdir(), "direct-cleanup-"));
+    t.after(() => rm(bin, { recursive: true, force: true }));
+    const { stdout } = await exec("which", ["git"]);
+    await writeFile(
+      join(bin, "git"),
+      `#!/bin/sh
+for arg do last="$arg"; done
+case " $* " in *" worktree remove "*) if test -d "$last"; then exit 1; fi;; esac
+exec "${stdout.trim()}" "$@"
+`,
+      { mode: 0o700 }
+    );
+    const { repo, create, remove } = await directFixture(t, { PATH: bin + ":" + process.env.PATH });
+    const { dir, taskId } = await create();
+    const branch = await git(dir, "branch", "--show-current");
+    await git(repo, "worktree", "lock", dir);
+    assert.equal((await remove(taskId)).ok, false);
+    assert.equal(await readFile(join(dir, "tracked"), "utf8"), "before\n");
+    await git(repo, "worktree", "unlock", dir);
+    assert.equal((await remove(taskId)).status, 200);
+    await assert.rejects(readFile(join(dir, "tracked")), { code: "ENOENT" });
+    assert.ok(!(await git(repo, "worktree", "list", "--porcelain")).includes(dir));
+    assert.equal(await git(repo, "branch", "--list", branch), "");
+  }
+);
+
+for (const scenario of ["retry", "delete", "restart"])
+  test(
+    "Direct interrupted after moving the checkout: " + scenario,
+    { skip: process.platform === "win32" },
+    async (t) => {
+      const bin = await mkdtemp(join(tmpdir(), "direct-git-"));
+      t.after(() => rm(bin, { recursive: true, force: true }));
+      const { stdout } = await exec("which", ["git"]);
+      const marker = join(bin, "fail");
+      await writeFile(
+        join(bin, "git"),
+        `#!/bin/sh
+if test -f "${marker}"; then
+ case " $* " in
+   *" branch -m "*)
+     if test -f "${marker}.pause"; then echo moved > "${marker}.entered"; sleep 2; fi
+     exit 1;;
+   *" worktree move "*/development-workspaces/dev*"/direct/"*) exit 1;;
+ esac
+fi
+exec "${stdout.trim()}" "$@"
+`,
+        { mode: 0o700 }
+      );
+      const { create, promote, repo, remove, dashboard } = await directFixture(t, {
+        PATH: bin + ":" + process.env.PATH
+      });
+      const { dir, tool } = await create();
+      await writeFile(join(dir, "draft"), "keep");
+      await writeFile(marker, "");
+      const request = await promote();
+      if (scenario === "restart") {
+        await writeFile(marker + ".pause", "");
+        const interrupted = assert.rejects(tool.execute(request));
+        for (let n = 0; n < 200; n++) {
+          if (await readFile(marker + ".entered", "utf8").catch(() => "")) break;
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        assert.equal(await readFile(marker + ".entered", "utf8"), "moved\n");
+        const stopped = new Promise((resolve) => dashboard.child.once("exit", resolve));
+        dashboard.child.kill("SIGKILL");
+        await stopped;
+        await interrupted;
+        await dashboard.restart();
+      } else await assert.rejects(tool.execute(request), /修改已保留/);
+      await assert.rejects(readFile(join(dir, "draft")), { code: "ENOENT" });
+      await rm(marker);
+      if (scenario === "delete") {
+        assert.equal((await (await remove()).json()).code, "direct_changes");
+        const res = await remove(undefined, "save");
+        assert.equal(res.status, 200);
+        const saved = (await res.json()).savedDirect;
+        assert.equal(await readFile(join(saved[0], "draft"), "utf8"), "keep");
+        return;
+      }
+      const { development } = await tool.execute(request);
+      assert.equal(development.workspace.state, "ready");
+      assert.equal(await readFile(join(development.workspace.directory, "draft"), "utf8"), "keep");
+      assert.doesNotMatch(
+        await git(repo, "worktree", "list", "--porcelain"),
+        /refs\/heads\/formicand\/direct\//
+      );
+    }
+  );

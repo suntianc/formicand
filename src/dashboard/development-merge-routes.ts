@@ -40,6 +40,15 @@ export async function handleMergeRequest(
   }
   if (request.method !== "POST") throw new HttpError(405, "method not allowed");
   const body = await readJsonBody(request);
+  if (body.action !== "query" && body.action !== "get") {
+    const taskHeader = request.headers["x-formicand-task-id"];
+    if (
+      scope.readOnly ||
+      scope.itemId !== undefined ||
+      (scope.taskId && taskHeader !== undefined && taskHeader !== scope.taskId)
+    )
+      throw new HttpError(403, "合入操作需要当前会话或项目的可写入口", "merge_scope_denied");
+  }
   switch (body.action) {
     case "query":
       return reply(

@@ -257,15 +257,17 @@ export function presentToolCall(call = {}, options = {}) {
   const description = command && typeof args.command === "string" ? describeCommand(args) : undefined;
   const direct =
     name === "project_development" && record(result.data.direct) ? result.data.direct : undefined;
-  const preview = direct && Array.isArray(direct.files) ? directPreview(direct, includeDetails) : undefined;
-  const directTitle =
-    name === "project_development" && (preview || args.action === "preview_direct")
-      ? ui("改动预览")
-      : direct
-        ? ui("准备临时工作树")
-        : name === "project_development" && args.action === "promote_direct"
-          ? ui("转入正式开发")
-          : undefined;
+  const preview =
+    status === "completed" && direct && Array.isArray(direct.files)
+      ? directPreview(direct, includeDetails)
+      : undefined;
+  const directTitle = preview
+    ? ui("改动预览")
+    : direct
+      ? ui("准备临时工作树")
+      : name === "project_development" && args.action === "promote_direct"
+        ? ui("转入正式开发")
+        : undefined;
   const title =
     directTitle ||
     (name === "run_tests" ? friendlyToolName(name) : description?.title || friendlyToolName(name));
@@ -311,9 +313,7 @@ export function presentToolCall(call = {}, options = {}) {
       : []);
   return {
     title,
-    ...(name === "project_development" && (preview || args.action === "preview_direct")
-      ? { directPreview: true }
-      : {}),
+    ...(preview ? { directPreview: true } : {}),
     subject: concise(preview?.subject ?? subject),
     summary: preview?.summary ?? summary,
     status,
