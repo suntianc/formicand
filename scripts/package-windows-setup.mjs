@@ -16,14 +16,32 @@ async function makensis() {
 }
 
 /** The command line that builds a setup program; without `formicandSetup`, Formicand Agent's own. Exported for its test. */
-export function setupDefines({ version, output, formicandSetup, agentStage, icon }) {
+export function setupDefines({ version, output, formicandSetup, agentArchive, icon }) {
   return [
     `-DVERSION=${version}`,
     `-DOUTFILE=${output}`,
     ...(formicandSetup ? [`-DFORMICAND_SETUP=${formicandSetup}`] : []),
-    `-DAGENT_STAGE=${agentStage}`,
+    `-DAGENT_ARCHIVE=${agentArchive}`,
     `-DICON=${icon}`
   ];
+}
+
+// Store the files together so NSIS compresses them once and the Windows
+// extractor can write the whole tree without thousands of installer UI updates.
+export async function archiveWindowsAgent(stage, archive) {
+  const tar = join(process.env.WINDIR ?? "C:\\Windows", "System32", "tar.exe");
+  await exec(tar, [
+    "-cf",
+    archive,
+    "--format",
+    "zip",
+    "--options",
+    "zip:compression=store",
+    "-C",
+    stage,
+    "node",
+    "app"
+  ]);
 }
 
 /** The setup program with a choice, and the Agent's own that its updates download. */
@@ -56,6 +74,8 @@ export async function packageWindowsSetup(root = process.cwd()) {
   const formicandSetup = resolve(root, `.tmp/release/Formicand-${version}-win-x64.exe`);
   await access(formicandSetup);
   const stage = await stageAgent({ output: resolve(root, ".tmp/agent-stage/win32-x64"), root });
+  const agentArchive = resolve(root, ".tmp/agent-stage/win32-x64.zip");
+  await archiveWindowsAgent(join(stage.app, ".."), agentArchive);
   const names = windowsSetupNames(version);
   await mkdir(resolve(root, ".tmp/release"), { recursive: true });
   const nsis = await makensis();
@@ -66,11 +86,13 @@ export async function packageWindowsSetup(root = process.cwd()) {
       nsis.path,
       [
         "-V2",
+        "-INPUTCHARSET",
+        "UTF8",
         ...setupDefines({
           version,
           output,
           ...(kind === "choice" ? { formicandSetup } : {}),
-          agentStage: join(stage.app, ".."),
+          agentArchive,
           icon: resolve(root, "build/formicand.ico")
         }),
         resolve(root, "scripts/windows-setup/setup.nsi")

@@ -10,11 +10,12 @@
 ;   VERSION          the release version
 ;   OUTFILE          the setup program to write
 ;   FORMICAND_SETUP  Formicand's installer (only in the setup with a choice)
-;   AGENT_STAGE      the staged node\ and app\ folders
+;   AGENT_ARCHIVE    the staged node\ and app\ folders in one ZIP
 ;   ICON             the brand icon
 
 Unicode true
-SetCompressor /SOLID lzma
+; Each component can be read independently, even when only the Agent is selected.
+SetCompressor lzma
 RequestExecutionLevel user
 ManifestDPIAware true
 
@@ -28,8 +29,6 @@ ManifestDPIAware true
 !define MENU_EXE "$INSTDIR\app\dist\agent\native\formicand-agent-menu.exe"
 !define HOST_MANIFEST "$INSTDIR\app\browser-handoff\native-host.json"
 !define POWERSHELL `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass`
-; Processes started from the Agent's folder: its tray program and Node service.
-!define STOP_AGENT `${POWERSHELL} -Command "$$d = $$env:FORMICAND_AGENT_DIR.TrimEnd('\') + '\'; for ($$i = 0; $$i -lt 40; $$i++) { $$p = @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) }); if (!$$p.Count) { exit 0 }; foreach ($$x in $$p) { Stop-Process -Id $$x.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 250 }; exit 11"`
 
 !ifdef FORMICAND_SETUP
   Name "Formicand ${VERSION}"
@@ -57,6 +56,14 @@ LangString formicandRunning ${LANG_SIMPCHINESE} "正在安装 Formicand…"
 LangString formicandRunning ${LANG_ENGLISH} "Installing Formicand..."
 LangString formicandFailed ${LANG_SIMPCHINESE} "Formicand 没有装好（退出码 $0）。"
 LangString formicandFailed ${LANG_ENGLISH} "Formicand did not install (exit code $0)."
+LangString agentExtract ${LANG_SIMPCHINESE} "正在解压 Formicand Agent…"
+LangString agentExtract ${LANG_ENGLISH} "Extracting Formicand Agent..."
+LangString agentFinish ${LANG_SIMPCHINESE} "正在完成 Formicand Agent 安装…"
+LangString agentFinish ${LANG_ENGLISH} "Finishing Formicand Agent installation..."
+LangString agentBusy ${LANG_SIMPCHINESE} "另一个 Formicand Agent 安装程序正在运行，请稍后重试。"
+LangString agentBusy ${LANG_ENGLISH} "Another Formicand Agent setup is running. Try again later."
+LangString agentFailed ${LANG_SIMPCHINESE} "Formicand Agent 安装失败（$0）。$\r$\n$1"
+LangString agentFailed ${LANG_ENGLISH} "Formicand Agent installation failed ($0).$\r$\n$1"
 LangString agentStopFailed ${LANG_SIMPCHINESE} "Formicand Agent 还在运行，没能停下。请从托盘图标退出它后重试。"
 LangString agentStopFailed ${LANG_ENGLISH} "Formicand Agent is still running. Quit it from its tray icon and try again."
 LangString hostFailed ${LANG_SIMPCHINESE} "浏览器扩展的本机通信程序没有登记（$0），Formicand Agent 暂时用不了浏览器扩展。"
@@ -68,18 +75,33 @@ Function .onInit
   SetShellVarContext current
 FunctionEnd
 
-!macro stopAgent
-  System::Call 'kernel32::SetEnvironmentVariable(t "FORMICAND_AGENT_DIR", t "$INSTDIR")'
+!macro runAgentSetup arguments
+  ; Hold the mutex through the folder swap, registration and launch (or uninstall).
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\FormicandAgentSetup") p.r0 ?e'
+  Pop $1
+  ${If} $0 == 0
+  ${OrIf} $1 == 183
+    MessageBox MB_OK|MB_ICONSTOP "$(agentBusy)" /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\install-agent.ps1" "install-agent.ps1"
   ; An installer started from PowerShell 7 passes on its module path, which hides Windows PowerShell's cmdlets.
   System::Call 'kernel32::SetEnvironmentVariable(t "PSModulePath", p 0)'
-  nsExec::Exec `${STOP_AGENT}`
+  nsExec::ExecToStack '${POWERSHELL} -File "$PLUGINSDIR\install-agent.ps1" -Destination "$INSTDIR" ${arguments}'
   Pop $0
+  Pop $1
 !macroend
 
 !ifdef FORMICAND_SETUP
 Section "Formicand" SecFormicand
+  InitPluginsDir
   SetOutPath "$PLUGINSDIR"
+  ; The embedded installer is already compressed.
+  SetCompress off
   File "/oname=formicand-setup.exe" "${FORMICAND_SETUP}"
+  SetCompress auto
   DetailPrint "$(formicandRunning)"
   ExecWait '"$PLUGINSDIR\formicand-setup.exe" /S' $0
   ${If} $0 != 0
@@ -92,19 +114,25 @@ SectionEnd
 !endif
 
 Section "Formicand Agent" SecAgent
-  !insertmacro stopAgent
-  ${If} $0 != 0
+  InitPluginsDir
+  DetailPrint "$(agentExtract)"
+  SetDetailsPrint none
+  File "/oname=$PLUGINSDIR\agent.zip" "${AGENT_ARCHIVE}"
+  !insertmacro runAgentSetup '-Archive "$PLUGINSDIR\agent.zip"'
+  SetDetailsPrint both
+  ${If} $0 == 11
     MessageBox MB_OK|MB_ICONSTOP "$(agentStopFailed)" /SD IDOK
     SetErrorLevel 1
     Quit
+  ${ElseIf} $0 != "0"
+    MessageBox MB_OK|MB_ICONSTOP "$(agentFailed)" /SD IDOK
+    SetErrorLevel 1
+    Quit
   ${EndIf}
-  ; A new version replaces the program folders whole; the data home is elsewhere and stays.
+  DetailPrint "$(agentFinish)"
   ; An update keeps the owner's choice about opening at login.
   ReadRegStr $2 HKCU "${AGENT_KEY}" "DisplayVersion"
-  RMDir /r "$INSTDIR\app"
-  RMDir /r "$INSTDIR\node"
   SetOutPath "$INSTDIR"
-  File /r "${AGENT_STAGE}\*"
   WriteUninstaller "$INSTDIR\Uninstall Formicand Agent.exe"
   WriteRegStr HKCU "${AGENT_KEY}" "DisplayName" "${AGENT_NAME}"
   WriteRegStr HKCU "${AGENT_KEY}" "DisplayVersion" "${VERSION}"
@@ -161,7 +189,12 @@ FunctionEnd
 !macroend
 
 Section "Uninstall"
-  !insertmacro stopAgent
+  !insertmacro runAgentSetup "-StopOnly"
+  ${If} $0 != "0"
+    MessageBox MB_OK|MB_ICONSTOP "$(agentStopFailed)" /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
   DeleteRegValue HKCU "${RUN_KEY}" "${AGENT_NAME}"
   !insertmacro removeHost "Google\Chrome"
   !insertmacro removeHost "Microsoft\Edge"
