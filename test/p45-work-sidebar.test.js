@@ -206,6 +206,10 @@ test("results not yet seen mark their row, count on the folded project, the rail
   assert.ok(row.querySelector(":scope > .conversation-unread"));
   assert.equal(row.querySelector(".conversation-item-title .conversation-unread"), null);
   assert.ok(view.$('#pinned-section [data-task="main-pinned"] > .conversation-unread'));
+  assert.equal(view.$(".pinned-unseen"), null, "an open 置顶 shows its rows instead");
+  view.$("[data-pinned-toggle]").click();
+  assert.equal(view.$(".pinned-unseen").textContent, "1");
+  assert.equal(view.$(".pinned-unseen").getAttribute("aria-label"), "1 个会话有新结果");
 
   view.$("[data-project-id]").click();
   assert.equal(view.$(".project-unseen").textContent, "1", "pinned and archived sessions count elsewhere");

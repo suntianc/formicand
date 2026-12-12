@@ -28,11 +28,8 @@ html[data-theme] .conversation-row:is(:hover, :has(:focus-visible), .has-menu) .
   }
 }
 
-/* A project's unseen count takes the place of its session count. */
-html[data-theme] .project-unseen {
-  position: absolute;
-  top: 50%;
-  right: 8px;
+/* A project's unseen count takes the place of its session count; folded 置顶 shows one too. */
+html[data-theme] :is(.project-unseen, .pinned-unseen) {
   min-width: 16px;
   height: 16px;
   padding: 0 4.5px;
@@ -44,7 +41,15 @@ html[data-theme] .project-unseen {
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-align: center;
+}
+html[data-theme] .project-unseen {
+  position: absolute;
+  top: 50%;
+  right: 8px;
   transform: translateY(-50%);
+}
+html[data-theme] .pinned-unseen {
+  margin-left: 2px;
 }
 html[data-theme] .project-heading:is(:hover, :has(:focus-visible)) .project-unseen {
   opacity: 0;
