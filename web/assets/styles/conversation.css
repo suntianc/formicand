@@ -652,6 +652,11 @@ html[data-theme] :is(.execution-timeline, .chat-message.main .message-copy) > .s
   flex-direction: column;
   margin: 0 0 14px;
 }
+/* Each row takes the group's width so a long task ellipsizes instead of widening the column. */
+html[data-theme] .subagent-group > .subagent-step {
+  align-self: stretch;
+  min-width: 0;
+}
 html[data-theme]
   :is(.execution-timeline, .chat-message.main .message-copy)
   > :is(.execution-history, .process-segment, .live-answer, .subagent-group, .turn-stopped):last-child {
