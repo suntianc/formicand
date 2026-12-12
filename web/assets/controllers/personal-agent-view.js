@@ -979,6 +979,7 @@ export function createPersonalAgentView({
   function open() {
     if (!paired()) return;
     onOpen();
+    if (!opened && !offline) extras?.reloadModel();
     opened = true;
     layout.dataset.view = "personal-agent";
     conversationPane.hidden = true;
