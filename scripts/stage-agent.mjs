@@ -74,7 +74,7 @@ const PLACED_FILES = {
 };
 
 /** Leftovers of the build that an install never reads. */
-const SKIPPED = /\.(?:map|tsbuildinfo|d\.ts|sha256)$|(?:^|\/)\.staging(?:\/|$)/;
+const SKIPPED = /\.(?:map|tsbuildinfo|d\.[cm]?ts|sha256)$|(?:^|\/)\.staging(?:\/|$)/;
 
 const exists = (path) =>
   access(path).then(

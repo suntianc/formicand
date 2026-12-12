@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { Data, NtExecutable, NtExecutableResource, Resource } from "resedit";
 import { AGENT_APP_NAME, AGENT_BUNDLE_ID, agentInfoPlist } from "../scripts/package-agent-mac.mjs";
 import { AGENT_PACKAGES, dependencyClosure } from "../scripts/stage-agent.mjs";
+import { windowsIcon } from "../scripts/windows-icon.mjs";
 
 const lock = {
   packages: {
@@ -81,6 +86,147 @@ test("each platform's Agent package is named as the installed service looks for 
   assert.ok(script.includes('name="formicand-agent-$version-linux-$arch.tar.gz"'));
 });
 
+const windowsOnly = { skip: process.platform !== "win32" };
+
+test("the Windows tray executable carries Queen's actual small and large icons", windowsOnly, async () => {
+  const exe = NtExecutable.from(await readFile("dist/agent/native/formicand-agent-menu.exe"));
+  const { entries } = NtExecutableResource.from(exe);
+  const [group] = Resource.IconGroupEntry.fromEntries(entries);
+  assert.ok(group, "ExtractAssociatedIcon needs a compiled icon resource");
+  const expected = Data.IconFile.from(await windowsIcon("web/assets/brand/queen-icon.png"));
+  for (const size of [16, 32, 48]) {
+    const icon = group.icons.find((item) => item.width === size);
+    assert.ok(icon, `missing ${size}px icon`);
+    const resource = entries.find((item) => item.type === 3 && item.id === icon.iconID);
+    assert.deepEqual(resource.bin, expected.icons.find(({ data }) => data.width === size).data.bin);
+  }
+});
+
+async function windowsSetup(t) {
+  const { archiveWindowsAgent } = await import("../scripts/package-windows-setup.mjs");
+  const root = await mkdtemp(join(tmpdir(), "queen 安装 "));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const stage = join(root, "stage");
+  const archive = join(root, "agent.zip");
+  const destination = join(root, "installed");
+  const menu = "app/dist/agent/native/formicand-agent-menu.exe";
+  const dependency = "app/node_modules/示例/index.js";
+  const driver = "app/dist/src/gui/driver.exe";
+  const cli = "app/dist/agent/cli.js";
+  const node = "node/node.exe";
+  const files = [cli, node, dependency, menu, driver];
+  for (const path of files) {
+    await mkdir(join(stage, path, ".."), { recursive: true });
+    await writeFile(join(stage, path), path);
+  }
+  const install = () =>
+    execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        resolve("scripts/windows-setup/install-agent.ps1"),
+        "-Destination",
+        destination,
+        "-Archive",
+        archive
+      ],
+      { windowsHide: true, stdio: "pipe" }
+    );
+  const pack = () => archiveWindowsAgent(stage, archive);
+  return { stage, destination, archive, menu, dependency, cli, node, driver, files, pack, install };
+}
+
+test(
+  "Windows upgrades reuse each unchanged component across builds and repair local damage",
+  windowsOnly,
+  async (t) => {
+    const { stage, destination, archive, menu, dependency, cli, node, driver, files, pack, install } =
+      await windowsSetup(t);
+    const ids = () =>
+      Promise.all(files.map(async (file) => (await stat(join(destination, file), { bigint: true })).ino));
+    const changed = async (before) => {
+      const after = await ids();
+      return files.filter((_, index) => before[index] !== after[index]);
+    };
+    await writeFile(join(stage, dependency), "A".repeat(65536));
+    await pack();
+    assert.ok((await stat(archive)).size < 16384, "the ZIP must be compressed before NSIS packages it");
+    // A legacy install has no record of the old component hashes.
+    await mkdir(join(destination, "app"), { recursive: true });
+    await writeFile(join(destination, "app/old.js"), "legacy");
+    install();
+    assert.ok(!(await readdir(join(destination, "app"))).includes("old.js"));
+    let before = await ids();
+    await utimes(join(stage, dependency), new Date(2020, 1, 1), new Date(2020, 1, 1));
+    await writeFile(join(stage, cli), "new code");
+    await pack();
+    install();
+    assert.deepEqual(await changed(before), [cli]);
+    before = await ids();
+    await writeFile(join(stage, menu), "new tray");
+    await writeFile(join(stage, node), "new runtime");
+    await pack();
+    install();
+    assert.deepEqual(await changed(before), [node, menu]);
+    before = await ids();
+    await writeFile(join(stage, dependency), "B".repeat(65536));
+    await pack();
+    install();
+    assert.deepEqual(await changed(before), [dependency]);
+    assert.equal(await readFile(join(destination, dependency), "utf8"), "B".repeat(65536));
+    before = await ids();
+    await rm(join(destination, driver));
+    await writeFile(join(destination, dependency), "damaged");
+    install();
+    assert.deepEqual(await changed(before), [dependency, driver]);
+    assert.equal(await readFile(join(destination, driver), "utf8"), driver);
+    before = await ids();
+    install();
+    assert.deepEqual(await changed(before), []);
+    await writeFile(join(destination, "app/.windows-components.json"), "{broken");
+    install();
+    assert.deepEqual(await changed(before), files);
+  }
+);
+
+test("Windows setup replaces the Agent only after extracting a complete archive", windowsOnly, async (t) => {
+  const { stage, destination, archive, menu, dependency, cli, pack, install } = await windowsSetup(t);
+  await pack();
+  install();
+  assert.equal(await readFile(join(destination, dependency), "utf8"), dependency);
+  await writeFile(join(destination, "app/obsolete"), "old");
+  await writeFile(join(stage, dependency), "updated");
+  await pack();
+  install();
+  assert.equal(await readFile(join(destination, dependency), "utf8"), "updated");
+  assert.ok(!(await readdir(join(destination, "app"))).includes("obsolete"));
+  await rm(join(stage, menu));
+  await pack();
+  assert.throws(install);
+  await writeFile(archive, "truncated");
+  assert.throws(install);
+  assert.equal(await readFile(join(destination, menu), "utf8"), menu);
+  assert.equal(await readFile(join(destination, dependency), "utf8"), "updated");
+  assert.deepEqual((await readdir(destination)).sort(), ["app", "node"]);
+
+  // A collision on the second directory must roll back the first one too.
+  await writeFile(join(stage, cli), "replacement");
+  await writeFile(join(stage, menu), "replacement");
+  await pack();
+  await rm(join(destination, "node"), { recursive: true });
+  await writeFile(join(destination, "node"), "in the way");
+  assert.throws(install);
+  assert.equal(await readFile(join(destination, menu), "utf8"), menu);
+  assert.equal(await readFile(join(destination, cli), "utf8"), cli);
+  assert.equal(await readFile(join(destination, dependency), "utf8"), "updated");
+  assert.equal(await readFile(join(destination, "node"), "utf8"), "in the way");
+  assert.deepEqual((await readdir(destination)).sort(), ["app", "node"]);
+});
+
 test("the Windows setup program receives every value its script reads", async () => {
   const { setupDefines } = await import("../scripts/package-windows-setup.mjs");
   const script = await readFile("scripts/windows-setup/setup.nsi", "utf8");
@@ -88,21 +234,17 @@ test("the Windows setup program receives every value its script reads", async ()
     version: "1",
     output: "o",
     formicandSetup: "f",
-    agentStage: "s",
+    agentArchive: "s",
     icon: "i"
   }).map((define) => /^-D([A-Z_]+)=/.exec(define)[1]);
   // Without Formicand's installer the same script builds the Agent's own setup program.
   assert.ok(
-    !setupDefines({ version: "1", output: "o", agentStage: "s", icon: "i" }).some((define) =>
+    !setupDefines({ version: "1", output: "o", agentArchive: "s", icon: "i" }).some((define) =>
       define.startsWith("-DFORMICAND_SETUP=")
     )
   );
   for (const name of new Set([...script.matchAll(/\$\{([A-Z_]+)\}/g)].map((match) => match[1])))
-    if (
-      !/^(AGENT_NAME|AGENT_KEY|RUN_KEY|MENU_EXE|HOST_MANIFEST|POWERSHELL|STOP_AGENT|LANG_[A-Z]+|SecFormicand|SecAgent|If|IfNot|AndIfNot|OrIfNot|EndIf|Else|Silent|FileExists|SectionIsSelected)$/.test(
-        name
-      )
-    )
+    if (!/^(AGENT_NAME|AGENT_KEY|RUN_KEY|MENU_EXE|HOST_MANIFEST|POWERSHELL|LANG_[A-Z]+)$/.test(name))
       assert.ok(defines.includes(name), name);
   // The tray program's login entry and the installer's are the same value.
   const tray = await readFile("agent/native/windows-menu.cs", "utf8");

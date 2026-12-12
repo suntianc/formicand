@@ -3,9 +3,22 @@
 !include "${PROJECT_DIR}\node_modules\app-builder-lib\templates\nsis\include\installer.nsh"
 !define FORMICAND_INSTALL_SECTION
 
-!ifdef ZIP_COMPRESSION | APP_PACKAGE_URL | APP_BUILD_DIR
-  ; Other archive formats keep their own upstream decompressor.
+!ifdef ZIP_COMPRESSION | APP_PACKAGE_URL | APP_BUILD_DIR | APP_32 | APP_ARM64
+  ; Only the offline x64 installer splits its archive.
 !else
+  ; Keep the upstream uninstaller, signing and blockmap. Only replace the
+  ; embedded x64 archive with two independently decodable parts.
+  !macroundef x64_app_files
+  !macro x64_app_files
+    !tempfile FORMICAND_RUNTIME
+    !tempfile FORMICAND_RESOURCES
+    !system 'node "${PROJECT_DIR}\scripts\windows-nsis\split.mjs" "${APP_64}" "${FORMICAND_RUNTIME}" "${FORMICAND_RESOURCES}"' = 0
+    File /oname=$PLUGINSDIR\runtime.7z "${FORMICAND_RUNTIME}"
+    File /oname=$PLUGINSDIR\resources.7z "${FORMICAND_RESOURCES}"
+    !delfile "${FORMICAND_RUNTIME}"
+    !delfile "${FORMICAND_RESOURCES}"
+  !macroend
+
   !macro formicandInstallPhase english chinese
     ${IfNot} ${Silent}
       FindWindow $0 "#32770" "" $hwndparent
@@ -22,26 +35,36 @@
   !macroundef decompress
   !macro decompress
     !insertmacro formicandInstallPhase "Extracting Formicand..." "正在解压 Formicand…"
-    ; Recheck after the old-version handler and before creating a staging directory.
+    ; Upgrades have already stopped running processes and uninstalled the old
+    ; version. Only use the rename path if the destination is now provably empty.
     ${DirState} "$INSTDIR" $0
     StrCpy $2 "unavailable"
-    ${If} $formicandFreshInstall == 1
-    ${AndIf} $0 == 0
+    ${If} $0 == 0
     ${AndIf} ${FileExists} "$WINDIR\Sysnative\tar.exe"
       ; Older system tar builds lack LZMA. Decode one small shipped file to
       ; stdout and check the exit code, including when no console is attached.
-      nsExec::Exec '"$WINDIR\Sysnative\tar.exe" -xqOf "$PLUGINSDIR\app-$packageArch.7z" LICENSE.electron.txt'
+      nsExec::Exec '"$WINDIR\Sysnative\tar.exe" -xqOf "$PLUGINSDIR\runtime.7z" LICENSE.electron.txt'
       Pop $2
     ${EndIf}
     ${If} $2 == "0"
-      !insertmacro formicandExtractFresh
+      !insertmacro formicandExtractStaged
     ${Else}
-      !insertmacro extractUsing7za "$PLUGINSDIR\app-$packageArch.7z"
+      ; Upstream uses fixed labels and one temporary output directory. Reuse
+      ; the macro in a loop, clearing its output before copying the next part.
+      StrCpy $R2 "runtime"
+      ${Do}
+        !insertmacro extractUsing7za "$PLUGINSDIR\$R2.7z"
+        RMDir /r "$PLUGINSDIR\7z-out"
+        ${If} $R2 == "resources"
+          ${Break}
+        ${EndIf}
+        StrCpy $R2 "resources"
+      ${Loop}
     ${EndIf}
     !insertmacro formicandInstallPhase "Finishing installation..." "正在完成安装…"
   !macroend
 
-  !macro formicandExtractFresh
+  !macro formicandExtractStaged
     ; Staging under the destination keeps renames on one volume, including /D=.
     ; CreateDirectoryW succeeds only if this invocation owns the new directory.
     StrCpy $R2 "$INSTDIR\.formicand-installing"
@@ -49,7 +72,8 @@
     StrCmp $0 0 formicandInstallFailed
     ; The legacy NSIS extractor silently skips files beyond MAX_PATH. The native
     ; Windows tar supports long member paths and returns an exit code on failure.
-    nsExec::ExecToStack '"$WINDIR\Sysnative\tar.exe" -xf "$PLUGINSDIR\app-$packageArch.7z" -C "$R2"'
+    File /oname=$PLUGINSDIR\extract.ps1 "${PROJECT_DIR}\scripts\windows-nsis\extract.ps1"
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\extract.ps1" -Stage "$R2"'
     Pop $0
     Pop $1
     ${If} $0 != "0"

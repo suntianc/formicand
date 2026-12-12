@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { access, copyFile, cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { writeWindowAssets } from "./agent-window-assets.mjs";
+import { windowsIcon } from "./windows-icon.mjs";
 
 // The personal Agent's native programs: the macOS keychain or Windows data
 // protection for its secrets, and on macOS the menu bar icon with the pairing
@@ -140,9 +141,13 @@ if (process.platform === "darwin") {
   ])
     await copyFile(join(sdk, from), join(directory, to));
   const menu = join("agent", "native", "windows-menu.cs");
+  // NotifyIcon and the Start menu shortcut both read the executable's icon.
+  const icon = join("build", "queen.ico");
+  await mkdir("build", { recursive: true });
+  await writeFile(icon, await windowsIcon("web/assets/brand/queen-icon.png"));
   await buildOnce(
     join(directory, "formicand-agent-menu.exe"),
-    [WEBVIEW2.version, { file: menu }],
+    [WEBVIEW2.version, { file: menu }, { file: icon }],
     (output) => {
       execFileSync(
         compiler,
@@ -150,6 +155,7 @@ if (process.platform === "darwin") {
           "/nologo",
           "/target:winexe",
           "/optimize+",
+          `/win32icon:${icon}`,
           `/out:${output}`,
           "/reference:System.Drawing.dll",
           "/reference:System.Windows.Forms.dll",
