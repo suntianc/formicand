@@ -143,7 +143,7 @@ export function createConversationOperations({
       if (action === "unread") {
         const unread = !readState.isUnread(taskId);
         readState.setUnread(taskId, unread);
-        onReadChange();
+        onReadChange(taskId);
         showToast(unread ? ui("已标记为未读") : ui("已标记为已读"));
         return;
       }

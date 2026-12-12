@@ -296,9 +296,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.conversation-item-title .conversation-unread {
-  order: -1;
-}
 .conversation-activity {
   width: 8px;
   height: 8px;

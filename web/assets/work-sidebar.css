@@ -392,11 +392,15 @@ html[data-theme] .conversation-sidebar .conversation-row .conversation-item {
   font-weight: 400;
   line-height: 20px;
 }
-/* Place the running spinner inside the empty 15px indent slot beneath the
-   project folder icon so the session title never shifts right when running.
+/* Place the running spinner, or the waiting question's dot in its stead,
+   inside the empty 15px indent slot beneath the project folder icon so the
+   session title never shifts right when running.
    Rows inside Pinned (no indent) keep it inline; rows with a subagent toggle
    show it in the toggle's place, below. */
-html[data-theme] .conversation-row:has(> .conversation-indent) > .conversation-item > .conversation-activity {
+html[data-theme]
+  .conversation-row:has(> .conversation-indent)
+  > .conversation-item
+  > :is(.conversation-activity, .conversation-question) {
   position: absolute;
   left: -11.5px;
   top: 0;
@@ -407,7 +411,7 @@ html[data-theme]
   .pinned-section
   .conversation-row:has(> .conversation-indent)
   > .conversation-item
-  > .conversation-activity {
+  > :is(.conversation-activity, .conversation-question) {
   position: static;
   left: auto;
   top: auto;
@@ -416,7 +420,10 @@ html[data-theme]
 }
 /* A running session with Subagents shows the spinner where its chevron sits;
    pointing at the toggle brings the chevron back, so the title never moves. */
-html[data-theme] .conversation-row:has(> .conversation-toggle) > .conversation-item > .conversation-activity {
+html[data-theme]
+  .conversation-row:has(> .conversation-toggle)
+  > .conversation-item
+  > :is(.conversation-activity, .conversation-question) {
   position: absolute;
   left: -11.5px;
   top: 0;
@@ -428,11 +435,11 @@ html[data-theme]
   .pinned-section
   .conversation-row:has(> .conversation-toggle)
   > .conversation-item
-  > .conversation-activity {
+  > :is(.conversation-activity, .conversation-question) {
   left: -14px;
 }
 html[data-theme]
-  .conversation-row:has(> .conversation-item > .conversation-activity)
+  .conversation-row:has(> .conversation-item > :is(.conversation-activity, .conversation-question))
   > .conversation-toggle:not(:hover, :focus-visible)
   .ui-icon {
   visibility: hidden;
@@ -440,7 +447,7 @@ html[data-theme]
 html[data-theme]
   .conversation-row:has(> .conversation-toggle:is(:hover, :focus-visible))
   > .conversation-item
-  > .conversation-activity {
+  > :is(.conversation-activity, .conversation-question) {
   --spinner-animation: none;
   visibility: hidden;
 }
@@ -457,8 +464,7 @@ html[data-theme] .conversation-sidebar .conversation-item-title {
   font-size: 13px;
   line-height: 20px;
 }
-html[data-theme] .conversation-item-title .conversation-question {
-  order: -1;
+html[data-theme] .conversation-item > .conversation-question {
   width: 7px;
   height: 7px;
   flex: 0 0 7px;
@@ -514,7 +520,9 @@ html[data-theme] :is(.conversation-pin, .conversation-quick) .ui-icon {
   width: 13px;
   height: 13px;
 }
-html[data-theme] .conversation-row:has(.conversation-pin) .conversation-item-title {
+html[data-theme]
+  .conversation-row:has(:is(.conversation-pin, .conversation-unread))
+  .conversation-item-title {
   mask-image: linear-gradient(to left, transparent 18px, #000 30px);
 }
 html[data-theme] .conversation-row:is(:hover, :has(:focus-visible), .has-menu) .conversation-item-title {

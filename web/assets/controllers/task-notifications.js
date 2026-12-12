@@ -12,8 +12,12 @@ function noticeFor(previous, task) {
   return undefined;
 }
 
-/** Observe the existing catalog subscription; snapshots establish and repair the baseline. */
-export function createTaskNotifications({ notify }) {
+/**
+ * Observe the existing catalog subscription; snapshots establish and repair the baseline.
+ * A result in a session the person is looking at needs no notice; any other
+ * one marks the session unseen and asks the host for a system notification.
+ */
+export function createTaskNotifications({ notify, isViewing = () => false, markUnseen }) {
   let backendId;
   let tasks = new Map();
   function observe(task) {
@@ -21,7 +25,9 @@ export function createTaskNotifications({ notify }) {
     const previous = tasks.get(task.taskId);
     tasks.set(task.taskId, task);
     const notice = previous && noticeFor(previous, task);
-    if (!notice?.id || !notify) return;
+    if (!notice?.id || isViewing(task.taskId)) return;
+    markUnseen?.(task.taskId);
+    if (!notify) return;
     try {
       const pending = notify({
         backendId,

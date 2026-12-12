@@ -23,6 +23,7 @@ export function createObservationSettings({
   beginNewConversation,
   openConversation,
   conversationAction,
+  onSettingsClose,
   showToast
 }) {
   const observeData = createObserveData({
@@ -50,7 +51,8 @@ export function createObservationSettings({
     app: $("#app-layout"),
     api,
     nodes: () => observeData.nodes(),
-    members: () => [{ id: "self", name: ui("我"), owner: true }]
+    members: () => [{ id: "self", name: ui("我"), owner: true }],
+    onClose: onSettingsClose
   });
   const agentSettings = createAgentSettings({
     panel: $('[data-settings-panel="agents"]'),

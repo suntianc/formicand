@@ -21,6 +21,7 @@ import { createConversationLayout } from "./assets/controllers/conversation-layo
 import { createConnectionController } from "./assets/controllers/connection-controller.js";
 import { revealScrollbarsWhileScrolling } from "./assets/ui/scrollbars.js";
 import { createTaskNotifications } from "./assets/controllers/task-notifications.js";
+import { createSessionAttention } from "./assets/controllers/session-attention.js";
 import { createBackendConnection } from "./assets/controllers/backend-connection.js";
 import { createProjectController } from "./assets/controllers/project-controller.js";
 import { createConversationMenu } from "./assets/controllers/conversation-menu.js";
@@ -135,7 +136,9 @@ const entryController = createEntryController({
   storage: draftStorage,
   onChange: (next) => {
     observation?.applyEntry(next);
-    if (next.mode === "work") requirementPanel.render();
+    if (next.mode !== "work") return;
+    requirementPanel.render();
+    seeSelected();
   }
 });
 // The collapsed rail shows only the entry in use; pressed, it swaps to the other.
@@ -156,7 +159,46 @@ for (const button of document.querySelectorAll("[data-observe-view]"))
   button.addEventListener("click", () => entryController.setObserveView(button.dataset.observeView));
 const initialConversationTaskId = conversationTaskId(location.href);
 let backendConnection;
-const taskNotifications = createTaskNotifications({ notify: window.formicandDesktop?.notify });
+/**
+ * A result that arrives while the person is away from its session marks the
+ * session unseen. Coming back to the window, or to 工作, with that session open
+ * counts as seeing it; a session they marked unread themselves stays marked.
+ */
+const unseenWhileAway = new Set();
+function isViewing(taskId) {
+  return (
+    taskId === state.selected &&
+    !state.personalAgentOpen &&
+    entryController.state().mode === "work" &&
+    $("#settings-entry").hidden &&
+    document.visibilityState === "visible" &&
+    document.hasFocus()
+  );
+}
+function seeSelected() {
+  const taskId = state.selected;
+  if (!initialized || !unseenWhileAway.has(taskId) || !isViewing(taskId)) return;
+  unseenWhileAway.delete(taskId);
+  if (!conversationReadState.isUnread(taskId)) return;
+  conversationReadState.setUnread(taskId, false);
+  workView.renderConversationList();
+}
+const taskNotifications = createTaskNotifications({
+  notify: window.formicandDesktop?.notify,
+  isViewing,
+  markUnseen: (taskId) => {
+    unseenWhileAway.add(taskId);
+    conversationReadState.setUnread(taskId, true);
+  }
+});
+window.addEventListener("focus", seeSelected);
+document.addEventListener("visibilitychange", seeSelected);
+const sessionAttention = createSessionAttention({
+  sidebar: $("#conversation-sidebar"),
+  state,
+  isUnread: (taskId) => conversationReadState.isUnread(taskId),
+  desktop: window.formicandDesktop
+});
 // Work and Observe share the desktop host's selected backend, session and catalog stream.
 const {
   management,
@@ -387,6 +429,8 @@ const projectController = createProjectController({
     if (task) void sessionAction(action, taskId, task);
   },
   onRendered: () => {
+    // The rail entries read the tree just drawn, also when the window crosses a breakpoint.
+    sessionAttention.render();
     // The project list has just been drawn: a draft's project may only be known now.
     void trustPrompt.check();
     if (!sessionMenu.isOpen) return;
@@ -480,7 +524,13 @@ const workSessions = createWorkSessions({
     composerMenu.close();
     responsiveShell.close({ restoreFocus: false });
   },
-  markRead: (taskId) => conversationReadState.setUnread(taskId, false),
+  markRead: (taskId) => {
+    unseenWhileAway.delete(taskId);
+    if (!conversationReadState.isUnread(taskId)) return;
+    conversationReadState.setUnread(taskId, false);
+    // Reopening the session already shown (a clicked notification) skips the list repaint.
+    if (taskId === state.selected) workView.renderConversationList();
+  },
   resetRunControl: () => runControl.reset(),
   resetArtifactTask: artifacts.resetTask,
   resetRequirements: () => requirementPanel.reset(),
@@ -523,7 +573,11 @@ bindWorkShortcuts({
 });
 const sessionAction = createConversationOperations({
   readState: conversationReadState,
-  onReadChange: () => workView.renderConversationList(),
+  onReadChange: (taskId) => {
+    // A mark the person set by hand is theirs to clear.
+    unseenWhileAway.delete(taskId);
+    workView.renderConversationList();
+  },
   titleFor: conversationTitle,
   api,
   refresh,
@@ -566,6 +620,7 @@ observation = createObservationSettings({
   beginNewConversation,
   openConversation,
   conversationAction: (action, taskId, task) => sessionAction(action, taskId, task),
+  onSettingsClose: seeSelected,
   showToast
 });
 const personalAgentClient = createPersonalAgentClient();
@@ -607,6 +662,7 @@ personalAgentView = createPersonalAgentView({
   onClose: () => {
     state.personalAgentOpen = false;
     workView.renderConversationList();
+    seeSelected();
   },
   showToast
 });
