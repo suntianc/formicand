@@ -513,6 +513,9 @@ export default {
     "This file is large, so only the first part is shown. Download it to read the whole file.",
   // Sidebar tree, new session and the add-project dialog.
   有待回答的问题: "Question awaiting your answer",
+  有会话在运行: "A session is running",
+  " 个会话有新结果": " sessions with new results",
+  "1 个会话有新结果": "1 session with new results",
   "收起子 Agent": "Collapse subagents",
   "展开子 Agent": "Expand subagents",
   "的子 Agent": " subagents",

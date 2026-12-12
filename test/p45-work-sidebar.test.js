@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { createProjectController } from "../web/assets/controllers/project-controller.js";
+import { createSessionAttention } from "../web/assets/controllers/session-attention.js";
 import { readTaskRecord, writeTaskRecord } from "./task-record-fixture.mjs";
 
 const project = (id, tasks = []) => ({
@@ -16,7 +17,7 @@ const project = (id, tasks = []) => ({
   tasks
 });
 
-function fixture(t, records = new Map()) {
+function fixture(t, records = new Map(), { isUnread } = {}) {
   const { window, document } = parseHTML(readFileSync("web/index.html", "utf8"));
   const previous = { window: globalThis.window, document: globalThis.document, CSS: globalThis.CSS };
   globalThis.window = window;
@@ -50,7 +51,8 @@ function fixture(t, records = new Map()) {
     taskMenuOpen: () => false,
     openTaskMenu() {},
     showToast() {},
-    getNavigationIdentity: () => ""
+    getNavigationIdentity: () => "",
+    ...(isUnread ? { isUnread } : {})
   });
   t.after(() => {
     // An empty tree has no running Subagent, so its clock stops. Another
@@ -169,6 +171,91 @@ test("the work tree marks running sessions, nests Subagents with their time, mar
   assert.match(reloaded.$('[data-project="a"]').getAttribute("class"), /collapsed/);
   assert.equal(reloaded.$(".project-count").textContent, "2");
   assert.equal(reloaded.$('[data-project="a"] .conversation-list') !== null, true);
+});
+
+test("results not yet seen mark their row, count on the folded project, the rail and the app icon", (t) => {
+  const unseen = new Set(["main-done", "main-pinned"]);
+  const view = fixture(t, new Map(), { isUnread: (taskId) => unseen.has(taskId) });
+  const asking = {
+    taskId: "main-ask",
+    projectId: "a",
+    goal: "修复登录超时",
+    status: "running",
+    pendingQuestion: true
+  };
+  const done = { taskId: "main-done", projectId: "a", goal: "来源记录", status: "completed" };
+  const pinned = { taskId: "main-pinned", projectId: "a", goal: "发布检查", status: "failed", pinned: true };
+  const archived = {
+    taskId: "main-old",
+    projectId: "a",
+    goal: "旧会话",
+    status: "completed",
+    archived: true
+  };
+  const tasks = [asking, done, pinned, archived];
+  unseen.add("main-old");
+  view.controller.accept({ projects: [project("a", tasks)], tasks });
+  view.controller.render();
+
+  // One state left of the title: the question takes the running spinner's place.
+  assert.ok(view.$('[data-task="main-ask"] > .conversation-question'));
+  assert.equal(view.$('[data-task="main-ask"] .conversation-activity'), null);
+  // The unseen dot sits outside the title, which fades under it.
+  const row = view.$('#project-list [data-task="main-done"]');
+  assert.match(row.getAttribute("class"), /is-unread/);
+  assert.ok(row.querySelector(":scope > .conversation-unread"));
+  assert.equal(row.querySelector(".conversation-item-title .conversation-unread"), null);
+  assert.ok(view.$('#pinned-section [data-task="main-pinned"] > .conversation-unread'));
+
+  view.$("[data-project-id]").click();
+  assert.equal(view.$(".project-unseen").textContent, "1", "pinned and archived sessions count elsewhere");
+  assert.equal(view.$(".project-count"), null);
+  assert.equal(view.$(".project-question"), null);
+
+  const sent = [];
+  const state = { tasks };
+  const attention = createSessionAttention({
+    sidebar: view.$("#conversation-sidebar"),
+    state,
+    isUnread: (taskId) => unseen.has(taskId),
+    desktop: { setAttention: async (value) => sent.push(value) }
+  });
+  attention.render();
+  const mark = (selector) => view.$(`${selector} > .attention-mark`);
+  assert.deepEqual(
+    [mark("#rail-projects").dataset.kind, mark("#rail-projects").textContent],
+    ["unseen", "1"]
+  );
+  assert.deepEqual([mark("#rail-pinned").dataset.kind, mark("#rail-pinned").textContent], ["unseen", "1"]);
+  assert.equal(mark("#entry-work").textContent, "2");
+  assert.equal(view.$("#rail-projects").getAttribute("aria-description"), "1 个会话有新结果");
+  // The icon rail draws pinned sessions in their projects and hides 置顶: 项目 counts them all.
+  view.$("#pinned-section").hidden = true;
+  attention.render();
+  assert.equal(mark("#rail-projects").textContent, "2");
+  assert.equal(mark("#rail-pinned"), null);
+  view.$("#pinned-section").hidden = false;
+  attention.render();
+  assert.deepEqual(
+    sent.map((value) => value.count),
+    [2]
+  );
+
+  // Seen, a waiting question marks the rail; running work marks it last.
+  unseen.clear();
+  attention.render();
+  assert.equal(mark("#rail-projects").dataset.kind, "question");
+  assert.equal(mark("#rail-pinned"), null);
+  assert.equal(mark("#entry-work"), null);
+  state.tasks = [{ ...asking, pendingQuestion: false }, done];
+  attention.render();
+  assert.equal(mark("#rail-projects").dataset.kind, "running");
+  attention.render();
+  assert.deepEqual(
+    sent.map((value) => value.count),
+    [2, 0],
+    "the app icon hears only changes"
+  );
 });
 
 test("an empty catalog shows the project empty state next to the add entry", (t) => {

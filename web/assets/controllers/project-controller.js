@@ -1,4 +1,5 @@
 import { deleteWithDirect } from "./direct-deletion.js";
+import { countText } from "./session-attention.js";
 import { ui } from "../ui/language.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { icon } from "../ui/icons.js";
@@ -97,8 +98,10 @@ export function createProjectController({
           : "";
     return `<div class="subagent-row" data-agent="${esc(agent.agentId)}" data-state="${esc(paused ? "paused" : agent.state)}"><span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId)}<span class="subagent-name">${esc(agent.name || agent.agentId)}</span>${time}</div>`;
   };
+  // The slot left of the title holds one state, a waiting question before
+  // running work; a result not yet seen is a dot at the row's right end.
   const taskLabel = (task) =>
-    `${task.status === "running" ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}<span class="conversation-item-title">${task.pendingQuestion ? `<span class="conversation-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : ""}<span class="conversation-title-text">${esc(conversationTitle(task))}</span>${isUnread(task.taskId) ? ui('<span class="conversation-unread" role="img" aria-label="未读"></span>') : ""}</span>`;
+    `${task.pendingQuestion ? `<span class="conversation-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : task.status === "running" ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}<span class="conversation-item-title"><span class="conversation-title-text">${esc(conversationTitle(task))}</span></span>${isUnread(task.taskId) ? ui('<span class="conversation-unread" role="img" aria-label="未读"></span>') : ""}`;
   const taskRow = (task) => {
     const id = esc(task.taskId),
       agents = subagentsOf(task),
@@ -417,8 +420,14 @@ export function createProjectController({
             (allVisible.length ? "" : ui('<div class="project-empty" data-project-empty>还没有对话</div>'));
           const question =
             (collapsed || railWindow.matches) && projectTasks.some((task) => task.pendingQuestion);
+          // Shown on a folded project, a rail icon or a list beside the
+          // collapsed rail (work-sidebar.css); it takes the place of the others.
+          const unseen = projectTasks.filter((task) => !task.archived && isUnread(task.taskId)).length;
+          const marks = unseen
+            ? `<span class="project-unseen" role="img" aria-label="${esc(unseen === 1 ? ui("1 个会话有新结果") : ui`${unseen} 个会话有新结果`)}">${countText(unseen, 99)}</span>`
+            : `${question ? `<span class="project-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : ""}${collapsed && projectTasks.length ? `<span class="project-count">${projectTasks.length}</span>` : ""}`;
           return ui`<section data-view-key="project:${esc(id)}" class="project-group ${collapsed ? "collapsed" : ""} ${state.selectedProjectId === id ? "is-selected" : ""}" data-project="${esc(id)}">
-        <div class="project-heading"><button class="project-row" type="button" data-project-id="${esc(id)}" aria-expanded="${!collapsed}" title="${esc(project.projectDirectory || project.workspaceRoot || "")}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(collapsed ? "folder" : "folder-open")}</span></span><span class="project-name">${esc(project.projectName)}</span>${question ? `<span class="project-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : ""}${collapsed && projectTasks.length ? `<span class="project-count">${projectTasks.length}</span>` : ""}</button><button class="project-settings" type="button" data-project-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="项目操作：${esc(project.projectName)}" title="项目操作">${icon("more")}</button><button class="project-create" type="button" data-project-create="${esc(id)}" aria-label="在 ${esc(project.projectName)} 中新建会话" title="在此项目新建会话">${icon("plus")}</button></div>
+        <div class="project-heading"><button class="project-row" type="button" data-project-id="${esc(id)}" aria-expanded="${!collapsed}" title="${esc(project.projectDirectory || project.workspaceRoot || "")}"><span class="project-disclosure" aria-hidden="true"><span class="project-folder">${icon(collapsed ? "folder" : "folder-open")}</span></span><span class="project-name">${esc(project.projectName)}</span>${marks}</button><button class="project-settings" type="button" data-project-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="项目操作：${esc(project.projectName)}" title="项目操作">${icon("more")}</button><button class="project-create" type="button" data-project-create="${esc(id)}" aria-label="在 ${esc(project.projectName)} 中新建会话" title="在此项目新建会话">${icon("plus")}</button></div>
         <div class="conversation-list" aria-label="${esc(project.projectName)}中的对话"><div class="project-rail-head"><span class="project-rail-name">${esc(project.projectName)}</span><button class="project-rail-action" type="button" data-rail-settings="${esc(id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(ui("项目操作"))}" title="${esc(ui("项目操作"))}">${icon("more")}</button><button class="project-rail-action" type="button" data-rail-create="${esc(id)}" aria-label="${esc(ui("新建会话"))}" title="${esc(ui("在此项目新建会话"))}">${icon("plus")}</button></div>${listBody}</div></section>`;
         })
         .join("") || (temporary.length ? "" : ui('<div class="sidebar-empty-state">还没有项目</div>')));

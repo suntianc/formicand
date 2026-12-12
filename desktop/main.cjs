@@ -51,6 +51,7 @@ const { createSessionCredentialStore } = require("./session-credentials.cjs");
 const { createPersonalAgentHost, personalAgentRoute } = require("./personal-agent.cjs");
 const { createSessionTransport } = require("./session-transport.cjs");
 const { createDesktopNotifications } = require("./notifications.cjs");
+const { createAttentionBadge } = require("./attention-badge.cjs");
 const { createDesktopTray } = require("./tray.cjs");
 const { createComputerTargetCoordinator } = require("./computer-target.cjs");
 const { createComputerNavigationGuard } = require("./computer-navigation.cjs");
@@ -302,9 +303,11 @@ function createWindow() {
       }
     }
   });
+  mainWindow.on("show", () => attentionBadge.restore());
   mainWindow.on("closed", () => {
     releaseComputerSessions();
     mainWindow = undefined;
+    attentionBadge.clear();
   });
 }
 function applicationIcon() {
@@ -421,6 +424,12 @@ const desktopNotifications = createDesktopNotifications({
     notice.show();
   }
 });
+const attentionBadge = createAttentionBadge({
+  platform: process.platform,
+  app,
+  nativeImage,
+  getWindow: () => mainWindow
+});
 ipcMain.on("formicand:initial-state", (event) => {
   try {
     trust(event);
@@ -476,6 +485,10 @@ ipcMain.handle("formicand:personal-agent", async (event, action, input) => {
 ipcMain.handle("formicand:notify", async (event, value) => {
   trust(event);
   return desktopNotifications.notify(value);
+});
+ipcMain.handle("formicand:attention", async (event, value) => {
+  trust(event);
+  return attentionBadge.show(value);
 });
 ipcMain.handle("formicand:choose-backend", async (event) => {
   trust(event);

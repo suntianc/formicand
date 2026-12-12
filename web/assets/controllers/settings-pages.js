@@ -32,7 +32,8 @@ export function createSettingsPages({
   nodes = () => [],
   members = () => [],
   mcp = () => [],
-  addMcp
+  addMcp,
+  onClose
 } = {}) {
   let section = "general";
   let opened = false;
@@ -139,6 +140,7 @@ export function createSettingsPages({
     root.hidden = true;
     if (app) app.hidden = false;
     trigger?.setAttribute("aria-expanded", "false");
+    onClose?.();
     if (!restoreFocus) return;
     if (previousFocus?.isConnected) previousFocus.focus();
     // Below 640 the opener sits in the sidebar drawer, which closed on the way in:

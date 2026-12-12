@@ -26,6 +26,8 @@
   --color-warn-soft: #e8b04b1f;
   --color-danger: #f0706b;
   --color-danger-soft: #f0706b1f;
+  /* Unseen results, the same red in both themes, like a system badge. */
+  --color-attention: #e5484d;
   --color-review: #6cb0f0;
   --color-review-soft: #6cb0f01f;
   --color-glass: #ffffff0d;

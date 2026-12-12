@@ -322,6 +322,8 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
     }
   },
   notify: (notice) => ipcRenderer.invoke("formicand:notify", notice),
+  // The count of sessions with results not yet seen, for the app icon.
+  setAttention: (value) => ipcRenderer.invoke("formicand:attention", value),
   // A clicked system notification names the conversation to open.
   onOpenTask: (handler) => {
     if (typeof handler !== "function") return () => {};

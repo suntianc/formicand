@@ -82,6 +82,102 @@ test("failures and new questions are noticed once, like completions", async () =
   );
 });
 
+test("a result in the session being viewed is quiet; elsewhere it marks the session unseen", async () => {
+  const { createTaskNotifications } = await import("../web/assets/controllers/task-notifications.js");
+  const sent = [];
+  const unseen = [];
+  let viewing = "task-one";
+  const notices = createTaskNotifications({
+    notify: (notice) => sent.push(notice.taskId),
+    isViewing: (taskId) => taskId === viewing,
+    markUnseen: (taskId) => unseen.push(taskId)
+  });
+  const running = (taskId) => ({ taskId, status: "running", activeRunId: `run-${taskId}`, updatedAt: "t0" });
+  notices.snapshot({ backendId: "backend-a", tasks: [running("task-one"), running("task-two")] });
+  const finished = (taskId) => ({ ...running(taskId), status: "completed", completedAt: "t1" });
+  notices.snapshot({ backendId: "backend-a", tasks: [finished("task-one"), finished("task-two")] });
+  assert.deepEqual(sent, ["task-two"]);
+  assert.deepEqual(unseen, ["task-two"]);
+  // Away from the window, the open session is not being viewed either.
+  viewing = null;
+  notices.snapshot({ backendId: "backend-a", tasks: [running("task-one"), finished("task-two")] });
+  notices.snapshot({
+    backendId: "backend-a",
+    tasks: [
+      { ...running("task-one"), status: "waiting", pendingQuestion: true, updatedAt: "t2" },
+      finished("task-two")
+    ]
+  });
+  assert.deepEqual(unseen, ["task-two", "task-one"]);
+  assert.deepEqual(sent, ["task-two", "task-one"]);
+});
+
+test("the app icon shows the unseen count each platform's way and refuses anything else", () => {
+  const { createAttentionBadge } = require("../desktop/attention-badge.cjs");
+  const calls = [];
+  const app = {
+    dock: { setBadge: (text) => calls.push(["dock", text]) },
+    setBadgeCount: (count) => calls.push(["launcher", count])
+  };
+  const image = (size, empty = false) => ({
+    getSize: () => ({ width: size, height: size }),
+    isEmpty: () => empty
+  });
+  let decoded = image(32);
+  const nativeImage = { createFromDataURL: () => decoded };
+  let window = { setOverlayIcon: (overlay, text) => calls.push(["overlay", overlay && "image", text]) };
+  const badge = (platform) => createAttentionBadge({ platform, app, nativeImage, getWindow: () => window });
+
+  const mac = badge("darwin");
+  assert.equal(mac.show({ count: 3 }), true);
+  assert.equal(mac.show({ count: 120 }), true);
+  assert.equal(mac.show({ count: 0 }), true);
+  for (const value of [null, [], { count: -1 }, { count: 1.5 }, { count: "3" }])
+    assert.equal(mac.show(value), false);
+  assert.equal(badge("linux").show({ count: 4 }), true);
+
+  const win = badge("win32");
+  // The PNG header (signature, IHDR, width, height) and a little of what follows.
+  const png = (width, height) => {
+    const head = Buffer.alloc(33);
+    Buffer.from("89504e470d0a1a0a0000000d", "hex").copy(head);
+    head.write("IHDR", 12, "latin1");
+    head.writeUInt32BE(width, 16);
+    head.writeUInt32BE(height, 20);
+    return `data:image/png;base64,${head.toString("base64")}`;
+  };
+  const overlay = png(32, 32);
+  assert.equal(win.show({ count: 12, overlay }), true);
+  win.restore();
+  assert.equal(win.show({ count: 2 }), false, "a count needs its overlay");
+  assert.equal(win.show({ count: 2, overlay: "data:image/svg+xml;base64,AAAA" }), false);
+  assert.equal(win.show({ count: 2, overlay: overlay + "A".repeat(20_000) }), false);
+  decoded = undefined;
+  assert.equal(win.show({ count: 2, overlay: "data:image/png;base64,AAAA" }), false, "not a PNG");
+  assert.equal(win.show({ count: 2, overlay: png(40_000, 40_000) }), false, "refused before decoding");
+  assert.equal(win.show({ count: 2, overlay: png(0, 32) }), false);
+  decoded = image(256);
+  assert.equal(win.show({ count: 2, overlay }), false);
+  decoded = image(32, true);
+  assert.equal(win.show({ count: 2, overlay }), false);
+  assert.equal(win.show({ count: 0 }), true);
+  win.restore();
+  mac.restore();
+  window = undefined;
+  win.clear();
+  mac.clear();
+  assert.deepEqual(calls, [
+    ["dock", "3"],
+    ["dock", "99+"],
+    ["dock", ""],
+    ["launcher", 4],
+    ["overlay", "image", "9+"],
+    ["overlay", "image", "9+"],
+    ["overlay", null, ""],
+    ["dock", ""]
+  ]);
+});
+
 test("desktop suppresses repeated or foreign completion notices across window recreation", () => {
   const { createDesktopNotifications } = require("../desktop/notifications.cjs");
   let selected = "backend-a";

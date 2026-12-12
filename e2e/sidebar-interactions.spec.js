@@ -109,13 +109,16 @@ test("long sidebar titles keep their geometry while project and conversation act
     expect([pinBox.width, pinBox.height]).toEqual([22, 22]);
     await sidebar.task.click({ button: "right" });
     await page.locator('[data-session-action="unread"]').click();
+    // At rest the red dot sits at the row's right end; pointing at the row
+    // brings the quick actions there instead.
     const unread = sidebar.task.locator(".conversation-unread");
-    await expect(unread).toBeVisible();
+    await moveOutside(page);
+    await expect(unread).toHaveCSS("opacity", "1");
+    const unreadBox = await unread.boundingBox();
     await sidebar.row.hover();
-    expect(await pointerHits(unread)).toBe(true);
-    const unreadBox = await unread.boundingBox(),
-      quickBox = await sidebar.quick.boundingBox();
-    expect(unreadBox.x + unreadBox.width).toBeLessThan(quickBox.x);
+    await expect(unread).toHaveCSS("opacity", "0");
+    const quickBox = await sidebar.quick.boundingBox();
+    expect(unreadBox.x).toBeGreaterThan(quickBox.x);
     await expect(page.locator("#composer-input")).toHaveValue("保留当前会话的未发送草稿");
   } finally {
     await dashboard.stop();

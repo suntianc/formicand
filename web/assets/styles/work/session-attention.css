@@ -1,0 +1,159 @@
+/* Marks for sessions that need the person (session-attention.js and the
+   project controller): a red dot or count for results not yet seen, the amber
+   question dot, and the running dot on the collapsed rail. */
+
+/* A row's unseen result: a dot at its right end, where the pin rests. */
+html[data-theme] .conversation-item > .conversation-unread {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-attention);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+html[data-theme] .conversation-item.is-unread .conversation-title-text {
+  color: var(--color-text);
+  font-weight: 500;
+}
+html[data-theme] .conversation-row:has(.conversation-unread) .conversation-pin,
+html[data-theme] .conversation-row:is(:hover, :has(:focus-visible), .has-menu) .conversation-unread {
+  opacity: 0;
+}
+@media (hover: none) {
+  html[data-theme] .conversation-unread {
+    opacity: 0;
+  }
+}
+
+/* A project's unseen count takes the place of its session count. */
+html[data-theme] .project-unseen {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4.5px;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--color-attention);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+  transform: translateY(-50%);
+}
+html[data-theme] .project-heading:is(:hover, :has(:focus-visible)) .project-unseen {
+  opacity: 0;
+}
+/* An open project in the full sidebar shows its rows instead. */
+@media (max-width: 639px), (min-width: 1024px) {
+  html[data-theme] body:not(.sidebar-collapsed) .project-group:not(.collapsed) .project-unseen {
+    display: none;
+  }
+}
+
+/* The rail's own entries and the work/observe switch carry a mark only where
+   the stylesheet below places it. */
+html[data-theme] .conversation-sidebar .attention-mark {
+  display: none;
+}
+html[data-theme] .attention-mark[data-kind="unseen"] {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4.5px;
+  border-radius: 8px;
+  color: #fff;
+  background: var(--color-attention);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+html[data-theme] .attention-mark:is([data-kind="question"], [data-kind="running"]) {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-warn);
+}
+html[data-theme] .attention-mark[data-kind="running"] {
+  background: var(--color-review);
+}
+
+/* In 观测 the way back to 工作 counts the sessions with results not yet
+   seen: beside the tab's word in the full sidebar, on the icon's corner in a
+   rail. */
+html[data-theme] .app-layout[data-entry="observe"] #entry-work > .attention-mark[data-kind="unseen"] {
+  display: inline-block;
+}
+html[data-theme] .conversation-sidebar :is(#rail-pinned, #rail-projects) > .attention-mark {
+  position: absolute;
+  top: 6px;
+  right: 3px;
+  box-shadow: 0 0 0 2px var(--popover-fill);
+}
+html[data-theme]
+  .conversation-sidebar
+  :is(#rail-pinned, #rail-projects, #entry-work, #entry-observe)
+  > .attention-mark[data-kind="unseen"] {
+  top: 1px;
+  right: auto;
+  left: 19px;
+}
+
+/* The icon rail (640-1023): the 工作 icon carries the count. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  html[data-theme] body:not(.sidebar-collapsed) #entry-work {
+    position: relative;
+  }
+  html[data-theme]
+    body:not(.sidebar-collapsed)
+    .app-layout[data-entry="observe"]
+    #entry-work
+    > .attention-mark[data-kind="unseen"] {
+    position: absolute;
+    display: block;
+    box-shadow: 0 0 0 2px var(--color-bg);
+  }
+}
+
+/* The floating rail: 置顶 and 项目 carry their marks; in 观测 the one entry
+   showing, 观测, is the way back and carries the count. */
+@media (min-width: 640px) {
+  html[data-theme]
+    body.sidebar-collapsed
+    .conversation-sidebar
+    :is(#rail-pinned, #rail-projects)
+    > .attention-mark {
+    display: block;
+  }
+  html[data-theme]
+    body.sidebar-collapsed
+    .app-layout[data-entry="observe"]
+    #entry-observe
+    > .attention-mark[data-kind="unseen"] {
+    position: absolute;
+    display: block;
+    box-shadow: 0 0 0 2px var(--popover-fill);
+  }
+}
+
+/* On the icon rail's project icons the count sits on the corner and stays on hover. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  html[data-theme] body:not(.sidebar-collapsed) .project-unseen,
+  html[data-theme]
+    body:not(.sidebar-collapsed)
+    .project-heading:is(:hover, :has(:focus-visible))
+    .project-unseen {
+    top: 1px;
+    right: auto;
+    left: 19px;
+    opacity: 1;
+    transform: none;
+    box-shadow: 0 0 0 2px var(--color-bg);
+  }
+}

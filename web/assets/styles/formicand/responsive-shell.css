@@ -134,7 +134,7 @@ html[data-theme] .observe-header {
     width: 36px;
     height: 36px;
   }
-  html[data-theme] .entry-switch > .entry-switch-option span {
+  html[data-theme] .entry-switch > .entry-switch-option span:not(.attention-mark) {
     display: none;
   }
 
