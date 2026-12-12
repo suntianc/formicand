@@ -1,4 +1,9 @@
-import { createDirectWorkspaceService, transferPending } from "./direct-workspace-service.js";
+import {
+  createDirectWorkspaceService,
+  directDirectory,
+  directoryExists,
+  transferPending
+} from "./direct-workspace-service.js";
 import { briefReview } from "../runtime/project-development-tool.js";
 import { recordCheck, recoverChecks } from "./check-recovery.js";
 import { createDevelopmentRecordAccess } from "./development-record-access.js";
@@ -525,6 +530,16 @@ export function createProjectDevelopmentService(ports: ProjectDevelopmentPorts) 
     async nextForTask(taskId: string, developmentId: string) {
       const found = await taskProject(taskId);
       return nextStep(found.projectId, developmentId);
+    },
+
+    async workingDirectoryForTask(projectId: string, taskId: string) {
+      const direct = directDirectory(ports, projectId, taskId);
+      if (await directoryExists(direct)) return { directory: direct };
+      const records = await (await gateway()).queryDevelopments(projectId, ports.backendId);
+      const current = records.find(
+        (r) => r.taskId === taskId && r.status === "active" && r.workspace?.state === "ready"
+      );
+      return current ? { developmentId: current.developmentId, directory: current.workspace?.directory } : {};
     },
 
     async contextHandoffForTask(taskId: string): Promise<WindowDevelopment | undefined> {

@@ -253,6 +253,93 @@
       }
     },
     {
+      "name": "ls",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory to list (default: current directory)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of entries to return (default: 500)"
+          }
+        }
+      }
+    },
+    {
+      "name": "find",
+      "parameters": {
+        "type": "object",
+        "required": ["pattern"],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Fuzzy filename, exact path, or glob such as './src/*.ts'."
+          },
+          "path": {
+            "type": "string",
+            "description": "Directory to search in (default: current directory)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of results (default: 1000)"
+          }
+        }
+      }
+    },
+    {
+      "name": "grep",
+      "parameters": {
+        "type": "object",
+        "required": ["pattern"],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Search pattern (regex or literal string)"
+          },
+          "path": {
+            "type": "string",
+            "description": "Directory or file to search (default: current directory)"
+          },
+          "glob": {
+            "type": "string",
+            "description": "Filter files by glob pattern relative to path, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth"
+          },
+          "ignoreCase": {
+            "type": "boolean",
+            "description": "Case-insensitive search (default: false)"
+          },
+          "literal": {
+            "type": "boolean",
+            "description": "Match literal text (exact mode default). Set false to use a regular expression."
+          },
+          "context": {
+            "type": "number",
+            "description": "Number of lines to show before and after each match (default: 0)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of matches to return (default: 100)"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "explore"
+              },
+              {
+                "type": "string",
+                "const": "exact"
+              }
+            ],
+            "description": "Choose indexed exploration or exact disk search."
+          }
+        }
+      }
+    },
+    {
       "name": "askhuman",
       "parameters": {
         "type": "object",
@@ -1419,77 +1506,6 @@
           }
         },
         "additionalProperties": false
-      }
-    },
-    {
-      "name": "find",
-      "parameters": {
-        "type": "object",
-        "required": ["pattern"],
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "Fuzzy filename, exact path, or glob such as './src/*.ts'."
-          },
-          "path": {
-            "type": "string",
-            "description": "Directory to search in (default: current directory)"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of results (default: 1000)"
-          }
-        }
-      }
-    },
-    {
-      "name": "grep",
-      "parameters": {
-        "type": "object",
-        "required": ["pattern"],
-        "properties": {
-          "pattern": {
-            "type": "string",
-            "description": "Search pattern (regex or literal string)"
-          },
-          "path": {
-            "type": "string",
-            "description": "Directory or file to search (default: current directory)"
-          },
-          "glob": {
-            "type": "string",
-            "description": "Filter files by glob pattern relative to path, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth"
-          },
-          "ignoreCase": {
-            "type": "boolean",
-            "description": "Case-insensitive search (default: false)"
-          },
-          "literal": {
-            "type": "boolean",
-            "description": "Match literal text (exact mode default). Set false to use a regular expression."
-          },
-          "context": {
-            "type": "number",
-            "description": "Number of lines to show before and after each match (default: 0)"
-          },
-          "limit": {
-            "type": "number",
-            "description": "Maximum number of matches to return (default: 100)"
-          },
-          "mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "const": "explore"
-              },
-              {
-                "type": "string",
-                "const": "exact"
-              }
-            ],
-            "description": "Choose indexed exploration or exact disk search."
-          }
-        }
       }
     },
     {

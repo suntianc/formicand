@@ -172,6 +172,8 @@ export async function handleDevelopmentRequest(
       }
       case "context_handoff": {
         if (!taskId) throw new HttpError(400, "交接页需要会话 ID");
+        if (body.directoryOnly === true)
+          return reply(response, 200, await ports.service.workingDirectoryForTask(projectId, taskId));
         return reply(response, 200, { development: await ports.service.contextHandoffForTask(taskId) });
       }
       case "query":

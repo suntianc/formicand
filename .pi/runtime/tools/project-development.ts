@@ -67,6 +67,7 @@ export function registerProjectDevelopmentTool(pi: ExtensionAPI, context: Formic
           ...(answer ? { answer } : {})
         };
       });
+      context.files.changed((params as Record<string, unknown>).action, result);
       // The diff belongs to the conversation view. Main already has the checkout.
       const preview = result.direct as Record<string, unknown> | undefined;
       const visible = preview ? { ...result, direct: { ...preview, patch: undefined } } : result;

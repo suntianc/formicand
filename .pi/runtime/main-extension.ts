@@ -1,3 +1,4 @@
+import { registerMainFiles } from "./tools/main-files.ts";
 import { createMainPromptSources } from "./main-prompt-sources.ts";
 import { registerMainDomainTools } from "./main-domain-tools.ts";
 import { createMainSessionPersistence } from "./main-session-persistence.ts";
@@ -184,10 +185,18 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     }
   };
   // The guard covers Main as well as Subagents: neither edits this harness.
+  const files = registerMainFiles(
+    pi,
+    projectDirectory,
+    taskId,
+    dashboardUrl && process.env.FORMICAND_API_TOKEN
+      ? createProjectDevelopmentClient({ dashboardUrl, taskId })
+      : undefined
+  );
   const guard = taskProtectedPaths(projectDirectory);
 
   pi.on("tool_call", async (event) => {
-    const refused = blockedToolCall(event.toolName, event.input, guard, projectDirectory);
+    const refused = blockedToolCall(event.toolName, event.input, guard, files.cwd());
     if (!refused) return undefined;
     void appendGuardEvent(refused.path, refused.pattern, event.toolName);
     return { block: true, reason: refused.reason };
@@ -209,11 +218,12 @@ export async function registerMainExtension(pi: ExtensionAPI) {
 
   const workspaceSection = () =>
     [
+      `Current working directory: ${files.cwd()}`,
       `Project directory: ${projectDirectory}`,
       `Task workspace: ${taskWorkspace}`,
       `work/: ${join(taskWorkspace, "agents", "main", "work")}`,
       `artifacts/: ${join(taskWorkspace, "artifacts")}`,
-      "read, edit, write and bash resolve relative paths from the project directory; browse_workspace and a collaborator's outputFiles resolve them from the Task workspace, so use absolute paths for Task files. An older path in the history may predate a change of project directory: the directory above is current."
+      "read, edit, write, bash, grep, find and ls resolve relative paths from the current working directory; browse_workspace and a collaborator's outputFiles resolve them from the Task workspace, so use absolute paths for Task files. An older path in the history may predate a change of project directory: the directory above is current."
     ].join("\n");
   let mcpProblem: string | undefined;
 
@@ -461,6 +471,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
     coordinator,
     currentThinkingLevel,
     deliverCallbacks: () => deliverCallbacks(),
+    files,
     flushSessionContext: (ctx: Pick<ExtensionContext, "sessionManager">) =>
       persistSessionContext(ctx, { force: true }),
     materializeRequestSnapshot,
@@ -542,7 +553,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       // tool_search stays declared with no MCP server at all, so the first server
       // added or the last removed does not change the tool list the prefix is cached under.
       const toolSearch = pi.getAllTools().some((tool) => tool.name === "tool_search") ? ["tool_search"] : [];
-      const requiredTools = [...CORE_TOOLS, "find", "grep", ...toolSearch];
+      const requiredTools = [...CORE_TOOLS, "find", "grep", "ls", ...toolSearch];
       const missingTools = requiredTools.filter((name) => !activeTools.includes(name));
       pi.setActiveTools([...activeTools, ...missingTools]);
       const taskStore = new LocalWorkspaceStore(workspaceRoot);

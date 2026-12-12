@@ -81,10 +81,15 @@ test(
     }
     const { direct } = await main.execute({ action: "direct" });
     const dir = direct.directory;
+    const currentDirectory = async () =>
+      (await post(taskUrl, { action: "context_handoff", directoryOnly: true })).directory;
     assert.notEqual(dir, root);
     await writeFile(join(dir, "local-cache"), "keep");
     for (let n = 1; n <= 5; n++) {
-      if (n === 3) await dashboard.restart();
+      if (n === 3) {
+        await dashboard.restart();
+        assert.equal(await currentDirectory(), dir);
+      }
       const reopened = await tool(id).execute({ action: "direct" });
       assert.equal(reopened.direct.reused, true);
       if (n > 1) assert.equal(await readFile(join(dir, "label.txt"), "utf8"), "green" + (n - 1) + "\n");
@@ -125,6 +130,7 @@ test(
     const { development } = await main.execute(promote);
     assert.equal(development.route, "quick");
     const dst = development.workspace.directory;
+    assert.equal(await currentDirectory(), dst);
     assert.equal(development.workspace.state, "ready", JSON.stringify(development.workspace));
     assert.equal(await readFile(join(dst, "label.txt"), "utf8"), "green5\n");
     assert.equal(await readFile(join(dst, "local-cache"), "utf8"), "keep");

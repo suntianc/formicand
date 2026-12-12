@@ -80,7 +80,7 @@ async function readDirect(directory: string, owner: string, target: string) {
   return { directory, branch, commit, head, target };
 }
 
-async function directoryExists(directory: string) {
+export async function directoryExists(directory: string) {
   const stat = await lstat(directory).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
     throw e;

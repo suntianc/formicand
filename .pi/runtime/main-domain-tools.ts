@@ -14,11 +14,10 @@ import { registerBrowserTools } from "./tools/browser-use.ts";
 import { createCuaDispatcher } from "./tools/cua-dispatch.ts";
 import { registerCuaScriptTools } from "./tools/cua-script.ts";
 import { registerWebSearchTools } from "../../dist/src/kit/web/web-search-tools.js";
-import { registerSearchTools } from "./tools/file-search.ts";
 import { registerImageTools } from "./tools/images.ts";
 import type { FormicandToolContext } from "./extension.ts";
 export function registerMainDomainTools(pi: ExtensionAPI, toolContext: FormicandToolContext) {
-  const { taskId, taskWorkspace, projectDirectory } = toolContext;
+  const { taskId, taskWorkspace } = toolContext;
   registerCoordinationTools(pi, toolContext);
   registerAgentTools(pi, toolContext);
   const setupTools = [...registerSkillTools(pi, toolContext), ...registerMcpTools(pi, toolContext)];
@@ -38,7 +37,6 @@ export function registerMainDomainTools(pi: ExtensionAPI, toolContext: Formicand
   registerWorkspaceTools(pi, toolContext);
   const cuaBridge = createCuaDispatcher(pi);
   registerImageTools(cuaBridge.capturePi, toolContext);
-  registerSearchTools(pi, projectDirectory);
   // Read at every call: the search setting can change between turns.
   registerWebSearchTools(
     pi,
