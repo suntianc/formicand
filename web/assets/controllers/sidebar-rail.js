@@ -145,7 +145,7 @@ export function createSidebarRail({
     more.title = ui("更多");
     if (!showing) {
       menu.close();
-      hideBubble();
+      dropBubble();
     }
     placeRail();
   }
@@ -227,6 +227,16 @@ export function createSidebarRail({
     grip.classList.replace("is-out", "is-in");
     bubbleSide = null;
   }
+  /** The rail is going away: the bubble goes with it, without popping. */
+  function dropBubble() {
+    clearTimeout(linger);
+    grip.classList.remove("is-out", "is-in");
+    bubbleSide = null;
+  }
+  // Popped, it is done: left on, the pop would play again whenever the rail reappears.
+  grip.addEventListener("animationend", (event) => {
+    if (event.target === grip && event.animationName === "rail-bubble-pop") grip.classList.remove("is-in");
+  });
   const leaveBubble = () => {
     clearTimeout(linger);
     linger = setTimeout(hideBubble, BUBBLE_LINGER);

@@ -135,6 +135,54 @@ test("a rail list taller than the room below its entry rises and stays inside th
   }
 });
 
+test("the rail's bubble pops once, mirrored below the rail, and not again when the rail comes back", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.goto(dashboard.base);
+    const toggle = page.locator("#sidebar-toggle");
+    const sidebar = page.locator("#conversation-sidebar");
+    const grip = page.locator("#rail-grip");
+    const playing = () => grip.evaluate((node) => node.getAnimations({ subtree: true }).length);
+    const toBottom = async () => {
+      const rail = await sidebar.boundingBox();
+      await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height + 10);
+      await expect(grip).toHaveClass(/is-out/);
+    };
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // Below the rail the drops fly the mirror way of those above it.
+    await toBottom();
+    await expect(grip).toHaveAttribute("data-side", "bottom");
+    expect(await grip.evaluate((node) => getComputedStyle(node, "::before").transform)).toBe(
+      "matrix(1, 0, 0, -1, 0, 0)"
+    );
+    await page.mouse.move(700, 400);
+    await expect(grip).toHaveClass(/is-in/);
+    // Popped, it is done.
+    await expect(grip).not.toHaveClass(/is-in/);
+    await expect.poll(playing).toBe(0);
+
+    // Opening the sidebar and folding it again shows no pop, whether the bubble
+    // had popped before or was out when the sidebar opened.
+    for (const out of [false, true]) {
+      if (out) await toBottom();
+      await page.evaluate(() => document.querySelector("#sidebar-toggle").click());
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(grip).not.toHaveClass(/is-(in|out)/);
+      await page.evaluate(() => document.querySelector("#sidebar-toggle").click());
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(grip).not.toHaveClass(/is-in/);
+      expect(await playing()).toBe(0);
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("the sidebar toggle collapses the sidebar on a wide window and remembers it", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {

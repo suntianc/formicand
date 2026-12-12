@@ -456,6 +456,10 @@ html[data-theme] .conversation-sidebar :is(.rail-item, .rail-grip) {
   html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip.is-in::before {
     animation: rail-bubble-drops 320ms linear;
   }
+  /* Below the rail the drops fly the mirror way: off and down becomes off and up. */
+  html[data-theme] body.sidebar-collapsed .conversation-sidebar > .rail-grip[data-side="bottom"]::before {
+    transform: scaleY(-1);
+  }
 
   /* The owner's order (set by sidebar-rail.js) and the entries they unpinned. */
   html[data-theme] body.sidebar-collapsed #new-conversation {
