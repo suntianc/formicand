@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f7f4" />
+    <title>Formicand — Intelligence in concert.</title>
+    <meta
+      name="description"
+      content="本地优先的多智能体工作台。多个 Agent 分工编写与审查代码，常驻个人助手 Queen 随时接续工作。"
+    />
+    <link rel="icon" href="./assets/formicand-logo.png" />
+    <link rel="stylesheet" href="./home.css" />
+    <script src="./assets/vendor/three-0.180.0.min.js" defer></script>
+    <script src="./kinetic.js" defer></script>
+    <script src="./app.js?v=4" defer></script>
+  </head>
+  <body>
+    <svg width="0" height="0" class="symbols" aria-hidden="true">
+      <defs>
+        <symbol id="logo" viewBox="0 0 84 84">
+          <g fill="currentColor">
+            <circle cx="16" cy="16" r="9.6" />
+            <circle cx="34.5" cy="34.5" r="14.3" />
+            <circle cx="60.5" cy="60.5" r="20.4" />
+            <circle cx="56" cy="6" r="5.3" />
+            <circle cx="6" cy="56" r="5.3" />
+          </g>
+          <path
+            d="M28 13 48 8M52 12 46 20M21 43 12 51M13 56 37 58"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3.7"
+          />
+        </symbol>
+        <symbol id="download" viewBox="0 0 24 24">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+        </symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7" /></symbol>
+        <symbol id="link" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+        <symbol id="next" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7" /></symbol>
+        <symbol id="drag" viewBox="0 0 24 24">
+          <path
+            d="M8 7.4C4.5 8.1 2 9.8 2 12c0 2.9 4.4 5.2 10 5.2S22 14.9 22 12c0-2.2-2.5-4-6.2-4.7M5.6 4.5l3 2.6-2.1 3.1"
+          />
+          <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+        </symbol>
+        <symbol id="expand" viewBox="0 0 24 24">
+          <path d="M14 4h6v6M4 14v6h6M20 4l-6.5 6.5M4 20l6.5-6.5" />
+        </symbol>
+        <symbol id="pause" viewBox="0 0 24 24">
+          <path d="M8 6v12M16 6v12" stroke-width="3.6" stroke-linecap="butt" />
+        </symbol>
+        <symbol id="play" viewBox="0 0 24 24">
+          <path
+            d="M6 4.8a.9.9 0 0 1 1.4-.75L19 11.2q1 .8 0 1.6L7.4 19.95A.9.9 0 0 1 6 19.2Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></symbol>
+        <symbol id="menu" viewBox="0 0 24 24"><path d="M2 8h20M2 16h20" /></symbol>
+        <symbol id="repo" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.8-.25.8-.56v-2.2c-3.25.7-3.94-1.37-3.94-1.37-.53-1.35-1.3-1.7-1.3-1.7-1.06-.73.08-.72.08-.72 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.27 3.4.97.1-.75.4-1.27.73-1.56-2.59-.3-5.31-1.29-5.31-5.75 0-1.27.45-2.3 1.2-3.12-.12-.29-.52-1.47.11-3.08 0 0 .98-.31 3.21 1.19a11.13 11.13 0 0 1 5.82 0c2.22-1.5 3.2-1.19 3.2-1.19.64 1.61.24 2.79.12 3.08.74.82 1.19 1.85 1.19 3.12 0 4.48-2.73 5.45-5.33 5.74.42.36.8 1.07.8 2.16v3.23c0 .31.21.67.81.55A11.6 11.6 0 0 0 12 .7Z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <header id="topbar">
+      <div class="bar wrap">
+        <a class="brand" href="#home" aria-label="Formicand 首页"><i data-icon="logo"></i>Formicand</a>
+        <nav aria-label="主导航" id="nav">
+          <a href="#team">团队协作</a><a href="#queen">Queen</a><a href="#workspace">工作空间</a
+          ><a
+            href="https://github.com/suntianc/formicand/blob/main/docs/README.md"
+            target="_blank"
+            rel="noopener"
+            >文档<i data-icon="link"></i
+          ></a>
+        </nav>
+        <div class="navend">
+          <a
+            href="https://github.com/suntianc/formicand"
+            class="git"
+            aria-label="Formicand GitHub"
+            target="_blank"
+            rel="noopener"
+            ><i data-icon="repo"></i>GitHub</a
+          >
+          <a class="black small" href="#get">下载<i data-icon="download"></i></a>
+          <button aria-label="展开菜单" class="menu" aria-controls="nav" aria-expanded="false">
+            <i data-icon="menu"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section id="story">
+        <div class="anchor" id="home"></div>
+        <div class="anchor" id="team"></div>
+        <div class="anchor" id="queen"></div>
+        <div class="stage">
+          <div class="surface wrap">
+            <div class="model" id="model">
+              <div class="ground"></div>
+              <img class="backup" alt="" src="./assets/motion/overview.webp" />
+              <canvas
+                id="scene"
+                role="img"
+                aria-label="由五个节点与 156 枚金属叶片组成的 Formicand 动态装置，可拖动旋转"
+                tabindex="0"
+              ></canvas>
+            </div>
+            <div class="stories">
+              <article class="panel first is-active" aria-label="Formicand 介绍">
+                <div class="kicker"><b></b>本地优先的多智能体工作台</div>
+                <h1 lang="en">
+                  Intelligence<br /><em>in concert<span>.</span></em>
+                </h1>
+                <p class="intro">
+                  多个智能体在本机分工开发、独立审查。<br class="wide" />日常事务，随时交给常驻助手 Queen。
+                </p>
+                <div class="actions">
+                  <a class="black big" href="#get"><i data-icon="download"></i>下载 Formicand</a
+                  ><button class="movie" id="watch">
+                    <span class="round"><i data-icon="play"></i></span>观看短片 <small>00:24</small>
+                  </button>
+                </div>
+              </article>
+              <article class="panel second" inert aria-label="编码协作">
+                <div class="kicker"><b></b>编码工作空间</div>
+                <h2>一次需求，<br />三种<em>分工。</em></h2>
+                <p class="ask">“把 CSV 导出改成流式，支持中途取消。”</p>
+                <div class="roles" role="group" aria-label="切换角色">
+                  <button aria-pressed="true">Main</button><button aria-pressed="false">Executor</button
+                  ><button aria-pressed="false">Reviewer</button>
+                </div>
+                <div class="task" aria-live="polite">
+                  <strong>拆分需求</strong>
+                  <p>分别为流式导出、取消清理和回归测试建一张任务票，写清验收条件。</p>
+                </div>
+              </article>
+              <article class="panel third" inert aria-label="个人助手 Queen">
+                <div class="kicker"><b></b>常驻个人助手</div>
+                <h2 lang="en">Queen<span>.</span></h2>
+                <p>
+                  换台电脑，接着聊。Queen 随时帮你检索网页、操作桌面，<br
+                    class="wide"
+                  />还能把回答做成可以直接调整的图表。
+                </p>
+                <div class="calc">
+                  <div class="calc-row">
+                    <label for="nights"
+                      >出差预算 <span>·</span> <output id="days" for="nights">3 晚</output></label
+                    ><strong id="amount">¥1,620</strong>
+                  </div>
+                  <input id="nights" type="range" min="1" max="7" value="3" aria-label="住宿晚数" />
+                  <div class="calc-row muted">
+                    <span>交通 ¥360　住宿 ¥420 / 晚</span
+                    ><a
+                      href="https://github.com/suntianc/formicand/blob/main/README.zh-CN.md#formicand-queen"
+                      target="_blank"
+                      rel="noopener"
+                      >了解 Queen<i data-icon="link"></i
+                    ></a>
+                  </div>
+                </div>
+              </article>
+            </div>
+            <div class="rail">
+              <button class="explore">
+                <span class="circle"><i data-icon="down"></i></span><span id="railLabel">向下探索</span>
+              </button>
+              <div class="indices" aria-label="场景导航">
+                <span class="num" id="idx">01</span>
+                <div class="tracks">
+                  <a href="#home" aria-label="总览" class="on"></a><a href="#team" aria-label="协作"></a
+                  ><a href="#queen" aria-label="Queen"></a>
+                </div>
+                <span class="num faded">03</span>
+              </div>
+              <div class="tools">
+                <span class="rotate"><i data-icon="drag"></i>拖动旋转</span
+                ><button class="circle" id="motion" aria-label="暂停动画" title="暂停动画">
+                  <i data-icon="pause"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="workspace" class="workspace">
+        <div class="wrap">
+          <div class="workspace-head">
+            <div>
+              <div class="kicker"><b></b>桌面客户端</div>
+              <h2>每一步，都看得见<span>。</span></h2>
+            </div>
+            <div class="switch" role="group" aria-label="切换产品截图">
+              <button aria-pressed="true">编码工作空间</button><button aria-pressed="false">项目观测</button
+              ><button aria-pressed="false">Queen</button>
+            </div>
+          </div>
+          <div class="window">
+            <button class="preview" aria-label="放大查看产品截图">
+              <img
+                src="./assets/screenshots/workspace-zh.png"
+                width="2880"
+                height="1720"
+                loading="lazy"
+                decoding="async"
+                alt="编码工作空间与需求进度面板"
+              /><img
+                src="./assets/screenshots/observe-overview-zh.png"
+                width="2880"
+                height="1720"
+                loading="lazy"
+                decoding="async"
+                alt="项目观测与实时进度看板"
+                hidden
+              /><img
+                src="./assets/screenshots/queen-zh.png"
+                width="2880"
+                height="1720"
+                loading="lazy"
+                decoding="async"
+                alt="Queen 的交互式估算卡片和来源"
+                hidden
+              /><span class="circle"><i data-icon="expand"></i></span>
+            </button>
+          </div>
+          <div class="caption">
+            <p aria-live="polite" id="caption">在同一个窗口对话、核对交付进度，查看每一处代码改动。</p>
+            <div class="stepper">
+              <button aria-label="上一张" class="circle"><i data-icon="next"></i></button
+              ><button aria-label="下一张" class="circle"><i data-icon="next"></i></button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="models wrap" id="providers">
+        <div class="mh">
+          <h2>模型，你来选。</h2>
+          <p>
+            接入你常用的服务，或连接支持流式响应和工具调用的本地模型。<a
+              href="https://github.com/suntianc/formicand/blob/main/README.zh-CN.md#配置"
+              target="_blank"
+              rel="noopener"
+              >查看配置<i data-icon="link"></i
+            ></a>
+          </p>
+        </div>
+        <div class="providers">
+          <span><img src="./assets/providers/light/openai.png" alt="" />OpenAI</span>
+          <span><img src="./assets/providers/light/anthropic.png" alt="" />Anthropic</span>
+          <span><img src="./assets/providers/light/deepseek.png" alt="" />DeepSeek</span>
+          <span><img src="./assets/providers/light/gemini.png" alt="" />Gemini</span>
+          <span><img src="./assets/providers/light/ollama.png" alt="" />Ollama</span>
+        </div>
+      </section>
+      <section id="get">
+        <div class="wrap">
+          <div class="getintro">
+            <div class="kicker"><b></b>下载 Formicand</div>
+            <h2>在你的电脑上<br />开始<span>。</span></h2>
+            <a
+              class="textlink"
+              href="https://github.com/suntianc/formicand/blob/main/README.zh-CN.md#上手"
+              target="_blank"
+              rel="noopener"
+              >安装指南<i data-icon="link"></i
+            ></a>
+          </div>
+          <div class="platforms">
+            <a href="https://github.com/suntianc/formicand/releases" target="_blank" rel="noopener"
+              ><div>
+                <strong>macOS</strong><span>14+ · Apple Silicon</span
+                ><small>公开 Beta · 自签名，未经 Apple 公证</small>
+              </div>
+              <span>DMG <i data-icon="link"></i></span
+            ></a>
+            <a href="https://github.com/suntianc/formicand/releases" target="_blank" rel="noopener"
+              ><div><strong>Windows</strong><span>10 / 11 · x64</span><small>测试版 · 未签名</small></div>
+              <span>EXE <i data-icon="link"></i></span
+            ></a>
+            <a href="https://github.com/suntianc/formicand/releases" target="_blank" rel="noopener"
+              ><div><strong>Linux</strong><span>x64</span><small>实验性测试版</small></div>
+              <span>AppImage <i data-icon="link"></i></span
+            ></a>
+            <p>前往 GitHub Releases 选择对应的安装包。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a href="#home" class="brand"><i data-icon="logo"></i>Formicand</a>
+      <div>
+        <a href="https://github.com/suntianc/formicand" target="_blank" rel="noopener">GitHub</a
+        ><a
+          href="https://github.com/suntianc/formicand/blob/main/docs/README.md"
+          target="_blank"
+          rel="noopener"
+          >文档</a
+        ><a href="https://github.com/suntianc/formicand/issues" target="_blank" rel="noopener">反馈问题</a
+        ><a href="https://github.com/suntianc/formicand/blob/main/LICENSE" target="_blank" rel="noopener"
+          >MIT</a
+        >
+      </div>
+      <a class="circle" href="#home" aria-label="返回顶部"><i data-icon="down"></i></a>
+    </footer>
+    <dialog id="lightbox" aria-label="产品预览">
+      <div class="modalwrap">
+        <button class="dismiss circle" aria-label="关闭"><i data-icon="close"></i></button
+        ><video
+          data-src="./assets/motion/formicand.mp4"
+          controls
+          playsinline
+          preload="none"
+          aria-label="Formicand 产品短片，24 秒"
+        ></video>
+        <div class="fullshot" hidden>
+          <img alt="" /><button aria-label="放大或缩小" class="circle"><i data-icon="expand"></i></button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>
