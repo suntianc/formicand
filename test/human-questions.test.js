@@ -53,6 +53,16 @@ test("the Dashboard and the transcript agree on the shape of a resumed answer", 
   );
 });
 
+test("a ticket card left unanswered before the v17 upgrade is answered as a plain question", () => {
+  const request = {
+    question: "确认这组票？",
+    options: ["确认", "拒绝"],
+    proposal: { kind: "ticket", tickets: [] }
+  };
+  assert.equal(humanAnswer(request, { parts: [{ choices: [0] }] }), "确认");
+  assert.doesNotMatch(renderHumanQuestion(request, { parts: [{ choices: [0] }] }), /type="submit" disabled/);
+});
+
 test("questions allow an explicit option, free text or a supplemented option, without preselecting a decision", () => {
   const question = { question: "选择报告格式", options: ["Markdown", "PDF"] };
   const answer = (choices, text = "") => humanAnswer(question, { parts: [{ choices, text }] });

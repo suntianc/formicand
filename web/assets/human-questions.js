@@ -50,13 +50,16 @@ function partAnswer(question, part = {}) {
   return choice && text ? ui`${choice}\n\n补充说明：${text}` : choice || text;
 }
 
+const PROPOSAL_KINDS = new Set(["agent", "skill", "skill_removal", "mcp", "mcp_removal"]);
+
 /**
  * The one answer a request gets: a proposal's typed change, or every
  * question's choices and words, numbered when there are several. Empty until
  * each question has an answer.
  */
 export function humanAnswer(request, draft = {}) {
-  if (request.proposal) return String(draft.text || "").trim();
+  // A card of a retired proposal kind (tickets before v17) is shown and answered as a plain question.
+  if (PROPOSAL_KINDS.has(request.proposal?.kind)) return String(draft.text || "").trim();
   const questions = questionsOf(request);
   const answers = questions.map((question, index) => partAnswer(question, draft.parts?.[index]));
   if (answers.some((answer) => !answer)) return "";

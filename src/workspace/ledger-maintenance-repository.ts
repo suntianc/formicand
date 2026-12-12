@@ -180,8 +180,8 @@ export class LedgerMaintenanceRepository {
 
   /**
    * Fold `from` into `into`: its developments, board cards, merges,
-   * deliveries, history, references and aliases move over,
-   * and `into` takes the summary Main wrote for both. Then `from` is
+   * deliveries, history, references and aliases move over, its title becomes
+   * an alias, and `into` takes the summary Main wrote for both. Then `from` is
    * deleted; no record of work is lost, only the duplicate requirement.
    */
   async mergeRequirements(projectIdValue: unknown, input: RequirementMerge): Promise<RequirementDetail> {
@@ -256,7 +256,10 @@ export class LedgerMaintenanceRepository {
         text.toLowerCase()
       )
     );
-    const moved = aliases.get(fromId) ?? [];
+    const moved: RequirementAlias[] = [
+      { alias: from.title, createdAt: timestamp },
+      ...(aliases.get(fromId) ?? [])
+    ];
     await this.transaction.execute(
       "DELETE FROM project_data_requirement_aliases WHERE project_id = ? AND requirement_id = ?",
       [projectId, fromId]

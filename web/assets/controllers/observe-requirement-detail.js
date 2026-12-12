@@ -82,7 +82,7 @@ function reviewSection(row, unfolded) {
   const items = findings.map((finding) =>
     finding.blocking === false
       ? item("suggestion", finding.title, "建议", finding.location)
-      : item("open", finding.title, "待处理", finding.location)
+      : item("open", finding.title, "必须修", finding.location)
   );
   const counts = [review.verdict?.summary].filter(Boolean);
   const open = unfolded.has("review");

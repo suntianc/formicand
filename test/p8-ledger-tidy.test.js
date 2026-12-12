@@ -341,8 +341,8 @@ test("merging moves everything to the feature that stays and deletes the duplica
   assert.equal(merged.summary, "export 输出 CSV。表头行固定在第一行。");
   assert.equal(merged.revision, into.revision + 1);
   assert.equal(merged.revisions.at(-1).note, `并入 ${from.requirementId}`);
-  // Only existing aliases move. The old title remains in history.
-  assert.deepEqual(merged.aliases.map((alias) => alias.alias).sort(), ["导出", "表头"].sort());
+  // The duplicate's title joins its aliases; a name both had is kept once.
+  assert.deepEqual(merged.aliases.map((alias) => alias.alias).sort(), ["CSV 列", "导出", "表头"].sort());
   assert.deepEqual(
     merged.history.map((entry) => entry.text),
     [fromWithHistory.history[0].text, "合并了重复的需求「CSV 列」"]

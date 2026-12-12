@@ -8,9 +8,16 @@ interface MissingPaths {
   revision: number;
 }
 
-/** One pass per local project binding. Never run Git on a directory supplied by a remote backend. */
+/**
+ * One background pass per local project binding. Never run Git on a directory supplied by a remote backend.
+ * Opening a project does not wait for it: a failed pass is logged and retried at the next opening.
+ */
 export class MergePathBackfill {
   private readonly passes = new Map<string, Promise<void>>();
+  /** Resolves when every pass started so far has finished; for tests and shutdown. */
+  settled() {
+    return Promise.all(this.passes.values()).then(() => undefined);
+  }
   open(
     service: ProjectDataGateway,
     projectId: string,
@@ -23,7 +30,9 @@ export class MergePathBackfill {
     if (running) return running;
     const pass = this.fill(service, projectId, directory, backendId, missing).catch((error: unknown) => {
       this.passes.delete(key);
-      throw error;
+      console.error(
+        `[formicand] 合入改动文件补录失败，下次打开项目重试 ${projectId}：${error instanceof Error ? error.message : String(error)}`
+      );
     });
     this.passes.set(key, pass);
     return pass;

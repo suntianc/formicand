@@ -308,13 +308,15 @@ test("SQLite 17 to 18 backfills by the first parent once, including deleted and 
   const next = new ProjectDataRuntime(options);
   deferCleanup(t, () => next.close());
   const service = await next.service();
-  const bind = (projectDirectory) =>
-    service.ensureProject({
+  const bind = async (projectDirectory) => {
+    await service.ensureProject({
       projectId: project,
       projectName: "项目",
       backendId: "backend",
       projectDirectory
     });
+    await service.mergePathsSettled();
+  };
   assert.equal(service.description.schemaVersion, 18);
   await bind(join(dataRoot, "gone"));
   assert.equal((await service.getMerge(project, "merge")).changedPaths, undefined);

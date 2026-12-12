@@ -196,7 +196,7 @@ export class RemoteProjectDataService implements ProjectDataGateway {
     });
     const project = result.project as ProjectIdentity;
     if (!options?.bindingOnly)
-      await this.backfill.open(
+      void this.backfill.open(
         this,
         ledgerProjectId(input.projectId),
         ledgerProjectDirectory(input.projectDirectory),

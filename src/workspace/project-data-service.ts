@@ -87,10 +87,13 @@ export class ProjectDataService implements ProjectDataGateway {
   ) {
     const project = await this.transaction((repository) => repository.ensureProject(input));
     if (!options?.bindingOnly)
-      await this.backfill.open(this, project.projectId, project.projectDirectory, input.backendId, () =>
+      void this.backfill.open(this, project.projectId, project.projectDirectory, input.backendId, () =>
         this.transaction((repository) => repository.missingMergePaths(project.projectId), "read")
       );
     return project;
+  }
+  mergePathsSettled() {
+    return this.backfill.settled();
   }
   releaseProject(projectId: unknown, backendId: string) {
     return this.transaction((repository) => repository.releaseProject(projectId, backendId));
@@ -394,8 +397,9 @@ export class ProjectDataService implements ProjectDataGateway {
     return restoreProjectData(this.database, this.description, path);
   }
 
-  close(): Promise<void> {
-    return this.database.close();
+  async close(): Promise<void> {
+    await this.backfill.settled();
+    await this.database.close();
   }
 }
 

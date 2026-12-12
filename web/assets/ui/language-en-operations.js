@@ -566,6 +566,7 @@ export default {
   独立审查通过: "Independent review passed",
   候选已变化: "Candidate changed",
   待处理: "Open",
+  必须修: "Must fix",
   已声明修复: "Fix claimed",
   已修复: "Fixed",
   已驳回: "Dismissed",
