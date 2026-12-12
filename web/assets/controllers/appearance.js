@@ -22,17 +22,58 @@
   let revision = 0;
   let hostRevision = 0;
   let confirmedPreference = preference;
+  // The theme change in flight; the native material stays hidden until it ends.
+  let sweep;
   function paintMaterial() {
-    // Use the painted backdrop when the host provides no native material.
+    // Use the painted backdrop when the host provides no native material, and
+    // during a theme change: the host repaints its material at once, which
+    // would show through the old theme's snapshot.
     document.documentElement.dataset.windowMaterial =
-      materialAvailable && materialPreference === "on" ? windowMaterial : "none";
+      materialAvailable && materialPreference === "on" && !sweep ? windowMaterial : "none";
     const toggle = document.querySelector("#window-material-toggle");
     if (toggle) toggle.setAttribute("aria-checked", String(materialAvailable && materialPreference === "on"));
     const row = document.querySelector("#window-material-row");
     if (row) row.hidden = !materialAvailable;
   }
-  function paint() {
-    effective = preference === "system" ? (hostEffective ?? (media.matches ? "dark" : "light")) : preference;
+  const resolved = () =>
+    preference === "system" ? (hostEffective ?? (media.matches ? "dark" : "light")) : preference;
+  function reducedMotion() {
+    const choice = document.documentElement.dataset.reducedMotion;
+    if (choice === "reduce") return true;
+    if (choice === "off") return false;
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  /**
+   * Paint the preference. With `animate`, a change of light or dark spreads
+   * from the top-left corner over a snapshot of the old theme (a short fade
+   * when motion is reduced); a hidden page or one still loading changes at once.
+   */
+  function paint(animate = false) {
+    const root = document.documentElement;
+    if (
+      !animate ||
+      resolved() === effective ||
+      typeof document.startViewTransition !== "function" ||
+      document.visibilityState !== "visible" ||
+      document.readyState === "loading"
+    ) {
+      render();
+      return;
+    }
+    root.dataset.themeSweep = reducedMotion() ? "fade" : "arc";
+    // A newer change takes over the overlay, so only the last one cleans up.
+    const transition = document.startViewTransition(render);
+    sweep = transition;
+    paintMaterial();
+    void transition.finished.then(() => {
+      if (sweep !== transition) return;
+      sweep = undefined;
+      delete root.dataset.themeSweep;
+      paintMaterial();
+    });
+  }
+  function render() {
+    effective = resolved();
     document.documentElement.dataset.appearance = preference;
     document.documentElement.dataset.theme = effective;
     paintMaterial();
@@ -53,19 +94,19 @@
       hostEffective = validTheme(value.effective) ? value.effective : undefined;
       if (!pending) {
         preference = value.preference;
-        paint();
-      } else if (preference === "system" && value.preference === "system") paint();
+        paint(true);
+      } else if (preference === "system" && value.preference === "system") paint(true);
     }
   });
   media.addEventListener("change", () => {
-    if (preference === "system") paint();
+    if (preference === "system") paint(true);
   });
   async function choose(next) {
     if (!valid(next)) return;
     const currentRevision = ++revision;
     pending++;
     preference = next;
-    paint();
+    paint(true);
     const status = document.querySelector("#appearance-status");
     try {
       const beforeSave = hostRevision;
@@ -77,14 +118,14 @@
       }
       if (currentRevision === revision) {
         preference = confirmedPreference;
-        paint();
+        paint(true);
       }
       if (currentRevision === revision && status) status.textContent = "";
       // eslint-disable-next-line no-restricted-syntax -- the host can reject a preference write; the status line reports it and the previous preference is restored
     } catch {
       if (currentRevision === revision) {
         preference = confirmedPreference;
-        paint();
+        paint(true);
       }
       if (currentRevision === revision && status)
         status.textContent = "外观偏好无法保存，请检查本机存储空间。";

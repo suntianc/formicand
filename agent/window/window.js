@@ -14,6 +14,31 @@ if (window.chrome?.webview) {
   window.formicandScrollbars.revealScrollbarsWhileScrolling();
 }
 
+// The window follows the system theme. Once `data-scheme` is set the colours
+// follow it, so a system change spreads from the top-left corner over a
+// snapshot of the old theme (theme-sweep.css), or fades in with reduced motion.
+const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+const applyScheme = () => {
+  document.documentElement.dataset.scheme = darkScheme.matches ? "dark" : "light";
+};
+let schemeSweep;
+applyScheme();
+darkScheme.addEventListener("change", () => {
+  const root = document.documentElement;
+  if (typeof document.startViewTransition !== "function" || document.visibilityState !== "visible") {
+    applyScheme();
+    return;
+  }
+  root.dataset.themeSweep = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "fade" : "arc";
+  const transition = document.startViewTransition(applyScheme);
+  schemeSweep = transition;
+  void transition.finished.then(() => {
+    if (schemeSweep !== transition) return;
+    schemeSweep = undefined;
+    delete root.dataset.themeSweep;
+  });
+});
+
 const STORE_NAMES = {
   keychain: "系统钥匙串",
   windows: "Windows 数据保护",
