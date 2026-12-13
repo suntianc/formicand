@@ -683,6 +683,7 @@ if (owner)
         getWindow: () => mainWindow,
         getDashboardUrl: () => selectedBackend?.url || backend?.url
       });
+      // Before prepareDesktopData: a missing data version tells the appearance this is a new install.
       await appearance.load();
       appearance.register();
       language = createLanguageHost({

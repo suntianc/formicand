@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 const { createAppearanceHost } = createRequire(import.meta.url)("../desktop/appearance.cjs");
+const { desktopPaths, prepareDesktopData } = createRequire(import.meta.url)("../desktop/paths.cjs");
 
 function nativeAppearance(systemDark = false) {
   let source = "system";
@@ -170,17 +171,39 @@ test("invalid or unreadable appearance preferences follow system without blockin
   }
 });
 
+/** One launch in startup order: the appearance loads, then the data version is recorded. */
+async function launch(root, version) {
+  const { nativeTheme, calls } = nativeAppearance(true);
+  const host = createAppearanceHost({ userData: root, nativeTheme });
+  await host.load();
+  await prepareDesktopData(desktopPaths("/app", root, {}), version);
+  return { calls, snapshot: host.snapshot() };
+}
+
+test("a new install keeps its light start on later launches and updates", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-new-"));
+  try {
+    for (const version of ["1.0.0", "1.0.0", "1.1.0"]) {
+      const { calls, snapshot } = await launch(root, version);
+      assert.deepEqual(calls, ["light"]);
+      assert.deepEqual(snapshot, { preference: "light", effective: "light" });
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("an earlier install that never chose an appearance keeps following the system after an update", async () => {
-  const { writeFile } = await import("node:fs/promises");
   const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-update-"));
   try {
-    // Every earlier launch recorded the data version before this one loads the appearance.
-    await writeFile(path.join(root, "data-version.json"), JSON.stringify({ formatVersion: 1 }) + "\n");
-    const { nativeTheme, calls } = nativeAppearance(true);
-    const host = createAppearanceHost({ userData: root, nativeTheme });
-    await host.load();
-    assert.deepEqual(calls, ["system"]);
-    assert.deepEqual(host.snapshot(), { preference: "system", effective: "dark" });
+    // A release before the light start recorded its data version and no preference.
+    await prepareDesktopData(desktopPaths("/app", root, {}), "0.1.0");
+    for (const version of ["1.0.0", "1.0.0"]) {
+      const { calls, snapshot } = await launch(root, version);
+      assert.deepEqual(calls, ["system"]);
+      assert.deepEqual(snapshot, { preference: "system", effective: "dark" });
+    }
+    await assert.rejects(readFile(path.join(root, "appearance.json")), { code: "ENOENT" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
