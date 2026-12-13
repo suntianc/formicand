@@ -632,13 +632,16 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await work.click();
     await expect(sidebar.locator(".pa-heading")).not.toHaveAttribute("aria-current", "page");
 
-    // Settings: a menu of Queen's pages; the avatar and instructions first.
+    // Settings: a menu of Queen's pages, opening on the first one.
     await sidebar.locator(".pa-heading").hover();
     await sidebar.getByRole("button", { name: "Queen 设置" }).click();
     const settings = page.locator('[data-settings-panel="personal-agent"]');
     await expect(page.locator('[data-settings-section="personal-agent"]')).toHaveText("Queen");
     const menu = settings.getByRole("navigation", { name: "Queen 设置" });
     const detail = settings.locator("[data-pa-detail]");
+    await expect(menu.getByRole("button").first()).toHaveAccessibleName(/^模型/);
+    await expect(menu.getByRole("button", { name: /^模型/ })).toHaveAttribute("aria-current", "true");
+    await menu.getByRole("button", { name: /^个性化/ }).click();
     await expect(menu.getByRole("button", { name: /^个性化/ })).toHaveAttribute("aria-current", "true");
     await detail.locator(".pa-avatar-field summary").click();
     const logo = page.locator('[data-settings-section="personal-agent"] img');
@@ -772,6 +775,11 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(banner).toContainText("Queen 需要升级");
     await expect(banner).toContainText("它不能自己升级");
     await expect(conversation.locator(".chat-message")).toHaveCount(0);
+    await banner.getByRole("button", { name: "查看" }).click();
+    await expect(menu.getByRole("button", { name: /^版本/ })).toHaveAttribute("aria-current", "true");
+    await page.locator("#settings-back").click();
+    await sidebar.locator(".pa-heading").click();
+    await expect(banner).toContainText("Queen 需要升级");
 
     // Upgrading it from here: the banner follows the Agent through its restart and says how it went.
     const offered = {
