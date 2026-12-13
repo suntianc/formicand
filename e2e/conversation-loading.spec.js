@@ -14,6 +14,9 @@ test("opening a conversation shows a skeleton until its history lands", async ({
     await page.locator('.conversation-item[data-task="first"]').click();
     const welcome = page.locator("#conversation .welcome-empty");
     await expect(welcome).toBeVisible();
+    const art = welcome.locator(".welcome-art");
+    await expect.poll(() => art.evaluate((node) => node.naturalWidth)).toBeGreaterThan(350);
+    await expect(welcome).toContainText("从一个想法开始。");
 
     let release;
     const held = new Promise((resolve) => (release = resolve));

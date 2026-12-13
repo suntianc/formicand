@@ -1,60 +1,256 @@
-/* Every settings page opens with the same header (P4.9 设置页标题): 64px tall,
-   28px side gutters and a hairline under it; the title keeps its place and
-   size from page to page, then scope, then the page's buttons on the right.
-   The header stays put and only the page body under it scrolls, so it needs no
-   fill of its own on the translucent panel. Setting rows sit in a centred
-   720px column; card pages use the full width. */
-.settings-content {
-  justify-content: stretch;
+/* The outer panel owns the title origin. Only the content below it scrolls.
+   Keep a physical gutter even when the OS overlays scrollbars on the content. */
+.settings-page-title {
+  flex: none;
+  margin: 0;
+  color: var(--color-text);
+  font: 600 clamp(22px, 2.1vw, 29px) / 42px var(--ui-font);
+  letter-spacing: -0.45px;
+}
+.settings-intro,
+.settings-panel > .settings-title-row,
+.skill-head,
+.model-settings-head {
+  flex: none;
+  margin: 0;
   padding: 0;
 }
-.settings-column {
-  gap: 0;
-  width: 100%;
-  height: 100%;
-}
-.settings-content:has(> .settings-column > .settings-panel:not([hidden]) > .settings-panel-body) {
-  overflow: hidden;
-}
-.settings-panel:has(> .settings-panel-body) {
-  flex: 1 1 auto;
-  gap: 0;
-  min-height: 0;
-}
-.settings-panel-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding-bottom: 48px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.settings-panel > :is(.settings-page-title, .settings-title-row),
+.settings-panel > .settings-title-row,
 .skill-head,
 .model-settings-head {
   display: flex;
-  flex: none;
   align-items: center;
   gap: 12px;
-  height: 64px;
-  margin: 0;
-  padding: 0 28px;
-  border-bottom: 1px solid var(--color-line);
 }
-.settings-page-title,
-.settings-panel.is-large .settings-page-title {
-  font: 600 20px/1.3 var(--ui-font);
+.settings-panel > :is(.settings-panel-body, .pa-settings-body, .pa-settings-plain) {
+  min-height: 0;
+  margin-inline-end: calc(-1 * var(--settings-scroll-gap));
+  padding-inline-end: var(--settings-scroll-gap);
+  padding-bottom: 36px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.settings-panel-body {
+  flex: 1 1 auto;
 }
 .settings-panel-body > * {
-  width: min(720px, calc(100% - 56px));
-  margin: 36px auto 0;
-}
-.settings-panel.is-cards .settings-panel-body > * {
-  width: calc(100% - 56px);
+  margin: 36px 0 0;
 }
 .settings-panel.is-cards .settings-panel-body > .settings-group + .settings-group {
   margin-top: 32px;
 }
-
+.settings-intro p {
+  margin: 18px 0 0 1px;
+  color: var(--color-text-3);
+  font: 400 15px/22px var(--ui-font);
+}
+.settings-panel-body > .settings-group {
+  gap: 19px;
+}
+.settings-panel-body > .settings-group > .settings-rows:not(.about-card) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.settings-panel-body
+  > .settings-group
+  > .settings-rows
+  > :is(.settings-row, .profile-setting, .computer-setting) {
+  border-top: 1px solid var(--color-line);
+}
+.settings-panel-body
+  > .settings-group
+  > .settings-rows
+  > :is(.settings-row, .profile-setting, .computer-setting > summary) {
+  min-height: 68px;
+  padding: 12px 2px;
+}
+.settings-panel-body .settings-row-label {
+  font-weight: 500;
+}
+.settings-panel-body > .settings-group:has(> .settings-rows > #window-material-row[hidden]:only-child) {
+  display: none;
+}
+/* Live theme previews keep a fixed palette while the surrounding controls react. */
+.settings-panel-body > .appearance-gallery {
+  margin-top: 48px;
+  gap: 31px;
+}
+.appearance-gallery .settings-group-title {
+  font-size: 17px;
+  line-height: 25px;
+}
+.theme-choices {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.32vw, 19px);
+}
+.theme-choices button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 17px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-2);
+  font: 500 14px/20px var(--ui-font);
+  cursor: pointer;
+}
+.theme-preview {
+  --sample-side: #0d0d0d;
+  --sample-body: #161719;
+  --sample-composer: #2c2d30;
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 272/131;
+  border-radius: 12px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--sample-body);
+  overflow: hidden;
+}
+[data-appearance-value="system"] .theme-preview {
+  background: linear-gradient(to right, var(--sample-body) 50%, var(--light-panel-fill) 50%);
+}
+[data-appearance-value="light"] .theme-preview {
+  --sample-side: #eaeaea;
+  --sample-body: var(--light-panel-fill);
+  --sample-composer: #e7e7e6;
+}
+.theme-preview::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 23%;
+  border-radius: 8px;
+  background: var(--sample-side);
+}
+.theme-preview::after {
+  content: "";
+  position: absolute;
+  left: 4.1%;
+  top: 15%;
+  width: 13.7%;
+  height: 33%;
+  background: repeating-linear-gradient(#92929866 0 7%, transparent 7% 42%);
+}
+.theme-preview i {
+  position: absolute;
+  left: 32%;
+  right: 8.5%;
+  bottom: 13%;
+  height: 22.5%;
+  border-radius: 7px;
+  background: var(--sample-composer);
+}
+.theme-preview i::after {
+  content: "";
+  position: absolute;
+  right: 6.25%;
+  top: 31%;
+  height: 38%;
+  aspect-ratio: 1;
+  background: #ff6525;
+  border-radius: 50%;
+}
+.theme-choices button[aria-checked="true"] {
+  color: var(--color-action);
+}
+.theme-choices button[aria-checked="true"] .theme-preview {
+  border-color: transparent;
+}
+.theme-outline {
+  position: absolute;
+  inset: 0;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  pointer-events: none;
+}
+.theme-choices [aria-checked="true"] .theme-outline {
+  border-color: var(--color-hot);
+}
+.theme-choices > .selection-glide {
+  z-index: 1;
+}
+.theme-choices button:hover .theme-preview {
+  box-shadow: 0 0 0 3px var(--color-action-soft);
+}
+#appearance-status {
+  color: var(--color-danger);
+  font-size: 13px;
+}
+#appearance-status:empty {
+  display: none;
+}
+.settings-panel-body > .general-preferences {
+  margin-top: 49px;
+  margin-bottom: 92px;
+}
+.general-preferences .settings-row {
+  position: relative;
+}
+.general-preferences .settings-row:hover {
+  background: var(--hover-fill);
+}
+.general-preferences .settings-row .settings-select {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+  color: var(--color-text-2);
+  text-align: right;
+  border: 0;
+  background: none;
+  padding: 0 34px 0 0;
+  font: 500 14px/20px var(--ui-font);
+  box-shadow: none;
+  cursor: pointer;
+}
+.general-preferences .settings-row:has(.settings-select)::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  right: 10px;
+  border-right: 1.5px solid var(--color-text-3);
+  border-top: 1.5px solid var(--color-text-3);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+#settings-about {
+  cursor: pointer;
+  color: var(--color-text-2);
+  font: 500 14px/20px var(--ui-font);
+}
+#settings-about [data-about-version] {
+  margin-left: auto;
+}
+#settings-about .ui-icon {
+  color: var(--color-text-3);
+  margin-right: 1px;
+}
+@media (max-height: 780px), (max-width: 960px) {
+  .settings-intro p {
+    margin-top: 6px;
+  }
+  .settings-panel-body > .appearance-gallery {
+    margin-top: 24px;
+    gap: 16px;
+  }
+  .settings-panel-body > .general-preferences {
+    margin-top: 24px;
+    margin-bottom: 36px;
+  }
+  .theme-choices button {
+    gap: 8px;
+  }
+  .settings-panel-body > .settings-group > .settings-rows > .settings-row {
+    min-height: 54px;
+  }
+}
 /* Section headings scroll with their rows below the fixed page title. */
 .settings-group-head {
   display: flex;
@@ -70,10 +266,129 @@
 .settings-group-title {
   margin: 0;
   color: var(--color-text);
-  font: 600 15px/1.4 var(--ui-font);
+  font: 600 16px/23px var(--ui-font);
 }
 
-/* Header buttons are small: 28px, 12px type. */
+/* Each directory has two independent scroll areas. A thumb must never cover
+   the row actions, model controls or the sticky Save button. */
+.settings-panel:is(
+  .skill-settings:not(.agent-settings),
+  .agent-settings.is-browsing,
+  .model-settings:not(.is-empty)
+) {
+  padding-bottom: clamp(14px, 8dvh - 18px, 54px);
+}
+.settings-panel:is(
+    .skill-settings:not(.agent-settings),
+    .agent-settings.is-browsing,
+    .model-settings:not(.is-empty)
+  )
+  > :is(.skill-head, .model-settings-head) {
+  margin-bottom: clamp(14px, 4dvh - 12px, 24px);
+  padding-bottom: clamp(14px, 5dvh - 14px, 31px);
+  border-bottom: 1px solid var(--color-line);
+}
+.settings-panel :is(.skill-list, .provider-items) {
+  margin-inline-end: -10px;
+  padding-inline-end: 12px;
+}
+@media (min-width: 861px) {
+  .settings-panel {
+    --directory-column-gap: clamp(16px, 2.35vw - 5px, 29px);
+    --directory-width: clamp(210px, 32.55%, 336px);
+  }
+  .settings-panel > :is(.skill-head, .model-settings-head) {
+    gap: 18px;
+  }
+  .settings-panel :is(.skill-body:not(.is-empty-directory), .provider-layout) {
+    grid-template-columns: var(--directory-width) minmax(0, 1fr);
+  }
+  .settings-panel :is(.skill-list-pane, .provider-list) {
+    min-height: 0;
+    padding: 4px var(--directory-column-gap) 0 0;
+    gap: 14px;
+  }
+  .settings-panel :is(.skill-list-pane, .provider-list) > :is(.provider-search, .skill-search) {
+    height: 39px;
+    min-height: 39px;
+    flex: none;
+    background: transparent;
+    border: 1px solid var(--color-line-strong);
+  }
+  .settings-panel .skill-filters:not([hidden]) {
+    padding: 2px;
+    border: 1px solid var(--color-line);
+    height: 36px;
+    min-height: 36px;
+    flex: none;
+    background: transparent;
+  }
+  .settings-panel .skill-filter {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .settings-panel :is(.provider-items, .skill-list) {
+    margin-top: 6px;
+    gap: 4px;
+  }
+  .settings-panel :is(.provider-item, .skill-row) {
+    min-height: 43px;
+    flex: none;
+    gap: 14px;
+    padding: 7px 13px;
+    font-size: 14px;
+  }
+  .settings-panel :is(.provider-item, .skill-row)[aria-current="true"] {
+    background: light-dark(var(--selected-fill), var(--color-raised));
+  }
+  .settings-panel :is(.provider-item-name, .skill-row-name) {
+    font: 500 14px/20px var(--ui-font);
+  }
+  .settings-panel :is(.provider-detail, .skill-detail) {
+    padding: 0 var(--settings-scroll-gap) 0 clamp(16px, 3vw - 7px, 36px);
+    margin-inline-end: calc(-1 * var(--settings-scroll-gap));
+    gap: 24px;
+    overflow-x: hidden;
+  }
+  .settings-panel :is(.provider-detail, .skill-detail) > * {
+    flex-shrink: 0;
+  }
+  .settings-panel .provider-head {
+    min-height: 51px;
+    gap: 24px;
+    padding-right: 6px;
+  }
+  .settings-panel .provider-head-text {
+    gap: 6px;
+  }
+  .settings-panel .provider-name-input {
+    font: 600 19px/23px var(--ui-font);
+  }
+  .settings-panel .provider-head-state {
+    font-size: 13px;
+  }
+  .settings-panel .skill-detail-head {
+    min-height: 54px;
+    gap: 18px;
+  }
+  .settings-panel .skill-detail-title h2 {
+    font: 600 20px/28px var(--ui-font);
+  }
+  .settings-panel :is(.skill-head, .model-settings-head) .app-button {
+    min-height: 37px;
+    height: auto;
+    min-width: 116px;
+    padding: 7px 16px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+  .settings-panel :is(.skill-head, .model-settings-head) .app-button.is-primary .ui-icon {
+    display: none;
+  }
+}
+
 :is(.skill-head, .model-settings-head, .settings-title-row) .app-button {
   gap: 5px;
   min-height: 28px;
@@ -88,15 +403,101 @@
 }
 
 @media (max-width: 767px) {
-  .settings-panel > :is(.settings-page-title, .settings-title-row),
-  .skill-head,
-  .model-settings-head {
-    height: 56px;
-    padding: 0 16px;
+  .settings-page-title {
+    font-size: 20px;
+    line-height: 38px;
   }
-  .settings-panel-body > *,
-  .settings-panel.is-cards .settings-panel-body > * {
-    width: calc(100% - 32px);
+  .settings-panel-body > * {
     margin-top: 24px;
   }
+  .settings-panel > :is(.skill-head, .model-settings-head) {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+}
+.settings-signature {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 24px 15px 2px;
+  color: var(--color-text);
+  font: 700 21px/25px var(--ui-font);
+  letter-spacing: -0.025em;
+}
+.settings-signature .ui-icon {
+  width: 24px;
+  height: 24px;
+  stroke: none;
+}
+@media (max-width: 767px), (max-height: 680px) {
+  .settings-signature {
+    display: none;
+  }
+}
+.settings-nav-item[aria-current="page"] .ui-icon {
+  color: var(--color-action);
+}
+.provider-search,
+.skill-search {
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--color-line);
+  background: light-dark(var(--color-card), var(--color-surface));
+}
+.skill-filters:not([hidden]) {
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+}
+.skill-filter {
+  flex: 1;
+  white-space: nowrap;
+}
+@media (min-width: 761px) and (max-width: 860px) {
+  .skill-filter {
+    padding-inline: 3px;
+    font-size: 11px;
+  }
+}
+.skill-filter:is([aria-pressed="true"], [aria-checked="true"]) {
+  background: var(--selected-fill);
+  color: var(--color-text);
+  box-shadow: var(--selected-shadow);
+}
+:is(.skill-row, .provider-item)[aria-current="true"] {
+  position: relative;
+  background: var(--selected-fill);
+}
+:is(.skill-row, .provider-item)[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  width: 3px;
+  height: 18px;
+  border-radius: 2px;
+  background: var(--color-hot);
+}
+.list-page {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-text-2);
+  font: 400 12px/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+.list-page span:first-child {
+  margin-right: auto;
+}
+.list-page button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+:is([data-directory-pages], [data-fetch-pages], [data-configured-search]):empty {
+  display: none;
 }

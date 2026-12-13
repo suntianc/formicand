@@ -20,7 +20,8 @@ export function createDrawerInteractions(actions) {
     "download-diff": (_node, { tab, change }) => actions.downloadDiff(tab, change),
     "close-drawer": () => actions.close(),
     "retry-artifact": (_node, { file }) => actions.retryFile(file),
-    "copy-drawer": (_node, { file }) => actions.copyFile(file)
+    "copy-drawer": (_node, { file, tab }) =>
+      tab.kind === "diff" ? actions.copyChange() : actions.copyFile(file)
   };
   const selectors = Object.keys(clicks)
     .map((name) => `[data-${name}]`)
@@ -31,23 +32,24 @@ export function createDrawerInteractions(actions) {
     const name = Object.keys(clicks).find((key) => node.hasAttribute(`data-${key}`));
     clicks[name](node, contexts.get(drawer), drawer, event);
   }
-  function onChange(event, drawer) {
-    if (event.target.matches("[data-change-pick]")) pick(event.target.value, drawer);
-  }
   function onKeyDown(event, drawer) {
     if (!event.target.closest(".drawer-change-files") || !["ArrowDown", "ArrowUp"].includes(event.key))
       return;
     event.preventDefault();
     const { files } = contexts.get(drawer);
-    const index = files.findIndex((entry) => entry.path === actions.selectedFile());
+    const path = event.target.closest("[data-change-select]")?.dataset.changeSelect ?? actions.selectedFile();
+    const index = files.findIndex((entry) => entry.path === path);
     const next = files[index + (event.key === "ArrowDown" ? 1 : -1)];
-    if (next) actions.selectChange(next.path, drawer);
+    if (next) {
+      if (isImagePath(next.path) || next.path === actions.selectedFile())
+        drawer.querySelector(`[data-change-select="${CSS.escape(next.path)}"]`)?.focus();
+      else actions.selectChange(next.path, drawer);
+    }
   }
   return (drawer, context) => {
     if (!contexts.has(drawer)) {
       if (!context) return;
       drawer.addEventListener("click", (event) => onClick(event, drawer));
-      drawer.addEventListener("change", (event) => onChange(event, drawer));
       drawer.addEventListener("keydown", (event) => onKeyDown(event, drawer));
     }
     contexts.set(drawer, context);

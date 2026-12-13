@@ -3,7 +3,7 @@ import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 /**
  * The palette (#34): overlays are solid (#28), emphasis is black and white
- * rather than a hue (#29), the layers grade from clear to solid (#30), and
+ * rather than a hue (#29), the work surfaces are opaque, and
  * each theme has its own selected look (#31).
  */
 const overlays = [
@@ -78,12 +78,12 @@ for (const theme of ["dark", "light"])
       await page.addInitScript((value) => localStorage.setItem("formicand.appearance", value), theme);
       await page.goto(dashboard.base);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      // With nothing to send the key rests on a quiet fill; it becomes the
-      // primary action once there is a draft.
+      // The dark key on ceramic and the light key on obsidian keep their
+      // contrast both at rest and when a draft is ready to send.
       const resting = await page
         .locator("#send-button")
         .evaluate((node) => getComputedStyle(node).backgroundColor);
-      expect(resting).toBe(theme === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.07)");
+      expect(resting).toBe(theme === "dark" ? "rgb(243, 243, 241)" : "rgb(27, 27, 28)");
       await page.locator("#composer-input").fill("草稿");
       const result = await paint(page);
 
@@ -95,27 +95,17 @@ for (const theme of ["dark", "light"])
       // Primary actions are the text colour on its opposite, with no hue.
       const [r, g, b] = result.primary.background.match(/\d+/g).map(Number);
       expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(3);
-      expect(result.primary.background).toBe(theme === "dark" ? "rgb(237, 237, 239)" : "rgb(24, 24, 27)");
+      expect(result.primary.background).toBe(theme === "dark" ? "rgb(243, 243, 241)" : "rgb(27, 27, 28)");
 
       // The composer's key (#25): an up arrow to send; stopping is a quiet
       // square on a faint fill in the text colour, not a second primary.
       expect(result.sendIcon).toBe("#i-arrow-up");
-      expect(result.stop.color).toBe(theme === "dark" ? "rgb(237, 237, 239)" : "rgb(24, 24, 27)");
+      expect(result.stop.color).toBe(theme === "dark" ? "rgb(243, 243, 241)" : "rgb(27, 27, 28)");
       expect(result.stop.alpha).toBeLessThan(0.25);
 
-      // The main panel is more solid than the side panel; the composer is solid.
-      expect(result.layers.main).toBeGreaterThan(result.layers.side);
-      expect(result.layers.composer).toBe(1);
-
-      if (theme === "dark") {
-        // A brighter fill, with no edge or drop shadow.
-        expect(result.selected.background).toBe("rgba(255, 255, 255, 0.1)");
-        expect(result.selected.shadow).not.toMatch(/rgba\(0, 0, 0, 0\.\d+\) 0px [1-9]/);
-      } else {
-        // A raised white card: solid white, a hairline and a soft shadow.
-        expect(result.selected.background).toBe("rgb(255, 255, 255)");
-        expect(result.selected.shadow).toContain("0px 1px 3px");
-      }
+      expect(result.layers).toEqual({ main: 1, side: 1, composer: 1 });
+      expect(result.selected.background).toBe(theme === "dark" ? "rgb(40, 41, 45)" : "rgb(229, 229, 228)");
+      expect(result.selected.shadow).not.toMatch(/rgba\(0, 0, 0, 0\.\d+\) 0px [1-9]/);
     } finally {
       await dashboard.stop();
     }

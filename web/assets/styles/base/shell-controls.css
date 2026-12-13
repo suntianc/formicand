@@ -164,8 +164,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 13px;
-  border-bottom: 1px solid #414141;
+  margin: 8px 8px 0;
+  padding: 7px 10px;
+  border: 1px solid var(--color-line-strong);
 }
 .search-dialog-head .ui-icon {
   width: 17px;
@@ -190,9 +191,7 @@
   border-radius: 5px;
   color: #8f8f8f;
   background: #333;
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
   cursor: pointer;
 }
 #task-search-results {
@@ -499,9 +498,7 @@
 }
 .modal-eyebrow {
   color: #858585;
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
   letter-spacing: 0.12em;
 }
 .modal-field {

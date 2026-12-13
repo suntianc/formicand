@@ -1,0 +1,108 @@
+{
+  "state": {
+    "seats": 12,
+    "tier": "团队"
+  },
+  "computed": {
+    "price": "tier === '基础' ? 9 : tier === '团队' ? 15 : 24",
+    "bill": "price * seats"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "席位方案",
+      "children": [
+        {
+          "type": "slider",
+          "label": "团队人数",
+          "bind": "seats",
+          "min": 1,
+          "max": 40,
+          "step": 1
+        },
+        {
+          "type": "table",
+          "columns": [
+            {
+              "key": "tier",
+              "label": "方案"
+            },
+            {
+              "key": "seats",
+              "label": "席位"
+            },
+            {
+              "key": "price",
+              "label": "每席每月 ($)"
+            },
+            {
+              "key": "sum",
+              "label": "月费 ($)"
+            }
+          ],
+          "rows": [
+            {
+              "tier": "基础",
+              "seats": "{{seats}}",
+              "price": 9,
+              "sum": "{{seats*9}}"
+            },
+            {
+              "tier": "团队",
+              "seats": "{{seats}}",
+              "price": 15,
+              "sum": "{{seats*15}}"
+            },
+            {
+              "tier": "专业",
+              "seats": "{{seats}}",
+              "price": 24,
+              "sum": "{{seats*24}}"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "select",
+              "label": "方案",
+              "bind": "tier",
+              "options": [
+                {
+                  "value": "基础",
+                  "label": "基础"
+                },
+                {
+                  "value": "团队",
+                  "label": "团队"
+                },
+                {
+                  "value": "专业",
+                  "label": "专业"
+                }
+              ],
+              "style": "segmented"
+            },
+            {
+              "type": "metric",
+              "label": "每月合计",
+              "value": "bill",
+              "unit": "USD"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "按{{tier}}版估算",
+              "send": "按{{tier}}版的 {{seats}} 个席位和月费 {{bill}} 美元估算年度成本。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

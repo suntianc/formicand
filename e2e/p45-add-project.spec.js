@@ -91,6 +91,7 @@ test("the sidebar plus adds a project from a local folder and from a Git clone",
     const cloneDirectory = join(dashboard.root, "website");
     await remote.fill(`file://${bare}`);
     await destination.fill(cloneDirectory);
+    await dialog.locator(".add-project-branch summary").click();
     await dialog.locator("#add-project-branch").fill("release");
     await dialog.getByRole("button", { name: "克隆并添加" }).click();
     // The dialog closes once git starts; the clone finishes in the list.
@@ -180,6 +181,10 @@ test("a clone runs in the project list, cancels from its row, and a failure stay
     await expect(notice).toContainText("Permission denied (publickey)");
     await screenshot(page, "add-project-failed");
     await page.screenshot({ path: info.outputPath("clone-failure.png") });
+    // A window opened after the attempt must still show a way to retry or remove it.
+    await page.reload();
+    await expect(row.locator(".project-clone-status")).toHaveText("克隆失败");
+    await expect(page.locator(".toast-card", { hasText: "克隆失败" })).toHaveCount(0);
 
     await row.locator(".project-heading").hover();
     const retried = page.waitForResponse((response) => response.url().endsWith("/retry"));

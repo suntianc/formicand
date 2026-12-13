@@ -97,7 +97,7 @@ test("steering reaches the next model call while queued input waits until the cu
     const promote = page.getByRole("button", { name: "立即插入：STEER_REQUEST", exact: true });
     await expect(promote).toBeVisible();
     await page.locator("#composer-input").fill("下一条未发送的草稿");
-    await page.locator(".composer").screenshot({ path: ".tmp/message-queue-preview.png" });
+    await page.locator("#conversation-pane .composer").screenshot({ path: ".tmp/message-queue-preview.png" });
     const messageId = await promote.getAttribute("data-promote-message");
     await promote.click();
     await expect(page.locator("#queued-messages")).not.toContainText("STEER_REQUEST");

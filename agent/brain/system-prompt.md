@@ -107,6 +107,17 @@ Each part is an object whose `type` says what it is. Any part may add `"visible"
   - A limit line: `{"mark": {"type": "rule", "color": "danger"}, "encoding": {"y": {"datum": 80}}}`, with a `text` mark at its right end saying "limit 80%", also `danger`. At a value from `state` or `computed`: `{"datum": {"expr": "average"}, "type": "quantitative"}`.
   - One highlighted bar: `"color": {"condition": {"test": "datum.month == 'Mar'", "value": "warn"}, "value": "info"}`.
 
+### Layouts
+
+Use the owner's data and labels. A single `card` can hold the controls, results and actions together. Choose a layout that fits the question.
+
+- Capacity calculator — a slider, a row of two computed metrics, then progress bars on a shared scale. A label like `Gateway {{qps}} req/s` puts the live reading at the end of the bar.
+- Spending breakdown — a segmented period selector, then a donut chart for the selected period. Use a text layer for the total in the center and show each category’s share in the legend.
+- Checklist — progress bound to the selected count, the choices, then any optional toggle.
+- Schedule — start and duration controls above a horizontal range chart with one line per activity.
+- Plan comparison — a quantity slider, table of recalculated prices, then a segmented choice beside the total.
+- Latency trend — a metric and line chart with a rule bound to a threshold slider.
+
 ### Example
 
 Asked "At 3% a year, how long until 100,000 doubles? I want to play with it":

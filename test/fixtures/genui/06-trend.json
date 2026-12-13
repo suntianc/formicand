@@ -1,0 +1,220 @@
+{
+  "state": {
+    "limit": 100
+  },
+  "computed": {
+    "peak": "142",
+    "gap": "peak - limit"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "响应耗时 · 最近 24 小时",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "metric",
+              "label": "P95 峰值",
+              "value": "peak",
+              "unit": "ms"
+            },
+            {
+              "type": "metric",
+              "label": "超出阈值",
+              "value": "max(0, gap)",
+              "unit": "ms",
+              "tone": "gap>0 ? 'warn' : 'ok'"
+            }
+          ]
+        },
+        {
+          "type": "chart",
+          "spec": {
+            "data": {
+              "values": [
+                {
+                  "hour": 0,
+                  "latency": 56
+                },
+                {
+                  "hour": 1,
+                  "latency": 52
+                },
+                {
+                  "hour": 2,
+                  "latency": 48
+                },
+                {
+                  "hour": 3,
+                  "latency": 42
+                },
+                {
+                  "hour": 4,
+                  "latency": 48
+                },
+                {
+                  "hour": 5,
+                  "latency": 65
+                },
+                {
+                  "hour": 6,
+                  "latency": 60
+                },
+                {
+                  "hour": 7,
+                  "latency": 72
+                },
+                {
+                  "hour": 8,
+                  "latency": 68
+                },
+                {
+                  "hour": 9,
+                  "latency": 106
+                },
+                {
+                  "hour": 10,
+                  "latency": 142
+                },
+                {
+                  "hour": 11,
+                  "latency": 112
+                },
+                {
+                  "hour": 12,
+                  "latency": 120
+                },
+                {
+                  "hour": 13,
+                  "latency": 93
+                },
+                {
+                  "hour": 14,
+                  "latency": 72
+                },
+                {
+                  "hour": 15,
+                  "latency": 79
+                },
+                {
+                  "hour": 16,
+                  "latency": 94
+                },
+                {
+                  "hour": 17,
+                  "latency": 86
+                },
+                {
+                  "hour": 18,
+                  "latency": 81
+                },
+                {
+                  "hour": 19,
+                  "latency": 62
+                },
+                {
+                  "hour": 20,
+                  "latency": 57
+                },
+                {
+                  "hour": 21,
+                  "latency": 50
+                },
+                {
+                  "hour": 22,
+                  "latency": 55
+                },
+                {
+                  "hour": 23,
+                  "latency": 42
+                }
+              ]
+            },
+            "layer": [
+              {
+                "mark": {
+                  "type": "line",
+                  "strokeWidth": 2.3
+                },
+                "encoding": {
+                  "x": {
+                    "field": "hour",
+                    "type": "quantitative",
+                    "axis": {
+                      "title": null,
+                      "values": [0, 4, 8, 12, 16, 20, 23],
+                      "labelExpr": "datum.value + ' 时'"
+                    }
+                  },
+                  "y": {
+                    "field": "latency",
+                    "type": "quantitative",
+                    "scale": {
+                      "domain": [0, 180]
+                    },
+                    "axis": {
+                      "title": null
+                    }
+                  },
+                  "tooltip": [
+                    {
+                      "field": "hour",
+                      "title": "小时"
+                    },
+                    {
+                      "field": "latency",
+                      "title": "P95 (ms)"
+                    }
+                  ]
+                }
+              },
+              {
+                "mark": {
+                  "type": "rule",
+                  "strokeDash": [6, 4],
+                  "color": "muted"
+                },
+                "encoding": {
+                  "y": {
+                    "datum": {
+                      "expr": "limit"
+                    },
+                    "type": "quantitative"
+                  }
+                }
+              }
+            ]
+          },
+          "height": 166
+        },
+        {
+          "type": "slider",
+          "label": "阈值 (ms)",
+          "bind": "limit",
+          "min": 50,
+          "max": 150,
+          "step": 5
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "分析超时请求",
+              "send": "请分析过去 24 小时内 P95 超过 {{limit}} ms 的时段。"
+            },
+            {
+              "type": "button",
+              "label": "恢复默认",
+              "set": {
+                "limit": "100"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { criteriaReceipt } from "./requirement-sections.js";
+import { mainAuthor } from "../ui/reply-author.js";
 import { ui } from "../ui/language.js";
 import { splitUploadedFiles } from "../uploaded-files.js";
 import { markReferences, splitReferences } from "../references.js";
@@ -210,10 +212,10 @@ export function createConversationRounds({
       return `<article class="${cls}" data-history-message="${esc(`user:${message.id || message.timestamp}`)}" data-view-key="${esc(viewKey)}"><div class="message-copy">${editor ? "" : typed.uploads}${bubble ? `<div class="user-message-bubble">${bubble}</div>` : ""}${editor ? "" : userActions(message, editable, typed.hasText)}</div></article>`;
     };
 
-    const renderFinalBubble = (message, active, isCurrent) => {
+    const renderFinalBubble = (message, active, isCurrent, receipt = "") => {
       const text = visibleText(message.content);
       if (!text.trim()) return "";
-      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy"><div class="markdown-body">${markdown(text)}</div>${active ? "" : replyActions(message, isCurrent)}</div></article>`;
+      return `<article class="chat-message main" data-history-message="${esc(`assistant:${message.id || message.timestamp}`)}" data-answer-kind="final"${message.id ? ` data-message-id="${esc(message.id)}"` : ""}><div class="message-copy">${mainAuthor(message.timestamp)}<div class="markdown-body">${markdown(text)}</div>${receipt}${active ? "" : replyActions(message, isCurrent)}</div></article>`;
     };
 
     const parts = rounds.map((round, roundIndex) => {
@@ -341,7 +343,11 @@ export function createConversationRounds({
         const stopped =
           execution.stopped ??
           (execution.terminal === "cancelled" && !(isCurrent && failure) ? {} : undefined);
-        const { markup: workflow, streamingAnswer } = renderLiveActivity(
+        const {
+          markup: workflow,
+          streamingAnswer,
+          criteriaRecords = []
+        } = renderLiveActivity(
           exchange.events,
           active,
           finalIndex >= 0,
@@ -368,7 +374,7 @@ export function createConversationRounds({
               if (message.role === "user")
                 return renderUserBubble(message, `${historyKey}:user:${message.id || index}`);
               if (index !== finalIndex) return "";
-              return `${index === workflowIndex ? workflow : ""}${renderFinalBubble(message, active, isCurrent)}`;
+              return `${index === workflowIndex ? workflow : ""}${renderFinalBubble(message, active, isCurrent, index === workflowIndex ? criteriaReceipt(criteriaRecords) : "")}`;
             })
             .map((markup, index) => markup + (windowDividers.get(exchange.messages[index]) ?? ""))
             .join("") +
@@ -481,7 +487,12 @@ export function createConversationRounds({
           .join("");
         const finalMessage = tail.messages[finalIndex];
         const finalMarkup =
-          renderFinalBubble(finalMessage, false, isCurrent) + (windowDividers.get(finalMessage) ?? "");
+          renderFinalBubble(
+            finalMessage,
+            false,
+            isCurrent,
+            criteriaReceipt(segmentResults.flatMap((result) => result.criteriaRecords ?? []))
+          ) + (windowDividers.get(finalMessage) ?? "");
         const preview = historyOpen
           ? ""
           : (segmentResults.findLast((result) => result.previewMarkup)?.previewMarkup() ?? "");

@@ -225,6 +225,11 @@ function motionDuration(name, fallback, style = getComputedStyle(document.docume
  */
 export const SELECTION_GROUPS = [
   {
+    name: "appearance",
+    host: ".theme-choices",
+    item: '[data-appearance-value][aria-checked="true"] .theme-outline'
+  },
+  {
     name: "segmented",
     host: ".ui-segmented, .settings-segmented",
     item: ':is(.ui-segmented, .settings-segmented) > :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"])'

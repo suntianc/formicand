@@ -1,25 +1,6 @@
 /* ------------------------------------------------------------------ skills */
 /* Like the model page: a header across the top, then the skill list and its
    detail side by side down to the bottom edge. */
-.settings-content:has(.skill-settings:not([hidden])) {
-  padding: 0;
-}
-.settings-column:has(> .skill-settings:not([hidden])) {
-  width: 100%;
-  height: 100%;
-}
-.skill-settings {
-  flex: 1 1 auto;
-  gap: 0;
-  min-height: 0;
-}
-.skill-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 22px 28px;
-  border-bottom: 1px solid var(--color-line);
-}
 .skill-add .ui-icon {
   width: 14px;
   height: 14px;
@@ -44,7 +25,7 @@
 .skill-body {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: minmax(192px, 34%) minmax(0, 1fr);
   min-height: 0;
 }
 .skill-list-pane {
@@ -61,7 +42,6 @@
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border-radius: var(--radius-control);
   background: var(--color-surface-2);
   color: var(--color-text-3);
 }
@@ -167,6 +147,36 @@
   color: var(--color-text-3);
   font: 400 12px/1.5 var(--ui-font);
 }
+.skill-body.is-empty-directory {
+  grid-template-columns: minmax(0, 1fr);
+}
+.is-empty-directory > .skill-list-pane {
+  border: 0;
+  padding-inline: 28px;
+}
+.is-empty-directory :is(.skill-search, .skill-filters, .skill-detail),
+.skill-pager[hidden] {
+  display: none;
+}
+.is-empty-directory .skill-empty {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  max-width: 34ch;
+  gap: 14px;
+  font: 500 14px/1.55 var(--ui-font);
+  color: var(--color-text-2);
+}
+.is-empty-directory .skill-empty .ui-icon {
+  width: 46px;
+  height: 46px;
+  padding: 12px;
+  border-radius: 14px;
+  color: var(--color-text-2);
+  background: var(--color-surface-2);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
 .skill-removed-toggle {
   display: flex;
   align-items: center;
@@ -211,7 +221,7 @@
   flex-direction: column;
   gap: 18px;
   min-width: 0;
-  padding: 24px 28px;
+  padding: 24px 16px;
   overflow-y: auto;
 }
 .skill-detail-head {
@@ -350,7 +360,7 @@
   font: 400 13px/1.6 var(--ui-font);
 }
 .skill-add-dialog {
-  --dialog-width: 640px;
+  --dialog-width: 560px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -444,7 +454,7 @@
   cursor: pointer;
 }
 .skill-found-row input {
-  accent-color: var(--color-accent);
+  accent-color: var(--color-hot);
 }
 .skill-found-row:hover {
   background: var(--color-surface-2);
@@ -570,7 +580,7 @@
   opacity: 0.5;
 }
 .mcp-dialog {
-  --dialog-width: 660px;
+  --dialog-width: 582px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -584,6 +594,7 @@
   gap: 12px;
 }
 .app-dialog .mcp-dialog-head h2 {
+  flex: 1;
   margin: 0;
 }
 .mcp-kinds {
@@ -690,4 +701,457 @@
 }
 .mcp-test-result[hidden] {
   display: none;
+}
+
+/* Directory metadata sits beside the name. Descriptions belong to the
+   inspector so ten results fit a standard desktop window. */
+.skill-removed-toggle[hidden] {
+  display: none;
+}
+.skill-row .skill-mark,
+.skill-row[data-mcp-select] > .ui-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  background: none;
+  color: var(--color-text-2);
+}
+.skill-row .skill-mark .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.skill-row .skill-tag:not(.is-warn),
+.skill-detail-title .skill-tag:not(.is-warn) {
+  color: var(--color-text-3);
+  background: none;
+  padding: 0;
+  font: 400 12px/18px var(--ui-font);
+}
+.skill-detail-title .skill-tag:not(.is-warn) .ui-icon {
+  display: none;
+}
+[data-skill-detail] .skill-mark.is-large,
+.mcp-mark.is-large {
+  background: var(--color-action-soft);
+  color: var(--color-action);
+  border-radius: 14px;
+}
+[data-mcp-select] .mcp-total {
+  color: var(--color-text-3);
+  font: 400 12px/18px var(--ui-font);
+  max-width: 44%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-mcp-select] .mcp-total:is(.is-warn, .is-alert) {
+  color: var(--ui-warning);
+}
+[data-mcp-select] .mcp-total.is-error {
+  color: var(--color-danger);
+}
+[data-mcp-select] .settings-dot {
+  margin-left: -5px;
+}
+.settings-panel [data-skill-scope] {
+  padding: 2px;
+  min-height: 37px;
+  border-radius: 11px;
+  background: none;
+  border: 1px solid var(--color-line);
+}
+.settings-panel [data-skill-scope] button {
+  min-width: clamp(46px, 11vw - 70px, 85px);
+  border-radius: 9px;
+  font-size: 13px;
+}
+:is([data-skill-detail], [data-mcp-detail]) .skill-detail-head {
+  border-bottom: 1px solid var(--color-line);
+  padding: 0 0 25px;
+  gap: 16px;
+}
+.skill-detail-title h2 {
+  max-width: 100%;
+}
+.skill-purpose h3,
+.skill-facts dt {
+  margin: 0;
+  color: var(--color-text-3);
+  font: 400 13px/20px var(--ui-font);
+}
+.skill-purpose {
+  margin: 6px 0 10px;
+}
+.skill-description {
+  margin-top: 11px;
+  color: var(--color-text);
+  font: 400 15px/25px var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.skill-facts {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 9px;
+  border: none;
+  border-radius: 0;
+}
+[data-skill-detail] .skill-facts,
+.mcp-connection {
+  padding-bottom: 29px;
+  border-bottom: 1px solid var(--color-line);
+}
+.skill-facts dt,
+.skill-facts dd,
+.skill-facts dt:not(:first-of-type),
+.skill-facts dd:not(:first-of-type) {
+  padding: 0;
+  border: none;
+}
+.skill-facts dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.skill-facts dd:has(.mcp-pair) {
+  display: block;
+}
+.skill-facts dd:has(.detail-action) {
+  flex-wrap: nowrap;
+}
+.skill-facts dd .detail-action {
+  background: none;
+  flex: none;
+}
+.skill-section-title {
+  font-size: 15px;
+  gap: 11px;
+  margin: 6px 0 14px;
+}
+.skill-scripts {
+  border: 0;
+  border-radius: 0;
+}
+.skill-scripts li {
+  padding: 13px 1px;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.skill-scripts .ui-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.skill-more summary {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  list-style: none;
+  margin-top: 9px;
+  padding: 8px 0;
+  color: var(--color-text-3);
+  cursor: pointer;
+  font: 400 13px/20px var(--ui-font);
+}
+.skill-more summary::-webkit-details-marker {
+  display: none;
+}
+.skill-more summary:hover {
+  color: var(--color-text);
+}
+.skill-more[open] summary .ui-icon {
+  transform: rotate(180deg);
+}
+.skill-index-action {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 26px 0 4px;
+  border-top: 1px solid var(--color-line);
+}
+.skill-index-action .app-button,
+.mcp-connection .app-button {
+  min-height: 37px;
+  flex: none;
+  min-width: 112px;
+  padding-inline: 18px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.skill-index-action .app-button.is-danger {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+.skill-index-action .app-button.is-danger:hover {
+  box-shadow: inset 0 0 0 1px var(--color-danger);
+}
+.mcp-connection {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  justify-content: space-between;
+  min-width: 0;
+  margin: 4px 0;
+}
+.mcp-tools-head .skill-section-title {
+  margin: 0;
+}
+.mcp-tool-list {
+  border: none;
+}
+.mcp-tools-head .settings-segmented {
+  min-height: 36px;
+  border: 1px solid var(--color-line);
+  background: none;
+  border-radius: 11px;
+  padding: 2px;
+}
+.mcp-tools-head [role="radio"] {
+  flex: 1 1 auto;
+  min-width: clamp(72px, 13vw - 60px, 126px);
+  font-size: 13px;
+}
+.mcp-tool {
+  border-bottom: 1px solid var(--color-line);
+  min-height: 54px;
+  padding: 8px 2px;
+}
+.mcp-tool + .mcp-tool {
+  border-top: none;
+}
+.mcp-fold {
+  padding-top: 22px;
+}
+.mcp-tool .mcp-exposure-select {
+  background: transparent;
+  color: var(--color-text-2);
+}
+@media (max-width: 1100px) {
+  .mcp-connection {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .mcp-tools-head .settings-segmented {
+    max-width: 100%;
+  }
+  .mcp-tools-head [role="radio"] {
+    min-width: 0;
+    padding-inline: 7px;
+    white-space: normal;
+  }
+  :is([data-skill-detail], [data-mcp-detail]) .skill-detail-head {
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .settings-panel [data-skill-scope] button {
+    min-width: 42px;
+  }
+}
+
+.mcp-dialog .mcp-form {
+  gap: 16px;
+}
+.mcp-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 16px;
+}
+.mcp-identity:has([data-mcp-only][hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mcp-transport {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+}
+.mcp-transport .mcp-kinds {
+  align-self: stretch;
+  min-height: 44px;
+}
+.mcp-transport .mcp-kinds button {
+  justify-content: center;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+.mcp-transport .mcp-kinds .ui-icon {
+  display: none;
+}
+.mcp-environment:has([data-mcp-pairs]:empty) :is(.mcp-field-label, small, [data-mcp-pairs]) {
+  display: none;
+}
+.mcp-environment:has([data-mcp-pairs]:empty) {
+  margin-block: -6px;
+}
+.mcp-dialog .mcp-field:has(#mcp-cwd) small {
+  font-size: 11px;
+}
+.mcp-dialog .mcp-field textarea:not(#mcp-json) {
+  min-height: 44px;
+  height: 52px;
+}
+.app-dialog:is(.mcp-dialog, .skill-add-dialog) :is(input:not([type="checkbox"]), textarea) {
+  min-height: 44px;
+  border: 1px solid var(--color-line);
+  border-radius: 11px;
+  background: var(--color-surface);
+  font-size: 13px;
+}
+.app-dialog:is(.mcp-dialog, .skill-add-dialog) :is(input, textarea):focus-visible {
+  border-color: var(--color-action);
+}
+.app-dialog:is(.mcp-dialog, .skill-add-dialog) .mcp-dialog-head h2,
+.app-dialog.skill-confirm h2 {
+  font: 600 19px/26px var(--ui-font);
+}
+.app-dialog:is(.mcp-dialog, .skill-add-dialog) .dialog-actions {
+  margin: 6px 0 0;
+}
+.app-dialog.mcp-dialog .mcp-test-result.is-ok {
+  margin: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+.app-dialog.mcp-dialog .mcp-test-result[hidden] {
+  display: none;
+}
+.app-dialog:is(.mcp-dialog, .skill-add-dialog, .skill-confirm) .dialog-actions :is(.is-primary, .is-danger) {
+  min-width: 86px;
+  height: 38px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.app-dialog.skill-add-dialog .skill-add-note {
+  color: var(--color-text-3);
+  font-size: 13px;
+  line-height: 19px;
+  margin: 3px 0 0;
+}
+.skill-add-title {
+  flex: 1;
+  min-width: 0;
+}
+.skill-add-source [data-skill-find] {
+  height: 43px;
+  border-radius: 10px;
+}
+.skill-found-list {
+  border: none;
+  border-radius: 0;
+}
+.skill-found-row {
+  min-height: 53px;
+  padding: 9px 3px;
+}
+.skill-found-row > .ui-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-3);
+}
+.skill-found-row .skill-row-name {
+  font: 500 14px/20px var(--ui-font);
+}
+.skill-add-dialog .skill-found-row input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.skill-confirm {
+  --dialog-width: 460px;
+}
+.skill-confirm .dialog-head {
+  margin-bottom: 21px;
+}
+.skill-confirm .dialog-head h2 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.skill-confirm .dialog-head .dialog-mark {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  border-color: transparent;
+}
+.skill-confirm-entry {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  border-radius: 12px;
+  font: 400 13px/19px var(--ui-font);
+  color: var(--color-text-3);
+}
+.skill-confirm-entry strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font: 600 14px/20px var(--ui-font);
+}
+.skill-confirm .skill-confirm-copy {
+  margin-top: 16px;
+  color: var(--color-text-2);
+  font: 400 13px/20px var(--ui-font);
+}
+.skill-confirm .dialog-actions [data-skill-confirm-ok].is-primary {
+  background: var(--color-danger);
+  border-color: transparent;
+  color: var(--color-on-danger, white);
+}
+@media (min-height: 605px) and (min-width: 630px) {
+  .mcp-dialog {
+    min-height: 552px;
+  }
+  .skill-add-dialog:has(.skill-found:not([hidden])) {
+    min-height: 522px;
+  }
+  .skill-confirm {
+    min-height: 301px;
+    display: flex;
+    flex-direction: column;
+  }
+  .app-dialog.skill-confirm .dialog-actions {
+    margin-top: auto;
+  }
+  .app-dialog:is(.mcp-dialog, .skill-add-dialog) .dialog-actions {
+    margin-top: auto;
+  }
+}
+@media (max-width: 580px) {
+  .mcp-identity,
+  .mcp-row:not([hidden]),
+  .mcp-row.is-command {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .skill-add-dialog .skill-add-source {
+    flex-wrap: wrap;
+  }
+  .skill-add-field {
+    min-width: 100%;
+  }
+  .skill-add-dialog .mcp-kinds {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .mcp-dialog .mcp-field > small {
+    max-width: 144px;
+  }
+  .skill-add-dialog .skill-add-field > small {
+    max-width: 140px;
+  }
+  .skill-add-dialog .skill-add-input {
+    flex-wrap: wrap;
+  }
 }

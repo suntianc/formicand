@@ -61,6 +61,27 @@ html[data-theme] .observe-header {
       opacity var(--motion-base) var(--ease-exit),
       visibility 0s linear var(--motion-base);
   }
+  html[data-theme] .app-layout[data-entry="work"] #work-entry {
+    position: relative;
+  }
+  html[data-theme]
+    body:not(.output-collapsed)
+    .app-layout[data-entry="work"]:not([data-view="personal-agent"])
+    #work-entry::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #00000048;
+    pointer-events: none;
+    border-radius: inherit;
+    z-index: 22;
+  }
+  html[data-theme="light"]
+    body:not(.output-collapsed)
+    .app-layout[data-entry="work"]:not([data-view="personal-agent"])
+    #work-entry::after {
+    background: #00000030;
+  }
   /* The control becomes the design's title-bar pill: icon 14, gap 6, surface-3. */
   html[data-theme] #output-pane-toggle {
     width: auto;

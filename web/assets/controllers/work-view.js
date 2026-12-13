@@ -74,7 +74,19 @@ export function createWorkView({
    * Before a conversation exists the same composer belongs to either the
    * first-use guide or the new-session start, so one place decides its chrome.
    */
+  let paneBeforeWelcome;
   function syncIdleComposer() {
+    const welcome = !state.selected;
+    const collapsed = "output-collapsed";
+    if (welcome && paneBeforeWelcome === undefined) {
+      paneBeforeWelcome = document.body.classList.contains(collapsed);
+      document.body.classList.add(collapsed);
+      requirementPanel.paintToggle();
+    } else if (!welcome && paneBeforeWelcome !== undefined) {
+      document.body.classList.toggle(collapsed, paneBeforeWelcome);
+      paneBeforeWelcome = undefined;
+      requirementPanel.paintToggle();
+    }
     newSession.sync();
     firstUse.sync();
     // The guide's composer cannot start a session, so it offers no project picker;
@@ -113,7 +125,7 @@ export function createWorkView({
     const chip = $("#topbar-requirement");
     chip.hidden = !requirement || requirementPanel.records()?.taskId !== state.selected;
     if (!chip.hidden) {
-      chip.textContent = ui`需求 · ${requirement.title}`;
+      chip.textContent = name === requirement.title ? ui("需求进度") : ui`需求 · ${requirement.title}`;
       chip.title = ui`查看需求进度：${requirement.title}`;
     }
   }

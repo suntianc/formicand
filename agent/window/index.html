@@ -49,6 +49,7 @@
     </svg>
 
     <header class="bar">
+      <strong class="brand"><img src="queen.webp" width="24" height="24" alt="" />Queen</strong>
       <div class="service">
         <span id="state" class="dot" aria-hidden="true"></span>
         <span id="state-text" class="service-text">连接中</span>
@@ -70,7 +71,7 @@
           ><svg class="icon"><use href="#i-circle-alert" /></svg
         ></span>
         <div class="offline-text">
-          <h2>Personal Agent 未运行</h2>
+          <h2>Queen 未运行</h2>
           <p id="offline-reason"></p>
         </div>
         <button id="retry" type="button" class="primary">
@@ -94,7 +95,7 @@
             <span id="code" class="mono"></span>
             <button id="copy" type="button" class="copy"></button>
           </div>
-          <p class="fingerprint"><span>指纹</span><span id="fingerprint" class="mono"></span></p>
+          <p class="fingerprint" aria-label="指纹"><span id="fingerprint" class="mono"></span></p>
         </div>
       </section>
       <p id="pairing-error" class="banner danger" hidden></p>
@@ -125,14 +126,14 @@
         <h3 id="permissions-title">Mac 权限</h3>
         <div class="card list">
           <div class="permission" data-permission="accessibility">
-            <span class="name">辅助功能</span>
+            <svg class="icon"><use href="#i-shield-check" /></svg><span class="name">辅助功能</span>
             <span class="permission-state"></span>
             <button type="button" class="secondary small">
               去设置<svg class="icon"><use href="#i-arrow-up-right" /></svg>
             </button>
           </div>
           <div class="permission" data-permission="screenRecording">
-            <span class="name">屏幕录制</span>
+            <svg class="icon"><use href="#i-monitor-smartphone" /></svg><span class="name">屏幕录制</span>
             <span class="permission-state"></span>
             <button type="button" class="secondary small">
               去设置<svg class="icon"><use href="#i-arrow-up-right" /></svg>
@@ -142,19 +143,56 @@
       </section>
     </main>
 
-    <dialog id="request" class="request" aria-labelledby="request-title">
+    <dialog
+      id="request"
+      class="request"
+      aria-labelledby="request-title"
+      aria-describedby="request-device request-fingerprint"
+    >
       <div class="request-title">
         <span class="request-icon"
-          ><svg class="icon"><use id="request-icon" href="#i-laptop" /></svg
+          ><svg class="icon"><use href="#i-lock" /></svg
         ></span>
-        <h2 id="request-title"></h2>
+        <h2 id="request-title">配对请求</h2>
+        <button type="button" id="request-close" class="dialog-close" aria-label="拒绝并关闭">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="dialog-device">
+        <svg class="icon"><use id="request-icon" href="#i-laptop" /></svg
+        ><strong id="request-device"></strong>
       </div>
       <p class="request-fingerprint">
-        <span>设备指纹</span><span id="request-fingerprint" class="mono"></span>
+        <span>请核对两台设备上显示的指纹</span><span id="request-fingerprint" class="mono"></span>
       </p>
       <div class="request-actions">
         <button id="request-deny" type="button" class="secondary">拒绝</button>
         <button id="request-allow" type="button" class="primary">允许配对</button>
+      </div>
+    </dialog>
+
+    <dialog
+      id="unpair"
+      class="request"
+      aria-labelledby="unpair-title"
+      aria-describedby="unpair-device unpair-note"
+    >
+      <div class="request-title">
+        <span class="badge-icon"
+          ><svg class="icon"><use href="#i-trash" /></svg
+        ></span>
+        <h2 id="unpair-title">移除设备？</h2>
+        <button type="button" id="unpair-close" class="dialog-close" aria-label="关闭">
+          <svg class="icon"><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div class="dialog-device">
+        <svg class="icon"><use id="unpair-icon" href="#i-laptop" /></svg><strong id="unpair-device"></strong>
+      </div>
+      <p id="unpair-note">这台设备将无法再访问 Queen。重新接入时，需要重新配对。</p>
+      <div class="request-actions">
+        <button id="unpair-cancel" type="button" class="secondary">取消</button>
+        <button id="unpair-confirm" type="button" class="primary">移除设备</button>
       </div>
     </dialog>
 
@@ -165,6 +203,28 @@
           <span id="provider-logo" class="logo" aria-hidden="true"></span>
           <select id="preset" aria-label="供应商"></select>
         </div>
+        <label class="field" data-field="api">
+          <span class="label">接口格式</span>
+          <select id="api">
+            <option value="openai-completions">Chat Completions</option>
+            <option value="openai-responses">Responses</option>
+            <option value="anthropic-messages">Anthropic Messages</option>
+          </select>
+          <span class="field-error" hidden></span>
+        </label>
+        <label class="field" data-field="baseUrl">
+          <span class="label">模型地址</span>
+          <span class="input">
+            <input
+              id="base-url"
+              class="mono"
+              type="url"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="https://api.openai.com/v1"
+          /></span>
+          <span class="field-error" hidden></span>
+        </label>
         <div class="field" data-field="apiKey">
           <div class="label-row">
             <label class="label" for="api-key">API Key</label>
@@ -185,35 +245,26 @@
           </div>
           <span class="field-error" hidden></span>
         </div>
-        <label class="field" data-field="baseUrl">
-          <span class="label">API 地址</span>
-          <span class="input">
-            <input
-              id="base-url"
-              class="mono"
-              type="url"
-              spellcheck="false"
-              autocomplete="off"
-              placeholder="https://api.openai.com/v1"
-          /></span>
-          <span class="field-error" hidden></span>
-        </label>
-        <div class="field" data-field="api">
-          <span class="label" id="api-label">接口格式</span>
-          <div class="segments" role="radiogroup" aria-labelledby="api-label">
-            <button type="button" role="radio" data-api="openai-completions">Chat Completions</button>
-            <button type="button" role="radio" data-api="openai-responses">Responses</button>
-            <button type="button" role="radio" data-api="anthropic-messages">Anthropic Messages</button>
-          </div>
-          <span class="field-error" hidden></span>
-        </div>
         <label class="field" data-field="model">
-          <span class="label">模型</span>
+          <span class="label">模型名称</span>
           <span class="input">
             <input id="model-name" class="mono" spellcheck="false" autocomplete="off" placeholder="gpt-5.4"
           /></span>
           <span class="field-error" hidden></span>
         </label>
+        <div id="model-filter" class="model-filter" hidden>
+          <span class="input"
+            ><input
+              id="model-search"
+              type="search"
+              autocomplete="off"
+              placeholder="搜索模型"
+              aria-label="搜索模型"
+          /></span>
+          <button type="button" id="model-prev" aria-label="上一页">‹</button>
+          <span class="mono" id="model-page" aria-live="polite"></span>
+          <button type="button" id="model-next" aria-label="下一页">›</button>
+        </div>
         <div id="models" class="models" role="listbox" aria-label="模型列表" hidden></div>
         <p id="models-note" class="models-note" hidden></p>
       </form>

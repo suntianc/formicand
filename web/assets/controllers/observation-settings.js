@@ -1,4 +1,5 @@
 import { ui } from "../ui/language.js";
+import { icon } from "../ui/icons.js";
 import { createSettingsPages } from "./settings-pages.js";
 import { createSkillSettings } from "./skill-settings.js";
 import { createMemorySettings } from "./memory-settings.js";
@@ -127,7 +128,7 @@ export function createObservationSettings({
     showToast
   });
   observeRequirements.applyEntry(entryController.state());
-  createObserveRuns({
+  const observeRuns = createObserveRuns({
     root: $('[data-observe-panel="runs"]'),
     header: $("[data-observe-runs-controls]"),
     data: observeData
@@ -137,6 +138,21 @@ export function createObservationSettings({
     data: observeData,
     onOpenView: (view) => entryController.setObserveView(view)
   });
+  const observePane = $("#observe-entry");
+  const refreshButton = $("[data-observe-refresh]");
+  refreshButton.innerHTML = icon("refresh");
+  const refreshView = () => {
+    const view = entryController.state().observeView;
+    if (view === "overview") observeOverview.refresh({ force: true });
+    if (view === "runs") observeRuns.render();
+    if (view === "requirements") void observeRequirements.refresh({ force: true });
+  };
+  function visitTask(event) {
+    const button = event.target.closest("[data-observe-conversation]");
+    if (button) openConversation(button.dataset.observeConversation);
+  }
+  observePane.addEventListener("click", visitTask);
+  refreshButton.addEventListener("click", refreshView);
   observeOverview.applyEntry(entryController.state());
   observeData.subscribe(() => {
     observeSidebar.render();
@@ -153,6 +169,10 @@ export function createObservationSettings({
     /** The conversation list changed: an open archive page follows it. */
     renderArchived: archivedConversations.render,
     dispose() {
+      observePane.removeEventListener("click", visitTask);
+      refreshButton.removeEventListener("click", refreshView);
+      observeRuns.dispose();
+      observeSidebar.dispose();
       observeOverview.dispose();
       observeRequirements.dispose();
       observeData.dispose();

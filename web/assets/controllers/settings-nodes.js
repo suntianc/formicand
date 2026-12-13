@@ -51,6 +51,8 @@ const NODE_STATE = {
 
 export function createSettingsNodes({ root, api, nodes, visible }) {
   let resources;
+  let capacity;
+  let renderedSlots;
   const $ = (selector) => root.querySelector(selector);
   const localNode = () => {
     const listed = (Array.isArray(nodes()) ? nodes() : []).find((node) => node && node.local);
@@ -93,6 +95,7 @@ export function createSettingsNodes({ root, api, nodes, visible }) {
     return `<div class="node-resource${tone}"${detail ? ` title="${esc(detail)}"` : ""}>
       <span class="node-resource-head"><span>${label}</span><span class="node-resource-value">${known ? `${value}%` : "—"}</span></span>
       <span class="node-resource-track"><span class="node-resource-fill" style="transform:scaleX(${known ? value / 100 : 0})"></span></span>
+      ${known && detail ? `<small>${esc(detail)}</small>` : ""}
     </div>`;
   }
 
@@ -101,36 +104,53 @@ export function createSettingsNodes({ root, api, nodes, visible }) {
     const gib = (bytes) => `${(bytes / 1024 ** 3).toFixed(bytes >= 100 * 1024 ** 3 ? 0 : 1)} GB`;
     return `<div class="node-resources" data-node-resources>
       ${resourceCell("CPU", read?.cpu)}
-      ${resourceCell(ui("内存"), read?.memory, read ? ui`内存 ${gib((read.memoryBytes * read.memory) / 100)} / ${gib(read.memoryBytes)}` : "")}
-      ${resourceCell(ui("磁盘"), read?.disk, read ? ui`磁盘 ${gib((read.diskBytes * read.disk) / 100)} / ${gib(read.diskBytes)}` : "")}
+      ${resourceCell(ui("内存"), read?.memory, read ? `${gib((read.memoryBytes * read.memory) / 100)} / ${gib(read.memoryBytes)}` : "")}
+      ${resourceCell(ui("磁盘"), read?.disk, read ? `${gib((read.diskBytes * read.disk) / 100)} / ${gib(read.diskBytes)}` : "")}
     </div>`;
+  }
+
+  function capacityRows() {
+    const slot = (label, kind, quota) => {
+      const running = (capacity?.running ?? []).filter((entry) => entry.kind === kind);
+      const count = Number.isInteger(quota) ? quota : 0;
+      const value = capacity?.settings ? `${running.length} / ${count}` : capacity ? ui("尚未配置") : "—";
+      const blocks = Array.from(
+        { length: Math.min(count, 32) },
+        (_, i) => `<i${i < running.length ? ' class="is-used"' : ""}></i>`
+      ).join("");
+      const row = `<span>${esc(label)}</span><span class="node-slots" aria-hidden="true">${blocks}</span><span class="node-quota">${esc(value)}</span>`;
+      if (!running.length) return `<div class="node-capacity-line">${row}</div>`;
+      return `<details data-capacity="${kind}"><summary class="node-capacity-line">${row}${icon("chevron-right")}</summary>${running.map((entry) => `<div class="node-slot-detail"><strong>${esc(entry.projectName || entry.projectId)}</strong><span>${esc(entry.taskId)}</span></div>`).join("")}</details>`;
+    };
+    return (
+      slot(ui("常驻 Main"), "regular", capacity?.settings?.resident) +
+      slot(ui("接续 Main"), "continuation", capacity?.settings?.continuation)
+    );
   }
 
   function nodeCard(node) {
     const status = nodeStatus(node);
     const state = nodeState(node);
     const online = status === "online";
-    const line = online
-      ? `<span class="node-card-address is-mono">${esc(nodeAddress(node))}</span>`
-      : `<span class="node-card-address">${esc(ui(state.label))}${status === "offline" && node.lastSeen ? ` · ${esc(formatStamp(node.lastSeen))}` : ""}</span>`;
+    const lastSeen = status === "offline" && node.lastSeen ? ` · ${esc(formatStamp(node.lastSeen))}` : "";
     return `<article class="node-card${online ? "" : " is-offline"}" data-local-node data-node="${esc(node.origin)}">
       <div class="node-card-head">
         ${nodeMark()}
         <span class="node-card-text">
-          <span class="node-card-line"><span class="node-card-name">${esc(node.name)}</span><span class="settings-role">${ui(ROLE_LABEL[node.role] ?? ROLE_LABEL.internal)}</span>${
-            online
-              ? `<span class="settings-dot is-ok" aria-hidden="true"></span><span class="sr-only">${esc(ui(state.label))}</span>`
-              : ""
-          }</span>
-          ${line}
+          <span class="node-card-line"><span class="node-card-name">${esc(node.name)}</span>${online ? '<span class="settings-dot is-ok" aria-hidden="true"></span>' : ""}</span>
+          <span class="node-card-address" title="${esc(nodeAddress(node))}">${ui(ROLE_LABEL[node.role] ?? ROLE_LABEL.internal)} · ${esc(ui(state.label))}${lastSeen}</span>
         </span>
       </div>
+      <h2 class="node-section-title">${ui("资源占用")}<span>${ui("自动刷新")}</span></h2>
       ${nodeResources(node)}
+      <h2 class="node-section-title">${ui("并行名额")}</h2>
+      <div class="node-capacity">${capacityRows()}</div>
     </article>`;
   }
 
   function renderNodes() {
     $("#settings-node-cards").innerHTML = nodeCard(localNode());
+    renderedSlots = capacityRows();
   }
 
   /** Only the resource figures change between reads; the cards stay put. */
@@ -139,19 +159,32 @@ export function createSettingsNodes({ root, api, nodes, visible }) {
     const current = card?.querySelector("[data-node-resources]");
     if (!current) return;
     current.outerHTML = nodeResources(localNode());
+    const slots = card.querySelector(".node-capacity");
+    const open = [...slots.querySelectorAll("details[open]")].map((node) => node.dataset.capacity);
+    const focused =
+      slots.contains(document.activeElement) && document.activeElement.closest("details")?.dataset.capacity;
+    const markup = capacityRows();
+    if (renderedSlots !== markup) {
+      slots.innerHTML = markup;
+      renderedSlots = markup;
+      for (const detail of slots.querySelectorAll("details")) {
+        detail.open = open.includes(detail.dataset.capacity);
+        if (detail.dataset.capacity === focused)
+          detail.querySelector("summary").focus({ preventScroll: true });
+      }
+    }
     const mark = card.querySelector(".node-card-mark");
     if (mark && resources?.system && !mark.classList.contains("has-system")) mark.outerHTML = nodeMark();
   }
 
   async function readResources() {
-    try {
-      resources = await api("/api/node-resources");
-      paintResources();
-      // eslint-disable-next-line no-restricted-syntax -- 资源读数失败只让卡片显示“—”，下次轮询再读
-    } catch {
-      resources = undefined;
-      paintResources();
-    }
+    const [usage, quotas] = await Promise.allSettled([
+      api("/api/node-resources", { cache: "no-store" }),
+      api("/api/main-capacity", { cache: "no-store" })
+    ]);
+    resources = usage.status === "fulfilled" ? usage.value : undefined;
+    capacity = quotas.status === "fulfilled" ? quotas.value : undefined;
+    paintResources();
   }
 
   const resourcePoll = createVisiblePoll({ run: readResources, intervalMs: RESOURCE_POLL_MS, active: false });

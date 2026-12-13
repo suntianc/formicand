@@ -64,6 +64,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
     const dashboard = await startDashboard();
     try {
       await page.goto(dashboard.base);
+      await page.locator('[data-first-use="model"]').click();
       await expect(setupDialog(page)).toBeVisible();
       await addProviderThroughUi(page, {
         baseUrl: `http://127.0.0.1:${provider.address().port}/v1`,
@@ -73,6 +74,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
       });
       const advanced = page.locator(".provider-advanced > summary");
       const cacheKey = page.locator('[data-field-switch="supportsPromptCacheKey"]');
+      await page.locator("[data-edit-provider]").click();
       await advanced.click();
       await expect(cacheKey).toHaveAttribute("aria-checked", "false");
       await cacheKey.click();
@@ -84,6 +86,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
       const status = await (await fixtureRequest(page, "get", `${dashboard.base}/api/model-settings`)).json();
       expect(status.providers[0].supportsPromptCacheKey).toBe(true);
       await openModelSettings(page);
+      await page.locator("[data-edit-provider]").click();
       await advanced.click();
       await expect(cacheKey).toHaveAttribute("aria-checked", "true");
       await leaveSettings(page);

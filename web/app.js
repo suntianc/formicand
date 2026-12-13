@@ -478,6 +478,7 @@ const newSession = createNewSessionView({
   state,
   $,
   onSelectProject: (projectId) => beginNewConversation(projectId),
+  onSelectTask: openConversation,
   onAddProject: () => projectController.openCreate()
 });
 const draftRecovery = createDraftRecovery({
@@ -516,6 +517,9 @@ const composerModel = createComposerModel({
   composerProjectDirectory: () => {
     const projectId = composerProjectId();
     return state.projects.find((entry) => entry.projectId === projectId)?.projectDirectory || "";
+  },
+  onReadinessChange: () => {
+    if (state.projectsLoaded && !state.selected) workView.renderEmpty();
   },
   updateSendButton
 });
@@ -662,8 +666,8 @@ personalAgentView = createPersonalAgentView({
   client: personalAgentClient,
   layout: $("#app-layout"),
   openPairing: () => personalAgentPairing.open(),
-  openSettings: () => personalAgentSettings.open(),
-  openAppUpdates: () => observation.settingsPages.host.open("general"),
+  openSettings: (section) => personalAgentSettings.open(section),
+  openAppUpdates: () => observation.settingsPages.host.open("about"),
   onVersion: () => personalAgentSettings.refreshVersion(),
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
@@ -807,10 +811,11 @@ async function bootBackend() {
   void computerUse.refresh();
   await composerModel.refresh();
   if (!state.projectsLoaded) await refresh();
+  void projectClones.refresh();
   await draftRecovery.refresh();
   updateSendButton();
   window.formicandDesktop?.rendererReady?.(connected.backendId);
-  if (state.modelConfigured === false) void modelSettings.open();
+  if (state.modelConfigured === false && state.selected) void modelSettings.open();
 }
 initialized = true;
 void bootBackend().catch((error) => showToast(requestErrorMessage(error)));

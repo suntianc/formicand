@@ -54,7 +54,7 @@ test("attention names replies, failed reviews and stale claims without claiming"
     await expect(page.locator('[data-attention="pending"]')).toContainText(/待认领 3 天/);
 
     // Reading never turns into claiming: no claim action anywhere on the view.
-    await expect(attention.getByRole("button")).toHaveCount(0);
+    await expect(attention.getByRole("button", { name: "去回答" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: /领取/ })).toHaveCount(0);
     await expect(page.locator("[data-observe-panel] [data-claim]")).toHaveCount(0);
 
@@ -65,6 +65,8 @@ test("attention names replies, failed reviews and stale claims without claiming"
     await expect(page.getByRole("dialog", { name: "外部容量", exact: true })).toHaveCount(0);
     await expect(page.getByText("外部容量", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Main 会话", exact: true })).toHaveCount(0);
+    await attention.getByRole("button", { name: "去回答" }).click();
+    await expect(page.locator("#work-entry")).toBeVisible();
   } finally {
     await local.stop();
   }

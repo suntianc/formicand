@@ -64,7 +64,7 @@ export function createPersonalAgentComposer({ form, input, pane, client, isBusy,
     if (chip.hidden) return;
     chip.querySelector("[data-pa-model-logo]").innerHTML = providerLogo(
       { preset: presetFor(model.baseUrl)?.id },
-      18,
+      16,
       model.model
     );
     chip.querySelector("[data-pa-model-name]").textContent = model.model;

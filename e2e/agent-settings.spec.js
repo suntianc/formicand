@@ -25,6 +25,15 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
     await seedReferences(home);
     await page.goto(dashboard.base);
     const settings = await openSettings(page, "agents");
+    await expect(settings.locator("[data-agent-detail] .agent-portrait img")).toHaveAttribute(
+      "src",
+      "/assets/brand/overview.webp"
+    );
+    await settings.locator("[data-agent-directory]").click();
+    await expect(settings.locator('[data-agent-select="builtin:main"] .agent-portrait img')).toHaveAttribute(
+      "src",
+      "/assets/brand/overview.webp"
+    );
     const list = settings.locator("[data-agent-list]");
     const detail = settings.locator("[data-agent-detail]");
     await expect(list.locator(".agent-group")).toHaveText(["内置"]);
@@ -98,6 +107,7 @@ test("built-in Agents: Main, Executor and Reviewer keep their settings, and a pr
     await seedReferences(home);
     await page.goto(dashboard.base);
     const settings = await openSettings(page, "agents");
+    await settings.locator("[data-agent-directory]").click();
     const list = settings.locator("[data-agent-list]");
     const detail = settings.locator("[data-agent-detail]");
     const roles = async () =>
@@ -126,7 +136,8 @@ test("built-in Agents: Main, Executor and Reviewer keep their settings, and a pr
     await detail.locator("[data-agent-effort]").selectOption("high");
     await detail.getByRole("button", { name: "保存" }).click();
     await expect(page.locator("#toast")).toContainText("已保存");
-    expect(await host("executor")).toEqual({ thinkingLevel: "high", mcp: ["postgres"] });
+    // The previous "saved" toast can still be visible while this request is in flight.
+    await expect.poll(() => host("executor")).toEqual({ thinkingLevel: "high", mcp: ["postgres"] });
     await expect(detail.locator(".agent-effort")).toContainText("高");
 
     // A project starts out following the global settings and overrides one field at a time.
@@ -204,6 +215,7 @@ test("a project with its own Agents is asked about once; trusted, its Agents are
     await input.fill("");
 
     const settings = await openSettings(page, "agents");
+    await settings.locator("[data-agent-directory]").click();
     await settings.locator('[data-agent-scope-value="project"]').click();
     await expect(settings.locator("[data-agent-trust]")).toContainText("已信任此项目");
     const list = settings.locator("[data-agent-list]");

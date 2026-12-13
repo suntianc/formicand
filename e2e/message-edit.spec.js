@@ -176,7 +176,7 @@ test("latest message edit preserves drafts, attachments and line breaks through 
     await page.getByRole("button", { name: "编辑消息" }).click();
     await expect(page.locator("[data-inline-message-edit]")).toHaveValue("ORIGINAL_MESSAGE\nLINE_TWO");
     await expect(page.locator(".chat-message.user .inline-message-editor")).toBeVisible();
-    await expect(page.locator(".composer")).toBeVisible();
+    await expect(page.locator("#conversation-pane .composer")).toBeVisible();
     await expect(page.locator("#composer-input")).toHaveValue("UNSENT_DRAFT");
     await page.locator("#composer-input").fill("UNSENT_DRAFT_UPDATED");
     await expect(page.locator("[data-inline-message-edit]")).toHaveValue("ORIGINAL_MESSAGE\nLINE_TWO");
@@ -261,7 +261,7 @@ test("compact bubbles expand for editing with keyboard controls at desktop and n
       await page.keyboard.press("Enter");
       const input = message.getByRole("textbox", { name: "编辑消息内容" });
       await expect(input).toBeFocused();
-      await expect(page.locator(".composer")).toBeVisible();
+      await expect(page.locator("#conversation-pane .composer")).toBeVisible();
       await expect(page.locator("#composer-input")).toHaveValue("留着的草稿");
       expectExpanded(before, await layout(page));
       await expect(message.locator("[data-cancel-message-edit]")).toHaveText("取消");

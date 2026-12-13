@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { sidebarDrawerToggle } from "./p45-work-helpers.js";
 
 /**
  * The model page as a person uses it: settings → 模型, then the add, fetch
@@ -36,6 +37,7 @@ export async function addProviderThroughUi(
     await panel.locator("[data-provider-add]:visible").first().click();
   }
   await expect(add).toBeVisible();
+  await add.locator("[data-preset-trigger]").click();
   if (preset) await add.locator(`[data-add-preset="${preset}"]`).click();
   else {
     await add.locator('[data-add-preset="custom"]').click();
@@ -72,6 +74,8 @@ export async function openBuiltinAgent(page, role) {
   if (!(await page.locator("#settings-entry").isVisible())) await page.locator("#user-menu-button").click();
   await page.locator('[data-settings-section="agents"]').click();
   await expect(panel).toBeVisible();
+  if ((await panel.locator("[data-agent-directory]").getAttribute("aria-expanded")) === "false")
+    await panel.locator("[data-agent-directory]").click();
   await panel.locator('[data-agent-scope-value="global"]').click();
   await panel.locator(`[data-agent-select="builtin:${role}"]`).click();
   await expect(panel.locator("[data-agent-model]")).toBeVisible();
@@ -99,18 +103,21 @@ export async function leaveSettings(page) {
   await expect(settings).toBeHidden();
 }
 
-/**
- * Close first use's model setup and return to the work page. With `wait` the
- * setup may not come at all (it opens once the window learns there is no model,
- * which can land after navigation); without it the setup must be showing.
- */
+/** Return to a draft from either the first-use guide or model settings. */
 export async function dismissModelSetup(page, { wait } = {}) {
   const add = setupDialog(page);
-  if (wait === undefined) await expect(add).toBeVisible();
-  else await add.waitFor({ state: "visible", timeout: wait }).catch(() => {});
+  const guide = page.locator("#conversation-pane.is-guided");
+  const entry = add.or(page.locator("[data-first-use=model]")).first();
+  if (wait === undefined) await expect(entry).toBeVisible();
+  else await entry.waitFor({ state: "visible", timeout: wait }).catch(() => {});
   if (await add.isVisible()) await add.locator("[data-dialog-close]").click();
   await expect(add).toBeHidden();
   await leaveSettings(page);
+  if (await guide.isVisible()) {
+    const drawer = await sidebarDrawerToggle(page);
+    if (drawer && (await drawer.getAttribute("aria-expanded")) !== "true") await drawer.click();
+    await page.locator("#new-conversation").click();
+  }
 }
 
 /** Add a provider with one model through the page, then return to the work page. */
@@ -122,6 +129,8 @@ export async function connectModelThroughUi(page, options) {
 /** Run the selected provider's check and return its result line. */
 export async function checkProvider(page) {
   const panel = await openModelSettings(page);
+  const editor = panel.locator('[data-edit-provider][aria-expanded="false"]');
+  if (await editor.isVisible()) await editor.click();
   await panel.locator("[data-provider-check]").click();
   const result = panel.locator("[data-check-result]");
   await expect(result).not.toHaveText(/正在用/);

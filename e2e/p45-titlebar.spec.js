@@ -27,7 +27,8 @@ test("the title row names the project, the requirement and walks back and forwar
     await expect(page.locator("#topbar-project")).toBeVisible();
     await expect(page.locator("[data-topbar-project-name]")).toHaveText("顶栏项目");
     const chip = page.locator("#topbar-requirement");
-    await expect(chip).toHaveText("需求 · 按分数文件汇总总分");
+    await expect(chip).toHaveText("需求进度");
+    await expect(chip).toHaveAttribute("title", "查看需求进度：按分数文件汇总总分");
     await expect(back).toBeDisabled();
     await expect(forward).toBeDisabled();
     const first = await title.textContent();
@@ -135,7 +136,7 @@ test("a rail list taller than the room below its entry rises and stays inside th
   }
 });
 
-test("the rail's bubble pops once, its drops flying away from the rail, and not again when the rail comes back", async ({
+test("the rail ant walks out and returns once, stays still when idle and respects reduced motion", async ({
   page
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -154,27 +155,36 @@ test("the rail's bubble pops once, its drops flying away from the rail, and not 
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-    // The drops fall away below the rail and, mirrored, fly away above it.
-    const drops = () => grip.evaluate((node) => getComputedStyle(node, "::before").transform);
     await toBottom();
     await expect(grip).toHaveAttribute("data-side", "bottom");
-    expect(await drops()).toBe("none");
-    expect(
-      await grip.evaluate((node) => {
-        node.dataset.side = "top";
-        const transform = getComputedStyle(node, "::before").transform;
-        node.dataset.side = "bottom";
-        return transform;
-      })
-    ).toBe("matrix(1, 0, 0, -1, 0, 0)");
+    await expect(grip).toHaveCSS("width", "28px");
+    const ant = grip.locator(".rail-ant");
+    await expect(ant).toBeVisible();
+    await expect.poll(playing).toBe(0);
+    await expect(grip).toHaveCSS("opacity", "1");
+    // The first and last frames must have the same, stationary hit target.
+    const box = await grip.boundingBox();
+    await page.mouse.move(box.x + 14, box.y + 14);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 14, box.y + 94, { steps: 4 });
+    await expect(grip).toHaveClass(/is-walking/);
+    await expect.poll(playing).toBe(0);
+    expect((await grip.boundingBox()).y).toBe(box.y + 80);
+    await page.mouse.up();
     await page.mouse.move(700, 400);
     await expect(grip).toHaveClass(/is-in/);
-    // Popped, it is done.
+    // A completed return leaves no moving layers.
     await expect(grip).not.toHaveClass(/is-in/);
     await expect.poll(playing).toBe(0);
 
-    // Opening the sidebar and folding it again shows no pop, whether the bubble
-    // had popped before or was out when the sidebar opened.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await toBottom();
+    expect(await playing()).toBe(0);
+    await expect(grip).toHaveCSS("opacity", "1");
+    await page.mouse.move(700, 400);
+    await expect(grip).toHaveCSS("opacity", "0");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // Refolding the sidebar never replays a previous return.
     for (const out of [false, true]) {
       if (out) await toBottom();
       await page.evaluate(() => document.querySelector("#sidebar-toggle").click());
@@ -275,12 +285,12 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(page.locator("#app-layout")).toHaveAttribute("data-entry", "work");
     await expect(work).toBeVisible();
 
-    // At either end a bubble splits off the rail to move it, and goes back in
+    // At either end an ant crawls out of the rail to move it, and goes back in
     // once the pointer leaves; over the middle, and at the top while the rail
     // is up against the panel's top, there is none.
     const grip = page.locator("#rail-grip");
     const settled = () => grip.evaluate((node) => node.getAnimations({ subtree: true }).length);
-    const bubble = async (dy) => {
+    const ant = async (dy) => {
       const rail = await sidebar.boundingBox();
       await page.mouse.move(rail.x + rail.width / 2, dy < 0 ? rail.y + dy : rail.y + rail.height + dy);
       await expect(grip).toHaveClass(/is-out/);
@@ -295,7 +305,7 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
       await expect(grip).not.toHaveClass(/is-out/);
     };
     const drag = async (dy, at = -10) => {
-      await bubble(at);
+      await ant(at);
       const box = await grip.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
@@ -305,7 +315,7 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await expect(grip).toHaveCSS("opacity", "0");
     await none((rail) => rail.y + rail.height / 2);
     await none((rail) => rail.y - 10);
-    await bubble(10);
+    await ant(10);
     await expect(grip).toHaveAttribute("data-side", "bottom");
     await page.mouse.move(700, 400);
     await expect(grip).not.toHaveClass(/is-out/);
@@ -315,20 +325,20 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     // place is kept, a double-click leaves it there, and Home puts it back.
     await drag(120, 10);
     expect(await railTop()).toBe(home + 120);
-    await bubble(-10);
+    await ant(-10);
     await expect(grip).toHaveAttribute("data-side", "top");
     expect((await grip.boundingBox()).y + 20).toBeLessThan((await sidebar.boundingBox()).y);
-    await bubble(10);
+    await ant(10);
     await expect(grip).toHaveAttribute("data-side", "bottom");
     await drag(5000);
     const railBox = await sidebar.boundingBox();
     const settingsBox = await page.locator(".sidebar-bottom").boundingBox();
     expect(railBox.y + railBox.height).toBeLessThanOrEqual(settingsBox.y - 11);
-    // Held by its top bubble, the rail stops where the bubble meets the panel's
-    // top; a click only jiggles the bubble.
+    // Held by its top ant, the rail stops where the ant meets the panel's
+    // top; a click only nudges the ant.
     await drag(-5000);
     expect(await railTop()).toBe(home + 14);
-    await bubble(-10);
+    await ant(-10);
     await expect(grip).toHaveAttribute("data-side", "top");
     expect((await grip.boundingBox()).y).toBeGreaterThanOrEqual(home - 16);
     await grip.click();
@@ -337,7 +347,7 @@ test("the sidebar toggle collapses the sidebar on a wide window and remembers it
     await drag(80);
     await page.reload();
     await expect.poll(railTop).toBe(home + 94);
-    await bubble(-10);
+    await ant(-10);
     await grip.dblclick();
     expect(await railTop()).toBe(home + 94);
     await grip.focus();

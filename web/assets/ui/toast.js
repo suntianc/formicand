@@ -24,12 +24,15 @@ export function showToast(message, options = {}) {
     }[tone];
   const card = document.createElement("div");
   card.className = `toast-card is-${tone}`;
-  card.innerHTML = ui`${icon(iconName)}<span class="toast-copy"><span class="toast-title">${esc(message)}</span>${options.detail ? ui`<span class="toast-detail">${esc(options.detail)}</span>` : ""}</span>`;
+  card.innerHTML = ui`${icon(iconName)}<span class="toast-copy"><span class="toast-title">${esc(message)}</span>${options.detail ? ui`<span class="toast-detail">${esc(options.detail)}</span>` : ""}</span><button type="button" class="notice-close" aria-label="${esc(ui("关闭"))}">${icon("close")}</button>`;
   toast.append(card);
   while (toast.children.length > 3) toast.firstElementChild.remove();
   requestAnimationFrame(() => card.classList.add("visible"));
-  setTimeout(() => {
+  function dismiss() {
+    clearTimeout(timer);
     card.classList.remove("visible");
     setTimeout(() => card.remove(), 200);
-  }, options.duration ?? 3200);
+  }
+  const timer = setTimeout(dismiss, options.duration ?? 3200);
+  card.querySelector(".notice-close").addEventListener("click", dismiss, { once: true });
 }

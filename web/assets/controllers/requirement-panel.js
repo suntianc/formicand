@@ -1,4 +1,6 @@
-import { agentDisplayName } from "../agent-names.js";
+import { createRequirementHandoff, hasHandoff } from "./requirement-handoff.js";
+import { createArtifactCatalog } from "./artifact-catalog.js";
+import { agentAvatar, agentDisplayName } from "../agent-names.js";
 import { artifactRequestUrls, artifactVersion } from "../artifacts.js";
 import { requirementProgress } from "../requirement-stages.js";
 import { fileIcon } from "../ui/file-icons.js";
@@ -10,7 +12,6 @@ import {
   FOLDED_ROWS,
   changesMarkup,
   criteriaMarkup,
-  foldRow,
   phaseMarkup,
   shortCommit
 } from "./requirement-sections.js";
@@ -66,6 +67,24 @@ export function createRequirementPanel({
   let stage = "";
   // What the reader unfolded in this conversation's lists.
   let unfolded = new Set();
+  const catalog = createArtifactCatalog({ openArtifact, attachmentRow });
+  const handoff = createRequirementHandoff({
+    openDiff: () => openPreview({ tab: "diff" }),
+    openFiles: () => {
+      const files = state.detail?.artifacts ?? [];
+      if (files.length === 1) openArtifact(files[0].relativePath, { inApp: true });
+      else if (files.length) catalog.open(state.selected, files, "");
+    }
+  });
+  function handoffData(progress) {
+    if (!progress || !loaded?.view || loaded.taskId !== state.selected) return null;
+    return {
+      records: loaded,
+      progress,
+      project: state.projects?.find((p) => p.projectId === loaded.projectId)?.projectName,
+      files: state.detail?.artifacts ?? []
+    };
+  }
   // Below this width the panel is a drawer over the conversation, so the title
   // row control has room for the panel's name and phase.
   const narrowWindow = window.matchMedia?.("(max-width: 1279px)") ?? { matches: false };
@@ -169,6 +188,8 @@ export function createRequirementPanel({
   /** Forget the records; `keepTaskId` keeps them when the reset is for the Task already shown. */
   function reset(keepTaskId) {
     if (keepTaskId && (loaded?.taskId === keepTaskId || loading?.taskId === keepTaskId)) return;
+    catalog.close();
+    handoff.close();
     epoch += 1;
     loading = null;
     loaded = null;
@@ -211,89 +232,81 @@ export function createRequirementPanel({
     const diff = view?.diff;
     const merge = [...(view?.merges || [])].reverse().find((entry) => entry.state === "merged");
     if (!diff && !merge) return "";
-    return changesMarkup({
-      files: diff?.files || [],
-      commit: shortCommit(diff?.candidateCommit ?? merge?.candidate?.commit),
-      unfolded
-    });
+    const compact = (state.detail?.artifacts?.length ?? 0) > FLAT_LIMIT && !!diff?.files.length;
+    const summary = compact
+      ? `<div class="rp-change-summary"><button data-unfold="changes" type="button" aria-expanded="${unfolded.has("changes")}">${icon(unfolded.has("changes") ? "chevron-down" : "chevron-right")}${ui("改动")} <span class="rp-count">${diff.files.length}</span></button><button type="button" class="rp-link" data-open-diff>${ui("查看 diff")}</button></div>`
+      : "";
+    if (compact && !unfolded.has("changes")) return summary;
+    return (
+      summary +
+      changesMarkup({
+        summary: compact,
+        files: diff?.files || [],
+        commit: shortCommit(diff?.candidateCommit ?? merge?.candidate?.commit),
+        unfolded
+      })
+    );
   }
-  const foldRowFor = (key, label, hidden) => foldRow(unfolded, key, label, hidden);
 
-  function attachmentRow(artifact, label, nested = false) {
+  function attachmentRow(artifact, label, size) {
     const path = artifact.relativePath;
     const name = artifact.displayName || baseName(path);
     const href = artifactRequestUrls(state.selected, path, artifactVersion(artifact)).downloadUrl;
     const downloadLabel = esc(ui`下载 ${name}`);
-    return `<span class="rp-attachment${nested ? " is-nested" : ""}"><button type="button" class="rp-attachment-open" data-artifact="${esc(
+    return `<span class="rp-attachment"><button type="button" class="rp-attachment-open" data-artifact="${esc(
       path
     )}" title="${esc(path || name)}">${fileIcon(path || name)}<span class="rp-attachment-name">${esc(
       label ?? name
-    )}</span></button><a class="rp-download" href="${esc(href)}" download="${esc(
+    )}</span></button>${size ? `<small>${esc(size)}</small>` : ""}<a class="rp-download" href="${esc(href)}" download="${esc(
       name
     )}" aria-label="${downloadLabel}" title="${downloadLabel}">${icon("download")}</a></span>`;
   }
 
-  /**
-   * A few files are listed as they are. A longer list groups files under their
-   * top-level folder, each folder folded, and shows only the first loose files.
-   */
+  // Bound both kinds of row. A folder with thousands of exports costs one row.
   function attachmentRows(artifacts) {
     if (artifacts.length <= FLAT_LIMIT) return artifacts.map((artifact) => attachmentRow(artifact));
-    const loose = [];
+    const rows = [];
     const folders = new Map();
     for (const artifact of artifacts) {
-      const parts = String(artifact.relativePath || "")
-        .split("/")
-        .filter(Boolean);
-      if (parts.length < 2) {
-        loose.push(artifact);
+      const path = artifact.relativePath;
+      const slash = path.indexOf("/");
+      if (slash < 1) {
+        if (rows.length < FOLDED_ROWS) rows.push(attachmentRow(artifact));
         continue;
       }
-      const folder = parts[0];
-      if (!folders.has(folder)) folders.set(folder, []);
-      folders.get(folder).push({ artifact, rest: parts.slice(1).join("/") });
+      const name = path.slice(0, slash);
+      if (folders.size < FOLDED_ROWS || folders.has(name)) folders.set(name, (folders.get(name) ?? 0) + 1);
     }
-    const rows = [];
-    const long = loose.length > FLAT_LIMIT;
-    const looseShown = long && !unfolded.has("attachments") ? loose.slice(0, FOLDED_ROWS) : loose;
-    rows.push(...looseShown.map((artifact) => attachmentRow(artifact)));
-    if (long) rows.push(foldRowFor("attachments", ui("其余 {count} 个"), loose.length - FOLDED_ROWS));
-    for (const [folder, entries] of folders) {
-      const open = unfolded.has(`folder:${folder}`);
+    for (const [name, count] of folders)
       rows.push(
-        `<button type="button" class="rp-folder" data-unfold="${esc(`folder:${folder}`)}" aria-expanded="${open}">${icon(
-          open ? "chevron-down" : "chevron-right"
-        )}${icon(open ? "folder-open" : "folder")}<span class="rp-attachment-name">${esc(
-          folder
-        )}</span><span class="rp-spacer"></span><span class="rp-folder-count">${entries.length}</span></button>`
+        `<button type="button" class="rp-folder" data-catalog="${esc(name)}">${icon("chevron-right")}${icon("folder")}<span class="rp-attachment-name">${esc(name)}</span><span class="rp-spacer"></span><span class="rp-folder-count">${count}</span></button>`
       );
-      if (open) rows.push(...entries.map(({ artifact, rest }) => attachmentRow(artifact, rest, true)));
-    }
     return rows;
   }
 
   function renderAttachments() {
     const artifacts = state.detail?.artifacts || [];
     if (!artifacts.length) return "";
-    return `<section class="rp-section"><div class="rp-section-head"><h3 class="rp-label">${ui(
-      "附件"
-    )}</h3><span class="rp-count">${artifacts.length}</span></div><div class="rp-attachments" id="output-list">${attachmentRows(
+    const many = artifacts.length > FLAT_LIMIT;
+    const browse = many
+      ? `<button type="button" class="rp-browse" data-catalog="">${ui("查看全部")}${icon("chevron-right")}</button>`
+      : "";
+    return `<section class="rp-section${many ? " rp-deliverables" : ""}"><div class="rp-section-head"><h3 class="rp-label">${many ? ui("交付物") : ui("附件")}</h3><span class="rp-count">${artifacts.length}</span>${browse}</div><div class="rp-attachments" id="output-list">${attachmentRows(
       artifacts
     ).join("")}</div></section>`;
   }
 
-  const noRequirementNote = () =>
-    `<p class="rp-empty">${ui("这个会话没有关联需求。开发类任务开始后，这里会显示阶段、完成标准和改动。")}</p>`;
+  const noRequirementNote = () => `<p class="rp-empty">${icon("list-checks")}${ui("未关联需求")}</p>`;
 
   function bodyMarkup(progress) {
-    if (!state.selected) return "";
+    if (!state.selected) return noRequirementNote();
     // Files published by the conversation are its own records, so they stay
     // reachable even when no requirement is linked to it.
     const attachments = renderAttachments();
     if (!loaded) return attachments;
     if (loaded.error)
       return `<p class="rp-error" role="alert">${esc(loaded.error)}<button type="button" class="rp-link" data-retry>${ui("重试")}</button></p>${attachments}`;
-    if (!loaded.requirement) return noRequirementNote() + attachments;
+    if (!loaded.requirement) return attachments || noRequirementNote();
     const values = tagValues(loaded.requirement, loaded.view, loaded.session);
     return `<div class="rp-identity"><h3 class="rp-title" title="${esc(loaded.requirement.title)}">${esc(
       loaded.requirement.title
@@ -301,7 +314,7 @@ export function createRequirementPanel({
       values.length
         ? `<div class="rp-tags">${values.map((value) => `<span class="rp-tag">${esc(value)}</span>`).join("")}</div>`
         : ""
-    }</div>${phaseMarkup(progress)}${criteriaMarkup(progress.criteria, unfolded)}${renderChanges(loaded.view)}${attachments}`;
+    }</div>${phaseMarkup(progress, state.selected, { handoff: Boolean(loaded.view) && hasHandoff(progress) })}${criteriaMarkup(progress.criteria, unfolded)}${renderChanges(loaded.view)}${attachments}`;
   }
 
   function modelName() {
@@ -326,12 +339,14 @@ export function createRequirementPanel({
       { id: "main", name: ui("Main"), agent: modelName(), usage: main?.usage?.totalTokens ?? null },
       {
         id: "executor",
+        agentId: executor.entry?.agentId,
         name: ui("Executor"),
         agent: executor.entry ? agentDisplayName(executor.entry.agentId) : "",
         usage: executor.agent?.usage?.totalTokens ?? null
       },
       {
         id: "reviewer",
+        agentId: reviewer.entry?.agentId,
         name: ui("Reviewer"),
         agent: reviewer.entry ? agentDisplayName(reviewer.entry.agentId) : "",
         usage: reviewer.agent?.usage?.totalTokens ?? null
@@ -350,13 +365,13 @@ export function createRequirementPanel({
     const split =
       usage && usage.totalTokens
         ? [
-            { id: "cache", label: ui("缓存命中"), value: Number(usage.cacheRead) || 0 },
             {
               id: "input",
               label: ui("输入"),
               value: (Number(usage.input) || 0) + (Number(usage.cacheWrite) || 0)
             },
-            { id: "output", label: ui("输出"), value: Number(usage.output) || 0 }
+            { id: "output", label: ui("输出"), value: Number(usage.output) || 0 },
+            { id: "cache", label: ui("缓存命中"), value: Number(usage.cacheRead) || 0 }
           ]
         : [];
     return {
@@ -405,7 +420,7 @@ export function createRequirementPanel({
     const roles = model.roles
       .map(
         (role) =>
-          `<div class="rp-role" data-role="${esc(role.id)}"><div class="rp-role-top"><span class="rp-role-name">${esc(
+          `<div class="rp-role" data-role="${esc(role.id)}"><div class="rp-role-top">${agentAvatar(role.id === "main" ? "main" : role.agentId, state.selected)}<span class="rp-role-name">${esc(
             role.name
           )}</span><span class="rp-role-agent">${esc(role.agent)}</span><span class="rp-spacer"></span><span class="rp-role-value">${esc(
             compactTokens(role.usage)
@@ -432,6 +447,10 @@ export function createRequirementPanel({
       epoch += 1;
       render();
     });
+    body.querySelector("[data-open-handoff]")?.addEventListener("click", () => {
+      const data = handoffData(progressOf());
+      if (data && hasHandoff(data.progress)) handoff.open(data);
+    });
     body.querySelector("[data-open-diff]")?.addEventListener("click", () => openPreview({ tab: "diff" }));
     for (const node of body.querySelectorAll("[data-open-file]"))
       node.addEventListener("click", () => openPreview({ tab: "file", path: node.dataset.openFile }));
@@ -451,6 +470,10 @@ export function createRequirementPanel({
     for (const node of body.querySelectorAll("[data-artifact]"))
       activate(node, (event) =>
         openArtifact(node.dataset.artifact, { inApp: event.metaKey || event.ctrlKey })
+      );
+    for (const button of body.querySelectorAll("[data-catalog]"))
+      button.addEventListener("click", () =>
+        catalog.open(state.selected, state.detail.artifacts, button.dataset.catalog)
       );
     for (const node of body.querySelectorAll("[data-unfold]"))
       node.addEventListener("click", () => {
@@ -529,6 +552,7 @@ export function createRequirementPanel({
 
   function render() {
     if (!$("[data-requirement-panel]")) return;
+    catalog.update(state.selected, state.detail?.artifacts);
     // The selected requirement's phase also labels the run bar, so the records
     // are read even while the panel itself is collapsed. The panel keeps its
     // last rendering for the moment it reopens.
@@ -536,6 +560,7 @@ export function createRequirementPanel({
     // records to read; the conversation's own usage still applies.
     if (state.selected && selectedProjectId()) ensure(state.selected);
     const progress = loaded?.requirement ? progressOf() : undefined;
+    handoff.update(handoffData(progress));
     stage = progress?.label ?? "";
     onRendered(stage);
     paintToggle();
@@ -564,7 +589,7 @@ export function createRequirementPanel({
             loaded.view.board?.assignment
           ]
         : null,
-      (state.detail?.artifacts ?? []).map((row) => [row.relativePath, artifactVersion(row)])
+      (state.detail?.artifacts ?? []).map((row) => [row.relativePath, row.displayName, artifactVersion(row)])
     ]);
     if (signature !== bodySignature) {
       bodySignature = signature;

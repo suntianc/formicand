@@ -6,19 +6,25 @@ import { createModal } from "../ui/modal.js";
 import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
 import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-model.js";
-import { AVATAR_PRESETS, avatarMarkup, avatarSources, presetSources } from "./personal-agent-avatar.js";
+import {
+  AVATAR_PRESETS,
+  avatarMarkup,
+  avatarSources,
+  presetSources,
+  selectedAvatar
+} from "./personal-agent-avatar.js";
 
 const row = (label, value) =>
   `<div class="settings-row"><span class="settings-row-label">${label}</span><span class="pa-settings-value">${value}</span></div>`;
 
 /** The pages of the menu, top to bottom; a page needs its feature on the Agent, when it names one. */
 const SECTIONS = [
-  { id: "profile", feature: "profile", icon: "palette", name: "个性化" },
-  { id: "memory", feature: "memory", icon: "brain", name: "记忆" },
   { id: "model", feature: "model", icon: "cpu", name: "模型" },
   { id: "devices", feature: "devices", icon: "monitor-smartphone", name: "设备" },
   { id: "connection", icon: "shield-check", name: "连接" },
-  { id: "version", icon: "package", name: "版本" }
+  { id: "version", icon: "package", name: "版本" },
+  { id: "profile", feature: "profile", icon: "palette", name: "个性化" },
+  { id: "memory", feature: "memory", icon: "brain", name: "记忆" }
 ];
 
 const INSTRUCTIONS_LIMIT = 4000;
@@ -78,7 +84,7 @@ export function installPersonalAgentSettings({
   navItem.hidden = !client.available;
   let generation = 0;
   let modelReading = 0;
-  let section = "profile";
+  let section = "model";
   /** What the Agent last said; null where it has not answered yet. */
   let status = null;
   let devices = null;
@@ -158,7 +164,7 @@ export function installPersonalAgentSettings({
     return shown()
       .map((item) => {
         const { sub, dot } = summary(item.id);
-        return `<li><button type="button" class="skill-row pa-menu-row" data-pa-section="${item.id}" aria-current="${item === open}"><span class="settings-icon-box">${icon(item.icon)}</span><span class="skill-row-text"><span class="pa-menu-name">${esc(ui(item.name))}</span><span class="skill-row-desc">${esc(sub)}</span></span>${dot ? `<span class="provider-dot is-${dot}" aria-hidden="true"></span>` : ""}</button></li>`;
+        return `<li><button type="button" class="pa-menu-row" title="${esc(sub)}" data-pa-section="${item.id}" aria-current="${item === open}">${esc(ui(item.name))}<span class="sr-only">${esc(sub)}</span>${dot ? `<span class="provider-dot is-${dot}" aria-hidden="true"></span>` : ""}</button></li>`;
       })
       .join("");
   }
@@ -167,7 +173,7 @@ export function installPersonalAgentSettings({
   function detailHead(id, sub, actions = "", { live = false } = {}) {
     const item = SECTIONS.find((entry) => entry.id === id);
     const line = sub || live ? `<small${live ? ' role="status"' : ""}>${esc(sub ?? "")}</small>` : "";
-    return `<div class="pa-detail-head"><span class="settings-icon-box is-large">${icon(item.icon)}</span><span class="pa-detail-title"><h2>${esc(ui(item.name))}</h2>${line}</span><span class="settings-row-spacer"></span>${actions}</div>`;
+    return `<div class="pa-detail-head"><span class="pa-detail-title"><h2>${esc(ui({ devices: "已配对设备", connection: "连接详情", version: "当前版本", profile: "显示", model: "可用模型" }[id] ?? item.name))}</h2>${line}</span><span class="settings-row-spacer"></span>${actions}</div>`;
   }
 
   const muted = (text) => `<p class="pa-settings-muted">${esc(text)}</p>`;
@@ -194,7 +200,7 @@ export function installPersonalAgentSettings({
       update?.automatic && !mismatch
         ? `<div class="settings-row"><span class="settings-row-label" id="pa-update-auto-label">${ui("自动升级")}</span><button class="ui-switch" type="button" role="switch" data-pa-update-auto aria-checked="${update.auto}" aria-labelledby="pa-update-auto-label"></button></div>`
         : "";
-    return `${detailHead("version", note, actions, { live: true })}<div class="settings-group" data-pa-version><div class="settings-rows">${row("Queen", `${esc(agentStatus.version)}${chip}`)}${auto}</div></div>`;
+    return `${detailHead("version", note, actions, { live: true })}<div class="settings-group" data-pa-version><div class="settings-rows">${row("Formicand Queen", `${esc(agentStatus.version)}${chip}`)}${auto}</div></div>`;
   }
 
   function devicesMarkup() {
@@ -204,7 +210,7 @@ export function installPersonalAgentSettings({
     return `${detailHead("devices", summary("devices").sub)}<div class="settings-group"><div class="settings-rows">${listed
       .map(
         (device) =>
-          `<div class="settings-row pa-device"><span class="settings-row-copy"><span><strong>${esc(device.name)}</strong><small>${device.id === self ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}</small></span></span>${device.id === self ? "" : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`}</div>`
+          `<div class="settings-row pa-device">${icon("laptop")}<span class="settings-row-copy"><span><strong>${esc(device.name)}</strong><small>${device.id === self ? `<span class="pa-device-self">${ui("当前设备")}</span> · ` : ""}<code>${esc(device.id)}</code> · ${esc(ui`配对于 ${formatStamp(device.pairedAt, "absolute")}`)}</small></span></span>${device.id === self ? "" : `<button type="button" class="app-button is-secondary pa-revoke" data-pa-revoke="${esc(device.id)}" data-pa-revoke-name="${esc(device.name)}">${ui("撤销")}</button>`}</div>`
       )
       .join("")}</div></div>`;
   }
@@ -221,31 +227,33 @@ export function installPersonalAgentSettings({
   function profileMarkup() {
     if (!profile) return `${detailHead("profile")}${muted(ui("连上 Queen 后显示。"))}`;
     const draft = profileDraft ?? profile;
+    const selected = selectedAvatar(draft);
     const tile = (id, sources, label) =>
-      `<button type="button" class="pa-avatar-tile" role="radio" aria-checked="${draft.avatar === id}" data-pa-avatar="${id}" aria-label="${esc(label)}" title="${esc(label)}">${avatarMarkup(sources)}</button>`;
+      `<button type="button" class="pa-avatar-tile" role="radio" aria-checked="${selected === id}" data-pa-avatar="${id}" aria-label="${esc(label)}" title="${esc(label)}">${avatarMarkup(sources)}</button>`;
     const tiles = [
       draft.image ? tile("image", { light: draft.image, dark: draft.image }, ui("上传的图片")) : "",
       ...AVATAR_PRESETS.map((id, index) =>
-        tile(id, presetSources(id), index ? ui`蚂蚁 ${index}` : ui("Queen 王冠"))
+        tile(id, presetSources(id), index ? ui`蚂蚁 ${index}` : ui("Queen 默认头像"))
       )
     ].join("");
     const hint = ui("Queen 每次回复都会照这里写的做，比如怎么称呼你、回答的习惯、哪些事要先问你。");
-    return ui`<form class="pa-profile" data-pa-profile novalidate>${detailHead("profile", "", `<button type="submit" class="app-button is-primary" data-pa-profile-save>${ui("保存")}</button>`)}
-      <section class="pa-field" aria-labelledby="pa-avatar-label">
-        <h3 class="pa-field-title" id="pa-avatar-label">头像</h3>
+    return ui`<form class="pa-profile" data-pa-profile novalidate>${detailHead("profile", "")}
+      <details class="pa-avatar-field">
+        <summary><span id="pa-avatar-label">头像</span><span class="pa-avatar-current">${avatarMarkup(avatarSources(draft))}</span>${icon("chevron-right")}</summary>
         <div class="pa-avatar-row">
-          <span class="pa-avatar-current">${avatarMarkup(avatarSources(draft))}</span>
           <div class="pa-avatar-grid" role="radiogroup" aria-labelledby="pa-avatar-label"><button type="button" class="pa-avatar-tile is-upload" data-pa-avatar-upload aria-label="上传图片" title="上传图片">${icon("image-plus")}</button>${tiles}</div>
           <input type="file" accept="image/png,image/jpeg,image/webp" data-pa-avatar-file hidden>
         </div>
-      </section>
-      <div class="pa-field is-grow">
+      </details>
+      <div class="settings-row pa-name-row"><span class="settings-row-label">名称</span><span class="pa-settings-value">Queen</span></div>
+      <div class="pa-field">
         <div class="pa-field-title-row"><label class="pa-field-title" for="pa-instructions">自定义提示词</label><span class="model-info" role="img" aria-label="${esc(hint)}" title="${esc(hint)}">${icon("info")}</span></div>
         <div class="pa-instructions">
           <textarea id="pa-instructions" data-pa-instructions maxlength="${INSTRUCTIONS_LIMIT}" spellcheck="false">${esc(draft.instructions)}</textarea>
           <small class="pa-count" data-pa-count>${draft.instructions.length} / ${INSTRUCTIONS_LIMIT}</small>
         </div>
       </div>
+      <button type="submit" class="app-button is-primary" data-pa-profile-save>保存</button>
     </form>`;
   }
 
@@ -299,24 +307,33 @@ export function installPersonalAgentSettings({
   /* ---------------------------------------------------------------- paint */
 
   function head() {
-    const avatar = profile ? avatarMarkup(avatarSources(profile), "pa-settings-avatar") : "";
-    return `<div class="skill-head pa-settings-head">${avatar}<h1 class="settings-page-title">Queen</h1></div>`;
+    return '<h1 class="settings-page-title pa-settings-head">Queen</h1>';
+  }
+
+  function connection() {
+    const agent = status.agent;
+    const name = agent.host || ui("本机");
+    return `<div class="pa-identity">${avatarMarkup(avatarSources(profile), "pa-settings-avatar")}<div><strong>${esc(name)}</strong><small>Queen · ${esc(agent.connected ? ui("已连接") : ui("未连接"))}</small></div></div>`;
   }
 
   function paint() {
-    panel.innerHTML = `${head()}<div class="skill-body pa-settings-body"><nav class="skill-list-pane" aria-label="${esc(ui("Queen 设置"))}"><ul class="skill-list" data-pa-menu>${menuMarkup()}</ul></nav><div class="skill-detail pa-detail" data-pa-detail>${DETAILS[current().id]()}</div></div>`;
+    panel.innerHTML = `${head()}<div class="pa-settings-body"><nav aria-label="${esc(ui("Queen 设置"))}"><ul data-pa-menu>${menuMarkup()}</ul></nav>${connection()}<div class="pa-detail" data-pa-detail>${DETAILS[current().id]()}</div></div>`;
     if (current().id === "model") modelForm.shown();
   }
 
   function paintMenu() {
     const menu = panel.querySelector("[data-pa-menu]");
-    if (menu) menu.innerHTML = menuMarkup();
+    if (!menu) return;
+    const focused = menu.contains(document.activeElement);
+    menu.innerHTML = menuMarkup();
+    if (focused) menu.querySelector('[aria-current="true"]')?.focus();
   }
 
   function paintDetail() {
     const detail = panel.querySelector("[data-pa-detail]");
     if (!detail) return;
     detail.innerHTML = DETAILS[current().id]();
+    panel.querySelector(".pa-identity").outerHTML = connection();
     if (current().id === "model") modelForm.shown();
   }
 
@@ -680,7 +697,10 @@ export function installPersonalAgentSettings({
   host.onSection("personal-agent", () => void render());
 
   return {
-    open: () => host.open("personal-agent"),
+    open: (id = "profile") => {
+      section = id;
+      host.open("personal-agent");
+    },
     refresh: () => {
       if (!panel.hidden) void render();
     },

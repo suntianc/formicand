@@ -127,7 +127,7 @@ npm run desktop   # Desktop App (development mode)
 
 ### Connect a model
 
-The first launch opens **Settings → Models** with an "Add provider" sheet:
+On the welcome screen, choose **Go to settings** next to **Connect a model** to add a provider under **Settings → Models**. A new installation starts in ceramic white. Switch to dark or follow the system under **Settings → General**.
 
 1. Pick a preset provider and supply your **API key**. For other endpoints choose **Custom**, enter the API address and choose the format (`Chat Completions`, `Responses` or `Anthropic Messages`).
 2. Click **Add and fetch models** and tick the models you use (or add model IDs manually if the provider does not list them).

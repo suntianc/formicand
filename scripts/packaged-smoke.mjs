@@ -222,8 +222,8 @@ export async function runPackagedSmoke() {
         })
       );
       if (["win32", "darwin"].includes(process.platform) && attempt === 2) {
-        if (process.platform === "darwin")
-          await expect(page.locator(".provider-dialog.is-add")).toBeVisible({ timeout: 16000 });
+        await page.locator('[data-first-use="model"]').click({ timeout: 16000 });
+        await expect(page.locator(".provider-dialog.is-add")).toBeVisible({ timeout: 16000 });
         await checkPackagedAgent(page, project);
       }
       await quitDesktop(native);

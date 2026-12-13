@@ -58,6 +58,7 @@ for (const reasoningEffort of ["off", "max"]) {
         const provider = await modelProtocolFixture(api, () => ({ text: responseText }));
         providers.push(provider);
         if (api === "openai-completions") {
+          await page.locator('[data-first-use="model"]').click();
           await expect(setupDialog(page)).toBeVisible();
           await addProviderThroughUi(page, {
             baseUrl: provider.baseUrl,
@@ -68,6 +69,7 @@ for (const reasoningEffort of ["off", "max"]) {
         } else {
           // The same provider moves to another address and format; its key stays.
           const panel = await openModelSettings(page);
+          await panel.locator('[data-edit-provider][aria-expanded="false"]').click();
           await panel.locator('[data-field="baseUrl"]').fill(provider.baseUrl);
           await panel.locator(`[data-api="${api}"]`).click();
           await saveProviderEdits(page);

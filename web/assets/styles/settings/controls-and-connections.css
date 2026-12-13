@@ -537,6 +537,9 @@
     grid-template-areas: "back" "nav" "content";
     gap: 10px;
     padding: 10px;
+    --settings-top: 20px;
+    --settings-gutter: 16px;
+    --settings-scroll-gap: 12px;
   }
   .settings-nav {
     gap: 6px;
@@ -563,18 +566,8 @@
     width: 14px;
     height: 14px;
   }
-  .settings-content {
-    height: auto;
-    min-height: 0;
-    padding: 20px 16px;
-  }
-  .settings-column {
-    gap: 28px;
-  }
-  .settings-panel {
-    gap: 28px;
-  }
-  .settings-page-title {
-    font-size: 20px;
+  .settings-queen-icon {
+    width: 16px;
+    height: 16px;
   }
 }

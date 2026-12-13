@@ -1,11 +1,5 @@
-/* Inter is bundled so the same typography works offline in Web and Electron. */
-@font-face {
-  font-family: "Inter";
-  src: url("./fonts/InterVariable.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
+@import "./fonts.css";
+
 /* Shared application chrome, neutral surfaces and one restrained type hierarchy. */
 :root {
   /* Motion (#12). fast: hover, press and colour feedback; base: popovers,
@@ -28,6 +22,9 @@
   --motion-scroll-hide: 360ms;
   --motion-spin-thinking: 850ms;
   --motion-ant: 1.2s;
+  --motion-ant-enter: 260ms;
+  --motion-ant-return: 320ms;
+  --motion-ant-step: 420ms;
   --motion-sweep: 2.2s;
   --motion-theme-sweep: 600ms;
   --motion-enter: var(--motion-base) var(--ease-standard);
@@ -65,11 +62,13 @@
   --ui-type-caption: 12px;
   --ui-type-control: var(--ui-font-size);
   --ui-type-body: 15px;
+  --ui-type-reading: 16px;
   --ui-type-heading: 16px;
   --ui-weight-regular: 400;
   --ui-weight-medium: 500;
   --ui-weight-emphasis: 600;
   --ui-line-body: 1.8;
+  --ui-line-reading: 1.75;
   --ui-line-control: 1.45;
   --ui-icon-size: 16px;
   --ui-icon-small: 12px;
@@ -77,9 +76,6 @@
   --ui-glass: var(--ui-bg);
   --ui-glass-raised: var(--ui-panel);
   --ui-glass-border: var(--ui-border);
-  --ui-font:
-    "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-  --ui-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ui-popup-shadow: 0 10px 32px #00000026, 0 2px 6px #00000014;
   --ui-composer-shadow: 0 8px 28px #00000033, 0 2px 6px #0000001a;
 }
@@ -99,6 +95,14 @@ body {
   letter-spacing: normal;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+/* Cover browser defaults in previews and embedded tools, including code
+   inside a pre or a line-numbered editor. */
+:where(pre, code, kbd, samp) {
+  font-family: var(--ui-mono);
+  /* Keep the system fallback on the same half-em grid during a cold load. */
+  font-size-adjust: ch-width 0.5;
+  letter-spacing: normal;
 }
 .chat-pane {
   background: rgba(0, 0, 0, 0.48);
@@ -145,6 +149,10 @@ body {
     background var(--motion-fast),
     color var(--motion-fast),
     border-color var(--motion-fast);
+}
+/* The view transition owns the theme switch. Text and fill change in the same frame. */
+html[data-theme-sweep] .app-button {
+  transition: none;
 }
 .app-button:hover:not(:disabled) {
   background: var(--ui-hover);

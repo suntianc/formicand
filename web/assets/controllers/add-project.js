@@ -47,7 +47,7 @@ export function createAddProjectController({
     source = "local",
     busy = false;
   const markup = ui`<section class="add-project-dialog" role="dialog" aria-modal="true" aria-labelledby="add-project-title">
-    <div class="add-project-head"><h2 id="add-project-title">添加项目</h2><button class="add-project-close" type="button" aria-label="关闭">${icon("close")}</button></div>
+    <div class="add-project-head"><span class="dialog-mark">${icon("folder")}</span><h2 id="add-project-title">添加项目</h2><button class="add-project-close" type="button" aria-label="关闭">${icon("close")}</button></div>
     <div class="add-project-sources" role="tablist" aria-label="添加方式">
       <button class="add-project-source" type="button" role="tab" id="add-project-tab-local" data-add-project-source="local" aria-controls="add-project-panel-local">${icon("folder-open")}<span>本地目录</span></button>
       <button class="add-project-source" type="button" role="tab" id="add-project-tab-git" data-add-project-source="git" aria-controls="add-project-panel-git">${icon("git-branch")}<span>Git 地址</span></button>
@@ -55,12 +55,12 @@ export function createAddProjectController({
     <form id="add-project-form" novalidate>
       <div class="add-project-panel" id="add-project-panel-local" role="tabpanel" aria-labelledby="add-project-tab-local" data-add-project-panel="local">
         <div class="add-project-field"><label class="add-project-label" for="add-project-name">项目名称</label><div class="add-project-input-row"><input class="add-project-input" id="add-project-name" maxlength="120" autocomplete="off"></div></div>
-        <div class="add-project-field"><label class="add-project-label" for="add-project-directory">工作文件夹</label><div class="add-project-input-row"><input class="add-project-input" id="add-project-directory" autocomplete="off"><button class="add-project-pick" id="add-project-directory-choose" type="button" aria-label="选择文件夹">选择…</button></div></div>
+        <div class="add-project-field"><label class="add-project-label" for="add-project-directory">工作文件夹</label><div class="add-project-input-row"><input class="add-project-input" id="add-project-directory" autocomplete="off"><button class="add-project-pick" id="add-project-directory-choose" type="button" aria-label="选择文件夹" title="选择文件夹">${icon("folder-open")}</button></div></div>
       </div>
       <div class="add-project-panel" id="add-project-panel-git" role="tabpanel" aria-labelledby="add-project-tab-git" data-add-project-panel="git" hidden>
-        <div class="add-project-field"><label class="add-project-label" for="add-project-remote">仓库地址</label><div class="add-project-input-row"><input class="add-project-input is-mono" id="add-project-remote" autocomplete="off" spellcheck="false"></div></div>
-        <div class="add-project-field"><label class="add-project-label" for="add-project-destination">克隆到</label><div class="add-project-input-row"><input class="add-project-input is-mono" id="add-project-destination" autocomplete="off" spellcheck="false"><button class="add-project-pick" id="add-project-destination-choose" type="button" aria-label="选择文件夹">选择…</button></div></div>
-        <div class="add-project-field"><label class="add-project-label" for="add-project-branch">分支 <span class="add-project-optional">可选</span></label><div class="add-project-input-row"><input class="add-project-input is-mono" id="add-project-branch" autocomplete="off" placeholder="默认分支" spellcheck="false"></div></div>
+        <div class="add-project-field"><label class="add-project-label" for="add-project-remote">仓库地址</label><div class="add-project-input-row">${icon("git-branch")}<input class="add-project-input is-mono" id="add-project-remote" autocomplete="off" spellcheck="false"></div></div>
+        <div class="add-project-field"><label class="add-project-label" for="add-project-destination">克隆到</label><div class="add-project-input-row">${icon("folder")}<input class="add-project-input is-mono" id="add-project-destination" autocomplete="off" spellcheck="false"><button class="add-project-pick" id="add-project-destination-choose" type="button" aria-label="选择文件夹" title="选择文件夹">${icon("folder-open")}</button></div></div>
+        <details class="add-project-branch"><summary>${icon("git-branch")}<span>分支</span>${icon("chevron-down")}</summary><input class="add-project-input is-mono" id="add-project-branch" aria-label="分支" autocomplete="off" placeholder="默认分支" spellcheck="false"></details>
       </div>
       <p class="add-project-state" id="add-project-state" role="status" hidden></p>
       <div class="add-project-footer"><button class="add-project-button" id="add-project-cancel" type="button">取消</button><button class="add-project-button is-primary" id="add-project-submit" type="submit">添加项目</button></div>
@@ -114,6 +114,7 @@ export function createAddProjectController({
 
   function resetForm() {
     for (const input of panel.querySelectorAll("input")) input.value = "";
+    $(".add-project-branch").open = false;
     hideState();
     setSource("local");
   }
@@ -255,6 +256,7 @@ export function createAddProjectController({
       ensureDialog();
       epoch++;
       setBusy(false);
+      $(".add-project-branch").open = Boolean(branchInput().value.trim());
       const useGit = source === "git" && Boolean(remoteInput().value.trim());
       setSource(useGit ? "git" : "local");
       dialog.open();

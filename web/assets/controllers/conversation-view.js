@@ -7,6 +7,7 @@ import { hydrateLinkPreviews } from "../link-previews.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { language, ui } from "../ui/language.js";
 import { confirmCopied, copyText } from "../ui/code-blocks.js";
+import { welcomeMarkup } from "./new-session.js";
 import { replyTime } from "../ui/time-format.js";
 import { createConversationProjection } from "./conversation-projection.js";
 import { assistantDisplayContent } from "../activity.js";
@@ -146,7 +147,7 @@ export function createConversationView({
       : String(textContent(content) || "");
   /**
    * The bar under a settled reply: copy its Markdown, fork the conversation
-   * from it, and when it was written. The latest reply keeps it in full view;
+   * from it. The latest reply keeps it in full view;
    * earlier ones show it faintly until the reply is hovered.
    */
   // Under a sent message, as Codex shows it: when it was sent, copy, and edit
@@ -166,14 +167,9 @@ export function createConversationView({
     }</div>`;
   };
   const replyActions = (message, latest) => {
-    const time = Number.isFinite(message.timestamp) ? replyTime(message.timestamp) : undefined;
     return `<div class="reply-actions${latest ? " is-latest" : ""}" role="toolbar" aria-label="${ui("回复操作")}"><button type="button" class="reply-action" data-reply-copy data-ui-owned="${copyKey(message)}" title="${ui("复制回复")}" aria-label="${ui("复制回复")}">${icon("copy")}</button>${
       message.id && fork
         ? `<button type="button" class="reply-action" data-reply-fork="${esc(message.id)}" data-ui-owned="fork:${esc(message.id)}" title="${ui("从这条回复 Fork 出新会话")}">${icon("git-branch")}<span>Fork</span></button>`
-        : ""
-    }${
-      time
-        ? `<span class="reply-time" tabindex="0"><time datetime="${esc(time.iso)}">${esc(time.short)}</time><span class="reply-time-full" role="tooltip">${esc(time.full)}</span></span>`
         : ""
     }</div>`;
   };
@@ -556,9 +552,9 @@ export function createConversationView({
         streamFastState = undefined;
         return;
       }
-      $("#conversation").innerHTML = ui(
-        `<div class="welcome-empty"><div class="welcome-symbol"><svg class="welcome-mark" aria-hidden="true"><use href="#i-formicand-mark" /></svg></div><h2>有什么可以帮忙的？</h2></div>`
-      );
+      const conversation = $("#conversation");
+      if (!conversation.querySelector(".welcome-empty"))
+        conversation.innerHTML = welcomeMarkup("welcome-empty");
       thinkingPhase.clear();
       lastRender = undefined;
       roundRenderer.clear();

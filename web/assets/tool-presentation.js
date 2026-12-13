@@ -47,6 +47,39 @@ const titles = {
   load_skill: ui("读取操作指南")
 };
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// The receipt carries the revision and title. Successful writes keep the
+// criteria in their arguments, so no live requirement read can rewrite history.
+function savedCriteria(args, data) {
+  const dev = data.development;
+  if (
+    !record(dev) ||
+    !dev.developmentId ||
+    !Number.isInteger(dev.revision) ||
+    typeof dev.requirementTitle !== "string" ||
+    !Array.isArray(args.completionCriteria) ||
+    !args.completionCriteria.length ||
+    !args.completionCriteria.every((item) => typeof item === "string" && item.trim())
+  )
+    return;
+  const changed = args.action === "update";
+  if (changed) {
+    if (dev.developmentId !== args.developmentId || dev.revision !== args.expectedRevision + 1) return;
+  } else if (
+    args.action !== "create" ||
+    data.continued ||
+    dev.requirementId !== args.requirementId ||
+    dev.revision !== 1
+  )
+    return;
+  return {
+    id: dev.developmentId,
+    title: dev.requirementTitle,
+    revision: dev.revision,
+    criteria: args.completionCriteria,
+    changed
+  };
+}
 const commands = new Set(["bash", "exec_command", "run_tests", "start_job"]);
 const searches = new Set(["grep", "search", "search_files", "web_search", "find"]);
 const parse = (value) => {
@@ -261,6 +294,8 @@ export function presentToolCall(call = {}, options = {}) {
     status === "completed" && direct && Array.isArray(direct.files)
       ? directPreview(direct, includeDetails)
       : undefined;
+  const criteriaRecord =
+    name === "project_development" && status === "completed" ? savedCriteria(args, result.data) : undefined;
   const directTitle = preview
     ? ui("改动预览")
     : direct
@@ -313,6 +348,7 @@ export function presentToolCall(call = {}, options = {}) {
       : []);
   return {
     title,
+    ...(criteriaRecord ? { criteriaRecord } : {}),
     ...(preview ? { directPreview: true } : {}),
     subject: concise(preview?.subject ?? subject),
     summary: preview?.summary ?? summary,

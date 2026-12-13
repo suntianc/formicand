@@ -1,16 +1,84 @@
-/* Settings → General → About, and the update bar and pill in the lower right (desktop-updates.js). */
+/* Settings → About, and the update bar and pill in the notification stack (desktop-updates.js). */
 
+.settings-panel-body > .about-card {
+  width: min(720px, 100% - 48px);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin: 0 auto;
+}
 .about-card .about-hero {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
+  gap: 14px;
+  flex-direction: column;
+  text-align: center;
+  padding-bottom: 32px;
 }
 .about-icon {
-  flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
+  flex: none;
+  width: min(325px, 35dvh, 100%);
+  height: auto;
+}
+.about-card .about-status {
+  padding: clamp(16px, 4.22dvh, 38px) 0 30px;
+  border: 0;
+}
+.about-card .about-status-line {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.about-card .about-status-line .about-status-actions {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: center;
+  margin: 34px 0 0;
+}
+.about-card
+  .about-status-line
+  .about-status-actions
+  :is([data-update-do="check"], [data-update-do="restart"]) {
+  width: 180px;
+  height: 43px;
+}
+.about-card .about-status-title {
+  font-size: 16px;
+}
+.about-card .about-status-meta {
+  font-size: 14px;
+}
+.about-card .about-status-line .about-status-actions:empty {
+  display: none;
+}
+@media (min-width: 1080px) and (min-height: 800px) {
+  .settings-panel-body > .about-card {
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: center;
+    align-content: flex-start;
+    min-height: 100%;
+  }
+  .about-card > :is(.about-hero, .about-status) {
+    flex-basis: 100%;
+  }
+  .about-card > .about-status {
+    padding-bottom: clamp(28px, calc(100dvh - 826px), 74px);
+  }
+  .settings-panel-body > .about-card > .settings-row {
+    width: auto;
+    gap: 12px;
+    min-height: 44px;
+    padding-inline: 15px;
+    border: 0;
+    font-size: 13px;
+    color: var(--color-text-2);
+  }
+  .about-card > .settings-row .settings-row-label {
+    font-size: 13px;
+  }
+  .about-card > .settings-row .about-history-meta {
+    font-size: 12px;
+  }
 }
 .about-identity {
   display: grid;
@@ -19,10 +87,13 @@
 }
 .about-identity strong {
   color: var(--color-text);
-  font: 600 17px/1.3 var(--ui-font);
+  font: 600 clamp(32px, 5dvh, 44px)/1.2 var(--ui-font);
+  letter-spacing: -1px;
 }
 .about-version {
   display: flex;
+  justify-content: center;
+  margin-top: 14px;
   align-items: center;
   gap: 8px;
   color: var(--color-text-2);
@@ -218,85 +289,67 @@
   border-top-color: var(--color-text);
 }
 
-/* The lower-right corner: one bar or the download pill at a time. */
+/* Update decisions share the notice stack, without covering the composer. */
 .update-corner {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 2000;
   display: flex;
   justify-content: flex-end;
-  max-width: calc(100vw - 40px);
+  max-width: 100%;
   pointer-events: none;
 }
 .update-corner > * {
   pointer-events: auto;
 }
-/* Open settings already show everything About shows. */
 body:has(#settings-entry:not([hidden])) .update-corner {
   display: none;
 }
 .update-bar {
-  display: flex;
+  position: relative;
+  display: grid;
   align-items: center;
-  gap: 16px;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 8px 14px;
   min-width: 0;
-  padding: 8px 8px 8px 10px;
+  width: 373px;
+  max-width: 100%;
+  min-height: 100px;
+  padding: 17px 16px 18px 19px;
   border: 1px solid var(--popover-edge);
-  border-radius: 14px;
+  border-radius: 18px;
   background: var(--popover-fill);
   box-shadow: var(--popover-shadow);
   color: var(--color-text);
 }
 .update-bar-icon {
-  position: relative;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  color: var(--color-ok);
+  display: flex;
+  align-self: start;
+  margin-top: 5px;
 }
-.update-bar-icon img {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+.update-bar.is-error .update-bar-icon {
+  color: var(--color-danger);
 }
-.update-bar-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--popover-fill);
-  border-radius: 50%;
-  color: var(--color-on-accent);
+.update-bar-icon .ui-icon {
+  width: 18px;
+  height: 18px;
 }
-.update-bar.is-ready .update-bar-badge {
-  background: var(--color-ok);
-}
-.update-bar.is-error .update-bar-badge {
-  background: var(--color-danger);
-}
-.update-bar.is-applying {
-  padding-right: 14px;
-}
-.update-bar-badge .ui-icon {
-  width: 10px;
-  height: 10px;
-  stroke-width: 2.5;
+.update-bar-heading {
+  grid-column: 2/-1;
+  padding-right: 25px;
+  font: 600 15px/22px var(--ui-font);
 }
 .update-bar-title {
+  grid-column: 2;
   min-width: 0;
-  overflow: hidden;
-  font: 600 13px/1.4 var(--ui-font);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--color-text-2);
+  overflow-wrap: anywhere;
+  font: 400 13px/19px var(--ui-font);
 }
 .update-bar-actions {
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  justify-content: end;
 }
 .update-bar .app-button,
 .about-status .app-button {
@@ -314,33 +367,6 @@ body:has(#settings-entry:not([hidden])) .update-corner {
 .about-status .app-button.is-quiet {
   padding-inline: 6px;
   color: var(--color-text-2);
-}
-.update-bar-divider {
-  width: 1px;
-  height: 18px;
-  margin-inline: -4px;
-  background: var(--color-line-strong);
-}
-.update-bar-close {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--color-text-3);
-  cursor: pointer;
-}
-.update-bar-close:hover {
-  background: var(--hover-fill);
-  color: var(--color-text);
-}
-.update-bar-close .ui-icon {
-  width: 14px;
-  height: 14px;
 }
 .update-pill {
   display: inline-flex;
@@ -386,12 +412,9 @@ body:has(#settings-entry:not([hidden])) .update-corner {
 }
 
 @media (max-width: 520px) {
-  .update-bar {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .update-bar-title {
-    flex: 1 1 0;
+  .update-bar-title,
+  .update-bar-actions {
+    grid-column: 2/-1;
   }
   .about-highlights {
     padding-left: 32px;

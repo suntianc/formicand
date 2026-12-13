@@ -26,7 +26,8 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
         if (valid(saved?.preference)) preference = saved.preference;
         else warning = "外观偏好无法读取，已跟随系统。";
       } catch (error) {
-        if (error.code !== "ENOENT") warning = "外观偏好无法读取，已跟随系统。";
+        if (error.code === "ENOENT") preference = "light";
+        else warning = "外观偏好无法读取，已跟随系统。";
       }
       nativeTheme.themeSource = preference;
     },

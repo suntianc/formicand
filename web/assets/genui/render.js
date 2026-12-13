@@ -425,7 +425,17 @@ export async function renderUi(
         const track = element("div", "gu-progress-track");
         const fill = element("div");
         track.append(fill);
-        el.append(label(node.label), track);
+        // Keep the live reading at the end of the bar when the label is a
+        // name followed by a template. Plain descriptive labels stay intact.
+        const split = typeof node.label === "string" ? node.label.indexOf("{{") : -1;
+        const prefix = split > 0 ? node.label.slice(0, split).trimEnd() : "";
+        if (prefix && split > prefix.length) {
+          const reading = label(node.label.slice(split));
+          reading.classList.add("gu-progress-value");
+          el.append(label(node.label.slice(0, split)), track, reading);
+        } else {
+          el.append(label(node.label), track);
+        }
         watch((v) => {
           fill.style.transform = `scaleX(${Math.max(0, Math.min(1, Number(v.signal(value)) || 0))})`;
         });
@@ -688,7 +698,27 @@ export async function renderUi(
       ...params.map((name) => ({ name, value: view.signal(name) }))
     ];
     try {
-      const compiled = compile(spec, { config }).spec;
+      // A circular chart has room for a vertical key beside it on a wide
+      // card. A compact card keeps the legend above the plot.
+      const marks = Array.isArray(spec.layer) ? spec.layer : [spec];
+      const circular = marks.some((layer) => (layer?.mark?.type ?? layer?.mark) === "arc");
+      const chartTheme =
+        circular && chart.host.clientWidth >= 490
+          ? {
+              ...config,
+              legend: {
+                ...config.legend,
+                orient: "right",
+                direction: "vertical",
+                labelFontSize: 14,
+                symbolSize: 76,
+                labelOffset: 14,
+                rowPadding: 26,
+                offset: 18
+              }
+            }
+          : config;
+      const compiled = compile(spec, { config: chartTheme }).spec;
       const chartView = new View(parse(compiled, null, { ast: true }), {
         expr: expressionInterpreter,
         renderer: "svg",

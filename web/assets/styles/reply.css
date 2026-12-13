@@ -8,6 +8,7 @@
 }
 .markdown-body .code-block-head {
   display: flex;
+  font-family: var(--ui-font);
   align-items: center;
   gap: 2px;
   min-height: 32px;
@@ -62,6 +63,13 @@
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+.markdown-body .code-block.is-prose pre,
+.markdown-body .code-block.is-prose code {
+  font-family: var(--ui-text-font);
+  font-size-adjust: none;
+  font-size: inherit;
+  line-height: var(--ui-line-reading);
 }
 .markdown-body .code-block.is-wrapped pre {
   white-space: pre-wrap;
@@ -119,6 +127,49 @@
 .reply-action:disabled {
   cursor: progress;
   opacity: 0.6;
+}
+.reply-author {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 18px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.reply-author .agent-avatar {
+  width: 30px;
+  height: 30px;
+}
+.reply-author .reply-time {
+  font-weight: 400;
+}
+.reply-author .reply-time-full {
+  left: 0;
+  transform: none;
+  max-width: max(120px, 100cqw - 140px);
+  white-space: normal;
+  width: max-content;
+  overflow-wrap: anywhere;
+}
+:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body) {
+  color: var(--color-text-2);
+}
+:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body)
+  :is(h1, h2, h3, h4, strong) {
+  color: var(--color-text);
+}
+:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body)
+  :is(h1, h2):first-child {
+  margin-top: 0;
+  font-size: clamp(19px, 3cqw, 23px);
+  font-weight: 600;
+  line-height: 1.45;
+}
+:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body)
+  :is(.table-block, .code-block) {
+  border-radius: 14px;
+  background: var(--color-card);
 }
 .reply-time {
   position: relative;
@@ -789,4 +840,241 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
 #conversation > .is-virtual-shell {
   content-visibility: visible;
   contain: layout style;
+}
+
+/* A run of standalone links is a file list. Leave chips inside prose alone. */
+.file-chip .file-chip-out {
+  display: none;
+}
+.markdown-body ul.reference-list {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0;
+}
+.markdown-body ul.reference-list li {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-line);
+}
+.markdown-body .reference-list :is(.file-chip, .link-chip) {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  height: 57px;
+  padding: 0 8px 0 4px;
+  font: 500 14px/20px var(--ui-font);
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+}
+.markdown-body .reference-list :is(.file-chip-name, .link-chip-title) {
+  align-self: center;
+  font: inherit;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.markdown-body .reference-list :is(.file-icon, .link-chip-mark, .link-chip-globe) {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--color-action);
+}
+.markdown-body .reference-list .file-chip::after,
+.markdown-body .reference-list .link-chip-host {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 37%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 400 12px/18px var(--ui-font);
+  color: var(--color-text-3);
+}
+.markdown-body .reference-list .file-chip::after {
+  content: attr(data-file-detail);
+  flex: none;
+}
+.markdown-body .reference-list span.file-chip::after {
+  margin-right: 31px;
+}
+.markdown-body .reference-list :is(a, button):hover {
+  background: var(--hover-fill);
+}
+.markdown-body .reference-list :is(.file-chip-out, .link-chip-out) {
+  display: block;
+  order: 1;
+  color: var(--color-text-2);
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.markdown-body .reference-list .file-chip-line {
+  margin-left: -14px;
+}
+.markdown-body .reference-list .link-chip-title:only-child {
+  flex: 1;
+}
+.terminal-line[data-mark="pass"] {
+  color: var(--color-ok);
+}
+.terminal-line[data-mark="fail"] {
+  color: var(--color-danger);
+}
+.chat-message.main .reply-actions {
+  gap: 8px;
+  margin-top: 21px;
+}
+.chat-message.main .reply-action {
+  min-width: 30px;
+  min-height: 30px;
+}
+.chat-message.main .reply-action .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+@container (min-width:640px) {
+  .chat-message.main
+    .markdown-body
+    > :is(h1, h2):first-child
+    + :is(.terminal-block, h3:has(+ .reference-list)) {
+    margin-top: clamp(28px, 6dvh, 54px);
+  }
+  .chat-message.main .markdown-body > .terminal-block .code-block-head {
+    min-height: 44px;
+    padding-inline: 20px;
+  }
+  .chat-message.main .markdown-body > .terminal-block .terminal-output {
+    padding: 7px 22px;
+  }
+  .chat-message.main .markdown-body > .terminal-block .terminal-line {
+    min-height: 32px;
+    line-height: 32px;
+  }
+  .chat-message.main .markdown-body > .terminal-block + p {
+    margin-top: clamp(22px, 4.3dvh, 39px);
+  }
+  .chat-message.main .markdown-body > h3:has(+ .reference-list) {
+    font-size: 16px;
+  }
+  .chat-message.main:has(.reference-list, .terminal-block) .reply-actions {
+    margin-top: 30px;
+  }
+}
+@container (max-width:480px) {
+  .markdown-body .reference-list :is(.file-chip, .link-chip) {
+    gap: 8px;
+    height: 48px;
+    font-size: 13px;
+  }
+  .markdown-body .reference-list .file-chip-line {
+    margin-left: -7px;
+  }
+  .markdown-body .reference-list span.file-chip::after {
+    margin-right: 23px;
+  }
+}
+
+.criteria-receipt {
+  margin: 38px 0 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 17px;
+  padding: 0 13px 24px;
+  background: var(--color-card);
+}
+.criteria-receipt header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-inline: 12px;
+  min-height: 80px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--color-line);
+}
+.criteria-receipt header .ui-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--color-text-2);
+}
+.criteria-receipt header strong {
+  font-size: 16px;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.criteria-receipt header span {
+  margin-left: auto;
+  color: var(--color-text-3);
+  font-size: 14px;
+}
+.criteria-receipt h3 {
+  margin: 23px 12px 12px;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.criteria-receipt ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.criteria-receipt li {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-height: 43px;
+  padding: 9px 12px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--color-text-2);
+  overflow-wrap: anywhere;
+}
+.criteria-receipt li > span:first-child {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+.criteria-receipt li:not(.is-added) > span:first-child {
+  border: 1.5px solid var(--color-text-3);
+  border-radius: 50%;
+}
+.criteria-receipt .is-added {
+  background: var(--color-action-soft);
+  color: var(--color-text);
+  border-radius: 8px;
+}
+.criteria-receipt li small {
+  margin-left: auto;
+  font-size: 12px;
+  flex: none;
+}
+.criteria-receipt li small,
+.criteria-receipt li .ui-icon {
+  color: var(--color-action);
+}
+.criteria-receipt summary {
+  cursor: pointer;
+  color: var(--color-text-2);
+  font-size: 13px;
+  padding: 9px 12px;
+}
+@container (max-width:470px) {
+  .criteria-receipt {
+    margin-top: 18px;
+    padding: 0 6px 12px;
+  }
+  .criteria-receipt header {
+    min-height: 60px;
+    gap: 8px;
+  }
+  .criteria-receipt li {
+    gap: 10px;
+  }
 }

@@ -3,13 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0b0b0c" />
+    <meta name="theme-color" content="#f2f2f0" />
     <title>Formicand</title>
     <link rel="icon" type="image/svg+xml" href="/assets/brand/app-icon.svg" />
     <link rel="alternate icon" type="image/svg+xml" sizes="32x32" href="/assets/brand/app-icon-32.svg" />
     <script src="/assets/controllers/appearance.js"></script>
     <script src="/assets/controllers/preferences.js"></script>
-    <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
+    <link
+      rel="preload"
+      href="/assets/fonts/FormicandSans-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="/assets/markdown/generated/shell/shell.css" />
   </head>
   <body class="output-collapsed">
@@ -856,12 +862,21 @@
               ><span data-topbar-project-name></span
               ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
             ></span>
-            <span class="titlebar-project pa-topbar" id="topbar-personal-agent" hidden
-              ><span class="pa-dot-box" aria-hidden="true"><span class="pa-dot"></span></span
-              ><span data-pa-topbar-name></span
-              ><svg class="ui-icon titlebar-separator" aria-hidden="true"><use href="#i-chevron-right" /></svg
-              ><span class="session-title">主会话</span></span
+            <button
+              type="button"
+              class="titlebar-project pa-topbar"
+              id="topbar-personal-agent"
+              data-pa-switch
+              aria-expanded="false"
+              aria-controls="pa-host-menu"
+              aria-haspopup="menu"
+              hidden
             >
+              <span class="agent-avatar" aria-hidden="true"></span><span data-pa-topbar-name></span
+              ><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron-down" /></svg
+              ><span class="pa-dot-box"><span class="pa-dot" role="img"></span></span
+              ><span data-pa-host></span>
+            </button>
             <h1 class="session-title" id="topbar-task">新任务</h1>
             <button
               class="titlebar-requirement"
@@ -895,7 +910,9 @@
             aria-label="移动收起栏"
             aria-keyshortcuts="ArrowUp ArrowDown Home"
             title="拖动调整位置"
-          ></button>
+          >
+            <span class="rail-ant" aria-hidden="true"></span>
+          </button>
           <div class="sidebar-header">
             <button
               class="sidebar-icon sidebar-drawer-close"
@@ -937,6 +954,9 @@
             </button>
           </div>
           <div class="work-sidebar" data-entry-panel="work">
+            <div class="welcome-brand" aria-hidden="true">
+              <svg class="ui-icon"><use href="#i-formicand-mark" /></svg>Formicand
+            </div>
             <div class="sidebar-top">
               <button
                 class="new-conversation"
@@ -1019,7 +1039,7 @@
             </button>
             <div class="observe-group" data-observe-scope-group>
               <div class="observe-group-head">
-                <span class="observe-group-title">范围</span>
+                <span class="observe-group-title">观测范围</span>
               </div>
               <div class="observe-list" data-observe-scope-list role="group" aria-label="观测范围"></div>
             </div>
@@ -1048,7 +1068,8 @@
                 aria-controls="settings-entry"
                 aria-expanded="false"
               >
-                <svg class="ui-icon" aria-hidden="true"><use href="#i-settings" /></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#i-settings" /></svg
+                ><span class="welcome-settings">设置</span>
               </button>
             </div>
           </div>
@@ -1070,11 +1091,15 @@
                 加载较早消息
               </button>
               <section class="chat-scroll" id="conversation">
-                <div class="welcome-empty">
-                  <div class="welcome-symbol">
-                    <svg class="welcome-mark" aria-hidden="true"><use href="#i-formicand-mark" /></svg>
-                  </div>
-                  <h2>有什么可以帮忙的？</h2>
+                <div class="welcome-loading" aria-hidden="true">
+                  <img
+                    class="welcome-art"
+                    src="/assets/brand/overview.webp"
+                    alt=""
+                    width="350"
+                    height="350"
+                    draggable="false"
+                  />
                 </div>
               </section>
               <div class="composer-wrap">
@@ -1217,6 +1242,7 @@
                   >
                 </div>
               </div>
+              <section id="recent-conversations" aria-label="最近使用" hidden></section>
             </div>
             <div id="personal-agent-pane" class="conversation-pane pa-pane" hidden>
               <div class="pa-banner" data-pa-banner role="status" hidden></div>
@@ -1266,6 +1292,7 @@
                   >
                 </div>
               </div>
+              <div class="pa-shortcuts" data-pa-shortcuts></div>
             </div>
           </div>
           <aside id="artifact-drawer" class="artifact-drawer" aria-label="预览" hidden></aside>
@@ -1279,6 +1306,7 @@
         >
           <header class="observe-header">
             <h1 id="observe-title" tabindex="-1">总览</h1>
+            <span class="observe-filter-summary" data-observe-summary></span>
             <div class="observe-header-actions" data-observe-requirements-actions hidden>
               <label class="observe-search">
                 <svg class="ui-icon" aria-hidden="true"><use href="#i-search" /></svg>
@@ -1295,6 +1323,13 @@
               </button>
             </div>
             <div class="runs-controls" data-observe-runs-controls hidden></div>
+            <button
+              type="button"
+              class="settings-icon-button observe-refresh"
+              aria-label="刷新"
+              title="刷新"
+              data-observe-refresh
+            ></button>
           </header>
           <div
             class="observe-tabs"
@@ -1355,13 +1390,16 @@
             <svg class="ui-icon" aria-hidden="true"><use href="#i-sliders" /></svg><span>通用</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="nodes">
-            <svg class="ui-icon" aria-hidden="true"><use href="#i-server" /></svg><span>节点连接</span>
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-server" /></svg><span>节点与名额</span>
           </button>
-          <button class="settings-nav-item" type="button" data-settings-section="personal-agent" hidden>
-            <svg class="ui-icon" aria-hidden="true"><use href="#i-crown" /></svg><span>Queen</span>
+          <button class="settings-nav-item" type="button" data-settings-section="members">
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-team" /></svg><span>成员与通道</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="models">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-cpu" /></svg><span>模型</span>
+          </button>
+          <button class="settings-nav-item" type="button" data-settings-section="tools">
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-wrench" /></svg><span>工具</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="agents">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-bot" /></svg><span>Agent</span>
@@ -1372,88 +1410,69 @@
           <button class="settings-nav-item" type="button" data-settings-section="mcp">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-plug" /></svg><span>MCP</span>
           </button>
+          <button class="settings-nav-item" type="button" data-settings-section="personal-agent" hidden>
+            <img
+              src="/assets/brand/queen.webp"
+              alt=""
+              width="20"
+              height="20"
+              class="settings-queen-icon"
+            /><span>Queen</span>
+          </button>
           <button class="settings-nav-item" type="button" data-settings-section="memory">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-brain" /></svg><span>记忆</span>
           </button>
           <button class="settings-nav-item" type="button" data-settings-section="archived">
             <svg class="ui-icon" aria-hidden="true"><use href="#i-archive" /></svg><span>已归档会话</span>
           </button>
-          <button class="settings-nav-item" type="button" data-settings-section="members">
-            <svg class="ui-icon" aria-hidden="true"><use href="#i-team" /></svg><span>成员与通道</span>
-          </button>
-          <button class="settings-nav-item" type="button" data-settings-section="tools">
-            <svg class="ui-icon" aria-hidden="true"><use href="#i-wrench" /></svg><span>工具</span>
+          <button class="settings-nav-item" type="button" data-settings-section="about" hidden>
+            <svg class="ui-icon" aria-hidden="true"><use href="#i-info" /></svg><span>关于</span>
           </button>
         </nav>
+        <div class="settings-signature" aria-hidden="true">
+          <svg class="ui-icon"><use href="#i-formicand-mark" /></svg>Formicand
+        </div>
       </div>
       <div class="settings-content">
         <div class="settings-column">
           <section class="settings-panel is-large" data-settings-panel="general" aria-label="通用">
-            <h1 class="settings-page-title">通用</h1>
+            <header class="settings-intro">
+              <h1 class="settings-page-title">通用</h1>
+              <p>外观、语言与工作偏好</p>
+            </header>
             <div class="settings-panel-body">
-              <div class="settings-group">
+              <div class="settings-group appearance-gallery">
                 <div class="settings-group-head"><h2 class="settings-group-title">外观</h2></div>
-                <div class="settings-rows">
-                  <div class="settings-row">
-                    <span class="settings-row-label">主题</span>
-                    <div
-                      class="settings-segmented"
-                      role="radiogroup"
-                      aria-label="主题"
-                      id="appearance-choices"
-                    >
-                      <button type="button" role="radio" data-appearance-value="system" aria-checked="true">
-                        跟随系统
-                      </button>
-                      <button type="button" role="radio" data-appearance-value="light" aria-checked="false">
-                        浅色
-                      </button>
-                      <button type="button" role="radio" data-appearance-value="dark" aria-checked="false">
-                        深色
-                      </button>
-                    </div>
-                    <span id="appearance-status" role="status"></span>
-                  </div>
-                  <div class="settings-row" id="window-material-row" hidden>
-                    <span class="settings-row-label">窗口材质</span>
-                    <button
-                      class="ui-switch"
-                      type="button"
-                      role="switch"
-                      id="window-material-toggle"
-                      aria-checked="true"
-                      aria-label="窗口材质"
-                    ></button>
-                  </div>
-                  <div class="settings-row">
-                    <span class="settings-row-label">减少动态效果</span>
-                    <div
-                      class="settings-segmented"
-                      role="radiogroup"
-                      aria-label="减少动态效果"
-                      id="reduced-motion-choices"
-                    >
-                      <button
-                        type="button"
-                        role="radio"
-                        data-reduced-motion-value="system"
-                        aria-checked="true"
-                      >
-                        跟随系统
-                      </button>
-                      <button type="button" role="radio" data-reduced-motion-value="on" aria-checked="false">
-                        开启
-                      </button>
-                      <button type="button" role="radio" data-reduced-motion-value="off" aria-checked="false">
-                        关闭
-                      </button>
-                    </div>
-                  </div>
+                <div class="theme-choices" role="radiogroup" aria-label="主题" id="appearance-choices">
+                  <button type="button" role="radio" data-appearance-value="system" aria-checked="false">
+                    <span class="theme-preview" aria-hidden="true"
+                      ><i></i><span class="theme-outline"></span></span
+                    ><span>跟随系统</span>
+                  </button>
+                  <button type="button" role="radio" data-appearance-value="light" aria-checked="true">
+                    <span class="theme-preview" aria-hidden="true"
+                      ><i></i><span class="theme-outline"></span></span
+                    ><span>浅色</span>
+                  </button>
+                  <button type="button" role="radio" data-appearance-value="dark" aria-checked="false">
+                    <span class="theme-preview" aria-hidden="true"
+                      ><i></i><span class="theme-outline"></span></span
+                    ><span>深色</span>
+                  </button>
                 </div>
+                <span id="appearance-status" role="status"></span>
               </div>
-              <div class="settings-group">
-                <div class="settings-group-head"><h2 class="settings-group-title">语言与区域</h2></div>
+              <div class="settings-group general-preferences">
+                <div class="settings-group-head"><h2 class="settings-group-title">偏好设置</h2></div>
                 <div class="settings-rows">
+                  <div class="settings-row">
+                    <label class="settings-row-label" for="reduced-motion-choices">减少动态效果</label>
+                    <select class="settings-select" id="reduced-motion-choices">
+                      <option value="system">跟随系统</option>
+                      <option value="on">开启</option>
+                      <option value="off">关闭</option>
+                    </select>
+                  </div>
                   <div class="settings-row">
                     <label class="settings-row-label" for="language-select">界面语言</label>
                     <select id="language-select" class="settings-select" aria-describedby="language-status">
@@ -1463,30 +1482,30 @@
                     <span id="language-status" role="status"></span>
                   </div>
                   <div class="settings-row">
-                    <span class="settings-row-label">时间格式</span>
-                    <div
-                      class="settings-segmented"
-                      role="radiogroup"
-                      aria-label="时间格式"
-                      id="time-format-choices"
-                    >
-                      <button
-                        type="button"
-                        role="radio"
-                        data-time-format-value="relative"
-                        aria-checked="true"
-                      >
-                        相对时间
-                      </button>
-                      <button
-                        type="button"
-                        role="radio"
-                        data-time-format-value="absolute"
-                        aria-checked="false"
-                      >
-                        绝对时间
-                      </button>
-                    </div>
+                    <label class="settings-row-label" for="time-format-choices">时间格式</label>
+                    <select class="settings-select" id="time-format-choices">
+                      <option value="relative">相对时间</option>
+                      <option value="absolute">绝对时间</option>
+                    </select>
+                  </div>
+                  <button class="settings-row" type="button" id="settings-about">
+                    <span class="settings-row-label">关于 Formicand</span><span data-about-version></span
+                    ><svg class="ui-icon" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="settings-group">
+                <div class="settings-rows">
+                  <div class="settings-row" id="window-material-row" hidden>
+                    <span class="settings-row-label">窗口材质</span>
+                    <button
+                      class="ui-switch"
+                      type="button"
+                      role="switch"
+                      id="window-material-toggle"
+                      aria-checked="false"
+                      aria-label="窗口材质"
+                    ></button>
                   </div>
                 </div>
               </div>
@@ -1528,73 +1547,79 @@
                   </div>
                 </div>
               </div>
-              <div class="settings-group">
-                <div class="settings-group-head"><h2 class="settings-group-title">关于</h2></div>
-                <div class="settings-rows about-card" id="profile-settings-about">
-                  <div class="about-hero">
-                    <img class="about-icon" src="/assets/brand/app-icon.svg" alt="" width="52" height="52" />
-                    <span class="about-identity"
-                      ><strong>Formicand</strong
-                      ><span class="about-version"
-                        ><span data-update-version></span
-                        ><span class="about-chip" data-update-channel hidden>测试版</span
-                        ><span class="about-chip" data-update-source hidden>源码开发版</span></span
-                      ></span
-                    >
-                  </div>
-                  <div
-                    class="about-status"
-                    data-update-status
-                    data-update-desktop
-                    aria-live="polite"
-                    hidden
-                  ></div>
-                  <div class="settings-row" data-update-desktop hidden>
-                    <span class="settings-row-label" id="update-auto-check-label">自动检查更新</span>
-                    <button
-                      class="ui-switch"
-                      type="button"
-                      role="switch"
-                      data-update-auto-check
-                      aria-checked="true"
-                      aria-labelledby="update-auto-check-label"
-                    ></button>
-                  </div>
-                  <div class="settings-row" data-update-desktop data-update-auto-download-row hidden>
-                    <span class="settings-row-label" id="update-auto-download-label">自动下载更新</span>
-                    <button
-                      class="ui-switch"
-                      type="button"
-                      role="switch"
-                      data-update-auto-download
-                      aria-checked="true"
-                      aria-labelledby="update-auto-download-label"
-                    ></button>
-                  </div>
-                  <button
-                    class="settings-row about-history"
-                    type="button"
-                    data-update-history
-                    data-update-desktop
-                    hidden
+            </div>
+          </section>
+          <section class="settings-panel" data-settings-panel="about" aria-label="关于 Formicand" hidden>
+            <h1 class="settings-page-title">关于</h1>
+            <div class="settings-panel-body">
+              <div class="settings-rows about-card" id="profile-settings-about">
+                <div class="about-hero">
+                  <img
+                    class="about-icon"
+                    src="/assets/brand/overview.webp"
+                    alt=""
+                    width="351"
+                    height="351"
+                    draggable="false"
+                  />
+                  <span class="about-identity"
+                    ><strong>Formicand</strong
+                    ><span class="about-version"
+                      ><span data-update-version></span
+                      ><span class="about-chip" data-update-channel hidden>测试版</span
+                      ><span class="about-chip" data-update-source hidden>源码开发版</span></span
+                    ></span
                   >
-                    <span class="settings-row-label">版本历史</span>
-                    <span class="about-history-meta"
-                      >GitHub Releases<svg class="ui-icon" aria-hidden="true" focusable="false">
-                        <use href="#i-arrow-up-right" /></svg
-                    ></span>
-                  </button>
                 </div>
+                <div
+                  class="about-status"
+                  data-update-status
+                  data-update-desktop
+                  aria-live="polite"
+                  hidden
+                ></div>
+                <div class="settings-row" data-update-desktop hidden>
+                  <span class="settings-row-label" id="update-auto-check-label">自动检查更新</span>
+                  <button
+                    class="ui-switch"
+                    type="button"
+                    role="switch"
+                    data-update-auto-check
+                    aria-checked="true"
+                    aria-labelledby="update-auto-check-label"
+                  ></button>
+                </div>
+                <div class="settings-row" data-update-desktop data-update-auto-download-row hidden>
+                  <span class="settings-row-label" id="update-auto-download-label">自动下载更新</span>
+                  <button
+                    class="ui-switch"
+                    type="button"
+                    role="switch"
+                    data-update-auto-download
+                    aria-checked="true"
+                    aria-labelledby="update-auto-download-label"
+                  ></button>
+                </div>
+                <button
+                  class="settings-row about-history"
+                  type="button"
+                  data-update-history
+                  data-update-desktop
+                  hidden
+                >
+                  <span class="settings-row-label">版本历史</span>
+                  <span class="about-history-meta"
+                    >GitHub Releases<svg class="ui-icon" aria-hidden="true" focusable="false">
+                      <use href="#i-arrow-up-right" /></svg
+                  ></span>
+                </button>
               </div>
             </div>
           </section>
-          <section class="settings-panel is-cards" data-settings-panel="nodes" aria-label="节点连接" hidden>
-            <h1 class="settings-page-title">节点连接</h1>
+          <section class="settings-panel" data-settings-panel="nodes" aria-label="节点与名额" hidden>
+            <h1 class="settings-page-title">节点与名额</h1>
             <div class="settings-panel-body">
               <div class="settings-group">
-                <div class="settings-group-head">
-                  <h2 class="settings-group-title">节点</h2>
-                </div>
                 <div class="node-cards" id="settings-node-cards"></div>
               </div>
               <div class="settings-group" id="settings-node-backend">
@@ -1603,7 +1628,7 @@
             </div>
           </section>
           <section
-            class="settings-panel skill-settings pa-settings"
+            class="settings-panel pa-settings"
             data-settings-panel="personal-agent"
             aria-label="Queen"
             hidden
@@ -1650,7 +1675,10 @@
             aria-label="成员与通道"
             hidden
           >
-            <h1 class="settings-page-title">成员与通道</h1>
+            <header class="settings-intro">
+              <h1 class="settings-page-title">成员与通道</h1>
+              <p>协作成员和消息入口</p>
+            </header>
             <div class="settings-panel-body">
               <div class="settings-group">
                 <div class="settings-group-head"><h2 class="settings-group-title">成员</h2></div>
@@ -1658,7 +1686,7 @@
               </div>
               <div class="settings-group is-placeholder">
                 <div class="settings-group-head">
-                  <h2 class="settings-group-title">通知通道</h2>
+                  <h2 class="settings-group-title">消息通道</h2>
                   <span class="settings-phase">P5 开放</span>
                 </div>
                 <div class="member-cards">
@@ -1720,7 +1748,10 @@
             </div>
           </section>
           <section class="settings-panel is-large" data-settings-panel="tools" aria-label="工具" hidden>
-            <h1 class="settings-page-title">工具</h1>
+            <header class="settings-intro">
+              <h1 class="settings-page-title">工具</h1>
+              <p>配置工作空间里的内置工具</p>
+            </header>
             <div class="settings-panel-body">
               <div class="settings-group">
                 <div class="settings-group-head"><h2 class="settings-group-title">内置工具</h2></div>
@@ -1742,7 +1773,9 @@
       </div>
     </section>
     <div class="session-menu" id="session-menu" hidden></div>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="notification-stack">
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
     <script type="module" src="/assets/markdown/generated/shell/app.js"></script>
   </body>
 </html>

@@ -227,10 +227,10 @@ export function createProjectClones({
     menu.close();
     menuCloneId = id;
     const item = (action, iconName, label) =>
-      `<button type="button" role="menuitem" data-clone-action="${action}">${icon(iconName)}<span data-menu-label>${esc(ui(label))}</span></button>`;
+      `<button type="button" role="menuitem" data-clone-action="${action}"${action === "remove" ? ' class="is-danger"' : ""}>${icon(iconName)}<span data-menu-label>${esc(ui(label))}</span></button>`;
     menuPanel.innerHTML = `<div class="session-menu-main">${
       clone.state === "failed"
-        ? `${clone.retryable ? item("retry", "rotate-ccw", "重试") : ""}${item("remove", "close", "移除")}`
+        ? `${clone.retryable ? item("retry", "rotate-ccw", "重试") : ""}${item("remove", "trash", "移除")}`
         : item("cancel", "close", "取消克隆")
     }</div>`;
     menuPanel.setAttribute("aria-label", ui`克隆操作：${clone.name}`);

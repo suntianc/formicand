@@ -1,25 +1,27 @@
 import { escapeHtml as esc } from "../ui/html.js";
+import { PORTRAITS } from "../agent-names.js";
 
-/** The avatars Queen can wear by name, as `agent/profile.ts` lists them; "queen" is the default. */
-export const AVATAR_PRESETS = [
-  "queen",
-  ...Array.from({ length: 15 }, (_, index) => `ant-${String(index + 1).padStart(2, "0")}`)
-];
+// Keep Queen's existing wire IDs so a new desktop can still pair with an older host.
+export const AVATAR_PRESETS = ["queen", ...PORTRAITS.map((_, i) => `ant-${String(i + 1).padStart(2, "0")}`)];
 
-/** The light and dark pictures of a preset; the ants are the delegates' set without their backgrounds. */
-export function presetSources(preset) {
-  if (preset === "queen")
-    return { light: "/assets/brand/queen-avatar-light.webp", dark: "/assets/brand/queen-avatar-dark.webp" };
-  return {
-    light: `/assets/brand/agents/plain/${preset}-light.webp`,
-    dark: `/assets/brand/agents/plain/${preset}-dark.webp`
-  };
+export function selectedAvatar(profile) {
+  const id = profile?.avatar;
+  if (id === "image" && profile.image) return "image";
+  // Older devices also offered 10–15. Resolve them for display without rewriting the saved profile.
+  if (/^ant-1[0-5]$/.test(id)) return AVATAR_PRESETS[1 + ((Number(id.slice(4)) - 1) % PORTRAITS.length)];
+  return AVATAR_PRESETS.includes(id) ? id : "queen";
 }
 
-/** What the profile shows: its uploaded picture in both themes, or its preset. */
+export function presetSources(preset) {
+  const portrait = PORTRAITS[AVATAR_PRESETS.indexOf(preset) - 1];
+  const src = portrait ? `/assets/brand/agents/${portrait}.webp` : "/assets/brand/queen.webp";
+  return { light: src, dark: src };
+}
+
 export function avatarSources(profile) {
-  if (profile?.avatar === "image" && profile.image) return { light: profile.image, dark: profile.image };
-  return presetSources(AVATAR_PRESETS.includes(profile?.avatar) ? profile.avatar : "queen");
+  const id = selectedAvatar(profile);
+  if (id === "image") return { light: profile.image, dark: profile.image };
+  return presetSources(id);
 }
 
 /** The avatar as the sidebar and settings draw it: a picture that follows the theme. */

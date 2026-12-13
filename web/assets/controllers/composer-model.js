@@ -10,6 +10,7 @@ export function createComposerModel({
   storage,
   selectedTask,
   composerProjectDirectory,
+  onReadinessChange = () => {},
   updateSendButton
 }) {
   const modelState = {
@@ -107,7 +108,7 @@ export function createComposerModel({
     const slot = $("#model-select .model-logo");
     const shown = pickedProfile()?.provider || modelState.modelProvider;
     if (!slot) return;
-    const markup = providerLogo(shown, 18, modelState.model || modelState.defaultModel);
+    const markup = providerLogo(shown, 16, modelState.model || modelState.defaultModel);
     if (markup === renderedProviderLogo) return;
     slot.innerHTML = markup;
     renderedProviderLogo = markup;
@@ -209,6 +210,7 @@ export function createComposerModel({
     const scope = composerProjectDirectory();
     const sequence = ++modelReadSequence;
     modelState.modelReadScope = scope;
+    const missing = modelState.modelConfigured === false;
     try {
       const data = await api(
         scope ? `/api/models?projectDirectory=${encodeURIComponent(scope)}` : "/api/models"
@@ -234,11 +236,14 @@ export function createComposerModel({
       if (modelState.profileId && !pickedProfile()) modelState.profileId = null;
       // eslint-disable-next-line no-restricted-syntax -- /api/models is unavailable while the backend restarts or is offline; the picker keeps a usable model instead of an empty list
     } catch {
+      if (sequence !== modelReadSequence) return;
       modelState.models = modelState.model ? [modelState.model] : ["glm-5.3"];
       modelState.defaultModel ||= modelState.models[0];
       modelState.model ||= modelState.defaultModel;
       setModelLabel(modelState.model);
     }
+    // The project stream may already have drawn the start page before this response.
+    if (missing !== (modelState.modelConfigured === false)) onReadinessChange();
   }
 
   function positionModelMenu(button = $("#model-select"), menu = $("#model-menu")) {

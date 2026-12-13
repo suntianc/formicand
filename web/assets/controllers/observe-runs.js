@@ -451,20 +451,6 @@ export function createObserveRuns({
       </span>
       <span class="runs-degraded" data-runs-degraded role="status" hidden>${ui("指标未就绪")}</span>
       <span class="runs-spacer"></span>
-      <span class="runs-legend" role="group" aria-label="${esc(ui("阶段"))}">
-        ${[
-          ["dev", "开发", "accent"],
-          ["review", "审查", "review"],
-          ["merge", "合入", "ok"],
-          ["wait", "等待", "warn"],
-          ["idle", "空闲", "muted"]
-        ]
-          .map(
-            ([key, label, tone]) =>
-              `<span class="runs-key"><span class="runs-swatch is-${tone}"></span>${esc(ui(label))}</span>`
-          )
-          .join("")}
-      </span>
       <span class="runs-window" role="group" aria-label="${esc(ui("时间窗口"))}">
         ${RUNS_WINDOWS.map(
           (value) =>

@@ -39,6 +39,7 @@ const replyClock = new Intl.DateTimeFormat(language, {
   minute: "2-digit",
   hourCycle: "h23"
 });
+const weekday = new Intl.DateTimeFormat(language, { weekday: "short" });
 const replyDay = new Intl.DateTimeFormat(language, { month: "short", day: "numeric" });
 const replyFull = new Intl.DateTimeFormat(language, {
   year: "numeric",
@@ -50,6 +51,19 @@ const replyFull = new Intl.DateTimeFormat(language, {
   second: "2-digit",
   hourCycle: "h23"
 });
+
+/** Compact dates for session lists. Compare local calendar days across DST changes. */
+export function sessionDate(value, now = new Date()) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = (day(now) - day(date)) / DAY;
+  if (days === 0) return replyClock.format(date);
+  if (days === 1) return ui("昨天");
+  if (days > 1 && days < 7) return weekday.format(date);
+  return replyDay.format(date);
+}
 
 /** 18:50 today; the day too once it is not today. */
 export function replyTime(timestamp, now = new Date()) {

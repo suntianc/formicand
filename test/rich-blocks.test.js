@@ -14,6 +14,29 @@ import {
 
 const dom = (html) => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document;
 
+test("text summaries wrap while streaming and on completion, structured output stays aligned", () => {
+  const text = "结果：已检查 3 个文件。\n全部通过。";
+  const markdown = "```text\n" + text + "\n```";
+  const streaming = dom(renderMarkdown(markdown, { streaming: true, openTailFence: true }));
+  const completed = dom(renderMarkdown(markdown));
+  for (const reply of [streaming, completed]) {
+    assert.equal(reply.querySelector(".is-wrapped code")?.textContent, text);
+  }
+  assert.equal(completed.querySelector("[data-code-wrap]").getAttribute("aria-pressed"), "true");
+  for (const source of [
+    "```text\n地名    数量\n北京    10。",
+    "```txt\n结果：\t通过。",
+    "```plaintext\nINFO Completed.",
+    "```text\n2026-11-12 00:00:00 已完成。",
+    "```text\n│ 说明：完成 │",
+    "```js\n// 结果：通过。",
+    "```\n保留原样。"
+  ]) {
+    const block = dom(renderMarkdown(source + "\n```"));
+    assert.equal(block.querySelector("[data-code-wrap]").getAttribute("aria-pressed"), "false", source);
+  }
+});
+
 test("file references name a path with a known extension and an optional line", () => {
   assert.deepEqual(fileReference("useChangeStages.ts:222"), { path: "useChangeStages.ts", line: 222 });
   assert.deepEqual(fileReference("web/app.js"), { path: "web/app.js", line: undefined });

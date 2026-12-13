@@ -62,7 +62,7 @@ async function expectUncovered(page) {
   await expect
     .poll(async () => {
       const text = await output.boundingBox();
-      const composer = await page.locator(".composer-wrap").boundingBox();
+      const composer = await page.locator("#conversation-pane .composer-wrap").boundingBox();
       return text.y + text.height <= composer.y - 8;
     })
     .toBe(true);

@@ -64,7 +64,9 @@ test("desktop appearance applies natively and preserves the live backend across 
   };
   try {
     let page = await launch();
-    await expectSystemAppearance(page);
+    await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");
+    await expect.poll(nativeState).toEqual({ source: "light", dark: false, background: "#000000" });
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await connectModelThroughUi(page, {
       baseUrl: provider.baseUrl,

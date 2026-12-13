@@ -11,7 +11,7 @@ async function bootRenderer(page, base) {
   await page.goto(base);
 }
 
-test("assistant replies render as body text without a sender label, keeping thinking and tool activity", async ({
+test("settled replies show the Main portrait and time once, keeping thinking and tool activity", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -70,8 +70,11 @@ test("assistant replies render as body text without a sender label, keeping thin
     const reply = page.locator('.chat-message.main[data-answer-kind="final"]');
     await expect(reply).toHaveCount(1);
     await expect(reply.locator(".markdown-body")).toHaveText("总分是 270 分。");
-    await expect(reply.locator(".message-meta")).toHaveCount(0);
-    await expect(reply.locator(".message-avatar")).toHaveCount(0);
+    await expect(reply.locator(".reply-author")).toContainText("Main");
+    await expect(reply.locator(".reply-author time")).toHaveText(/\d\d:\d\d/);
+    await expect
+      .poll(() => reply.locator(".reply-author img").evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
     await expect(page.locator("#conversation")).not.toContainText("FORMICAND");
     await page.locator(".execution-history > summary").click();
     await page.locator(".process-segment > summary").click();

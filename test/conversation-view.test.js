@@ -791,10 +791,7 @@ test("a delegate row wears its genus's ant once the agent is known", () => {
   render();
   const row = document.querySelector(".subagent-step");
   assert.equal(row.querySelectorAll(".tool-status-dot").length, 0);
-  assert.match(
-    row.querySelector(".agent-avatar").getAttribute("style"),
-    /ant-02-light\.webp.*ant-02-dark\.webp/
-  );
+  assert.match(row.querySelector(".agent-avatar").getAttribute("style"), /02-cobalt\.webp/);
 });
 
 test("a delegate row waits for its dispatch to return and then appears whole", () => {
@@ -1883,26 +1880,28 @@ test("running process stays collapsed with coarse live action, expands L1 -> L2 
           ? "speech"
           : node.className
     ),
-    ["settled-process", "speech", "live-process"]
+    ["settled-process", "reply-author", "speech", "live-process"]
   );
   assert.equal(blocks[0].querySelector("summary .process-segment-label").textContent, "读取了 1 个文件");
-  assert.equal(blocks[1].textContent.trim(), "我已经看完入口文件，接下来修改渲染逻辑。");
-  assert.equal(blocks[2].querySelector("summary .process-live-state").textContent, "编辑文件中");
+  const [, author, speech, live] = blocks;
+  assert.equal(author.textContent.trim(), "Main");
+  assert.equal(speech.textContent.trim(), "我已经看完入口文件，接下来修改渲染逻辑。");
+  assert.equal(live.querySelector("summary .process-live-state").textContent, "编辑文件中");
   assert.equal(blocks[0].querySelector(".live-workflow"), null);
-  assert.equal(blocks[2].querySelector(".live-workflow"), null);
+  assert.equal(live.querySelector(".live-workflow"), null);
 
   // Clicking/toggling the second process row mounts L2 steps on demand; toggling L2 tool mounts L3 details.
-  blocks[2].open = true;
-  blocks[2].dispatchEvent(new document.defaultView.Event("toggle"));
-  const tool = blocks[2].querySelector(".live-workflow .tool-details");
+  live.open = true;
+  live.dispatchEvent(new document.defaultView.Event("toggle"));
+  const tool = live.querySelector(".live-workflow .tool-details");
   assert.ok(tool);
   assert.equal(tool.querySelector(".tool-details-body"), null);
   tool.open = true;
   tool.dispatchEvent(new document.defaultView.Event("toggle"));
-  assert.ok(blocks[2].querySelector(".tool-details-body"));
-  blocks[2].open = false;
-  blocks[2].dispatchEvent(new document.defaultView.Event("toggle"));
-  assert.equal(blocks[2].querySelector(".live-workflow"), null);
+  assert.ok(live.querySelector(".tool-details-body"));
+  live.open = false;
+  live.dispatchEvent(new document.defaultView.Event("toggle"));
+  assert.equal(live.querySelector(".live-workflow"), null);
 });
 
 test("a person's message keeps its own lines instead of being read as Markdown", () => {

@@ -36,12 +36,12 @@ final class AgentPointerView: NSView {
         arrow.close()
         arrow.lineWidth = 1.5
         arrow.lineJoinStyle = .round
-        // A soft Formicand-blue glow around the finished arrow, as the extension's second drop-shadow.
+        // A soft Formicand-orange glow around the finished arrow, as the extension's second drop-shadow.
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         // Blur is in device pixels; 14 at 0.7 matches the page's 6px CSS glow on a 2x display.
         context.setShadow(offset: .zero, blur: 14,
-                          color: NSColor(calibratedRed: 0.22, green: 0.41, blue: 0.957, alpha: 0.7).cgColor)
+                          color: NSColor(calibratedRed: 1, green: 101.0 / 255, blue: 37.0 / 255, alpha: 0.7).cgColor)
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
@@ -135,8 +135,8 @@ private let cursorMargin: CGFloat = 22
         press.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
         press.duration = 0.22
         layer.add(press, forKey: "press")
-        // Formicand blue reads on both light and dark content.
-        let ink = NSColor(calibratedRed: 0.22, green: 0.41, blue: 0.957, alpha: 1)
+        // Formicand orange reads on both light and dark content.
+        let ink = NSColor(calibratedRed: 1, green: 101.0 / 255, blue: 37.0 / 255, alpha: 1)
         let circle = CAShapeLayer()
         circle.frame = NSRect(x: localTip.x - 20, y: localTip.y - 20, width: 40, height: 40)
         circle.path = CGPath(ellipseIn: CGRect(x: 1, y: 1, width: 38, height: 38), transform: nil)

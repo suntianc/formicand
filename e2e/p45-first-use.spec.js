@@ -2,7 +2,7 @@ import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
-import { dismissModelSetup, connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
+import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
 
 /**
  * A fresh data directory: no model connection and no project.
@@ -16,14 +16,21 @@ test("a fresh data directory walks the guide from the model to a working session
   const projectDirectory = join(dashboard.root, "first-project");
   try {
     await mkdir(projectDirectory);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(dashboard.base);
-    await dismissModelSetup(page);
+    await expect(page.locator(".first-use")).toBeVisible();
+    await expect(setupDialog(page)).toBeHidden();
 
     const guide = page.locator(".first-use");
     const modelStep = page.locator('.first-use-step[data-step="model"]');
     const projectStep = page.locator('.first-use-step[data-step="project"]');
     const sessionStep = page.locator('.first-use-step[data-step="session"]');
-    await expect(guide).toBeVisible();
+    const logo = guide.locator(".welcome-art");
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveCSS("width", "290px");
+    await expect(logo).toHaveCSS("height", "290px");
+    await expect.poll(() => logo.evaluate((image) => image.naturalWidth)).toBeGreaterThanOrEqual(580);
+    await expect(page.locator("#composer-input")).toBeHidden();
     await expect(page.locator(".first-use-title")).toHaveText("欢迎使用 Formicand");
     await expect(page.locator("#topbar-task")).toHaveText("开始使用");
     await expect(modelStep).toHaveAttribute("data-state", "current");
@@ -70,6 +77,7 @@ test("a fresh data directory walks the guide from the model to a working session
 
     await expect(guide).toHaveCount(0);
     await expect(page.locator(".new-session-start")).toBeVisible();
+    await expect(page.locator(".new-session-start .welcome-art")).toHaveCSS("width", "350px");
     await expect(page.locator("#composer-project")).toContainText("首个项目");
     await expect(page.locator("#topbar-task")).toHaveText("新会话");
     await expect(page.locator("#send-button")).toBeEnabled();
@@ -98,7 +106,8 @@ test("the guide names the session step but leaves its action inactive", async ({
   try {
     await mkdir(projectDirectory);
     await page.goto(dashboard.base);
-    await dismissModelSetup(page);
+    await expect(page.locator(".first-use")).toBeVisible();
+    await expect(setupDialog(page)).toBeHidden();
     const sessionStep = page.locator('.first-use-step[data-step="session"]');
     await expect(sessionStep).toHaveAttribute("data-state", "pending");
     await expect(sessionStep.getByRole("button", { name: "新会话" })).toBeDisabled();
@@ -111,7 +120,8 @@ test("the guide names the session step but leaves its action inactive", async ({
     });
     expect(created.ok()).toBe(true);
     await page.reload();
-    await dismissModelSetup(page);
+    await expect(page.locator(".first-use")).toBeVisible();
+    await expect(setupDialog(page)).toBeHidden();
     await expect(page.locator('.first-use-step[data-step="project"]')).toHaveAttribute("data-state", "done");
     await expect(sessionStep.getByRole("button", { name: "新会话" })).toBeDisabled();
   } finally {

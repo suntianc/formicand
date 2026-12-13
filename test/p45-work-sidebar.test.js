@@ -148,7 +148,7 @@ test("the work tree marks running sessions, nests Subagents with their time, mar
     ["Ara", "Norma"]
   );
   const rows = [...first.$("#project-list").querySelectorAll(".subagent-row")];
-  assert.match(rows[1].querySelector(".agent-avatar").getAttribute("style"), /ant-02-light\.webp/);
+  assert.match(rows[1].querySelector(".agent-avatar").getAttribute("style"), /05-mint\.webp/);
   // A queued Subagent has not started; a running one counts from when it was handed out.
   assert.equal(rows[0].querySelector(".subagent-time").textContent, "排队中");
   assert.match(rows[1].querySelector(".subagent-time").textContent, /^01:0[5-9]$/);
@@ -232,7 +232,11 @@ test("results not yet seen mark their row, count on the folded project, the rail
   );
   assert.deepEqual([mark("#rail-pinned").dataset.kind, mark("#rail-pinned").textContent], ["unseen", "1"]);
   assert.equal(mark("#entry-work").textContent, "2");
-  assert.equal(view.$("#rail-projects").getAttribute("aria-description"), "1 个会话有新结果");
+  assert.equal(
+    view.$("#rail-projects").getAttribute("aria-description"),
+    "1 个会话有新结果 · 有待回答的问题"
+  );
+  assert.ok(view.$("#conversation-sidebar").hasAttribute("data-project-question-and-results"));
   // The icon rail draws pinned sessions in their projects and hides 置顶: 项目 counts them all.
   view.$("#pinned-section").hidden = true;
   attention.render();
@@ -249,6 +253,7 @@ test("results not yet seen mark their row, count on the folded project, the rail
   unseen.clear();
   attention.render();
   assert.equal(mark("#rail-projects").dataset.kind, "question");
+  assert.equal(view.$("#conversation-sidebar").hasAttribute("data-project-question-and-results"), false);
   assert.equal(mark("#rail-pinned"), null);
   assert.equal(mark("#entry-work"), null);
   state.tasks = [{ ...asking, pendingQuestion: false }, done];

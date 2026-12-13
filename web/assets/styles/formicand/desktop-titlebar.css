@@ -15,12 +15,43 @@ html[data-title-bar="inset"]:not([data-desktop-fullscreen="true"]) {
     padding-left: 104px;
     grid-template-columns: 100px minmax(0, 1fr) 180px;
   }
-  & .settings-back {
-    margin-top: 44px;
+  & .handoff {
+    --handoff-head-height: 44px;
+  }
+  & .handoff-head {
+    padding-top: 2px;
+    padding-left: 104px;
+  }
+  /* The inset panel keeps the title strip draggable beside the traffic lights. */
+  & .settings-content {
+    position: relative;
+  }
+  & .settings-content::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 34px;
+    pointer-events: none;
+    -webkit-app-region: drag;
+  }
+  @media (max-width: 639px) {
+    & .settings-back {
+      margin-left: 80px;
+    }
   }
 }
 
 html[data-title-bar="overlay"]:not([data-desktop-fullscreen="true"]) {
+  & .handoff {
+    --handoff-head-height: env(titlebar-area-height, 44px);
+  }
+  & .handoff-head {
+    padding-left: calc(env(titlebar-area-x, 0px) + 24px);
+    padding-right: max(
+      16px,
+      calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100% - 140px)) + 16px)
+    );
+  }
   & .attachment-preview {
     -webkit-app-region: no-drag;
   }

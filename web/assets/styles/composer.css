@@ -32,9 +32,7 @@
 }
 .composer-hint {
   color: #777;
-  font:
-    9px "DM Mono",
-    monospace;
+  font: 9px var(--ui-mono);
 }
 .composer {
   display: block;

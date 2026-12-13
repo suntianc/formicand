@@ -100,7 +100,7 @@ test("failure recovery stays within the shared column", async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await expect(page.locator(".request-error")).toBeVisible();
       const error = await page.locator(".request-error").boundingBox();
-      const composer = await page.locator(".composer").boundingBox();
+      const composer = await page.locator("#conversation-pane .composer").boundingBox();
       expect(error.x).toBeCloseTo(composer.x, 0);
       expect(error.width).toBeCloseTo(composer.width, 0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

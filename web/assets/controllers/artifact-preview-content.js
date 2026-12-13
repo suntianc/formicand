@@ -1,4 +1,5 @@
 import { renderArtifactMedia } from "../artifacts.js";
+import { icon } from "../ui/icons.js";
 import { renderMarkdown } from "../markdown.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -99,9 +100,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
   }
 
   function renderDiffLines(file) {
-    const rows = file.lines.flatMap((hunk) =>
-      file.lines.length > 1 ? [hunk.header, ...hunk.lines] : hunk.lines
-    );
+    const rows = file.lines.flatMap((hunk) => (hunk.header ? [hunk.header, ...hunk.lines] : hunk.lines));
     return renderLinePage(rows, (row) =>
       typeof row === "string"
         ? `<div class="drawer-hunk">${esc(row)}</div>`
@@ -169,37 +168,19 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
   }
 
   /** The whole change: its files on the left, the chosen file's diff beside them. */
-  function renderWholeChange(files, entry) {
+  function renderWholeChange(files, entry, additions, deletions) {
     const selected = selectedFile();
-    const counts = (file) =>
-      `<span class="rp-add">+${Number(file.additions)}</span><span class="rp-del">−${Number(file.deletions)}</span>`;
+    const counts = (added, removed) =>
+      `<span class="rp-add">+${Number(added) || 0}</span><span class="rp-del${Number(removed) ? " has-lines" : ""}">−${Number(removed) || 0}</span>`;
     const list = files
       .map((file) => {
-        const name = fileBaseName(file.path);
-        const folder = file.path.slice(0, -name.length).replace(/\/$/, "");
-        return `<button type="button" class="drawer-change-file${
-          file.path === selected ? " active" : ""
-        }" data-change-select="${esc(file.path)}" aria-current="${file.path === selected}" title="${esc(
-          file.path
-        )}"><span class="drawer-change-name">${esc(name)}${
-          folder ? `<small>${esc(folder)}</small>` : ""
-        }</span>${counts(file)}</button>`;
+        const active = file.path === selected;
+        const main = active ? (changeFileState(entry, fileBaseName(selected)) ?? renderFileDiff(entry)) : "";
+        const expanded = isImagePath(file.path) ? "" : ` aria-expanded="${active}"`;
+        return `<section class="drawer-change-row"><button type="button" class="drawer-change-file" data-change-select="${esc(file.path)}" aria-current="${active}"${expanded} title="${esc(file.path)}">${icon(active ? "chevron-down" : "chevron-right")}<span class="drawer-change-name">${esc(file.path)}</span>${counts(file.additions, file.deletions)}</button>${active ? `<div class="drawer-change-main">${main}</div>` : ""}</section>`;
       })
       .join("");
-    const picker = `<select class="drawer-change-picker" data-change-pick aria-label="${ui("改动文件")}">${files
-      .map(
-        (file) =>
-          `<option value="${esc(file.path)}"${file.path === selected ? " selected" : ""}>${esc(file.path)}</option>`
-      )
-      .join("")}</select>`;
-    const main = isImagePath(selected)
-      ? `<div class="drawer-state"><strong>${esc(fileBaseName(selected))}</strong><button type="button" class="drawer-action" data-change-image="${esc(
-          selected
-        )}">${ui("查看图片")}</button></div>`
-      : (changeFileState(entry, fileBaseName(selected)) ?? renderFileDiff(entry));
-    return `<div class="drawer-change"><nav class="drawer-change-files" aria-label="${ui(
-      "改动文件"
-    )}">${list}</nav><div class="drawer-change-main">${picker}${main}</div></div>`;
+    return `<div class="drawer-change"><div class="drawer-change-summary"><strong>${ui`${files.length} 个文件`}</strong>${counts(additions, deletions)}</div><div class="drawer-change-files" role="group" aria-label="${ui("改动文件")}">${list}</div></div>`;
   }
 
   /**

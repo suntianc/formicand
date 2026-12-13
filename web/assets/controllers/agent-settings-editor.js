@@ -1,18 +1,14 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { letterMark } from "../ui/letter-mark.js";
+import { agentAvatar } from "../agent-names.js";
 
 const PERMISSION_LABEL = { write: "可写", read: "只读" };
 
-const agentIcon = (definition) =>
-  definition?.name === "main" ? "bot" : definition?.permission === "read" ? "scan-eye" : "wrench";
-
-/** A built-in shows what it does; an Agent someone wrote shows its name's letter. */
-export const agentMark = (agent, size = "") =>
-  agent?.source === "builtin"
-    ? `<span class="settings-icon-box${size ? ` ${size}` : ""}">${icon(agentIcon(agent.definition))}</span>`
-    : letterMark(agent?.name || "?", size);
+export const agentMark = (agent, size = "") => {
+  const name = agent?.name || "?";
+  return `<span class="agent-portrait ${size}">${agentAvatar(name)}</span>`;
+};
 
 /** An icon-only action in the Agent detail; its name is its label and tooltip. */
 const detailAction = (data, glyph, label, danger = false) =>
@@ -112,7 +108,9 @@ export function agentEditorMarkup({
               .join("")}
           </div>
         </div>`;
-  return ui`<form class="agent-form" data-agent-form>
+  return ui`<form class="agent-form${agent ? " is-existing" : ""}" data-agent-form>
+        <h3 class="settings-group-title agent-resources">权限与资源</h3>
+        <div class="agent-definition">
         <div class="mcp-field">
           <label for="agent-name">名称</label><span></span>
           <input id="agent-name" data-agent-field="name" value="${esc(draft.name)}" autocomplete="off" spellcheck="false"${fixedAttr}>
@@ -136,6 +134,8 @@ export function agentEditorMarkup({
           </div>
         </div>`
         }
+        ${toolField}
+        </div>
         <div class="agent-model-row">
           <div class="mcp-field">
             <span class="mcp-field-label">模型</span>${draft.builtin ? hint("model") : "<span></span>"}
@@ -154,10 +154,9 @@ export function agentEditorMarkup({
             </select></label>
           </div>
         </div>
-        ${toolField}
         ${skillField}
         ${mcpField}
-    <div class="mcp-field">
+    <div class="mcp-field agent-instruction">
       <label for="agent-prompt">附加提示词</label>${draft.builtin ? hint("prompt") : "<span></span>"}
       <textarea id="agent-prompt" class="agent-prompt" data-agent-field="prompt" rows="4" placeholder="${esc(draft.builtin ? ui("接在内置提示词之后，例如：提交信息用中文写；改动前先跑一遍现有测试。") : "")}"${disabled}>${esc(draft.prompt)}</textarea>
     </div>
@@ -183,9 +182,10 @@ export function agentDetailHeader({ agent, draft, scope, project, locked }) {
   const sourceIcon = source === "builtin" ? "lock" : source === "project" ? "folder" : "globe";
   const canToggle = agent && !agent.builtin && !locked;
   const overrides = agent?.builtin && scope === "project" ? Object.keys(agent.builtin.settings) : [];
+  const description = draft?.builtin ? ui(draft.description || "") : draft?.description;
   const head = ui`<div class="skill-detail-head">
         ${agentMark(agent ? { ...agent, definition: draft } : { source: scope, name: draft.name || "?" }, "is-large")}
-        <span class="skill-detail-title"><h2>${esc(agent?.name ?? ui("新建 Agent"))}</h2>${agent?.displayPath ? `<span class="agent-path" title="${esc(agent.path)}">${esc(agent.displayPath)}</span>` : `<span class="skill-tag has-icon">${icon(sourceIcon)}${esc(sourceLabel)}</span>`}</span>
+        <span class="skill-detail-title"><h2>${esc(agent?.name ?? ui("新建 Agent"))}</h2>${agent && description ? `<span class="agent-summary" title="${esc(description)}">${esc(description)}</span>` : ""}${agent?.displayPath ? `<span class="agent-path" title="${esc(agent.path)}">${esc(agent.displayPath)}</span>` : `<span class="skill-tag has-icon">${icon(sourceIcon)}${esc(sourceLabel)}</span>`}</span>
         <span class="settings-group-spacer"></span>
         ${canToggle ? `<button type="button" class="ui-switch" role="switch" data-agent-enabled aria-checked="${agent.definition.enabled !== false}" aria-label="${esc(ui("启用"))}"></button>` : ""}
         ${agent?.builtin && scope === "project" ? `<button class="app-button is-secondary" type="button" data-agent-reset${overrides.length ? "" : " disabled"}>${icon("rotate-ccw")}<span>${ui("全部跟随全局")}</span></button>` : ""}

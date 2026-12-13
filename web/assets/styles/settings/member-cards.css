@@ -1,93 +1,98 @@
-/* Settings → Members and channels: members and notification channels as
-   cards, four to a row; callbacks as one narrow card. */
+/* People and channel rows use the same baseline and trailing action. */
 .member-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--color-line);
 }
 .member-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
-  height: 64px;
-  padding: 0 14px;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  background: var(--color-surface);
-}
-.member-card.is-add {
-  justify-content: center;
-  gap: 8px;
-  border-style: dashed;
+  min-height: 68px;
+  gap: 16px;
+  padding: 10px 2px;
+  color: var(--color-text);
+  border: 0;
+  border-top: 1px solid var(--color-line);
   background: transparent;
-  color: var(--color-text-2);
-  font: 400 13px/1 var(--ui-font);
-}
-.member-card.is-add .ui-icon {
-  width: 15px;
-  height: 15px;
+  font: 500 14px/20px var(--ui-font);
 }
 .member-card-mark {
-  display: grid;
-  flex: 0 0 32px;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--color-surface-3);
-  color: var(--color-text);
+  display: none;
 }
 .member-card-mark.is-person {
-  border-radius: 50%;
-  color: var(--color-text-2);
-  font: 600 13px/1 var(--ui-font);
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--color-text-3);
 }
-.member-card-mark .ui-icon {
-  width: 16px;
-  height: 16px;
+.member-card-mark.is-person svg,
+.member-card.is-add .ui-icon {
+  width: 18px;
+  height: 18px;
 }
-.member-card-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
+.member-card-text,
 .member-card-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex: 1 1 auto;
+  gap: 12px;
   min-width: 0;
 }
 .member-card-name {
-  overflow: hidden;
   color: var(--color-text);
-  font: 600 14px/20px var(--ui-font);
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.member-card-line .settings-chip {
-  padding: 0 6px;
-  font-size: 11px;
 }
 .member-card-sub {
-  overflow: hidden;
   color: var(--color-text-3);
-  font-size: 12px;
-  line-height: 17px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
 }
-.member-card-sub.is-warn {
-  color: var(--ui-warning);
+.member-card-line .settings-chip {
+  margin-left: auto;
+  font: 500 14px/20px var(--ui-font);
+  background: none;
+  color: var(--color-text-2);
+  border: none;
 }
 .member-card .settings-outline-button {
-  flex: 0 0 auto;
-  height: 26px;
-  padding: 0 10px;
-  font-size: 12px;
+  height: 32px;
+  padding-inline: 8px;
+  border: 0;
+  background: none;
+  color: var(--color-text-2);
+  font-size: 14px;
 }
-.callback-card {
-  max-width: 360px;
+.member-card .settings-outline-button::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+  margin-left: 12px;
+}
+.member-card.is-add {
+  cursor: default;
+}
+[data-settings-panel="members"] .settings-group.is-placeholder {
+  opacity: 1;
+}
+[data-settings-panel="members"] .settings-phase {
+  color: var(--color-text-3);
+}
+[data-settings-panel="members"] .settings-group + .settings-group {
+  margin-top: 48px;
+}
+[data-settings-panel="members"] .callback-card {
+  opacity: 0.75;
+}
+@media (max-width: 760px) {
+  .member-card {
+    gap: 6px;
+  }
+  .member-card-sub {
+    font-size: 12px;
+  }
 }

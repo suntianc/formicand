@@ -1,8 +1,8 @@
+import { listPage, listSearch } from "../ui/list-page.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createModal } from "../ui/modal.js";
-import { letterMark } from "../ui/letter-mark.js";
 
 /**
  * Settings → MCP.
@@ -86,6 +86,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     page: 1,
     selected: "",
     toolsOpen: false,
+    tools: { server: "", term: "", page: 0 },
     loading: false,
     checking: false,
     error: "",
@@ -99,7 +100,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
       <h1 class="settings-page-title">MCP</h1>
       <span class="settings-group-spacer"></span>
       <button class="app-button is-secondary" type="button" data-mcp-import>${icon("clipboard-paste")}<span>粘贴 JSON</span></button>
-      <button class="app-button is-primary" type="button" data-mcp-add>${icon("plus")}<span>新建</span></button>
+      <button class="app-button is-primary" type="button" data-mcp-add>${icon("plus")}<span>新建服务</span></button>
     </div>
     <div class="skill-body">
       <div class="skill-list-pane">
@@ -229,20 +230,25 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     view.page = Math.min(Math.max(1, view.page), pages);
     const shown = servers.slice((view.page - 1) * PAGE_SIZE, view.page * PAGE_SIZE);
     if (!servers.some((server) => server.name === view.selected)) view.selected = shown[0]?.name ?? "";
+    const empty =
+      !view.loading && !view.error && !view.query && view.filter === "all" && !view.data.servers.length;
+    $(".skill-body").classList.toggle("is-empty-directory", empty);
+    $("[data-mcp-pager]").hidden = pages === 1;
     $("[data-mcp-list]").innerHTML = shown.length
       ? shown
           .map(
             (
               server
             ) => `<li><button type="button" class="skill-row${server.enabled ? "" : " is-off"}" data-mcp-select="${esc(server.name)}" aria-current="${server.name === view.selected}">
-              ${letterMark(server.name)}
-              <span class="skill-row-text"><span class="skill-row-name">${esc(server.name)}</span><span class="skill-row-desc${stateTone(server)}">${esc(stateText(server))}</span></span>
+              ${icon(server.kind === "http" ? "plug" : "square-terminal")}
+              <span class="skill-row-text"><span class="skill-row-name">${esc(server.name)}</span></span>
+              ${server.status.state === "connected" ? `<span class="mcp-total" aria-hidden="true">${server.status.tools.length}</span><span class="sr-only">${esc(stateText(server))}</span>` : `<span class="mcp-total${stateTone(server)}" title="${esc(stateText(server))}">${esc(stateText(server))}</span>`}
               <span class="settings-dot ${dotClass(server)}" aria-hidden="true"></span>
             </button></li>`
           )
           .join("")
-      : `<li class="skill-empty">${esc(emptyText())}</li>`;
-    $("[data-mcp-total]").textContent = ui`共 ${servers.length} 个`;
+      : `<li class="skill-empty">${empty ? icon("plug") : ""}${esc(emptyText())}</li>`;
+    $("[data-mcp-total]").textContent = `${ui("共")} ${servers.length}`;
     $("[data-mcp-page-label]").textContent = `${view.page} / ${pages}`;
     $('[data-mcp-page="-1"]').disabled = view.page <= 1;
     $('[data-mcp-page="1"]').disabled = view.page >= pages;
@@ -271,17 +277,27 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
       .join("");
   }
 
-  function renderTools(server) {
+  function renderTools(server, resultsOnly = false) {
+    if (view.tools.server !== server.name) {
+      view.tools = { server: server.name, term: "", page: 0 };
+      view.toolsOpen = false;
+    }
     const tools = server.status.tools;
     const overrides = server.config?.toolExposure ?? {};
     const segment = EXPOSURES.map(
       ([value, label]) =>
         `<button type="button" role="radio" data-mcp-exposure="${value}" aria-checked="${server.exposure === value}">${esc(ui(label))}</button>`
     ).join("");
-    // A search that names a tool keeps the whole list open so the match is visible.
-    const open = view.toolsOpen || Boolean(view.query.trim()) || tools.length <= FOLDED_TOOLS + 1;
-    const shown = open ? tools : tools.slice(0, FOLDED_TOOLS);
-    const rows = tools.length
+    const local = view.tools.term.trim().toLowerCase();
+    const globalTerm = view.query.trim().toLowerCase();
+    const term =
+      local ||
+      (globalTerm && tools.some((tool) => tool.toLowerCase().includes(globalTerm)) ? globalTerm : "");
+    const matches = term ? tools.filter((tool) => tool.toLowerCase().includes(term)) : tools;
+    const open = view.toolsOpen || Boolean(term) || tools.length <= FOLDED_TOOLS + 1;
+    const batch = listPage(matches, view.tools, 12);
+    const shown = open ? batch.rows : tools.slice(0, FOLDED_TOOLS);
+    const rows = shown.length
       ? shown
           .map(
             (tool) => `<li class="mcp-tool">
@@ -291,18 +307,21 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
             </li>`
           )
           .join("")
-      : `<li class="skill-empty">${esc(server.status.state === "connected" ? ui("这个服务没有工具") : ui("连接成功后显示工具"))}</li>`;
+      : `<li class="skill-empty">${esc(term ? ui("没有匹配的工具") : server.status.state === "connected" ? ui("这个服务没有工具") : ui("连接成功后显示工具"))}</li>`;
     const fold =
-      tools.length > FOLDED_TOOLS + 1
+      !term && tools.length > FOLDED_TOOLS + 1
         ? `<button class="mcp-fold" type="button" data-mcp-tools-fold aria-expanded="${open}">${icon(open ? "chevron-up" : "chevron-down")}<span>${esc(open ? ui("收起") : ui("其余 {count} 个").replace("{count}", String(tools.length - FOLDED_TOOLS)))}</span></button>`
         : "";
+    const results = `<ul class="mcp-tool-list">${rows}</ul>${open ? batch.pager : ""}${fold}`;
+    if (resultsOnly) return results;
     return ui`<div class="mcp-tools-head">
         <h3 class="skill-section-title">工具 <span class="skill-count">${tools.length}</span></h3>
         <span class="settings-group-spacer"></span>
         <span class="mcp-label">默认</span>
         <div class="settings-segmented" role="radiogroup" aria-label="默认可见方式" data-mcp-exposures>${segment}</div>
       </div>
-      <ul class="mcp-tool-list">${rows}</ul>${fold}`;
+      ${tools.length > FOLDED_TOOLS + 1 ? listSearch("在此服务中搜索工具", view.tools.term) : ""}
+      <div data-tool-results>${results}</div>`;
   }
 
   function renderDetail() {
@@ -321,19 +340,18 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     const login = server.login;
     const connection =
       server.kind === "http"
-        ? ui`<dt>地址</dt><dd class="is-mono">${esc(config.url ?? "")}</dd>
-          <dt>请求头</dt><dd>${pairs(config.headers, true)}</dd>`
+        ? ui`<dt>远程地址</dt><dd class="is-mono">${esc(config.url ?? "")}</dd>
+          ${Object.keys(config.headers ?? {}).length ? ui`<dt>请求头</dt><dd>${pairs(config.headers, true)}</dd>` : ""}`
         : ui`<dt>命令</dt><dd class="is-mono">${esc([config.command, ...(config.args ?? [])].filter(Boolean).join(" "))}</dd>
-          <dt>环境变量</dt><dd>${pairs(config.env, true)}</dd>
+          ${Object.keys(config.env ?? {}).length ? ui`<dt>环境变量</dt><dd>${pairs(config.env, true)}</dd>` : ""}
           ${config.cwd ? ui`<dt>工作目录</dt><dd class="is-mono">${esc(config.cwd)}</dd>` : ""}`;
     detail.innerHTML = ui`<div class="skill-detail-head">
-        ${letterMark(server.name, "is-large")}
+        <span class="settings-icon-box is-large mcp-mark">${icon(server.kind === "http" ? "plug" : "square-terminal")}</span>
         <span class="skill-detail-title"><h2>${esc(server.name)}</h2><span class="mcp-state"><span class="settings-dot ${dotClass(server)}" aria-hidden="true"></span><span data-mcp-state>${esc(stateLine)}</span></span></span>
         <span class="settings-group-spacer"></span>
         ${server.oauth && server.enabled && status.state === "connected" ? `<button class="app-button is-secondary" type="button" data-mcp-action="logout">${icon("unplug")}<span>${ui("退出登录")}</span></button>` : ""}
         ${server.oauth && server.enabled && (status.state === "needs-auth" || login) ? `<button class="app-button is-primary" type="button" data-mcp-action="login"${login?.state === "waiting" ? " disabled" : ""}>${icon("key-round")}<span>${ui("登录")}</span></button>` : ""}
         ${server.config ? `<button type="button" class="ui-switch" role="switch" data-mcp-enabled aria-checked="${server.enabled}" aria-label="${esc(ui("启用"))}"></button>` : ""}
-        ${server.enabled && server.config ? detailAction("check", "refresh", ui("重新连接"), { disabled: view.checking }) : ""}
         ${server.config ? detailAction("edit", "pencil", ui("编辑")) : ""}
         ${detailAction("remove", "trash", ui("删除"), { danger: true })}
       </div>
@@ -341,10 +359,12 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
       ${login?.state === "failed" ? `<p class="skill-warning">${icon("triangle-alert")}<span>${esc(ui("登录未完成："))}${esc(login.error ?? "")}</span></p>` : ""}
       ${status.state === "failed" || status.state === "invalid" ? `<p class="skill-warning">${icon("triangle-alert")}<span class="is-mono">${esc(status.error ?? "")}</span></p>` : ""}
       ${config.description ? `<p class="skill-description">${esc(config.description)}</p>` : ""}
-      <dl class="skill-facts">
-        <dt>方式</dt><dd>${server.kind === "http" ? ui("远程地址") : ui("本地命令")}</dd>
-        ${server.config ? connection : ""}
-      </dl>
+      ${
+        server.config
+          ? ui`<div class="mcp-connection"><dl class="skill-facts">${connection}</dl>
+        ${server.enabled ? ui`<button type="button" class="app-button is-secondary" data-mcp-action="check"${view.checking ? " disabled" : ""}>重新连接</button>` : ""}</div>`
+          : ""
+      }
       ${server.config && server.enabled ? renderTools(server) : ""}`;
   }
 
@@ -411,23 +431,25 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
   editorPanel.className = "modal-backdrop app-dialog-backdrop";
   editorPanel.hidden = true;
   editorPanel.innerHTML = ui`<section class="modal-card app-dialog mcp-dialog" role="dialog" aria-modal="true" aria-labelledby="mcp-editor-title">
-      <div class="mcp-dialog-head">
+      <div class="mcp-dialog-head"><span class="dialog-mark">${icon("plug")}</span>
         <h2 id="mcp-editor-title" data-mcp-editor-title>新建 MCP 服务</h2>
         <button class="settings-icon-button" type="button" data-mcp-editor-close aria-label="关闭">${icon("close")}</button>
       </div>
-      <div class="settings-segmented mcp-kinds" role="radiogroup" aria-label="连接方式" data-mcp-kind>
+      <form class="mcp-form" data-mcp-form>
+        <div class="mcp-identity">
+          <div class="mcp-field" data-mcp-only="stdio http">
+          <label for="mcp-name">名称</label>
+          <input id="mcp-name" data-mcp-name placeholder="postgres" autocomplete="off" spellcheck="false">
+        </div>
+          <div class="mcp-transport"><span class="mcp-field-label">连接方式</span><div class="settings-segmented mcp-kinds" role="radiogroup" aria-label="连接方式" data-mcp-kind>
         <button type="button" role="radio" data-mcp-kind-value="stdio" aria-checked="true">${icon("terminal")}本地命令</button>
         <button type="button" role="radio" data-mcp-kind-value="http" aria-checked="false">${icon("globe")}远程地址</button>
         <button type="button" role="radio" data-mcp-kind-value="json" aria-checked="false">${icon("code")}粘贴 JSON</button>
-      </div>
-      <form class="mcp-form" data-mcp-form>
-        <div class="mcp-field" data-mcp-only="stdio http">
-          <label for="mcp-name">名称</label><small>工具名为 mcp__名称__工具</small>
-          <input id="mcp-name" data-mcp-name placeholder="postgres" autocomplete="off" spellcheck="false">
+      </div></div>
         </div>
         <div class="mcp-row is-command" data-mcp-only="stdio">
           <div class="mcp-field">
-            <label for="mcp-command">命令</label><small>一个可执行文件</small>
+            <label for="mcp-command">命令</label>
             <input id="mcp-command" data-mcp-command placeholder="npx" autocomplete="off" spellcheck="false">
           </div>
           <div class="mcp-field">
@@ -439,7 +461,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
           <label for="mcp-url">地址</label>
           <input id="mcp-url" data-mcp-url placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false">
         </div>
-        <div class="mcp-field" data-mcp-only="stdio http">
+        <div class="mcp-field mcp-environment" data-mcp-only="stdio http">
           <span class="mcp-field-label" data-mcp-pairs-label>环境变量</span><small>值可引用运行主机的环境变量</small>
           <div class="mcp-pairs" data-mcp-pairs></div>
           <button class="settings-link" type="button" data-mcp-pair-add>${icon("plus")}<span data-mcp-pair-add-label>添加变量</span></button>
@@ -697,6 +719,8 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
   });
   $("[data-mcp-search]").addEventListener("input", (event) => {
     view.query = event.target.value;
+    view.tools.term = "";
+    view.tools.page = 0;
     view.page = 1;
     render();
   });
@@ -714,13 +738,27 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     render();
   });
   const detail = $("[data-mcp-detail]");
+  detail.addEventListener("input", (event) => {
+    if (!event.target.matches("[data-list-search]")) return;
+    view.tools.term = event.target.value;
+    view.tools.page = 0;
+    detail.querySelector("[data-tool-results]").innerHTML = renderTools(selectedServer(), true);
+  });
   detail.addEventListener("click", (event) => {
     const server = selectedServer();
     if (!server) return;
+    const next = event.target.closest("[data-list-page]");
+    if (next) {
+      view.tools.page = Number(next.dataset.listPage);
+      detail.querySelector("[data-tool-results]").innerHTML = renderTools(server, true);
+      detail.querySelector("[data-mcp-tool]")?.focus();
+      return;
+    }
     const action = event.target.closest("[data-mcp-action]");
     if (action) return void act(action.dataset.mcpAction);
     if (event.target.closest("[data-mcp-tools-fold]")) {
       view.toolsOpen = !view.toolsOpen;
+      view.tools.page = 0;
       renderDetail();
       detail.querySelector("[data-mcp-tools-fold]")?.focus();
       return;

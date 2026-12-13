@@ -8,7 +8,7 @@ const MB = 1024 * 1024;
 
 /**
  * Host-owned updates without paths, commands or download URLs on the page: the About section in
- * settings, a bar in the lower right when an update needs a decision, and a pill while one downloads.
+ * settings, a notice in the upper right when an update needs a decision, and a pill while one downloads.
  */
 export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   const desktop = window.formicandDesktop;
@@ -24,7 +24,7 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   const corner = document.createElement("div");
   corner.className = "update-corner";
   corner.dataset.updateCorner = "";
-  document.body.append(corner);
+  document.querySelector(".notification-stack").prepend(corner);
 
   let state = { phase: "idle" };
   let pending = false;
@@ -45,9 +45,10 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   function lockEditors(value) {
     if (locked === value) return;
     locked = value;
+    corner.inert = value;
     if (value) {
       restoreInert = [...document.body.children]
-        .filter((element) => element !== panel && !element.matches("script, svg, #toast"))
+        .filter((element) => element !== panel && !element.matches("script, svg, .notification-stack"))
         .map((element) => [element, element.inert]);
       for (const [element] of restoreInert) element.inert = true;
     } else {
@@ -191,19 +192,20 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
         "ok",
         state.message || ui("已是最新版本"),
         checked,
-        button("check", ui("检查更新"))
+        button("check", ui("检查更新"), "primary")
       );
-    return line("", "", "", "", button("check", ui("检查更新")));
+    return line("", "", "", "", button("check", ui("检查更新"), "primary"));
   }
 
   /* --------------------------------------------------------------- corner */
 
   function bar(key, kind, title, actions, closable = true) {
-    const badge = { ready: "check", error: "triangle-alert" }[kind];
+    const badge = kind === "error" ? "triangle-alert" : "circle-check";
+    const heading = kind === "available" ? ui("Formicand 有新版本") : "Formicand";
     // A new key is a new node, so each bar enters once and then updates in place.
-    return `<div class="update-bar is-${kind} is-entering" data-view-key="${esc(key)}" role="${kind === "error" ? "alert" : "status"}"><span class="update-bar-icon"><img src="/assets/brand/app-icon.svg" alt="" width="32" height="32" />${badge ? `<span class="update-bar-badge">${icon(badge)}</span>` : ""}</span><span class="update-bar-title"${kind === "error" && typeof state.error === "string" ? ` title="${esc(state.error)}"` : ""}>${esc(title)}</span><span class="update-bar-actions">${actions}</span>${
+    return `<div class="update-bar is-${kind} is-entering" data-view-key="${esc(key)}" role="${kind === "error" ? "alert" : "status"}"><span class="update-bar-icon">${icon(badge)}</span><strong class="update-bar-heading">${esc(heading)}</strong><span class="update-bar-title"${kind === "error" && typeof state.error === "string" ? ` title="${esc(state.error)}"` : ""}>${esc(title)}</span><span class="update-bar-actions">${actions}</span>${
       closable
-        ? `<span class="update-bar-divider" aria-hidden="true"></span><button class="update-bar-close" type="button" data-update-do="dismiss" aria-label="${esc(ui("关闭"))}" title="${esc(ui("关闭"))}">${icon("close")}</button>`
+        ? `<button class="update-bar-close notice-close" type="button" data-update-do="dismiss" aria-label="${esc(ui("关闭"))}" title="${esc(ui("关闭"))}">${icon("close")}</button>`
         : ""
     }</div>`;
   }
@@ -276,6 +278,7 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
     lockEditors(finished() || Boolean(state.applying) || (source() && downloading()));
     const version = about.querySelector("[data-update-version]");
     version.textContent = state.currentVersion || ui("版本信息暂不可用");
+    document.querySelector("[data-about-version]").textContent = version.textContent;
     about.querySelector("[data-update-channel]").hidden = !/-/.test(state.currentVersion ?? "");
     about.querySelector("[data-update-source]").hidden = !source();
     reconcileMarkup(status, statusMarkup());
@@ -369,7 +372,7 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
     notes: () => desktop.openUpdatePage?.("notes"),
     page: () => desktop.openUpdatePage?.(target() ? "notes" : "history"),
     open: () => {
-      host?.open("general");
+      host?.open("about");
       about.scrollIntoView({ block: "nearest" });
     }
   };

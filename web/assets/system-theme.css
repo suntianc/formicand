@@ -104,12 +104,6 @@ html[data-theme] {
   .new-conversation:hover {
     background: var(--ui-hover);
   }
-  .search-dialog-head {
-    border-color: var(--ui-border);
-  }
-  .search-dialog-head:focus-within {
-    border-color: var(--ui-accent);
-  }
   .search-dialog-head input {
     caret-color: var(--ui-accent);
   }
@@ -183,7 +177,7 @@ html[data-theme] {
   .search-overlay,
   .artifact-drawer-scrim,
   .attachment-preview {
-    background: rgba(36, 42, 56, 0.16);
+    background: var(--color-veil);
   }
   .composer,
   :is(.ui-menu, .model-menu, .session-menu, .search-dialog, .modal-card, .artifact-drawer) {

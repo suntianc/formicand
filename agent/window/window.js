@@ -91,6 +91,7 @@ function show(element, name, text) {
 function showOffline(reason) {
   $("state").className = "dot down";
   $("state-text").textContent = "未运行";
+  $("state-text").title = "";
   $("version").textContent = "";
   $("offline-reason").textContent = /没有运行/.test(reason) ? "连不上本机的控制接口" : reason;
   $("offline").hidden = false;
@@ -110,6 +111,7 @@ function showOnline(status) {
   $("state").className = "dot ok";
   $("state-text").textContent = "运行中";
   $("version").textContent = `v${status.version}`;
+  $("state-text").title = `Queen v${status.version}`;
   $("offline").hidden = true;
 }
 
@@ -168,7 +170,7 @@ function showTailscale({ host, address }) {
 function resetCopy() {
   $("copy").className = "copy";
   $("copy").disabled = false;
-  show($("copy"), "copy", "复制");
+  show($("copy"), "copy", "复制配对码");
 }
 
 function renew() {
@@ -217,6 +219,7 @@ async function permissions() {
     const state = row.querySelector(".permission-state");
     state.textContent = ok ? "已允许" : "未允许";
     state.className = ok ? "permission-state granted" : "permission-state";
+    state.hidden = !ok;
     row.querySelector("button").hidden = ok;
   }
 }
@@ -229,12 +232,11 @@ let busy = false;
 let dirty = false;
 
 function chosenApi() {
-  return document.querySelector("[data-api][aria-checked='true']")?.dataset.api ?? "openai-completions";
+  return $("api").value;
 }
 
 function chooseApi(api) {
-  for (const button of document.querySelectorAll("[data-api]"))
-    button.setAttribute("aria-checked", String(button.dataset.api === api));
+  $("api").value = api;
 }
 
 function formValues() {
@@ -287,6 +289,8 @@ function paintProvider() {
 
 /** The models the last check read, until the address or format changes. */
 let listed;
+let modelPage = 0;
+const MODEL_PAGE_SIZE = 8;
 
 const formatTokens = (value) =>
   value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : `${Math.round(value / 1000)}K`;
@@ -301,13 +305,25 @@ function tag(text, kind) {
 function paintModels() {
   const list = $("models");
   const note = $("models-note");
-  list.hidden = !listed?.length;
-  note.hidden = listed === undefined || listed.length > 0;
-  note.textContent = "没有读到模型列表，直接填写模型名称即可";
-  if (!listed?.length) return list.replaceChildren();
+  const search = $("model-search");
+  $("model-filter").hidden = !(listed?.length > MODEL_PAGE_SIZE);
+  const term = search.value.trim().toLowerCase();
+  const matches = (listed ?? []).filter(
+    (model) => !term || [model.id, model.name].some((name) => name?.toLowerCase().includes(term))
+  );
+  const pages = Math.max(1, Math.ceil(matches.length / MODEL_PAGE_SIZE));
+  modelPage = Math.max(0, Math.min(modelPage, pages - 1));
+  $("model-prev").disabled = modelPage === 0;
+  $("model-next").disabled = modelPage + 1 >= pages;
+  $("model-page").textContent = `${modelPage + 1} / ${pages}`;
+  list.hidden = !matches.length;
+  note.hidden = listed === undefined || matches.length > 0;
+  note.textContent = listed?.length ? "没有匹配的模型" : "没有读到模型列表，直接填写模型名称即可";
+  if (!matches.length) return list.replaceChildren();
   const chosen = $("model-name").value.trim();
+  const start = modelPage * MODEL_PAGE_SIZE;
   list.replaceChildren(
-    ...listed.map((model) => {
+    ...matches.slice(start, start + MODEL_PAGE_SIZE).map((model) => {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "model-option";
@@ -345,6 +361,9 @@ function listModels() {
     // The name is not part of the listing; a key left out stays out of the JSON.
     const { api, baseUrl, apiKey } = formValues();
     listed = (await request("/api/model/list", "POST", { api, baseUrl, apiKey })).models;
+    $("model-search").value = "";
+    modelPage = 0;
+    $("models").scrollTop = 0;
     paintModels();
   });
 }
@@ -509,71 +528,62 @@ function deviceIcon(name) {
 
 function day(iso) {
   const date = new Date(iso);
-  return `${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}`;
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
 }
 
 function lastSeen(iso) {
   const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
   if (minutes < 1) return "刚刚连接";
-  if (minutes < 60) return `最近 ${minutes} 分钟前`;
+  if (minutes < 60) return `${minutes} 分钟前在线`;
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `最近 ${hours} 小时前` : `最近 ${Math.floor(hours / 24)} 天前`;
+  return hours < 24 ? `${hours} 小时前在线` : `${Math.floor(hours / 24)} 天前在线`;
 }
 
 function deviceRow(device) {
   const row = element("div", "device");
   const text = element("div", "device-text");
-  if (removing === device.id) {
-    row.classList.add("confirm");
-    text.append(
-      element("span", "device-name", `移除 ${device.name}？`),
-      element("span", "device-meta", "移除后需重新扫码配对")
-    );
-    const cancel = button("secondary small", "取消", () => {
-      removing = undefined;
-      renderDevices(lastDevices, true);
-    });
-    const confirm = button("danger small", "移除", async () => {
-      confirm.disabled = true;
-      cancel.disabled = true;
-      try {
-        await request(`/api/devices/${device.id}`, "DELETE");
-      } catch (error) {
-        showDevicesError(error.message);
-      }
-      removing = undefined;
-      await loadDevices();
-    });
-    row.append(text, cancel, confirm);
-    return row;
-  }
   const badge = element("span", "device-icon");
   badge.append(icon(deviceIcon(device.name)));
   text.append(
     element("span", "device-name", device.name),
-    element("span", "device-meta", `配对 ${day(device.pairedAt)} · ${lastSeen(device.lastSeenAt)}`)
+    element("span", "device-meta", `${day(device.pairedAt)}  ·  ${lastSeen(device.lastSeenAt)}`)
   );
   const remove = button("remove", "移除", () => {
     removing = device.id;
-    renderDevices(lastDevices, true);
-    $("device-list").querySelector(".device.confirm .secondary")?.focus();
+    $("unpair-device").textContent = device.name;
+    $("unpair-icon").setAttribute("href", `#i-${deviceIcon(device.name)}`);
+    $("unpair").showModal();
+    $("unpair-cancel").focus();
   });
   remove.setAttribute("aria-label", `移除 ${device.name}`);
   row.append(badge, text, remove);
   return row;
 }
 
-let lastDevices = [];
+$("unpair-cancel").addEventListener("click", () => $("unpair").close());
+$("unpair-close").addEventListener("click", () => $("unpair").close());
+$("unpair").addEventListener("close", () => {
+  removing = undefined;
+});
+$("unpair-confirm").addEventListener("click", async () => {
+  const id = removing;
+  if (!id || !$("unpair").open) return;
+  $("unpair").close();
+  try {
+    await request(`/api/devices/${encodeURIComponent(id)}`, "DELETE");
+  } catch (error) {
+    showDevicesError(error.message);
+  }
+  await loadDevices();
+});
 
-/** Draw the list again only when what it shows changed, so a focused button keeps its focus. */
-function renderDevices(devices, force = false) {
-  lastDevices = devices;
-  if (removing && !devices.some((device) => device.id === removing)) removing = undefined;
-  const shown = JSON.stringify([
-    removing,
+/** Preserve focus while the device poll reports the same rows. */
+function renderDevices(devices) {
+  if (removing && !devices.some((device) => device.id === removing)) $("unpair").close();
+  const shown = JSON.stringify(
     devices.map((device) => [device.id, device.name, device.pairedAt, lastSeen(device.lastSeenAt)])
-  ]);
-  if (!force && shown === devicesShown) return;
+  );
+  if (shown === devicesShown) return;
   devicesShown = shown;
   $("device-count").textContent = devices.length ? `${devices.length} 台` : "";
   const list = $("device-list");
@@ -587,6 +597,7 @@ function renderDevices(devices, force = false) {
 }
 
 function showDevicesWaiting(text) {
+  $("unpair").close();
   devicesShown = "";
   $("device-count").textContent = "";
   $("device-list").replaceChildren(element("div", "devices-waiting", text));
@@ -606,7 +617,9 @@ function showRequest(asking) {
   }
   if (shownRequest === asking.id) return;
   shownRequest = asking.id;
-  $("request-title").textContent = `${asking.name} 请求配对`;
+  $("unpair").close();
+  $("request-device").textContent = asking.name;
+  $("request-close").disabled = false;
   $("request-fingerprint").textContent = asking.fingerprint;
   $("request-icon").setAttribute("href", `#i-${deviceIcon(asking.name)}`);
   $("request-allow").disabled = false;
@@ -618,7 +631,8 @@ function showRequest(asking) {
 
 async function answerRequest(allow) {
   const id = shownRequest;
-  if (!id) return;
+  if (!id || $("request-allow").disabled) return;
+  $("request-close").disabled = true;
   $("request-allow").disabled = true;
   $("request-deny").disabled = true;
   try {
@@ -700,6 +714,7 @@ $("retry").addEventListener("click", async () => {
   await refresh();
 });
 $("renew").addEventListener("click", renew);
+$("request-close").addEventListener("click", () => answerRequest(false));
 $("request-allow").addEventListener("click", () => answerRequest(true));
 $("request-deny").addEventListener("click", () => answerRequest(false));
 // Escape turns the device down rather than leaving it waiting behind a closed dialog.
@@ -719,13 +734,11 @@ for (const row of document.querySelectorAll("[data-permission]"))
   row.querySelector("button").addEventListener("click", () => {
     native?.postMessage({ action: "openSettings", pane: row.dataset.permission });
   });
-for (const button of document.querySelectorAll("[data-api]"))
-  button.addEventListener("click", () => {
-    chooseApi(button.dataset.api);
-    listed = undefined;
-    paintModels();
-    edited();
-  });
+$("api").addEventListener("change", () => {
+  listed = undefined;
+  paintModels();
+  edited();
+});
 for (const input of ["base-url", "model-name", "api-key"]) $(input).addEventListener("input", edited);
 $("base-url").addEventListener("input", () => {
   listed = undefined;
@@ -744,11 +757,20 @@ $("preset").addEventListener("change", () => {
   edited();
 });
 $("list").addEventListener("click", listModels);
+function changeModelPage(page) {
+  modelPage = page;
+  paintModels();
+  $("models").scrollTop = 0;
+}
+$("model-search").addEventListener("input", () => changeModelPage(0));
+$("model-prev").addEventListener("click", () => changeModelPage(modelPage - 1));
+$("model-next").addEventListener("click", () => changeModelPage(modelPage + 1));
 $("models").addEventListener("click", (event) => {
   const option = event.target.closest("[data-model]");
   if (!option) return;
   $("model-name").value = option.dataset.model;
   paintModels();
+  $("models").querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
   edited();
 });
 $("reveal").addEventListener("click", () => {

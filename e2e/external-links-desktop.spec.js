@@ -40,6 +40,7 @@ test("desktop response links leave through the system browser and local viewers 
     const page = await native.firstWindow();
     page.on("pageerror", (error) => errors.push(error.message));
     // Saving applies the provider in place; the window keeps its origin.
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await connectModelThroughUi(page, {
       baseUrl: provider.baseUrl,

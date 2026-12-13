@@ -60,7 +60,7 @@ test("fresh Keychain helpers preserve the existing Electron ciphertext format", 
       version: "v10"
     });
     if (!(await page.locator(".provider-dialog.is-add").isVisible()))
-      await page.locator("#model-setup-button").click();
+      await page.locator('[data-first-use="model"]').click();
     await addProviderThroughUi(page, {
       name: "钥匙串夹具",
       baseUrl: "http://127.0.0.1:9/v1",

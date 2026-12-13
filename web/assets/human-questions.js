@@ -1,3 +1,4 @@
+import { agentAvatar } from "./agent-names.js";
 import { icon } from "./ui/icons.js";
 import { ui } from "./ui/language.js";
 const esc = (value) =>
@@ -87,8 +88,8 @@ function confirmFooter(request, draft, { busy, error }, extra = "") {
     <button class="human-submit" type="button" data-human-answer="${esc(confirm)}" ${busy ? "disabled" : ""}>${icon("check")}<span>${esc(confirm)}</span></button></div>`;
 }
 
-const confirmHead = (mark, label, index, total) =>
-  ui`<div class="human-confirm-head">${icon(mark)}<span>${esc(label)}</span>${pagesFor(index, total)}<span class="proposal-waiting">${icon("circle-alert")}等你确认</span></div>`;
+const confirmHead = (mark, label, index, total, avatar = "") =>
+  ui`<div class="human-confirm-head">${avatar || icon(mark)}<span class="human-confirm-title">${esc(label)}</span>${pagesFor(index, total)}<span class="proposal-waiting">${icon("circle-alert")}等你确认</span></div>`;
 
 const AGENT_ACTION = {
   create: "创建 Agent",
@@ -113,11 +114,11 @@ function renderAgentProposal(request, draft, { busy, error, index, total }) {
   const plain = (text) => `<span class="proposal-plain">${esc(text)}</span>`;
   const tag = (mark, label) => `<span class="proposal-tag">${icon(mark)}${esc(label)}</span>`;
   return ui`<form class="human-question-form human-confirm agent-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("bot", ui(AGENT_ACTION[proposal.action] ?? "Agent"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath ?? proposal.path)}">${esc(proposal.displayPath ?? proposal.path)}</span></div>
+    ${confirmHead("bot", ui(AGENT_ACTION[proposal.action] ?? "Agent"), index, total, agentAvatar(definition.name, request.taskId))}
+    <div class="human-card-body"><div class="agent-proposal-details"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath ?? proposal.path)}">${esc(proposal.displayPath ?? proposal.path)}</span></div>
     <div class="proposal-facts">${fact(ui("范围"), proposal.scope === "project" ? tag("folder", ui("项目")) : tag("globe", ui("全局")))}${fact(ui("权限"), definition.permission === "read" ? tag("eye", ui("只读")) : tag("pencil", ui("可写")))}${fact(ui("模型"), plain(definition.model || ui("沿用角色的模型")))}</div>
     <div class="proposal-facts">${fact(ui("工具"), definition.tools ? chips(definition.tools) : plain(ui("按权限的默认工具")))}${fact("MCP", chips(definition.mcp ?? [], "", " is-ok"))}${fact(ui("技能"), definition.skills ? chips(definition.skills) : plain(ui("全部技能")))}</div>
-    ${definition.prompt ? ui`<details class="proposal-prompt"><summary><span class="proposal-key">提示词</span><span class="proposal-prompt-preview">${esc(definition.prompt)}</span>${icon("chevron-down")}</summary><p>${esc(definition.prompt)}</p></details>` : ""}</div>
+    ${definition.prompt ? ui`<details class="proposal-prompt"><summary><span class="proposal-key">提示词</span><span class="proposal-prompt-preview">${esc(definition.prompt)}</span>${icon("chevron-down")}</summary><p>${esc(definition.prompt)}</p></details>` : ""}</div></div>
     ${confirmFooter(request, draft, { busy, error }, `${feedbackField(draft, busy, ui("写修改意见，比如「改成只读」"))}<button class="human-secondary" type="button" data-human-edit ${busy ? "disabled" : ""}>${ui("在设置里修改")}</button>`)}</form>`;
 }
 
@@ -225,13 +226,13 @@ function renderAsk(request, draft, { busy, error, index, total }) {
   const last = step === questions.length - 1;
   const kind = question.multiple ? "checkbox" : "radio";
   const steps = many
-    ? `<div class="human-steps" role="tablist" aria-label="${esc(ui("问题"))}">${questions
+    ? `<span class="human-progress"><span>${step + 1} / ${questions.length}</span><span class="human-steps" role="tablist" aria-label="${esc(ui("问题"))}">${questions
         .map((entry, at) => {
           const answer = partAnswer(entry, draft.parts?.[at]);
           const state = at === step ? "is-current" : answer ? "is-answered" : "";
-          return `<button type="button" role="tab" class="human-step ${state}" data-human-step="${at}" aria-selected="${at === step}"><span class="human-step-mark">${answer && at !== step ? icon("check") : at + 1}</span><span class="human-step-label">${esc(entry.label || entry.question)}</span>${answer && at !== step ? `<span class="human-step-answer">${esc(answer.split("\n")[0])}</span>` : ""}</button>`;
+          return `<button type="button" role="tab" class="human-step ${state}" data-human-step="${at}" title="${esc(entry.label || entry.question)}" aria-selected="${at === step}"><span class="human-step-mark">${answer && at !== step ? icon("check") : at + 1}</span><span class="human-step-label">${esc(entry.label || entry.question)}</span>${answer && at !== step ? `<span class="human-step-answer">${esc(answer.split("\n")[0])}</span>` : ""}</button>`;
         })
-        .join("")}</div>`
+        .join("")}</span></span>`
     : "";
   const option = (text, at) => {
     const recommended = question.recommended?.includes(at);
@@ -245,11 +246,11 @@ function renderAsk(request, draft, { busy, error, index, total }) {
       : ui("数字键选择")
     : ui("Shift+回车换行");
   const forward = many && !last;
-  return ui`<form class="human-question-form human-ask" aria-labelledby="human-question-title">${steps}
-    <div class="human-card-body"><div class="human-ask-title"><h3 id="human-question-title">${esc(question.question)}</h3>${question.multiple ? ui('<span class="proposal-tag">可多选</span>') : ""}<span class="human-ask-aside">${pagesFor(index, total)}</span></div>
+  return ui`<form class="human-question-form human-ask" aria-labelledby="human-question-title">
+    <div class="human-card-body"><div class="human-ask-title"><span class="dialog-mark">${icon("message-circle-question")}</span><h3 id="human-question-title">${esc(question.question)}</h3><span class="human-ask-aside">${many ? steps : options.length ? esc(ui(question.multiple ? "可多选" : "单选")) : ""}${pagesFor(index, total)}</span></div>
     ${question.context ? `<p class="human-question-context">${esc(question.context)}</p>` : ""}
     <fieldset ${busy ? "disabled" : ""}><legend class="sr-only">你的回答</legend><div class="human-options" role="${question.multiple ? "group" : "radiogroup"}" aria-labelledby="human-question-title">${options.map(option).join("")}
-    <label class="human-option human-option-other">${options.length ? `<kbd aria-hidden="true">${options.length + 1}</kbd>` : ""}<textarea id="human-answer-text" name="human-text" rows="1" aria-label="${esc(options.length ? ui("其他回答或补充说明") : ui("你的回答"))}" placeholder="${esc(options.length ? ui("其他回答，或补充说明…") : ui("你的回答"))}">${esc(part.text || "")}</textarea></label></div></fieldset></div>
+    <label class="human-option human-option-other">${options.length ? `<kbd aria-hidden="true">${options.length + 1}</kbd>` : ""}<textarea id="human-answer-text" name="human-text" rows="1" aria-label="${esc(options.length ? ui("其他回答或补充说明") : ui("你的回答"))}" placeholder="${esc(options.length ? ui("其他回答，或补充说明…") : ui("你的回答"))}">${esc(part.text || "")}</textarea>${icon("pencil")}</label></div></fieldset></div>
     <div class="human-card-footer"><span class="human-hint">${esc(hint)} · ${esc(forward ? ui("回车下一个") : ui("回车发送"))}</span><p class="human-error" role="status">${esc(error)}</p>${question.multiple ? `<span class="human-count" data-human-count>${esc(ui`已选 ${count} 项`)}</span>` : ""}
     ${many ? `<button class="human-secondary" type="button" data-human-move="-1" ${step === 0 || busy ? "disabled" : ""}>${icon("arrow-left")}<span>${esc(ui("上一个"))}</span></button>` : ""}
     ${forward ? `<button class="human-submit" type="button" data-human-move="1" ${busy ? "disabled" : ""}><span>${esc(ui("下一个"))}</span>${icon("arrow-right")}</button>` : `<button class="human-submit" type="submit" ${busy || !humanAnswer(request, draft) ? "disabled" : ""}>${busy ? esc(ui("正在提交…")) : `${icon("arrow-up")}<span>${esc(ui("发送"))}</span>`}</button>`}</div></form>`;

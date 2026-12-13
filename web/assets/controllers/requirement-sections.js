@@ -1,3 +1,4 @@
+import { agentAvatar } from "../agent-names.js";
 import { fileIcon } from "../ui/file-icons.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
@@ -14,16 +15,54 @@ import { escapeHtml as esc } from "../ui/html.js";
 export const FLAT_LIMIT = 5;
 export const FOLDED_ROWS = 3;
 
+/** Snapshot of a saved update at the end of a round. Only two consecutive
+ * acknowledged versions can identify an addition, including after a reload. */
+export function criteriaReceipt(records) {
+  const current = records.findLast((entry) => entry.changed);
+  if (!current) return "";
+  const previous = records.findLast(
+    (entry) => entry.id === current.id && entry.revision === current.revision - 1
+  );
+  const before = previous && new Set(previous.criteria.map((text) => text.trim()));
+  const rows = current.criteria.map((text) => {
+    const added = before && !before.has(text.trim());
+    return `<li${added ? ' class="is-added"' : ""}><span aria-hidden="true">${added ? icon("plus") : ""}</span><span>${esc(text)}</span>${added ? `<small>${ui("新增")}</small>` : ""}</li>`;
+  });
+  const overflow =
+    rows.length > FLAT_LIMIT
+      ? `<details><summary>${ui("查看全部")} · ${rows.length}</summary><ul>${rows.slice(FOLDED_ROWS).join("")}</ul></details>`
+      : "";
+  return `<section class="criteria-receipt" aria-label="${ui("完成标准")}" data-view-key="criteria-${esc(current.id)}-${current.revision}"><header>${icon("file-text")}<strong>${esc(current.title)}</strong><span>v${current.revision}</span></header><h3>${ui("完成标准")}</h3><ul>${(overflow ? rows.slice(0, FOLDED_ROWS) : rows).join("")}</ul>${overflow}</section>`;
+}
+
 export const shortCommit = (commit) => (typeof commit === "string" ? commit.slice(0, 8) : "");
 
+/** Keep the group compact. The adjacent label retains the full list of names. */
+export function stepPortraits(step, taskId) {
+  const ids = step?.agentIds ?? [];
+  if (!ids.length) {
+    if (step?.id !== "review") return "";
+    // The review can start before a Reviewer is assigned. Use the team portrait until then.
+    return '<span class="agent-avatar is-team" aria-hidden="true" style="--avatar-dark: url(/assets/brand/team.webp); --avatar-light: var(--avatar-dark)"></span>';
+  }
+  const portraits = ids
+    .slice(0, 3)
+    .map((id) => agentAvatar(id, taskId))
+    .join("");
+  return ids.length === 1 ? portraits : `<span class="rp-portraits">${portraits}</span>`;
+}
+
 /** The phase in words over a row of dots, one per step. */
-export function phaseMarkup(progress) {
+export function phaseMarkup(progress, taskId, { handoff = false } = {}) {
   const current = progress.steps.find((step) => step.state === "current" || step.state === "blocked");
   const tone = progress.paused ? "paused" : progress.waiting ? "waiting" : (current?.state ?? "settled");
-  const meta = current?.meta ?? "";
+  const meta = current?.meta || (current?.id === "review" ? "Reviewer" : "");
+  const action = handoff
+    ? `<button type="button" class="rp-handoff" data-open-handoff aria-haspopup="dialog" aria-label="${esc(ui("查看交接记录"))}" title="${esc(ui("查看交接记录"))}">${icon("arrow-up-right")}</button>`
+    : "";
   const status = `<div class="rp-status" data-tone="${esc(tone)}"><span class="rp-status-dot" aria-hidden="true"></span><span class="rp-status-label">${esc(
     ui(progress.label)
-  )}</span>${meta ? `<span class="rp-status-meta" title="${esc(meta)}">${esc(meta)}</span>` : ""}</div>`;
+  )}</span>${stepPortraits(current, taskId)}${meta ? `<span class="rp-status-meta" title="${esc(meta)}">${esc(meta)}</span>` : ""}${action}</div>`;
   return `<div class="rp-phase">${status}<ol class="rp-stepper" data-stage="${esc(progress.stage)}"${
     progress.paused ? ' data-paused="true"' : ""
   } aria-label="${ui("需求阶段")}">${progress.steps
@@ -99,7 +138,14 @@ export function criteriaMarkup(criteria, unfolded, attributes = "") {
  * The candidate commit and its files. A long change leads with the files that
  * changed most. Where `open` is false the rows are read-only: no diff, no file.
  */
-export function changesMarkup({ files = [], commit = "", unfolded, open = true, attributes = "" }) {
+export function changesMarkup({
+  files = [],
+  commit = "",
+  unfolded,
+  summary = false,
+  open = true,
+  attributes = ""
+}) {
   if (!files.length && !commit) return "";
   const long = files.length > FLAT_LIMIT;
   const shown =
@@ -111,14 +157,13 @@ export function changesMarkup({ files = [], commit = "", unfolded, open = true, 
           .slice(0, FOLDED_ROWS)
       : files;
   const tag = open ? "button" : "div";
-  return `<section class="rp-section"${attributes}>${sectionHead(
-    ui("改动"),
-    files.length ? String(files.length) : ""
-  )}<div class="rp-diff-card">${
+  return `<section class="rp-section${summary ? " rp-change-detail" : ""}"${attributes}>${
+    summary ? "" : sectionHead(ui("改动"), files.length ? String(files.length) : "")
+  }<div class="rp-diff-card">${
     commit
       ? `<div class="rp-diff-commit">${icon("git-commit")}<span>${ui`候选 ${commit}`}</span><span class="rp-spacer"></span>${
-          open && files.length
-            ? `<button type="button" class="rp-link" data-open-diff>${ui("查看 diff")}</button>`
+          open && files.length && !summary
+            ? `<button type="button" class="rp-link" data-open-diff>${ui("查看 diff")}${icon("arrow-up-right")}</button>`
             : ""
         }</div>`
       : ""
@@ -131,7 +176,7 @@ export function changesMarkup({ files = [], commit = "", unfolded, open = true, 
           file.path
         )}</span></span><span class="rp-spacer"></span><span class="rp-add">+${
           Number(file.additions) || 0
-        }</span><span class="rp-del">−${Number(file.deletions) || 0}</span></${tag}>`
+        }</span><span class="rp-del${Number(file.deletions) ? " has-lines" : ""}">−${Number(file.deletions) || 0}</span></${tag}>`
     )
     .join(
       ""

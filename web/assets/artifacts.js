@@ -121,6 +121,7 @@ export function resolveArtifactLink(detail, absolutePath) {
   return {
     taskId,
     artifactPath: artifact.relativePath,
+    ...(Number.isFinite(artifact.size) ? { size: artifact.size } : {}),
     href: artifactRequestUrls(taskId, artifact.relativePath, artifactVersion(artifact)).downloadUrl
   };
 }

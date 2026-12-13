@@ -152,9 +152,26 @@ test("project skills appear after the project is trusted, and long lists page", 
     await expect(settings.locator("[data-skill-page-label]")).toHaveText("2 / 2");
     await expect(list.locator("[data-skill-select]")).toHaveCount(2);
 
-    await settings.locator('[data-skill-scope-value="project"]').click();
+    // The scope button responds immediately. Keep the old rows visible but
+    // non-interactive until the project list is ready, avoiding a blank frame.
+    const scope = settings.locator('[data-skill-scope-value="project"]');
+    const transition = await scope.evaluate((button) => {
+      const panel = button.closest("[data-settings-panel]");
+      const previous = panel.querySelector("[data-skill-select]");
+      button.click();
+      return {
+        checked: button.getAttribute("aria-checked"),
+        kept: previous?.isConnected,
+        blocked: panel.querySelector(".skill-body").inert
+      };
+    });
+    expect(transition).toEqual({ checked: "true", kept: true, blocked: true });
     await expect(settings.locator("[data-skill-project-select]")).toHaveValue(fixture.dashboard.projectId);
     await expect(list).toContainText("信任这个项目后");
+    await expect(settings.locator('[data-settings-panel="skills"] .skill-body')).toHaveJSProperty(
+      "inert",
+      false
+    );
     await expect(settings.getByRole("button", { name: "添加到此项目" })).toBeDisabled();
     await settings.getByRole("button", { name: "信任此项目" }).click();
     await expect(list.getByRole("button", { name: /deploy/ })).toContainText(".formicand");

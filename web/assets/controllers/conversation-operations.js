@@ -1,3 +1,4 @@
+import { icon } from "../ui/icons.js";
 import { deleteWithDirect } from "./direct-deletion.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -64,7 +65,7 @@ export function createConversationOperations({
     const panel = document.createElement("div");
     panel.className = "modal-backdrop app-dialog-backdrop";
     panel.hidden = true;
-    panel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-conversation-title"><h2 id="rename-conversation-title">重命名会话</h2><form novalidate><label class="dialog-field">会话名称<input name="title" maxlength="100" required autocomplete="off" aria-describedby="rename-conversation-error" value="${esc(titleFor(task))}"></label><p class="dialog-error" role="alert" id="rename-conversation-error" hidden></p><div class="dialog-actions"><button class="app-button is-secondary" type="button" data-close>取消</button><button class="app-button is-primary" type="submit">保存</button></div></form></section>`;
+    panel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="rename-conversation-title"><header class="dialog-head"><span class="dialog-mark">${icon("pencil")}</span><h2 id="rename-conversation-title">重命名会话</h2></header><form novalidate><label class="dialog-field">会话名称<input name="title" maxlength="100" required autocomplete="off" aria-describedby="rename-conversation-error" value="${esc(titleFor(task))}"></label><p class="dialog-error" role="alert" id="rename-conversation-error" hidden></p><div class="dialog-actions"><button class="app-button is-secondary" type="button" data-close>取消</button><button class="app-button is-primary" type="submit">保存</button></div></form></section>`;
     document.body.append(panel);
     const dialog = createModal(panel, panel.querySelector("[data-close]"), { onClose: () => panel.remove() });
     panel.querySelector("form").addEventListener("submit", async (event) => {

@@ -71,10 +71,13 @@ test("usage stays folded until asked, and diff and attachments preview inside th
     // The tokens split by kind; cache writes would count as input.
     const split = panel.locator(".rp-split-item");
     await expect(split).toHaveCount(3);
-    await expect(split.nth(0)).toContainText("缓存命中");
-    await expect(split.nth(0).locator(".rp-split-value")).toHaveText("0.84M");
-    await expect(split.nth(1).locator(".rp-split-value")).toHaveText("1.76M");
-    await expect(split.nth(2).locator(".rp-split-value")).toHaveText("0.38M");
+    await expect(split.nth(0)).toContainText("输入");
+    await expect(split.nth(0).locator(".rp-split-value")).toHaveText("1.76M");
+    await expect(split.nth(1)).toContainText("输出");
+    await expect(split.nth(1).locator(".rp-split-value")).toHaveText("0.38M");
+    await expect(split.nth(2)).toContainText("缓存命中");
+    await expect(split.nth(2).locator(".rp-split-value")).toHaveText("0.84M");
+    await expect(roles.locator(".agent-avatar")).toHaveCount(2);
     await expect(panel.locator(".rp-usage-total strong")).toHaveText("2.98M");
     await expect(panel.locator(".rp-facts")).toHaveText("148 次工具调用 · 2 个子 Agent");
     // The card floats over the panel and closes on Escape or a press outside it.
@@ -93,7 +96,9 @@ test("usage stays folded until asked, and diff and attachments preview inside th
     await expect(drawer).toBeVisible();
     const diffTab = drawer.locator('[data-drawer-tab="diff"]');
     await expect(diffTab).toHaveAttribute("aria-selected", "true");
-    // Only what was opened has a tab; the whole change lists its files beside one diff.
+    // A single preview hides the redundant tab strip. The candidate expands one file at a time.
+    await expect(drawer.locator(".drawer-tabs")).toBeHidden();
+    await expect(drawer.locator(".drawer-change-summary")).toContainText("2 个文件");
     await expect(drawer.locator("[data-drawer-tab]")).toHaveCount(1);
     await expect(drawer.locator(".drawer-change-file")).toHaveCount(2);
     await expect(drawer.locator(".artifact-drawer-title")).toContainText("改动");
@@ -105,6 +110,15 @@ test("usage stays folded until asked, and diff and attachments preview inside th
     await expect(drawer.locator(".drawer-change-main .drawer-lines")).toContainText("#!/usr/bin/env bash");
     await expect(drawer.locator(".drawer-change-main .drawer-lines")).not.toContainText("notes");
     await expect(drawer.locator(".drawer-line-number").first()).toHaveText("1");
+    const expanded = drawer.locator('[data-change-select="summarize.sh"]');
+    await expanded.click();
+    await expect(expanded).toHaveAttribute("aria-expanded", "false");
+    await expect(drawer.locator(".drawer-change-main")).toHaveCount(0);
+    await expanded.press("ArrowUp");
+    await expect(drawer.locator('[data-change-select="notes.md"]')).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("ArrowDown");
+    await expect(expanded).toHaveAttribute("aria-expanded", "true");
+    await expect(drawer.locator(".drawer-change-main")).toHaveCount(1);
 
     // A file row of the panel opens that file on its own diff, in its own tab.
     await panel.locator('[data-open-file="summarize.sh"]').click();

@@ -21,6 +21,13 @@ async function setup(page) {
     expect(created.ok()).toBe(true);
     await page.goto(`${dashboard.base}/?task=${taskId}`);
     await expect(page.locator("#composer-input")).toBeVisible();
+    // The selected empty task places its composer under the welcome art only
+    // after the task detail has replaced the loading skeleton.
+    await expect(page.locator("#conversation > .welcome-empty")).toBeVisible();
+    await page.locator("#conversation-pane .composer-wrap").evaluate(async (node) => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await Promise.allSettled(node.getAnimations().map((animation) => animation.finished));
+    });
     await page.evaluate(() => document.fonts.ready);
     return {
       dashboard,
@@ -120,7 +127,7 @@ for (const theme of ["light", "dark"]) {
         await input.focus();
         await expect(input).toBeFocused();
         await expect(input).toHaveValue(draft);
-        await expect(page.locator(".composer")).toHaveCSS("box-shadow", resting.shadow);
+        await expect(page.locator("#conversation-pane .composer")).toHaveCSS("box-shadow", resting.shadow);
         const focused = await surfaceGeometry(page);
         expectCardSpacing(focused, width);
         expect(focused.composer).toEqual(resting.composer);

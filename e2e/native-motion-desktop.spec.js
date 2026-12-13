@@ -61,6 +61,7 @@ test("running conversation plays the ring and working ant in the desktop window 
       env
     });
     const page = await app.firstWindow();
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await addProviderThroughUi(page, {
       baseUrl: provider.baseUrl,

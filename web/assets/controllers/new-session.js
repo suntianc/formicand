@@ -3,33 +3,59 @@ import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createMenu } from "../ui/menu.js";
 import { playMotion } from "../ui/motion.js";
+import { conversationTitle } from "./work-title.js";
+import { sessionDate } from "../ui/time-format.js";
 
-/**
- * The empty work pane for a conversation that does not exist yet.
- *
- * One question over the composer, nothing else; the project choice sits on
- * the composer so sending a message creates the session where the person
- * expects it.
- */
-export function createNewSessionView({ state, $, onSelectProject = () => {}, onAddProject = () => {} }) {
+export function welcomeMarkup(className) {
+  return `<div class="${esc(className)}">
+      <img class="welcome-art" src="/assets/brand/overview.webp" alt="" width="350" height="350" draggable="false" />
+      <h2 class="new-session-title">${esc(ui("从一个想法开始。"))}</h2></div>`;
+}
+
+export function createNewSessionView({ state, $, onSelectProject, onAddProject, onSelectTask }) {
   let rendered = "";
   const trigger = $("#composer-project");
   const panel = $("#composer-project-menu");
   const menu = createMenu(trigger, panel, { toggleOnClick: false, closeOnSelect: false });
   let placed = false;
-  const newSessionPlaceholder = ui("描述需求，例如：给 summarize.sh 增加 --avg 参数…");
-  const defaultPlaceholder = $("#composer-input").placeholder;
+  const recent = $("#recent-conversations");
+  recent.addEventListener("click", (event) => {
+    const id = event.target.closest("[data-recent-task]")?.dataset.recentTask;
+    const task = id && state.tasks.find((item) => item.taskId === id && !item.archived);
+    if (task) onSelectTask(task.taskId);
+  });
+  function renderRecent() {
+    const tasks = [];
+    for (const task of state.tasks) {
+      if (task.archived) continue;
+      const index = tasks.findIndex((other) => (task.updatedAt || "") > (other.updatedAt || ""));
+      if (index >= 0) tasks.splice(index, 0, task);
+      else if (tasks.length < 2) tasks.push(task);
+      if (tasks.length > 2) tasks.pop();
+    }
+    const markup = tasks.length
+      ? `<h3>${esc(ui("最近使用"))}</h3>${tasks
+          .map((task) => {
+            const title = esc(conversationTitle(task));
+            return `<button type="button" data-recent-task="${esc(task.taskId)}" title="${title}">
+        <span>${title}</span><time>${esc(sessionDate(task.updatedAt))}</time>${icon("chevron-right")}</button>`;
+          })
+          .join("")}`
+      : "";
+    if (markup !== rendered) {
+      recent.innerHTML = markup;
+      rendered = markup;
+    }
+    recent.hidden = !tasks.length;
+  }
   const currentProject = () =>
     (state.projects || []).find((project) => project.projectId === state.selectedProjectId);
   function render() {
     if (state.selected) return;
     const conversation = $("#conversation");
-    const markup = ui`<div class="new-session-start"><h2 class="new-session-title">起于一念，成于众行</h2></div>`;
-    // A conversation or a catalog re-render can replace this container; the
-    // cached string alone does not prove the start surface is still mounted.
-    if (markup === rendered && conversation.querySelector(".new-session-start")) return;
-    rendered = markup;
-    conversation.innerHTML = markup;
+    renderRecent();
+    if (conversation.querySelector(".new-session-start")) return;
+    conversation.innerHTML = welcomeMarkup("new-session-start");
   }
   function renderMenu() {
     const projects = state.projects || [];
@@ -83,10 +109,10 @@ export function createNewSessionView({ state, $, onSelectProject = () => {}, onA
   function sync() {
     const composing = !state.selected;
     placeComposer(composing);
-    $("#new-conversation").classList.toggle("is-current", composing);
-    const input = $("#composer-input");
-    if (composing) input.placeholder = newSessionPlaceholder;
-    else if (input.placeholder === newSessionPlaceholder) input.placeholder = defaultPlaceholder;
+    const newSession = $("#new-conversation");
+    if (composing) newSession.setAttribute("aria-current", "page");
+    else newSession.removeAttribute("aria-current");
+    if (!composing) recent.hidden = true;
     const chip = $("#composer-project");
     chip.hidden = !composing;
     if (!composing) return closeMenu();

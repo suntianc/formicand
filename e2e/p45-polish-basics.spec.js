@@ -1,9 +1,10 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { renderedFonts } from "./font-helper.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 
 const taskId = "polish_task";
 
-async function seedConversation(page, dashboard) {
+async function seedConversation(page, dashboard, reply) {
   await fixtureRequest(page, "post", `${dashboard.base}/api/tasks`, {
     data: { taskId, goal: "打磨回归会话" }
   });
@@ -38,7 +39,8 @@ async function seedConversation(page, dashboard) {
           },
           {
             role: "assistant",
-            content: "可以选中并复制的正文 `code`。\n\n第二段正文。\n\n## 小结\n\n```js\nconst a = 1;\n```",
+            content:
+              reply ?? "可以选中并复制的正文 `code`。\n\n第二段正文。\n\n## 小结\n\n```js\nconst a = 1;\n```",
             timestamp: 4,
             stopReason: "stop"
           }
@@ -47,6 +49,49 @@ async function seedConversation(page, dashboard) {
     })
   );
 }
+
+test("local reading and code fonts preserve Chinese columns and verbatim copy", async ({ page, context }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const summary = "结果：已完成 12 项检查。\n下一步：核对文件。";
+    const reply = ["Formicand 正文", "", "```text", summary, "```", "", "```text", "iW10中日", "```"];
+    await seedConversation(page, dashboard, reply.join("\n"));
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    const body = '[data-answer-kind="final"] .markdown-body';
+    const blocks = page.locator(body).locator(".code-block");
+    await expect(blocks).toHaveCount(2);
+    expect(await renderedFonts(page, `${body} p`)).toEqual(
+      expect.arrayContaining(["FormicandText-Regular", "FormicandHanSC-Regular"])
+    );
+    expect(await renderedFonts(page, `${body} figure:last-child code`)).toEqual(
+      expect.arrayContaining(["FormicandMono-Regular", "FormicandHanSC-Regular"])
+    );
+    const widths = await blocks
+      .last()
+      .locator("code")
+      .evaluate((code) => {
+        const range = document.createRange();
+        return Array.from(code.textContent, (_, i) => {
+          range.setStart(code.firstChild, i);
+          range.setEnd(code.firstChild, i + 1);
+          return range.getBoundingClientRect().width;
+        });
+      });
+    for (const width of widths.slice(0, 4)) expect(width).toBeCloseTo(widths[4] / 2, 1);
+    expect(widths[5]).toBeCloseTo(widths[4], 1);
+    const prose = blocks.first();
+    await expect(prose.locator("code")).toHaveCSS("font-family", /Formicand Text/);
+    await expect(prose.locator("pre")).toHaveCSS("white-space", "pre-wrap");
+    await prose.locator("[data-code-wrap]").click();
+    await expect(prose.locator("pre")).toHaveCSS("white-space", "pre");
+    await prose.locator("[data-code-copy]").click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(summary);
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 test("desktop chrome keeps a top drag band while pane content stays selectable", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
@@ -136,7 +181,7 @@ const lowContrastText = () => {
       .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
   const over = (top, base) =>
     top.slice(0, 3).map((value, index) => value * top[3] + base[index] * (1 - top[3]));
-  const pageBase = document.documentElement.dataset.theme === "light" ? [244, 244, 248] : [14, 14, 15];
+  const pageBase = document.documentElement.dataset.theme === "light" ? [241, 241, 239] : [16, 17, 19];
   const background = (element) => {
     const layers = [];
     for (let node = element; node; node = node.parentElement) {
@@ -211,7 +256,7 @@ for (const theme of ["dark", "light"]) {
   });
 }
 
-test("the main panel edge resizes the sidebar without a dividing line, and margins match settings", async ({
+test("the main panel edge resizes the sidebar without a dividing line, and settings share the inset panel", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -240,6 +285,7 @@ test("the main panel edge resizes the sidebar without a dividing line, and margi
     await page.getByRole("button", { name: "设置", exact: true }).first().click();
     const settings = await page.locator(".settings-content").boundingBox();
     expect(Math.round(1440 - (settings.x + settings.width))).toBe(10);
+    await expect(page.locator(".settings-content")).toHaveCSS("border-radius", "16px");
   } finally {
     await dashboard.stop();
   }
@@ -255,16 +301,19 @@ test("conversation rows and steps keep their geometry on hover", async ({ page }
     const final = page.locator('[data-answer-kind="final"]');
     await expect(final).toContainText("第二段正文");
 
-    // The answer follows the collapsed history at its own paragraph rhythm.
+    // The byline separates the collapsed history and the text without moving the paragraph rhythm.
     const gaps = await page.locator("#conversation").evaluate((root) => {
       const header = root.querySelector(".execution-history > summary").getBoundingClientRect();
+      const author = root.querySelector('[data-answer-kind="final"] .reply-author').getBoundingClientRect();
       const [first, second] = root.querySelectorAll('[data-answer-kind="final"] .markdown-body p');
       return {
-        header: Math.round(first.getBoundingClientRect().top - header.bottom),
+        header: Math.round(author.top - header.bottom),
+        beforeText: Math.round(first.getBoundingClientRect().top - author.bottom),
         paragraph: Math.round(second.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
       };
     });
     expect(gaps.header).toBe(gaps.paragraph);
+    expect(gaps.beforeText).toBe(18);
 
     // A hovered step only changes colour.
     await page.locator(".execution-history > summary").click();

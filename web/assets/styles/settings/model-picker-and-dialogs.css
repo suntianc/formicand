@@ -57,7 +57,7 @@
   gap: 2px;
   padding: 6px;
   border: 1px solid var(--popover-edge, var(--color-line));
-  border-radius: 12px;
+  border-radius: calc(var(--radius-search) + 6px);
   background: var(--popover-fill, var(--ui-panel));
   box-shadow: var(--popover-shadow, 0 12px 32px #0006);
 }
@@ -67,8 +67,6 @@
 .role-menu .provider-search {
   margin-bottom: 4px;
   background: transparent;
-  border-bottom: 1px solid var(--color-line);
-  border-radius: 0;
 }
 .role-menu-items {
   overflow-y: auto;
@@ -120,22 +118,22 @@
   width: min(560px, calc(100vw - 40px));
   max-height: calc(100vh - 48px);
   flex-direction: column;
-  gap: 14px;
-  padding: 22px 24px;
+  gap: 22px;
+  padding: 22px 24px 20px;
 }
 .provider-dialog.is-add {
-  width: min(700px, calc(100vw - 40px));
+  width: min(542px, calc(100vw - 32px));
 }
 .provider-dialog.is-manual {
   width: min(440px, calc(100vw - 40px));
 }
 .provider-dialog.is-model {
-  width: min(520px, calc(100vw - 40px));
+  width: min(574px, calc(100vw - 40px));
 }
 .provider-dialog-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
 }
 .provider-dialog-heading {
   display: flex;
@@ -144,7 +142,7 @@
   gap: 2px;
   min-width: 0;
 }
-.provider-dialog-sub {
+.provider-dialog .provider-dialog-sub {
   margin: 0;
   overflow: hidden;
   color: var(--color-text-3);
@@ -156,7 +154,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--color-text);
-  font: 600 17px/1.4 var(--ui-font);
+  font: 600 19px/1.36 var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -171,12 +169,51 @@
   padding: 0 4px;
   overflow-y: auto;
 }
-.provider-dialog-lead {
-  margin: 0;
-  color: var(--color-text-2);
-  font: 400 13px/1.55 var(--ui-font);
+.provider-presets summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+  padding: 9px 12px;
+  min-height: 44px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font: 500 14px/1.4 var(--ui-font);
+}
+.provider-presets summary::-webkit-details-marker {
+  display: none;
+}
+.provider-presets summary .ui-icon:last-child {
+  margin-left: auto;
+  width: 14px;
+}
+.provider-presets[open] summary .ui-icon:last-child {
+  transform: rotate(180deg);
+}
+.preset-options {
+  max-height: min(32vh, 250px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 4px;
+}
+.preset-section {
+  margin-top: 12px;
+}
+.provider-dialog.is-add .provider-dialog-body {
+  padding-block: 6px;
+}
+.provider-dialog.is-add .provider-input {
+  min-height: 44px;
+  background: var(--color-surface);
+}
+.provider-dialog.is-add .provider-dialog-fields {
+  gap: 19px;
 }
 .provider-dialog-foot {
+  border-top: 1px solid var(--color-line);
+  padding-top: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -196,7 +233,7 @@
 }
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .preset-item {
@@ -222,7 +259,8 @@
   border-color: var(--color-text-3);
 }
 .preset-item[aria-pressed="true"] {
-  border-color: var(--color-accent);
+  border-color: var(--color-action);
+  background: var(--color-action-soft);
 }
 .provider-dialog-fields {
   display: flex;
@@ -271,11 +309,18 @@
   border-right-color: transparent;
   content: "";
 }
+.fetch-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-text-3);
+  font: 400 13px/20px var(--ui-font);
+}
 .fetch-list {
   max-height: 340px;
   overflow-y: auto;
-  border: 1px solid var(--color-line);
-  border-radius: 10px;
+  border: none;
+  margin-top: -8px;
 }
 .fetch-item {
   display: flex;
@@ -284,8 +329,21 @@
   padding: 9px 12px;
   cursor: pointer;
 }
-.fetch-item + .fetch-item {
-  border-top: 1px solid var(--color-line);
+.fetch-item {
+  min-height: 54px;
+  border-radius: 11px;
+}
+.fetch-item .provider-model-id {
+  font: 500 14px/21px var(--ui-font);
+}
+.fetch-item:not(.is-added):hover {
+  background: var(--hover-fill);
+}
+.fetch-item input {
+  accent-color: var(--color-hot);
+}
+.fetch-item:has(input:checked):not(.is-added) {
+  background: var(--color-action-soft);
 }
 .fetch-item.is-added {
   cursor: default;
@@ -307,9 +365,9 @@
   padding-bottom: 0;
 }
 .provider-dialog.is-model .provider-dialog-body {
-  gap: 22px;
-  padding-top: 10px;
-  padding-bottom: 20px;
+  gap: 16px;
+  padding-top: 15px;
+  padding-bottom: 15px;
 }
 .provider-dialog.is-model .provider-dialog-foot {
   margin: 0 -24px;
@@ -360,10 +418,10 @@
 }
 .model-input {
   gap: 8px;
-  height: 36px;
+  height: 44px;
   padding: 0 8px 0 12px;
   border-radius: 8px;
-  background: var(--segmented-fill);
+  background: var(--color-surface);
 }
 .model-input input {
   font-size: 14px;
@@ -520,7 +578,6 @@
   }
   .model-settings-head {
     flex-wrap: wrap;
-    padding: 18px 16px;
   }
   .model-settings-hint {
     flex: 1 0 100%;
@@ -528,15 +585,136 @@
     text-align: left;
   }
   .preset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   }
   .role-picker {
     width: 100%;
   }
 }
-/* The search and key fields draw their own edge; the inner input takes no halo. */
-html[data-theme] body :is(.provider-search, .provider-input) input:not([type="checkbox"]):focus-visible {
+/* The key field draws its own edge. */
+html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible {
   border: 0;
   outline: none;
   box-shadow: none;
+}
+
+.provider-endpoint > .ui-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-3);
+  flex: none;
+}
+.provider-endpoint input {
+  font: 400 13px/1.5 var(--ui-mono);
+}
+.provider-dialog .provider-field-label,
+.provider-dialog .model-field-label {
+  font: 500 13px/19px var(--ui-font);
+}
+.provider-dialog .provider-field {
+  gap: 8px;
+}
+.provider-dialog.is-add .provider-dialog-body {
+  gap: 24px;
+}
+.provider-dialog .provider-field small:has(a) {
+  align-self: flex-start;
+}
+.provider-dialog .provider-format {
+  color: var(--color-text-3);
+}
+.provider-dialog.is-add .provider-field:has([data-add="apiKey"]) {
+  position: relative;
+}
+.provider-dialog.is-add .provider-field:has([data-add="apiKey"]) small {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.provider-dialog .dialog-mark,
+.app-dialog .dialog-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.provider-dialog .dialog-mark .ui-icon,
+.app-dialog .dialog-mark .ui-icon {
+  width: 20px;
+  height: 20px;
+}
+.provider-dialog .provider-dialog-foot .app-button {
+  height: 37px;
+  min-width: 78px;
+  padding: 0 16px;
+  font-size: 13px;
+  border-radius: 9px;
+  flex: none;
+}
+.provider-dialog .provider-dialog-foot .is-secondary {
+  border-color: transparent;
+  background: none;
+}
+.provider-dialog .provider-dialog-foot .is-secondary:hover {
+  background: var(--hover-fill);
+}
+.provider-dialog .provider-dialog-foot {
+  padding-top: 20px;
+}
+.provider-dialog .provider-dialog-foot .provider-dialog-error:empty {
+  display: none;
+}
+.provider-dialog.is-fetch .provider-dialog-body {
+  gap: 20px;
+}
+.fetch-toolbar .provider-search {
+  min-height: 40px;
+  background: var(--color-surface);
+}
+@media (min-width: 620px) and (min-height: 624px) {
+  .provider-dialog.is-add {
+    min-height: 493px;
+  }
+  .provider-dialog.is-model {
+    min-height: 574px;
+  }
+  .provider-dialog.is-fetch {
+    min-height: 538px;
+  }
+}
+@media (max-width: 540px) {
+  .provider-dialog.is-add .provider-field:has([data-add="apiKey"]) small {
+    position: static;
+  }
+  .provider-dialog .provider-dialog-foot .app-button {
+    min-width: 0;
+    min-height: 34px;
+    height: auto;
+    flex: 0 1 auto;
+    padding: 6px 9px;
+    white-space: normal;
+  }
+  .provider-dialog .provider-dialog-foot {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .provider-dialog.is-fetch .fetch-toolbar {
+    flex-wrap: wrap;
+  }
+  .provider-dialog.is-fetch .fetch-toolbar .provider-search {
+    min-width: 100%;
+  }
+  .provider-dialog .provider-dialog-body {
+    overflow-x: hidden;
+  }
+  .provider-dialog.is-add .provider-dialog-body {
+    gap: 14px;
+  }
+  .provider-dialog.modal-card {
+    gap: 12px;
+    padding: 18px;
+  }
+  .provider-dialog.is-model .provider-dialog-foot {
+    margin-inline: 0;
+    padding: 10px 0 0;
+  }
 }

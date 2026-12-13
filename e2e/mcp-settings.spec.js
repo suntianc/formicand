@@ -19,7 +19,7 @@ test("a local server is tested, saved, tuned, switched off and deleted", async (
     const list = settings.locator("[data-mcp-list]");
     await expect(list).toContainText("还没有 MCP 服务");
 
-    await settings.getByRole("button", { name: "新建", exact: true }).click();
+    await settings.getByRole("button", { name: "新建服务", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "新建 MCP 服务" });
     await dialog.getByLabel("名称").fill("echoes");
     await dialog.getByLabel("命令").fill(process.execPath);
@@ -43,6 +43,10 @@ test("a local server is tested, saved, tuned, switched off and deleted", async (
       env: { ECHO_TOKEN: "${HOST_TOKEN}" }
     });
     await expectNoHorizontalOverflow(page, settings.locator(".settings-content"));
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 800, height: 640 });
+    await expectNoHorizontalOverflow(page, detail);
+    await page.setViewportSize(viewport);
 
     await detail.getByLabel("erase 的可见方式").selectOption("hidden");
     await expect.poll(async () => (await stored(home)).echoes.toolExposure).toEqual({ erase: "hidden" });
@@ -147,10 +151,19 @@ test("a long tool list scrolls inside the server's details, not the whole settin
     const fold = detail.locator("[data-mcp-tools-fold]");
     await expect(fold).toHaveText("其余 38 个");
     await fold.click();
-    await expect(detail.locator(".mcp-tool")).toHaveCount(42);
+    await expect(detail.locator(".mcp-tool")).toHaveCount(12);
     await expect(detail.locator("[data-mcp-tools-fold]")).toBeFocused();
     const overflow = (node) => node.scrollHeight - node.clientHeight;
     expect(await detail.evaluate(overflow)).toBeGreaterThan(0);
+    await detail.getByRole("button", { name: "下一页" }).click();
+    await expect(detail.locator(".list-page")).toContainText("2 / 4");
+    const name = await detail.locator("[data-mcp-tool]").first().getAttribute("data-mcp-tool");
+    const search = detail.getByRole("searchbox");
+    await search.fill("unmatched-tool");
+    await expect(detail.getByText("没有匹配的工具")).toBeVisible();
+    await search.fill(name);
+    await expect(detail.locator("[data-mcp-tool]").first()).toHaveAttribute("data-mcp-tool", name);
+    await expect(search).toBeFocused();
     expect(await page.locator(".settings-content").evaluate(overflow)).toBeLessThanOrEqual(0);
   } finally {
     await dashboard.stop();

@@ -111,6 +111,7 @@ test("'Ask Main to write it' starts a conversation with the request ready to fin
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();
     await page.locator('[data-settings-section="agents"]').click();
+    await page.locator("[data-agent-directory]").click();
     await page.getByRole("button", { name: "让 Main 帮我写" }).click();
     await expect(page.locator("#settings-entry")).toBeHidden();
     const input = page.locator("#composer-input");

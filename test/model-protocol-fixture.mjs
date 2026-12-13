@@ -99,7 +99,7 @@ export function protocolStream(api, reply) {
           tool_calls: [
             {
               index: 0,
-              id: "call_protocol",
+              id: reply.callId ?? "call_protocol",
               type: "function",
               function: { name: reply.name, arguments: JSON.stringify(reply.arguments) }
             }
@@ -118,7 +118,7 @@ export function protocolStream(api, reply) {
     ? {
         type: "function_call",
         id: "fc_protocol",
-        call_id: "call_protocol",
+        call_id: reply.callId ?? "call_protocol",
         name: reply.name,
         arguments: JSON.stringify(reply.arguments),
         status: "completed"

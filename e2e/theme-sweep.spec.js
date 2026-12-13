@@ -1,6 +1,7 @@
+import { PNG } from "pngjs";
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
-import { chooseAppearance } from "./settings-helper.js";
+import { chooseAppearance, openSettings } from "./settings-helper.js";
 import { join } from "node:path";
 
 /** Record each theme change's view transition: its kind, animation and the theme it lands on. */
@@ -60,6 +61,45 @@ test("choosing a theme spreads it from the top-left corner and then clears the o
     await chooseAppearance(page, "dark");
     await page.waitForTimeout(300);
     expect(await sweeps(page)).toHaveLength(3);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("an immediate preference save keeps both themes visible midway through the sweep", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.setViewportSize({ width: 1230, height: 800 });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "light"));
+    await page.goto(dashboard.base);
+    const settings = await openSettings(page);
+    // Both samples are on the same blank panel, on opposite sides of the expanding arc.
+    const corners = async () => {
+      const image = PNG.sync.read(await page.screenshot({ scale: "css" }));
+      const sample = (x, y) => image.data.readUInt32BE((y * image.width + x) * 4);
+      return [sample(300, 35), sample(1180, 760)];
+    };
+    const before = await corners();
+    const hold = await page.addStyleTag({
+      content: `
+      :root[data-theme-sweep="arc"]::view-transition-new(root) {
+        animation-play-state: paused;
+        animation-delay: -280ms;
+      }
+    `
+    });
+    await settings.locator('[data-appearance-value="dark"]').click();
+    await page.waitForFunction(() =>
+      document.getAnimations().some((a) => a.animationName === "theme-sweep" && a.playState === "paused")
+    );
+    const during = await corners();
+    await hold.evaluate((node) => node.remove());
+    await expect(page.locator("html")).not.toHaveAttribute("data-theme-sweep");
+    const after = await corners();
+    expect(before[0]).not.toBe(after[0]);
+    expect(before[1]).not.toBe(after[1]);
+    expect(during).toEqual([after[0], before[1]]);
   } finally {
     await dashboard.stop();
   }

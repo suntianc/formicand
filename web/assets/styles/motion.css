@@ -72,6 +72,62 @@
     animation: motion-fade-in var(--motion-layout) var(--ease-standard) both;
   }
 }
+/* The ant turns in place before it walks back under the rail. A stopped
+   pointer leaves a single still frame, even while the button is held. */
+@keyframes rail-ant-out {
+  from {
+    opacity: 0;
+    transform: translateY(21px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes rail-ant-home {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  40% {
+    opacity: 1;
+    transform: rotate(180deg);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(21px) rotate(180deg);
+  }
+}
+@keyframes rail-ant-tap {
+  50% {
+    transform: translateY(calc(3px * var(--toward))) rotate(-9deg);
+  }
+}
+@keyframes rail-ant-walk {
+  to {
+    transform: translateX(-100%);
+  }
+}
+.rail-grip.is-out .rail-ant {
+  animation: rail-ant-out var(--motion-ant-enter) var(--ease-standard);
+}
+.rail-grip.is-in .rail-ant {
+  animation: rail-ant-home var(--motion-ant-return) var(--ease-exit);
+}
+.rail-grip.is-tapped {
+  animation: rail-ant-tap var(--motion-base) ease-out;
+}
+.rail-grip.is-out .rail-ant::before {
+  animation: rail-ant-walk var(--motion-ant-enter) steps(12);
+}
+.rail-grip.is-in .rail-ant::before {
+  animation: rail-ant-walk var(--motion-ant-return) steps(12);
+}
+.rail-grip.is-out.is-walking .rail-ant::before {
+  animation: rail-ant-walk var(--motion-ant-step) steps(12) infinite;
+}
 @keyframes motion-fade-in {
   from {
     opacity: 0;

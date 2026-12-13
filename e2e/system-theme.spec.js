@@ -72,6 +72,9 @@ for (const initial of ["light", "dark"]) {
       });
       await expect(page.locator("html")).toHaveAttribute("data-theme", initial);
       await expect(page.locator("html")).toHaveAttribute("data-appearance", "system");
+      // The empty conversation centres the input once its loading skeleton is gone.
+      await expect(page.locator("#conversation > .welcome-empty")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
       const geometry = await input.boundingBox();
       for (const colorScheme of [initial, "light", "dark", "light"]) {
         await page.emulateMedia({ colorScheme });
@@ -79,7 +82,10 @@ for (const initial of ["light", "dark"]) {
         await expect(page.locator("html")).toHaveAttribute("data-appearance", "system");
         const colors = await uiColors(page);
         await expect(page.locator(".chat-pane")).toHaveCSS("background-color", colors.panelFill);
-        await expect(page.locator(".composer")).toHaveCSS("background-color", colors.composerFill);
+        await expect(page.locator("#conversation-pane .composer")).toHaveCSS(
+          "background-color",
+          colors.composerFill
+        );
         await expect(input).toHaveValue("未发送的草稿 preserved");
         await expect(input).toBeFocused();
         expect(
@@ -195,7 +201,9 @@ test("a real conversation keeps light markdown readable and user messages inside
   }
 });
 
-test("light search and sidebar text remain readable in ordinary and hovered states", async ({ page }) => {
+test("light settings, search and sidebar text remain readable in ordinary and hovered states", async ({
+  page
+}) => {
   const dashboard = await startConfiguredDashboard();
   try {
     const otherRoot = `${dashboard.root}/other-project`;
@@ -212,6 +220,13 @@ test("light search and sidebar text remain readable in ordinary and hovered stat
     await page.goto(dashboard.base);
     await page.locator('.conversation-item[data-task="theme-selected"]').click();
     await chooseAppearance(page, "light");
+    for (const selector of [
+      '[data-settings-panel="general"] .settings-intro p',
+      '.theme-choices [aria-checked="true"]'
+    ]) {
+      const colors = await textContrast(page.locator(selector));
+      expect(colors.ratio, `${selector}: ${JSON.stringify(colors)}`).toBeGreaterThanOrEqual(4.5);
+    }
     await closeSettings(page);
     const brand = page.locator("#topbar-task");
     const project = page.locator(".project-group:not(.is-selected) .project-row").first();
@@ -250,6 +265,7 @@ test("light search and sidebar text remain readable in ordinary and hovered stat
     expect(empty.ratio, JSON.stringify(empty)).toBeGreaterThanOrEqual(4.5);
     // The search dialog covers the sidebar, so the preference is set through the page API.
     await page.evaluate(() => window.formicandAppearance.set("dark"));
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     const darkColors = await uiColors(page);
     await expect(input).toHaveCSS("color", darkColors.text);
     await expect(brand).toHaveCSS("color", darkColors.text);
@@ -258,6 +274,7 @@ test("light search and sidebar text remain readable in ordinary and hovered stat
     await searchButton.hover();
     await expect(searchButton).toHaveCSS("color", darkColors.text);
     await page.evaluate(() => window.formicandAppearance.set("light"));
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     expect((await textContrast(searchButton)).ratio).toBeGreaterThanOrEqual(4.5);
   } finally {
     await dashboard.stop();
@@ -388,12 +405,12 @@ test("manual appearance persists, ignores OS overrides and can return to system 
     ])
       await expect(page.locator(`[data-appearance-value="${value}"]`)).toContainText(label);
     await chooseAppearance(page, "light");
-    expect(await surface()).toEqual({ color: "rgb(242, 242, 244)", image: "none" });
+    expect(await surface()).toEqual({ color: "rgb(242, 242, 240)", image: "none" });
     await chooseAppearance(page, "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    expect(await surface()).toEqual({ color: "rgb(11, 11, 12)", image: "none" });
+    expect(await surface()).toEqual({ color: "rgb(16, 17, 19)", image: "none" });
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(input).toHaveValue("外观切换草稿");
@@ -538,7 +555,7 @@ test("native system appearance uses host changes even when browser media differs
     await page.evaluate(() => window.appearanceChange({ preference: "system", effective: "dark" }));
     await expect(html).toHaveAttribute("data-theme", "dark");
     await expect(html).toHaveCSS("color-scheme", "dark");
-    await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute("content", "#0b0b0c");
+    await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute("content", "#101113");
     await expect(page.locator('[data-appearance-value="system"]')).toHaveAttribute("aria-checked", "true");
   } finally {
     await dashboard.stop();

@@ -8,7 +8,7 @@ html[data-theme] .composer .model-picker {
   padding: 12px 12px 14px;
   overflow: visible;
   border: 1px solid var(--popover-edge);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--popover-fill);
   box-shadow: var(--popover-shadow);
   color: var(--color-text);
@@ -98,6 +98,8 @@ html[data-theme] .composer .model-picker {
 .effort-rail {
   height: 30px;
   border-radius: 15px;
+  container-type: inline-size;
+  overflow: hidden;
   background: color-mix(in srgb, var(--color-text) 9%, transparent);
   cursor: pointer;
   touch-action: none;
@@ -105,13 +107,10 @@ html[data-theme] .composer .model-picker {
 .effort-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  width: calc(30px + var(--span) * var(--at) / var(--den));
+  width: 100%;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--color-text) 12%, transparent),
-    color-mix(in srgb, var(--color-text) 80%, transparent)
-  );
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-hot) 25%, transparent), var(--color-hot));
+  transform: translateX(calc((100% - 30px) * (var(--at) / var(--den) - 1)));
 }
 .effort-notch {
   position: absolute;
@@ -123,7 +122,7 @@ html[data-theme] .composer .model-picker {
   background: var(--color-text-3);
 }
 .effort-notch.is-passed {
-  background: var(--color-on-accent);
+  background: #ffffff;
 }
 .effort-notch {
   transition: background-color var(--motion-fast) var(--ease-out);
@@ -131,7 +130,8 @@ html[data-theme] .composer .model-picker {
 .effort-knob {
   position: absolute;
   top: 4px;
-  left: calc(4px + var(--span) * var(--at) / var(--den));
+  left: 4px;
+  transform: translateX(calc((100cqw - 30px) * var(--at) / var(--den))) scale(var(--knob-scale, 1));
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -142,19 +142,14 @@ html[data-theme] .composer .model-picker {
 }
 .effort-fill,
 .effort-knob {
-  transition:
-    width var(--motion-glide) var(--ease-glide),
-    left var(--motion-glide) var(--ease-glide);
+  transition: transform var(--motion-glide) var(--ease-glide);
 }
 /* A drag keeps the knob under the pointer; letting go glides to the notch. */
 .effort-rail.is-dragging :is(.effort-fill, .effort-knob) {
   transition-duration: 0s;
 }
-.effort-knob {
-  transition-property: left, transform;
-}
 .effort-rail.is-dragging .effort-knob {
-  transform: scale(1.08);
+  --knob-scale: 1.08;
 }
 .effort-foot,
 .picker-note {
@@ -186,11 +181,66 @@ html[data-theme] .composer .model-picker {
   font-size: 13px;
   font-weight: 600;
 }
+.picker-results {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 5px;
+}
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--side-fill-solid);
+  border: 1px solid var(--color-line);
+  padding: 0 9px;
+  min-height: 34px;
+  color: var(--color-text-3);
+}
+.picker-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--color-text);
+  font: 13px var(--ui-font);
+}
+.picker-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-line);
+}
+.picker-pager button {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  padding: 5px;
+}
+.picker-pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.picker-pager button:hover:enabled {
+  background: var(--hover-fill);
+}
+.picker-models .model-option + .picker-group {
+  margin-top: 5px;
+  border-top: 1px solid var(--color-line);
+  padding-top: 10px;
+}
 .picker-models {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: min(280px, 40dvh);
+  max-height: min(252px, 37dvh);
   overflow-y: auto;
 }
 html[data-theme] .model-picker .model-option {
@@ -224,6 +274,7 @@ html[data-theme] .model-picker .model-option.active {
   margin-left: auto;
 }
 .model-picker .model-option-check .ui-icon {
+  color: var(--color-action);
   width: 14px;
   height: 14px;
 }
@@ -389,7 +440,7 @@ html[data-theme] .select-menu .select-menu-option[aria-disabled="true"] {
    quiet edge and halo instead of the 2 px keyboard ring buttons use. */
 html[data-theme]
   :is(.settings-entry, .settings-card, .app-dialog, .provider-dialog)
-  :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus-visible {
+  :is(input:not([type="checkbox"], [type="radio"], [type="search"]), select, textarea):focus-visible {
   border-color: var(--field-focus-edge);
   outline: none;
   box-shadow: 0 0 0 3px var(--field-focus-ring);

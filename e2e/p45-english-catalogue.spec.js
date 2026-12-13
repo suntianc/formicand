@@ -138,7 +138,7 @@ test("the work entry, sidebar, new session and add-project dialog read English",
 
     await page.locator("#new-conversation").click();
     await expect(page.locator(".new-session-start")).toBeVisible();
-    await expect(page.locator(".new-session-title")).toHaveText("Born of one thought, built by many");
+    await expect(page.locator(".new-session-title")).toHaveText("Start with an idea.");
     await expectEnglish(page, "the new-session surface");
   } finally {
     await dashboard.stop();
@@ -159,7 +159,7 @@ test("all six settings sections and their dialogs read English", async ({ page }
     await openSettings(page);
     const sections = [
       ["general", "General"],
-      ["nodes", "Node connections"],
+      ["nodes", "Nodes and capacity"],
       ["models", "Models"],
       ["members", "Members and channels"],
       ["tools", "Tools"]
@@ -198,8 +198,9 @@ test("all six settings sections and their dialogs read English", async ({ page }
 
     await page.locator('[data-settings-section="models"]').click();
     const models = page.locator('[data-settings-panel="models"]');
-    await models.locator("[data-provider-add]").first().click();
+    await models.locator("[data-provider-add]:visible").first().click();
     const add = page.getByRole("dialog", { name: "Add provider", exact: true });
+    await add.locator("[data-preset-trigger]").click();
     await expect(add.locator('[data-add-preset="zhipu"]')).toContainText("Zhipu GLM");
     await expectEnglish(page, "the add-provider dialog");
     await add.locator('[data-add-preset="custom"]').click();

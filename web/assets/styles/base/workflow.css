@@ -10,9 +10,7 @@
 .pane-kicker {
   margin-bottom: 6px;
   color: #91a0b6;
-  font:
-    9px "DM Mono",
-    monospace;
+  font: 9px var(--ui-mono);
   letter-spacing: 0.13em;
 }
 .agent-pane-header h2 {
@@ -31,9 +29,7 @@
   border-radius: 6px;
   color: #4968d6;
   background: #e6edff;
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
   vertical-align: 2px;
 }
 .agent-room-status {
@@ -75,9 +71,7 @@
   display: flex;
   justify-content: space-between;
   color: #9aa8bf;
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
   letter-spacing: 0.08em;
 }
 .stage-label {
@@ -315,9 +309,7 @@
   bottom: 8px;
   z-index: 3;
   color: #93a0b5;
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
 }
 .stage-footer {
   position: absolute;
@@ -328,9 +320,7 @@
   display: flex;
   justify-content: space-between;
   color: #99a6ba;
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
 }
 .stage-footer span:first-child {
   display: inline-flex;
@@ -399,9 +389,7 @@
 .focus-agent-id {
   margin-top: 2px;
   color: #9aa7bb;
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
 }
 .focus-status {
   display: inline-flex;
@@ -441,9 +429,7 @@
 .focus-stat strong {
   overflow: hidden;
   color: #45577d;
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -479,9 +465,7 @@
   border-radius: 4px;
   color: #8190a9;
   background: rgba(255, 255, 255, 0.55);
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
 }
 .right-tab.active {
   color: #405a9c;
@@ -550,9 +534,7 @@
 }
 .timeline-copy span:last-child {
   color: #b0bac8;
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
 }
 .artifact-row {
   display: flex;
@@ -591,9 +573,7 @@
 .artifact-copy span {
   margin-top: 2px;
   color: #a1adbd;
-  font:
-    8px "DM Mono",
-    monospace;
+  font: 8px var(--ui-mono);
 }
 .empty-detail {
   display: flex;
@@ -630,9 +610,7 @@
   border-radius: 8px;
   color: #61718f;
   background: #f7f9fd;
-  font:
-    10px/1.6 "DM Mono",
-    monospace;
+  font: 10px/1.6 var(--ui-mono);
   white-space: pre-wrap;
 }
 .toast {

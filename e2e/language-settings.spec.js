@@ -25,21 +25,24 @@ test("language switches both shell and dynamic settings, retains drafts and pers
     await expect(overview.getByLabel("界面语言", { exact: true })).toHaveValue("zh-CN");
     expect(loaded.stylesheet).toEqual(["/assets/markdown/generated/shell/shell.css"]);
     expect(loaded.script).toContain("/assets/markdown/generated/shell/app.js");
-    expect(loaded.script).not.toContain("/assets/markdown/generated/shell/language-en.js");
-    // The test renderer's stand-in for the Electron preload is not the app's own script.
-    expect(loaded.script.filter((path) => path !== "/renderer-preload.js").length).toBeLessThanOrEqual(3);
+    expect(loaded.script.some((path) => /\/language-en(?:-\w+)?\.js$/.test(path))).toBe(false);
+    // Count entry points separately from esbuild's shared chunks, whose hashes change on each split.
+    const entries = loaded.script.filter(
+      (path) => path !== "/renderer-preload.js" && !/\/chunk-\w+\.js$/.test(path)
+    );
+    expect(entries).toHaveLength(3);
     await overview.getByLabel("界面语言", { exact: true }).selectOption("en");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("#composer-input")).toHaveValue("保存 · 设置 · 我的草稿");
     await expect(page.locator("#composer-input")).toHaveAttribute(
       "placeholder",
-      "Describe what you need, for example: add --avg to summarize.sh…"
+      "Describe a task or add a follow-up…"
     );
-    expect(loaded.script).toContain("/assets/markdown/generated/shell/language-en.js");
+    expect(loaded.script.some((path) => /\/language-en(?:-\w+)?\.js$/.test(path))).toBe(true);
     const english = await settings(page);
     await expect(english.getByLabel("Interface language", { exact: true })).toHaveValue("en");
     await page.locator('[data-settings-section="models"]').click();
-    await english.getByRole("button", { name: "Add provider", exact: true }).click();
+    await english.getByRole("button", { name: "Custom", exact: true }).click();
     const add = page.getByRole("dialog", { name: "Add provider", exact: true });
     await expect(add).toBeVisible();
     await add.getByRole("button", { name: "Close", exact: true }).click();

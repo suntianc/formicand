@@ -2,7 +2,7 @@ import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createMenu } from "../ui/menu.js";
-import { reducedMotion } from "../ui/motion.js";
+import { onMotionPreferenceChange, reducedMotion } from "../ui/motion.js";
 
 const STORAGE_KEY = "formicand.sidebar-rail";
 /** The rail's own entries in their first order, with the control each one is in the sidebar. */
@@ -26,32 +26,13 @@ const EDGE = 28;
 /** The rail keeps this much air above the settings pill; a key press moves it a step. */
 const SETTINGS_GAP = 12;
 const STEP = 8;
-/**
- * The bands at the rail's ends that call up its bubble (this far outside and
- * BUBBLE_EDGE inside), and the room the bubble needs outside it.
- */
-const BUBBLE_ZONE = 16;
-const BUBBLE_EDGE = 8;
-const BUBBLE_ROOM = 30;
-const BUBBLE_LINGER = 240;
-/**
- * How far a drag stretches the bubble: any movement at least STRETCH_MIN, a
- * drag of STRETCH_SPEED px/ms about two thirds of the way to STRETCH_MAX; and
- * how soon it rounds out once the pointer rests.
- */
-const STRETCH_MIN = 0.18;
-const STRETCH_MAX = 0.4;
-const STRETCH_SPEED = 0.3;
-const STRETCH_REST = 140;
-const BUBBLE_SIZE = 20;
-/** A press that moves the pointer less than this is a click, and the bubble jiggles. */
+// Keep the hit area fixed while the ant moves inside it.
+const END_ZONE = 16;
+const END_EDGE = 8;
+const ANT_ROOM = 30;
+const ANT_LINGER = 240;
 const CLICK_SLOP = 3;
-const JIGGLE = [
-  { transform: "scale(1.2, 0.84)", offset: 0.18 },
-  { transform: "scale(0.88, 1.14)", offset: 0.4 },
-  { transform: "scale(1.07, 0.95)", offset: 0.6 },
-  { transform: "scale(0.98, 1.02)", offset: 0.8 }
-];
+const STRIDE_REST = 100;
 /** The rail's own margin above it in the panel (sidebar-collapsed-rail.css). */
 const RAIL_TOP = 16;
 
@@ -145,7 +126,7 @@ export function createSidebarRail({
     more.title = ui("更多");
     if (!showing) {
       menu.close();
-      dropBubble();
+      resetAnt();
     }
     placeRail();
   }
@@ -180,10 +161,10 @@ export function createSidebarRail({
   function placeRail(offset = rail.offset) {
     if (!isRail()) return;
     const box = sidebar.getBoundingClientRect();
-    // Held by a bubble, the rail stops where the bubble meets the panel's top or settings.
+    // Leave the ant clear of the panel's top or settings.
     const held = drag ? grip.dataset.side : null;
-    const gap = held === "bottom" ? BUBBLE_ROOM : SETTINGS_GAP;
-    const floor = held === "top" ? BUBBLE_ROOM - RAIL_TOP : 0;
+    const gap = held === "bottom" ? ANT_ROOM : SETTINGS_GAP;
+    const floor = held === "top" ? ANT_ROOM - RAIL_TOP : 0;
     const room = settings.getBoundingClientRect().top - gap - box.height - (box.top - shown);
     shown = Math.round(Math.min(Math.max(offset, floor), Math.max(room, 0)));
     sidebar.style.setProperty("--rail-offset", `${shown}px`);
@@ -193,146 +174,155 @@ export function createSidebarRail({
     rail = { ...rail, offset: shown };
     save();
   }
-  // The bubble that moves the rail splits off an end while the pointer is at
-  // that end and there is room for it, and goes back in once the pointer has
-  // left; over the middle of the rail there is none.
-  let bubbleSide = null;
   let linger = 0;
-  /** The air between the rail's end and the panel's top or settings. */
-  const roomFor = (side, box = sidebar.getBoundingClientRect()) =>
+  let rest = 0;
+  let frame = 0;
+  const events = new AbortController();
+  const { signal } = events;
+  const roomFor = (side, box) =>
     side === "top" ? shown + RAIL_TOP : settings.getBoundingClientRect().top - box.bottom;
-  /** The end whose band the pointer is in, if the bubble has room there. */
-  function sideFor(y, box) {
+  function showAnt(side) {
+    clearTimeout(linger);
+    if (grip.classList.contains("is-out") && grip.dataset.side === side) return;
+    grip.dataset.side = side;
+    grip.classList.remove("is-in");
+    grip.classList.add("is-out");
+  }
+  function hideAnt() {
+    if (drag || grip.matches(":focus-visible") || !grip.classList.contains("is-out")) return;
+    grip.classList.remove("is-out", "is-walking", "is-tapped");
+    if (!reducedMotion() && !document.hidden) grip.classList.add("is-in");
+  }
+  function resetAnt() {
+    clearTimeout(linger);
+    clearTimeout(rest);
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (drag && grip.hasPointerCapture(drag.pointerId)) grip.releasePointerCapture(drag.pointerId);
+    drag = null;
+    grip.classList.remove("is-out", "is-in", "is-walking", "is-dragging", "is-tapped");
+  }
+  const onPreference = onMotionPreferenceChange((reduce) => {
+    if (reduce) grip.classList.remove("is-in", "is-walking", "is-tapped");
+  });
+  grip.addEventListener(
+    "animationend",
+    (event) => {
+      if (event.animationName === "rail-ant-home") grip.classList.remove("is-in");
+      if (event.animationName === "rail-ant-tap") grip.classList.remove("is-tapped");
+    },
+    { signal }
+  );
+  const leaveAnt = () => {
+    if (drag || !grip.classList.contains("is-out")) return;
+    clearTimeout(linger);
+    linger = setTimeout(hideAnt, ANT_LINGER);
+  };
+  function trackAnt(event) {
+    if (!isRail() || drag || event.pointerType === "touch") return;
+    if (event.target === grip) return showAnt(grip.dataset.side);
+    const box = sidebar.getBoundingClientRect();
+    const y = event.clientY;
     const side =
-      y >= box.top - BUBBLE_ZONE && y <= box.top + BUBBLE_EDGE
+      y >= box.top - END_ZONE && y <= box.top + END_EDGE
         ? "top"
-        : y >= box.bottom - BUBBLE_EDGE && y <= box.bottom + BUBBLE_ZONE
+        : y >= box.bottom - END_EDGE && y <= box.bottom + END_ZONE
           ? "bottom"
           : null;
-    return side && roomFor(side, box) >= BUBBLE_ROOM ? side : null;
+    if (
+      side &&
+      event.clientX >= box.left - 4 &&
+      event.clientX <= box.right + 4 &&
+      roomFor(side, box) >= ANT_ROOM
+    )
+      showAnt(side);
+    else leaveAnt();
   }
-  function showBubble(side) {
-    clearTimeout(linger);
-    if (side === bubbleSide) return;
-    grip.classList.remove("is-out", "is-in");
-    grip.dataset.side = side;
-    // A new start for the split when the bubble changes ends.
-    void grip.offsetWidth;
-    grip.classList.add("is-out");
-    bubbleSide = side;
+  sidebar.addEventListener("pointermove", trackAnt, { signal, passive: true });
+  sidebar.addEventListener("pointerleave", leaveAnt, { signal });
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) {
+        if (drag) keepOffset(shown);
+        resetAnt();
+      }
+    },
+    { signal }
+  );
+  grip.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button !== 0 || drag || !isRail()) return;
+      event.preventDefault();
+      clearTimeout(linger);
+      grip.setPointerCapture(event.pointerId);
+      drag = { pointerId: event.pointerId, y: event.clientY, from: shown, offset: shown, moved: false };
+      grip.classList.add("is-dragging");
+      menu.close();
+    },
+    { signal }
+  );
+  function follow() {
+    frame = 0;
+    const last = shown;
+    placeRail(drag.offset);
+    if (shown === last || reducedMotion()) return;
+    grip.classList.add("is-walking");
+    clearTimeout(rest);
+    rest = setTimeout(() => grip.classList.remove("is-walking"), STRIDE_REST);
   }
-  function hideBubble() {
-    clearTimeout(linger);
-    if (!bubbleSide || drag) return;
-    grip.classList.replace("is-out", "is-in");
-    bubbleSide = null;
-  }
-  /** The rail is going away: the bubble goes with it, without popping. */
-  function dropBubble() {
-    clearTimeout(linger);
-    grip.classList.remove("is-out", "is-in");
-    bubbleSide = null;
-  }
-  // Popped, it is done: left on, the pop would play again whenever the rail reappears.
-  grip.addEventListener("animationend", (event) => {
-    if (event.target === grip && event.animationName === "rail-bubble-pop") grip.classList.remove("is-in");
-  });
-  const leaveBubble = () => {
-    clearTimeout(linger);
-    linger = setTimeout(hideBubble, BUBBLE_LINGER);
-  };
-  function trackBubble(event) {
-    if (!isRail() || drag || event.pointerType === "touch") return;
-    if (event.target === grip) return showBubble(bubbleSide ?? "top");
-    const box = sidebar.getBoundingClientRect();
-    const across = event.clientX >= box.left - 4 && event.clientX <= box.right + 4;
-    const side = across && sideFor(event.clientY, box);
-    if (side) showBubble(side);
-    else leaveBubble();
-  }
-  sidebar.addEventListener("pointermove", trackBubble);
-  sidebar.addEventListener("pointerleave", leaveBubble);
-
-  grip.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !isRail()) return;
-    event.preventDefault();
-    grip.setPointerCapture(event.pointerId);
-    drag = {
-      y: event.clientY,
-      from: shown,
-      moved: false,
-      lastY: event.clientY,
-      lastAt: event.timeStamp,
-      stretch: 0,
-      rest: 0
-    };
-    grip.classList.add("is-dragging");
-    menu.close();
-  });
-  // Pulled away from the rail the bubble grows long and thin, pushed into it
-  // short and wide: plainly even when slow, more the faster; at rest or held
-  // at an end it rounds out. It stretches only as far as the room past its end.
-  function stretch(value) {
-    const most = (roomFor(grip.dataset.side) - BUBBLE_ROOM) / BUBBLE_SIZE;
-    drag.stretch = Math.min(value, Math.max(most, 0));
-    grip.style.setProperty("--stretch", drag.stretch.toFixed(3));
-  }
-  grip.addEventListener("pointermove", (event) => {
-    if (!drag) return;
-    if (Math.abs(event.clientY - drag.y) >= CLICK_SLOP) drag.moved = true;
-    const want = drag.from + event.clientY - drag.y;
-    placeRail(want);
-    const dy = event.clientY - drag.lastY;
-    if (!dy) return;
-    const away = grip.dataset.side === "top" ? -1 : 1;
-    const speed = (dy * away) / Math.max(event.timeStamp - drag.lastAt, 1);
-    drag.lastY = event.clientY;
-    drag.lastAt = event.timeStamp;
-    const free = Math.abs(want - shown) < 1;
-    const amount =
-      STRETCH_MIN + (STRETCH_MAX - STRETCH_MIN) * (1 - Math.exp(-Math.abs(speed) / STRETCH_SPEED));
-    stretch((drag.stretch + (free ? Math.sign(speed) * amount : 0)) / 2);
-    clearTimeout(drag.rest);
-    drag.rest = setTimeout(() => stretch(0), STRETCH_REST);
-  });
-  let wobble = null;
-  const drop = () => {
-    if (!drag) return;
-    clearTimeout(drag.rest);
-    const { moved, stretch: k } = drag;
-    const held = getComputedStyle(grip).transform;
+  grip.addEventListener(
+    "pointermove",
+    (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const dy = event.clientY - drag.y;
+      if (!drag.moved && Math.abs(dy) < CLICK_SLOP) return;
+      drag.moved = true;
+      drag.offset = drag.from + dy;
+      if (!frame) frame = requestAnimationFrame(follow);
+    },
+    { signal, passive: true }
+  );
+  const drop = (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    clearTimeout(rest);
+    const { moved, offset } = drag;
+    if (moved) keepOffset(offset);
     drag = null;
-    grip.style.removeProperty("--stretch");
-    grip.classList.remove("is-dragging");
-    // A click jiggles it; a drag lets it spring back from the shape it was
-    // pulled into, past round and home, hovered or not.
-    if (!reducedMotion()) {
-      wobble?.cancel();
-      const frames = moved
-        ? [
-            { transform: `scale(${1 + 0.5 * k}, ${1 - 0.6 * k})`, offset: 0.4 },
-            { transform: `scale(${1 - 0.15 * k}, ${1 + 0.18 * k})`, offset: 0.72 }
-          ]
-        : JIGGLE;
-      wobble = grip.animate([{ transform: held, offset: 0 }, ...frames], {
-        duration: moved ? 460 : 620,
-        easing: "ease-out"
-      });
-    }
-    keepOffset(shown);
+    grip.classList.remove("is-dragging", "is-walking");
+    if (!moved && !reducedMotion()) grip.classList.add("is-tapped");
+    const bounds = grip.getBoundingClientRect();
+    if (
+      event.type !== "pointerup" ||
+      event.clientX < bounds.left ||
+      event.clientX > bounds.right ||
+      event.clientY < bounds.top ||
+      event.clientY > bounds.bottom
+    )
+      leaveAnt();
   };
-  grip.addEventListener("pointerup", drop);
-  grip.addEventListener("pointercancel", drop);
-  // From the keyboard it stays out while focused, on the rail's top.
-  grip.addEventListener("focus", () => {
-    if (!grip.dataset.side) grip.dataset.side = "top";
-  });
-  grip.addEventListener("keydown", (event) => {
-    const offset = { ArrowUp: shown - STEP, ArrowDown: shown + STEP, Home: 0 }[event.key];
-    if (offset === undefined) return;
-    event.preventDefault();
-    keepOffset(offset);
-  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+    grip.addEventListener(type, drop, { signal });
+  function focusAnt() {
+    const box = sidebar.getBoundingClientRect();
+    showAnt(roomFor("top", box) >= ANT_ROOM ? "top" : "bottom");
+  }
+  grip.addEventListener("focus", focusAnt, { signal });
+  grip.addEventListener("blur", leaveAnt, { signal });
+  grip.addEventListener(
+    "keydown",
+    (event) => {
+      const offset = { ArrowUp: shown - STEP, ArrowDown: shown + STEP, Home: 0 }[event.key];
+      if (offset === undefined) return;
+      event.preventDefault();
+      keepOffset(offset);
+      focusAnt();
+    },
+    { signal }
+  );
   const refit = () => placeRail();
   const resized = new ResizeObserver(refit);
   resized.observe(sidebar);
@@ -458,9 +448,9 @@ export function createSidebarRail({
       menu.dispose();
       sidebar.removeEventListener("pointerover", place);
       sidebar.removeEventListener("focusin", place);
-      sidebar.removeEventListener("pointermove", trackBubble);
-      sidebar.removeEventListener("pointerleave", leaveBubble);
-      clearTimeout(linger);
+      events.abort();
+      onPreference();
+      resetAnt();
     }
   };
 }

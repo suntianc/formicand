@@ -7,13 +7,13 @@
   const valid = (value) => ["system", "light", "dark"].includes(value);
   const validTheme = (value) => ["light", "dark"].includes(value);
   const materialAvailable = typeof windowMaterial === "string" && windowMaterial !== "none";
-  let materialPreference = "on";
+  let materialPreference = "off";
   try {
     const saved = localStorage.getItem(materialKey);
     if (saved === "on" || saved === "off") materialPreference = saved;
-    // eslint-disable-next-line no-restricted-syntax -- a blocked store keeps the host material visible, which is the platform default
+    // eslint-disable-next-line no-restricted-syntax -- a blocked store keeps the opaque theme
   } catch {
-    /* The host material stays on. */
+    /* Keep the default opaque background. */
   }
   let preference = valid(host.initial?.preference) ? host.initial.preference : "system";
   let hostEffective = validTheme(host.initial?.effective) ? host.initial.effective : undefined;
@@ -24,6 +24,7 @@
   let confirmedPreference = preference;
   // The theme change in flight; the native material stays hidden until it ends.
   let sweep;
+  let capturePending = false;
   function paintMaterial() {
     // Use the painted backdrop when the host provides no native material, and
     // during a theme change: the host repaints its material at once, which
@@ -50,6 +51,11 @@
    */
   function paint(animate = false) {
     const root = document.documentElement;
+    // The host can confirm a save before the browser captures the old theme.
+    // Starting another transition then forces the first update to run early,
+    // leaving two identical snapshots. The queued render reads the latest choice.
+    if (capturePending) return;
+    if (animate && preference === root.dataset.appearance && resolved() === effective) return;
     if (
       !animate ||
       resolved() === effective ||
@@ -62,7 +68,15 @@
     }
     root.dataset.themeSweep = reducedMotion() ? "fade" : "arc";
     // A newer change takes over the overlay, so only the last one cleans up.
-    const transition = document.startViewTransition(render);
+    capturePending = true;
+    const transition = document.startViewTransition(() => {
+      capturePending = false;
+      render();
+    });
+    // Chromium rejects ready when another preference supersedes this sweep.
+    void transition.ready.catch((error) => {
+      if (error?.name !== "AbortError") console.error("Theme transition failed", error);
+    });
     sweep = transition;
     paintMaterial();
     void transition.finished.then(() => {
@@ -82,7 +96,7 @@
       button.setAttribute("aria-checked", String(button.dataset.appearanceValue === preference));
     document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
       meta.removeAttribute("media");
-      meta.content = effective === "dark" ? "#0b0b0c" : "#f2f2f4";
+      meta.content = effective === "dark" ? "#101113" : "#f2f2f0";
     });
     window.dispatchEvent(new CustomEvent("formicand:appearance", { detail: { preference, effective } }));
   }
@@ -141,9 +155,9 @@
       materialPreference = value ? "on" : "off";
       try {
         localStorage.setItem(materialKey, materialPreference);
-        // eslint-disable-next-line no-restricted-syntax -- a blocked store keeps the material visible for this session; the platform default is the safe outcome
+        // eslint-disable-next-line no-restricted-syntax -- a blocked store still lets this window use the selected material
       } catch {
-        /* The host material stays on. */
+        /* Keep this session's choice. */
       }
       paintMaterial();
     }

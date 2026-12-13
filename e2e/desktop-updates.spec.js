@@ -194,6 +194,7 @@ test("with automatic downloads off a bar offers the update, and a skipped versio
     await expect(bar).toHaveCount(0);
     await expect(page.locator("#user-menu-button")).not.toHaveClass(/has-update/);
     await page.locator("#user-menu-button").click();
+    await page.locator("#settings-about").click();
     const about = page.locator("#profile-settings-about");
     await expect(about.locator("[data-update-status]")).toContainText("已跳过 0.1.2");
     await expect(about.locator("[data-update-auto-download]")).toHaveAttribute("aria-checked", "false");
@@ -292,6 +293,7 @@ test("about checks on request, keeps failures retryable and turns automatic chec
     await bridge(page, "release", "installer", { availableOnCheck: false });
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();
+    await page.locator("#settings-about").click();
     const about = page.locator("#profile-settings-about");
     await expect(about.locator("[data-update-version]")).toHaveText("0.1.1-beta.1");
     await expect(about.locator("[data-update-channel]")).toBeVisible();
@@ -329,6 +331,7 @@ test("with automatic checks off the App does not check on start", async ({ page 
     await bridge(page, "release", "installer", { preferences: { autoCheck: false } });
     await page.goto(dashboard.base);
     await page.locator("#user-menu-button").click();
+    await page.locator("#settings-about").click();
     await expect(page.locator("#profile-settings-about [data-update-status]")).toBeVisible();
     expect(await calls(page)).toEqual([]);
   } finally {
@@ -351,6 +354,7 @@ test("the bar and the About section stay inside a narrow window", async ({ page 
     await expect(bar).toHaveCSS("opacity", "1");
     await page.screenshot({ path: testInfo.outputPath("update-bar-640.png") });
     await page.locator("#user-menu-button").click();
+    await page.locator("#settings-about").click();
     const about = page.locator("#profile-settings-about");
     await about.scrollIntoViewIfNeeded();
     expect(await about.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
