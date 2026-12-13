@@ -68,7 +68,8 @@
   --ui-weight-medium: 500;
   --ui-weight-emphasis: 600;
   --ui-line-body: 1.8;
-  --ui-line-reading: 1.75;
+  --ui-line-reading: 1.625;
+  --reply-paragraph-gap: 16px;
   --ui-line-control: 1.45;
   --ui-icon-size: 16px;
   --ui-icon-small: 12px;

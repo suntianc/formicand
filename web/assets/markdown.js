@@ -229,7 +229,7 @@ function renderBlocks(source, options) {
     while (output[index + 1]?.reference) rows.push(output[++index].reference);
     blocks.push(
       rows.length === 1
-        ? `<p>${rows[0]}</p>`
+        ? `<p class="standalone-reference">${rows[0]}</p>`
         : `<ul class="reference-list">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`
     );
   }
@@ -253,6 +253,8 @@ function resolveArtifactTarget(path, options) {
   const stripped = options.resolveLocalLink(path.slice(0, fragment.index));
   return stripped ? { local: stripped, line: Number(fragment[1] || fragment[2]) || undefined } : undefined;
 }
+
+const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(link|file)-chip"/;
 
 function inlineMarkdown(value, options, onReference) {
   const fragments = [];
@@ -397,11 +399,22 @@ function inlineMarkdown(value, options, onReference) {
     onReference &&
     fragments.length === 1 &&
     text.trim() === "\u00000\u0000" &&
-    /^<(?:a|span|button)(?: type="button")? class="(?:link|file)-chip"/.test(fragments[0])
+    REFERENCE_CHIP.test(fragments[0])
   )
     onReference();
   // NUL sentinels protect inline code and complete links, including attributes,
   // from emphasis substitutions. Text and attributes are escaped exactly once.
+  // Atomic file buttons allow a line break even immediately after an opening
+  // bracket or before a full stop. Keep the punctuation with the file without
+  // inserting invisible characters into text copied from a reply.
   // eslint-disable-next-line no-control-regex -- 用 NUL 分隔的编号恢复已转义的内联片段。
-  return text.replace(/\u0000(\d+)\u0000/g, (_match, index) => fragments[Number(index)] || "");
+  const token = /([（(]?)\u0000(\d+)\u0000([）)]?[。，、！？；：,.!?;:]?)/g;
+  return text.replace(token, (_match, open, index, close) => {
+    const fragment = fragments[Number(index)] || "";
+    if (!open && !close) return fragment;
+    const content = open + fragment + close;
+    return REFERENCE_CHIP.exec(fragment)?.[1] === "file"
+      ? `<span class="file-citation">${content}</span>`
+      : content;
+  });
 }

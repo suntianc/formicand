@@ -450,7 +450,7 @@ html[data-theme] .reasoning-step.is-interrupted .reasoning-state {
    L2 (.process-segment[open] > .live-workflow): indented step rail with flat reasoning prose & tool rows
    L3 (.tool-details): tool args and outputs */
 html[data-theme] .execution-history {
-  margin: 0 0 14px;
+  margin: 0 0 var(--reply-paragraph-gap);
   white-space: normal;
 }
 html[data-theme] .execution-history > summary {

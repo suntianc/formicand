@@ -20,6 +20,10 @@
   --color-text: #f3f3f1;
   --color-text-2: #bcbdc1;
   --color-text-3: #929398;
+  --reply-ink: #dbdcda;
+  --reply-emphasis: var(--color-text);
+  --reply-muted: var(--color-text-3);
+  --reply-code-fill: #ffffff10;
   --color-accent: var(--color-text);
   --color-accent-soft: #ffffff12;
   --color-on-accent: #16171a;
@@ -106,6 +110,10 @@ html[data-theme="light"] {
   --color-text: #1b1b1c;
   --color-text-2: #515257;
   --color-text-3: #696b72;
+  --reply-ink: #343432;
+  --reply-emphasis: #1d1d1b;
+  --reply-muted: #6e6d68;
+  --reply-code-fill: #28220f0c;
   --color-accent-soft: #0000000a;
   --color-on-accent: #fff;
   --color-ok: #157953;

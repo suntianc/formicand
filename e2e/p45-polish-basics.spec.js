@@ -93,6 +93,73 @@ test("local reading and code fonts preserve Chinese columns and verbatim copy", 
   }
 });
 
+test("mixed prose keeps inline references together and standalone files in rows", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const reply = [
+      "查看这次修改的具体位置（[entry.ts](src/entry.ts:12)）。",
+      "",
+      "- 读取 `task_id`",
+      "- 核对（[an-extra-long-source-file-name-for-a-narrow-column.ts](src/long.ts:218)）。",
+      "",
+      "[entry.ts](src/entry.ts)",
+      "[test.ts](src/test.ts)",
+      "",
+      "另附说明",
+      "",
+      "[说明](docs/readme.md)"
+    ];
+    await seedConversation(page, dashboard, reply.join("\n"));
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    const body = page.locator('[data-answer-kind="final"] .markdown-body');
+    const opening = body.locator("p").first();
+    await expect(opening).toHaveCSS("line-height", "26px");
+    await expect(body.locator("li code")).toHaveCSS("font-family", /Formicand Text/);
+    await expect(body.locator(".reference-list .file-icon")).toHaveCount(2);
+    await expect(body.locator(".reference-list .file-icon").first()).toBeVisible();
+    await expect(body.locator("p").last().locator(".file-icon")).toBeVisible();
+    await expect(opening.locator(".file-icon")).toBeHidden();
+
+    const geometry = await body.evaluate(async (root) => {
+      await document.fonts.ready;
+      // The text before the opening parenthesis fits. The filename needs a new line.
+      root.style.width = "224px";
+      const paragraph = root.querySelector("p");
+      const range = document.createRange();
+      const [first, second] = root.querySelectorAll("li");
+      const lines = [];
+      const top = paragraph.getBoundingClientRect().top;
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        for (let index = 0; index < node.length; index++) {
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          const rect = range.getBoundingClientRect();
+          const line = Math.floor((rect.top + rect.height / 2 - top) / 26);
+          lines[line] = (lines[line] ?? "") + node.data[index];
+        }
+      }
+      return {
+        lines,
+        longFileLines: second.getBoundingClientRect().height / 26,
+        gap: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+        overflow: root.scrollWidth - root.clientWidth
+      };
+    });
+    expect(geometry).toEqual({
+      lines: ["查看这次修改的具体位置", "（entry.ts:12）。"],
+      longFileLines: 2,
+      gap: 10,
+      overflow: 0
+    });
+    await expect(body.locator("li .file-chip-line")).toBeInViewport();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("desktop chrome keeps a top drag band while pane content stays selectable", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
@@ -312,8 +379,7 @@ test("conversation rows and steps keep their geometry on hover", async ({ page }
         paragraph: Math.round(second.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
       };
     });
-    expect(gaps.header).toBe(gaps.paragraph);
-    expect(gaps.beforeText).toBe(18);
+    expect(gaps).toEqual({ header: 16, beforeText: 10, paragraph: 16 });
 
     // A hovered step only changes colour.
     await page.locator(".execution-history > summary").click();

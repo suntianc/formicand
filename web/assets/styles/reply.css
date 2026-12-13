@@ -69,7 +69,7 @@
   font-family: var(--ui-text-font);
   font-size-adjust: none;
   font-size: inherit;
-  line-height: var(--ui-line-reading);
+  line-height: 1.75;
 }
 .markdown-body .code-block.is-wrapped pre {
   white-space: pre-wrap;
@@ -131,17 +131,20 @@
 .reply-author {
   display: flex;
   align-items: center;
-  gap: 11px;
-  margin: 0 0 18px;
+  gap: 8px;
+  margin: 0 0 10px;
   font-size: 15px;
   font-weight: 600;
-  color: var(--color-text);
+  line-height: 22px;
+  color: var(--reply-emphasis);
 }
 .reply-author .agent-avatar {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
 }
 .reply-author .reply-time {
+  margin-left: 4px;
+  color: var(--reply-muted);
   font-weight: 400;
 }
 .reply-author .reply-time-full {
@@ -152,24 +155,98 @@
   width: max-content;
   overflow-wrap: anywhere;
 }
-:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body) {
-  color: var(--color-text-2);
-}
-:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body)
-  :is(h1, h2, h3, h4, strong) {
-  color: var(--color-text);
-}
-:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body)
-  :is(h1, h2):first-child {
-  margin-top: 0;
-  font-size: clamp(19px, 3cqw, 23px);
-  font-weight: 600;
-  line-height: 1.45;
-}
-:is(.chat-message.main .reply-author + .markdown-body, .reply-author + .live-answer > .markdown-body)
-  :is(.table-block, .code-block) {
-  border-radius: 14px;
-  background: var(--color-card);
+/* Only the first streaming segment has a byline. Keep subsequent segments
+   and the settled reply on the same reading grid. */
+:is(.chat-message.main .reply-author + .markdown-body, .live-answer > .markdown-body) {
+  color: var(--reply-ink);
+
+  & :is(h1, h2, h3, h4, strong) {
+    color: var(--reply-emphasis);
+  }
+  & :is(h1, h2):first-child {
+    margin-top: 0;
+    font-size: clamp(19px, 3cqw, 23px);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+  & :is(.table-block, .code-block) {
+    border-radius: 14px;
+    background: var(--color-card);
+  }
+  & > :is(p, ul:not(.reference-list, .task-list), ol):not(:last-child) {
+    margin-bottom: var(--reply-paragraph-gap);
+  }
+  & > ul:not(.reference-list, .task-list) {
+    padding-inline-start: 1.25em;
+  }
+  & > :is(ul:not(.reference-list, .task-list), ol) > li {
+    margin-block: 0;
+    & + li {
+      margin-top: 10px;
+    }
+    &::marker {
+      color: var(--reply-muted);
+      font-size: 0.85em;
+    }
+  }
+  & > p {
+    text-wrap: pretty;
+  }
+  & :is(p:not(.standalone-reference), li:not(.reference-list > li)) {
+    & code:not(pre > code) {
+      /* Cloning the side padding can push a wrapped line past the column. */
+      -webkit-box-decoration-break: slice;
+      box-decoration-break: slice;
+      padding: 1px 3px;
+      border-radius: 4px;
+      background: var(--reply-code-fill);
+      color: inherit;
+      font-family: var(--ui-text-font);
+      font-size-adjust: none;
+      line-height: 1.25;
+    }
+
+    /* A file mentioned in a sentence reads as a link, not a file row. */
+    & .file-citation {
+      display: inline-flex;
+      align-items: baseline;
+      max-width: 100%;
+      white-space: nowrap;
+    }
+    & .file-chip {
+      min-width: 0;
+      gap: 0;
+      margin: 0;
+      padding: 0 1px;
+      border: 0;
+      border-radius: 3px;
+      background: transparent;
+      color: inherit;
+      font: 400 14px/20px var(--ui-text-font);
+      text-decoration: none;
+    }
+    & .file-chip .file-icon {
+      display: none;
+    }
+    & .file-chip-line {
+      flex: none;
+      color: var(--reply-muted);
+    }
+    & :is(a, button).file-chip {
+      & .file-chip-name {
+        text-decoration: underline;
+        text-decoration-color: color-mix(in srgb, currentColor 32%, transparent);
+        text-underline-offset: 3px;
+      }
+      &:is(:hover, :focus-visible) {
+        background: var(--reply-code-fill);
+        color: var(--reply-emphasis);
+        & .file-chip-name {
+          text-decoration-color: currentColor;
+        }
+      }
+    }
+  }
 }
 .reply-time {
   position: relative;

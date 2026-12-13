@@ -30,6 +30,20 @@ test("consecutive standalone references keep file permissions, labels and web ho
   assert.equal(doc.querySelector("p button.file-chip").dataset.fileRef, "web/app.js");
 });
 
+test("parenthesized file mentions keep punctuation outside the link and preserve copied text", () => {
+  const doc = documentFor(
+    "查看（[入口](src/main.ts:12)）和 (`src/index.ts`)。另见（[说明](src/doc.md) 中的 `title`）。",
+    { resolveFile: (path) => path === "src/main.ts" }
+  );
+  const paragraph = doc.querySelector("p");
+  assert.equal(paragraph.textContent, "查看（入口:12）和 (index.ts)。另见（说明 中的 title）。");
+  const link = paragraph.querySelector("button");
+  assert.equal(link.textContent, "入口:12");
+  assert.equal(link.dataset.fileRef, "src/main.ts");
+  assert.equal(link.dataset.fileLine, "12");
+  assert.equal(paragraph.querySelector("code").textContent, "title");
+});
+
 test("activity linkification preserves URLs and trims surrounding punctuation", () => {
   const urls = [
     "https://example.invalid/a_b?x=a_b&next=c_d",
