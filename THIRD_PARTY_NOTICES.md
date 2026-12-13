@@ -8,11 +8,19 @@ Formicand's original code is licensed under [MIT](LICENSE). Third-party sources,
 
 License links below point to versioned upstream files or npm source archives containing the LICENSE, NOTICE or README license section. This checkout no longer maintains root `licenses/` copies. License retention in distributed artifacts is checked against the actual packages separately.
 
-## Inter 界面字体 / Interface typeface
+## 界面、阅读和代码字体 / UI, reading and code fonts
 
-应用随包分发 [Inter Variable](web/assets/fonts/InterVariable.woff2)，来自 [Inter](https://github.com/rsms/inter) 官方字体的 [inter-ui 4.1.1 npm 发行](https://registry.npmjs.org/inter-ui/-/inter-ui-4.1.1.tgz)（`variable/InterVariable.woff2`）。字体未经修改，SHA-256 为 `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`，支持 100–900 字重与光学字号。版权所有者为 The Inter Project Authors，适用 **SIL Open Font License 1.1**；完整[许可及版权声明](web/assets/fonts/Inter-LICENSE.txt)与字体一起保留。字体由本地加载，不增加运行时网络请求或 npm 依赖。personal Agent 的配对窗口在构建时复制同一个字体文件和许可。
+主应用与 Queen 配对窗口在本地加载 [Formicand Fonts 0.1.0 核心字库](web/assets/fonts/)（WOFF2，400、600）。字库沿用 **SIL Open Font License 1.1**，随字体保留以下原始许可和版权声明。Formicand 的修改包括字形绘制、字宽和重心调整、字符集裁剪与分区。
 
-The application bundles the unmodified Inter Variable font from the linked `inter-ui 4.1.1` distribution of the official Inter typeface (`variable/InterVariable.woff2`), with the SHA-256 recorded above. It supports weights 100–900 and optical sizing. Copyright belongs to The Inter Project Authors under the **SIL Open Font License 1.1**; the complete license and copyright notice are retained alongside the font. The font loads locally without runtime network requests or additional npm dependencies. The personal Agent's pairing window copies the same font file and license at build time.
+The application and Queen pairing window load Formicand Fonts 0.1.0 locally. The modified WOFF2 fonts, including revised outlines, metrics and regional subsets, remain under the **SIL Open Font License 1.1**. Both bundles retain the following upstream licenses and copyright notices.
+
+| 字库 / Family                     | 来源 / Source                                                                                                                                                                                                              | 版权与许可 / Copyright and license                          |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Formicand Sans, Text              | [Inter](https://github.com/google/fonts/tree/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/inter)                                                                                                                           | [The Inter Project Authors](web/assets/fonts/Inter-OFL.txt) |
+| Formicand Mono                    | [Iosevka Fixed 34.9.2](https://github.com/be5invis/Iosevka/releases/tag/v34.9.2)                                                                                                                                           | [Renzhi Li](web/assets/fonts/Iosevka-OFL.txt)               |
+| Formicand UI SC / TC, Han SC / TC | [Noto Sans SC](https://github.com/google/fonts/tree/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanssc), [Noto Sans TC](https://github.com/google/fonts/tree/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/notosanstc) | [Adobe](web/assets/fonts/NotoSansCJK-OFL.txt)               |
+
+官网和 README 头图使用未修改的 [Inter Variable](site/assets/fonts/InterVariable.woff2)，来自 [inter-ui 4.1.1](https://registry.npmjs.org/inter-ui/-/inter-ui-4.1.1.tgz)，SHA-256 为 `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`。The site and README hero use this unmodified Inter font distributed with [its original copyright and license](site/assets/fonts/Inter-LICENSE.txt).
 
 ## 模型供应商标志 / Model provider logos
 

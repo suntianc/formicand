@@ -72,6 +72,7 @@ test("Windows Composition draws the working conversation, controls and requireme
       win.setAlwaysOnTop(false);
       win.setSize(Math.min(1120, area.width - 24), Math.min(760, area.height - 24));
     });
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await connectModelThroughUi(page, {
       baseUrl: provider.baseUrl,

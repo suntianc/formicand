@@ -70,13 +70,16 @@ const TASK_ITEM = /^\[([ xX])\]\s+(.*)$/;
 function listMarkup(type, items, options) {
   const tasks = items.map((item) => TASK_ITEM.exec(item));
   const isTaskList = tasks.every(Boolean);
+  let referenceCount = 0;
   const entries = items.map((item, index) => {
     const task = tasks[index];
-    if (!task) return `<li>${inlineMarkdown(item, options)}</li>`;
+    if (!task) return `<li>${inlineMarkdown(item, options, () => referenceCount++)}</li>`;
     const done = task[1] !== " ";
     return `<li class="task-item${done ? " is-done" : ""}"><input type="checkbox" disabled${done ? " checked" : ""} aria-label="${done ? ui("已完成") : ui("未完成")}" /><span>${inlineMarkdown(task[2], options)}</span></li>`;
   });
-  return `<${type}${isTaskList ? ' class="task-list"' : ""}>${entries.join("")}</${type}>`;
+  const refs = type === "ul" && referenceCount > 1 && referenceCount === items.length;
+  const cls = isTaskList ? ' class="task-list"' : refs ? ' class="reference-list"' : "";
+  return `<${type}${cls}>${entries.join("")}</${type}>`;
 }
 
 function renderBlocks(source, options) {
@@ -90,11 +93,13 @@ function renderBlocks(source, options) {
   let codeFence = "";
   const flushParagraph = () => {
     if (paragraph.length) {
-      output.push(
-        `<p>${joinSplitLinks(paragraph)
-          .map((line) => inlineMarkdown(line, options))
-          .join("<br />")}</p>`
+      let referenceCount = 0;
+      const parts = joinSplitLinks(paragraph).map((line) =>
+        inlineMarkdown(line, options, () => referenceCount++)
       );
+      if (referenceCount === parts.length) {
+        for (const part of parts) output.push({ reference: part });
+      } else output.push(`<p>${parts.join("<br />")}</p>`);
       paragraph = [];
     }
   };
@@ -211,7 +216,24 @@ function renderBlocks(source, options) {
     );
   flushParagraph();
   flushList();
-  return output.join("");
+  // Only adjacent, standalone references become rows. Inline prose, including
+  // paragraphs with text before or after a chip, keeps its original rhythm.
+  const blocks = [];
+  for (let index = 0; index < output.length; index++) {
+    const block = output[index];
+    if (typeof block === "string") {
+      blocks.push(block);
+      continue;
+    }
+    const rows = [block.reference];
+    while (output[index + 1]?.reference) rows.push(output[++index].reference);
+    blocks.push(
+      rows.length === 1
+        ? `<p>${rows[0]}</p>`
+        : `<ul class="reference-list">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`
+    );
+  }
+  return blocks.join("");
 }
 
 function splitTableRow(line) {
@@ -232,7 +254,7 @@ function resolveArtifactTarget(path, options) {
   return stripped ? { local: stripped, line: Number(fragment[1] || fragment[2]) || undefined } : undefined;
 }
 
-function inlineMarkdown(value, options) {
+function inlineMarkdown(value, options, onReference) {
   const fragments = [];
   const protect = (html) => {
     const token = `\u0000${fragments.length}\u0000`;
@@ -286,11 +308,7 @@ function inlineMarkdown(value, options) {
             { path: localMatch.local.artifactPath, line: localMatch.line },
             {
               label: label.replace(/`/g, ""),
-              link: {
-                href: localMatch.local.href,
-                artifactPath: localMatch.local.artifactPath,
-                taskId: localMatch.local.taskId
-              }
+              link: localMatch.local
             }
           )
         );
@@ -303,6 +321,14 @@ function inlineMarkdown(value, options) {
             label: label.replace(/`/g, "")
           })
         );
+      // A directory label is for reading. It grants no access to a local path.
+      if (
+        localPath &&
+        !match.startsWith("!") &&
+        /^(?:\.{0,2}\/)?(?:[\p{L}\p{N}_@.~ -]+\/)+$/u.test(localPath)
+      ) {
+        return protect(fileChip({ path: localPath }, { label: label.replace(/`/g, "") }));
+      }
       return protect(esc(match));
     }
   );
@@ -367,6 +393,13 @@ function inlineMarkdown(value, options) {
   text = text
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
     .replace(/(?<![\p{L}\p{N}])_([^_]+)_(?![\p{L}\p{N}])/gu, "<em>$1</em>");
+  if (
+    onReference &&
+    fragments.length === 1 &&
+    text.trim() === "\u00000\u0000" &&
+    /^<(?:a|span|button)(?: type="button")? class="(?:link|file)-chip"/.test(fragments[0])
+  )
+    onReference();
   // NUL sentinels protect inline code and complete links, including attributes,
   // from emphasis substitutions. Text and attributes are escaped exactly once.
   // eslint-disable-next-line no-control-regex -- 用 NUL 分隔的编号恢复已转义的内联片段。

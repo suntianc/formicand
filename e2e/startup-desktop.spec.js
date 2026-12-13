@@ -9,6 +9,56 @@ import { desktopSmokeEnvironment } from "../scripts/desktop-smoke-env.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { developmentExecutable, quitDesktop } from "./desktop-runtime-helper.js";
 
+// The sandboxed startup view has JavaScript disabled. Exercise its links with real mouse input.
+async function waitForStartupPage(native, text) {
+  await expect
+    .poll(
+      () =>
+        native.evaluate(
+          ({ webContents }, text) =>
+            webContents.getAllWebContents().some((content) => {
+              const url = content.getURL();
+              return (
+                url.startsWith("data:text/html") &&
+                !content.isLoading() &&
+                decodeURIComponent(url).includes(text)
+              );
+            }),
+          text
+        ),
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+}
+
+async function clickStartupLink(native, action) {
+  await native.evaluate(async ({ webContents }, action) => {
+    const status = webContents.getAllWebContents().find((c) => c.getURL().startsWith("data:text/html"));
+    const debug = status.debugger;
+    debug.attach();
+    try {
+      const { root } = await debug.sendCommand("DOM.getDocument");
+      const { nodeId } = await debug.sendCommand("DOM.querySelector", {
+        nodeId: root.nodeId,
+        selector: `a[href="https://startup.invalid/${action}"]`
+      });
+      const { model } = await debug.sendCommand("DOM.getBoxModel", { nodeId });
+      const x = (model.content[0] + model.content[4]) / 2;
+      const y = (model.content[1] + model.content[5]) / 2;
+      for (const type of ["mousePressed", "mouseReleased"])
+        await debug.sendCommand("Input.dispatchMouseEvent", {
+          type,
+          x,
+          y,
+          button: "left",
+          clickCount: 1
+        });
+    } finally {
+      debug.detach();
+    }
+  }, action);
+}
+
 test("a blocked cold start shows diagnostics, retries after a port conflict and replaces feedback with the dashboard", async () => {
   test.setTimeout(120_000);
   const root = await mkdtemp(join(tmpdir(), "formicand-startup-window-"));
@@ -33,62 +83,20 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
         };
         const messageBox = dialog.showMessageBox.bind(dialog);
         dialog.showMessageBox = (window, options) => {
-          if (options.buttons?.includes("重试")) {
-            if (globalThis.startupFixtureClosing) return Promise.resolve({ response: 2 });
-            return new Promise((resolve) => {
-              globalThis.retryStartup = (response) => resolve({ response });
-            });
-          }
           if (globalThis.startupFixtureClosing && options.buttons?.includes("仍然退出"))
             return Promise.resolve({ response: options.buttons.indexOf("仍然退出") });
           return messageBox(window, options);
         };
       });
-      await expect
-        .poll(() =>
-          native.evaluate(({ webContents }) =>
-            webContents
-              .getAllWebContents()
-              .some((c) => c.getURL().startsWith("data:text/html") && !c.isLoading())
-          )
-        )
-        .toBe(true);
-      await native.evaluate(async ({ webContents }) => {
-        const status = webContents.getAllWebContents().find((c) => c.getURL().startsWith("data:text/html"));
-        const debug = status.debugger;
-        debug.attach();
-        try {
-          const { root } = await debug.sendCommand("DOM.getDocument");
-          const { nodeId } = await debug.sendCommand("DOM.querySelector", {
-            nodeId: root.nodeId,
-            selector: "a"
-          });
-          const { outerHTML } = await debug.sendCommand("DOM.getOuterHTML", { nodeId: root.nodeId });
-          if (!outerHTML.includes("正在连接本地服务")) throw new Error("Missing startup status");
-          const { model } = await debug.sendCommand("DOM.getBoxModel", { nodeId });
-          const x = (model.content[0] + model.content[4]) / 2;
-          const y = (model.content[1] + model.content[5]) / 2;
-          for (const type of ["mousePressed", "mouseReleased"])
-            await debug.sendCommand("Input.dispatchMouseEvent", {
-              type,
-              x,
-              y,
-              button: "left",
-              clickCount: 1
-            });
-        } finally {
-          debug.detach();
-        }
-      });
+      await waitForStartupPage(native, "正在连接本地服务");
+      await clickStartupLink(native, "log");
       await expect
         .poll(() => native.evaluate(() => globalThis.openedStartupFile))
         .toBe(join(root, "logs", "desktop-startup.jsonl"));
     });
-    await expect
-      .poll(() => native.evaluate(() => Boolean(globalThis.retryStartup)), { timeout: 30_000 })
-      .toBe(true);
+    await waitForStartupPage(native, "无法连接本地服务");
     await new Promise((resolveClose) => occupied.close(resolveClose));
-    await native.evaluate(() => globalThis.retryStartup(0));
+    await clickStartupLink(native, "retry");
     const timingFile = join(root, "logs", "desktop-startup.jsonl");
     await expect.poll(() => readFile(timingFile, "utf8"), { timeout: 30_000 }).toContain('"renderer_loaded"');
     await expect
@@ -132,7 +140,6 @@ test("a blocked cold start shows diagnostics, retries after a port conflict and 
     if (occupied.listening) await new Promise((resolveClose) => occupied.close(resolveClose));
     await native?.evaluate(() => {
       globalThis.startupFixtureClosing = true;
-      globalThis.retryStartup?.(2);
     });
     await quitDesktop(native);
     await stopNativeBackend(root);

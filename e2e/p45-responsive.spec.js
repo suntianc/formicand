@@ -441,8 +441,9 @@ test("settings keeps a usable single column on a 390 wide window", async ({ page
         ["nav", ".settings-nav"],
         ["content", ".settings-content"]
       ]);
-      expect(twoColumn.nav.width, `nav at ${width}`).toBe(248);
-      expect(twoColumn.content.x, `content x at ${width}`).toBe(258);
+      const settingsRail = width === 960 ? 240 : 248;
+      expect(twoColumn.nav.width, `nav at ${width}`).toBe(settingsRail);
+      expect(twoColumn.content.x, `content x at ${width}`).toBe(settingsRail + 10);
       expect(twoColumn.content.width, `content width at ${width}`).toBeGreaterThan(600);
       expect(await documentWidth(page), `document width at ${width}`).toBe(width);
       await page.locator("#settings-back").click();
@@ -472,7 +473,7 @@ test("settings keeps a usable single column on a 390 wide window", async ({ page
 
     // Every section stays reachable at this width.
     for (const [name, title] of [
-      ["nodes", "节点连接"],
+      ["nodes", "节点与名额"],
       ["models", "模型"],
       ["members", "成员与通道"],
       ["tools", "工具"],
@@ -579,7 +580,7 @@ test("the light theme keeps every page's text and status colours readable at eac
       await expect.poll(() => documentWidth(page)).toBe(width);
       // The page itself stays the theme's own solid colour.
       const backdrop = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      expect(backdrop, `backdrop at ${width}`).toBe("rgb(242, 242, 244)");
+      expect(backdrop, `backdrop at ${width}`).toBe("rgb(242, 242, 240)");
       await expectReadable(workPage, width, "work");
 
       await chooseEntry(page, "观测");

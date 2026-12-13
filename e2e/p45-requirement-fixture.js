@@ -193,7 +193,7 @@ export async function seedRequirement(page, dashboard, project, input) {
               }
             }
           : state === "passed"
-            ? { verdict: { summary: "候选满足完成标准", checks } }
+            ? { verdict: { summary: input.reviewSummary ?? "候选满足完成标准", checks } }
             : {})
       },
       declared

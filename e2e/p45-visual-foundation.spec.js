@@ -22,10 +22,14 @@ test("Formicand replaces the old name in the title, mark and about row", async (
     expect(iconResponse.type).toContain("svg");
 
     const settings = await openSettings(page);
-    const about = settings.locator(".about-product");
+    await page.locator("#settings-about").click();
+    const about = settings.locator("#profile-settings-about");
     await expect(about).toContainText("Formicand");
-    await expect(about.locator(".about-mark use")).toHaveAttribute("href", "#i-formicand-mark");
-    await expect(about.locator("[data-update-action]")).toBeHidden();
+    await expect(about.locator(".about-icon")).toHaveAttribute("src", "/assets/brand/overview.webp");
+    await expect
+      .poll(() => about.locator(".about-icon").evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(about.locator("[data-update-status]")).toBeHidden();
 
     // Visible product copy no longer carries the vendor name.
     expect(await page.evaluate(() => document.body.innerText)).not.toMatch(/CoworkOS|Atria/);

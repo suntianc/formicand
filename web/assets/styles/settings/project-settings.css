@@ -444,14 +444,14 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin: 0 -28px -24px;
-  padding: 12px 28px;
+  margin: 0 -16px -24px;
+  padding: 12px 16px;
   border-top: 1px solid var(--color-line);
-  background: var(--color-surface);
+  background: var(--panel-fill);
 }
 /* The trust question in the work view. */
 .app-dialog.trust-dialog {
-  --dialog-width: 520px;
+  --dialog-width: 496px;
   outline: none;
 }
 .trust-head {
@@ -566,7 +566,6 @@
   margin-left: auto;
 }
 @media (max-width: 760px) {
-  .skill-head,
   .skill-project-bar {
     flex-wrap: wrap;
     padding-inline: 16px;
@@ -588,8 +587,7 @@
   }
   .agent-form-foot {
     bottom: -20px;
-    margin: 0 -16px -20px;
-    padding: 12px 16px;
+    margin-bottom: -20px;
   }
 }
 
@@ -606,4 +604,309 @@
   gap: 8px;
   align-items: center;
   cursor: pointer;
+}
+
+/* Agent reads as a profile. Opening its directory also exposes the file,
+   tools and permission editor, using the same draft in both views. */
+.agent-portrait {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  aspect-ratio: 1;
+}
+.agent-portrait.is-large {
+  width: 48px;
+}
+.agent-portrait :is(img, .agent-avatar) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.agent-directory-toggle {
+  border: 0;
+  background: transparent;
+  padding: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  color: var(--color-text-2);
+  font: 500 13px/1.4 var(--ui-font);
+  cursor: pointer;
+}
+.agent-directory-toggle:hover {
+  background: var(--hover-fill);
+  color: var(--color-text);
+}
+.agent-directory-toggle .ui-icon {
+  width: 15px;
+  height: 15px;
+}
+.agent-definition {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.agent-summary,
+.agent-intro,
+.agent-resources {
+  display: none;
+}
+.agent-settings:not(.is-browsing)
+  :is(.skill-list-pane, [data-agent-scope], [data-agent-ask], [data-agent-new]) {
+  display: none;
+}
+.agent-settings:not(.is-browsing) .skill-head .settings-group-spacer {
+  order: -1;
+  display: none;
+}
+.agent-settings:not(.is-browsing) .agent-directory-toggle {
+  margin-left: auto;
+}
+.agent-settings:not(.is-browsing) .agent-intro {
+  display: block;
+  margin: 18px 0 0 1px;
+  color: var(--color-text-3);
+  font: 400 15px/22px var(--ui-font);
+}
+.settings-panel.agent-settings:not(.is-browsing) .skill-body {
+  display: flex;
+  min-height: 0;
+  margin-top: clamp(18px, 12dvh - 60px, 48px);
+}
+.settings-panel.agent-settings:not(.is-browsing) .agent-detail {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--settings-scroll-gap) 36px 0;
+  margin-inline-end: calc(-1 * var(--settings-scroll-gap));
+  gap: 0;
+}
+.agent-settings:not(.is-browsing) .skill-detail-head {
+  gap: 25px;
+  min-height: 75px;
+}
+.agent-settings:not(.is-browsing) .agent-portrait.is-large {
+  width: 75px;
+}
+.agent-settings:not(.is-browsing) .skill-detail-title {
+  gap: 11px;
+}
+.agent-settings:not(.is-browsing) .skill-detail-title h2 {
+  font: 600 22px/31px var(--ui-font);
+  max-width: 100%;
+}
+.agent-settings:not(.is-browsing) .skill-detail-title :is(.skill-tag, .agent-path) {
+  display: none;
+}
+.agent-settings:not(.is-browsing) .agent-summary {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-3);
+  font: 400 13px/19px var(--ui-font);
+}
+.agent-settings:not(.is-browsing) .agent-form.is-existing {
+  margin-top: clamp(24px, 10dvh - 42px, 48px);
+  gap: 0;
+}
+.agent-settings:not(.is-browsing) .is-existing .agent-definition {
+  display: none;
+}
+.agent-settings:not(.is-browsing) .is-existing .agent-resources {
+  display: block;
+  margin: 0 0 20px;
+}
+.agent-settings:not(.is-browsing) .is-existing :is(.mcp-field, .agent-model-row):not(.agent-instruction) {
+  min-height: 68px;
+  align-items: center;
+}
+.agent-settings:not(.is-browsing) .is-existing > :is(.mcp-field, .agent-model-row):not(.agent-instruction) {
+  border-top: 1px solid var(--color-line);
+}
+.agent-settings:not(.is-browsing) .agent-model-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+}
+.agent-settings:not(.is-browsing) .agent-form.is-existing .mcp-field:not(.agent-instruction) {
+  display: flex;
+  padding-block: 6px;
+  gap: 10px;
+}
+.agent-settings:not(.is-browsing) .agent-form .mcp-field-label {
+  font: 500 14px/20px var(--ui-font);
+  white-space: nowrap;
+}
+.agent-settings:not(.is-browsing) .agent-form :is(.agent-pick, .agent-chips, .agent-model-picker) {
+  margin-left: auto;
+  justify-content: flex-end;
+  max-width: 75%;
+}
+.agent-settings:not(.is-browsing) .agent-form .agent-pick > .agent-chips {
+  max-width: 100%;
+}
+.agent-settings:not(.is-browsing) .agent-model-picker {
+  flex: 0 1 auto;
+  background: transparent;
+  border: 0;
+  color: var(--color-text-2);
+}
+.agent-settings:not(.is-browsing) .agent-effort {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-2);
+}
+.agent-settings:not(.is-browsing) .agent-effort-field .mcp-field-label {
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+.agent-settings:not(.is-browsing) .agent-form .agent-instruction {
+  padding-top: clamp(23px, 9dvh - 41px, 40px);
+  border-top: 1px solid var(--color-line);
+  row-gap: 20px;
+}
+.agent-settings:not(.is-browsing) .agent-instruction label:first-child {
+  font: 600 16px/24px var(--ui-font);
+}
+.agent-settings:not(.is-browsing) .agent-instruction .agent-prompt {
+  height: 88px;
+  min-height: 88px;
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--color-card);
+  color: var(--color-text-2);
+  font: 400 14px/22px var(--ui-font);
+}
+.agent-settings:not(.is-browsing) .agent-form-foot {
+  position: static;
+  margin: 0;
+  padding: 36px 0 0;
+  border: 0;
+  background: none;
+}
+.agent-settings:not(.is-browsing) .agent-form-foot .app-button {
+  height: 37px;
+  min-width: 118px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.agent-chip {
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 861px) {
+  .settings-panel .agent-form-foot {
+    bottom: 0;
+    margin: 0;
+    padding: 12px 0;
+  }
+}
+@media (max-width: 1110px) {
+  .agent-settings.is-browsing .agent-directory-toggle span,
+  .agent-settings.is-browsing [data-agent-ask] span {
+    display: none;
+  }
+  .settings-panel.agent-settings.is-browsing [data-agent-ask] {
+    min-width: 34px;
+    width: 34px;
+    padding: 0;
+  }
+  .agent-settings.is-browsing .agent-model-row {
+    grid-template-columns: minmax(0, 1fr) 102px;
+  }
+}
+@media (max-width: 860px) {
+  .agent-settings:not(.is-browsing) .agent-model-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .agent-settings:not(.is-browsing) .agent-effort {
+    margin-left: auto;
+  }
+  .agent-settings.is-browsing .skill-head {
+    gap: 6px;
+  }
+}
+.agent-settings.is-browsing .agent-detail {
+  scroll-padding-bottom: 64px;
+}
+@media (min-width: 640px) and (max-width: 760px) {
+  .agent-settings.is-browsing .skill-body {
+    grid-template-columns: minmax(148px, 32%) minmax(0, 1fr);
+  }
+  .agent-settings.is-browsing .skill-list-pane {
+    padding-inline: 0 10px;
+    border-right: 1px solid var(--color-line);
+    border-bottom: 0;
+  }
+  .agent-settings.is-browsing .skill-pager {
+    gap: 3px;
+    padding-inline: 0;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 1040px) {
+  /* The group heading already identifies built-in agents. */
+  [data-agent-select] .skill-tag.has-icon {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .agent-settings.is-browsing .agent-model-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.trust-dialog .trust-head {
+  margin-bottom: 18px;
+}
+.app-dialog.trust-dialog .trust-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.app-dialog.trust-dialog .trust-head h2 {
+  font: 600 19px/26px var(--ui-font);
+}
+.trust-project {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 67px;
+  margin-bottom: 18px;
+  padding: 11px 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  font: 500 14px/20px var(--ui-font);
+  overflow-wrap: anywhere;
+}
+.trust-project > .ui-icon {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--color-text-2);
+}
+.trust-project .trust-path {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.trust-dialog .trust-foot {
+  border-top: 1px solid var(--color-line);
+  padding-top: 16px;
+}
+.trust-dialog .trust-actions button {
+  min-height: 37px;
+  min-width: 84px;
+  border-radius: 9px;
 }

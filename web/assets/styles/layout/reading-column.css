@@ -159,9 +159,7 @@
   min-width: 20px;
   margin-left: auto;
   color: light-dark(var(--ui-secondary), #888);
-  font:
-    11px "DM Mono",
-    monospace;
+  font: 11px var(--ui-mono);
   text-align: right;
 }
 .project-chevron {
@@ -321,9 +319,7 @@
   flex: 1;
   overflow: hidden;
   color: light-dark(var(--ui-secondary), #aaa);
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -356,10 +352,7 @@
   min-width: max-content;
   padding: 10px 0 15px;
   color: light-dark(var(--ui-secondary), #c7c7c7);
-  font:
-    11px/1.7 "DM Mono",
-    ui-monospace,
-    monospace;
+  font: 11px/1.7 var(--ui-mono);
 }
 .code-line {
   display: flex;
@@ -394,7 +387,7 @@
    follow sidebar/editor resizing without recreating content or draft nodes. */
 .chat-pane .conversation-pane {
   container-type: inline-size;
-  --conversation-reading-width: 768px;
+  --conversation-reading-width: 744px;
   --conversation-reading-gutter: clamp(16px, 4cqw, 28px);
 }
 .chat-pane .conversation-pane .chat-scroll,
@@ -450,8 +443,7 @@
     letter-spacing: 0.1em;
   }
   .chat-message.main .markdown-body {
-    padding-right: 24px;
-    font-size: var(--ui-type-body);
+    padding-right: 0;
   }
   .live-workflow-head {
     padding-top: 10px;
@@ -541,10 +533,7 @@
   color: light-dark(var(--ui-secondary), #bdbdbd);
   background: transparent;
   cursor: pointer;
-  font:
-    12px "DM Mono",
-    ui-monospace,
-    monospace;
+  font: 12px var(--ui-mono);
   text-align: left;
 }
 .model-option:hover,
@@ -563,4 +552,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The wider canvas after collapsing the sidebar gains 12px on either side of the transcript. */
+@media (min-width: 640px) {
+  body.sidebar-collapsed .chat-pane .conversation-pane:not(.is-new-session) {
+    --conversation-reading-width: 768px;
+  }
+}
+@media (min-width: 640px) and (max-width: 1279px) {
+  .chat-pane #conversation-pane:not(.is-new-session) {
+    --conversation-reading-width: 768px;
+  }
 }

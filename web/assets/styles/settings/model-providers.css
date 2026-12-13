@@ -1,25 +1,6 @@
 /* ------------------------------------------------------- model providers */
 /* The model page fills the content panel: a header across the top, then the
    provider list and its detail side by side down to the bottom edge. */
-.settings-content:has(.model-settings:not([hidden])) {
-  padding: 0;
-}
-.settings-column:has(> .model-settings:not([hidden])) {
-  width: 100%;
-  height: 100%;
-}
-.model-settings {
-  flex: 1 1 auto;
-  gap: 0;
-  min-height: 0;
-}
-.model-settings-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 22px 28px;
-  border-bottom: 1px solid var(--color-line);
-}
 .model-settings-hint {
   display: flex;
   align-items: center;
@@ -55,7 +36,7 @@
 .provider-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
   min-width: 0;
   padding: 16px 12px;
   overflow: hidden;
@@ -66,7 +47,6 @@
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border-radius: var(--radius-control);
   background: var(--color-surface-2);
   color: var(--color-text-3);
 }
@@ -113,8 +93,10 @@
 }
 .provider-item-text {
   display: flex;
+  align-items: center;
   flex: 1 1 auto;
-  flex-direction: column;
+  gap: 10px;
+  justify-content: space-between;
   min-width: 0;
 }
 .provider-item-name {
@@ -123,7 +105,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.provider-item .provider-dot.is-ok {
+  display: none;
+}
 .provider-item-meta {
+  flex: none;
+  white-space: nowrap;
   color: var(--color-text-3);
   font: 400 11px/1.4 var(--ui-font);
 }
@@ -143,27 +130,6 @@
 .provider-dot.is-idle {
   background: var(--color-text-3);
 }
-.provider-add {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text);
-  font: 500 13px/1.4 var(--ui-font);
-  cursor: pointer;
-}
-.provider-add:hover {
-  background: var(--color-surface-2);
-}
-.provider-add .ui-icon {
-  width: 14px;
-  height: 14px;
-}
 .provider-empty-list {
   margin: 12px 4px;
   color: var(--color-text-3);
@@ -175,24 +141,24 @@
   height: var(--logo-size, 28px);
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid var(--color-line);
-  border-radius: calc(var(--logo-size, 28px) * 0.26);
-  background: var(--color-surface-2);
   color: var(--color-text);
   font: 600 calc(var(--logo-size, 28px) * 0.42) / 1 var(--ui-font);
 }
-.provider-logo img,
-.provider-logo-mono {
-  width: 62%;
-  height: 62%;
+/* The brand mark itself fills the reserved slot. Only fallback symbols need a tile. */
+.provider-logo:is(.is-letter, .is-generic) {
+  border: 1px solid var(--color-line);
+  border-radius: calc(var(--logo-size, 28px) * 0.26);
+  background: var(--color-surface-2);
 }
-/* In a list the mark sits beside text the size of a label, so it drops its tile. */
+.provider-logo img {
+  object-fit: contain;
+}
 .select-menu-mark .provider-logo {
   border: 0;
   background: transparent;
 }
-.select-menu-mark .provider-logo img,
-.select-menu-mark .provider-logo-mono,
+.provider-logo img,
+.provider-logo-mono,
 .select-menu-mark .provider-logo .ui-icon {
   width: 100%;
   height: 100%;
@@ -233,7 +199,7 @@
   border-bottom: 1px solid transparent;
   background: transparent;
   color: var(--color-text);
-  font: 600 17px/1.4 var(--ui-font);
+  font: 600 20px/1.4 var(--ui-font);
   outline: none;
 }
 .provider-name-input:hover:not(:disabled),
@@ -257,7 +223,7 @@
 .provider-card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 .provider-field {
   display: flex;
@@ -311,7 +277,7 @@
   background: var(--color-surface);
 }
 .provider-input:focus-within {
-  border-color: var(--color-accent);
+  border-color: var(--color-action);
 }
 .provider-input input {
   flex: 1 1 auto;
@@ -408,7 +374,10 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 11px 14px;
+  padding: 7px 12px;
+}
+.provider-model-row:hover {
+  background: var(--color-surface-3);
 }
 .provider-model-text {
   display: flex;
@@ -416,6 +385,18 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+@media (min-width: 1220px) {
+  .provider-model-text {
+    flex: 1 1 auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .provider-model-text .provider-model-id {
+    flex: 0 1 auto;
+    max-width: 49%;
+  }
 }
 .provider-model-name {
   overflow: hidden;
@@ -462,60 +443,206 @@
   opacity: 0.35;
   cursor: not-allowed;
 }
+.model-title p {
+  display: none;
+}
+.model-settings.is-empty .model-title p {
+  display: block;
+  margin: 18px 0 0 1px;
+  color: var(--color-text-3);
+  font: 400 15px/22px var(--ui-font);
+}
+.model-settings.is-empty .provider-layout {
+  display: block;
+  overflow-y: auto;
+  margin-inline-end: calc(-1 * var(--settings-scroll-gap));
+  padding-inline-end: var(--settings-scroll-gap);
+}
+.model-settings.is-empty .provider-detail {
+  margin: 0;
+  padding: 23px 0 50px;
+  overflow: visible;
+}
 .provider-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  margin: auto;
-  padding: 40px 0;
   text-align: center;
+  color: var(--color-text);
+}
+.provider-empty-art {
+  width: min(305px, 100%, 34dvh);
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+  margin-right: 22px;
 }
 .provider-empty h2 {
-  margin: 4px 0 0;
-  color: var(--color-text);
-  font: 600 18px/1.4 var(--ui-font);
+  margin: 25px 0 19px;
+  font: 600 clamp(20px, 3dvh, 24px)/35px var(--ui-font);
 }
 .provider-empty p {
   margin: 0;
+  font: 400 15px/22px var(--ui-font);
   color: var(--color-text-2);
-  font: 400 13px/1.5 var(--ui-font);
-}
-.provider-empty-icon {
-  display: grid;
-  width: 52px;
-  height: 52px;
-  place-items: center;
-  border: 1px solid var(--color-line);
-  border-radius: 14px;
-  background: var(--color-surface-2);
-  color: var(--color-text);
-}
-.provider-empty-icon .ui-icon {
-  width: 24px;
-  height: 24px;
 }
 .provider-quick {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin: 12px 0 4px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 135px));
+  gap: 17px;
+  width: min(100%, 591px);
+  margin: clamp(24px, 6.8dvh, 61px) 0 0;
 }
-.provider-quick-item {
+.provider-quick button {
   display: flex;
-  width: 96px;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 14px 8px;
-  border: 1px solid var(--color-line);
-  border-radius: 10px;
-  background: var(--color-surface-2);
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
   color: var(--color-text);
-  font: 400 12px/1.3 var(--ui-font);
+  background: var(--color-raised);
+  font: 600 13px/1.4 var(--ui-font);
   cursor: pointer;
 }
-.provider-quick-item:hover {
-  border-color: var(--color-text-3);
+.provider-quick button:first-child {
+  background: var(--color-text);
+  color: var(--color-on-accent);
+  border-color: transparent;
+}
+.provider-quick button:hover {
+  box-shadow: 0 0 0 3px var(--color-action-soft);
+  border-color: var(--color-action);
+}
+/* On a full-width panel the headline, asymmetrical artwork and action row
+   have separate optical centers. Compact panels keep the grid centered. */
+@media (min-width: 1080px) {
+  .provider-empty {
+    padding-inline-end: 8px;
+  }
+  .provider-empty-art {
+    margin-right: 15px;
+  }
+  .provider-quick {
+    margin-inline-end: 7px;
+  }
+}
+@media (max-width: 850px) {
+  .provider-quick {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 360px;
+  }
+}
+.provider-connection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.provider-connection-bar [data-provider-delete] {
+  color: var(--color-danger);
+}
+.provider-defaults {
+  border-block: 1px solid var(--color-line);
+  padding: 23px 0 19px;
+}
+.provider-defaults h2 {
+  margin-bottom: 9px;
+}
+.provider-default {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  width: 100%;
+  height: 41px;
+  border: 0;
+  color: var(--color-text-2);
+  background: transparent;
+  font: 500 14px/20px var(--ui-font);
+  text-align: left;
+  cursor: pointer;
+}
+.provider-default:disabled {
+  cursor: default;
+}
+.provider-default span:nth-child(2) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-left: auto;
+  color: var(--color-text);
+}
+.provider-default .ui-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--color-text-3);
+}
+.provider-default:hover:not(:disabled) .ui-icon {
+  color: var(--color-action);
+}
+.provider-models-head [data-configured-search] {
+  min-width: 90px;
+  flex: 0 1 254px;
+}
+.provider-models-head [data-configured-search]:empty {
+  display: none;
+}
+.provider-models-head .app-button {
+  flex: none;
+}
+.provider-models-head .model-count {
+  padding-inline: 0;
+  background: none;
+  color: var(--color-text-3);
+}
+.provider-models-head [data-models-add] {
+  flex: none;
+}
+.provider-models .provider-model-rows {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.provider-models .provider-model-row {
+  gap: 12px;
+  min-height: 49px;
+  padding: 8px 1px;
+}
+.provider-model-row [data-model-settings] {
+  display: flex;
+  width: auto;
+  gap: 10px;
+  padding: 0 3px;
+  font-size: 12px;
+  color: var(--color-text-2);
+}
+.provider-model-row .model-tag {
+  background: none;
+  padding-inline: 2px;
+  color: var(--color-text-3);
+}
+.provider-model-row .model-tags {
+  flex-wrap: wrap;
+}
+.provider-model-row [data-model-remove] {
+  flex: none;
+}
+@media (min-width: 1024px) and (hover: hover) {
+  .provider-model-row:not(:hover, :focus-within) [data-model-remove] {
+    opacity: 0;
+  }
+}
+@media (max-width: 1160px) {
+  .provider-models-head {
+    flex-wrap: wrap;
+  }
+  .provider-models-head [data-configured-search] {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .provider-model-row [data-model-settings] span {
+    display: none;
+  }
 }

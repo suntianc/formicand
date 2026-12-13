@@ -37,6 +37,9 @@ export function nearestLevel(level, levels) {
  */
 export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
   let page = "effort";
+  let query = "";
+  let catalogPage = null;
+  const pageSize = 32;
 
   // "Off" is not offered on the rail: a run either reasons at some level or
   // follows the connection's own setting.
@@ -80,20 +83,49 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
             models: models.map((id) => ({ id, active: id === model, isDefault: id === defaultModel }))
           }
         ];
+    const all = sections.flatMap((group) => group.models.map((entry) => ({ group, entry })));
+    const term = query.trim().toLowerCase();
+    const matches = term
+      ? all.filter(({ group, entry }) => `${group.name ?? ""} ${entry.id}`.toLowerCase().includes(term))
+      : all;
+    const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+    catalogPage = Math.min(
+      pages - 1,
+      catalogPage ?? Math.max(0, Math.floor(matches.findIndex(({ entry }) => entry.active) / pageSize))
+    );
+    const batch = matches.slice(catalogPage * pageSize, (catalogPage + 1) * pageSize);
     const option = (group, entry) =>
       `<button type="button" class="model-option${entry.active ? " active" : ""}" data-model="${esc(entry.id)}"${entry.profileId ? ` data-profile="${esc(entry.profileId)}"` : ""} role="option" aria-selected="${entry.active}">${entry.mark ?? group.mark ?? ""}<span class="model-option-name">${esc(entry.id)}</span>${entry.isDefault ? `<small>${esc(ui("默认"))}</small>` : ""}<span class="model-option-check">${entry.active ? icon("check") : ""}</span></button>`;
-    return `<div class="picker-head">
+    const rows = batch
+      .map(({ group, entry }, i) => {
+        const heading =
+          group.name && batch[i - 1]?.group !== group
+            ? `<div class="picker-group" role="presentation">${esc(group.name)}</div>`
+            : "";
+        return heading + option(group, entry);
+      })
+      .join("");
+    const pager =
+      pages > 1
+        ? `<div class="picker-pager">
+      <button type="button" data-catalog-step="-1" aria-label="${esc(ui("上一页"))}" ${catalogPage === 0 ? "disabled" : ""}>${icon("chevron-left")}</button>
+      <span aria-live="polite">${catalogPage + 1} / ${pages}</span>
+      <button type="button" data-catalog-step="1" aria-label="${esc(ui("下一页"))}" ${catalogPage + 1 === pages ? "disabled" : ""}>${icon("chevron-right")}</button>
+    </div>`
+        : "";
+    const results = `<div class="picker-models" role="listbox" aria-label="${esc(ui("选择模型"))}">${rows}</div>
+      ${!rows && term ? `<p class="picker-note" role="status">${esc(ui("没有匹配的模型"))}</p>` : ""}${pager}`;
+    const search =
+      all.length > 7 || query
+        ? `<label class="picker-search">${icon("search")}<input type="search" aria-label="${esc(ui("搜索模型"))}" placeholder="${esc(ui("搜索模型或供应商"))}" value="${esc(query)}" /></label>`
+        : "";
+    return {
+      results,
+      markup: `<div class="picker-head">
         <button type="button" class="picker-back" data-picker-page="effort" aria-label="${esc(ui("返回推理强度"))}">${icon("chevron-left")}</button>
         <span class="picker-title">${esc(ui("选择模型"))}</span>
-      </div>
-      <div class="picker-models" role="listbox" aria-label="${esc(ui("选择模型"))}">
-        ${sections
-          .map(
-            (group) =>
-              `${group.name ? `<div class="picker-group" role="presentation">${esc(group.name)}</div>` : ""}${group.models.map((entry) => option(group, entry)).join("")}`
-          )
-          .join("")}
-      </div>${modelsNote ? `<p class="picker-note" role="status">${esc(modelsNote)}</p>` : ""}`;
+      </div>${search}<div class="picker-results">${results}</div>${modelsNote ? `<p class="picker-note" role="status">${esc(modelsNote)}</p>` : ""}`
+    };
   };
 
   function render({ focus = false } = {}) {
@@ -104,7 +136,19 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
         ? panel.querySelector(".effort-rail")?.style.getPropertyValue("--at")
         : "";
     panel.dataset.page = page;
-    panel.innerHTML = page === "effort" ? effortPage() : modelsPage();
+    if (page === "effort") {
+      query = "";
+      catalogPage = null;
+      panel.innerHTML = effortPage();
+    } else {
+      const searchFocused = panel.querySelector(".picker-search input:focus");
+      const catalog = modelsPage();
+      if (searchFocused && !focus) {
+        panel.querySelector(".picker-results").innerHTML = catalog.results;
+        return;
+      }
+      panel.innerHTML = catalog.markup;
+    }
     const rail = panel.querySelector(".effort-rail");
     const goal = rail?.style.getPropertyValue("--at");
     if (rail && before !== "" && before !== goal) {
@@ -116,7 +160,10 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
     const target =
       page === "effort"
         ? panel.querySelector(".effort-rail")
-        : panel.querySelector(".model-option.active") || panel.querySelector(".model-option");
+        : panel.querySelector(".picker-search input") ||
+          panel.querySelector(".model-option.active") ||
+          panel.querySelector(".model-option") ||
+          panel.querySelector(".picker-back");
     target?.focus();
   }
 
@@ -143,10 +190,21 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
     if (level) chooseLevel(level);
   };
 
+  panel.addEventListener("input", (event) => {
+    if (!event.target.matches(".picker-search input")) return;
+    query = event.target.value;
+    catalogPage = 0;
+    // Keep the input node alive for IME composition.
+    panel.querySelector(".picker-results").innerHTML = modelsPage().results;
+  });
   panel.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target || !panel.contains(target)) return;
-    if (target.dataset.pickerPage) {
+    if (target.dataset.catalogStep) {
+      catalogPage += Number(target.dataset.catalogStep);
+      panel.querySelector(".picker-results").innerHTML = modelsPage().results;
+      panel.querySelector(".model-option")?.focus();
+    } else if (target.dataset.pickerPage) {
       page = target.dataset.pickerPage;
       render({ focus: true });
     } else if (target.dataset.model) {
@@ -182,6 +240,18 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
   });
 
   panel.addEventListener("keydown", (event) => {
+    if (event.target.matches(".picker-search input")) {
+      if (event.key === "Escape") return;
+      event.stopImmediatePropagation();
+      if (event.isComposing) return;
+      if (["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
+        event.preventDefault();
+        const options = panel.querySelectorAll(".model-option");
+        if (event.key === "Enter") options[0]?.click();
+        else options[event.key === "ArrowUp" ? options.length - 1 : 0]?.focus();
+      }
+      return;
+    }
     if (
       event.key === "ArrowLeft" &&
       panel.dataset.page === "models" &&
@@ -215,6 +285,8 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
   return {
     render,
     open(start = "effort") {
+      query = "";
+      catalogPage = null;
       page = start;
       render({ focus: true });
     },

@@ -496,6 +496,8 @@ async function runSmoke() {
   expect(applicationMonitor.initial.monitorPolicy).toBe(2);
   console.log("Desktop smoke: first install");
   let page = await launch();
+  await expect(page.locator(".first-use .welcome-art")).toBeVisible();
+  await page.locator('[data-first-use="model"]').click();
   await expect(setupDialog(page)).toBeVisible();
   expect((await fetch(`${new URL(page.url()).origin}/api/tasks`)).status).toBe(401);
   await dismissModelSetup(page);

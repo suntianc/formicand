@@ -100,7 +100,13 @@ export function createSessionAttention({ sidebar, state, isUnread, desktop }) {
         isUnread
       );
       paint(sidebar.querySelector("#rail-pinned"), attentionMark(pinned));
-      paint(sidebar.querySelector("#rail-projects"), attentionMark(listed));
+      // With both states present, the folder can show the question while the
+      // work icon shows the count. A hidden work icon leaves the count on the folder.
+      const projects = attentionMark(listed);
+      const simultaneous = listed.unseen > 0 && listed.question;
+      sidebar.toggleAttribute("data-project-question-and-results", simultaneous);
+      if (simultaneous) projects.label += " · " + ui("有待回答的问题");
+      paint(sidebar.querySelector("#rail-projects"), projects);
       const unseen = pinned.unseen + listed.unseen;
       const away = attentionMark({ unseen });
       for (const entry of sidebar.querySelectorAll("#entry-work, #entry-observe")) paint(entry, away);

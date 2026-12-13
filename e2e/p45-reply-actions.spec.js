@@ -82,7 +82,8 @@ test("a settled reply copies, forks from that point and shows when it was writte
     const bar = first.locator(".reply-actions");
     await expect(bar.getByRole("button", { name: "复制回复" })).toBeVisible();
     await expect(bar.getByRole("button", { name: "Fork" })).toBeVisible();
-    await expect(bar.locator("time")).toHaveText(/^\d\d:\d\d$/);
+    const author = first.locator(".reply-author");
+    await expect(author.locator("time")).toHaveText(/^\d\d:\d\d$/);
     // The latest reply keeps its bar in full view; earlier ones until hovered.
     await expect(second.locator(".reply-actions")).toHaveClass(/is-latest/);
     await page.mouse.move(0, 0);
@@ -90,9 +91,9 @@ test("a settled reply copies, forks from that point and shows when it was writte
     await expect
       .poll(() => second.locator(".reply-actions").evaluate((node) => Number(getComputedStyle(node).opacity)))
       .toBe(1);
-    await bar.locator(".reply-time").hover();
+    await author.locator(".reply-time").hover();
     await expect.poll(() => bar.evaluate((node) => Number(getComputedStyle(node).opacity))).toBe(1);
-    const tooltip = bar.locator(".reply-time-full");
+    const tooltip = author.locator(".reply-time-full");
     await expect(tooltip).toHaveText(new RegExp(`${new Date().getFullYear()}年.*\\d\\d:\\d\\d:\\d\\d`));
     await expect.poll(() => tooltip.evaluate((node) => Number(getComputedStyle(node).opacity))).toBe(1);
     await page.screenshot({ path: testInfo.outputPath("reply-actions-1440.png") });

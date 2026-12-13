@@ -133,7 +133,9 @@ test("settings group headings share the panel background in light and dark theme
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       for (const section of ["general", "members", "tools", "nodes"]) {
         await page.locator(`[data-settings-section="${section}"]`).click();
-        const headings = page.locator(`[data-settings-panel="${section}"] .settings-group-head:visible`);
+        const headings = page.locator(
+          `[data-settings-panel="${section}"] :is(.settings-group-head, .settings-page-title):visible`
+        );
         await expect(headings.first()).toBeVisible();
         for (const heading of await headings.all()) {
           await expect(heading).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -301,7 +303,9 @@ test("Windows integrates native caption buttons, theme and the material setting"
     await expect(page.locator("html")).toHaveAttribute("data-desktop-fullscreen", "false");
     await page.locator("#user-menu-button").click();
     const acrylic = Number(release().split(".")[2]) >= 22621;
-    const tint = { light: "rgba(247, 247, 248, 0.75)", dark: "rgba(16, 16, 18, 0.68)" };
+    const tint = { light: "rgba(242, 242, 240, 0.85)", dark: "rgba(16, 17, 19, 0.8)" };
+    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
+    if (acrylic) await page.locator("#window-material-toggle").click();
     for (const theme of ["light", "dark"]) {
       await page.locator(`[data-appearance-value="${theme}"]`).click();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -327,7 +331,7 @@ test("Windows integrates native caption buttons, theme and the material setting"
       await expect(page.locator("html")).toHaveAttribute("data-window-material", "acrylic");
       await toggle.click();
       await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
-      await expect(page.locator("html")).toHaveCSS("background-color", "rgb(11, 11, 12)");
+      await expect(page.locator("html")).toHaveCSS("background-color", "rgb(16, 17, 19)");
       await toggle.click();
       await expect(page.locator("html")).toHaveCSS("background-color", tint.dark);
     } else {
@@ -455,7 +459,8 @@ test("the desktop window has no title bar, panels reach the top and traffic ligh
     expect(boxes.main).toMatchObject({ x: 258, y: 44 });
     // macOS draws the traffic lights at x≈18..70; the first control starts after them.
     expect(boxes.toggle.x).toBe(84);
-    expect(boxes.toggle.y + boxes.toggle.height / 2).toBe(22);
+    // Inset chrome aligns the controls with the centre of the native lights (16 + 14/2).
+    expect(boxes.toggle.y + boxes.toggle.height / 2).toBe(23);
     expect(boxes.title.x).toBeGreaterThan(boxes.main.x);
     expect(boxes.title.y + boxes.title.height).toBeLessThanOrEqual(boxes.main.y);
 
@@ -509,7 +514,7 @@ test("the desktop window has no title bar, panels reach the top and traffic ligh
       material: document.documentElement.dataset.windowMaterial,
       platform: document.documentElement.dataset.desktopPlatform
     }));
-    expect(materials).toEqual({ material: "under-window", platform: "darwin" });
+    expect(materials).toEqual({ material: "none", platform: "darwin" });
   } finally {
     await quitDesktop(native);
     await stopNativeBackend(root);
@@ -621,7 +626,13 @@ test("settings keeps a usable return control in overlay, fullscreen and native c
           shadow: style.boxShadow
         };
       });
-    const chatFrame = await frame(page.locator(".chat-pane"));
+    const settingsFrame = {
+      right: 10,
+      bottom: 10,
+      radius: "16px",
+      border: "1px",
+      shadow: expect.not.stringMatching(/^none$/)
+    };
     await page.locator("#user-menu-button").click();
     const root = page.locator("html");
     for (const [titleBar, layout, fullscreen] of [
@@ -640,9 +651,9 @@ test("settings keeps a usable return control in overlay, fullscreen and native c
       await expect(back).toBeInViewport();
       const activeOverlay = titleBar === "overlay" && !fullscreen;
       if (activeOverlay) {
-        expect(await frame(content)).toEqual(chatFrame);
+        expect(await frame(content)).toEqual(settingsFrame);
         await page.locator('[data-settings-section="models"]').click();
-        expect(await frame(content)).toEqual(chatFrame);
+        expect(await frame(content)).toEqual(settingsFrame);
         await page.locator('[data-settings-section="general"]').click();
       }
       await page.setViewportSize({ width: 752, height: 740 });

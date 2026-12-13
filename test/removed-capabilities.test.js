@@ -275,7 +275,8 @@ const REMOVED = [
   term("getWorkbench"),
   term("hasResources"),
   term("editAction"),
-  term("i-monitor"),
+  // Match the retired symbol as a complete ID. Queen still uses i-monitor-smartphone.
+  pattern(/(?<![\w-])i-monitor(?![\w-])/, "i-monitor"),
   // The removed page markers, checked on the page that used to carry them.
   ...["apps-nav", "apps-panel", "agent-galaxy", "galaxy-space", "goal.css", "watch.css"].map((marker) =>
     term(marker, { files: ["web/index.html"] })

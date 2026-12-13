@@ -34,6 +34,48 @@ const waitForIdle = (page, taskId) =>
     )
     .toBe(false);
 
+test("changing role defaults in Models preserves independent Agent settings", async ({ page }) => {
+  const dashboard = await startDashboard();
+  try {
+    await page.goto(dashboard.base);
+    await dismissModelSetup(page);
+    await addProviderThroughUi(page, {
+      name: "本地供应商",
+      baseUrl: "http://127.0.0.1:1/v1",
+      model: "task-model",
+      apiKey: "test-key"
+    });
+    const request = windowRequest(page);
+    const status = async () => (await request("/api/model-settings")).body;
+    const profileId = (await status()).providers[0].models[0].profileId;
+    for (const name of ["main", "executor", "reviewer"]) {
+      const fields = { prompt: `角色 ${name}`, skills: [], mcp: [] };
+      const result = await request("/api/agents/builtin", {
+        name,
+        target: { scope: "global" },
+        settings: fields
+      });
+      expect(result.status).toBe(200);
+      await leaveSettings(page);
+      const models = await openModelSettings(page);
+      const trigger = models.locator(`[data-role-model="${name}"]`);
+      await expect(trigger).not.toContainText("task-model");
+      await trigger.click();
+      const save = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/agents/builtin" && response.request().method() === "POST"
+      );
+      await page.locator(".role-menu:not([hidden]) .role-menu-item", { hasText: "task-model" }).click();
+      expect((await save).ok()).toBe(true);
+      await expect(trigger).toContainText("task-model");
+      const saved = (await status()).modelRoles.roles.find((item) => item.role === name);
+      expect(saved.host).toEqual({ ...fields, profileId });
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 for (const native of [false, true]) {
   test(`${native ? "Electron" : "Chromium renderer"}: Main moves between providers of different formats and continues the same conversation`, async ({
     page: browserPage
@@ -84,6 +126,7 @@ for (const native of [false, true]) {
         await page.goto(dashboard.base);
       }
       // First use opens the add dialog on the model page.
+      await page.locator('[data-first-use="model"]').click();
       await expect(setupDialog(page)).toBeVisible();
       await addProviderThroughUi(page, {
         name: "第一家",
@@ -153,7 +196,7 @@ for (const native of [false, true]) {
       expect(activeModelOf(await status()).contextWindow).toBe(128000);
       await expect(page.locator("#composer-input")).toHaveValue("切换供应商保留草稿");
       await expect(page.locator(".conversation-item.active")).toHaveAttribute("data-task", taskId);
-      await expect(page.locator(".model-name")).toHaveText("second-model");
+      await expect(page.locator("#model-select .model-name")).toHaveText("second-model");
       await page.locator("#composer-input").fill("继续刚才的会话");
       await page.locator("#send-button").click();
       await expect(page.locator("#conversation")).toContainText("第二家继续回复", { timeout: 30_000 });
@@ -166,7 +209,7 @@ for (const native of [false, true]) {
 
       await chooseRoleModel(page, "main", "first-model");
       await leaveSettings(page);
-      await expect(page.locator(".model-name")).toHaveText("first-model");
+      await expect(page.locator("#model-select .model-name")).toHaveText("first-model");
       expect(activeModelOf(await status()).contextWindow).toBe(64000);
 
       // The project gives Main the other provider's model: the composer shows it and sends to it.
@@ -181,7 +224,7 @@ for (const native of [false, true]) {
       await agents.locator("[data-agent-save]").click();
       await expect(page.locator("#toast")).toContainText("已保存");
       await leaveSettings(page);
-      await expect(page.locator(".model-name")).toHaveText("second-model");
+      await expect(page.locator("#model-select .model-name")).toHaveText("second-model");
       const before = second.requests.length;
       await page.locator("#composer-input").fill("项目里的主模型");
       await page.locator("#send-button").click();
@@ -272,6 +315,7 @@ test("a refused key fails the check with a plain message", async ({ page }) => {
   await new Promise((done) => refusing.listen(0, "127.0.0.1", done));
   try {
     await page.goto(dashboard.base);
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await addProviderThroughUi(page, {
       baseUrl: `http://127.0.0.1:${refusing.address().port}/v1`,
@@ -559,6 +603,60 @@ test("a delayed provider model list cannot replace a second provider's choices",
     expect((await submitted).postDataJSON()).toMatchObject({ providerId: "b", models: [{ id: "model-b" }] });
   } finally {
     release.resolve();
+    await dashboard.stop();
+  }
+});
+
+test("large provider and model directories keep keyboard selection across pages and search", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  const providers = Array.from({ length: 14 }, (_, i) => ({
+    id: "service-" + i,
+    name: "Service " + (i + 1),
+    preset: "custom",
+    configured: true,
+    enabled: true,
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:1",
+    models: Array.from({ length: 80 }, (_, j) => ({
+      id: "model-" + j,
+      name: i === 13 && j === 79 ? "Aurora" : "Model " + j
+    }))
+  }));
+  const models = Array.from({ length: 123 }, (_, i) => ({
+    id: "remote-" + i,
+    name: i === 122 ? "Last choice" : "Remote " + i
+  }));
+  try {
+    await page.route("**/api/model-settings", (route) => route.fulfill({ json: { providers } }));
+    await page.route("**/api/model-settings/models/list", (route) => route.fulfill({ json: { models } }));
+    await page.goto(dashboard.base);
+    await openModelSettings(page);
+    await expect(page.locator("[data-provider-id]")).toHaveCount(10);
+    await page.locator("[data-provider-search]").fill("Aurora");
+    await page.locator('[data-provider-id="service-13"]').click();
+    const configured = page.locator("[data-configured-models] [data-model-id]");
+    await expect(configured).toHaveCount(6);
+    await page.locator("[data-configured-search] [data-list-search]").fill("aurora");
+    await expect(configured).toHaveCount(1);
+    await expect(configured).toHaveAttribute("data-model-id", "model-79");
+    await page.locator("[data-models-fetch]").click();
+    const choices = page.locator("[data-fetch-list] input");
+    await expect(choices).toHaveCount(20);
+    await choices.first().press("Space");
+    await expect(choices.first()).toBeFocused();
+    await page.locator('[data-fetch-pages] [data-list-page="1"]').click();
+    await expect(choices.first()).toHaveValue("remote-20");
+    await expect(choices.first()).toBeFocused();
+    await choices.first().press("Space");
+    await page.locator("[data-fetch-filter]").fill("last choice");
+    await expect(choices).toHaveCount(1);
+    await choices.check();
+    await expect(page.locator("[data-fetch-count]")).toContainText("3");
+    await page.locator("[data-fetch-filter]").clear();
+    await expect(choices.first()).toBeChecked();
+  } finally {
     await dashboard.stop();
   }
 });

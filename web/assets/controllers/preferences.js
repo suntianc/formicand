@@ -27,10 +27,10 @@
     if (motion === "system") delete document.documentElement.dataset.reducedMotion;
     else document.documentElement.dataset.reducedMotion = motion === "on" ? "reduce" : "off";
     document.documentElement.dataset.timeFormat = format;
-    for (const button of document.querySelectorAll("[data-reduced-motion-value]"))
-      button.setAttribute("aria-checked", String(button.dataset.reducedMotionValue === motion));
-    for (const button of document.querySelectorAll("[data-time-format-value]"))
-      button.setAttribute("aria-checked", String(button.dataset.timeFormatValue === format));
+    const motionSelect = document.querySelector("#reduced-motion-choices");
+    const formatSelect = document.querySelector("#time-format-choices");
+    if (motionSelect) motionSelect.value = motion;
+    if (formatSelect) formatSelect.value = format;
     for (const listener of listeners) listener({ motion, format });
   }
 
@@ -77,14 +77,12 @@
   document.addEventListener(
     "DOMContentLoaded",
     () => {
-      for (const button of document.querySelectorAll("[data-reduced-motion-value]"))
-        button.addEventListener("click", () =>
-          window.formicandPreferences.setMotion(button.dataset.reducedMotionValue)
-        );
-      for (const button of document.querySelectorAll("[data-time-format-value]"))
-        button.addEventListener("click", () =>
-          window.formicandPreferences.setFormat(button.dataset.timeFormatValue)
-        );
+      document
+        .querySelector("#reduced-motion-choices")
+        ?.addEventListener("change", (event) => window.formicandPreferences.setMotion(event.target.value));
+      document
+        .querySelector("#time-format-choices")
+        ?.addEventListener("change", (event) => window.formicandPreferences.setFormat(event.target.value));
       paint();
     },
     { once: true }

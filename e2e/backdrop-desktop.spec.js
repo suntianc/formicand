@@ -46,11 +46,11 @@ const expectClearPage = (value) => {
   for (const panel of [value.conversation, value.taskPanel]) {
     // The system material shows through; a page blur cannot see it, so none is applied.
     expect(panel.blur).toBe("none");
-    expect(panel.image).toContain("linear-gradient");
+    expect(panel.image).toBe("none");
   }
 };
 
-test("macOS window material shows the desktop through the page, keeps the glass panels and names Formicand while packages stay", async () => {
+test("macOS window material shows the desktop through the page, keeps opaque panels and names Formicand while packages stay", async () => {
   test.skip(process.platform !== "darwin", "Native window material acceptance requires macOS");
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "formicand-backdrop-desktop-"));
@@ -82,7 +82,12 @@ test("macOS window material shows the desktop through the page, keeps the glass 
     });
     const page = await dashboardWindow(native);
     await expect(page.locator("#composer-input")).toBeAttached();
+    await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
+    await expect(page.locator("html")).toHaveCSS("background-color", "rgb(242, 242, 240)");
+    await page.locator("#user-menu-button").click();
+    await page.locator("#window-material-toggle").click();
     await expect(page.locator("html")).toHaveAttribute("data-window-material", "under-window");
+    await page.locator("#settings-back").click();
     // The page adds no canvas layer over the native material.
     await expect(page.locator("canvas")).toHaveCount(0);
 

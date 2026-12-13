@@ -55,8 +55,8 @@ for (const column of MATRIX_COLUMNS) for (const stage of column.stages) STAGE_CO
 const PILL_TONE = {
   development: "accent",
   requirement: "accent",
-  review: "accent",
-  rework: "review",
+  review: "review",
+  rework: "warn",
   merge: "warn",
   merged: "warn",
   release: "ok",
@@ -372,6 +372,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
         if (waiting) {
           items.push({
             kind: "waiting",
+            taskId: session.taskId,
             title: requirement.title,
             detail: `${ui("等待回复")} · ${record.node.name}`
           });
@@ -542,9 +543,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
                   style.icon
                 )}</span><span class="oo-attention-text"><span class="oo-attention-title">${esc(
                   item.title
-                )}</span><span class="oo-attention-detail">${esc(item.detail)}</span></span><span class="oo-attention-chevron">${icon(
-                  "chevron-right"
-                )}</span></div>`;
+                )}</span><span class="oo-attention-detail">${esc(item.detail)}</span></span>${item.taskId ? `<button class="app-button is-primary" type="button" data-observe-conversation="${esc(item.taskId)}">${ui("去回答")}</button>` : ""}</div>`;
               })
               .join("")
           : `<p class="oo-empty">${esc(ui("没有需要处理"))}</p>`
@@ -600,11 +599,11 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
 
   function paint(plan) {
     root.dataset.renderedAt = String(plan.at);
-    root.innerHTML = `<div class="oo-cards">${plan.all
-      .map((record) => cardMarkup(record, plan))
-      .join("")}</div><div class="oo-middle">${matrixMarkup(plan.matrix)}${attentionMarkup(
-      plan.attention
-    )}</div>${runningMarkup(plan.running)}`;
+    root.innerHTML = `${attentionMarkup(plan.attention)}
+      <section class="oo-load"><h2>${esc(ui("节点负载"))}</h2>
+      <div class="oo-cards">${plan.all
+        .map((record) => cardMarkup(record, plan))
+        .join("")}</div></section>${runningMarkup(plan.running)}${matrixMarkup(plan.matrix)}`;
   }
 
   /* ------------------------------------------------------------- lifecycle */

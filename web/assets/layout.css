@@ -250,70 +250,52 @@ body {
   height: 14px;
 }
 
-/* Asking: steps, the question, numbered options. */
+/* Progress markers remain focusable, named tabs. */
+.human-progress {
+  display: grid;
+  justify-items: end;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-text-2);
+}
 .human-steps {
   display: flex;
-  flex: none;
-  gap: 4px;
+  align-items: center;
   overflow-x: auto;
-  padding: 2px 6px 8px;
+  max-width: min(156px, 28cqw);
+  scrollbar-width: thin;
 }
 .human-step {
-  display: inline-flex;
+  position: relative;
   flex: none;
-  align-items: center;
-  gap: 6px;
-  max-width: 260px;
-  min-height: 28px;
-  padding: 0 10px 0 6px;
+  width: 29px;
+  height: 22px;
+  padding: 0 3px;
+  background: none;
   border: 0;
-  border-radius: 8px;
-  color: var(--ui-muted);
-  background: transparent;
-  font: 400 13px/1 var(--ui-font);
   cursor: pointer;
 }
-.human-step:hover {
-  background: var(--ui-hover);
+.human-step::before {
+  content: "";
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-line-strong);
 }
-.human-step.is-current {
-  color: var(--ui-text);
-  background: color-mix(in srgb, var(--ui-text) 8%, transparent);
+.human-step.is-answered::before {
+  background: var(--color-text-2);
 }
-.human-step.is-answered {
-  color: var(--ui-secondary);
+.human-step.is-current::before,
+.human-step:hover::before {
+  background: var(--color-hot);
 }
-.human-step-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border: 1.2px solid var(--ui-border-hover);
-  border-radius: 50%;
-  font: 400 10px/1 var(--ui-mono);
-}
-.human-step.is-current .human-step-mark {
-  border-color: var(--ui-text);
-}
-.human-step.is-answered .human-step-mark {
-  border: 0;
-  color: var(--ui-success);
-  background: color-mix(in srgb, var(--ui-success) 16%, transparent);
-}
-.human-step-mark .ui-icon {
-  width: 10px;
-  height: 10px;
-}
-.human-step-label,
-.human-step-answer {
+.human-step > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
-}
-.human-step-answer {
-  color: var(--ui-muted);
-  font-size: 12px;
 }
 .human-ask-title {
   display: flex;
@@ -327,6 +309,8 @@ body {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  font-size: 13px;
+  color: var(--color-text-3);
 }
 .proposal-waiting {
   display: inline-flex;
@@ -346,28 +330,38 @@ body {
 }
 .human-options {
   display: grid;
-  gap: 2px;
-  margin: 10px -4px 4px;
+  gap: 7px;
+  margin: 16px 0 6px;
 }
 .human-option {
   position: relative;
+  border: 1px solid var(--color-line);
+  background: var(--panel-fill);
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 38px;
   padding: 7px 10px;
   border-radius: 10px;
-  color: var(--ui-text);
+  color: var(--color-text-2);
   font-size: 14px;
   line-height: 1.5;
   cursor: pointer;
   overflow-wrap: anywhere;
+  font-weight: 500;
 }
 .human-option:hover {
   background: var(--ui-hover);
 }
-.human-option.is-checked {
-  background: color-mix(in srgb, var(--ui-text) 7%, transparent);
+.human-options .human-option.is-checked {
+  border-color: color-mix(in srgb, var(--color-hot) 56%, transparent);
+  background: var(--color-action-soft);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.human-options .human-option.is-checked .human-option-mark {
+  color: var(--color-action);
+  background: transparent;
 }
 .human-option kbd {
   display: grid;
@@ -398,21 +392,23 @@ body {
   flex: none;
   padding: 0 7px;
   border-radius: 5px;
-  background: var(--ui-hover);
-  color: var(--ui-secondary);
-  font-size: 12px;
+  background: transparent;
+  color: var(--color-action);
+  font-size: 13px;
   font-style: normal;
   line-height: 18px;
+  font-weight: 600;
 }
 .human-option-box {
   display: grid;
   flex: none;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid var(--ui-border-hover);
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--color-text-3);
   border-radius: 50%;
   color: var(--ui-on-accent);
+  order: -1;
 }
 .human-option:has(input[type="checkbox"]) .human-option-box {
   border-radius: 4px;
@@ -423,19 +419,20 @@ body {
   visibility: hidden;
 }
 .human-option:has(input[type="radio"]:checked) .human-option-box {
-  border-color: var(--ui-text);
-  background: radial-gradient(circle, var(--ui-text) 0 3.5px, transparent 4px);
+  border-color: var(--color-hot);
+  background: radial-gradient(circle, #fff 0 3px, var(--color-hot) 3.5px);
 }
 .human-option:has(input[type="checkbox"]:checked) .human-option-box {
-  border-color: var(--ui-accent);
-  background: var(--ui-accent);
-  color: var(--ui-on-accent);
+  border-color: var(--color-hot);
+  background: var(--color-hot);
+  color: white;
 }
 .human-option:has(input:checked) .human-option-box .ui-icon {
   visibility: visible;
 }
 .human-option-other {
   cursor: text;
+  border-color: var(--color-line-strong);
 }
 .human-option-other textarea,
 .human-feedback {
@@ -513,12 +510,14 @@ body {
   padding: 5px 12px;
   font: 500 13px/1.4 var(--ui-font);
   cursor: pointer;
+  justify-content: center;
 }
 .human-submit {
   border: 0;
   background: var(--ui-accent);
   color: var(--ui-on-accent);
   font-weight: 600;
+  justify-content: center;
 }
 .human-submit:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ui-accent) 88%, transparent);
@@ -556,7 +555,7 @@ body {
   width: 14px;
   height: 14px;
 }
-.human-confirm-head > span:first-of-type {
+.human-confirm-head > .human-confirm-title {
   margin-right: auto;
 }
 .proposal-title {
@@ -786,4 +785,194 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+.human-option-other > .ui-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--color-text-3);
+  flex: none;
+}
+.human-confirm-head .agent-avatar {
+  width: 30px;
+  height: 30px;
+}
+.agent-proposal-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 540px) {
+  .human-questions {
+    --page-gap: clamp(12px, 5dvh - 21px, 24px);
+    --choice-height: clamp(40px, 8dvh - 16px, 56px);
+  }
+  .human-question-form {
+    padding-top: 0;
+  }
+  .human-ask .human-card-body {
+    padding: calc(var(--page-gap) - 1px) var(--page-gap) calc(var(--page-gap) + 2px);
+  }
+  .human-ask-title {
+    gap: 15px;
+  }
+  .human-ask-title .dialog-mark {
+    width: 42px;
+    height: 42px;
+    flex: none;
+    border-radius: 13px;
+  }
+  .human-ask-title .dialog-mark .ui-icon {
+    width: 20px;
+    height: 20px;
+  }
+  .human-ask-title h3,
+  .human-confirm-title {
+    font-size: 19px;
+    line-height: 28px;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+  .human-options {
+    gap: 11px;
+    margin: var(--page-gap) 0 0;
+  }
+  .human-option {
+    min-height: var(--choice-height);
+    padding: 10px 16px;
+    gap: 17px;
+    border-radius: 12px;
+  }
+  .human-option kbd {
+    display: none;
+  }
+  .human-option-other {
+    min-height: calc(var(--choice-height) - 4px);
+  }
+  .human-option + .human-option-other {
+    margin-top: clamp(0px, 23.5dvh - 164.5px, 47px);
+  }
+  .human-card-footer {
+    gap: 10px;
+    margin: 0 var(--page-gap);
+    padding: calc(var(--page-gap) - 6px) 0 calc(var(--page-gap) - 4px);
+    border-color: var(--color-line);
+  }
+  .human-submit,
+  .human-secondary {
+    min-height: 37px;
+    min-width: 118px;
+    border-radius: 9px;
+  }
+  .human-secondary {
+    min-width: 84px;
+    border-color: transparent;
+    color: var(--color-text-2);
+  }
+  .human-submit .ui-icon,
+  .human-secondary .ui-icon {
+    display: none;
+  }
+  .human-hint {
+    visibility: hidden;
+  }
+  .human-question-form:focus-within:has(:focus-visible) .human-hint {
+    visibility: visible;
+  }
+  .human-confirm-head {
+    padding: calc(var(--page-gap) - 1px) var(--page-gap) var(--page-gap);
+    gap: 14px;
+  }
+  .human-confirm-head .agent-avatar,
+  .human-confirm-head > .ui-icon {
+    width: 43px;
+    height: 43px;
+    flex: none;
+    border-radius: 15px;
+  }
+  .human-confirm-head > .ui-icon {
+    padding: 11px;
+    color: var(--color-action);
+    background: var(--color-action-soft);
+  }
+  .human-confirm-head .proposal-waiting {
+    color: var(--color-text-3);
+    font-size: 13px;
+    background: none;
+    padding: 0;
+  }
+  .human-confirm-head .proposal-waiting .ui-icon {
+    display: none;
+  }
+  .human-confirm .human-card-body {
+    padding: 0 var(--page-gap) var(--page-gap);
+  }
+  .human-confirm .human-card-footer:has(.human-feedback) {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .human-confirm .human-card-footer:has(.human-feedback)::after {
+    content: "";
+    flex: 1 0 100%;
+    height: 1px;
+    background: var(--color-line);
+    margin: calc(var(--page-gap) - 8px) 0 calc(var(--page-gap) - 16px);
+    order: 1;
+  }
+  .human-confirm .human-card-footer:has(.human-feedback) button {
+    order: 2;
+  }
+  .human-confirm .human-card-footer [data-human-edit] {
+    margin-right: auto;
+  }
+  .human-confirm .human-feedback {
+    flex: 1 0 100%;
+    min-height: calc(var(--choice-height) - 4px);
+    padding: clamp(8px, 7dvh - 49px, 14px) 16px;
+    border: 1px solid var(--color-line-strong);
+    border-radius: 12px;
+    font-size: 14px;
+    background: var(--panel-fill);
+  }
+  .human-feedback:focus-visible {
+    border-color: var(--field-focus-edge);
+  }
+  .agent-proposal-details {
+    padding: 0 17px;
+    border: 1px solid var(--color-line);
+    border-radius: 13px;
+    background: var(--panel-fill);
+  }
+  .agent-proposal-details > * {
+    margin: 0;
+    min-height: calc(var(--choice-height) - 1px);
+    padding: 7px 0;
+  }
+  .agent-proposal-details > * + * {
+    border-top: 1px solid var(--color-line);
+  }
+  .agent-proposal-details .proposal-prompt {
+    background: none;
+    border-radius: 0;
+  }
+  .agent-proposal-details .proposal-prompt summary {
+    min-height: calc(var(--choice-height) - 16px);
+  }
+  .agent-proposal-details .proposal-title {
+    gap: 8px 16px;
+  }
+  .agent-proposal-details .proposal-summary {
+    font-size: 14px;
+  }
+  .agent-proposal-details .proposal-facts {
+    gap: 8px 24px;
+  }
+  .agent-proposal-details .proposal-key {
+    color: var(--color-text-2);
+    font-size: 13px;
+  }
+  .agent-proposal-details .proposal-plain,
+  .agent-proposal-details .proposal-prompt-preview {
+    font-size: 14px;
+    color: var(--color-text);
+  }
 }

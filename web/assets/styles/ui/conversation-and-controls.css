@@ -51,6 +51,11 @@ textarea {
   letter-spacing: normal;
   line-height: var(--ui-line-body);
 }
+.chat-message.main .markdown-body,
+.live-answer > .markdown-body {
+  font-size: var(--ui-type-reading);
+  line-height: var(--ui-line-reading);
+}
 .chat-pane .markdown-body p {
   margin-bottom: 14px;
 }
@@ -83,7 +88,7 @@ textarea {
   letter-spacing: normal;
   line-height: 1.5;
 }
-:is(.markdown-body pre, .markdown-body code, .tool-call-body pre, .tool-result pre, .activity-preview.mono) {
+:is(.tool-call-body pre, .tool-result pre, .activity-preview.mono) {
   font-family: var(--ui-mono);
 }
 

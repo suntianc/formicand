@@ -4,6 +4,7 @@ import { ui } from "./ui/language.js";
 import { highlightCode } from "./ui/highlight.js";
 import { fileIcon, fileKind } from "./ui/file-icons.js";
 import { isDrivePath, normalizeDrivePath } from "./ui/file-path.js";
+import { formatArtifactSize } from "./artifacts.js";
 import { linkPreview } from "./link-previews.js";
 
 /**
@@ -56,8 +57,20 @@ export function fencedBlock(info, code, options = {}) {
   return codeBlock(language, code);
 }
 
+// A labelled text summary reads like a paragraph. Preserve the fixed grid for
+// unlabelled fences, columns, indented examples, logs and box drawings.
+function proseFence(language, code) {
+  return (
+    /^(text|plaintext|txt)$/i.test(language) &&
+    /[。！？：；]|[.!?](?:\s|$)/.test(code) &&
+    !/\t| {2}|[│┌└─|]|^ |^\[?(?:\d{4}-\d\d-\d\d|\d\d:\d\d:|INFO\b|WARN\b|ERROR\b|DEBUG\b|TRACE\b)/m.test(code)
+  );
+}
+
 export function codeBlock(language, code) {
-  return `<figure class="code-block" data-ui-owned="${sourceKey(`code:${language}\n${code}`)}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span>${action('data-code-wrap aria-pressed="false"', "wrap-text", ui("换行"), ui("自动换行"))}${copyAction(ui("复制代码"))}</figcaption><pre><code class="language-${esc(language)}">${highlightCode(language, code)}</code></pre></figure>`;
+  const prose = proseFence(language, code);
+  const wrap = `data-code-wrap aria-pressed="${prose}"`;
+  return `<figure class="code-block${prose ? " is-prose is-wrapped" : ""}" data-ui-owned="${sourceKey(`code:${language}\n${code}`)}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span>${action(wrap, "wrap-text", ui("换行"), ui("自动换行"))}${copyAction(ui("复制代码"))}</figcaption><pre><code class="language-${esc(language)}">${highlightCode(language, code)}</code></pre></figure>`;
 }
 
 /**
@@ -71,7 +84,8 @@ export function streamingCodeBlock(info, code, options = {}) {
     .split(/\s+/);
   if (language.toLowerCase() === "ui" && options.genui)
     return `<figure class="genui-block is-streaming">${genuiSkeleton()}</figure>`;
-  return `<figure class="code-block is-streaming"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span></figcaption><pre><code class="language-${esc(language)}">${esc(code)}</code></pre></figure>`;
+  const prose = proseFence(language, code);
+  return `<figure class="code-block is-streaming${prose ? " is-prose is-wrapped" : ""}"><figcaption class="code-block-head"><span class="code-block-language">${esc(language || "text")}</span></figcaption><pre><code class="language-${esc(language)}">${esc(code)}</code></pre></figure>`;
 }
 
 /* Interactive views ------------------------------------------------------- */
@@ -159,7 +173,10 @@ export function terminalBlock(code, title = "") {
   const body = (from, to) =>
     lines
       .slice(from, to)
-      .map((line) => `<span class="terminal-line">${ansiToHtml(line)}</span>`)
+      .map((line) => {
+        const tone = /^\s*[+✓✔]\s/.test(line) ? "pass" : /^\s*[-✕✖×✗]\s/.test(line) ? "fail" : "";
+        return `<span class="terminal-line"${tone ? ` data-mark="${tone}"` : ""}>${ansiToHtml(line)}</span>`;
+      })
       .join("");
   return `<figure class="code-block terminal-block" data-ui-owned="${sourceKey(`terminal:${title}\n${code}`)}"${
     trailingNewline ? ' data-terminal-trailing-newline="1"' : ""
@@ -395,12 +412,18 @@ export function linkedFileReference(url) {
 export function fileChip({ path, line }, { openable = false, label, link, title: hover } = {}) {
   const name = label || path.split("/").pop();
   const title = hover || (line ? `${path}:${line}` : path);
-  const content = `${fileIcon(path)}<span class="file-chip-name">${esc(name)}</span>${line ? `<span class="file-chip-line">:${line}</span>` : ""}`;
-  const kind = ` data-file-kind="${fileKind(path)}"`;
+  const folder = path.endsWith("/");
+  const kindName = folder
+    ? ui("目录")
+    : Number.isFinite(link?.size)
+      ? formatArtifactSize(link.size)
+      : /\.([a-z0-9]{1,10})$/i.exec(path)?.[1].toUpperCase() || "";
+  const content = `${folder ? icon("folder", "file-icon") : fileIcon(path)}<span class="file-chip-name">${esc(name)}</span>${line ? `<span class="file-chip-line">:${line}</span>` : ""}`;
+  const kind = ` data-file-kind="${folder ? "directory" : fileKind(path)}" data-file-detail="${esc(kindName)}"`;
   if (link)
-    return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${kind} title="${esc(title)}">${content}</a>`;
+    return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${kind} title="${esc(title)}">${content}${icon("arrow-up-right", "file-chip-out")}</a>`;
   return openable
-    ? `<button type="button" class="file-chip" data-file-ref="${esc(path)}"${line ? ` data-file-line="${line}"` : ""}${kind} title="${esc(ui`打开 ${title}`)}">${content}</button>`
+    ? `<button type="button" class="file-chip" data-file-ref="${esc(path)}"${line ? ` data-file-line="${line}"` : ""}${kind} title="${esc(ui`打开 ${title}`)}">${content}${icon("arrow-up-right", "file-chip-out")}</button>`
     : `<span class="file-chip"${kind} title="${esc(title)}">${content}</span>`;
 }
 

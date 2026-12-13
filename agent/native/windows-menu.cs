@@ -454,10 +454,12 @@ sealed class PopupForm : Form
     {
         float scale;
         using (var graphics = CreateGraphics()) scale = graphics.DpiX / 96f;
-        var size = new Size((int)(420 * scale), (int)(560 * scale));
         var point = nearCursor ? Cursor.Position : new Point(int.MaxValue, int.MaxValue);
         var area = nearCursor ? Screen.FromPoint(point).WorkingArea : Screen.PrimaryScreen.WorkingArea;
         var margin = (int)(8 * scale);
+        var size = new Size(
+            Math.Min((int)(436 * scale), area.Width - 2 * margin),
+            Math.Min((int)(748 * scale), area.Height - 2 * margin));
         var x = Math.Max(area.Left + margin, Math.Min(point.X - size.Width / 2, area.Right - size.Width - margin));
         var y = Math.Max(area.Top + margin, Math.Min(point.Y - size.Height / 2, area.Bottom - size.Height - margin));
         Bounds = new Rectangle(x, y, size.Width, size.Height);

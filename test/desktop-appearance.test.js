@@ -50,12 +50,12 @@ test("appearance persists independently of dashboard origin, validates IPC and a
       });
       return { host, events, calls, event: { sender: webContents, senderFrame: webContents.mainFrame } };
     }
-    const first = fixture(1234);
+    const first = fixture(1234, true);
     await first.host.load();
     first.host.register();
-    assert.deepEqual(first.calls, ["system"]);
+    assert.deepEqual(first.calls, ["light"]);
     first.events.get("formicand:appearance")(first.event);
-    assert.deepEqual(first.event.returnValue, { preference: "system", effective: "light" });
+    assert.deepEqual(first.event.returnValue, { preference: "light", effective: "light" });
     const save = first.events.get("formicand:set-appearance");
     for (const value of [null, {}, "auto", "DARK", 1])
       assert.throws(() => save(first.event, value), /Invalid appearance/);
@@ -107,6 +107,9 @@ test("native system changes publish effective appearance and manual choices stay
     });
     await host.load();
     host.register();
+    const event = { sender: webContents, senderFrame: webContents.mainFrame };
+    const save = events.get("formicand:set-appearance");
+    await save(event, "system");
     setSystemDark(true);
     assert.deepEqual(changes.at(-1), {
       channel: "formicand:appearance-changed",
@@ -114,8 +117,6 @@ test("native system changes publish effective appearance and manual choices stay
     });
     setSystemDark(false);
     assert.equal(changes.at(-1).value.effective, "light");
-    const event = { sender: webContents, senderFrame: webContents.mainFrame };
-    const save = events.get("formicand:set-appearance");
     await save(event, "dark");
     setSystemDark(true);
     setSystemDark(false);

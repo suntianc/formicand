@@ -279,18 +279,24 @@ html[data-theme] .run-control[data-state="waiting"] .run-control-dot {
 
 /* One stack for every transient notice. Cards are separate so the session,
    question and connection notices can coexist as in the board. */
-html[data-theme] #toast.toast {
+.notification-stack {
   position: fixed;
-  top: 24px;
-  right: 30px;
-  bottom: auto;
-  left: auto;
+  top: 68px;
+  right: 37px;
   z-index: 2100;
   display: flex;
-  width: 340px;
-  max-width: calc(100vw - 36px);
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-end;
+  width: min(373px, 100vw - 48px);
+  pointer-events: none;
+}
+html[data-theme] #toast.toast {
+  position: static;
+  display: flex;
+  width: 100%;
+  max-width: none;
+  flex-direction: column;
+  gap: 10px;
   padding: 0;
   border: 0;
   background: none;
@@ -299,12 +305,17 @@ html[data-theme] #toast.toast {
   pointer-events: none;
   transform: none;
 }
+html[data-theme] #toast.toast:not(:empty) {
+  margin-top: 7px;
+}
 .toast-card {
   display: flex;
-  gap: 10px;
-  padding: 10px 14px;
+  align-items: flex-start;
+  position: relative;
+  gap: 14px;
+  padding: 17px 42px 17px 19px;
   border: 1px solid var(--popover-edge);
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--popover-fill);
   box-shadow: var(--popover-shadow);
   color: var(--color-text);
@@ -315,15 +326,40 @@ html[data-theme] #toast.toast {
     opacity var(--motion-enter),
     transform var(--motion-enter);
 }
+.toast-card:has(.toast-detail) {
+  min-height: 100px;
+}
+.notice-close {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-text-3);
+  cursor: pointer;
+}
+.notice-close:hover {
+  background: var(--hover-fill);
+  color: var(--color-text);
+}
+.notice-close .ui-icon {
+  width: 16px;
+  height: 16px;
+}
 .toast-card.visible {
   opacity: 1;
   transform: none;
 }
 .toast-card > svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   flex: none;
-  margin-top: 1px;
+  margin-top: 5px;
 }
 .toast-card.is-success > svg {
   color: var(--color-ok);
@@ -341,27 +377,37 @@ html[data-theme] #toast.toast {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 11px;
+  overflow-wrap: anywhere;
 }
 .toast-title {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 19px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
 }
 .toast-detail {
-  color: var(--color-text-3);
-  font-size: 12px;
-  line-height: 17px;
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 19px;
 }
-
 @media (max-width: 640px) {
-  html[data-theme] #toast.toast {
-    top: 12px;
+  .notification-stack {
+    top: 48px;
     right: 12px;
-    width: calc(100vw - 24px);
+    width: min(373px, 100vw - 24px);
   }
 }
-
+@media (max-height: 550px) {
+  .toast-card {
+    padding-block: 12px;
+  }
+  .toast-card:has(.toast-detail) {
+    min-height: 0;
+  }
+  .toast-copy {
+    gap: 4px;
+  }
+}
 @media (max-width: 520px) {
   .run-control {
     gap: 6px;
@@ -454,11 +500,9 @@ html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) {
   margin: 0;
   padding: 2px 8px 10px;
   border: 1px solid var(--color-line-strong);
-  border-radius: 24px;
-  background-color: var(--composer-fill);
-  box-shadow:
-    inset 0 1px 0 var(--composer-highlight),
-    var(--composer-lift);
+  border-radius: 18px;
+  background-color: var(--color-card);
+  box-shadow: none;
 }
 html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-control {
   padding: 0 10px;
@@ -466,4 +510,19 @@ html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-contr
 
 #human-questions[tabindex="-1"]:focus {
   outline: none;
+}
+
+html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-control[data-state="asking"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@container (min-width:540px) {
+  html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) {
+    padding: 0;
+    margin-bottom: clamp(0px, 17dvh - 119px, 34px);
+  }
 }

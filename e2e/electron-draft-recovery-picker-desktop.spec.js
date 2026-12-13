@@ -2,6 +2,7 @@ import { test, expect, _electron as electron } from "@playwright/test";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { developmentExecutable } from "./desktop-runtime-helper.js";
 import { dismissModelSetup, setupDialog } from "./model-provider-ui.js";
 
@@ -38,6 +39,7 @@ test("desktop lets users recover separate unbound drafts to chosen projects", as
     page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.locator("#composer-input")).toBeAttached();
     await expect(page.locator("[data-backend-status]")).not.toContainText("正在连接", { timeout: 30_000 });
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible({ timeout: 30_000 });
     await dismissModelSetup(page);
     primary ??= JSON.parse(await readFile(join(profile, "runtime/backend-instance.json"), "utf8"));
@@ -187,14 +189,19 @@ test("desktop lets users recover separate unbound drafts to chosen projects", as
     console.log(JSON.stringify({ event: "deleted-after-restart", project: projects[1].projectId, ...final }));
     expect(errors).toEqual([]);
   } finally {
-    await native?.close();
-    if (primary)
-      console.log(
-        JSON.stringify({
-          event: "backend-stop",
-          ...(await stopBackend({ ...env, FORMICAND_HOME: profile }, primary)),
-          pid: primary.pid
-        })
-      );
+    try {
+      await native?.close();
+    } finally {
+      // Setup can fail before launch() has read the instance from this test's profile.
+      if (!primary) await stopNativeBackend(profile);
+      else
+        console.log(
+          JSON.stringify({
+            event: "backend-stop",
+            ...(await stopBackend({ ...env, FORMICAND_HOME: profile }, primary)),
+            pid: primary.pid
+          })
+        );
+    }
   }
 });

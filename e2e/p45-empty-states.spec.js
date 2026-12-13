@@ -15,10 +15,18 @@ test("a model connection that is no longer usable returns the guide and locks se
     await expect(page.locator(".new-session-start")).toBeVisible();
     await expect(page.locator(".first-use")).toHaveCount(0);
 
-    await page.route(/\/api\/models(\?.*)?$/, (route) =>
-      route.fulfill({ json: { configured: false, current: null, models: [] } })
-    );
-    await page.reload();
+    // The project stream wins the race. The late model response must replace the visible start.
+    const delayed = Promise.withResolvers();
+    await page.route(/\/api\/models(\?.*)?$/, async (route) => {
+      await delayed.promise;
+      await route.fulfill({ json: { configured: false, current: null, models: [] } });
+    });
+    try {
+      await page.reload();
+      await expect(page.locator(".new-session-start")).toBeVisible();
+    } finally {
+      delayed.resolve();
+    }
     await dismissModelSetup(page);
 
     const modelStep = page.locator('.first-use-step[data-step="model"]');

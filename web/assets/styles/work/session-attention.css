@@ -97,17 +97,17 @@ html[data-theme] .app-layout[data-entry="observe"] #entry-work > .attention-mark
 }
 html[data-theme] .conversation-sidebar :is(#rail-pinned, #rail-projects) > .attention-mark {
   position: absolute;
-  top: 6px;
-  right: 3px;
+  top: calc(50% - 10px);
+  right: calc(50% - 11px);
+  pointer-events: none;
   box-shadow: 0 0 0 2px var(--popover-fill);
 }
 html[data-theme]
   .conversation-sidebar
   :is(#rail-pinned, #rail-projects, #entry-work, #entry-observe)
   > .attention-mark[data-kind="unseen"] {
-  top: 1px;
-  right: auto;
-  left: 19px;
+  top: calc(50% - 16px);
+  right: calc(50% - 16px);
 }
 
 /* The icon rail (640-1023): the 工作 icon carries the count. */
@@ -136,6 +136,25 @@ html[data-theme]
     > .attention-mark {
     display: block;
   }
+  html[data-theme]
+    body.sidebar-collapsed
+    .conversation-sidebar[data-project-question-and-results]:not([data-rail-hidden~="observe"])
+    #rail-projects
+    > .attention-mark {
+    top: calc(50% - 10px);
+    right: calc(50% - 11px);
+    min-width: 7px;
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    background: var(--color-warn);
+    font-size: 0;
+  }
+  html[data-theme]
+    body.sidebar-collapsed
+    .conversation-sidebar[data-project-question-and-results]
+    #entry-work
+    > .attention-mark[data-kind="unseen"],
   html[data-theme]
     body.sidebar-collapsed
     .app-layout[data-entry="observe"]

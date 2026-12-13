@@ -19,20 +19,22 @@ test("new sessions start from the sidebar, the project plus and the keyboard sho
     await expect(page.locator("#topbar-task")).toHaveText("新会话");
     await expect(page.locator(".new-session-start")).toBeVisible();
     await expect(page.locator("#composer-project")).toContainText("测试项目");
-    // The start page is one question over the composer, with nothing under it.
-    await expect(page.locator(".new-session-start")).toHaveText("起于一念，成于众行");
-    await expect(page.locator(".composer-hint")).toBeHidden();
+    await expect(page.locator(".new-session-start")).toHaveText("从一个想法开始。");
+    await expect(page.locator("#recent-conversations button")).toHaveText(/已有会话/);
+    await expect(page.locator(".welcome-art")).toBeVisible();
+    await expect(page.locator("#conversation-pane .composer-hint")).toBeHidden();
     // The composer glides up into place; measure once it has settled.
     await page
-      .locator(".composer-wrap")
+      .locator("#conversation-pane .composer-wrap")
       .evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
     const start = await page.locator(".new-session-start").boundingBox();
-    const composer = await page.locator(".composer").boundingBox();
+    const composer = await page.locator("#conversation-pane .composer").boundingBox();
     const pane = await page.locator("#conversation-pane").boundingBox();
     expect(composer.y).toBeGreaterThan(start.y);
-    // Question and composer sit around the pane's middle, not at its foot.
-    expect(composer.y + composer.height).toBeLessThan(pane.y + pane.height * 0.75);
-    await page.locator(".conversation-item", { hasText: "已有会话" }).click();
+    const recent = await page.locator("#recent-conversations").boundingBox();
+    expect(composer.y + composer.height).toBeLessThan(recent.y);
+    expect(recent.y + recent.height).toBeLessThanOrEqual(pane.y + pane.height);
+    await page.locator("#recent-conversations button", { hasText: "已有会话" }).click();
     await expect(page.locator("#topbar-task")).toHaveText("已有会话");
     await expect(page.locator("#composer-project")).toBeHidden();
 
@@ -92,7 +94,7 @@ test("the project picker opens and switches projects before any session exists",
   }
 });
 
-test("the composer keeps one size from a new session into a conversation, and 新会话 is selected like a row", async ({
+test("the composer keeps its width and the current new session stays outlined in both themes", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -102,8 +104,10 @@ test("the composer keeps one size from a new session into a conversation, and �
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${dashboard.base}/?task=size-a`);
     await expect(page.locator("#topbar-task")).toHaveText("已有会话");
-    const composer = page.locator(".composer");
+    const composer = page.locator("#conversation-pane .composer");
     const inConversation = await composer.boundingBox();
+    const startAction = page.locator("#new-conversation");
+    await expect(startAction).not.toHaveAttribute("aria-current");
 
     await page.locator("#new-conversation").click();
     await expect(page.locator(".new-session-start")).toBeVisible();
@@ -124,22 +128,17 @@ test("the composer keeps one size from a new session into a conversation, and �
     // The question is centred over the composer.
     expect(Math.abs(title.x + title.width / 2 - (centred.x + centred.width / 2))).toBeLessThan(2);
 
-    // The selected 新会话 uses the selected-row fill, edge and shadow in both themes.
+    await expect(startAction).toHaveAttribute("aria-current", "page");
+    await page.mouse.move(540, 240);
     for (const theme of ["light", "dark"]) {
       await page.evaluate((value) => window.formicandAppearance.set(value), theme);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      const [button, row] = await page.evaluate(() => {
-        const style = getComputedStyle(document.documentElement);
-        const read = (node) => getComputedStyle(node).backgroundColor;
-        const probe = document.createElement("div");
-        probe.style.background = style.getPropertyValue("--selected-fill");
-        document.body.append(probe);
-        const expected = read(probe);
-        probe.remove();
-        return [read(document.querySelector("#new-conversation")), expected];
-      });
-      expect(button, theme).toBe(row);
+      await expect(startAction).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(startAction).toHaveCSS("border-top-width", "1px");
+      await expect(startAction).toHaveCSS("border-radius", "9px");
     }
+    await page.locator("#recent-conversations button").first().click();
+    await expect(startAction).not.toHaveAttribute("aria-current");
   } finally {
     await dashboard.stop();
   }

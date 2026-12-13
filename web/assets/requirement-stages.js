@@ -158,30 +158,33 @@ export function requirementTabCounts(inputs = []) {
   return counts;
 }
 
-function roleAgent(roles, role) {
-  const entry = (Array.isArray(roles) ? roles : []).find((candidate) => candidate?.role === role);
-  return entry?.agentId;
-}
-
-function executorLabel(input) {
-  const live = (input.agents || []).filter(
+/** A task may contain several developments. Only use live calls bound to this one. */
+function liveAgents(input, role) {
+  const id = input.development?.developmentId;
+  if (!id) return [];
+  return (input.agents || []).filter(
     (agent) =>
-      input.development?.developmentId &&
-      agent.developmentId === input.development.developmentId &&
-      agent.role === "executor" &&
-      agent.status === "running"
+      agent.developmentId === id && agent.role === role && agent.status === "running" && agent.agentId
   );
-  const executors = new Set(live.map((agent) => agent.agentId).filter(Boolean));
-  if (executors.size) return `Executor ${[...executors].map(agentDisplayName).join("、")}`;
-  const agentId = roleAgent(input.roles, "executor");
-  if (agentId) return `Executor ${agentDisplayName(agentId)}`;
-  // Before a delegated Executor is recorded, the session's own Main does the work.
-  return input.development ? "Main" : "";
 }
 
-function reviewerLabel(input) {
-  const review = lastReview(input.reviews);
-  const agentId = roleAgent(input.roles, "reviewer") ?? review?.reviewer?.agentId;
+function executorIds(input) {
+  const live = liveAgents(input, "executor");
+  const recorded = (input.roles || []).filter((entry) => entry.role === "executor" && entry.agentId);
+  // Delivery roles keep the queue's lease state. Task progress calls the same state "running".
+  const active = live.length ? live : recorded.filter((entry) => entry.state === "leased");
+  if (active.length) return [...new Set(active.map((entry) => entry.agentId))];
+  if (recorded.length) return [recorded[0].agentId];
+  return input.development ? ["main"] : [];
+}
+
+function executorLabel(ids) {
+  if (!ids.length) return "";
+  if (ids[0] === "main") return "Main";
+  return `Executor ${ids.map(agentDisplayName).join("、")}`;
+}
+
+function reviewerLabel(input, agentId) {
   if (agentId) return `Reviewer ${agentDisplayName(agentId)}`;
   return input.plan?.channel === "self" ? "Main 自检" : "";
 }
@@ -198,12 +201,13 @@ export function requirementSteps(input = {}) {
   const development = input.development;
   const review = lastReview(input.reviews);
   const merged = mergedOperation(input.merges);
-  const reviewed = review?.state === "passed";
+  // A self-check records the route to merge without a separate review record.
+  const integrated = Boolean(merged) || ["merged", "release", "delivered"].includes(stage);
   const reached = {
     requirement: Boolean(input.requirement) || Boolean(development),
     development: Boolean(development) && stage !== "development",
-    review: reviewed,
-    merge: Boolean(merged) || stage === "merged" || stage === "release" || stage === "delivered",
+    review: integrated || review?.state === "passed" || (stage === "merge" && input.plan?.channel === "self"),
+    merge: integrated,
     delivery: stage === "delivered"
   };
   const currentStep = {
@@ -214,14 +218,19 @@ export function requirementSteps(input = {}) {
     merge: "merge",
     release: "delivery"
   }[stage];
+  const executors = executorIds(input);
+  const reviewer =
+    review?.reviewer?.agentId ??
+    input.roles?.find((entry) => entry.role === "reviewer")?.agentId ??
+    (stage === "review" ? liveAgents(input, "reviewer")[0]?.agentId : undefined);
   const meta = {
     requirement: input.requirement ? `v${input.requirement.revision}` : "",
-    development: executorLabel(input),
-    review: reviewerLabel(input),
+    development: executorLabel(executors),
+    review: reviewerLabel(input, reviewer),
     merge: merged?.targetBranch ?? input.delivery?.targetBranch ?? development?.baseline?.branch ?? "",
     delivery: ""
   };
-  return STEPS.filter((step) => step.id !== "review" || review).map((step) => {
+  return STEPS.map((step) => {
     const done = reached[step.id];
     const current = currentStep === step.id;
     return {
@@ -235,6 +244,8 @@ export function requirementSteps(input = {}) {
           : done && !(current && withdrawn)
             ? "done"
             : "pending",
+      ...(step.id === "review" && reviewer ? { agentIds: [reviewer] } : {}),
+      ...(step.id === "development" && executors.length ? { agentIds: executors } : {}),
       meta: meta[step.id]
     };
   });

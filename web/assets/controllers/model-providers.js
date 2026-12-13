@@ -1,11 +1,18 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { createAgentModelMenu } from "./agent-model-menu.js";
 import { createModal } from "../ui/modal.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { PRESET_REGIONS, PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
 import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
-import { capabilityTags, providerDetailMarkup, providerState } from "./model-provider-view.js";
+import { listPage, listSearch, modelMatches } from "../ui/list-page.js";
+import {
+  capabilityTags,
+  modelRowsMarkup,
+  providerDetailMarkup,
+  providerState
+} from "./model-provider-view.js";
 
 export { modelFamily, providerLogo, requestPreview } from "./model-provider-display.js";
 
@@ -15,7 +22,7 @@ const LEVELS = ["off", "low", "medium", "high", "xhigh", "max"];
  * Model providers.
  *
  * Providers hold an address, a wire format and a key, and offer models. Which
- * model Main and each Agent use is chosen on the Agent page. Keys are
+ * model a role defaults to is shared with the Agent page. Keys are
  * submitted once and never read back.
  */
 export function installModelProviders({
@@ -30,6 +37,9 @@ export function installModelProviders({
   let snapshot;
   let selectedId = "";
   let query = "";
+  let availability = "all";
+  const directory = { page: 0 };
+  let configured = { page: 0, query: "", provider: null };
   let busy = false;
   /** Unsaved account fields per provider id, kept per backend so a switch never mixes them. */
   const backendDrafts = new Map();
@@ -41,14 +51,28 @@ export function installModelProviders({
 
   panel.innerHTML = `
     <div class="model-settings-head">
-      <h1 class="settings-page-title">${ui("模型")}</h1>
+      <div class="model-title"><h1 class="settings-page-title">${ui("模型")}</h1>
+        <p>${ui("选择服务商，设置不同角色的默认模型")}</p></div>
+      <span class="settings-row-spacer"></span><button type="button" class="app-button is-primary" data-provider-add hidden>${icon("plus")}${ui("添加供应商")}</button>
     </div>
     <p class="model-settings-notice" data-model-notice role="alert" hidden></p>
     <div class="provider-layout" data-model-view="providers">
       <aside class="provider-list">
-        <label class="provider-search">${icon("search")}<input type="search" data-provider-search placeholder="${esc(ui("搜索供应商"))}" aria-label="${esc(ui("搜索供应商"))}"></label>
+        <label class="provider-search">${icon("search")}<input type="search" data-provider-search placeholder="${esc(ui("搜索模型或供应商"))}" aria-label="${esc(ui("搜索供应商"))}"></label>
+        <div class="skill-filters" data-provider-filters hidden>
+          ${[
+            ["all", "全部"],
+            ["on", "已启用"],
+            ["off", "已停用"]
+          ]
+            .map(
+              ([value, label]) =>
+                `<button class="skill-filter" type="button" data-availability="${value}" aria-pressed="${value === "all"}">${ui(label)}</button>`
+            )
+            .join("")}
+        </div>
         <div class="provider-items" data-provider-items></div>
-        <button type="button" class="provider-add" data-provider-add>${icon("plus")}<span>${ui("添加供应商")}</span></button>
+        <div data-directory-pages></div>
       </aside>
       <div class="provider-detail" data-provider-detail></div>
     </div>`;
@@ -71,11 +95,23 @@ export function installModelProviders({
   /* ------------------------------------------------------------ provider list */
 
   const renderList = () => {
-    const items = providers().filter((provider) =>
-      `${provider.name} ${provider.baseUrl}`.toLowerCase().includes(query.toLowerCase())
+    const term = query.trim().toLowerCase();
+    const filters = $("[data-provider-filters]");
+    filters.hidden = providers().length < 2;
+    if (filters.hidden) availability = "all";
+    for (const button of filters.querySelectorAll("button"))
+      button.setAttribute("aria-pressed", String(button.dataset.availability === availability));
+    const items = providers().filter(
+      (provider) =>
+        (availability === "all" || provider.enabled === (availability === "on")) &&
+        (!term ||
+          `${provider.name} ${provider.baseUrl}`.toLowerCase().includes(term) ||
+          provider.models.some((model) => modelMatches(model, term)))
     );
-    list.innerHTML = items.length
-      ? items
+    const { rows, pager } = listPage(items, directory);
+    $("[data-directory-pages]").innerHTML = pager;
+    list.innerHTML = rows.length
+      ? rows
           .map((provider) => {
             const state = providerState(provider);
             const meta = !provider.enabled
@@ -86,8 +122,8 @@ export function installModelProviders({
                   ? ui`${provider.models.length} 个模型`
                   : ui("未添加模型");
             return `<button type="button" class="provider-item" data-provider-id="${esc(provider.id)}" aria-current="${provider.id === selectedId}">
-              ${providerLogo(provider, 28)}
-              <span class="provider-item-text"><span class="provider-item-name">${esc(provider.name)}</span><span class="provider-item-meta">${esc(meta)}</span></span>
+              ${providerLogo(provider, 18)}
+              <span class="provider-item-text"><span class="provider-item-name">${esc(provider.name)}</span><span class="provider-item-meta" title="${esc(meta)}">${state === "ok" ? `<span>${provider.models.length}</span><span class="sr-only">${ui(" 个模型")}</span>` : esc(meta)}</span></span>
               <span class="provider-dot is-${state}" aria-hidden="true"></span>
             </button>`;
           })
@@ -102,10 +138,81 @@ export function installModelProviders({
   const dirty = (provider) => Object.keys(draftOf(provider)).length > 0;
 
   const checking = new Set();
+  let expandedConnection;
+  let roleChoice;
+  const usableModels = () =>
+    providers()
+      .filter((item) => item.configured && item.enabled)
+      .flatMap((provider) =>
+        provider.models.map((model) => ({
+          provider,
+          profile: model.profileId,
+          model: model.id,
+          name: model.name || model.id,
+          levels: model.levels
+        }))
+      );
+  const roleMenu = createAgentModelMenu({
+    currentDraft: () => (roleChoice?.backend === identity() && !panel.hidden ? roleChoice : undefined),
+    models: usableModels,
+    modelFallback: () => (roleChoice?.role === "main" ? ui("第一个可用模型") : ui("沿用 Main 的模型")),
+    focusTrigger: () =>
+      detail.querySelector(`[data-role-model="${roleChoice?.role}"]`)?.focus({ preventScroll: true }),
+    onPick(profileId) {
+      const { role, backend } = roleChoice;
+      if ((roleChoice.profileId || "") === profileId || busy) return;
+      // The builtin endpoint replaces the full binding. Read the current
+      // record before changing one field so a prompt or tool grant survives.
+      void run(async () => {
+        const latest = await request("GET");
+        const entry = latest.modelRoles?.roles.find((item) => item.role === role);
+        if (!entry || backend !== identity()) throw new Error(ui("后端已切换，请重新打开设置后重试"));
+        const settings = { ...entry.host };
+        if (profileId) settings.profileId = profileId;
+        else delete settings.profileId;
+        const levels = latest.providers
+          .flatMap((item) => item.models)
+          .find((model) => model.profileId === profileId)?.levels;
+        if (settings.thinkingLevel && levels && !levels.includes(settings.thinkingLevel))
+          delete settings.thinkingLevel;
+        await post("/api/agents/builtin", { target: { scope: "global" }, name: role, settings });
+      }, ui("已保存")).then(() => {
+        if (!panel.hidden && backend === identity() && document.activeElement === document.body)
+          detail.querySelector(`[data-role-model="${role}"]`)?.focus({ preventScroll: true });
+      });
+    }
+  });
   const checkKey = () => JSON.stringify([identity(), selectedId]);
+  const renderModels = () => {
+    const provider = selected();
+    if (!provider) return;
+    const term = configured.query.trim().toLowerCase();
+    const items = term ? provider.models.filter((model) => modelMatches(model, term)) : provider.models;
+    const { rows, pager } = listPage(items, configured, 6);
+    detail.querySelector("[data-configured-models]").innerHTML =
+      modelRowsMarkup(provider, rows, managed() || busy) + pager;
+  };
   const renderDetail = () => {
     const provider = selected();
-    detail.innerHTML = providerDetailMarkup(provider, provider && draftOf(provider), managed() || busy);
+    const empty = !provider;
+    panel.classList.toggle("is-empty", empty);
+    panel.querySelector(".provider-list").hidden = empty;
+    panel.querySelector(".model-settings-head [data-provider-add]").hidden = empty;
+    const editing =
+      provider && (expandedConnection === checkKey() || dirty(provider) || !provider.configured);
+    detail.innerHTML = providerDetailMarkup(
+      provider,
+      provider && draftOf(provider),
+      managed() || busy,
+      snapshot,
+      Boolean(editing)
+    );
+    if (provider) {
+      if (configured.provider !== checkKey()) configured = { provider: checkKey(), page: 0, query: "" };
+      if (provider.models.length || configured.query)
+        detail.querySelector("[data-configured-search]").innerHTML = listSearch("搜索模型", configured.query);
+      renderModels();
+    }
     if (checking.has(checkKey())) {
       const button = detail.querySelector("[data-provider-check]");
       if (button) button.disabled = true;
@@ -182,7 +289,7 @@ export function installModelProviders({
     backdrop.className = "modal-backdrop provider-dialog-backdrop";
     backdrop.hidden = true;
     backdrop.innerHTML = `<section class="modal-card provider-dialog ${className}" role="dialog" aria-modal="true" aria-label="${esc(label)}">
-      <header class="provider-dialog-head"><div class="provider-dialog-heading"><h2>${esc(label)}</h2><p class="provider-dialog-sub" data-dialog-sub hidden></p></div><button type="button" class="settings-icon-button" data-dialog-close aria-label="${esc(ui("关闭"))}">${icon("close")}</button></header>
+      <header class="provider-dialog-head"><span class="dialog-mark">${icon(className === "is-add" ? "plug" : "cpu")}</span><div class="provider-dialog-heading"><h2>${esc(label)}</h2><p class="provider-dialog-sub" data-dialog-sub hidden></p></div><button type="button" class="settings-icon-button" data-dialog-close aria-label="${esc(ui("关闭"))}">${icon("close")}</button></header>
       <div class="provider-dialog-body" data-dialog-body></div>
       <footer class="provider-dialog-foot" data-dialog-foot></footer>
     </section>`;
@@ -206,7 +313,6 @@ export function installModelProviders({
         return () => owner === current && current?.();
       },
       close: modal.close,
-      title: (text) => (backdrop.querySelector(".provider-dialog-head h2").textContent = text),
       subtitle(text) {
         const sub = backdrop.querySelector("[data-dialog-sub]");
         sub.textContent = text;
@@ -223,8 +329,13 @@ export function installModelProviders({
   const renderAdd = () => {
     const preset = presetById(addPreset);
     const custom = !preset;
+    addDialog.subtitle(ui("连接模型服务"));
     addDialog.body.innerHTML = `
-      <p class="provider-dialog-lead">${ui("预置供应商会自动填好 API 地址和接口格式，只需填写 API Key；其他兼容 OpenAI 或 Anthropic 接口的服务选「自定义」。")}</p>
+      <div class="provider-field">
+        <span class="provider-field-label">${ui("选择供应商")}</span>
+        <details class="provider-presets">
+          <summary data-preset-trigger>${preset ? providerLogo({ preset: preset.id, name: preset.name }, 20) : icon("plus")}${preset ? esc(ui(preset.name)) : ui("自定义")}${icon("chevron-down")}</summary>
+          <div class="preset-options">
       ${PRESET_REGIONS.map(
         ([region, label]) =>
           `<div class="preset-section"><h3>${esc(ui(label))}</h3><div class="preset-grid">${PROVIDER_PRESETS.filter(
@@ -240,6 +351,9 @@ export function installModelProviders({
               : ""
           }</div></div>`
       ).join("")}
+          </div>
+        </details>
+      </div>
       <div class="provider-dialog-fields">
         ${
           custom
@@ -255,15 +369,30 @@ export function installModelProviders({
                  .join("")}</div></div>`
             : ""
         }
-        <label class="provider-field"><span class="provider-field-label">API Key</span><span class="provider-input"><input data-add="apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(preset?.apiKey || "")}" placeholder="${esc(ui("填写 API Key"))}"></span>
-          ${preset?.keyUrl ? `<small><a href="${esc(preset.keyUrl)}" target="_blank" rel="noreferrer">${esc(ui`前往 ${ui(preset.name)} 获取 API Key`)} ↗</a></small>` : ""}</label>
-        ${preset ? `<small class="provider-preview">${esc(ui`API 地址：${preset.baseUrl}`)} · ${esc(API_LABELS[preset.api])}</small>` : ""}
+        <div class="provider-field"><label class="provider-field-label" for="add-provider-key">API Key</label><span class="provider-input"><input id="add-provider-key" data-add="apiKey" type="password" autocomplete="off" spellcheck="false" value="${esc(preset?.apiKey || "")}" placeholder="${esc(ui("填写 API Key"))}"><button type="button" class="provider-input-icon" data-toggle-key aria-pressed="false" aria-label="${esc(ui("显示或隐藏 API Key"))}">${icon("eye")}</button></span>
+          ${preset?.keyUrl ? `<small><a href="${esc(preset.keyUrl)}" target="_blank" rel="noreferrer">${esc(ui`前往 ${ui(preset.name)} 获取 API Key`)} ↗</a></small>` : ""}</div>
+        ${
+          preset
+            ? `<label class="provider-field"><span class="provider-field-label">${ui("API 地址")}</span>
+        <span class="provider-input provider-endpoint">${icon("globe")}<input type="url" readonly value="${esc(preset.baseUrl)}"></span>
+        <small class="provider-format">${esc(API_LABELS[preset.api])}</small></label>`
+            : ""
+        }
       </div>`;
     addDialog.foot.innerHTML = `<span data-add-error class="provider-dialog-error" role="alert"></span><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-add-cancel>${ui("取消")}</button>
       <button type="button" class="app-button is-primary" data-add-submit>${ui("添加并获取模型")}</button>`;
   };
   addDialog.backdrop.addEventListener("click", async (event) => {
+    const toggle = event.target.closest("[data-toggle-key]");
+    if (toggle) {
+      const key = addDialog.body.querySelector('[data-add="apiKey"]');
+      const reveal = key.type === "password";
+      key.type = reveal ? "text" : "password";
+      toggle.setAttribute("aria-pressed", String(reveal));
+      toggle.innerHTML = icon(reveal ? "eye-off" : "eye");
+      return;
+    }
     const presetButton = event.target.closest("[data-add-preset]");
     if (presetButton) {
       addPreset = presetButton.dataset.addPreset;
@@ -309,6 +438,10 @@ export function installModelProviders({
       pending(false);
       apply(next);
       selectedId = providers().find((provider) => !before.has(provider.id))?.id || selectedId;
+      query = "";
+      availability = "all";
+      $("[data-provider-search]").value = "";
+      directory.page = Math.floor(providers().findIndex((p) => p.id === selectedId) / 10);
       render();
       addDialog.close();
       onSaved?.();
@@ -333,18 +466,32 @@ export function installModelProviders({
   let listingLoading = false;
   let picked = new Set();
   let filter = { text: "", kind: "all" };
+  const paintPicked = () => {
+    fetchDialog.foot.querySelector("[data-fetch-count]").textContent = picked.size
+      ? ui`新选 ${picked.size} 个模型`
+      : "";
+    const submit = fetchDialog.foot.querySelector("[data-fetch-submit]");
+    submit.disabled = !picked.size || busy;
+    submit.textContent = picked.size ? ui`加入 ${picked.size} 个模型` : ui("加入模型");
+  };
   const renderFetch = () => {
     const shown = listing.filter(
       (model) =>
-        model.id.toLowerCase().includes(filter.text.toLowerCase()) &&
+        modelMatches(model, filter.text.trim().toLowerCase()) &&
         (filter.kind === "all" ||
           (filter.kind === "reasoning" && model.reasoning) ||
           (filter.kind === "images" && model.images))
     );
+    const { rows, pager } = listPage(shown, filter, 20);
+    const total = fetchDialog.body.querySelector("[data-fetch-total]");
+    total.hidden = listingLoading || !shown.length;
+    total.textContent = ui`共 ${shown.length} 个`;
+    fetchDialog.body.querySelector("[data-fetch-pages]").innerHTML = pager;
+    fetchDialog.body.querySelector("[data-fetch-list]").scrollTop = 0;
     fetchDialog.body.querySelector("[data-fetch-list]").innerHTML = listingLoading
       ? `<div class="fetch-loading" role="status"><formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner><span>${ui("正在读取模型列表…")}</span></div>`
       : shown.length
-        ? shown
+        ? rows
             .map(
               (model) => `<label class="fetch-item${model.added ? " is-added" : ""}">
               <input type="checkbox" value="${esc(model.id)}"${model.added || picked.has(model.id) ? " checked" : ""}${model.added ? " disabled" : ""}>
@@ -356,12 +503,7 @@ export function installModelProviders({
             )
             .join("")
         : `<p class="provider-empty-list">${listing.length ? ui("没有匹配的模型") : ui("服务商没有返回模型。请检查 API Key 和地址，或关闭后手动添加。")}</p>`;
-    fetchDialog.foot.querySelector("[data-fetch-count]").textContent = picked.size
-      ? ui`新选 ${picked.size} 个模型`
-      : "";
-    const submit = fetchDialog.foot.querySelector("[data-fetch-submit]");
-    submit.disabled = !picked.size || busy;
-    submit.textContent = picked.size ? ui`加入 ${picked.size} 个模型` : ui("加入模型");
+    paintPicked();
   };
   const openFetch = async () => {
     const provider = selected();
@@ -370,9 +512,9 @@ export function installModelProviders({
     listingLoading = true;
     picked = new Set();
     filter = { text: "", kind: "all" };
-    fetchDialog.title(ui`${provider.name} 的可用模型`);
-    fetchDialog.body.innerHTML = `<p class="provider-dialog-lead" data-fetch-lead></p>
-      <div class="fetch-toolbar"><label class="provider-search">${icon("search")}<input type="search" aria-label="${esc(ui("筛选"))}" data-fetch-filter placeholder="${esc(ui("筛选"))}"></label>
+    fetchDialog.subtitle(provider.name);
+    fetchDialog.body.innerHTML = `<small role="alert" data-fetch-lead hidden></small>
+      <div class="fetch-toolbar"><label class="provider-search">${icon("search")}<input type="search" aria-label="${esc(ui("筛选"))}" data-fetch-filter placeholder="${esc(ui("搜索模型"))}"></label>
       <div class="settings-segmented" role="radiogroup">${[
         ["all", ui("全部")],
         ["reasoning", ui("推理")],
@@ -383,7 +525,8 @@ export function installModelProviders({
             `<button type="button" role="radio" data-fetch-kind="${id}" aria-checked="${id === "all"}">${esc(label)}</button>`
         )
         .join("")}</div></div>
-      <div class="fetch-list" data-fetch-list></div>`;
+      <div class="fetch-summary"><span>${ui("模型")}</span><small data-fetch-total></small></div>
+      <div class="fetch-list" data-fetch-list></div><div data-fetch-pages></div>`;
     fetchDialog.foot.innerHTML = `<small data-fetch-count></small><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-fetch-cancel>${ui("取消")}</button>
       <button type="button" class="app-button is-primary" data-fetch-submit disabled>${ui("加入模型")}</button>`;
@@ -393,18 +536,19 @@ export function installModelProviders({
       const result = await post("/api/model-settings/models/list", { id: provider.id });
       if (!current()) return;
       listing = result.models || [];
-      fetchDialog.body.querySelector("[data-fetch-lead]").textContent = listing.length
-        ? ui`从服务商获取到 ${listing.length} 个模型。勾选要加入的模型，已加入的会保留。`
-        : ui("服务商没有返回模型。");
     } catch (error) {
       if (!current()) return;
-      fetchDialog.body.querySelector("[data-fetch-lead]").textContent = errorMessage(error);
+      const lead = fetchDialog.body.querySelector("[data-fetch-lead]");
+      lead.textContent = errorMessage(error);
+      lead.hidden = false;
+      fetchDialog.body.querySelector("[data-fetch-list]").hidden = true;
     }
     listingLoading = false;
     renderFetch();
   };
   fetchDialog.backdrop.addEventListener("input", (event) => {
     if (event.target.matches("[data-fetch-filter]")) {
+      filter.page = 0;
       filter.text = event.target.value;
       renderFetch();
     }
@@ -413,11 +557,20 @@ export function installModelProviders({
     if (event.target.type !== "checkbox") return;
     if (event.target.checked) picked.add(event.target.value);
     else picked.delete(event.target.value);
-    renderFetch();
+    paintPicked();
   });
   fetchDialog.backdrop.addEventListener("click", async (event) => {
+    const next = event.target.closest("[data-list-page]");
+    if (next) {
+      filter.page = Number(next.dataset.listPage);
+      renderFetch();
+      const list = fetchDialog.body.querySelector("[data-fetch-list]");
+      list.querySelector("input:enabled")?.focus({ preventScroll: true });
+      return;
+    }
     const kind = event.target.closest("[data-fetch-kind]");
     if (kind) {
+      filter.page = 0;
       filter.kind = kind.dataset.fetchKind;
       for (const button of fetchDialog.body.querySelectorAll("[data-fetch-kind]"))
         button.setAttribute("aria-checked", String(button === kind));
@@ -500,7 +653,7 @@ export function installModelProviders({
     const provider = selected();
     const model = provider?.models.find((entry) => entry.id === modelId);
     if (!model) return;
-    modelDialog.title(model.id);
+    modelDialog.body.dataset.modelId = model.id;
     // A model saved without `autoLimits` follows the endpoint while a field still holds its default.
     modelAuto = new Set(
       model.autoLimits ?? [
@@ -513,7 +666,7 @@ export function installModelProviders({
     modelSource = "manual";
     modelAutoLevels = LEVELS;
     const chosen = model.reasoningLevels?.length ? model.reasoningLevels : LEVELS;
-    modelDialog.subtitle(provider.name);
+    modelDialog.subtitle(model.name || model.id);
     const autoTag = (field) =>
       `<small class="model-auto" data-auto-tag="${field}" hidden>${icon("sparkles")}${ui("自动")}</small>`;
     const info = (text) =>
@@ -674,7 +827,7 @@ export function installModelProviders({
       .filter((box) => box.checked)
       .map((box) => box.value);
     const entry = {
-      id: modelDialog.backdrop.querySelector(".provider-dialog-head h2").textContent,
+      id: body.dataset.modelId,
       contextWindow: number("contextWindow"),
       mainMaxTokens: number("mainMaxTokens"),
       subagentMaxTokens: number("subagentMaxTokens"),
@@ -711,17 +864,53 @@ export function installModelProviders({
 
   panel.addEventListener("click", (event) => {
     const target = event.target;
+    const filterButton = target.closest("[data-availability]");
+    if (filterButton) {
+      availability = filterButton.dataset.availability;
+      directory.page = 0;
+      return renderList();
+    }
+    const next = target.closest("[data-list-page]");
+    if (next) {
+      if (detail.contains(next)) {
+        configured.page = Number(next.dataset.listPage);
+        renderModels();
+        detail.querySelector("[data-model-settings]")?.focus();
+      } else {
+        directory.page = Number(next.dataset.listPage);
+        renderList();
+        list.scrollTop = 0;
+        list.querySelector("button")?.focus();
+      }
+      return;
+    }
     const item = target.closest("[data-provider-id]");
     if (item) {
       selectedId = item.dataset.providerId;
       renderList();
       return renderDetail();
     }
-    if (target.closest("[data-provider-add]")) return openAdd();
     const quick = target.closest("[data-preset]");
     if (quick) return openAdd(quick.dataset.preset);
+    if (target.closest("[data-provider-add]")) return openAdd();
     const provider = selected();
     if (!provider) return;
+    const roleButton = target.closest("[data-role-model]");
+    if (roleButton) {
+      const role = roleButton.dataset.roleModel;
+      const binding = snapshot.modelRoles.roles.find((item) => item.role === role);
+      roleChoice = { role, backend: identity(), profileId: binding.host?.profileId };
+      roleMenu.toggle(roleButton);
+      return;
+    }
+    const editor = target.closest("[data-edit-provider]");
+    if (editor) {
+      const card = detail.querySelector("#provider-connection");
+      card.hidden = !card.hidden;
+      editor.setAttribute("aria-expanded", String(!card.hidden));
+      expandedConnection = card.hidden ? undefined : checkKey();
+      return;
+    }
     if (target.closest("[data-reveal]")) {
       const input = detail.querySelector('[data-field="apiKey"]');
       input.type = input.type === "password" ? "text" : "password";
@@ -819,8 +1008,14 @@ export function installModelProviders({
   });
   panel.addEventListener("input", (event) => {
     if (event.target.matches("[data-provider-search]")) {
+      directory.page = 0;
       query = event.target.value;
       return renderList();
+    }
+    if (event.target.matches("[data-list-search]")) {
+      configured.query = event.target.value;
+      configured.page = 0;
+      return renderModels();
     }
     const field = event.target.dataset?.field;
     const provider = selected();
@@ -832,6 +1027,8 @@ export function installModelProviders({
     if (Object.keys(next).length) drafts().set(provider.id, next);
     else drafts().delete(provider.id);
     detail.querySelector(".provider-save").hidden = !dirty(provider);
+    if (field === "name" && dirty(provider) && detail.querySelector("#provider-connection").hidden)
+      detail.querySelector("[data-edit-provider]").click();
     if (field === "baseUrl")
       detail.querySelector(".provider-preview").textContent = requestPreview(raw, value(provider, "api"))
         ? ui`请求地址：${requestPreview(raw, value(provider, "api"))}`

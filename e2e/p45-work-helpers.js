@@ -86,7 +86,9 @@ export async function writeHumanQuestion(
  * follows a media-query event a frame after a resize), or null on wider windows.
  */
 export async function sidebarDrawerToggle(page) {
-  if (page.viewportSize().width >= 640) return null;
+  // Electron uses the content view's actual size, without a Playwright viewport.
+  const width = page.viewportSize()?.width ?? (await page.evaluate(() => window.innerWidth));
+  if (width >= 640) return null;
   const toggle = page.locator("#sidebar-toggle");
   await expect(toggle).toHaveAttribute("data-sidebar-mode", "drawer");
   return toggle;

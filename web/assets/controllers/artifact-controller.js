@@ -73,7 +73,9 @@ export function createArtifactController({
       const previous = linePage;
       linePage = value;
       renderArtifactDrawer();
-      drawer.querySelector(".drawer-content").scrollTop = 0;
+      const lines = drawer.querySelector(".drawer-change-main");
+      if (lines) lines.scrollIntoView({ block: "start" });
+      else drawer.querySelector(".drawer-content").scrollTop = 0;
       const next = drawer.querySelector(
         `[data-line-page="${linePage + Math.sign(linePage - previous)}"]:not(:disabled)`
       );
@@ -85,7 +87,7 @@ export function createArtifactController({
     },
     closeTab,
     selectChange(path, drawer) {
-      drawerFile = path;
+      drawerFile = selectedFile() === path ? null : path;
       renderArtifactDrawer();
       drawer.querySelector(`[data-change-select="${CSS.escape(path)}"]`)?.focus();
     },
@@ -122,6 +124,21 @@ export function createArtifactController({
     retryFile(file) {
       file.cache.delete(file.key);
       renderArtifactDrawer();
+    },
+    async copyChange() {
+      try {
+        const { diff } = await changeRequest();
+        const copied = await copyText(diff.patch);
+        showToast(
+          copied
+            ? diff.truncated
+              ? ui("已复制当前预览内容")
+              : ui("文件内容已复制")
+            : ui("当前环境不支持复制")
+        );
+      } catch (error) {
+        showToast(error.message);
+      }
     },
     async copyFile(file) {
       const preview = file.cache.get(file.key);
@@ -445,7 +462,11 @@ export function createArtifactController({
   /** The file the whole-change tab shows. */
   function selectedFile() {
     const files = changedFiles();
-    return files.find((file) => file.path === drawerFile)?.path ?? files[0]?.path;
+    if (drawerFile === null) return undefined;
+    return (
+      files.find((file) => file.path === drawerFile)?.path ??
+      files.find((file) => !isImagePath(file.path))?.path
+    );
   }
 
   /** The tabs the reader opened that still have something to show, in opening order. */
@@ -647,8 +668,7 @@ export function createArtifactController({
     const cached = file?.cached;
     if (file) loadMedia(file.cache, file.key, file.urls);
     const changePath = tab.kind === "diff" ? selectedFile() : tab.path;
-    const change =
-      isChange && !(tab.kind === "diff" && isImagePath(changePath)) ? loadChangeFile(changePath) : undefined;
+    const change = isChange && changePath ? loadChangeFile(changePath) : undefined;
     const view = tab.kind === "change" ? changeView(tab, change) : undefined;
     const target = openTarget(tab);
     const pdf = cached?.status === "ready" && cached.previewKind === "pdf";
@@ -668,6 +688,7 @@ export function createArtifactController({
       tabs.map((entry) => [entry.id, entry.label]),
       tab.id,
       changePath,
+      isChange ? getDelivery()?.view?.diff?.candidateCommit : undefined,
       change?.key,
       change?.status,
       view,
@@ -686,9 +707,6 @@ export function createArtifactController({
       return;
     }
     const sameTab = drawer.dataset.tab === tab.id;
-    const pickerScroll = sameTab && drawer.querySelector(".drawer-change-files")?.scrollTop;
-    const sameFile = sameTab && drawer.dataset.changePath === changePath;
-    const diffScroll = sameFile && drawer.querySelector(".drawer-change-main")?.scrollTop;
     const focused = sameTab && drawer.contains(document.activeElement) ? document.activeElement : null;
     const control = focused?.getAttributeNames().find((name) => name.startsWith("data-"));
     drawer.dataset.changePath = changePath ?? "";
@@ -703,13 +721,13 @@ export function createArtifactController({
     const commit = String(getDelivery()?.view?.diff?.candidateCommit || "").slice(0, 8);
     const title =
       tab.kind === "diff"
-        ? ui("改动")
+        ? [ui("改动"), commit].filter(Boolean).join(" · ")
         : tab.kind === "attachment"
           ? artifact.displayName || tab.label
           : tab.label;
     const meta =
       tab.kind === "diff"
-        ? `${commit ? ui`候选 ${commit} · ` : ""}${ui`${files.length} 个文件`} · +${totalAdds} −${totalDels}`
+        ? ""
         : tab.kind === "change"
           ? [
               tab.path === tab.label ? "" : tab.path,
@@ -730,11 +748,12 @@ export function createArtifactController({
       cached?.status === "ready" &&
       ["office", "download"].includes(cached.previewKind) &&
       drawsOffice(tab.path, file.size);
-    const copyAction = canCopy
-      ? `<button type="button" class="drawer-action is-icon" data-copy-drawer aria-label="${ui(
-          "复制内容"
-        )}" title="${ui("复制内容")}">${icon("copy")}</button>`
-      : "";
+    const copyAction =
+      tab.kind === "diff" || canCopy
+        ? `<button type="button" class="drawer-action is-icon" data-copy-drawer aria-label="${ui(
+            "复制内容"
+          )}" title="${ui("复制内容")}">${icon("copy")}</button>`
+        : "";
     const downloadAction = isChange
       ? `<button type="button" class="drawer-action is-icon" data-download-diff aria-label="${ui(
           "下载"
@@ -745,7 +764,7 @@ export function createArtifactController({
           )}" aria-label="${ui("下载")}" title="${ui("下载")}">${icon("download")}</a>`
         : "";
     let content;
-    if (tab.kind === "diff") content = renderWholeChange(files, change);
+    if (tab.kind === "diff") content = renderWholeChange(files, change, totalAdds, totalDels);
     else if (tab.kind === "change") content = renderChangeTab(tab, change);
     else if (tab.kind === "choose") content = renderChoices();
     else if (!cached || cached.status === "loading")
@@ -778,7 +797,7 @@ export function createArtifactController({
       : "";
     drawer.hidden = false;
     drawer.innerHTML = `<header class="artifact-drawer-head">${icon(
-      isChange ? "git-commit" : "file"
+      isChange ? "git-branch" : "file"
     )}<div class="artifact-drawer-title"><strong>${esc(title)}</strong><span>${esc(
       meta
     )}</span></div><span class="rp-spacer"></span><div class="drawer-actions">${openWith.markup(
@@ -786,7 +805,7 @@ export function createArtifactController({
       target
     )}${copyAction}${downloadAction}<button type="button" class="drawer-close" data-close-drawer aria-label="${ui(
       "关闭预览"
-    )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><nav class="drawer-tabs" role="tablist" aria-label="${ui(
+    )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><nav class="drawer-tabs" ${tabs.length === 1 ? "hidden" : ""} role="tablist" aria-label="${ui(
       "预览内容"
     )}">${tabs
       .map(
@@ -805,10 +824,6 @@ export function createArtifactController({
       pdf ? "is-pdf" : ""
     }">${previewNote}${content}</div></div>`;
     drawer.querySelector(".drawer-content").scrollTop = scrollTop;
-    if (pickerScroll && drawer.querySelector(".drawer-change-files"))
-      drawer.querySelector(".drawer-change-files").scrollTop = pickerScroll;
-    if (diffScroll && drawer.querySelector(".drawer-change-main"))
-      drawer.querySelector(".drawer-change-main").scrollTop = diffScroll;
     if (control)
       drawer
         .querySelector("[" + control + '="' + CSS.escape(focused.getAttribute(control)) + '"]:not(:disabled)')
@@ -826,7 +841,8 @@ export function createArtifactController({
   function resetTask(taskId = null) {
     viewerTaskId = taskId;
     drawerOpen = false;
-    drawerTab = drawerFile = drawerLine = drawerTrigger = null;
+    drawerFile = undefined;
+    drawerTab = drawerLine = drawerTrigger = null;
     openFiles = [];
     artifactCache.clear();
     choosing = null;

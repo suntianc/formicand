@@ -13,6 +13,34 @@ import { startDashboard } from "./dashboard-fixture.mjs";
 
 const runtime = (payload) => ({ eventId: "runtime-r-1", type: "runtime_event", runId: "r", payload });
 
+test("criteria receipts retain only a saved development identity in the conversation preview", () => {
+  const identity = {
+    developmentId: "dev",
+    requirementId: "requirement",
+    requirementTitle: "Export",
+    revision: 2
+  };
+  const event = viewRuntimeEvent(
+    runtime({
+      type: "tool_execution_end",
+      toolName: "project_development",
+      toolCallId: "update",
+      result: {
+        content: [{ type: "text", text: ".".repeat(2500) }],
+        details: {
+          development: {
+            ...identity,
+            workspace: { directory: "private-checkout" },
+            baseline: { branch: "private-branch" }
+          }
+        }
+      }
+    })
+  );
+  assert.deepEqual(event.payload.result.details.development, identity);
+  assert.equal(event.payload.detailOmitted, true);
+});
+
 test("the conversation view drops the system prompt and agent_end bodies, nothing else", () => {
   const prompt = "x".repeat(10_000);
   assert.deepEqual(

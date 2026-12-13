@@ -182,7 +182,7 @@ export function requirementDetailMarkup(row, entry, unfolded = new Set()) {
     tags.length
       ? `<div class="rp-tags">${tags.map((value) => `<span class="rp-tag or-tag">${esc(value)}</span>`).join("")}</div>`
       : ""
-  }</div>${phaseMarkup(row.progress)}${factsSection(row)}${ledgerSection(entry)}${criteriaMarkup(
+  }</div>${phaseMarkup(row.progress, row.sessionTaskId)}${factsSection(row)}${ledgerSection(entry)}${criteriaMarkup(
     row.progress.criteria,
     unfolded,
     ' data-or-section="criteria"'

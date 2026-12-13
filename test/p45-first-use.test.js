@@ -10,7 +10,7 @@ function fixture(t, { modelConfigured, projectCount = 0 }) {
   globalThis.window = window;
   globalThis.document = document;
   const $ = (selector) => document.querySelector(selector);
-  const state = { modelConfigured, selected: null };
+  const state = { modelConfigured, selected: null, tasks: [] };
   const calls = [];
   const projects = { count: projectCount };
   const view = createFirstUseView({
@@ -51,6 +51,8 @@ test("a fresh data directory starts on the model step and locks the composer", (
   assert.equal(page.view.active(), true);
   assert.equal(page.view.blocksSending(), true);
   page.view.sync();
+  assert.ok(page.$("#app-layout").classList.contains("is-onboarding"));
+  assert.ok(page.$("#conversation-pane").classList.contains("is-guided"));
   assert.equal(page.$("#composer-input").placeholder, "连接模型并添加项目后即可开始…");
 
   stepOf("model").querySelector("button").click();
@@ -109,6 +111,8 @@ test("the composer returns to its own placeholder after the guide leaves", (t) =
   page.state.modelConfigured = true;
   page.projects.count = 1;
   page.view.sync();
+  assert.ok(!page.$("#app-layout").classList.contains("is-onboarding"));
+  assert.ok(!page.$("#conversation-pane").classList.contains("is-guided"));
   assert.equal(page.$("#composer-input").placeholder, "描述需求");
   assert.equal(page.view.blocksSending(), false);
 });

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 
 /** Public synthetic source through the actual MCP protocol, for Web/native conversation acceptance. */
-export async function exaMcpFixture() {
+export async function exaMcpFixture({ fetchPage } = {}) {
   const calls = [];
   const server = createServer(async (req, res) => {
     let raw = "";
@@ -33,7 +33,8 @@ export async function exaMcpFixture() {
             text:
               body.params.name === "web_search_exa"
                 ? "Title: Public paper\nURL: https://example.org/paper\nPublished: 2026-10-01\nHighlights:\nSearch evidence."
-                : "# Public paper\nURL: https://example.org/paper\n\nFetched source evidence."
+                : (fetchPage?.(body.params.arguments.urls[0]) ??
+                  "# Public paper\nURL: https://example.org/paper\n\nFetched source evidence.")
           }
         ]
       };

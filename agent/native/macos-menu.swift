@@ -330,6 +330,7 @@ let appName = "Formicand Queen"
 final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private var statusItem: NSStatusItem!
   private let popover = NSPopover()
+  private let preferredSize = NSSize(width: 436, height: 748)
   private var webView: WKWebView!
   private let actions = PageActions()
   private var keeper: ServiceKeeper?
@@ -343,13 +344,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let configuration = WKWebViewConfiguration()
     configuration.setURLSchemeHandler(PageHandler(root: pages), forURLScheme: scheme)
     configuration.userContentController.add(actions, name: "agent")
-    webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 560), configuration: configuration)
+    webView = WKWebView(frame: NSRect(origin: .zero, size: preferredSize), configuration: configuration)
     webView.load(URLRequest(url: URL(string: "\(scheme)://app/index.html")!))
 
     let controller = NSViewController()
     controller.view = webView
     popover.contentViewController = controller
-    popover.contentSize = NSSize(width: 420, height: 560)
+    popover.contentSize = preferredSize
     popover.behavior = .transient
     popover.delegate = self
 
@@ -431,6 +432,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private func show() {
     guard let button = statusItem.button else { return }
     NSApp.activate(ignoringOtherApps: true)
+    if let frame = (button.window?.screen ?? NSScreen.main)?.visibleFrame {
+      // Leave room for the popover arrow on a small or scaled display.
+      popover.contentSize = NSSize(width: min(preferredSize.width, frame.width - 16),
+                                   height: min(preferredSize.height, frame.height - 32))
+    }
     popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     webView.evaluateJavaScript("window.agentShown?.()")
   }

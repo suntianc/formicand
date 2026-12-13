@@ -1,3 +1,4 @@
+import { mainAuthor } from "../ui/reply-author.js";
 import { ui } from "../ui/language.js";
 import { outstandingWork } from "../tool-lifecycle.js";
 import { diffBlock } from "../rich-blocks.js";
@@ -100,6 +101,7 @@ function subagentRunState(presentation, detail) {
 export function createConversationActivityView({
   markdown,
   activityContext,
+  answerHeading = mainAuthor(),
   isHistoryOpen,
   isActivityOpen = () => false,
   toolDetailFor
@@ -326,10 +328,17 @@ export function createConversationActivityView({
 
     const renderL1 = () => {
       let processIndex = 0;
+      // A folded history already has an author on the settled reply.
+      let heading = hasFinalAnswer ? "" : answerHeading;
       const segmentMarkup = segments
         .map((segment, segmentIndex) => {
-          if (segment.kind === "answer") return renderAnswerSegment(segment.item);
-          if (segment.kind === "subagents") return renderSubagentGroup(segment, presentations, detail);
+          if (segment.kind === "answer") {
+            const answer = heading + renderAnswerSegment(segment.item);
+            heading = "";
+            return answer;
+          }
+          if (segment.kind === "subagents")
+            return renderSubagentGroup(segment, presentations, detail, taskId);
           const currentProcessIndex = processIndex++;
           const isLastSegment = segmentIndex === segments.length - 1;
           const segmentKey = `${historyKey}:proc:${currentProcessIndex}`;
@@ -483,6 +492,9 @@ export function createConversationActivityView({
       preview
         ? `<div class="execution-timeline direct-preview">${renderToolStep(preview.call, false, preview.key, taskId, detail, presentations.get(preview.call))}</div>`
         : "";
+    const criteriaRecords = active
+      ? []
+      : calls.flatMap((call) => presentations.get(call)?.criteriaRecord ?? []);
     if (rawL1 || !collapsible) {
       const markup = renderL1();
       const expectedKey =
@@ -494,6 +506,7 @@ export function createConversationActivityView({
       return {
         markup,
         ...(rawL1 && preview ? { previewMarkup } : {}),
+        criteriaRecords,
         hasActivity: true,
         collapsible,
         streamedAnswer,
@@ -510,6 +523,7 @@ export function createConversationActivityView({
       markup: `<details class="execution-history" data-task="${esc(taskId)}" data-history-key="${esc(historyKey)}"${l0Open ? " open" : ""}><summary aria-label="${esc(heading)}"><strong>${esc(heading)}</strong><span class="history-chevron" aria-hidden="true">${icon("chevron-down")}</span></summary>${body}</details>${!l0Open ? previewMarkup() : ""}${!l0Open && !stoppedRow ? endNotice : ""}`,
       hasActivity: true,
       collapsible: true,
+      criteriaRecords,
       streamedAnswer,
       persistedAnswerMatches,
       settled
@@ -528,7 +542,7 @@ export function createConversationActivityView({
   /** The Subagents one step sent out: a header row, then one line each saying who
    * took which task and where it stands. Main reports what they found; the work
    * sidebar shows who is still running and for how long. */
-  function renderSubagentGroup(group, presentations, detail) {
+  function renderSubagentGroup(group, presentations, detail, taskId) {
     const rows = group.items.map((item) => {
       const presentation = presentations.get(item.call);
       const agent = presentation.agent;
@@ -548,7 +562,8 @@ export function createConversationActivityView({
                   : presentation.statusLabel === "协作排队中"
                     ? ui("排队中")
                     : ui("运行中");
-      const mark = agentAvatar(agent.agentId) || '<span class="tool-status-dot" aria-hidden="true"></span>';
+      const mark =
+        agentAvatar(agent.agentId, taskId) || '<span class="tool-status-dot" aria-hidden="true"></span>';
       return `<div class="subagent-step is-${finished ? "done" : status === "failed" ? "failed" : running ? "running" : "waiting"}" data-view-key="${esc(item.key)}"><div class="activity-step-head">${mark}<span class="tool-action"><strong>${esc(agent.name)}</strong><span class="subagent-role-tag">${esc(agent.role)}</span>${agent.task ? `<span class="tool-subject" title="${esc(agent.task)}">${esc(agent.task)}</span>` : ""}</span><span class="subagent-status">${esc(statusText)}</span></div></div>`;
     });
     return `<div class="activity-step subagent-group" data-view-key="${esc(group.key)}">${rows.join("")}</div>`;

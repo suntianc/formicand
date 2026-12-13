@@ -1,0 +1,171 @@
+{
+  "state": {
+    "period": "12 月"
+  },
+  "computed": {
+    "amount": "period === '12 月' ? 8240 : 7800"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "支出分布",
+      "children": [
+        {
+          "type": "select",
+          "label": "账期",
+          "bind": "period",
+          "options": [
+            {
+              "value": "11 月",
+              "label": "11 月"
+            },
+            {
+              "value": "12 月",
+              "label": "12 月"
+            }
+          ],
+          "style": "segmented"
+        },
+        {
+          "type": "chart",
+          "spec": {
+            "data": {
+              "values": [
+                {
+                  "category": "住房",
+                  "dec": 39,
+                  "nov": 35
+                },
+                {
+                  "category": "餐饮",
+                  "dec": 25,
+                  "nov": 27
+                },
+                {
+                  "category": "交通",
+                  "dec": 15,
+                  "nov": 20
+                },
+                {
+                  "category": "娱乐",
+                  "dec": 12,
+                  "nov": 10
+                },
+                {
+                  "category": "其他",
+                  "dec": 9,
+                  "nov": 8
+                }
+              ]
+            },
+            "transform": [
+              {
+                "calculate": "period === '12 月' ? datum.dec : datum.nov",
+                "as": "share"
+              },
+              {
+                "calculate": "datum.category + '        ' + datum.share + '%'",
+                "as": "categoryLabel"
+              }
+            ],
+            "layer": [
+              {
+                "mark": {
+                  "type": "arc",
+                  "innerRadius": 94,
+                  "cornerRadius": 3,
+                  "padAngle": 0.025
+                },
+                "encoding": {
+                  "theta": {
+                    "field": "share",
+                    "type": "quantitative"
+                  },
+                  "color": {
+                    "field": "categoryLabel",
+                    "type": "nominal",
+                    "sort": null,
+                    "legend": {
+                      "labelLimit": 155
+                    }
+                  },
+                  "tooltip": [
+                    {
+                      "field": "category",
+                      "title": "分类"
+                    },
+                    {
+                      "field": "share",
+                      "title": "占比 (%)"
+                    }
+                  ],
+                  "order": {
+                    "field": "share",
+                    "type": "quantitative",
+                    "sort": "descending"
+                  }
+                }
+              },
+              {
+                "data": {
+                  "values": [{}]
+                },
+                "transform": [
+                  {
+                    "calculate": "'¥' + format(amount, ',.0f')",
+                    "as": "total"
+                  }
+                ],
+                "mark": {
+                  "type": "text",
+                  "fontWeight": 700,
+                  "fontSize": 27,
+                  "dy": -10,
+                  "tooltip": false
+                },
+                "encoding": {
+                  "text": {
+                    "field": "total"
+                  }
+                }
+              },
+              {
+                "data": {
+                  "values": [{}]
+                },
+                "mark": {
+                  "type": "text",
+                  "fontSize": 13,
+                  "dy": 21,
+                  "tooltip": false
+                },
+                "encoding": {
+                  "text": {
+                    "value": "本月合计"
+                  }
+                }
+              }
+            ]
+          },
+          "height": 246
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "查看分类明细",
+              "send": "请展开 {{period}} 支出分类明细。"
+            },
+            {
+              "type": "metric",
+              "label": "住房与餐饮占比",
+              "value": "period === '12 月' ? 64 : 62",
+              "unit": "%"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

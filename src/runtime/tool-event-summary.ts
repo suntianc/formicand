@@ -139,6 +139,28 @@ function collectSummaryDetails(result: unknown): Record<string, unknown> {
         }
         continue;
       }
+      // A saved criteria change belongs to the reply that made it. Keep
+      // just its identity, never the checkout, baseline or full tool output.
+      if (key === "development" && allowExtraScalars && isRecord(value)) {
+        const { developmentId, requirementId, requirementTitle, revision } = value;
+        if (
+          typeof developmentId === "string" &&
+          developmentId.length <= 160 &&
+          typeof requirementId === "string" &&
+          requirementId.length <= 160 &&
+          typeof requirementTitle === "string" &&
+          typeof revision === "number" &&
+          Number.isSafeInteger(revision)
+        ) {
+          summary.development = {
+            developmentId,
+            requirementId,
+            requirementTitle: clipText(requirementTitle, 160),
+            revision
+          };
+        }
+        continue;
+      }
       if (key === "direct" && allowExtraScalars && isRecord(value) && Array.isArray(value.files)) {
         const checks = Array.isArray(value.checks) ? value.checks.filter(isRecord) : [];
         summary.direct = {

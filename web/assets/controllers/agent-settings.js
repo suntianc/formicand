@@ -70,6 +70,7 @@ export function createAgentSettings({
 
   panel.innerHTML = ui`<div class="skill-head">
       <h1 class="settings-page-title">Agent</h1>
+      <button type="button" class="agent-directory-toggle" data-agent-directory aria-expanded="false" aria-controls="agent-catalog">${icon("chevrons-up-down")}<span>管理 Agent</span></button>
       <div class="settings-segmented" role="radiogroup" aria-label="范围" data-agent-scope>
         <button type="button" role="radio" data-agent-scope-value="global" aria-checked="true">全局</button>
         <button type="button" role="radio" data-agent-scope-value="project" aria-checked="false">项目</button>
@@ -78,8 +79,9 @@ export function createAgentSettings({
       ${askMain ? `<button class="app-button is-secondary" type="button" data-agent-ask>${icon("sparkles")}<span>${ui("让 Main 帮我写")}</span></button>` : ""}
       <button class="app-button is-primary skill-add" type="button" data-agent-new>${icon("plus")}<span>新建</span></button>
     </div>
+    <p class="agent-intro">定义子助手的权限与可访问范围</p>
     <div class="skill-body">
-      <div class="skill-list-pane">
+      <div class="skill-list-pane" id="agent-catalog">
         <div class="settings-project" data-agent-project hidden>
           <label class="settings-project-picker">
             ${icon("folder")}
@@ -103,6 +105,14 @@ export function createAgentSettings({
     </div>`;
 
   const $ = (selector) => panel.querySelector(selector);
+
+  function showCatalog(open) {
+    panel.classList.toggle("is-browsing", open);
+    $("[data-agent-directory]").setAttribute("aria-expanded", String(open));
+  }
+  $("[data-agent-directory]").addEventListener("click", () => {
+    showCatalog(!panel.classList.contains("is-browsing"));
+  });
 
   /* ---------------------------------------------------------------- data */
 
@@ -345,6 +355,7 @@ export function createAgentSettings({
     const detail = $("[data-agent-detail]");
     const agent = view.selected === NEW ? undefined : selectedAgent();
     if (!agent && view.selected !== NEW) {
+      if (!view.loading) showCatalog(true);
       detail.innerHTML = "";
       return;
     }
@@ -370,6 +381,10 @@ export function createAgentSettings({
   }
 
   function render() {
+    $(".agent-intro").textContent =
+      view.scope === "project"
+        ? ui`项目 · ${view.data.project?.projectName ?? ""}`
+        : ui("定义子助手的权限与可访问范围");
     for (const button of panel.querySelectorAll("[data-agent-scope-value]"))
       button.setAttribute("aria-checked", String(button.dataset.agentScopeValue === view.scope));
     $("[data-agent-new]").disabled = view.scope === "project" && view.data.project?.trust !== "trusted";
@@ -584,6 +599,7 @@ export function createAgentSettings({
     render();
   });
   $("[data-agent-new]").addEventListener("click", () => {
+    showCatalog(true);
     view.selected = NEW;
     startDraft();
     render();
@@ -594,6 +610,7 @@ export function createAgentSettings({
   detail.addEventListener("click", async (event) => {
     const agent = selectedAgent();
     if (event.target.closest("[data-agent-copy]") && agent?.definition) {
+      showCatalog(true);
       startDraft(agent);
       view.draft.name = `${agent.name}-copy`;
       delete view.draft.enabled;
@@ -711,6 +728,7 @@ export function createAgentSettings({
     refresh: load,
     /** Open a definition Main proposed, to finish it here instead of in the conversation. */
     openProposal(proposal) {
+      showCatalog(true);
       view.scope = proposal.scope;
       if (proposal.scope === "project") {
         const project = projects().find((entry) => proposal.path.startsWith(`${entry.projectDirectory}/`));

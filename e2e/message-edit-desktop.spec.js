@@ -1,6 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
-import { endAgentProcesses } from "../test/dashboard-fixture.mjs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -39,6 +38,7 @@ test("native edit restores an attachment-only message and survives relaunch with
   };
   try {
     let page = await launch();
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await addProviderThroughUi(page, {
       baseUrl: provider.baseUrl,
@@ -48,7 +48,7 @@ test("native edit restores an attachment-only message and survives relaunch with
     await expect(await checkProvider(page)).toContainText("连接通过");
     await leaveSettings(page);
     // Saving applies the provider in place; the window keeps its origin.
-    await expect(page.locator(".model-select")).toContainText("native-edit-fixture");
+    await expect(page.locator("#model-select")).toContainText("native-edit-fixture");
     await page.locator("#new-project").click();
     await page.locator("#add-project-name").fill("修改重发验收");
     await page.locator("#add-project-directory").fill(root);
@@ -109,7 +109,9 @@ test("native edit restores an attachment-only message and survives relaunch with
     expect(actual).toContain("NATIVE_EDITED_MESSAGE");
     expect(actual).toContain("native.txt");
     expect(actual).not.toContain("NATIVE_OLD_ANSWER");
-    await page.locator(".composer").screenshot({ path: testInfo.outputPath("native-composer.png") });
+    await page
+      .locator("#conversation-pane .composer")
+      .screenshot({ path: testInfo.outputPath("native-composer.png") });
     await page.locator("#new-conversation").click();
     await page.locator("#composer-input").fill("NATIVE_STOP_QUESTION");
     await page.locator("#send-button").click();
@@ -148,9 +150,6 @@ test("native edit restores an attachment-only message and survives relaunch with
     // The backend outlives the window by design; stop this test's own (#35), found
     // under the desktop data root (FORMICAND_DESKTOP_DATA), not FORMICAND_HOME.
     await stopNativeBackend(root);
-    // A resident Main outlives its backend the same way, so this test ends the
-    // process groups it started, by the identity each recorded at launch.
-    await endAgentProcesses(join(root, "workspace"));
     const backendLog = await readFile(join(root, "logs", "dashboard.log"), "utf8").catch(() => "");
     await writeFile(testInfo.outputPath("native-backend.log"), backendLog);
     await provider.close();

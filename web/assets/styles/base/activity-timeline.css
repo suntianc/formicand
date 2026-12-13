@@ -75,9 +75,7 @@
   border-radius: 50%;
   color: #c6c6c6;
   background: #202020;
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
 }
 .activity-step {
   position: relative;
@@ -143,10 +141,7 @@
 }
 .activity-preview.mono {
   color: #bcbcbc;
-  font:
-    11px/1.55 "DM Mono",
-    ui-monospace,
-    monospace;
+  font: 11px/1.55 var(--ui-mono);
 }
 .activity-status {
   margin-left: auto;
@@ -200,9 +195,7 @@
 .activity-data-label {
   margin: 10px 0 5px;
   color: #707070;
-  font:
-    10px "DM Mono",
-    monospace;
+  font: 10px var(--ui-mono);
   text-transform: uppercase;
 }
 .activity-step .tool-call-body {
@@ -220,10 +213,7 @@
   border-radius: 7px;
   color: #a7a7a7;
   background: #1e1e1e;
-  font:
-    11px/1.65 "DM Mono",
-    ui-monospace,
-    monospace;
+  font: 11px/1.65 var(--ui-mono);
 }
 .reasoning-short {
   margin: 8px 0 0;
@@ -336,12 +326,7 @@
   border: 0;
   color: #b5b5b5;
   background: transparent;
-  font:
-    12px/1.7 Manrope,
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    sans-serif;
+  font: 12px/1.7 var(--ui-font);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -373,10 +358,7 @@
 }
 .tool-step .activity-step-head strong {
   color: #d0d0d0;
-  font:
-    12px "DM Mono",
-    ui-monospace,
-    monospace;
+  font: 12px var(--ui-mono);
   font-weight: 500;
 }
 .activity-status {

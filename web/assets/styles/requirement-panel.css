@@ -27,24 +27,24 @@ html[data-theme] .agent-pane {
   min-height: 0;
   /* The side padding lives on each part, so the body's scroll area reaches the
      panel's edge and its scrollbar sits there rather than 20px inside it. */
-  padding: 0 0 20px;
+  padding: 0;
 }
 
 .requirement-panel-head {
   display: flex;
-  flex: 0 0 56px;
+  flex: 0 0 46px;
   align-items: center;
   gap: 8px;
-  height: 56px;
-  padding: 0 20px;
+  height: 46px;
+  padding: 4px 19px 0;
 }
 .requirement-panel-head h2 {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: var(--color-text);
-  font-size: 16px;
+  color: var(--color-text-2);
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -84,25 +84,25 @@ html[data-theme] .agent-pane {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  gap: 22px;
+  gap: 20px;
   overflow-y: auto;
   /* The thin scrollbar's own gutter makes up the rest of the right side. */
-  padding: 0 10px 0 20px;
-  scrollbar-gutter: stable;
+  padding: 0 19px 20px;
+  scrollbar-gutter: auto;
 }
 
 .rp-identity {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .rp-title {
   margin: 0;
   overflow: hidden;
   color: var(--color-text);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 28px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -114,11 +114,11 @@ html[data-theme] .agent-pane {
 .rp-tag {
   display: inline-flex;
   align-items: center;
-  height: 21px;
-  padding: 2px 8px;
+  height: 24px;
+  padding: 2px 10px;
   border-radius: 6px;
   color: var(--color-text-2);
-  background: var(--color-surface-3);
+  background: var(--color-raised);
   font-size: 12px;
   line-height: 1;
 }
@@ -134,21 +134,46 @@ html[data-theme] .agent-pane {
 .rp-phase {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 25px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--color-line);
+}
+.rp-status > :is(.agent-avatar, .rp-portraits) {
+  margin-left: 22px;
+}
+.rp-status .agent-avatar {
+  width: 26px;
+  height: 26px;
+}
+.rp-portraits {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.rp-portraits .agent-avatar + .agent-avatar {
+  margin-left: -8px;
+  box-shadow: 0 0 0 2px var(--panel-fill);
+}
+.rp-status[data-tone="current"] .rp-status-label {
+  color: var(--color-action);
+}
+.rp-status[data-tone="settled"] .rp-status-label {
+  color: var(--color-ok);
 }
 .rp-status {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   line-height: 20px;
+  min-height: 26px;
 }
 .rp-status-dot {
-  flex: 0 0 6px;
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--color-review);
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-action);
 }
 .rp-status[data-tone="blocked"] .rp-status-dot,
 .rp-status[data-tone="waiting"] .rp-status-dot {
@@ -167,7 +192,7 @@ html[data-theme] .agent-pane {
 .rp-status-label {
   flex: none;
   color: var(--color-text);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 .rp-status[data-tone="blocked"] .rp-status-label {
@@ -175,7 +200,7 @@ html[data-theme] .agent-pane {
 }
 .rp-status-meta {
   overflow: hidden;
-  color: var(--color-text-3);
+  color: var(--color-text-2);
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -184,7 +209,7 @@ html[data-theme] .agent-pane {
 .rp-stepper {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin: 0;
+  margin: 0 -7px;
   padding: 0;
   list-style: none;
 }
@@ -193,28 +218,28 @@ html[data-theme] .agent-pane {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 /* The segment that leads into this step, from the previous dot's edge to this one's. */
 .rp-step:not(:first-child)::before {
   position: absolute;
-  top: 8.25px;
+  top: 7.5px;
   right: calc(50% + 12px);
   width: calc(100% - 24px);
-  height: 1.5px;
+  height: 1px;
   border-radius: 1px;
   background: var(--color-line-strong);
   content: "";
 }
 .rp-step:not(:first-child):not([data-state="pending"])::before {
-  background: color-mix(in srgb, var(--color-ok) 70%, transparent);
+  background: var(--color-ok);
 }
 .rp-node {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border: 1.5px solid var(--color-ok);
   border-radius: 9px;
   color: var(--color-ok);
@@ -229,16 +254,18 @@ html[data-theme] .agent-pane {
   background: transparent;
 }
 .rp-node.is-current {
-  border-color: var(--color-review);
-  background: var(--color-review-soft);
+  border-color: var(--color-action);
+  background: var(--panel-fill);
+  box-shadow: 0 0 0 5px var(--color-action-soft);
 }
 .rp-pulse {
   width: 6px;
   height: 6px;
   border-radius: 3px;
-  background: var(--color-review);
+  background: var(--color-action);
 }
 .rp-step[data-state="blocked"] .rp-node {
+  box-shadow: 0 0 0 5px var(--color-warn-soft);
   border-color: var(--color-warn);
   background: var(--color-warn-soft);
 }
@@ -278,12 +305,12 @@ html[data-theme] .agent-pane {
 .rp-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 .rp-section-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
 }
 .rp-count {
   color: var(--color-text-3);
@@ -298,15 +325,15 @@ html[data-theme] .agent-pane {
 }
 .rp-label {
   margin: 0;
-  color: var(--color-text-3);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 17px;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
 }
 .rp-checks {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -316,7 +343,7 @@ html[data-theme] .agent-pane {
   align-items: center;
   gap: 10px;
   min-height: 19px;
-  color: var(--color-text);
+  color: var(--color-text-2);
   font-size: 13px;
   line-height: 19px;
 }
@@ -336,7 +363,9 @@ html[data-theme] .agent-pane {
   color: var(--color-text-2);
 }
 .rp-check[data-checked="false"] .ui-icon {
-  color: var(--color-text-3);
+  border-radius: 50%;
+  border: 1.3px solid var(--color-text-3);
+  color: transparent;
 }
 
 .rp-fold {
@@ -365,13 +394,18 @@ html[data-theme] .agent-pane {
 .rp-diff-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 10px;
-  background: var(--color-surface-2);
+  gap: 13px;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-card);
+  margin: 0 -2px;
 }
 .rp-diff-commit {
   display: flex;
+  box-sizing: content-box;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-line);
   align-items: center;
   gap: 8px;
   height: 19px;
@@ -449,9 +483,10 @@ html[data-theme] .agent-pane {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--color-line);
-  border-radius: 10px;
+  padding: 7px 4px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 11px;
+  margin: 0 -2px;
 }
 .rp-attachment,
 .rp-folder {
@@ -472,13 +507,6 @@ html[data-theme] .agent-pane {
 .rp-attachment:hover,
 .rp-folder:hover {
   background: var(--color-surface-2);
-}
-.rp-attachment.is-nested {
-  padding-left: 48px;
-}
-.rp-attachments .rp-fold {
-  min-height: 32px;
-  padding: 6px 8px;
 }
 .rp-attachment-open {
   display: flex;
@@ -508,9 +536,84 @@ html[data-theme] .agent-pane {
   margin-right: -3px;
   color: var(--color-text-3);
 }
-/* Files sit under their folder's name, past the folder's chevron. */
-.rp-attachments:has(.rp-folder) > .rp-attachment:not(.is-nested) {
-  padding-left: 28px;
+.rp-browse {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  border: 0;
+  padding: 4px;
+  background: none;
+  color: var(--color-action);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rp-browse .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.rp-browse:hover {
+  background: var(--color-action-soft);
+  border-radius: 7px;
+}
+.rp-deliverables .rp-attachments {
+  border: 0;
+  padding: 0;
+  gap: 1px;
+}
+.rp-deliverables :is(.rp-attachment, .rp-folder) {
+  min-height: 38px;
+  padding-inline: 2px 6px;
+}
+.rp-deliverables .rp-label {
+  font-size: 15px;
+}
+.rp-deliverables .rp-section-head {
+  gap: 10px;
+}
+.rp-change-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 63px;
+  border-block: 1px solid var(--color-line);
+  margin-top: 9px;
+}
+.rp-change-summary button,
+.rp-diff-commit .rp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+.rp-change-summary [data-unfold] {
+  color: var(--color-text);
+  font-size: 14px;
+  flex: 1;
+  align-self: stretch;
+}
+.rp-change-summary .rp-link {
+  color: var(--color-text-2);
+  font-weight: 500;
+}
+.rp-change-summary button:hover,
+.rp-diff-commit .rp-link:hover {
+  color: var(--color-action);
+}
+.rp-change-summary .ui-icon,
+.rp-diff-commit .rp-link .ui-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-2);
+}
+.rp-del.has-lines {
+  color: var(--color-danger);
 }
 .rp-folder-count {
   color: var(--color-text-3);
@@ -547,7 +650,7 @@ html[data-theme] .agent-pane {
 .requirement-usage {
   flex: 0 0 auto;
   margin-top: auto;
-  padding: 0 20px;
+  padding: 0 18px;
 }
 .rp-usage {
   position: relative;
@@ -566,6 +669,7 @@ html[data-theme] .agent-pane {
   background: none;
   text-align: left;
   cursor: pointer;
+  height: 53px;
 }
 .rp-usage-head > .ui-icon {
   flex: 0 0 15px;
@@ -596,19 +700,22 @@ html[data-theme] .agent-pane {
 /* The opened usage floats above its row, over the panel's content. */
 .rp-usage-card {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  left: 0;
+  right: -7px;
+  bottom: calc(100% + 14px);
+  left: -7px;
   z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px;
+  gap: 18px;
+  padding: 16px 19px 21px;
   border: 1px solid var(--popover-edge);
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--popover-fill);
   box-shadow: var(--popover-shadow);
   transform-origin: 50% 100%;
+  max-height: calc(100dvh - 138px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .rp-usage-total {
   display: flex;
@@ -617,98 +724,93 @@ html[data-theme] .agent-pane {
 }
 .rp-usage-total strong {
   color: var(--color-text);
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 600;
   line-height: 30px;
 }
 .rp-usage-total span {
   color: var(--color-text-3);
-  font-size: 12px;
+  font-size: 13px;
 }
 .rp-split-bar {
   display: flex;
-  gap: 2px;
+  gap: 3px;
   height: 6px;
-  margin-top: -4px;
+  margin-top: 1px;
   overflow: hidden;
   border-radius: 3px;
+  flex-shrink: 0;
 }
 .rp-split-part {
   flex: 0 1 0;
-  min-width: 2px;
-  background: var(--color-text-3);
+  border-radius: 3px;
+  background: var(--usage-color);
 }
-.rp-split-part[data-part="cache"] {
-  background: var(--color-ok);
+.rp-usage-card [data-part="input"],
+.rp-role[data-role="main"] {
+  --usage-color: var(--color-hot);
 }
-.rp-split-part[data-part="input"] {
-  background: var(--color-review);
+.rp-usage-card [data-part="output"],
+.rp-role[data-role="executor"] {
+  --usage-color: var(--color-warn);
+}
+.rp-usage-card [data-part="cache"],
+.rp-role[data-role="reviewer"] {
+  --usage-color: var(--color-review);
 }
 .rp-split {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 6px;
+  margin-top: -3px;
 }
-.rp-split-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-  line-height: 17px;
-}
-.rp-split-item:last-child {
-  align-items: flex-end;
-}
-.rp-split-item:nth-child(2) {
-  align-items: center;
-}
+.rp-split-item,
 .rp-split-label {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--color-text-3);
+  gap: 5px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--color-text-2);
 }
 .rp-split-label::before {
-  width: 5px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--color-text-3);
   content: "";
-}
-.rp-split-item[data-part="cache"] .rp-split-label::before {
-  background: var(--color-ok);
-}
-.rp-split-item[data-part="input"] .rp-split-label::before {
-  background: var(--color-review);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--usage-color);
 }
 .rp-split-value {
   color: var(--color-text);
-  font-size: 13px;
+  font-weight: 500;
 }
 .rp-roles {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 25px;
 }
 .rp-role {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
 }
 .rp-role-top {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 17px;
-  font-size: 12px;
+  gap: 8px;
+  height: 22px;
+  font-size: 13px;
   line-height: 17px;
 }
 .rp-role-name {
   color: var(--color-text);
   font-size: 13px;
+  font-weight: 600;
 }
 .rp-role-agent {
   overflow: hidden;
-  color: var(--color-text-3);
+  color: var(--color-text-2);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -716,24 +818,51 @@ html[data-theme] .agent-pane {
   color: var(--color-text-2);
 }
 .rp-role-track {
-  height: 3px;
+  height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--color-surface-3);
+  background: var(--color-line-strong);
 }
 .rp-role-fill {
   height: 100%;
   border-radius: 2px;
-  background: var(--color-text-3);
+  background: var(--usage-color);
   transform-origin: 0 50%;
 }
 .rp-divider {
   height: 1px;
   background: var(--color-line);
+  flex-shrink: 0;
 }
 .rp-facts {
   margin: 0;
-  color: var(--color-text-3);
-  font-size: 12px;
-  line-height: 17px;
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 19px;
+}
+.rp-role .agent-avatar {
+  width: 22px;
+  height: 22px;
+  margin-right: 3px;
+}
+.rp-usage-card > * {
+  flex-shrink: 0;
+}
+.rp-tag + .rp-tag {
+  background: none;
+  padding-inline: 5px;
+}
+.rp-phase + .rp-section:has(.rp-checks) + .rp-section:has(.rp-diff-card) {
+  margin-top: 11px;
+}
+.rp-step[data-state="done"] .rp-step-label {
+  color: var(--color-text-2);
+}
+@media (max-width: 480px) {
+  .requirement-panel-body {
+    padding-inline: 14px;
+  }
+  .rp-status > :is(.agent-avatar, .rp-portraits) {
+    margin-left: 6px;
+  }
 }

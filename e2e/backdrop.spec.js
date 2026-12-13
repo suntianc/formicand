@@ -5,64 +5,68 @@ import { openSettings } from "./settings-helper.js";
 
 // One token set drives both themes.
 const darkTokens = {
-  "--color-bg": "#0b0b0c",
-  "--color-surface": "#ffffff0a",
+  "--color-bg": "#101113",
+  "--color-surface": "#1c1d20",
+  "--color-raised": "#242529",
+  "--composer-fill": "#1c1d20",
   "--color-surface-2": "#ffffff0f",
   "--color-surface-3": "#ffffff1a",
-  "--color-line": "#ffffff14",
-  "--color-text": "#ededef",
-  "--color-text-2": "#a1a1a8",
-  "--color-text-3": "#8a8a92",
-  "--color-accent": "#ededef",
+  "--color-line": "#2c2d31",
+  "--color-text": "#f3f3f1",
+  "--color-text-2": "#bcbdc1",
+  "--color-text-3": "#929398",
+  "--color-accent": "#f3f3f1",
   "--color-accent-soft": "#ffffff12",
-  "--color-ok": "#4cc38a",
-  "--color-ok-soft": "#4cc38a1f",
-  "--color-warn": "#e8b04b",
+  "--color-ok": "#80d6ae",
+  "--color-ok-soft": "#19332c",
+  "--color-warn": "#eec071",
   "--color-warn-soft": "#e8b04b1f",
-  "--color-danger": "#f0706b",
-  "--color-danger-soft": "#f0706b1f",
-  "--color-review": "#6cb0f0",
+  "--color-danger": "#ff8e88",
+  "--color-danger-soft": "#412326",
+  "--color-review": "#91bbff",
   "--color-review-soft": "#6cb0f01f",
   "--color-glass": "#ffffff0d",
-  "--color-glass-edge": "#ffffff1c"
+  "--color-glass-edge": "#2c2d31"
 };
 
 const lightTokens = {
-  "--color-bg": "#f2f2f4",
-  "--color-surface": "#ffffff8c",
+  "--color-bg": "#f2f2f0",
+  "--color-surface": "#fff",
+  "--color-raised": "#eeede9",
+  "--composer-fill": "#fcfbf8",
   "--color-surface-2": "#0000000a",
   "--color-surface-3": "#00000012",
-  "--color-line": "#0000000f",
-  "--color-text": "#18181b",
-  "--color-text-2": "#52525b",
-  "--color-text-3": "#64646d",
-  "--color-accent": "#18181b",
+  "--color-line": "#e4e4e2",
+  "--color-text": "#1b1b1c",
+  "--color-text-2": "#515257",
+  "--color-text-3": "#696b72",
+  "--color-accent": "#1b1b1c",
   "--color-accent-soft": "#0000000a",
-  "--color-ok": "#157f45",
-  "--color-ok-soft": "#157f451a",
-  "--color-warn": "#8a5a04",
+  "--color-ok": "#157953",
+  "--color-ok-soft": "#dbf3e8",
+  "--color-warn": "#9e5c09",
   "--color-warn-soft": "#b9780a1a",
-  "--color-danger": "#c03a3a",
-  "--color-danger-soft": "#c03a3a14",
-  "--color-review": "#1f6fb8",
+  "--color-danger": "#c03636",
+  "--color-danger-soft": "#fde5e5",
+  "--color-review": "#326bbf",
   "--color-review-soft": "#1f6fb81a",
   "--color-glass": "#ffffff99",
-  "--color-glass-edge": "#ffffffd9"
+  "--color-glass-edge": "#e4e4e2"
 };
 
-// The Web page paints one solid colour per theme; only the glass panels layer over it.
+// The Web page paints one solid colour per theme; only the opaque panels layer over it.
 const dark = {
-  page: "rgb(11, 11, 12)",
-  brand: "rgb(237, 237, 239)",
-  conversation: { color: "rgba(22, 22, 25, 0.82)", blur: "none" },
-  taskPanel: { color: "rgba(20, 20, 23, 0.8)", blur: "none" }
+  page: "rgb(16, 17, 19)",
+  brand: "rgb(243, 243, 241)",
+  conversation: { color: "rgb(21, 22, 24)", blur: "none" },
+  taskPanel: { color: "rgb(21, 22, 24)", blur: "none" }
 };
 
 const light = {
-  page: "rgb(242, 242, 244)",
-  brand: "rgb(24, 24, 27)",
-  conversation: { color: "rgba(255, 255, 255, 0.82)", blur: "none" },
-  taskPanel: { color: "rgba(250, 250, 251, 0.78)", blur: "none" }
+  page: "rgb(242, 242, 240)",
+  brand: "rgb(27, 27, 28)",
+  conversation: { color: "rgb(247, 246, 242)", blur: "none" },
+  taskPanel: { color: "rgb(247, 246, 242)", blur: "none" }
 };
 
 const tokens = (page) =>
@@ -106,15 +110,13 @@ const expectSolidBackdrop = (value, theme) => {
   // The shell only forwards the page behind it, so its own background stays clear.
   expect(value.shell.color).toBe("rgba(0, 0, 0, 0)");
   expect(value.brand).toBe(theme.brand);
-  // Layers (#30): the conversation nearly solid, the task panel clearer. Neither is
-  // blurred: over a flat page a blur showed nothing and re-ran on every frame.
   for (const [panel, glass] of [
     [value.conversation, theme.conversation],
     [value.taskPanel, theme.taskPanel]
   ]) {
     expect(panel.color).toBe(glass.color);
     expect(panel.blur).toBe(glass.blur);
-    expect(panel.image).toContain("linear-gradient");
+    expect(panel.image).toBe("none");
     expect(panel.radius).toBe("16px");
   }
 };
@@ -129,7 +131,7 @@ const corner = async (page) => {
   return [...colors];
 };
 
-test("Web paints one solid per-theme backdrop under one token set, with glass panels and no canvas layer", async ({
+test("Web paints one solid per-theme backdrop under one token set, with opaque panels and no canvas layer", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -144,7 +146,7 @@ test("Web paints one solid per-theme backdrop under one token set, with glass pa
 
     expect(await tokens(page)).toEqual(darkTokens);
     expectSolidBackdrop(await surfaces(page), dark);
-    expect(await corner(page)).toEqual(["11,11,12"]);
+    expect(await corner(page)).toEqual(["16,17,19"]);
 
     const settings = await openSettings(page);
     await settings.locator('[data-appearance-value="light"]').click();
@@ -154,7 +156,7 @@ test("Web paints one solid per-theme backdrop under one token set, with glass pa
 
     expect(await tokens(page)).toEqual(lightTokens);
     expectSolidBackdrop(await surfaces(page), light);
-    expect(await corner(page)).toEqual(["242,242,244"]);
+    expect(await corner(page)).toEqual(["242,242,240"]);
 
     // Switching the existing preference back keeps the painted page solid.
     const reopened = await openSettings(page);
@@ -163,7 +165,7 @@ test("Web paints one solid per-theme backdrop under one token set, with glass pa
     await page.locator("#settings-back").click();
     await expect(reopened).toBeHidden();
     expectSolidBackdrop(await surfaces(page), dark);
-    expect(await corner(page)).toEqual(["11,11,12"]);
+    expect(await corner(page)).toEqual(["16,17,19"]);
     await expect(page.locator("canvas")).toHaveCount(0);
   } finally {
     await dashboard.stop();

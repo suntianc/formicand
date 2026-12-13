@@ -58,7 +58,9 @@ test("the reasoning rail follows each model's levels, keys move it, and a model 
     expect(
       await rail
         .locator(".effort-knob")
-        .evaluate((node) => node.getAnimations().some((animation) => animation.transitionProperty === "left"))
+        .evaluate((node) =>
+          node.getAnimations().some((animation) => animation.transitionProperty === "transform")
+        )
     ).toBe(true);
     await expect(page.locator("#model-select .reasoning-name")).toHaveText("中");
     await expect(menu.locator("[data-effort-reset]")).toBeVisible();
@@ -107,6 +109,43 @@ test("the reasoning rail follows each model's levels, keys move it, and a model 
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(page.locator("#model-select")).toBeFocused();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a long model catalog searches across pages without changing the active model until selection", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    const models = Array.from({ length: 97 }, (_, i) => `provider-model-${i}`);
+    await page.route(/\/api\/models(\?.*)?$/, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({
+        response: res,
+        json: { ...(await res.json()), configured: true, current: models[0], models }
+      });
+    });
+    await page.goto(dashboard.base);
+    await expect(page.locator("#model-select .model-name")).toHaveText(models[0]);
+    await page.locator("#model-select").click();
+    const menu = page.locator("#model-menu");
+    await menu.locator(".effort-model").click();
+    const search = menu.getByRole("searchbox");
+    await expect(search).toBeFocused();
+    await expect(menu.getByRole("option")).toHaveCount(32);
+    await menu.getByRole("button", { name: "下一页" }).click();
+    await expect(menu.locator(".picker-pager span")).toHaveText("2 / 4");
+    await search.fill("missing");
+    await expect(menu.getByText("没有匹配的模型")).toBeVisible();
+    await search.fill("MODEL-96");
+    await search.press("ArrowLeft");
+    await expect(search).toBeFocused();
+    await expect(menu.getByRole("option")).toHaveCount(1);
+    await expect(page.locator("#model-select .model-name")).toHaveText(models[0]);
+    await search.press("Enter");
+    await expect(menu.locator(".effort-model")).toContainText(models[96]);
   } finally {
     await dashboard.stop();
   }

@@ -42,7 +42,7 @@ test("adding a project keeps a quiet two-mode dialog in both themes and sizes", 
         await contained(dialog, page);
         await expect(name).toBeFocused();
         await expect(dialog).toHaveCSS("border-top-width", "1px");
-        await expect(dialog).toHaveCSS("border-radius", "18px");
+        await expect(dialog).toHaveCSS("border-radius", "22px");
         await name.fill("新的研究项目");
         await name.press("Tab");
         await expect(folder).toBeFocused();
@@ -52,7 +52,10 @@ test("adding a project keeps a quiet two-mode dialog in both themes and sizes", 
         await expect(folder).toHaveValue(directory);
         await dialog.getByRole("tab", { name: "Git 地址" }).click();
         await expect(dialog.getByRole("textbox", { name: "仓库地址" })).toBeVisible();
-        await expect(dialog.getByRole("textbox", { name: "分支 可选" })).toBeVisible();
+        const branch = dialog.getByRole("textbox", { name: "分支", exact: true });
+        await expect(branch).toBeHidden();
+        await dialog.locator(".add-project-branch summary").click();
+        await expect(branch).toBeVisible();
         await expect(dialog.getByRole("button", { name: "克隆并添加", exact: true })).toBeInViewport();
         await dialog.getByRole("tab", { name: "本地目录" }).click();
         await expect(name).toHaveValue("新的研究项目");
@@ -119,7 +122,7 @@ test("project rename, archive and delete use shared dialogs without native promp
       await expect(dialog.getByRole("button", { name: "保存", exact: true })).toHaveCSS("font-size", "14px");
       await expect(dialog.getByRole("button", { name: "保存", exact: true })).toHaveCSS(
         "background-color",
-        theme === "dark" ? "rgb(237, 237, 239)" : "rgb(24, 24, 27)"
+        theme === "dark" ? "rgb(243, 243, 241)" : "rgb(27, 27, 28)"
       );
       await page.screenshot({ path: info.outputPath(`project-${theme}-${width}.png`) });
       await dialog.getByRole("button", { name: "取消", exact: true }).click();

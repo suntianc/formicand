@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { connectModelThroughUi, setupDialog } from "./model-provider-ui.js";
 
-test("desktop response links leave through the system browser and local viewers stay unprivileged", async () => {
+test("desktop response links use the system browser and backend URLs cannot open another window", async () => {
   test.setTimeout(90000);
   const root = await mkdtemp(join(tmpdir(), "formicand-desktop-links-"));
   const project = join(root, "project");
@@ -40,6 +40,7 @@ test("desktop response links leave through the system browser and local viewers 
     const page = await native.firstWindow();
     page.on("pageerror", (error) => errors.push(error.message));
     // Saving applies the provider in place; the window keeps its origin.
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await connectModelThroughUi(page, {
       baseUrl: provider.baseUrl,
@@ -61,33 +62,26 @@ test("desktop response links leave through the system browser and local viewers 
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("参考资料");
     await expect(page.locator("#stop-button")).toBeHidden();
-    await page.getByRole("link", { name: "产品文档", exact: true }).click();
+    await page.getByRole("link", { name: "产品文档 example.com", exact: true }).click();
     await expect
       .poll(() => native.evaluate(() => globalThis.openedExternalLinks))
       .toEqual(["https://example.com/reference?q=formicand#section"]);
     expect(await native.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 
-    const opened = native.waitForEvent("window");
-    // Any served local file proves the local viewer window is unprivileged.
-    await page.evaluate(() => window.open("/assets/ui/language-en.js", "_blank"));
-    const viewer = await opened;
-    viewer.on("pageerror", (error) => errors.push(error.message));
-    await expect(viewer.locator("body")).toContainText("Back to settings");
-    expect(await viewer.evaluate(() => typeof window.formicandDesktop)).toBe("undefined");
+    // Only the existing dashboard window has the backend session. Local URLs must stay in it.
+    const original = page.url();
+    expect(await page.evaluate(() => window.open("/assets/ui/language-en.js", "_blank") === null)).toBe(true);
     expect(
-      await native.evaluate(({ BrowserWindow }) => {
-        const window = BrowserWindow.getAllWindows().find(
-          (entry) => !entry.webContents.getURL().endsWith("/")
-        );
-        const preferences = window.webContents.getLastWebPreferences();
-        return {
-          nodeIntegration: preferences.nodeIntegration,
-          contextIsolation: preferences.contextIsolation,
-          sandbox: preferences.sandbox,
-          hasPreload: Boolean(preferences.preload)
-        };
-      })
-    ).toEqual({ nodeIntegration: false, contextIsolation: true, sandbox: true, hasPreload: false });
+      await native.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().map(({ webContents }) => {
+          const { nodeIntegration, contextIsolation, sandbox } = webContents.getLastWebPreferences();
+          return { url: webContents.getURL(), nodeIntegration, contextIsolation, sandbox };
+        })
+      )
+    ).toEqual([{ url: original, nodeIntegration: false, contextIsolation: true, sandbox: true }]);
+    expect(await native.evaluate(() => globalThis.openedExternalLinks)).toEqual([
+      "https://example.com/reference?q=formicand#section"
+    ]);
     expect(errors).toEqual([]);
   } finally {
     await native?.close();

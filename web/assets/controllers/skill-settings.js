@@ -1,6 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { skillDescription, ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
+import { copyText } from "../ui/code-blocks.js";
 import { createModal } from "../ui/modal.js";
 
 /**
@@ -105,16 +106,25 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
 
   /* ---------------------------------------------------------------- data */
 
-  async function load() {
+  async function load({ switching = false } = {}) {
     const seq = ++requestSeq;
     if (view.scope === "project" && !view.projectId) {
+      view.loading = false;
       view.data = { skills: [] };
       view.error = "";
       render();
       return;
     }
     view.loading = true;
-    render();
+    // Paint the new selection now, but swap the directory and detail together.
+    // Only a slow request needs an intermediate loading screen.
+    let pending;
+    if (switching) {
+      renderScope();
+      pending = setTimeout(() => {
+        if (seq === requestSeq) render();
+      }, 160);
+    } else render();
     try {
       const data = await api(`/api/skills?${targetQuery()}`);
       if (seq !== requestSeq) return;
@@ -125,6 +135,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
       view.data = { skills: [] };
       view.error = error?.message || ui("技能列表读取失败");
     } finally {
+      clearTimeout(pending);
       if (seq === requestSeq) {
         view.loading = false;
         render();
@@ -208,6 +219,10 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     view.page = Math.min(Math.max(1, view.page), pages);
     const shown = skills.slice((view.page - 1) * PAGE_SIZE, view.page * PAGE_SIZE);
     if (!skills.some((skill) => skill.directory === view.selected)) view.selected = shown[0]?.directory ?? "";
+    const empty =
+      !view.loading && !view.error && !view.query && view.filter === "all" && !view.data.skills.length;
+    $(".skill-body").classList.toggle("is-empty-directory", empty);
+    $("[data-skill-pager]").hidden = pages === 1;
     $("[data-skill-list]").innerHTML = shown.length
       ? shown
           .map(
@@ -215,17 +230,18 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
               skill
             ) => `<li><button type="button" class="skill-row" data-skill-select="${esc(skill.directory)}" aria-current="${skill.directory === view.selected}">
               ${skillMark(skill)}
-              <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skillDescription(skill))}</span></span>
+              <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="sr-only">${esc(skillDescription(skill))}</span></span>
               <span class="skill-tag${skill.shadowedBy ? " is-warn" : ""}">${esc(ui(SOURCE_LABEL[skill.source]))}</span>
             </button></li>`
           )
           .join("")
-      : `<li class="skill-empty">${esc(emptyText())}</li>`;
-    $("[data-skill-total]").textContent = ui`共 ${skills.length} 个`;
+      : `<li class="skill-empty">${empty ? icon("book-open") : ""}${esc(emptyText())}</li>`;
+    $("[data-skill-total]").textContent = `${ui("共")} ${skills.length}`;
     $("[data-skill-page-label]").textContent = `${view.page} / ${pages}`;
     $('[data-skill-page="-1"]').disabled = view.page <= 1;
     $('[data-skill-page="1"]').disabled = view.page >= pages;
     const toggle = $("[data-skill-removed-toggle]");
+    toggle.hidden = !view.showRemoved && !removedSkills().length;
     toggle.setAttribute("aria-pressed", String(view.showRemoved));
     toggle.querySelector("span").textContent = view.showRemoved ? ui("返回技能列表") : ui("已从索引移除");
     $("[data-skill-removed-count]").textContent = String(removedSkills().length);
@@ -242,31 +258,46 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     const shadow = skill.shadowedBy
       ? view.data.skills.find((entry) => entry.directory === skill.shadowedBy)
       : undefined;
+    const scripts = (names) =>
+      `<ul class="skill-scripts">${names.map((name) => `<li class="is-mono">${icon("file-code")}scripts/${esc(name)}</li>`).join("")}</ul>`;
     detail.innerHTML = ui`<div class="skill-detail-head">
         ${skillMark(skill, " is-large")}
         <span class="skill-detail-title"><h2>${esc(skill.name)}</h2><span class="skill-tag">${icon("layers")}${esc(ui(SOURCE_LABEL[skill.source]))} · ${esc(ui(SCOPE_LABEL[view.scope]))}</span></span>
         <span class="settings-group-spacer"></span>
-        ${skill.removed ? detailAction("restore", "rotate-ccw", ui("恢复到索引")) : detailAction("remove", "eye-off", ui("从索引移除"))}
         ${skill.deletable ? detailAction("delete", "trash", ui("删除"), true) : ""}
       </div>
-      <p class="skill-description">${esc(skillDescription(skill))}</p>
+      <section class="skill-purpose"><h3>用途</h3><p class="skill-description">${esc(skillDescription(skill))}</p></section>
       <dl class="skill-facts">
-        <dt>文件位置</dt><dd class="is-mono" title="${esc(skill.path)}">${esc(skill.displayPath)}</dd>
-        <dt>同名技能</dt><dd>${shadow ? `${ui("已被覆盖，当前不生效：")}${esc(shadow.name)} · ${esc(ui(SOURCE_LABEL[shadow.source]))}` : ui("无")}</dd>
+        <dt>文件位置</dt><dd class="is-mono" title="${esc(skill.path)}">${esc(skill.displayPath)}${detailAction("copy", "copy", ui("复制路径"))}</dd>
+        ${shadow ? ui`<dt>同名技能</dt><dd>${ui("已被覆盖，当前不生效：")}${esc(shadow.name)} · ${esc(ui(SOURCE_LABEL[shadow.source]))}</dd>` : ""}
       </dl>
       ${
         skill.scripts.length
-          ? ui`<h3 class="skill-section-title">包含的脚本 <span class="skill-count">${skill.scripts.length}</span></h3>
-        <ul class="skill-scripts">${skill.scripts.map((name) => `<li class="is-mono">${icon("file-code")}scripts/${esc(name)}</li>`).join("")}</ul>`
+          ? ui`<section><h3 class="skill-section-title">脚本 <span class="skill-count">${skill.scripts.length}</span></h3>
+          ${scripts(skill.scripts.slice(0, 3))}
+          ${
+            skill.scripts.length > 3
+              ? `<details class="skill-more"><summary>${esc(ui("查看其余 {count} 个脚本").replace("{count}", String(skill.scripts.length - 3)))}${icon("chevron-down")}</summary>${scripts(skill.scripts.slice(3))}</details>`
+              : ""
+          }</section>`
           : ""
-      }`;
+      }
+      <div class="skill-index-action"><button class="app-button ${skill.removed ? "is-secondary" : "is-danger"}" type="button" data-skill-action="${skill.removed ? "restore" : "remove"}">${skill.removed ? ui("恢复到索引") : ui("从索引移除")}</button></div>`;
   }
 
-  function render() {
+  function renderScope() {
+    const body = $(".skill-body");
+    body.inert = view.loading;
+    body.setAttribute("aria-busy", String(view.loading));
     for (const button of panel.querySelectorAll("[data-skill-scope-value]"))
       button.setAttribute("aria-checked", String(button.dataset.skillScopeValue === view.scope));
     $("[data-skill-add-label]").textContent = view.scope === "project" ? ui("添加到此项目") : ui("添加技能");
-    $("[data-skill-add]").disabled = view.scope === "project" && view.data.project?.trust !== "trusted";
+    $("[data-skill-add]").disabled =
+      view.loading || (view.scope === "project" && view.data.project?.trust !== "trusted");
+  }
+
+  function render() {
+    renderScope();
     renderProjectBar();
     renderFilters();
     renderList();
@@ -278,8 +309,10 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
   const confirmPanel = document.createElement("div");
   confirmPanel.className = "modal-backdrop app-dialog-backdrop";
   confirmPanel.hidden = true;
-  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="skill-confirm-title">
-      <h2 id="skill-confirm-title" data-skill-confirm-title></h2>
+  confirmPanel.innerHTML = ui`<section class="modal-card app-dialog skill-confirm" role="dialog" aria-modal="true" aria-labelledby="skill-confirm-title">
+      <div class="dialog-head"><span class="dialog-mark">${icon("apps")}</span><h2 id="skill-confirm-title" data-skill-confirm-title></h2>
+      <button class="settings-icon-button" type="button" data-skill-confirm-close aria-label="关闭">${icon("close")}</button></div>
+      <div class="skill-confirm-entry">${icon("file-text")}<strong data-skill-confirm-name></strong><span data-skill-confirm-scope></span></div>
       <p class="skill-confirm-copy" data-skill-confirm-copy></p>
       <div class="modal-actions dialog-actions">
         <button class="app-button is-secondary" type="button" data-skill-confirm-cancel>取消</button>
@@ -288,6 +321,9 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     </section>`;
   document.body.append(confirmPanel);
   const confirmModal = createModal(confirmPanel, confirmPanel.querySelector("[data-skill-confirm-cancel]"));
+  confirmPanel
+    .querySelector("[data-skill-confirm-close]")
+    .addEventListener("click", () => confirmModal.close());
   let confirmAction;
   confirmPanel.querySelector("[data-skill-confirm-ok]").addEventListener("click", () => {
     const action = confirmAction;
@@ -310,6 +346,12 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
   async function act(action) {
     const skill = view.data.skills.find((entry) => entry.directory === view.selected);
     if (!skill) return;
+    if (action === "copy") {
+      showToast((await copyText(skill.path)) ? ui("已复制") : ui("复制失败，请检查浏览器的剪贴板权限"));
+      return;
+    }
+    confirmPanel.querySelector("[data-skill-confirm-name]").textContent = skill.name;
+    confirmPanel.querySelector("[data-skill-confirm-scope]").textContent = ui(SCOPE_LABEL[view.scope]);
     const run = async () => {
       try {
         await post(`/api/skills/${action}`, { target: target(), directory: skill.directory });
@@ -326,7 +368,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
       return confirm(
         {
           title: ui`从索引移除 ${skill.name}？`,
-          copy: ui`Main 和所有 Agent 将查不到它，设置里也不再列出。文件 ${skill.directory} 保持不动，其他工具照常使用；可在「已从索引移除」里恢复。`,
+          copy: ui("助手将无法再使用该技能，文件保持不动。可在「已从索引移除」里恢复。"),
           okLabel: ui("从索引移除"),
           danger: false
         },
@@ -349,11 +391,10 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
   addPanel.className = "modal-backdrop app-dialog-backdrop";
   addPanel.hidden = true;
   addPanel.innerHTML = ui`<section class="modal-card app-dialog skill-add-dialog" role="dialog" aria-modal="true" aria-labelledby="skill-add-title">
-      <div class="mcp-dialog-head">
-        <h2 id="skill-add-title" data-skill-add-title>添加技能</h2>
+      <div class="mcp-dialog-head"><span class="dialog-mark">${icon("apps")}</span>
+        <div class="skill-add-title"><h2 id="skill-add-title" data-skill-add-title>添加技能</h2><p class="skill-add-note" data-skill-add-note></p></div>
         <button class="settings-icon-button" type="button" data-skill-add-close aria-label="关闭">${icon("close")}</button>
       </div>
-      <p class="skill-add-note" data-skill-add-note></p>
       <div class="settings-segmented mcp-kinds" role="radiogroup" aria-label="来源" data-skill-kind>
         <button type="button" role="radio" data-skill-kind-value="git" aria-checked="true">${icon("git-branch")}Git 地址</button>
         <button type="button" role="radio" data-skill-kind-value="folder" aria-checked="false">${icon("folder")}本地文件夹</button>
@@ -422,7 +463,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
       .map(
         (skill) => `<li><label class="skill-found-row">
           <input type="checkbox" data-skill-found-name value="${esc(skill.name)}"${!skill.valid ? " disabled" : checked.size === 0 || checked.has(skill.name) ? " checked" : ""}>
-          <span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skillDescription(skill))}</span></span>
+          ${icon("file-text")}<span class="skill-row-text"><span class="skill-row-name">${esc(skill.name)}</span><span class="skill-row-desc">${esc(skillDescription(skill))}</span></span>
           ${skill.scripts.length ? `<span class="skill-tag is-warn">${esc(ui`含 ${skill.scripts.length} 个脚本`)}</span>` : ""}
           ${skill.exists ? `<span class="skill-tag is-warn">${esc(ui("将替换同名"))}</span>` : ""}
           ${!skill.valid ? `<span class="skill-tag">${esc(ui("名称不可用"))}</span>` : ""}
@@ -455,9 +496,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     addEl("[data-skill-add-title]").textContent =
       view.scope === "project" ? ui("添加技能到此项目") : ui("添加技能");
     addEl("[data-skill-add-note]").textContent =
-      view.scope === "project"
-        ? ui("安装到此项目的 .formicand/skills/，跟着项目走。")
-        : ui("安装到 ~/.formicand/skills/，只给本产品用；不会写入通用目录 ~/.agents/skills/。");
+      view.scope === "project" ? ui("安装到此项目的 .formicand/skills/") : ui("安装到 Formicand 的技能目录");
     for (const input of addPanel.querySelectorAll("input")) input.value = "";
     addError("");
     renderAdd();
@@ -558,14 +597,14 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     view.data = { skills: [] };
     if (view.scope === "project" && !projects().some((project) => project.projectId === view.projectId))
       view.projectId = projects()[0]?.projectId ?? "";
-    void load();
+    void load({ switching: true });
   });
   $("[data-skill-project-select]").addEventListener("change", (event) => {
     view.projectId = event.target.value;
     view.page = 1;
     view.selected = "";
     view.data = { skills: [] };
-    void load();
+    void load({ switching: true });
   });
   $("[data-skill-trust]").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-skill-trust-set]");

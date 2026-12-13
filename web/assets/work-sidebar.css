@@ -36,7 +36,7 @@ html[data-theme] .new-conversation {
   height: 38px;
   padding: 9px 10px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--color-text);
   background: transparent;
   box-shadow: none;
@@ -47,11 +47,9 @@ html[data-theme] .new-conversation {
 html[data-theme] .new-conversation:hover {
   background: var(--color-surface-2);
 }
-/* Selected like a selected conversation row, in either theme. */
-html[data-theme] .new-conversation.is-current {
-  border-color: var(--selected-edge);
-  background: var(--selected-fill);
-  box-shadow: var(--selected-shadow);
+/* Keep the start action outlined. The sliding selection belongs to saved sessions. */
+html[data-theme] .new-conversation[aria-current="page"] .new-label {
+  font-weight: 500;
 }
 html[data-theme] .new-conversation .new-icon {
   display: inline-flex;
@@ -235,11 +233,8 @@ html[data-theme] .project-disclosure .project-chevron .ui-icon {
   color: var(--color-text-3);
 }
 html[data-theme] .project-disclosure .project-folder .ui-icon {
-  width: 15px;
-  height: 15px;
-  color: var(--color-text);
-}
-html[data-theme] .project-group.collapsed .project-disclosure .project-folder .ui-icon {
+  width: 16px;
+  height: 16px;
   color: var(--color-text-2);
 }
 html[data-theme] .project-group.collapsed .project-chevron .ui-icon {
@@ -308,7 +303,7 @@ html[data-theme] .project-clone .project-row {
   cursor: default;
 }
 html[data-theme] .project-clone .project-name {
-  color: var(--color-text-3);
+  color: var(--color-text-2);
 }
 html[data-theme] .project-clone-ring {
   width: 15px;
@@ -323,7 +318,7 @@ html[data-theme] .project-clone-track {
   stroke: var(--color-line-strong);
 }
 html[data-theme] .project-clone-bar {
-  stroke: var(--color-text-2);
+  stroke: var(--color-action);
   stroke-linecap: round;
 }
 html[data-theme] .project-clone-status {
@@ -331,9 +326,10 @@ html[data-theme] .project-clone-status {
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--color-text-3);
-  font-size: 11px;
+  color: var(--color-action);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 html[data-theme] .project-clone[data-clone-state="retrying"] :is(.project-clone-status, .project-clone-bar) {
   color: var(--color-warn);
@@ -529,6 +525,27 @@ html[data-theme] :is(.conversation-pin, .conversation-quick) {
   gap: 2px;
   transform: translateY(-50%);
 }
+html[data-theme] .session-date {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--color-text-3);
+  font: 400 11px/16px var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] .conversation-row:has(.session-date) .conversation-item-title {
+  mask-image: linear-gradient(to left, transparent 42px, #000 56px);
+}
+html[data-theme] .conversation-row:is(:hover, :has(:focus-visible), .has-menu) .session-date {
+  visibility: hidden;
+}
+@media (hover: none) {
+  html[data-theme] .session-date {
+    display: none;
+  }
+}
 html[data-theme] .conversation-pin {
   right: 10px;
   color: var(--color-text-3);
@@ -688,4 +705,19 @@ html[data-theme] .sidebar-empty-state {
   color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
+}
+
+/* Small labels sit directly on the ceramic window surface. */
+html[data-theme="light"]
+  .conversation-sidebar
+  :is(.new-conversation .shortcut, .sidebar-section-label, .observe-group-title) {
+  color: #686a71;
+}
+
+html[data-theme] .session-menu.project-clone-menu {
+  width: 154px;
+  border-radius: 14px;
+}
+html[data-theme] .project-clone .project-row {
+  padding-right: 64px;
 }

@@ -26,7 +26,7 @@ test("Queen on Windows scrolls the checked models independently of the model pag
   await page.locator("#list").click();
   const models = page.locator("#models");
   const form = page.locator("#model");
-  await expect(models.getByRole("option")).toHaveCount(40);
+  await expect(models.getByRole("option")).toHaveCount(8);
   for (const area of [form, models]) {
     expect(await area.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     expect(await area.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar-button").display)).toBe(
@@ -45,6 +45,14 @@ test("Queen on Windows scrolls the checked models independently of the model pag
   await expect.poll(() => visible(models)).toBe(0);
   await models.getByRole("option").nth(6).click();
   await expect(page.locator("#model-name")).toHaveValue("m6");
+  await page.locator("#model-next").click();
+  await expect(models.getByRole("option").first()).toHaveAttribute("data-model", "m8");
+  await expect.poll(() => models.evaluate((node) => node.scrollTop)).toBe(0);
+  await page.locator("#model-search").fill("model 39");
+  await expect(models.getByRole("option")).toHaveCount(1);
+  await expect(models.getByRole("option")).toHaveAttribute("data-model", "m39");
+  await page.locator("#model-search").clear();
+  await expect(models.getByRole("option", { selected: true })).toHaveAttribute("data-model", "m6");
 });
 
 const reveal = (page) =>

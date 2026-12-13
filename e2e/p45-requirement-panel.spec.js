@@ -18,7 +18,7 @@ const CASES = [
     phase: "development",
     title: "汇总分数文件",
     stage: "development",
-    steps: ["done", "current", "pending", "pending"],
+    steps: ["done", "current", "pending", "pending", "pending"],
     checks: ["false", "false"],
     meta: { development: "Main" }
   },
@@ -50,6 +50,7 @@ const CASES = [
   {
     phase: "delivered",
     title: "已交付的需求",
+    reviewSummary: "已检查 summarize.sh 和 notes.md，空文件、中文输入和多行分数均通过验证。\n".repeat(22),
     stage: "delivered",
     steps: ["done", "done", "done", "done", "done"],
     checks: ["true", "true"],
@@ -72,7 +73,8 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
     for (const entry of CASES) {
       const records = await seedRequirement(page, dashboard, project, {
         phase: entry.phase,
-        title: entry.title
+        title: entry.title,
+        reviewSummary: entry.reviewSummary
       });
       await seedArtifact(page, dashboard, records.session.taskId, "验收记录.md", `# ${entry.title}\n`);
       seeded.push({ ...entry, ...records });
@@ -110,7 +112,21 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
       await expect(panel.locator(".rp-title")).toHaveText(entry.title);
       const stepper = panel.locator(".rp-stepper");
       await expect(stepper).toHaveAttribute("data-stage", entry.stage);
-      await expect(stepper.locator(".rp-step")).toHaveCount(entry.steps.length);
+      await expect(stepper.locator(".rp-step-label")).toHaveText([
+        "需求记录",
+        "开发",
+        "审查",
+        "合入",
+        "交付"
+      ]);
+      const portrait = panel.locator(".rp-status .agent-avatar");
+      if (entry.stage === "development") {
+        await expect(portrait).toBeVisible();
+        await expect.poll(() => portrait.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+      } else if (entry.stage === "review" || entry.stage === "rework") {
+        await expect(portrait).toBeVisible();
+        await expect(portrait).toHaveCSS("background-image", /\/brand\/agents\/.*\.webp/);
+      }
       expect(
         await stepper.locator(".rp-step").evaluateAll((nodes) => nodes.map((node) => node.dataset.state))
       ).toEqual(entry.steps);
@@ -135,6 +151,24 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
       const attachment = panel.locator("#output-list .rp-attachment");
       await expect(attachment).toHaveCount(1);
       await expect(attachment).toContainText("验收记录.md");
+      const handoff = panel.getByRole("button", { name: "查看交接记录" });
+      if (["review", "rework", "delivered"].includes(entry.stage)) {
+        await handoff.click();
+        const sheet = page.getByRole("dialog").filter({ has: page.locator(".handoff-line") });
+        await expect(sheet).toHaveAttribute("data-stage", entry.stage);
+        await expect(sheet.locator(".handoff-head strong")).toHaveText(entry.title);
+        await expect(sheet.locator(".handoff-line li")).toHaveCount(entry.steps.length);
+        await expect(sheet.locator(".handoff-facts dd").nth(0)).toHaveText("2");
+        await expect(sheet.locator(".handoff-facts dd").nth(1)).toHaveText("1");
+        await expect(sheet.locator("[data-handoff-open]")).toHaveAttribute(
+          "data-handoff-open",
+          entry.stage === "delivered" ? "files" : "diff"
+        );
+        if (entry.stage === "delivered") await checkHandoffLayout(page, sheet);
+        await page.keyboard.press("Escape");
+        await expect(sheet).toBeHidden();
+        await expect(handoff).toBeFocused();
+      } else await expect(handoff).toHaveCount(0);
       const download = attachment.locator("a.rp-download");
       await expect(download).toHaveAttribute("download", "验收记录.md");
       expect(await download.getAttribute("href")).toContain(
@@ -155,6 +189,41 @@ test("the requirement panel shows the recorded phase, criteria, change and attac
     await dashboard.stop();
   }
 });
+
+async function checkHandoffLayout(page, sheet) {
+  const original = page.viewportSize();
+  const header = sheet.locator(".handoff-head");
+  const summary = sheet.locator(".handoff-summary");
+  await page.locator("html").evaluate((html) => (html.dataset.titleBar = "inset"));
+  await expect(header.locator('use[href*="formicand-mark"]')).toHaveCount(0);
+  for (const [width, height] of [
+    [1512, 892],
+    [752, 700]
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const element of ["span", "strong", "button"]) {
+      const box = await header.locator(element).boundingBox();
+      expect(box.y + box.height / 2).toBeCloseTo(23, 0);
+    }
+    const footer = await sheet.locator("footer").boundingBox();
+    const actions = await sheet.locator(".handoff-actions").boundingBox();
+    expect(actions.y + actions.height).toBeLessThan(footer.y);
+    expect(
+      await sheet.locator(".handoff-main").evaluate((area) => area.scrollHeight - area.clientHeight)
+    ).toBe(0);
+  }
+  await summary.hover();
+  await page.mouse.wheel(0, 96);
+  await expect.poll(() => summary.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await summary.press("End");
+  await expect
+    .poll(() => summary.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+    .toBeLessThan(1);
+  await page.locator("html").evaluate((html) => (html.dataset.titleBar = "overlay"));
+  const close = await header.locator("button").boundingBox();
+  expect(close.x + close.width).toBeLessThanOrEqual(752 - 140);
+  await page.setViewportSize(original);
+}
 
 test("opening a narrow requirement panel shares its pending session request", async ({ page }, testInfo) => {
   const dashboard = await startConfiguredDashboard();

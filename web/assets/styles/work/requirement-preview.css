@@ -13,7 +13,7 @@ html[data-theme] .artifact-drawer {
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--popover-edge);
-  border-radius: 16px;
+  border-radius: 18px;
   color: var(--color-text);
   background-color: var(--drawer-fill);
   background-image: none;
@@ -378,68 +378,113 @@ html[data-theme="dark"] .office-doc {
   color: var(--color-text);
   background: var(--color-surface-3);
 }
-/* The whole change: its files beside the chosen file's diff. */
+/* The candidate is a single list. Only the expanded file loads its diff. */
+#work-entry:has(> .artifact-drawer:not([hidden]))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--color-veil);
+  z-index: 5;
+  border-radius: inherit;
+}
+.drawer-tabs[hidden] {
+  display: none;
+}
 .drawer-change {
-  display: grid;
-  grid-template-columns: minmax(180px, 34%) minmax(0, 1fr);
-  height: 100%;
+  padding: 0 17px 18px;
   container-type: inline-size;
 }
-.drawer-change-files {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 8px;
-  overflow-y: auto;
-  border-right: 1px solid var(--color-line);
-}
+.drawer-change-summary,
 .drawer-change-file {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 5px 8px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.drawer-change-summary {
+  min-height: 70px;
+  padding: 0 16px 0 2px;
+}
+.drawer-change-summary strong,
+.drawer-change-name {
+  margin-right: auto;
+}
+.drawer-change-row {
+  border-bottom: 1px solid var(--color-line);
+}
+.drawer-change-row:has([aria-expanded="true"]) {
+  border: 1px solid var(--color-line);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.drawer-change-file {
+  width: 100%;
+  padding: 0 16px 0 12px;
+  min-height: 66px;
   border: 0;
-  border-radius: 6px;
-  color: var(--color-text-2);
+  color: var(--color-text);
   background: none;
-  font-size: 12px;
-  text-align: left;
+  font-weight: 500;
   cursor: pointer;
+  text-align: left;
 }
 .drawer-change-file:hover {
-  background: var(--color-surface-2);
+  background: var(--hover-fill);
 }
-.drawer-change-file.active {
-  color: var(--color-text);
-  background: var(--color-surface-3);
+.drawer-change-file .ui-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--color-text-3);
+}
+.drawer-change-file[aria-current="true"] {
+  font-weight: 600;
+  min-height: 49px;
+  border-bottom: 1px solid var(--color-line);
+}
+.drawer-change :is(.rp-add, .rp-del) {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 34px;
 }
 .drawer-change-name {
-  flex: 1 1 auto;
-  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-}
-.drawer-change-name small {
-  margin-left: 6px;
-  color: var(--color-text-3);
-  font-size: 11px;
+  text-overflow: ellipsis;
 }
 .drawer-change-main {
   min-width: 0;
-  overflow: auto;
 }
-.drawer-change-picker {
-  display: none;
-  margin: 10px 20px 0;
-  max-width: calc(100% - 40px);
+.drawer-change .drawer-lines {
+  padding: 12px 0 18px;
 }
-@container (max-width: 520px) {
-  .drawer-change-files {
-    display: none;
+.drawer-change .drawer-hunk {
+  padding: 5px 16px 12px;
+  font-size: 13px;
+}
+.drawer-change .drawer-line {
+  font-size: 13px;
+  line-height: 21px;
+  padding: 4px 14px 4px 8px;
+  gap: 10px;
+}
+.drawer-change .drawer-line[data-kind="add"] :is(code, .drawer-line-number) {
+  color: var(--color-ok);
+}
+.drawer-change .drawer-line[data-kind="delete"] :is(code, .drawer-line-number) {
+  color: var(--color-danger);
+}
+@container (max-width:380px) {
+  .drawer-change-file {
+    padding: 0 6px;
+    gap: 6px;
   }
-  .drawer-change-picker {
-    display: block;
+  .drawer-change .drawer-line {
+    gap: 5px;
+    font-size: 12px;
   }
 }
 .drawer-lines {
@@ -453,7 +498,7 @@ html[data-theme="dark"] .office-doc {
 .drawer-hunk {
   padding: 2px 20px;
   color: var(--color-text-3);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--ui-mono);
   font-size: 12px;
 }
 .drawer-line {
@@ -461,7 +506,7 @@ html[data-theme="dark"] .office-doc {
   align-items: flex-start;
   gap: 14px;
   padding: 2px 20px;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--ui-mono);
   font-size: 12px;
   line-height: 16px;
 }
@@ -492,7 +537,7 @@ html[data-theme="dark"] .office-doc {
   align-items: flex-start;
   gap: 14px;
   padding: 2px 20px;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--ui-mono);
   font-size: 12px;
   line-height: 16px;
 }

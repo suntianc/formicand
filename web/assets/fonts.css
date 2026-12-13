@@ -1,0 +1,130 @@
+/* Shared by the desktop renderer and Queen. The Han ranges keep unrelated
+   symbols and emoji from fetching both regional subsets. */
+@font-face {
+  font-family: "Formicand Sans";
+  src: url("./fonts/FormicandSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Formicand Sans";
+  src: url("./fonts/FormicandSans-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Formicand Text";
+  src: url("./fonts/FormicandText-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Formicand Text";
+  src: url("./fonts/FormicandText-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Formicand Mono";
+  src: url("./fonts/FormicandMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Formicand Mono";
+  src: url("./fonts/FormicandMono-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Formicand UI SC";
+  src: url("./fonts/FormicandUISC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand UI SC";
+  src: url("./fonts/FormicandUISC-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand UI TC";
+  src: url("./fonts/FormicandUITC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand UI TC";
+  src: url("./fonts/FormicandUITC-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand Han SC";
+  src: url("./fonts/FormicandHanSC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand Han SC";
+  src: url("./fonts/FormicandHanSC-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand Han TC";
+  src: url("./fonts/FormicandHanTC-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+@font-face {
+  font-family: "Formicand Han TC";
+  src: url("./fonts/FormicandHanTC-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+3400-9FFF, U+FF01-FF65;
+}
+
+/* Prefer the region of an explicitly tagged passage, even in an English UI.
+   Text and Mono share full-width Han. Only the UI uses the narrower glyphs. */
+:root,
+[lang] {
+  --ui-han: "Formicand UI SC", "Formicand UI TC";
+  --text-han: "Formicand Han SC", "Formicand Han TC";
+  --system-han: "PingFang SC", "Microsoft YaHei";
+  --ui-font: "Formicand Sans", var(--ui-han), var(--system-han), system-ui, sans-serif;
+  --ui-text-font: "Formicand Text", var(--text-han), var(--system-han), system-ui, sans-serif;
+  /* A system CJK face can also supply proportional ASCII. Keep the system
+     monospace faces ahead of it while a local code font is loading. */
+  --ui-mono:
+    "Formicand Mono", var(--text-han), ui-monospace, SFMono-Regular, Menlo, Consolas, var(--system-han),
+    monospace;
+}
+[lang]:is(:lang(zh-Hant), :lang(zh-TW)) {
+  --ui-han: "Formicand UI TC", "Formicand UI SC";
+  --text-han: "Formicand Han TC", "Formicand Han SC";
+  --system-han: "PingFang TC", "Microsoft JhengHei";
+}
+[lang]:is(:lang(zh-HK), :lang(zh-Hant-HK), :lang(zh-MO), :lang(zh-Hant-MO)) {
+  --ui-han: "PingFang HK", "Noto Sans CJK HK", "Microsoft JhengHei", "Formicand UI TC";
+  --text-han: "PingFang HK", "Noto Sans CJK HK", "Microsoft JhengHei", "Formicand Han TC";
+  --system-han: "PingFang TC", "Microsoft JhengHei";
+}
+[lang]:lang(ja) {
+  --ui-han: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP";
+  --text-han: var(--ui-han);
+  --system-han: system-ui;
+}
+[lang]:lang(ko) {
+  --ui-han: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR";
+  --text-han: var(--ui-han);
+  --system-han: system-ui;
+}

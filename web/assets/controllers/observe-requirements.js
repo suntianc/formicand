@@ -278,6 +278,7 @@ export function createObserveRequirements({
   function rows() {
     const scope = data.filter();
     const tasks = indexBy(data.scoped(scope).tasks, "taskId");
+    const nodeNames = indexBy(data.nodes(), "origin");
     const projectNames = indexBy(data.scoped({ ...scope, projectId: "" }).projects, "projectId");
     return data
       .scoped(scope)
@@ -303,12 +304,14 @@ export function createObserveRequirements({
         return {
           ...requirement,
           key: viewKey(requirement),
+          nodeName: nodeNames.get(requirement.origin)?.name ?? "",
           projectName: projectNames.get(requirement.projectId)?.projectName ?? "",
           facts,
           progress,
           tab: requirementTab(facts),
           source: SOURCE_LABELS[requirement.source?.kind] ?? requirement.source?.kind ?? "",
           session: session?.title ?? "",
+          sessionTaskId: session?.taskId ?? view?.development?.taskId,
           owner: ownerFor(board, requirement),
           merge: mergeFor(view, board, view?.delivery),
           view,
@@ -355,6 +358,8 @@ export function createObserveRequirements({
       <span class="or-cell or-cell-title" role="cell"><span class="or-title">${esc(row.title)}</span>${
         row.source ? `<span class="or-source">${esc(ui(row.source))}</span>` : ""
       }</span>
+      <span class="or-cell or-col-project" role="cell" title="${esc(row.projectName)}">${dash(row.projectName)}</span>
+      <span class="or-cell or-col-node" role="cell">${dash(row.nodeName)}</span>
       <span class="or-cell or-col-stage" role="cell"><span class="or-pill" data-stage="${esc(
         row.progress.stage
       )}"${row.progress.waiting ? ' data-waiting="true"' : ""}${
@@ -388,7 +393,7 @@ export function createObserveRequirements({
     const all = matching(rows());
     const counts = requirementTabCounts(all.map((row) => row.facts));
     if (selected && !all.some((row) => row.key === selected)) selected = null;
-    if (!pane.hidden) setTitle();
+    if (active()) setTitle();
     if (tabsNode) reconcileMarkup(tabsNode, tabMarkup(counts, tab));
     if (publishButton) publishButton.disabled = !scopeProjects().length;
     const visible = tab === "all" ? all : all.filter((row) => row.tab === tab);
@@ -399,6 +404,8 @@ export function createObserveRequirements({
       `<div class="or-table" role="table" aria-label="${esc(ui("需求"))}">
       <div class="or-row or-head" role="row">
         <span class="or-cell or-cell-title" role="columnheader">${esc(ui("需求"))}</span>
+        <span class="or-cell or-col-project" role="columnheader">${esc(ui("项目"))}</span>
+        <span class="or-cell or-col-node" role="columnheader">${esc(ui("执行节点"))}</span>
         <span class="or-cell or-col-stage" role="columnheader">${esc(ui("阶段"))}</span>
         <span class="or-cell or-col-session" role="columnheader">${esc(ui("处理会话"))}</span>
         <span class="or-cell or-col-owner" role="columnheader">${esc(ui("归属"))}</span>
@@ -413,7 +420,8 @@ export function createObserveRequirements({
           : `<div class="or-empty" role="row"><span class="or-cell" role="cell">${esc(
               ui(query.trim() ? "没有匹配的需求" : "没有需求")
             )}</span></div>`
-      }</div>`
+      }</div>
+      ${visible.length ? `<div class="or-total">${esc(ui`共 ${visible.length} 个`)}</div>` : ""}`
     );
     watchMore();
     renderDetail(all.find((row) => row.key === selected) ?? null);

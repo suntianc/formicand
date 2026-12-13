@@ -1,6 +1,7 @@
 import { deleteWithDirect } from "./direct-deletion.js";
 import { countText } from "./session-attention.js";
 import { ui } from "../ui/language.js";
+import { sessionDate } from "../ui/time-format.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
 import { icon } from "../ui/icons.js";
 import { createModal } from "../ui/modal.js";
@@ -89,7 +90,8 @@ export function createProjectController({
   // started: both say so instead of counting.
   // The time is filled in by the clock after each render, so the markup stays
   // the same between polls.
-  const subagentRow = (agent, paused) => {
+  const subagentRow = (agent, task) => {
+    const paused = task.status === "paused";
     const since = Date.parse(agent.startedAt);
     const time = paused
       ? `<span class="subagent-time">${esc(ui("已暂停"))}</span>`
@@ -98,7 +100,7 @@ export function createProjectController({
         : Number.isFinite(since)
           ? `<span class="subagent-time" data-live-since="${since}"></span>`
           : "";
-    return `<div class="subagent-row" data-agent="${esc(agent.agentId)}" data-state="${esc(paused ? "paused" : agent.state)}"><span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId)}<span class="subagent-name">${esc(agent.name || agent.agentId)}</span>${time}</div>`;
+    return `<div class="subagent-row" data-agent="${esc(agent.agentId)}" data-state="${esc(paused ? "paused" : agent.state)}"><span class="subagent-guide" aria-hidden="true"></span>${agentAvatar(agent.agentId, task.taskId)}<span class="subagent-name">${esc(agent.name || agent.agentId)}</span>${time}</div>`;
   };
   // The slot left of the title holds one state, a waiting question before
   // running work; a result not yet seen is a dot at the row's right end.
@@ -115,9 +117,9 @@ export function createProjectController({
       : '<span class="conversation-indent" aria-hidden="true"></span>';
     const subagents =
       expanded && agents.length
-        ? `<div class="subagent-list" data-view-key="agents:${id}" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task.status === "paused")).join("")}</div>`
+        ? `<div class="subagent-list" data-view-key="agents:${id}" aria-label="${esc(ui`${conversationTitle(task)}的子 Agent`)}">${agents.map((agent) => subagentRow(agent, task)).join("")}</div>`
         : "";
-    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${current ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${current ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
+    return ui`<div data-view-key="row:${id}" class="conversation-row${task.archived ? " is-archived" : ""}">${disclosure}<button data-view-key="open:${id}" class="conversation-item ${current ? "active" : ""} ${isUnread(task.taskId) ? "is-unread" : ""}" data-task="${id}" data-status="${esc(task.status || "created")}" title="${esc(conversationTitle(task))}" aria-haspopup="menu" aria-keyshortcuts="Shift+F10" ${current ? 'aria-current="page"' : ""}>${taskLabel(task)}</button>${!task.pinned && !isUnread(task.taskId) && task.updatedAt ? `<time class="session-date" datetime="${esc(task.updatedAt)}">${esc(sessionDate(task.updatedAt))}</time>` : ""}${task.pinned ? `<span class="conversation-pin" role="img" aria-label="${esc(ui("已置顶"))}">${icon("pin")}</span>` : ""}<span class="conversation-quick"><button type="button" data-quick-action="pin" data-quick-task="${id}" aria-label="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}" title="${esc(task.pinned ? ui("取消置顶") : ui("置顶"))}">${icon("pin")}</button><button type="button" data-quick-action="archive" data-quick-task="${id}" aria-label="${esc(task.archived ? ui("取消归档") : ui("归档"))}" title="${esc(task.archived ? ui("取消归档") : ui("归档"))}">${icon("archive")}</button></span></div>${subagents}`;
   };
   // An archived conversation stays listed while it is open, so its row menu
   // can restore it; it leaves the list once another conversation is selected.
@@ -534,7 +536,7 @@ export function createProjectController({
       panel.id = "project-modal";
       panel.className = "modal-backdrop app-dialog-backdrop";
       panel.hidden = true;
-      panel.innerHTML = ui`<section class="modal-card app-dialog project-dialog" role="dialog" aria-modal="true" aria-labelledby="project-dialog-title"><h2 id="project-dialog-title"></h2><form id="project-form"><div class="project-dialog-fields"><label for="project-name">项目名称</label><input id="project-name" required maxlength="120" autocomplete="off"><label for="project-directory">工作文件夹</label><div class="project-directory-field"><input id="project-directory" required placeholder="选择已有文件夹或输入绝对路径" autocomplete="off"><button class="app-button is-secondary" id="project-directory-choose" type="button" aria-label="选择文件夹">${icon("folder")}</button></div></div><p class="dialog-error project-dialog-error" id="project-error" role="alert" hidden></p><div class="modal-actions dialog-actions"><button class="app-button is-secondary" id="project-cancel" type="button">取消</button><button class="app-button is-primary" id="project-submit" type="submit"></button></div></form></section>`;
+      panel.innerHTML = ui`<section class="modal-card app-dialog project-dialog" role="dialog" aria-modal="true" aria-labelledby="project-dialog-title"><header class="dialog-head"><span class="dialog-mark">${icon("folder")}</span><h2 id="project-dialog-title"></h2></header><form id="project-form"><div class="project-dialog-fields"><label for="project-name">项目名称</label><input id="project-name" required maxlength="120" autocomplete="off"><label for="project-directory">工作文件夹</label><div class="project-directory-field"><input id="project-directory" required placeholder="选择已有文件夹或输入绝对路径" autocomplete="off"><button class="app-button is-secondary" id="project-directory-choose" type="button" aria-label="选择文件夹">${icon("folder")}</button></div></div><p class="dialog-error project-dialog-error" id="project-error" role="alert" hidden></p><div class="modal-actions dialog-actions"><button class="app-button is-secondary" id="project-cancel" type="button">取消</button><button class="app-button is-primary" id="project-submit" type="submit"></button></div></form></section>`;
       document.body.appendChild(panel);
       dialog = createModal(panel, $("#project-cancel"), {
         onClose: () => {
@@ -665,7 +667,7 @@ export function createProjectController({
     const panel = document.createElement("div");
     panel.className = "modal-backdrop app-dialog-backdrop";
     panel.hidden = true;
-    panel.innerHTML = `<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="project-action-title"><h2 id="project-action-title">${esc(title)}</h2><form novalidate>${body}<p class="dialog-error" role="alert" hidden></p><div class="dialog-actions"><button class="app-button is-secondary" type="button" data-close>${esc(ui("取消"))}</button><button class="app-button ${danger ? "is-danger" : "is-primary"}" type="submit">${esc(action)}</button></div></form></section>`;
+    panel.innerHTML = `<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="project-action-title"><header class="dialog-head"><span class="dialog-mark">${icon(danger ? "trash" : "folder")}</span><h2 id="project-action-title">${esc(title)}</h2></header><form novalidate>${body}<p class="dialog-error" role="alert" hidden></p><div class="dialog-actions"><button class="app-button is-secondary" type="button" data-close>${esc(ui("取消"))}</button><button class="app-button ${danger ? "is-danger" : "is-primary"}" type="submit">${esc(action)}</button></div></form></section>`;
     document.body.append(panel);
     const modal = createModal(panel, panel.querySelector("[data-close]"), { onClose: () => panel.remove() });
     const error = panel.querySelector("[role=alert]");

@@ -36,7 +36,7 @@ export function createObserveSidebar({ root, pane, data } = {}) {
   function allRow() {
     return `<button class="observe-item" type="button" data-observe-key="all" data-observe-all${currentAttribute(current("", ""))}>
       ${icon("layers")}
-      <span class="observe-item-name">${esc(ui("全部"))}</span>
+      <span class="observe-item-name">${esc(ui("全部项目"))}</span>
     </button>`;
   }
 
@@ -164,6 +164,13 @@ export function createObserveSidebar({ root, pane, data } = {}) {
     if (pane) {
       pane.dataset.observeNode = filter.nodeOrigin;
       pane.dataset.observeProject = filter.projectId;
+      const scope = pane.querySelector("[data-observe-summary]");
+      if (scope) {
+        const nodes = data.nodes();
+        const currentNode = nodes.find((node) => node.origin === filter.nodeOrigin);
+        const label = currentNode?.name || ui("全部项目");
+        scope.textContent = currentNode ? label : ui`${label}  /  ${nodes.length} 个节点`;
+      }
     }
     if (cleared) data.setFilter({ ...filter });
   }

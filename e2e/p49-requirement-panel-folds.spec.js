@@ -79,6 +79,11 @@ test("long criteria, changes and attachments fold, the phase reads as one line o
 
     // ---- changes: the three largest, then the rest ---------------------------
     const diffFiles = panel.locator(".rp-diff-file");
+    const summary = panel.locator('[data-unfold="changes"]');
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+    await expect(diffFiles).toHaveCount(0);
+    await expect(panel.locator("[data-open-diff]")).toBeVisible();
+    await summary.click();
     await expect(diffFiles).toHaveCount(3);
     await expect(diffFiles.first()).toContainText("big.ts");
     const moreDiff = panel.locator('[data-unfold="diff"]');
@@ -86,19 +91,39 @@ test("long criteria, changes and attachments fold, the phase reads as one line o
     await moreDiff.click();
     expect(await diffFiles.count()).toBeGreaterThan(5);
 
-    // ---- attachments: loose files fold past three, folders fold whole ----------
+    // The panel previews three loose files. A folder opens the full searchable catalog.
     const list = panel.locator("#output-list");
     await expect(list.locator(".rp-attachment")).toHaveCount(3);
-    const folder = list.locator('[data-unfold="folder:reports"]');
+    const folder = list.locator('[data-catalog="reports"]');
     await expect(folder).toContainText("reports");
     await expect(folder.locator(".rp-folder-count")).toHaveText("3");
-    await expect(list.locator('[data-unfold="attachments"]')).toHaveText("其余 4 个");
     await folder.click();
-    await expect(folder).toHaveAttribute("aria-expanded", "true");
-    await expect(list.locator(".rp-attachment.is-nested")).toHaveCount(3);
-    await expect(list.locator('[data-artifact="reports/b.csv"]')).toContainText("b.csv");
-    await list.locator('[data-unfold="attachments"]').click();
-    await expect(list.locator(".rp-attachment:not(.is-nested)")).toHaveCount(7);
+    const catalog = page.getByRole("dialog", { name: "交付物" });
+    await expect(catalog.locator(".rp-attachment")).toHaveCount(3);
+    const search = catalog.getByRole("searchbox");
+    await expect(search).toBeFocused();
+    await expect(catalog.locator('[data-artifact="reports/b.csv"]')).toContainText("b.csv");
+    await search.fill("loose-7");
+    await expect(catalog.locator(".rp-attachment")).toHaveCount(1);
+    await expect(catalog.locator(".rp-download")).toHaveAttribute("download", "loose-7.md");
+    await search.fill("missing");
+    await expect(catalog.getByText("没有匹配的文件")).toBeVisible();
+    await catalog.getByRole("button", { name: "清除搜索" }).click();
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await catalog.getByRole("button", { name: "上一级" }).click();
+    await expect(catalog.locator(".rp-attachment")).toHaveCount(7);
+    await expect(catalog.locator("[data-range]")).toHaveText("1 个文件夹，7 个文件");
+    await catalog.getByRole("button", { name: "表格" }).click();
+    await expect(catalog.locator(".rp-folder-count")).toHaveText("1 项");
+    await catalog.locator(".rp-folder").click();
+    await expect(catalog.locator(".rp-attachment")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(catalog).toBeHidden();
+    await expect(folder).toBeFocused();
+    await panel.getByRole("button", { name: "查看全部", exact: true }).click();
+    await expect(catalog.locator(".rp-attachment")).toHaveCount(7);
+    await catalog.getByRole("button", { name: "关闭" }).click();
 
     // ---- the observation detail reads like the panel --------------------------
     const panelWidth = (await page.locator("#agent-pane").boundingBox()).width;

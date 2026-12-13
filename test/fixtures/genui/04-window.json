@@ -1,0 +1,161 @@
+{
+  "state": {
+    "begin": 10,
+    "mins": "90 分钟",
+    "zone": "本地时间"
+  },
+  "computed": {
+    "span": "mins === '60 分钟' ? 1 : mins === '90 分钟' ? 1.5 : 2",
+    "endHour": "begin + span"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "专注时段",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "number",
+              "label": "开始时间（整点）",
+              "bind": "begin",
+              "min": 8,
+              "max": 16,
+              "step": 1
+            },
+            {
+              "type": "select",
+              "label": "时区",
+              "bind": "zone",
+              "options": [
+                {
+                  "value": "本地时间",
+                  "label": "本地时间"
+                },
+                {
+                  "value": "北京时间",
+                  "label": "北京时间"
+                },
+                {
+                  "value": "UTC",
+                  "label": "UTC"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "label": "时长",
+          "bind": "mins",
+          "options": [
+            {
+              "value": "60 分钟",
+              "label": "60 分钟"
+            },
+            {
+              "value": "90 分钟",
+              "label": "90 分钟"
+            },
+            {
+              "value": "120 分钟",
+              "label": "120 分钟"
+            }
+          ],
+          "style": "segmented"
+        },
+        {
+          "type": "chart",
+          "spec": {
+            "data": {
+              "values": [
+                {
+                  "task": "准备",
+                  "offset": 0,
+                  "d": 0.25
+                },
+                {
+                  "task": "专注",
+                  "offset": 0.25,
+                  "d": 0
+                },
+                {
+                  "task": "整理",
+                  "offset": 0,
+                  "d": 0.25
+                }
+              ]
+            },
+            "transform": [
+              {
+                "calculate": "datum.task === '整理' ? endHour-0.25 : begin + datum.offset",
+                "as": "startAt"
+              },
+              {
+                "calculate": "datum.task === '专注' ? endHour-0.25 : datum.startAt + datum.d",
+                "as": "endAt"
+              }
+            ],
+            "mark": {
+              "type": "bar",
+              "cornerRadius": 5,
+              "size": 14
+            },
+            "encoding": {
+              "x": {
+                "field": "startAt",
+                "type": "quantitative",
+                "scale": {
+                  "domain": {
+                    "expr": "[begin, endHour]"
+                  },
+                  "nice": false,
+                  "zero": false
+                },
+                "axis": {
+                  "title": null,
+                  "tickMinStep": 0.25,
+                  "labelExpr": "floor(datum.value)+':' + format(round((datum.value%1)*60),'02d')"
+                }
+              },
+              "x2": {
+                "field": "endAt"
+              },
+              "y": {
+                "field": "task",
+                "type": "ordinal",
+                "sort": ["准备", "专注", "整理"],
+                "title": null
+              },
+              "color": {
+                "field": "task",
+                "type": "nominal",
+                "legend": null
+              }
+            }
+          },
+          "height": 144
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "生成日程草稿",
+              "send": "请为明天生成日程草稿，{{zone}} {{begin}} 点开始，时长 {{mins}}，前后各留 15 分钟准备和整理。"
+            },
+            {
+              "type": "button",
+              "label": "下午预设",
+              "set": {
+                "begin": "14",
+                "mins": "'120 分钟'"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

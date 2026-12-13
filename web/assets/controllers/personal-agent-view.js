@@ -1,3 +1,5 @@
+import { installQueenHostMenu, installQueenShortcuts, queenWelcome } from "./personal-agent-welcome.js";
+import { queenAuthor } from "../ui/reply-author.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -144,7 +146,12 @@ export function turnSources(events) {
   const sources = new Map();
   for (const step of events) {
     const source = step.type === "tool_execution_end" ? step.source : undefined;
-    if (typeof source?.url !== "string" || !/^https?:\/\//i.test(source.url) || sources.has(source.url))
+    if (
+      typeof source?.url !== "string" ||
+      !/^https?:\/\//i.test(source.url) ||
+      !URL.canParse(source.url) ||
+      sources.has(source.url)
+    )
       continue;
     sources.set(source.url, source);
   }
@@ -167,16 +174,17 @@ function sourcesMarkup(sources, key) {
         `pa-source-mark${index >= SOURCES_SHOWN ? ` is-fading-${index - SOURCES_SHOWN + 1}` : ""}`
       )
     )
+    .reverse()
     .join("");
   const rows = sources
     .map(
       (source) =>
-        `<a class="pa-source" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${esc(source.url)}">${letterMark(sourceHost(source.url), "pa-source-mark")}<span>${esc(source.title || sourceHost(source.url))}</span></a>`
+        `<a class="pa-source" href="${esc(source.url)}" target="_blank" rel="noopener noreferrer" title="${esc(source.url)}">${letterMark(sourceHost(source.url), "pa-source-mark")}<span class="pa-source-text"><strong>${esc(source.title || sourceHost(source.url))}</strong><small aria-hidden="true">${esc(sourceHost(source.url))}</small></span>${icon("arrow-up-right")}</a>`
     )
     .join("");
   const label = ui`${sources.length} 个来源`;
   // Owned, so a repaint of the conversation leaves the bubble as the reader left it.
-  return `<span class="pa-sources ui-menu-anchor" data-ui-owned="${esc(`${key}:sources:${sources.length}`)}"><button type="button" class="reply-action pa-sources-chip" data-pa-sources aria-haspopup="true" aria-expanded="false"><span class="pa-source-stack">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu pa-sources-menu" role="group" aria-label="${esc(label)}" hidden>${rows}</span></span>`;
+  return `<span class="pa-sources ui-menu-anchor" data-ui-owned="${esc(`${key}:sources:${sources.length}`)}"><button type="button" class="reply-action pa-sources-chip" data-pa-sources aria-haspopup="true" aria-expanded="false"><span class="pa-source-stack" aria-hidden="true">${marks}</span><span>${esc(label)}</span>${icon("more")}</button><span class="ui-menu pa-sources-menu" role="group" aria-label="${esc(label)}" hidden><strong class="pa-source-title">${esc(label)}</strong>${rows}</span></span>`;
 }
 
 /**
@@ -223,6 +231,7 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
     renderMarkdown(source, { linkify: true, genui: true, ...options });
   const { renderLiveActivity, renderThinkingPlaceholder } = createConversationActivityView({
     markdown,
+    answerHeading: queenAuthor,
     activityContext: () => ({ taskId: undefined, detail }),
     isHistoryOpen,
     isActivityOpen
@@ -284,7 +293,7 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
       parts.push(workflow);
       if (hasFinal)
         parts.push(
-          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy"><div class="markdown-body">${markdown(finalText)}</div>${replyActions(finalText, turn.settledAt, latest, turnSources(turn.events), key)}</div></article>`
+          `<article class="chat-message main" data-view-key="${esc(`${key}:reply`)}" data-answer-kind="final"><div class="message-copy">${queenAuthor}<div class="markdown-body">${markdown(finalText)}</div>${replyActions(finalText, turn.settledAt, latest, turnSources(turn.events), key)}</div></article>`
         );
     }
     // Pi's own retries each leave an error; the card tells the last.
@@ -329,6 +338,8 @@ export function createPersonalAgentView({
   const banner = pane.querySelector("[data-pa-banner]");
   const proposalsTray = pane.querySelector("[data-pa-proposals]");
   const topbar = $("#topbar-personal-agent");
+  installQueenShortcuts(pane, input);
+  const hostMenu = installQueenHostMenu(topbar, openSettings);
   // A page with no desktop host never pairs, so it never offers files or models.
   const extras = client.available
     ? createPersonalAgentComposer({
@@ -405,7 +416,7 @@ export function createPersonalAgentView({
     const pending = proposals.size;
     reconcileMarkup(
       sidebar,
-      ui`<section class="project-group pa-group" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-open title="${esc(agentName(agent))}"${opened ? ' aria-current="page"' : ""}><span class="project-disclosure"><span class="project-folder pa-avatar">${avatarMarkup(avatarSources(profile))}<span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}${brain?.busy ? `<formicand-spinner class="pa-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div></section>`
+      ui`<section class="project-group pa-group" data-view-key="pa-group"><div class="project-heading"><button class="project-row pa-heading" type="button" data-pa-open title="${esc(agentName(agent))}"${opened ? ' aria-current="page"' : ""}><span class="project-disclosure"><span class="project-folder pa-avatar">${avatarMarkup(avatarSources(profile))}${brain?.busy || pending ? `<span class="pa-rail-state" data-kind="${pending ? "question" : "running"}" aria-hidden="true"></span>` : ""}<span class="pa-dot${online ? " is-online" : ""}" role="img" aria-label="${online ? ui("在线") : ui("未连接")}"></span></span></span><span class="project-name">Queen</span>${pending ? `<span class="pa-badge">${esc(ui`${pending} 待审批`)}</span>` : ""}${brain?.busy ? `<formicand-spinner class="pa-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}</button><button class="project-settings" type="button" data-pa-settings aria-label="Queen 设置" title="Queen 设置">${icon("settings")}</button></div></section>`
     );
   }
 
@@ -436,9 +447,12 @@ export function createPersonalAgentView({
 
   function paintTopbar() {
     topbar.querySelector("[data-pa-topbar-name]").textContent = status?.agent ? AGENT_NAME : "";
-    topbar
-      .querySelector(".pa-dot")
-      .classList.toggle("is-online", Boolean(status?.agent?.connected && !offline));
+    topbar.querySelector("[data-pa-host]").textContent = agentName(status?.agent);
+    const online = Boolean(status?.agent?.connected && !offline);
+    hostMenu.update(agentName(status?.agent), online);
+    const dot = topbar.querySelector(".pa-dot");
+    dot.classList.toggle("is-online", online);
+    dot.setAttribute("aria-label", online ? ui("在线") : ui("未连接"));
   }
 
   function upgradeButton(label = ui("升级")) {
@@ -553,12 +567,8 @@ export function createPersonalAgentView({
         parts.push(cached.markup);
       } else parts.push(turnMarkup(turn, latest));
     }
-    reconcileMarkup(
-      list,
-      parts.length
-        ? parts.join("")
-        : ui`<div class="welcome-empty" data-view-key="pa-empty"><div class="welcome-symbol"><svg class="welcome-mark" aria-hidden="true"><use href="#i-formicand-mark" /></svg></div><h2>有什么可以帮忙的？</h2></div>`
-    );
+    pane.classList.toggle("is-greeting", !parts.length);
+    reconcileMarkup(list, parts.length ? parts.join("") : queenWelcome());
     if (near) list.scrollTop = list.scrollHeight;
   }
   // Opening a fold or a row draws what it holds; `toggle` does not bubble, so it is caught on the way down.
@@ -596,9 +606,14 @@ export function createPersonalAgentView({
     const menu = chip.nextElementSibling;
     menu.classList.remove("is-above");
     menu.hidden = false;
-    // Near the bottom of the conversation the bubble opens upward instead of under the bar.
-    if (menu.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom)
-      menu.classList.add("is-above");
+    const bounds = list.getBoundingClientRect();
+    const anchor = chip.getBoundingClientRect();
+    const below = bounds.bottom - anchor.bottom - 12;
+    const above = anchor.top - bounds.top - 12;
+    menu.style.maxHeight = "";
+    const upwards = menu.offsetHeight > below && above > below;
+    menu.classList.toggle("is-above", upwards);
+    menu.style.maxHeight = Math.min(320, Math.max(0, upwards ? above : below)) + "px";
     chip.setAttribute("aria-expanded", "true");
     openSources = chip;
   };
@@ -1002,6 +1017,7 @@ export function createPersonalAgentView({
     pane.hidden = true;
     conversationPane.hidden = false;
     topbar.hidden = true;
+    hostMenu.close();
     extras?.close();
     renderSidebar();
     onClose();
@@ -1009,6 +1025,10 @@ export function createPersonalAgentView({
 
   function setProfile(next) {
     profile = next;
+    const sources = avatarSources(profile);
+    for (const surface of [list, topbar])
+      for (const theme of ["light", "dark"])
+        surface.style.setProperty("--avatar-" + theme, `url("${sources[theme]}")`);
     renderSidebar();
   }
 

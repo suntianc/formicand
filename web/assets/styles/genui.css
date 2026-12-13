@@ -5,8 +5,8 @@
 
 /* On the root, since the chart tooltip sits on the body. */
 html[data-theme] {
-  --genui-block-bg: #ffffff0a;
-  --genui-card: var(--color-bg);
+  --genui-block-bg: var(--color-card);
+  --genui-card: var(--color-card);
   --genui-surface: var(--color-surface);
   --genui-seg-bg: #ffffff0d;
   --genui-seg-active: #ffffff1f;
@@ -17,22 +17,22 @@ html[data-theme] {
   --genui-thumb-shadow: #00000080;
   --genui-warn-line: #e8b04b3d;
   /* Charts read these through getComputedStyle (genui/render.js). */
-  --genui-block: #1f1f22;
+  --genui-block: #1d1e21;
   --genui-grid: #ffffff12;
   --genui-domain: #ffffff24;
   --genui-rule: #ffffff40;
-  --genui-series-1: #6cb0f0;
-  --genui-series-2: #4cc38a;
-  --genui-series-3: #e8b04b;
-  --genui-series-4: #f0706b;
-  --genui-series-5: #b48ef0;
-  --genui-series-6: #6fd3c7;
-  --genui-series-7: #a1a1a8;
-  --genui-ok: #4cc38a;
-  --genui-warn: #e8b04b;
-  --genui-danger: #f0706b;
-  --genui-info: #6cb0f0;
-  --genui-muted: #8e8e98;
+  --genui-series-1: #ff6525;
+  --genui-series-2: #80acf5;
+  --genui-series-3: #c9b3f3;
+  --genui-series-4: #81d0b2;
+  --genui-series-5: #e2bb79;
+  --genui-series-6: #ff877e;
+  --genui-series-7: #a4a6ae;
+  --genui-ok: #80d6ae;
+  --genui-warn: #f0bb67;
+  --genui-danger: #ff877e;
+  --genui-info: #87aff6;
+  --genui-muted: #a4a6ae;
 }
 .genui-block {
   margin: 12px 0;
@@ -54,12 +54,12 @@ html[data-theme="light"] {
   --genui-grid: #0000000d;
   --genui-domain: #0000001f;
   --genui-rule: #00000040;
-  --genui-series-1: #2f7dcb;
-  --genui-series-2: #1e9b5a;
-  --genui-series-3: #e09a1f;
-  --genui-series-4: #dc4f4a;
-  --genui-series-5: #8458da;
-  --genui-series-6: #16a090;
+  --genui-series-1: #dc4c0b;
+  --genui-series-2: #316bc1;
+  --genui-series-3: #8159c5;
+  --genui-series-4: #167754;
+  --genui-series-5: #9a5709;
+  --genui-series-6: #c33e3a;
   --genui-series-7: #64646d;
   --genui-ok: #1e9b5a;
   --genui-warn: #e09a1f;
@@ -75,12 +75,45 @@ html[data-theme="light"] {
   gap: 12px;
 }
 .gu-root {
+  container-type: inline-size;
+  min-width: 0;
   margin: 0;
-  padding: 16px;
+  padding: clamp(14px, 2vw, 22px);
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--genui-block-bg);
   animation: genui-arrive var(--motion-arrival) var(--ease-standard);
+  border-color: var(--color-line-strong);
+}
+.gu-root > .gu-card:only-child {
+  padding: 0;
+  background: transparent;
+  gap: 18px;
+}
+.gu-root > .gu-card:only-child > .gu-card-title {
+  font-size: 17px;
+}
+.gu-row > * {
+  min-width: 0;
+}
+.gu-row > .gu-select:has(.gu-segmented) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.gu-progress + .gu-progress .gu-progress-track div {
+  background: var(--color-text-3);
+}
+@container (max-width:410px) {
+  .gu-row:has(.gu-select, .gu-number, .gu-chart) {
+    grid-auto-flow: row;
+  }
+  .gu-metric .gu-metric-value {
+    font-size: 21px;
+    overflow-wrap: anywhere;
+  }
+  .gu-select .gu-segmented button {
+    padding: 0 8px;
+  }
 }
 .gu-row {
   display: grid;
@@ -124,7 +157,7 @@ html[data-theme="light"] {
 }
 .gu-label {
   color: var(--color-text-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .gu-divider {
   height: 1px;
@@ -138,18 +171,19 @@ html[data-theme="light"] {
   gap: 2px;
 }
 .gu-metric .gu-label {
-  color: var(--color-text-3);
+  color: var(--color-text-2);
 }
 .gu-metric-value {
-  font: 500 26px/1.2 var(--ui-mono);
+  font: 600 29px/1.2 var(--ui-font);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
 .gu-metric-unit {
-  margin-left: 4px;
+  margin-left: 8px;
   font: 400 12px/1 var(--ui-font);
   color: var(--color-text-2);
   letter-spacing: 0;
+  font-size: 13px;
 }
 .gu-metric[data-tone="ok"] .gu-metric-value {
   color: var(--color-ok);
@@ -180,12 +214,12 @@ html[data-theme="light"] {
   gap: 8px;
 }
 .gu-control-value {
-  font: 13px/1.4 var(--ui-mono);
+  font: 600 14px/1.4 var(--ui-font);
   font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
 
-/* Slider: 4px track, 14px thumb, 16px while held */
+/* Slider with a high contrast thumb. */
 .gu-slider input {
   --fill: 0%;
   display: block;
@@ -199,12 +233,13 @@ html[data-theme="light"] {
 .gu-slider input::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--color-accent) var(--fill), var(--color-surface-3) var(--fill));
+  background: linear-gradient(to right, var(--color-hot) var(--fill), var(--color-line-strong) var(--fill));
 }
 .gu-slider input::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 6px solid var(--color-hot);
   border-radius: 50%;
   background: var(--genui-thumb);
   box-shadow:
@@ -396,7 +431,7 @@ html:not([data-theme="light"]) .gu-menu {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--color-accent);
+  background: var(--color-hot);
   opacity: 0;
 }
 .gu-switch::after {
@@ -436,11 +471,16 @@ input:focus-visible + :is(.gu-switch, .gu-check) {
   outline-offset: 2px;
 }
 
-/* Checklist: 16px box, the tick pops in, done items dim with a strike */
+/* Checklists keep the selected items readable when they are options. */
 .gu-checklist {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+}
+.gu-checklist label {
+  padding: 10px 0;
+}
+.gu-checklist label + label {
+  border-top: 1px solid var(--color-line);
 }
 .gu-check {
   position: relative;
@@ -456,7 +496,7 @@ input:focus-visible + :is(.gu-switch, .gu-check) {
   position: absolute;
   inset: -1.5px;
   border-radius: 5px;
-  background: var(--color-accent);
+  background: var(--color-hot);
   opacity: 0;
 }
 .gu-check svg {
@@ -464,7 +504,7 @@ input:focus-visible + :is(.gu-switch, .gu-check) {
   inset: -1.5px;
   width: 16px;
   height: 16px;
-  color: var(--color-on-accent);
+  color: #fff;
   opacity: 0;
   transform: scale(0.5);
 }
@@ -482,44 +522,45 @@ input:checked + .gu-check svg {
   transform: none;
 }
 input:checked ~ .gu-label {
-  color: var(--color-text-3);
-  text-decoration: line-through;
+  color: var(--color-text);
 }
 
-/* Progress: 6px, scales from the left */
+/* Progress scales from the left. */
 .gu-progress-track {
-  height: 6px;
+  height: 7px;
   margin-top: 6px;
-  border-radius: 3px;
-  background: var(--color-surface-3);
+  border-radius: 4px;
+  background: var(--color-line-strong);
   overflow: hidden;
 }
 .gu-progress-track div {
   height: 100%;
-  border-radius: 3px;
-  background: var(--genui-series-1);
+  border-radius: 4px;
+  background: var(--color-hot);
   transform-origin: left center;
 }
 .gu-live .gu-progress-track div {
   transition: transform var(--motion-layout) var(--ease-standard);
 }
 
-/* Buttons: 30 high, radius 8, overlay on hover, 0.97 when pressed */
+/* Action buttons */
 .gu-button button {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
+  gap: 10px;
+  min-height: 37px;
+  padding: 6px 15px;
   border: 1px solid var(--color-line-strong);
-  border-radius: 8px;
-  background: var(--color-accent-soft);
+  border-radius: 10px;
+  background: var(--color-raised);
   color: var(--color-text);
   font: 500 13px var(--ui-font);
-  white-space: nowrap;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: transform var(--motion-fast) var(--ease-standard);
+  justify-content: center;
 }
 .gu-button button::after {
   content: "";
@@ -545,6 +586,7 @@ input:checked ~ .gu-label {
   border-color: transparent;
   background: var(--color-accent);
   color: var(--color-on-accent);
+  font-weight: 600;
 }
 .gu-button svg {
   width: 14px;
@@ -745,4 +787,126 @@ html[data-theme] .genui-block .gu-fallback pre {
 .gu-skeleton span:nth-child(3) {
   height: 120px;
   border-radius: 8px;
+}
+
+.chat-pane .markdown-body > .genui-block {
+  margin-top: 20px;
+}
+.pa-conversation .reply-author + .markdown-body:has(.genui-block) > p:first-child {
+  font-size: 16px;
+  color: var(--color-text);
+  font-weight: 500;
+}
+.gu-progress:has(.gu-progress-value) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+}
+.gu-progress:has(.gu-progress-value) .gu-progress-track {
+  grid-row: 2;
+  grid-column: 1/-1;
+  margin-top: 0;
+}
+.gu-progress-value {
+  font-size: 12px;
+  text-align: right;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.gu-progress:not(.gu-progress + .gu-progress) .gu-progress-value {
+  color: var(--color-action);
+  font-weight: 600;
+}
+.gu-root:has(> .gu-card:only-child) {
+  box-shadow: 0 6px 20px light-dark(#17181b0b, #0001);
+}
+@container (min-width: 510px) {
+  .gu-root
+    > .gu-card:only-child:has(> :is(.gu-chart, .gu-checklist, .gu-table, .gu-progress + .gu-progress)):has(
+      > .gu-row > .gu-button
+    ) {
+    min-height: 408px;
+    padding-bottom: 10px;
+  }
+  .gu-card > .gu-row:has(> .gu-button):last-child {
+    margin-top: auto;
+    gap: 10px;
+    align-items: center;
+  }
+  .gu-card > .gu-row > .gu-button[data-style="secondary"] button {
+    min-width: 110px;
+  }
+  .gu-card > .gu-row:has(> .gu-button) > .gu-metric {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    justify-content: flex-end;
+  }
+  .gu-card > .gu-row:has(> .gu-button) > .gu-metric .gu-metric-value {
+    font-size: 15px;
+  }
+  .gu-card > .gu-row:has(> .gu-button) > .gu-metric .gu-metric-unit {
+    font: inherit;
+    color: inherit;
+    margin: 0;
+  }
+  .gu-card > .gu-card-title + .gu-select:has(> .gu-segmented):not(:has(button:nth-of-type(4))) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    align-self: flex-end;
+    max-width: 58%;
+    margin-top: -45px;
+    min-height: 36px;
+  }
+  .gu-card > .gu-card-title:has(+ .gu-select > .gu-segmented):not(:has(+ .gu-select button:nth-of-type(4))) {
+    max-width: 40%;
+  }
+  .gu-card > .gu-card-title + .gu-select:has(> .gu-segmented):not(:has(button:nth-of-type(4))) > .gu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .gu-card > .gu-card-title + .gu-select .gu-segmented button {
+    min-width: 85px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .gu-card > .gu-card-title + .gu-select .gu-segmented {
+    padding: 3px;
+    border-radius: 11px;
+    max-width: 100%;
+    overflow-x: auto;
+    background: var(--panel-fill);
+    border: 1px solid var(--color-line);
+  }
+  .gu-card > .gu-checklist label {
+    padding-block: 13px;
+  }
+  .gu-card > .gu-slider:first-of-type,
+  .gu-card > .gu-card-title + .gu-slider {
+    margin-top: 4px;
+  }
+  .gu-card > .gu-slider input {
+    margin: 11px 0 4px;
+  }
+  .gu-row:not(:has(> :not(.gu-metric))) > .gu-metric + .gu-metric {
+    padding-left: 30px;
+  }
+  .gu-card:has(> .gu-progress + .gu-progress) > .gu-progress:has(.gu-progress-value) {
+    grid-template-columns: 96px minmax(0, 1fr) 96px;
+    margin-bottom: -4px;
+  }
+  .gu-card:has(> .gu-progress + .gu-progress) > .gu-progress:has(.gu-progress-value) .gu-progress-track {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .gu-card > .gu-row:has(.gu-metric) + .gu-progress {
+    border-top: 1px solid var(--color-line);
+    padding-top: 18px;
+    margin-top: 9px;
+  }
 }

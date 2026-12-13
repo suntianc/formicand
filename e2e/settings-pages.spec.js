@@ -36,7 +36,7 @@ test("the ten sections switch from one navigation, return to the entry and no se
     await expect(section(page, "general").getByRole("heading", { level: 1 })).toHaveText("通用");
 
     for (const [name, title] of [
-      ["nodes", "节点连接"],
+      ["nodes", "节点与名额"],
       ["models", "模型"],
       ["agents", "Agent"],
       ["skills", "技能"],
@@ -55,7 +55,7 @@ test("the ten sections switch from one navigation, return to the entry and no se
     }
 
     // Arrow keys move the same selection the click does.
-    await navItem(page, "tools").focus();
+    await navItem(page, "models").focus();
     await page.keyboard.press("ArrowUp");
     await expect(navItem(page, "members")).toHaveAttribute("aria-current", "page");
     await expect(section(page, "members")).toBeVisible();
@@ -102,7 +102,7 @@ test("general preferences take effect, survive a reload and stay in their sectio
     await expect(page.locator("#window-material-row")).toBeHidden();
 
     // Reduced motion: on stops rendered animation, off restores it, both persist.
-    await page.locator('[data-reduced-motion-value="on"]').click();
+    await page.locator("#reduced-motion-choices").selectOption("on");
     await expect(page.locator("html")).toHaveAttribute("data-reduced-motion", "reduce");
     const reduced = await page.evaluate(() => {
       const panel = document.createElement("div");
@@ -113,7 +113,7 @@ test("general preferences take effect, survive a reload and stay in their sectio
       return animation;
     });
     expect(reduced).toBe("none");
-    await page.locator('[data-reduced-motion-value="off"]').click();
+    await page.locator("#reduced-motion-choices").selectOption("off");
     await expect(page.locator("html")).toHaveAttribute("data-reduced-motion", "off");
     expect(
       await page.evaluate(() => {
@@ -127,7 +127,7 @@ test("general preferences take effect, survive a reload and stay in their sectio
     ).toBe("formicand-panel-in");
 
     // Time format changes how the same record is written.
-    await page.locator('[data-time-format-value="absolute"]').click();
+    await page.locator("#time-format-choices").selectOption("absolute");
     await expect(page.locator("html")).toHaveAttribute("data-time-format", "absolute");
     await page.locator("#settings-back").click();
     await page.getByRole("button", { name: "搜索", exact: true }).click();
@@ -136,7 +136,7 @@ test("general preferences take effect, survive a reload and stay in their sectio
     await page.keyboard.press("Escape");
 
     await openSettings(page);
-    await page.locator('[data-time-format-value="relative"]').click();
+    await page.locator("#time-format-choices").selectOption("relative");
     await page.locator("#settings-back").click();
     await page.getByRole("button", { name: "搜索", exact: true }).click();
     await expect(page.locator(".search-result").first()).not.toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
@@ -149,8 +149,8 @@ test("general preferences take effect, survive a reload and stay in their sectio
     await expect(page.locator("html")).toHaveAttribute("data-time-format", "relative");
     await openSettings(page);
     await expect(page.locator('[data-appearance-value="dark"]')).toHaveAttribute("aria-checked", "true");
-    await expect(page.locator('[data-reduced-motion-value="off"]')).toHaveAttribute("aria-checked", "true");
-    await expect(page.locator('[data-time-format-value="relative"]')).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator("#reduced-motion-choices")).toHaveValue("off");
+    await expect(page.locator("#time-format-choices")).toHaveValue("relative");
 
     // Language keeps its control and the about group keeps its update action.
     await expect(page.locator("#language-select")).toHaveValue("zh-CN");

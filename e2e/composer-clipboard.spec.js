@@ -192,7 +192,9 @@ test("the same screenshot pasted twice becomes two numbered one-line attachments
       "image-2.png",
       "image-1.png"
     ]);
-    await page.locator(".composer").screenshot({ path: testInfo.outputPath("pasted-images.png") });
+    await page
+      .locator("#conversation-pane .composer")
+      .screenshot({ path: testInfo.outputPath("pasted-images.png") });
   } finally {
     await dashboard.stop();
   }
@@ -219,9 +221,9 @@ test("cancelling an external file drag over the composer clears the drop highlig
       });
     await drag("dragEnter");
     await drag("dragOver");
-    await expect(page.locator(".composer")).toHaveClass(/is-file-drop/);
+    await expect(page.locator("#conversation-pane .composer")).toHaveClass(/is-file-drop/);
     await drag("dragCancel");
-    await expect(page.locator(".composer")).not.toHaveClass(/is-file-drop/);
+    await expect(page.locator("#conversation-pane .composer")).not.toHaveClass(/is-file-drop/);
     await expect(input).toHaveValue("保留草稿");
     await expect(page.locator(".attachment-chip")).toHaveCount(0);
   } finally {

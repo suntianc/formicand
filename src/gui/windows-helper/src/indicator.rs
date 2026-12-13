@@ -28,8 +28,8 @@ const CUE: Duration = Duration::from_millis(1500);
 const PRESS: Duration = Duration::from_millis(220);
 const RING_DELAY: Duration = Duration::from_millis(90);
 const RING: Duration = Duration::from_millis(600);
-/// Formicand blue, shared by the glow and the click ring.
-const BLUE: u32 = 0x003869F4;
+/// Formicand orange, shared by the glow and the click ring.
+const ACCENT: u32 = 0x00FF6525;
 const FADE: Duration = Duration::from_millis(300);
 
 pub static CAPTURE_OVERLAYS: LazyLock<bool> = LazyLock::new(|| {
@@ -333,7 +333,7 @@ impl View {
             } else {
                 (1.0 - eased) / 0.6
             };
-            let alpha = |a: f32| ((a * fade * 255.0) as u32) << 24 | BLUE;
+            let alpha = |a: f32| ((a * fade * 255.0) as u32) << 24 | ACCENT;
             canvas.circle(
                 pad,
                 pad,
@@ -352,9 +352,9 @@ impl View {
         } else {
             1.0
         };
-        // One dark tone with a white outline and a soft blue glow, the same as macOS and the
-        // extension's page cursor: drop-shadow(0 2px 3px rgba(0,0,0,.25)) and (0 0 6px blue .6).
-        canvas.halo((pad, pad), press, 0.0, BLUE, 0.6, 6.0);
+        // One dark tone with a white outline and a soft orange glow, the same as macOS and the
+        // extension's page cursor: drop-shadow(0 2px 3px rgba(0,0,0,.25)) and (0 0 6px orange .6).
+        canvas.halo((pad, pad), press, 0.0, ACCENT, 0.6, 6.0);
         canvas.halo((pad, pad), press, 2.0, 0x00000000, 0.25, 3.0);
         canvas.cursor(pad, pad, press, 0x8C18181B, 0xE6FFFFFF);
         if let Some(text) = label.as_deref() {

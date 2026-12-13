@@ -27,7 +27,7 @@ test("composer drop without a project creates a real temporary Main run and rest
   });
   try {
     await page.goto(d.base);
-    await dropFile(page, ".composer", "input.txt", "Retained attachment\n");
+    await dropFile(page, "#conversation-pane .composer", "input.txt", "Retained attachment\n");
     await expect(page.locator("#attachment-strip")).toContainText("input.txt");
     await expect(page.getByText("请将文件拖入对话输入区；当前内容已保留。", { exact: true })).toHaveCount(0);
     await page.locator("#composer-input").fill("Process the attached file");

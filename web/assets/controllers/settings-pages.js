@@ -14,15 +14,16 @@ import { escapeHtml as esc } from "../ui/html.js";
 export const SETTINGS_SECTIONS = [
   "general",
   "nodes",
-  "personal-agent",
+  "members",
   "models",
+  "tools",
   "agents",
   "skills",
   "mcp",
+  "personal-agent",
   "memory",
   "archived",
-  "members",
-  "tools"
+  "about"
 ];
 
 export function createSettingsPages({
@@ -100,6 +101,7 @@ export function createSettingsPages({
   function paint() {
     for (const button of sectionButtons()) {
       const selected = button.dataset.settingsSection === section;
+      if (button.dataset.settingsSection === "about") button.hidden = !selected;
       if (selected) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
@@ -159,11 +161,15 @@ export function createSettingsPages({
   /* ---------------------------------------------------------------- wiring */
 
   $("#settings-back").addEventListener("click", () => close());
+  $("#settings-about").addEventListener("click", () => {
+    setSection("about");
+    $('[data-settings-section="about"]').focus();
+  });
   for (const button of sectionButtons())
     button.addEventListener("click", () => setSection(button.dataset.settingsSection));
   $(".settings-nav-items").addEventListener("keydown", (event) => {
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-    const buttons = sectionButtons();
+    const buttons = sectionButtons().filter((button) => !button.hidden);
     const index = buttons.indexOf(document.activeElement);
     if (index < 0) return;
     event.preventDefault();

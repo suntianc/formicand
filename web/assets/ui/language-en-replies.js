@@ -61,6 +61,7 @@ export default {
   名称: "Name",
   可选: "Optional",
   完成标准: "Completion criteria",
+  新增: "Added",
   调用中: "Calling",
   执行中: "Running",
   调用失败: "Call failed",

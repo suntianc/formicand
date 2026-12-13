@@ -174,7 +174,25 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     );
   });
   await new Promise((done) => releases.listen(0, "127.0.0.1", done));
-  const exa = await exaMcpFixture();
+  const exa = await exaMcpFixture({
+    fetchPage: (url) =>
+      url.startsWith("https://example.org/")
+        ? undefined
+        : `# Reference ${new URL(url).hostname}\nURL: ${url}\n\nFetched source evidence.`
+  });
+  const sites = [
+    "docs",
+    "platform",
+    "research",
+    "support",
+    "news",
+    "lab",
+    "library",
+    "project",
+    "archive",
+    "source",
+    "tools"
+  ];
   const env = {
     ...process.env,
     PATH: `${root}:/usr/bin:/bin`,
@@ -189,6 +207,13 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     "openai-completions",
     (body) => {
       const last = body.messages.at(-1);
+      if (
+        last.role === "tool" &&
+        /Fetched source evidence/.test(JSON.stringify(last.content)) &&
+        sites.length
+      ) {
+        return { name: "visit", arguments: { url: `https://${sites.shift()}.example.org/paper` } };
+      }
       if (last.role === "tool")
         return {
           text: /Fetched source evidence/.test(JSON.stringify(last.content)) ? "资料读完了" : "目录看完了"
@@ -328,11 +353,24 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(page.locator("#topbar-personal-agent")).toBeVisible();
     await expect(page.locator("#topbar-task")).toBeHidden();
     const input = page.getByLabel("发给 Queen 的消息");
+    const welcome = page.locator(".pa-welcome");
+    await expect(welcome.locator("img")).toHaveJSProperty("complete", true);
+    await page.locator("[data-pa-switch]").click();
+    await expect(page.locator("[data-current-host]")).toHaveText("本机");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#pa-host-menu")).toBeHidden();
+    await input.fill("草稿");
+    await page.getByRole("button", { name: "整理本周日程" }).click();
+    await expect(input).toHaveValue("草稿\n整理本周日程");
+    await expect(input).toBeFocused();
     await input.fill("在吗");
     await input.press("Enter");
     const conversation = page.locator("#personal-agent-conversation");
     await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
-    await expect(conversation.locator(".chat-message.main strong")).toHaveText("你好", { timeout: 30_000 });
+    await expect(welcome).toHaveCount(0);
+    await expect(
+      conversation.locator('.chat-message.main[data-answer-kind="final"] .markdown-body strong')
+    ).toHaveText("你好", { timeout: 30_000 });
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.locator(".pa-heading").click();
@@ -358,8 +396,13 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await input.press("Enter");
     const read = conversation.locator(".chat-message.main").last();
     await expect(read.locator(".markdown-body")).toHaveText("资料读完了", { timeout: 30_000 });
-    const sourcesChip = read.getByRole("button", { name: "1 个来源" });
+    const sourcesChip = read.getByRole("button", { name: "12 个来源" });
+    const stack = sourcesChip.locator(".pa-source-stack");
+    await expect(stack.locator(".pa-source-mark")).toHaveCount(7);
+    await expect(stack.locator(".is-fading-2")).toHaveCSS("filter", /blur/);
+    expect((await stack.boundingBox()).width).toBeLessThanOrEqual(80);
     await sourcesChip.click();
+    await expect(read.locator(".pa-sources-menu a")).toHaveCount(12);
     const source = read.getByRole("link", { name: "Public paper" });
     await expect(source).toHaveAttribute("href", "https://example.org/paper");
     await expect(sourcesChip).toHaveAttribute("aria-expanded", "true");
@@ -597,6 +640,12 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const menu = settings.getByRole("navigation", { name: "Queen 设置" });
     const detail = settings.locator("[data-pa-detail]");
     await expect(menu.getByRole("button", { name: /^个性化/ })).toHaveAttribute("aria-current", "true");
+    await detail.locator(".pa-avatar-field summary").click();
+    const logo = page.locator('[data-settings-section="personal-agent"] img');
+    await expect(logo).toHaveAttribute("src", "/assets/brand/queen.webp");
+    await expect(logo).toHaveCSS("object-fit", "contain");
+    await expect(detail.locator("[data-pa-avatar]")).toHaveCount(10);
+    await expect(detail.getByRole("radio", { name: "Queen 默认头像" })).toBeChecked();
     await detail.getByRole("radio", { name: "蚂蚁 3" }).click();
     await detail.getByLabel("自定义提示词").fill("叫我小孙。");
     await expect(detail.locator("[data-pa-count]")).toHaveText("5 / 4000");
@@ -604,7 +653,10 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect
       .poll(async () => await control(home, "/profile"))
       .toEqual({ avatar: "ant-03", instructions: "叫我小孙。" });
-    await expect(sidebar.locator(".pa-avatar .agent-avatar")).toHaveAttribute("style", /plain\/ant-03-dark/);
+    await expect(sidebar.locator(".pa-avatar .agent-avatar")).toHaveAttribute(
+      "style",
+      /agents\/03-ember\.webp/
+    );
 
     // Memories: one is written here, read back by the Agent, and deleted again.
     await menu.getByRole("button", { name: /^记忆/ }).click();
@@ -635,6 +687,9 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await menu.getByRole("button", { name: /^模型/ }).click();
     const modelName = detail.getByLabel("模型", { exact: true });
     await expect(modelName).toHaveValue("fixture-2");
+    await expect(detail.getByRole("listbox", { name: "模型列表" }).getByRole("option")).toHaveCount(2);
+
+    await detail.getByRole("button", { name: "配置模型" }).click();
     await expect(detail.getByRole("textbox", { name: /^API Key/ })).toHaveValue("");
     // Each provider in the list shows its mark.
     await detail.getByLabel("供应商").click();
@@ -655,6 +710,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await menu.getByRole("button", { name: /^模型/ }).click();
     await expect(modelName).toHaveValue("queen-remote");
     await expect(listed.getByRole("option")).toHaveText(["queen-remote", "queen-alt"]);
+    await detail.getByRole("button", { name: "配置模型" }).click();
     await detail.getByRole("button", { name: "测试连接" }).click();
     await expect(detail.locator("[data-pa-model-result]")).toContainText("连接正常");
     expect(other.requests.at(-1).body.model).toBe("queen-remote");

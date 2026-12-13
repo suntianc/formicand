@@ -1,5 +1,5 @@
 import { test, expect, _electron as electron } from "@playwright/test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -87,6 +87,25 @@ async function isolatedDriver(data, windows, grant = true, confirmationDelay = 0
   const effects = join(data, "driver-effects.jsonl");
   const requests = join(data, "permission-requests.jsonl");
   const permissions = join(data, "permissions.json");
+  // macOS sends text via the companion Cua process, separately from permission and capture requests.
+  const cua = join(data, "formicand-computer-use-cua");
+  await mkdir(cua);
+  await writeFile(
+    join(cua, "cua-driver"),
+    `#!${process.execPath}
+const fs = require("node:fs");
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  const reply = (result) => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  if (method === "initialize") return reply({ capabilities: { tools: {} } });
+  if (method !== "tools/call" || params.name !== "type_text") throw new Error("Unexpected Cua request");
+  fs.appendFileSync(${JSON.stringify(effects)}, JSON.stringify(params.arguments) + "\\n");
+  reply({ structuredContent: { effect: "confirmed" } });
+});
+`,
+    { mode: 0o700 }
+  );
   const image =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   await writeFile(
@@ -112,7 +131,6 @@ process.stdin.on("data", c => raw += c);
 process.stdin.on("end", async () => {
   const input = JSON.parse(raw);
   const operation = input.operation;
-  if (operation === "act") fs.appendFileSync(${JSON.stringify(effects)}, JSON.stringify(input) + "\\n");
   if (operation === "permissions") {
     fs.appendFileSync(${JSON.stringify(requests)}, JSON.stringify(input) + "\\n");
     await new Promise(resolve => setTimeout(resolve, ${confirmationDelay}));
@@ -284,8 +302,11 @@ test("native settings request each permission, the desktop connection opens acce
       (await readFile(effects, "utf8"))
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line).target.windowId)
-    ).toEqual([12, 22]);
+        .map((line) => JSON.parse(line))
+    ).toEqual([
+      { pid: target.pid, window_id: target.windowId, text: "Synthetic window 0" },
+      { pid: second.pid, window_id: second.windowId, text: "Synthetic window 1" }
+    ]);
     const firstOrigin = page.url();
     await native.close();
     native = undefined;

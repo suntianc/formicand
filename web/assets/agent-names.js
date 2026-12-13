@@ -75,12 +75,16 @@ const genera = [
   "Aenictus"
 ];
 
+function hashId(id) {
+  let value = 0;
+  for (const char of id) value = (Math.imul(value, 31) + char.codePointAt(0)) >>> 0;
+  return value;
+}
+
 /** Where a durable ID sits in the genus list, before letter designations. */
 function nameIndex(agentId) {
   const number = /^subagent[_-](\d+)$/.exec(agentId)?.[1];
-  return number && Number.isSafeInteger(Number(number))
-    ? Math.max(0, Number(number) - 1)
-    : [...agentId].reduce((hash, char) => (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0, 0);
+  return number && Number.isSafeInteger(Number(number)) ? Math.max(0, Number(number) - 1) : hashId(agentId);
 }
 
 /** A durable ID always has the same name, including in older task snapshots.
@@ -100,19 +104,31 @@ export function agentDisplayName(agentId) {
   return genera[index % genera.length] + (designation ? ` ${designation}` : "");
 }
 
-const AVATARS = 32;
+// A stable assignment avoids changing identities on every catalog update.
+export const PORTRAITS = [
+  "01-ivory",
+  "02-cobalt",
+  "03-ember",
+  "04-titan",
+  "05-mint",
+  "06-plum",
+  "07-brass",
+  "08-ruby",
+  "09-frost"
+];
 
-/** Avatar markup for an agent, or "" without an ID. A genus always wears the same ant;
- * Main keeps the brand mark.
- * @param {string} [agentId]
- * @returns {string}
- */
-export function agentAvatar(agentId) {
+// A task's random ID seeds a stable order across views, devices and restarts.
+// A stride coprime to nine visits every portrait before repeating.
+const STRIDES = [1, 2, 4, 5, 7, 8];
+
+export function agentAvatar(agentId, taskId = "") {
   if (!agentId) return "";
   if (agentId === "main")
-    return '<svg class="avatar-mark" aria-hidden="true"><use href="#i-formicand-mark-small" /></svg>';
-  const file = `/assets/brand/agents/ant-${String(((nameIndex(agentId) % genera.length) % AVATARS) + 1).padStart(2, "0")}`;
-  return `<span class="agent-avatar" aria-hidden="true" style="--avatar-light: url(${file}-light.webp); --avatar-dark: url(${file}-dark.webp)"></span>`;
+    return '<img class="agent-avatar is-main" src="/assets/brand/overview.webp" alt="" decoding="async" draggable="false">';
+  const seed = hashId(taskId ?? "");
+  const stride = STRIDES[(seed >>> 8) % STRIDES.length];
+  const portrait = PORTRAITS[(seed + (nameIndex(agentId) % genera.length) * stride) % PORTRAITS.length];
+  return `<span class="agent-avatar is-delegate" aria-hidden="true" style="--avatar-dark: url(/assets/brand/agents/${portrait}.webp); --avatar-light: var(--avatar-dark)"></span>`;
 }
 
 /** The display name of one agent, including names persisted by older snapshots.

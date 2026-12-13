@@ -36,6 +36,7 @@ test("native App after normal model setup performs anonymous search and source f
       env
     });
     const page = await native.firstWindow();
+    await page.locator('[data-first-use="model"]').click();
     await expect(setupDialog(page)).toBeVisible();
     await connectModelThroughUi(page, {
       baseUrl: provider.baseUrl,

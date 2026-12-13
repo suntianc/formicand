@@ -692,3 +692,302 @@ html[data-theme="light"] .observe-view[data-observe-panel="runs"] {
     padding: 12px;
   }
 }
+
+/* Duration, axis and samples share exactly the same track width.
+   The pulse itself uses the recorded activity buckets. */
+html[data-theme] .observe-view[data-observe-panel="runs"] {
+  --runs-label: clamp(162px, 27cqw, 290px);
+  --runs-end: 46px;
+  --runs-baseline: var(--color-line);
+  --runs-flat: var(--color-line-strong);
+  --runs-columns: var(--runs-label) minmax(0, 1fr) var(--runs-end);
+  padding: 24px var(--observe-pad) 30px;
+}
+.runs-controls .runs-live {
+  background: none;
+  gap: 9px;
+  font-size: 13px;
+  padding: 0;
+}
+.runs-controls .runs-window {
+  border-radius: 11px;
+  background: var(--color-bg);
+}
+.runs-controls .runs-window button {
+  height: 34px;
+  min-width: 82px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.runs-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 15px;
+}
+.runs-chart-head .runs-swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.runs-chart-head .runs-legend {
+  gap: clamp(12px, 3cqw, 32px);
+  margin-right: 34px;
+}
+.runs-node .runs-lane,
+.runs-node .runs-sublane,
+.observe-view .runs-axis {
+  grid-template-columns: var(--runs-columns);
+  gap: 12px;
+}
+.observe-view .runs-axis {
+  margin: 0 0 10px;
+  padding: 0;
+  min-height: 18px;
+}
+.runs-axis-tick.is-now {
+  color: var(--color-action);
+}
+.runs-nodes {
+  position: relative;
+  gap: 8px;
+}
+.runs-nodes::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--runs-label) + 12px);
+  right: calc(var(--runs-end) + 12px);
+  inset-block: 0;
+  pointer-events: none;
+  background: linear-gradient(to right, var(--color-line) 1px, transparent 1px) 0 0 /
+    calc(100% / var(--tick-count)) 100%;
+  border-right: 1px solid var(--color-line);
+}
+.runs-nodes .runs-node {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.runs-node .runs-node-head {
+  height: 62px;
+  gap: 16px;
+}
+.runs-node-head .runs-role-chip {
+  display: none;
+}
+.runs-node .runs-node-name {
+  font-size: 16px;
+}
+.runs-node .runs-node-dot {
+  margin-left: 65px;
+}
+.runs-node .runs-lane {
+  min-height: 62px;
+}
+.runs-node .runs-sublane {
+  min-height: 55px;
+}
+.runs-node .runs-lane-head {
+  height: auto;
+}
+.runs-visit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.runs-visit .ui-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--color-text-2);
+  flex: none;
+}
+.runs-visit span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 500 15px/21px var(--ui-font);
+}
+.runs-visit:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.runs-lane:not(.is-stalled) .runs-lane-sub {
+  font-size: 12px;
+  line-height: 16px;
+  margin: 0 0 0 29px;
+  max-width: calc(100% - 29px);
+}
+.runs-lane-head .runs-pill {
+  font-size: 11px;
+}
+.runs-sublane .runs-sublane-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 27px;
+}
+.runs-sublane-label .runs-branch {
+  display: none;
+}
+.runs-sublane-label .agent-avatar {
+  width: 25px;
+  height: 25px;
+  border-radius: 9px;
+}
+.runs-sublane-label .runs-role {
+  min-width: 0;
+  width: auto;
+  font-size: 13px;
+}
+.runs-sublane-label .runs-agent {
+  font-size: 13px;
+}
+.runs-node .runs-wave.is-sub {
+  height: 34px;
+}
+.runs-chart-head .runs-swatch.is-accent {
+  background: var(--color-review);
+}
+.runs-chart-head .runs-swatch.is-review {
+  background: var(--color-action);
+}
+.runs-node .runs-pulse.is-dev {
+  stroke: var(--color-review);
+}
+.runs-node .runs-pulse.is-review {
+  stroke: var(--color-action);
+}
+.runs-node .runs-head.is-dev {
+  --runs-head-color: var(--color-review);
+}
+.runs-node .runs-head.is-review {
+  --runs-head-color: var(--color-action);
+}
+.runs-node .runs-lane:has(.runs-subs-toggle) .runs-pulse.is-dev {
+  stroke: var(--color-text-2);
+}
+.runs-handoff {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 17px;
+  border-top: 1px solid var(--color-line);
+  margin-top: 35px;
+  padding: 34px 0 10px;
+  color: var(--color-text-2);
+  font: 400 13px/20px var(--ui-font);
+}
+.runs-handoff .agent-avatar,
+.runs-handoff img {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.runs-handoff > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+.runs-handoff > div span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text-3);
+}
+.runs-handoff strong {
+  font: 500 15px/22px var(--ui-font);
+  color: var(--color-text);
+}
+.runs-handoff.is-degraded .ui-icon {
+  color: var(--color-warn);
+}
+@container (max-width:780px) {
+  .runs-chart-head .runs-legend {
+    margin-right: 0;
+    gap: 12px;
+  }
+  .runs-lane-head .runs-pill {
+    display: none;
+  }
+  .runs-node .runs-sublane-label {
+    padding-left: 6px;
+  }
+  .runs-controls .runs-window button {
+    min-width: 58px;
+    height: 30px;
+  }
+  .runs-subs-toggle {
+    max-width: 40px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container (max-width:530px) {
+  html[data-theme] .observe-view[data-observe-panel="runs"] {
+    --runs-label: 105px;
+    --runs-end: 32px;
+  }
+  .runs-node .runs-lane,
+  .runs-node .runs-sublane,
+  .observe-view .runs-axis {
+    gap: 6px;
+  }
+  .runs-nodes::before {
+    left: calc(var(--runs-label) + 6px);
+    right: calc(var(--runs-end) + 6px);
+  }
+  .runs-header,
+  .runs-controls {
+    margin-left: 0;
+    gap: 4px;
+  }
+  .runs-controls .runs-window button {
+    min-width: 0;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .runs-chart-head .runs-legend {
+    display: none;
+  }
+  .runs-visit span,
+  .runs-sublane-label .runs-role {
+    font-size: 12px;
+  }
+  .runs-sublane .runs-sublane-label {
+    gap: 4px;
+  }
+  .runs-visit .ui-icon,
+  .runs-node .runs-lane-sub,
+  .runs-sublane .runs-agent {
+    display: none;
+  }
+  .runs-subs-toggle {
+    min-width: 16px;
+    max-width: 22px;
+    padding: 1px;
+    font-size: 0;
+  }
+  .runs-controls .runs-live {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .runs-axis-track .runs-axis-tick:nth-child(even):not(:last-child) {
+    visibility: hidden;
+  }
+  .runs-handoff {
+    gap: 8px;
+    padding-block: 18px;
+  }
+}

@@ -9,7 +9,7 @@ await mkdir(output, { recursive: true });
 await copyFile(resolve(source, "index.html"), resolve(output, "index.html"));
 await copyFile(resolve(source, "../assets/readme-hero.png"), resolve(output, "static.png"));
 await copyFile(
-  resolve(source, "../../web/assets/fonts/InterVariable.woff2"),
+  resolve(source, "../../site/assets/fonts/InterVariable.woff2"),
   resolve(output, "InterVariable.woff2")
 );
 const options = {

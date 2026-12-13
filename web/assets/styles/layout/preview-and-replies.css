@@ -48,9 +48,7 @@
   max-width: 760px;
   margin: 6px 0 0;
   color: light-dark(var(--ui-secondary), #999);
-  font:
-    11px/1.6 "DM Mono",
-    monospace;
+  font: 11px/1.6 var(--ui-mono);
   overflow-wrap: anywhere;
 }
 .drawer-close {
@@ -90,9 +88,7 @@
   border-radius: 6px;
   color: light-dark(var(--ui-secondary), #aaa);
   background: transparent;
-  font:
-    12px/1.5 "Manrope",
-    sans-serif;
+  font: 12px/1.5 var(--ui-font);
   text-align: left;
   cursor: pointer;
 }
@@ -125,9 +121,7 @@
   display: block;
   margin-top: 4px;
   color: light-dark(var(--ui-secondary), #909090);
-  font:
-    10px/1.5 "DM Mono",
-    monospace;
+  font: 10px/1.5 var(--ui-mono);
 }
 
 .drawer-actions {
@@ -217,9 +211,7 @@
   border-radius: 10px;
   color: light-dark(var(--ui-text), #d2d2d2);
   background: light-dark(var(--ui-raised), #2d2d2d);
-  font:
-    14px "DM Mono",
-    monospace;
+  font: 14px var(--ui-mono);
   overflow-wrap: anywhere;
 }
 .artifact-download-card {
@@ -598,9 +590,7 @@
   border-radius: 6px;
   color: light-dark(var(--ui-text), #d7d7d7);
   background: transparent;
-  font:
-    12px/1.5 "DM Mono",
-    monospace;
+  font: 12px/1.5 var(--ui-mono);
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;

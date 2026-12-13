@@ -1,144 +1,320 @@
-/* New session: the question and the composer sit together in the middle of
-   the pane, with nothing under them. The composer keeps the conversation's
-   reading column, so the first message only moves it down, never resizes it. */
-html[data-theme] .conversation-pane.is-new-session {
-  justify-content: center;
-  padding-bottom: 6vh;
+/* The start page shares the real composer with a conversation. A taller
+   draft takes space from the artwork first. On short windows the content
+   can scroll without leaving actions below a clipped pane. */
+html[data-theme] .conversation-pane:is(.is-new-session, :has(:where(#conversation) > .welcome-empty)) {
+  --welcome-head: clamp(14px, 10dvh - 49px, 41px);
+  --welcome-gap: clamp(12px, 6dvh - 26px, 28px);
+  --welcome-size: clamp(128px, 66dvh - 244px, 350px);
+  flex-direction: column;
+  justify-content: safe center;
+  padding-block: var(--welcome-head) clamp(12px, 6dvh - 26px, 28px);
+  overflow-y: auto;
 }
-html[data-theme] .conversation-pane.is-new-session #conversation {
+html[data-theme]
+  .conversation-pane:is(.is-new-session, :has(:where(#conversation) > .welcome-empty))
+  #conversation {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 112px;
+  padding: 0 20px;
   overflow: visible;
 }
-html[data-theme] .conversation-pane.is-new-session .composer-hint {
+html[data-theme]
+  .conversation-pane:is(.is-new-session, :has(:where(#conversation) > .welcome-empty))
+  .composer-wrap {
+  margin-top: clamp(16px, 12dvh - 54px, 54px);
+  padding-block: 0;
+}
+html[data-theme] .conversation-pane.is-new-session .composer-hint,
+html[data-theme] .conversation-pane.is-guided .composer-wrap,
+.welcome-brand,
+.welcome-settings {
+  display: none;
+}
+.app-layout:has(#conversation-pane.is-new-session:not([hidden])) .titlebar-context {
   visibility: hidden;
 }
-.new-session-start {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  padding: 0 0 24px;
+.welcome-loading {
+  display: grid;
+  place-items: center;
+  --welcome-size: min(350px, 35dvh);
 }
-.new-session-title {
+#conversation > .welcome-empty,
+.new-session-start,
+.first-use,
+.first-use-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--welcome-gap);
+  min-height: 0;
+  width: 100%;
+}
+.welcome-art {
+  width: min(100%, var(--welcome-size));
+  height: var(--welcome-size);
+  min-height: 0;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  margin-right: 10px;
+}
+#conversation > .welcome-empty .new-session-title,
+.new-session-title,
+.first-use-title {
+  flex: none;
   margin: 0;
   color: var(--color-text);
-  font-size: 26px;
+  font-size: clamp(24px, 4.1dvh, 34px);
   font-weight: 600;
-  line-height: 1.4;
+  letter-spacing: -0.65px;
+  line-height: 1.44;
   text-align: center;
   text-wrap: balance;
 }
-
-/* First use: three steps between the welcome title and the composer until a
-   model connection and a project exist. Sizes follow the design board. */
-.first-use {
+#recent-conversations {
+  align-self: center;
+  flex: none;
+  width: min(744px, 100% - 2 * var(--conversation-reading-gutter));
+  margin-top: clamp(20px, 23dvh - 124px, 83px);
+}
+#recent-conversations h3 {
+  margin: 0 14px 12px;
+  color: var(--color-text-3);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 19px;
+}
+#recent-conversations button {
   display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 28px;
   width: 100%;
-  min-height: 0;
-  padding: 0 48px;
+  align-items: center;
+  gap: 14px;
+  padding: 0 19px 0 14px;
+  height: 43px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+#recent-conversations button:hover {
+  background: var(--hover-fill);
+}
+#recent-conversations button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#recent-conversations time {
+  margin-left: auto;
+  flex: none;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+#recent-conversations .ui-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--color-text-3);
+  flex: none;
+}
+@media (hover: hover) {
+  #conversation-pane.is-new-session
+    .composer:not(:hover)
+    .composer-project:not(:focus-visible, [aria-expanded="true"]) {
+    opacity: 0;
+  }
+}
+
+/* The first-use checklist uses the same artwork at a smaller size. */
+html[data-theme] .conversation-pane.is-guided {
+  --welcome-size: clamp(130px, 57dvh - 223px, 290px);
+  justify-content: flex-start;
+}
+html[data-theme] .conversation-pane.is-new-session:has(.first-use) #conversation {
+  min-height: min-content;
+}
+.first-use {
+  gap: clamp(18px, 10dvh - 43px, 47px);
+  margin-right: 6px;
 }
 .first-use-hero {
-  width: 100%;
-  text-align: center;
+  gap: clamp(12px, 6dvh - 28px, 26px);
+}
+.first-use .welcome-art {
+  margin-right: -2px;
 }
 .first-use-title {
   margin: 0;
-  color: var(--color-text);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.4;
 }
 .first-use-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  max-width: 620px;
+  width: min(100%, 575px);
+  flex: none;
 }
 .first-use-step {
   display: flex;
   align-items: center;
-  gap: 14px;
-  min-height: 61px;
-  padding: 14px 16px;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  background: var(--color-surface);
-}
-.first-use-step[data-state="current"] {
-  border-color: color-mix(in srgb, var(--color-warn) 33%, transparent);
-  background: var(--color-warn-soft);
+  gap: 12px;
+  min-height: clamp(60px, 10dvh, 88px);
+  padding: 8px 2px 10px;
+  border-top: 1px solid var(--color-line);
 }
 .first-use-num {
-  display: grid;
-  flex: 0 0 26px;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 13px;
-  color: var(--color-text-2);
-  background: var(--color-surface-3);
-  font-size: 12px;
-  font-weight: 600;
+  flex: 0 0 40px;
+  color: var(--color-text-3);
+  font: 500 14px/18px var(--ui-mono, monospace);
 }
 .first-use-step[data-state="current"] .first-use-num {
-  color: var(--color-on-warn, white);
-  background: var(--color-warn);
-}
-html[data-theme="dark"] {
-  --color-on-warn: #17130a;
+  color: var(--color-action);
 }
 .first-use-num.is-done {
-  color: var(--ui-success);
-  background: var(--color-ok-soft);
+  color: var(--color-ok);
 }
 .first-use-num .ui-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 .first-use-label {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--color-text);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 500;
 }
 .first-use-step[data-state="done"] .first-use-label {
   color: var(--color-text-2);
 }
 .first-use-action {
-  flex: 0 0 auto;
-  padding: 7px 14px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  flex: none;
+  min-width: 120px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 9px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--color-raised);
   cursor: pointer;
 }
 .first-use-action.is-primary {
-  color: var(--color-bg);
+  border-color: transparent;
+  color: var(--color-on-accent);
   background: var(--color-text);
 }
-.first-use-action.is-primary:hover {
-  background: color-mix(in srgb, var(--color-text), var(--color-bg) 12%);
-}
-.first-use-action.is-secondary {
-  color: var(--color-text-2);
-  background: var(--color-surface-3);
-}
-.first-use-action.is-secondary:hover {
-  color: var(--color-text);
-  background: var(--color-surface-3);
-  border-color: var(--color-line-strong);
+.first-use-action:enabled:hover {
+  filter: brightness(0.92);
 }
 .first-use-action:disabled {
-  opacity: 0.5;
+  opacity: 1;
   cursor: default;
+}
+html[data-theme] .conversation-pane.is-new-session:not(.is-guided):has(.first-use) {
+  --welcome-size: clamp(85px, 50dvh - 210px, 240px);
+  --welcome-gap: 12px;
+}
+.conversation-pane:not(.is-guided) .first-use {
+  gap: 18px;
+}
+.conversation-pane:not(.is-guided) .first-use-step {
+  min-height: 60px;
+}
+@container (max-width: 500px) {
+  .first-use-num {
+    flex-basis: 20px;
+  }
+  .first-use-label {
+    font-size: 14px;
+  }
+  .first-use-action {
+    min-width: 84px;
+  }
+  .new-session-title,
+  .first-use-title {
+    font-size: 24px;
+  }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .conversation-sidebar .sidebar-empty-state {
+    display: none;
+  }
+}
+body.sidebar-collapsed .conversation-sidebar .sidebar-empty-state {
+  display: none;
+}
+@media (min-width: 1024px) {
+  body:not(.sidebar-collapsed) .is-onboarding[data-entry="work"] {
+    & .entry-switch,
+    & .sidebar-search,
+    & .shortcut,
+    & #new-project {
+      display: none;
+    }
+    & .welcome-brand {
+      display: flex;
+      align-items: center;
+      flex: none;
+      gap: 8px;
+      margin: 50px 14px 13px;
+      padding-bottom: 42px;
+      border-bottom: 1px solid var(--color-line);
+      font-size: 21px;
+      font-weight: 700;
+      line-height: 25px;
+    }
+    & .welcome-brand svg {
+      width: 24px;
+      height: 24px;
+      fill: currentColor;
+      stroke: none;
+    }
+    & #new-conversation,
+    & #user-menu-button {
+      gap: 11px;
+      padding-inline: 16px;
+      color: var(--color-text-2);
+      background: transparent;
+      font-size: 14px;
+      font-weight: 400;
+      border: none;
+      box-shadow: none;
+    }
+    & .sidebar-scroll {
+      margin-top: 32px;
+    }
+    & .sidebar-section-label {
+      padding-inline: 16px;
+    }
+    & .sidebar-empty-state {
+      padding: 12px 16px;
+      border: 0;
+      color: var(--color-text-3);
+      background: transparent;
+      font-size: 12px;
+    }
+    & .welcome-settings {
+      display: inline;
+      color: var(--color-text);
+    }
+    & #user-menu-button {
+      display: inline-flex;
+      align-items: center;
+      width: auto;
+      margin-top: 8px;
+    }
+    & #user-menu-button svg {
+      width: 18px;
+      height: 18px;
+    }
+    & .sidebar-bottom,
+    & .sidebar-settings-actions {
+      justify-content: flex-start;
+    }
+  }
 }
 
 html[data-theme] .composer .composer-project {
@@ -262,23 +438,21 @@ html[data-theme] .composer .composer-project-menu[hidden] {
 /* Add project: local folder or Git clone, measured from the
    「工作 · 添加项目」 board. Two themes share one structure. */
 html[data-theme] .add-project-backdrop {
-  /* The board pins the dialog 110px below the top in a 900px window; shorter
-     windows keep it fully visible. */
-  place-items: start center;
-  padding-top: clamp(24px, 12.23vh, 110px);
-  background: #00000080;
+  place-items: center;
+  padding: 16px;
+  background: var(--color-veil);
   backdrop-filter: none;
 }
 .add-project-dialog {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  width: min(520px, 100%);
-  max-height: calc(88dvh - 24px);
+  width: min(548px, 100%);
+  max-height: calc(100dvh - 32px);
   padding: 24px;
   overflow-y: auto;
   border: 1px solid var(--popover-edge);
-  border-radius: 18px;
+  border-radius: 22px;
   color: var(--color-text);
   background: var(--popover-fill);
   box-shadow: var(--popover-shadow);
@@ -286,6 +460,7 @@ html[data-theme] .add-project-backdrop {
 }
 .add-project-head {
   display: flex;
+  gap: 12px;
   align-items: center;
   min-height: 26px;
 }
@@ -384,12 +559,13 @@ html[data-theme] .add-project-backdrop {
 }
 .add-project-input-row {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  position: relative;
 }
 .add-project-input {
   flex: 1;
   min-width: 0;
-  height: 37px;
+  height: 45px;
   padding: 0 12px;
   border: 1px solid var(--color-line);
   border-radius: 9px;
@@ -399,20 +575,24 @@ html[data-theme] .add-project-backdrop {
   font-size: 13px;
 }
 .add-project-input.is-mono {
-  font-family: "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+  font-family: var(--ui-mono);
 }
 .add-project-input::placeholder {
   color: var(--color-text-3);
 }
 .add-project-input:focus-visible {
   outline: none;
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 3px var(--color-accent-soft);
+  border-color: var(--field-focus-edge);
+  box-shadow: 0 0 0 3px var(--field-focus-ring);
 }
 .add-project-pick {
-  flex: 0 0 auto;
-  height: 37px;
-  padding: 0 14px;
+  position: absolute;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0;
   border-radius: 9px;
   color: var(--color-text);
@@ -433,12 +613,9 @@ html[data-theme] .add-project-backdrop {
   border: 1px solid var(--color-line);
   border-radius: 10px;
   color: var(--color-text-2);
-  background: #1b1b22e6;
+  background: var(--color-surface);
   font-size: 12px;
   line-height: 17px;
-}
-html[data-theme="light"] .add-project-state {
-  background: #fbfbfde6;
 }
 .add-project-state[hidden] {
   display: none;
@@ -464,8 +641,73 @@ html[data-theme="light"] .add-project-state {
 .add-project-state.is-error .ui-icon {
   color: var(--ui-danger);
 }
+.add-project-head .dialog-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+.add-project-head h2 {
+  font: 600 19px/26px var(--ui-font);
+}
+.add-project-input-row > .ui-icon {
+  position: absolute;
+  left: 14px;
+  color: var(--color-text-3);
+  width: 16px;
+  height: 16px;
+}
+.add-project-input-row > .ui-icon + .add-project-input {
+  padding-left: 39px;
+}
+.add-project-input:has(+ .add-project-pick) {
+  padding-right: 43px;
+}
+.add-project-pick .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.add-project-input-row .add-project-pick:not(:hover),
+#add-project-cancel:not(:hover) {
+  background: none;
+  color: var(--color-text-2);
+}
+.add-project-branch {
+  margin-top: -13px;
+}
+.add-project-dialog form {
+  gap: 16px;
+}
+.add-project-branch summary {
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--color-text-3);
+  font: 500 12px/18px var(--ui-font);
+  list-style: none;
+}
+.add-project-branch summary::-webkit-details-marker {
+  display: none;
+}
+.add-project-branch .ui-icon {
+  width: 13px;
+  height: 13px;
+}
+.add-project-branch[open] .ui-icon:last-child {
+  transform: rotate(180deg);
+}
+.add-project-branch input {
+  width: 100%;
+  margin-top: 7px;
+}
+.add-project-panel:has(.add-project-branch) {
+  gap: 18px;
+}
 .add-project-footer {
   display: flex;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
   justify-content: flex-end;
   gap: 10px;
 }

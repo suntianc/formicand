@@ -9,6 +9,27 @@ import { assistantDisplayContent, normalizeReasoningDisplay } from "../web/asset
 const documentFor = (source, options) =>
   parseHTML(`<main>${renderMarkdown(source, options)}</main>`).document;
 
+test("consecutive standalone references keep file permissions, labels and web hosts", () => {
+  const doc = documentFor(
+    "[交付报告](/index/report.md)\n\n[测试目录](./tests/fixtures/)\n[Node](https://nodejs.org/api)\n\n另见 [源码](web/app.js)。",
+    {
+      linkify: true,
+      resolveLocalLink: (path) =>
+        path === "/index/report.md"
+          ? { artifactPath: "report.md", taskId: "task", size: 12 * 1024, href: "/download" }
+          : undefined,
+      resolveFile: (path) => path === "web/app.js"
+    }
+  );
+  const list = doc.querySelector(".reference-list");
+  assert.equal(list.querySelectorAll("li").length, 3);
+  assert.equal(list.querySelector("a.file-chip").getAttribute("data-file-detail"), "12 KB");
+  assert.equal(list.querySelector("span[data-file-kind=directory]").textContent, "测试目录");
+  assert.equal(list.querySelector("a.link-chip .link-chip-host").textContent, "nodejs.org");
+  assert.equal(list.querySelector("button"), null);
+  assert.equal(doc.querySelector("p button.file-chip").dataset.fileRef, "web/app.js");
+});
+
 test("activity linkification preserves URLs and trims surrounding punctuation", () => {
   const urls = [
     "https://example.invalid/a_b?x=a_b&next=c_d",

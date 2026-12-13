@@ -24,7 +24,7 @@ export function createFirstUseView({
   const STEPS = [
     { key: "model", label: () => ui("连接模型"), action: () => ui("前往设置") },
     { key: "project", label: () => ui("添加项目"), action: () => ui("添加项目") },
-    { key: "session", label: () => ui("开始新会话"), action: () => ui("新会话") }
+    { key: "session", label: () => ui("发起第一次对话"), action: () => ui("新会话") }
   ];
   let rendered = "";
   let locked = false;
@@ -49,7 +49,7 @@ export function createFirstUseView({
       current = status === "current";
     const badge = done
       ? `<span class="first-use-num is-done" role="img" aria-label="${esc(ui("已完成"))}">${icon("check")}</span>`
-      : `<span class="first-use-num" aria-hidden="true">${index + 1}</span>`;
+      : `<span class="first-use-num" aria-hidden="true">0${index + 1}</span>`;
     const action = done
       ? ""
       : `<button class="first-use-action ${current ? "is-primary" : "is-secondary"}" type="button" data-first-use="${step.key}"${
@@ -60,9 +60,11 @@ export function createFirstUseView({
     }>${badge}<span class="first-use-label">${esc(step.label())}</span>${action}</div>`;
   }
   function markup() {
-    return `<div class="first-use"><div class="first-use-hero"><h2 class="first-use-title">${esc(
-      ui("欢迎使用 Formicand")
-    )}</h2></div><div class="first-use-steps">${STEPS.map(rowOf).join("")}</div></div>`;
+    return `<div class="first-use"><div class="first-use-hero">
+        <img class="welcome-art" src="/assets/brand/overview.webp" alt="" width="290" height="290" draggable="false" />
+        <h2 class="first-use-title">${esc(
+          ui("欢迎使用 Formicand")
+        )}</h2></div><div class="first-use-steps">${STEPS.map(rowOf).join("")}</div></div>`;
   }
   function render() {
     if (!active()) return;
@@ -82,6 +84,10 @@ export function createFirstUseView({
   }
   function sync() {
     const input = $("#composer-input");
+    const firstVisit = blocksSending() && !state.composingNew;
+    $("#app-layout").classList.toggle("is-onboarding", firstVisit && !projectsReady() && !state.tasks.length);
+    $("#conversation-pane").classList.toggle("is-guided", firstVisit);
+    if (active()) $("#recent-conversations").hidden = true;
     if (blocksSending()) {
       if (!locked) {
         previousPlaceholder = input.placeholder;

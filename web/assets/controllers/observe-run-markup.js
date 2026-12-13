@@ -38,7 +38,11 @@ const WORK_ROLE_LABEL = { executor: "Executor", reviewer: "Reviewer" };
 export function createObserveRunMarkup(subsShown) {
   function axisMarkup(minutes) {
     const ticks =
-      minutes === 120 ? [-120, -90, -60, -30] : minutes === 30 ? [-30, -20, -10] : [-5, -4, -3, -2, -1];
+      minutes === 120
+        ? [-120, -90, -60, -30]
+        : minutes === 30
+          ? [-30, -25, -20, -15, -10, -5]
+          : [-5, -4, -3, -2, -1];
     return `<div class="runs-axis" aria-hidden="true">
       <span class="runs-axis-label"></span>
       <div class="runs-axis-track">
@@ -153,7 +157,7 @@ export function createObserveRunMarkup(subsShown) {
     }" data-degraded="${degraded}" data-finished="${finished}">
       <div class="runs-lane-label">
         <div class="runs-lane-head">
-          <span class="runs-session">${esc(lane.title)}</span>
+          <button type="button" class="runs-session runs-visit" data-observe-conversation="${esc(lane.task.taskId)}" title="${esc(lane.title)}">${icon("folder")}<span>${esc(lane.title)}</span></button>
           ${stagePill(lane.stage)}
           ${subsToggle(lane)}
         </div>
@@ -243,8 +247,8 @@ export function createObserveRunMarkup(subsShown) {
     return `<div class="runs-sublane" data-view-key="agent:${esc(lane.task.taskId)}:${esc(agent.agentId)}" data-runs-agent="${esc(agent.agentId)}" data-state="${esc(agent.state)}">
       <div class="runs-sublane-label">
         <span class="runs-branch" aria-hidden="true"></span>
+        ${agentAvatar(agent.agentId, lane.task.taskId)}
         <span class="runs-role">${esc(role)}</span>
-        ${agentAvatar(agent.agentId)}
         <span class="runs-agent">${esc(name)}</span>
       </div>
       ${wave}
@@ -331,11 +335,44 @@ export function createObserveRunMarkup(subsShown) {
     </section>`;
   }
 
+  function handoff(plan) {
+    const lanes = plan.cards.flatMap((card) => card.lanes);
+    if (lanes.some((lane) => lane.degraded))
+      return `<div class="runs-handoff is-degraded">${icon("info")}<span>${ui("运行指标尚未就绪，正在等待节点上报。")}</span></div>`;
+    const lane =
+      lanes.find(
+        (entry) => entry.endedAt === undefined && entry.subs.some((agent) => agent.state === "running")
+      ) || lanes.find((entry) => entry.endedAt === undefined);
+    if (!lane) return "";
+    const agent = lane.subs.find((entry) => entry.state === "running");
+    const name = agent ? agent.name || agentDisplayName(agent.agentId) : "Main";
+    const role = agent ? WORK_ROLE_LABEL[agent.workRole] || "Subagent" : ui(lane.stage.label);
+    return `<footer class="runs-handoff">
+      ${agentAvatar(agent?.agentId ?? "main", lane.task.taskId)}
+      <div><strong>${esc(name)} · ${esc(role)}</strong><span>${esc(lane.requirementTitle || lane.title)}</span></div>
+      <button type="button" class="app-button is-primary" data-observe-conversation="${esc(lane.task.taskId)}">${ui("查看会话")}</button>
+    </footer>`;
+  }
+
   return function runsMarkup(plan, minutes, empty) {
-    return `${axisMarkup(minutes)}<div class="runs-nodes">${plan.cards
+    return `<div class="runs-chart-head"><h2>${ui("运行脉冲")}</h2>      <span class="runs-legend" role="group" aria-label="${esc(ui("阶段"))}">
+        ${[
+          ["dev", "开发", "accent"],
+          ["review", "审查", "review"],
+          ["merge", "合入", "ok"],
+          ["wait", "等待", "warn"],
+          ["idle", "空闲", "muted"]
+        ]
+          .map(
+            ([key, label, tone]) =>
+              `<span class="runs-key"><span class="runs-swatch is-${tone}"></span>${esc(ui(label))}</span>`
+          )
+          .join("")}
+      </span>
+</div>${axisMarkup(minutes)}<div class="runs-nodes" style="--tick-count:${minutes === 30 ? 6 : minutes === 120 ? 4 : 5}">${plan.cards
       .map((card) => nodeMarkup(card, plan))
       .join("")}${plan.offline.map((node) => offlineMarkup(node, plan.at)).join("")}${
       empty ? `<p class="runs-empty">${esc(ui("没有运行中的 Main"))}</p>` : ""
-    }</div>`;
+    }</div>${handoff(plan)}`;
   };
 }

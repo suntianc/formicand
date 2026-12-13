@@ -68,7 +68,7 @@ test("rename uses the shared dialog controls in light and dark at desktop and na
         await expect(input).toHaveCSS("box-shadow", /3px/);
         await expect(input).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
         await expect(dialog).toHaveCSS("border-top-width", "1px");
-        await expect(dialog).toHaveCSS("border-radius", "16px");
+        await expect(dialog).toHaveCSS("border-radius", "22px");
         await expect(cancel).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
         await expect(cancel).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         await expect(save).toHaveCSS("font-size", "14px");
@@ -92,10 +92,10 @@ test("rename uses the shared dialog controls in light and dark at desktop and na
           };
         });
         expect(Math.abs(controls.inputWidth - controls.fieldWidth)).toBeLessThan(1);
-        expect(controls.primaryBackground).toBe(theme === "light" ? "rgb(24, 24, 27)" : "rgb(237, 237, 239)");
-        expect(controls.primaryColor).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(17, 17, 19)");
+        expect(controls.primaryBackground).toBe(theme === "light" ? "rgb(27, 27, 28)" : "rgb(243, 243, 241)");
+        expect(controls.primaryColor).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(22, 23, 26)");
         // Dialogs are solid overlays (#28).
-        expect(controls.panelBackground).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(28, 28, 32)");
+        expect(controls.panelBackground).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(35, 36, 39)");
         expect(controls.backdrop).toBe("none");
         await expect(save).toBeInViewport();
         await expect(cancel).toBeInViewport();
@@ -159,7 +159,7 @@ test("rename retains its field and focus while saving fails, and recent conversa
     await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeFocused();
     release();
     await expect(dialog.getByRole("alert")).toHaveText("暂时无法保存，请重试");
-    await expect(dialog.getByRole("alert")).toHaveCSS("color", "rgb(192, 58, 58)");
+    await expect(dialog.getByRole("alert")).toHaveCSS("color", "rgb(192, 54, 54)");
     await expect(input).toHaveValue("保存失败后保留的新名称");
     await expect(save).toBeEnabled();
     await page.screenshot({ path: info.outputPath("rename-save-failed.png") });

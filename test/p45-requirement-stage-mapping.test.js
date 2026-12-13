@@ -86,7 +86,7 @@ test("an unclaimed board requirement is pending rather than in development", () 
   assert.equal(requirementStage(input).stage, "pending");
   assert.deepEqual(
     requirementSteps(input).map((step) => step.state),
-    ["pending", "pending", "pending", "pending"]
+    ["pending", "pending", "pending", "pending", "pending"]
   );
 });
 
@@ -99,10 +99,42 @@ test("a recorded requirement without a development is at the record step", () =>
     [
       ["requirement", "current", "v2"],
       ["development", "pending", ""],
+      ["review", "pending", ""],
       ["merge", "pending", ""],
       ["delivery", "pending", ""]
     ]
   );
+});
+
+test("a self-check fills the review milestone without assigning an independent Reviewer", () => {
+  const progress = requirementProgress({ development: development(), plan: { channel: "self" } });
+  assert.deepEqual(
+    progress.steps.map((step) => step.state),
+    ["done", "done", "done", "current", "pending"]
+  );
+  assert.equal(progress.steps[2].meta, "Main 自检");
+  assert.deepEqual(
+    progress.criteria.map((item) => item.checked),
+    [false, false]
+  );
+});
+
+test("the active reviewer belongs to this development until the review record identifies the owner", () => {
+  const input = {
+    development: development(),
+    reviews: [review("in_review")],
+    agents: [
+      { role: "reviewer", developmentId: "another", status: "running", agentId: "subagent_3" },
+      { role: "reviewer", developmentId: "development-1", status: "succeeded", agentId: "subagent_4" },
+      { role: "reviewer", developmentId: "development-1", status: "running", agentId: "subagent_2" }
+    ]
+  };
+  const active = () => requirementSteps(input)[2];
+  assert.equal(active().meta, "Reviewer Lasius");
+  assert.deepEqual(active().agentIds, ["subagent_2"]);
+  input.reviews = [review("failed", { reviewer: { agentId: "subagent_1" } })];
+  assert.equal(active().meta, "Reviewer Atta");
+  assert.deepEqual(active().agentIds, ["subagent_1"]);
 });
 
 test("development names the Executor, review names the Reviewer and merge names its target", () => {
@@ -415,6 +447,13 @@ test("development names only its live Executors", () => {
   };
   const label = () => requirementSteps(input)[1].meta;
   assert.equal(label(), "Main");
+  assert.deepEqual(requirementSteps(input)[1].agentIds, ["main"]);
+  input.roles = [
+    { role: "executor", state: "completed", agentId: "subagent_3" },
+    { role: "executor", state: "leased", agentId: "subagent_1" },
+    { role: "executor", state: "leased", agentId: "subagent_2" }
+  ];
+  assert.equal(label(), "Executor Atta、Lasius");
   input.agents = [
     { role: "executor", developmentId: "another", status: "running", agentId: "subagent_3" },
     { role: "reviewer", developmentId: "development-1", status: "running", agentId: "subagent_4" },
@@ -423,4 +462,7 @@ test("development names only its live Executors", () => {
   assert.match(label(), /Lasius/);
   assert.doesNotMatch(label(), /Messor|Myrmica/);
   assert.equal(label(), "Executor Lasius");
+  input.agents.push({ ...input.agents[2] }, { ...input.agents[2], agentId: "subagent_1" });
+  assert.deepEqual(requirementSteps(input)[1].agentIds, ["subagent_2", "subagent_1"]);
+  assert.equal(label(), "Executor Lasius、Atta");
 });

@@ -1,0 +1,69 @@
+{
+  "state": {
+    "items": ["版本说明", "更新日志", "安装包校验值"],
+    "en": false
+  },
+  "computed": {
+    "count": "length(items)"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "发布资料",
+      "children": [
+        {
+          "type": "progress",
+          "label": "已选 {{count}} / 4",
+          "value": "count/4"
+        },
+        {
+          "type": "checklist",
+          "bind": "items",
+          "items": [
+            {
+              "value": "版本说明",
+              "label": "版本说明"
+            },
+            {
+              "value": "更新日志",
+              "label": "更新日志"
+            },
+            {
+              "value": "安装包校验值",
+              "label": "安装包校验值"
+            },
+            {
+              "value": "回滚步骤",
+              "label": "回滚步骤"
+            }
+          ]
+        },
+        {
+          "type": "divider"
+        },
+        {
+          "type": "toggle",
+          "bind": "en",
+          "label": "同时生成英文版"
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "生成资料清单",
+              "send": "请列出发布所需的资料，范围为{{count > 0 ? join(items, '、') : '空，请先询问我'}}。{{en ? '请一并准备英文版。' : '只需中文。'}}"
+            },
+            {
+              "type": "button",
+              "label": "全选",
+              "set": {
+                "items": "[\"版本说明\",\"更新日志\",\"安装包校验值\",\"回滚步骤\"]"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
