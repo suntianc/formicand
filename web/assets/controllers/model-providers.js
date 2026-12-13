@@ -6,7 +6,7 @@ import { createModal } from "../ui/modal.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { PRESET_REGIONS, PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
 import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
-import { listPage, listSearch, modelMatches } from "../ui/list-page.js";
+import { LIST_PAGE_SIZE, listPage, listSearch, modelMatches } from "../ui/list-page.js";
 import {
   capabilityTags,
   modelRowsMarkup,
@@ -441,7 +441,7 @@ export function installModelProviders({
       query = "";
       availability = "all";
       $("[data-provider-search]").value = "";
-      directory.page = Math.floor(providers().findIndex((p) => p.id === selectedId) / 10);
+      directory.page = Math.floor(providers().findIndex((p) => p.id === selectedId) / LIST_PAGE_SIZE);
       render();
       addDialog.close();
       onSaved?.();

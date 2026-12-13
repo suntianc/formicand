@@ -12,7 +12,6 @@ export function createDrawerInteractions(actions) {
     "drawer-tab": (node) => actions.showTab(node.dataset.drawerTab),
     "close-tab": (node) => actions.closeTab(node.dataset.closeTab),
     "change-select": (node, ctx, drawer) => pick(node.dataset.changeSelect, drawer),
-    "change-image": (node) => actions.previewChangeImage(node.dataset.changeImage),
     "change-view": (node, { tab }) => actions.viewChange(tab, node.dataset.changeView),
     "retry-change": (_node, { change }) => actions.retryChange(change),
     "choose-file": (node) => actions.chooseFile(node.dataset.chooseFile),

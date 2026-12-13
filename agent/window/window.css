@@ -848,9 +848,10 @@ h3 {
   border: 0;
   background: transparent;
 }
+/* The theme's danger fill; the label takes the window colour, so it reads in both themes. */
 #unpair-confirm {
-  color: white;
-  background: #cd3835;
+  color: var(--panel-fill);
+  background: var(--color-danger);
 }
 
 @keyframes request-in {

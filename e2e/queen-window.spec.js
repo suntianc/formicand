@@ -72,6 +72,10 @@ test("Queen shows the request fingerprint and names the exact device before remo
   const modal = page.getByRole("dialog", { name: "移除设备？" });
   await remove.click();
   await expect(modal).toContainText("iPhone 16 Pro");
+  // The confirmation takes the theme's danger fill, its label the window colour.
+  const confirm = modal.getByRole("button", { name: "移除设备" });
+  await expect(confirm).toHaveCSS("background-color", "rgb(192, 54, 54)");
+  await expect(confirm).toHaveCSS("color", "rgb(247, 246, 242)");
   await expect(modal.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(remove).toBeFocused();
