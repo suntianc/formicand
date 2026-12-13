@@ -1,0 +1,596 @@
+/* ============================================================================
+   Formicand Homepage · Real Desktop UI Variant (Band 3 Interactive Panels)
+   Faithful to design/formicand-p4.5-ui.pen: 确认 · 切票, 需求进度, 运行脉冲, 观测总览
+   ============================================================================ */
+
+.real-theatre-canvas {
+  position: relative;
+  min-height: 446px;
+  padding: 14px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.real-scene {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: scene-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.real-split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) 292px;
+  gap: 10px;
+}
+
+.real-pane {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.real-pane--side {
+  background: var(--surface-side);
+  padding: 15px 16px;
+}
+
+.real-pane--full {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Real 5-dot horizontal Delivery Stepper (exact match to web/assets/styles/requirement-panel.css) */
+.real-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.real-stepper__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.real-stepper__step:not(:first-child)::before {
+  position: absolute;
+  top: 8.25px;
+  right: calc(50% + 12px);
+  width: calc(100% - 24px);
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  content: "";
+}
+
+.real-stepper__step:not(:first-child):not([data-state="pending"])::before {
+  background: color-mix(in srgb, var(--ok) 70%, transparent);
+}
+
+.real-stepper__node {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--ok);
+  border-radius: 9px;
+  color: var(--ok);
+  background: var(--ok-soft);
+  flex-shrink: 0;
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease,
+    color 220ms ease;
+}
+
+.real-stepper__node svg.rp-check-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.real-stepper__node.is-pending {
+  border-color: var(--line-strong);
+  background: transparent;
+}
+
+.real-stepper__node.is-current {
+  border-color: var(--review);
+  background: var(--review-soft);
+}
+
+/* Multiple tickets: development & review rings cut into one arc per ticket */
+.real-stepper__node.is-segmented {
+  position: relative;
+  border-color: transparent;
+}
+
+.rp-ring {
+  position: absolute;
+  inset: -1.5px;
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.rp-arc {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: stroke 180ms ease;
+}
+
+.real-stepper__node.is-current .rp-arc:not(.is-done) {
+  stroke: var(--review);
+}
+
+.real-stepper__step[data-state="blocked"] .rp-arc:not(.is-done) {
+  stroke: var(--warn);
+}
+
+.rp-arc.is-done {
+  stroke: var(--ok);
+}
+
+.rp-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--review);
+}
+
+.real-stepper__label {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.real-stepper__step[data-state="current"] .real-stepper__label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Real Requirement Progress Sidebar bits (K1QC4) */
+.rp-eyebrow {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.rp-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 3px;
+}
+
+.rp-tags {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rp-tag {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.rp-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.rp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.rp-section__head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.rp-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.rp-check--done {
+  color: var(--ink);
+}
+
+.rp-ticket {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.rp-diff-card {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.rp-attach {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.rp-usage {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* Real Chat Stream bits (Stage 01) */
+.real-user-msg {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.real-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.real-assistant-msg {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+.real-assistant-msg strong {
+  color: var(--ink);
+}
+
+/* Real Ticket Confirmation Card (Vg32F: 确认 · 切票) */
+.confirm-card {
+  flex: 1;
+  background: var(--surface-side);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.confirm-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.confirm-card__title {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.confirm-card__chain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.confirm-card__chain span {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.ticket-acc {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ticket-acc__item {
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 160ms ease;
+}
+
+.ticket-acc__item[data-open="true"] {
+  border-color: var(--line-strong);
+}
+
+.ticket-acc__btn {
+  width: 100%;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.ticket-acc__btn:hover {
+  background: var(--surface-2);
+}
+
+.ticket-acc__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.ticket-acc__files {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.file-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-2);
+}
+
+.ticket-acc__body {
+  display: none;
+  padding: 0 14px 12px 34px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+.ticket-acc__item[data-open="true"] .ticket-acc__body {
+  display: block;
+}
+
+.confirm-card__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.confirm-card__input {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.confirm-card__reject {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.confirm-card__ok {
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--action-bg);
+  color: var(--action-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: opacity 150ms ease;
+}
+
+.confirm-card__ok:hover {
+  opacity: 0.9;
+}
+
+/* Real Diff Viewer Tabs (Stage 04) */
+.diff-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.diff-tab {
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--surface-side);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.diff-tab[aria-selected="true"] {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.real-diff-box {
+  flex: 1;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.75;
+  overflow: hidden;
+}
+
+.reviewer-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--surface-side);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+/* Real Observe Overview Matrix (Stage 05 Left Pane) */
+.ov-stats-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ov-node-card {
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--surface-side);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ov-nums {
+  display: flex;
+  gap: 18px;
+}
+
+.ov-nums strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.ov-nums span {
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.ov-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px;
+  border-radius: 9px;
+  background: var(--surface-side);
+  border: 1px solid var(--line);
+}
+
+.ov-matrix__row {
+  display: grid;
+  grid-template-columns: 112px repeat(5, 1fr);
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.ov-cell {
+  height: 24px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.ov-cell--active {
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.ov-cell--warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+@media (max-width: 820px) {
+  .real-split {
+    grid-template-columns: 1fr;
+  }
+}

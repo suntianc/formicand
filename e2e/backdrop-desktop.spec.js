@@ -13,7 +13,7 @@ function iconPixels(png) {
     const [red, green, blue, alpha] = png.data.subarray(index, index + 4);
     if (alpha !== 255) continue;
     if (red > 200 && green > 200 && blue > 200) light++;
-    if (red < 40 && green < 40 && blue < 40) dark++;
+    if (red < 120 && green < 120 && blue < 120) dark++;
   }
   return { light, dark };
 }
@@ -114,8 +114,8 @@ test("macOS window material shows the desktop through the page, keeps the glass 
     ])
       expect(alpha(x, y)).toBe(0);
     const pixels = iconPixels(icon);
-    expect(pixels.dark).toBeGreaterThan(300_000);
-    expect(pixels.light).toBeGreaterThan(50_000);
+    expect(pixels.light).toBeGreaterThan(300_000);
+    expect(pixels.dark).toBeGreaterThan(100_000);
 
     const packageJson = JSON.parse(await readFile("package.json", "utf8"));
     expect(packageJson.name).toBe("formicand");

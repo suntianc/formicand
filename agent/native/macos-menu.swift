@@ -327,36 +327,6 @@ final class PageActions: NSObject, WKScriptMessageHandler {
 /// The App's name in the menu bar and its menu.
 let appName = "Formicand Queen"
 
-/// The menu bar icon: the crown of web/assets/brand/queen-icon.svg as one solid
-/// line, drawn here so it stays sharp at any scale. A template image, so the
-/// menu bar colours it.
-func crownImage() -> NSImage {
-  let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-    // The drawing is laid out on the icon's 128 grid; this frame is 17...111 of it.
-    let transform = NSAffineTransform()
-    transform.scale(by: 18 / 94)
-    transform.translateX(by: -17, yBy: -17)
-    transform.concat()
-    NSColor.black.set()
-    for (x, y, r) in [(30.0, 46.0, 8.0), (64.0, 34.0, 11.0), (98.0, 46.0, 8.0)] {
-      NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: r * 2, height: r * 2)).fill()
-    }
-    let outline = NSBezierPath()
-    outline.move(to: NSPoint(x: 30, y: 46))
-    for (x, y) in [(36.0, 94.0), (92.0, 94.0), (98.0, 46.0), (81.0, 70.0), (64.0, 34.0), (47.0, 70.0)] {
-      outline.line(to: NSPoint(x: x, y: y))
-    }
-    outline.close()
-    outline.lineWidth = 8
-    outline.lineJoinStyle = .round
-    outline.stroke()
-    return true
-  }
-  image.isTemplate = true
-  image.accessibilityDescription = appName
-  return image
-}
-
 final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
   private var statusItem: NSStatusItem!
   private let popover = NSPopover()
@@ -385,7 +355,15 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let button = statusItem.button!
-    button.image = crownImage()
+    // AppKit renders the ant at the menu bar's scale and chooses its tint.
+    if let image = NSImage(contentsOf: root.appendingPathComponent("dist/agent/native/macos-menu.svg")) {
+      image.isTemplate = true
+      image.accessibilityDescription = appName
+      button.image = image
+    } else {
+      NSLog("\(appName)：无法加载菜单栏图标 macos-menu.svg")
+      button.title = "Q"
+    }
     button.toolTip = appName
     button.target = self
     button.action = #selector(clicked)

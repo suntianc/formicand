@@ -11,7 +11,8 @@
 ;   OUTFILE          the setup program to write
 ;   FORMICAND_SETUP  Formicand's installer (only in the setup with a choice)
 ;   AGENT_ARCHIVE    compressed ZIP with component hashes in the adjacent .json
-;   ICON             the brand icon
+;   ICON             Formicand for the combined setup, Queen for its own setup
+;   AGENT_ICON       both setups write the same Queen uninstaller
 
 Unicode true
 ; Each component can be read independently, even when only the Agent is selected.
@@ -40,7 +41,7 @@ InstallDir "$LOCALAPPDATA\Programs\Formicand Agent"
 BrandingText "Formicand ${VERSION}"
 
 !define MUI_ICON "${ICON}"
-!define MUI_UNICON "${ICON}"
+!define MUI_UNICON "${AGENT_ICON}"
 !ifdef FORMICAND_SETUP
   !define MUI_COMPONENTSPAGE_NODESC
   !define MUI_PAGE_CUSTOMFUNCTION_LEAVE ComponentsLeave

@@ -1,0 +1,1377 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Formicand — 按工作空间构建的多智能体工作台</title>
+    <meta
+      name="description"
+      content="工作空间里的个人 Agent 团队。从编码出发，走向设计、写作与更多本地工作空间；桌面端直连本地后端，数据与密钥留在本机，模型自由接入。"
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css?v=3" />
+    <link rel="stylesheet" href="./real-ui.css?v=2" />
+    <script>
+      (function () {
+        var params = new URLSearchParams(location.search);
+        var saved = null;
+        try {
+          saved = localStorage.getItem("formicand-site-theme");
+        } catch (e) {}
+        var t = params.get("theme") || saved || "dark";
+        if (t !== "light" && t !== "dark") t = "dark";
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- Band 0 · Topbar -->
+    <header class="topbar" id="top">
+      <div class="container topbar__inner">
+        <a class="brand" href="#top" aria-label="Formicand">
+          <svg width="24" height="24" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+            <g transform="translate(2.545 2.545)" fill="currentColor">
+              <path
+                transform="translate(35.0664 77.3704)"
+                d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"
+              />
+              <path
+                transform="translate(33.3486 65.4404)"
+                d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"
+              />
+              <path
+                transform="translate(65.4404 33.3486)"
+                d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"
+              />
+              <path
+                transform="translate(48.4495 28.7755)"
+                d="M-.389 3.049l20.337-4.723 .777 3.348-20.336 4.722z"
+              />
+              <circle cx="80.946" cy="80.946" r="20.189" />
+              <circle cx="26.93" cy="76.737" r="5.155" />
+              <circle cx="54.829" cy="54.829" r="14.175" />
+              <circle cx="76.737" cy="26.93" r="5.155" />
+              <circle cx="36.315" cy="36.315" r="9.45" />
+            </g>
+          </svg>
+          <span class="brand__wordmark">Formicand</span>
+          <span class="brand__ver">0.1-beta</span>
+        </a>
+
+        <nav class="nav" aria-label="Primary">
+          <a href="#workspaces" data-i18n="nav.0">工作空间</a>
+          <a href="#delivery" data-i18n="nav.1">交付闭环</a>
+          <a href="#runtime" data-i18n="nav.2">底座架构</a>
+          <a href="#providers" data-i18n="nav.3">模型接入</a>
+        </nav>
+
+        <div class="topbar__controls">
+          <div class="theme-seg" role="group" aria-label="Theme">
+            <button
+              type="button"
+              class="theme-seg__btn"
+              data-set-theme="dark"
+              aria-label="Dark theme"
+              aria-pressed="true"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="theme-seg__btn"
+              data-set-theme="light"
+              aria-label="Light theme"
+              aria-pressed="false"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <path
+                  d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+                />
+              </svg>
+            </button>
+          </div>
+
+          <button type="button" class="lang-btn" id="lang-toggle" aria-label="Switch language">
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20" />
+            </svg>
+            <span data-i18n="navLang">中 / EN</span>
+          </button>
+
+          <a class="btn-primary btn-primary--compact" href="#quickstart">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+            </svg>
+            <span data-i18n="navDownload">下载桌面端</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Band 1 · Monumental Asymmetric Hero -->
+      <section class="hero" id="hero">
+        <div class="container hero__split">
+          <div class="hero__left">
+            <h1 class="hero__h1" data-i18n="hero.h1">工作空间里的 个人 Agent 团队</h1>
+            <div class="hero__actions">
+              <a
+                class="btn-primary"
+                href="https://github.com/suntianc/formicand/releases"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                </svg>
+                <span data-i18n="hero.ctaPrimary">下载 macOS Beta</span>
+              </a>
+
+              <button type="button" class="btn-secondary btn-secondary--mono" data-copy="npm run desktop">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+                <span data-copy-label>npm run desktop</span>
+              </button>
+
+              <a
+                class="btn-ghost"
+                href="https://github.com/suntianc/formicand"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>GitHub</span>
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M7 7h10v10M7 17 17 7" />
+                </svg>
+              </a>
+            </div>
+          </div>
+
+          <div class="hero__right">
+            <div class="hero__colony-row">
+              <div class="orbital-emblem" aria-hidden="true">
+                <span class="orbital-emblem__ring orbital-emblem__ring--pulse"></span>
+                <span class="orbital-emblem__ring"></span>
+                <span class="orbital-emblem__ring orbital-emblem__ring--inner"></span>
+                <svg class="orbital-emblem__svg" width="46" height="46" viewBox="0 0 128 128" fill="none">
+                  <g transform="translate(2.545 2.545)">
+                    <circle
+                      class="mark-ring mark-ring--1"
+                      cx="80.946"
+                      cy="80.946"
+                      r="21"
+                      stroke="currentColor"
+                      stroke-width="3"
+                    />
+                    <circle
+                      class="mark-ring mark-ring--2"
+                      cx="26.93"
+                      cy="76.737"
+                      r="7"
+                      stroke="currentColor"
+                      stroke-width="3"
+                    />
+                    <circle
+                      class="mark-ring mark-ring--3"
+                      cx="54.829"
+                      cy="54.829"
+                      r="15"
+                      stroke="currentColor"
+                      stroke-width="3"
+                    />
+                    <circle
+                      class="mark-ring mark-ring--4"
+                      cx="76.737"
+                      cy="26.93"
+                      r="7"
+                      stroke="currentColor"
+                      stroke-width="3"
+                    />
+                    <circle
+                      class="mark-ring mark-ring--5"
+                      cx="36.315"
+                      cy="36.315"
+                      r="11"
+                      stroke="currentColor"
+                      stroke-width="3"
+                    />
+                    <g fill="currentColor">
+                      <path
+                        transform="translate(35.0664 77.3704)"
+                        d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"
+                      />
+                      <path
+                        transform="translate(33.3486 65.4404)"
+                        d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"
+                      />
+                      <path
+                        transform="translate(65.4404 33.3486)"
+                        d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"
+                      />
+                      <path
+                        transform="translate(48.4495 28.7755)"
+                        d="M-.389 3.049l20.337-4.723 .777 3.348-20.336 4.722z"
+                      />
+                      <circle class="mark-node mark-node--1" cx="80.946" cy="80.946" r="20.189" />
+                      <circle class="mark-node mark-node--2" cx="26.93" cy="76.737" r="5.155" />
+                      <circle class="mark-node mark-node--3" cx="54.829" cy="54.829" r="14.175" />
+                      <circle class="mark-node mark-node--4" cx="76.737" cy="26.93" r="5.155" />
+                      <circle class="mark-node mark-node--5" cx="36.315" cy="36.315" r="9.45" />
+                    </g>
+                  </g>
+                </svg>
+              </div>
+
+              <div class="ant-cast" role="list" aria-label="Subagents">
+                <div class="ant-cast__item" role="listitem">
+                  <img
+                    class="ant-avatar ant-avatar--md"
+                    data-ant="01"
+                    src="./assets/agents/ant-01-dark.webp"
+                    alt="Atta"
+                  />
+                  <span class="ant-cast__name">Atta</span>
+                </div>
+                <div class="ant-cast__item" role="listitem">
+                  <img
+                    class="ant-avatar ant-avatar--md"
+                    data-ant="08"
+                    src="./assets/agents/ant-08-dark.webp"
+                    alt="Lasius"
+                  />
+                  <span class="ant-cast__name">Lasius</span>
+                </div>
+                <div class="ant-cast__item" role="listitem">
+                  <img
+                    class="ant-avatar ant-avatar--md"
+                    data-ant="12"
+                    src="./assets/agents/ant-12-dark.webp"
+                    alt="Messor"
+                  />
+                  <span class="ant-cast__name">Messor</span>
+                </div>
+                <div class="ant-cast__item" role="listitem">
+                  <img
+                    class="ant-avatar ant-avatar--md"
+                    data-ant="05"
+                    src="./assets/agents/ant-05-dark.webp"
+                    alt="Myrmica"
+                  />
+                  <span class="ant-cast__name">Myrmica</span>
+                </div>
+              </div>
+            </div>
+
+            <p class="hero__manifesto" data-i18n="hero.manifesto">
+              从编码出发，走向设计、写作与更多本地工作空间。桌面端直连本地后端，数据与密钥留在本机，模型自由接入。
+            </p>
+          </div>
+        </div>
+
+        <!-- Full-Width Product Stage -->
+        <div class="stage-container">
+          <div class="window-bezel">
+            <div class="window-chrome">
+              <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="window-chrome__title" data-i18n="hero.windowTitle"
+                >Formicand — formicand-core · 实现 CSV 批量流式导出</span
+              >
+              <span class="window-chrome__live">
+                <span class="dot dot--ok"></span>
+                <span data-i18n="hero.windowLive">Main + 2 子代理活跃</span>
+              </span>
+            </div>
+
+            <!-- Dark Theme: Real 2880x1720 Retina Workspace Screenshot -->
+            <img
+              class="hero-shot only-dark"
+              id="hero-dark-shot"
+              src="./assets/screenshots/workspace-zh.png"
+              alt="Formicand 编码工作空间与右侧需求交付面板"
+            />
+
+            <!-- Light Theme: Native Light-Mode Frosted Glass Desktop Workbench -->
+            <div class="light-wb only-light" aria-label="Formicand Light Desktop Workbench">
+              <aside class="wb-sidebar">
+                <div style="display: flex; flex-direction: column; gap: 12px">
+                  <div class="wb-seg">
+                    <span class="wb-seg__item wb-seg__item--active" data-i18n="lightUi.workTab">工作</span>
+                    <span class="wb-seg__item" data-i18n="lightUi.obsTab">观测</span>
+                  </div>
+                  <div>
+                    <div class="wb-side-row">
+                      <span class="wb-side-row__l" data-i18n="lightUi.newChat">+ 新会话</span>
+                      <span class="mono" style="font-size: 11px; color: var(--ink-3)">⌘K</span>
+                    </div>
+                    <div class="wb-side-row">
+                      <span class="wb-side-row__l" data-i18n="lightUi.search">搜索</span>
+                      <span class="mono" style="font-size: 11px; color: var(--ink-3)">⌘P</span>
+                    </div>
+                  </div>
+                  <hr class="wb-rule" />
+                  <div style="display: flex; flex-direction: column; gap: 6px">
+                    <div
+                      class="wb-side-row"
+                      style="font-size: 11.5px; font-weight: 600; color: var(--ink-3)"
+                      data-i18n="lightUi.projects"
+                    >
+                      项目
+                    </div>
+                    <div class="wb-side-row" style="font-weight: 600; color: var(--ink)">formicand-core</div>
+                    <div class="wb-side-thread">
+                      <span class="dot dot--ok"></span>
+                      <span data-i18n="lightUi.reqTitle">实现 CSV 批量流式导出</span>
+                    </div>
+                    <div class="wb-subagent-row">
+                      <span class="wb-side-row__l">
+                        <img
+                          class="ant-avatar ant-avatar--sm"
+                          src="./assets/agents/ant-01-light.webp"
+                          alt="Atta"
+                        />
+                        <span>Atta</span>
+                      </span>
+                      <span class="mono" style="font-size: 11px; color: var(--ink-3)">12:48</span>
+                    </div>
+                    <div class="wb-subagent-row">
+                      <span class="wb-side-row__l">
+                        <img
+                          class="ant-avatar ant-avatar--sm"
+                          src="./assets/agents/ant-08-light.webp"
+                          alt="Lasius"
+                        />
+                        <span>Lasius</span>
+                      </span>
+                      <span class="mono" style="font-size: 11px; color: var(--review)">12:50</span>
+                    </div>
+                    <div class="wb-side-row" style="font-weight: 600; color: var(--ink); margin-top: 6px">
+                      checkout-web
+                    </div>
+                    <div class="wb-subagent-row">
+                      <span class="wb-side-row__l">
+                        <img
+                          class="ant-avatar ant-avatar--sm"
+                          src="./assets/agents/ant-12-light.webp"
+                          alt="Messor"
+                        />
+                        <span>Messor</span>
+                      </span>
+                      <span class="mono" style="font-size: 11px; color: var(--ink-3)">10:50</span>
+                    </div>
+                  </div>
+                </div>
+                <div style="font-size: 12px; color: var(--ink-3); padding: 0 6px">Settings · Light</div>
+              </aside>
+
+              <div class="wb-main">
+                <div class="wb-chat">
+                  <div class="wb-user-bubble" data-i18n="lightUi.userMsg">
+                    为导出模块新增 CSV 批量流式导出功能：10 万行内存峰值控制在 128 MiB
+                    以内，支持中途取消并清理临时文件，拆票独立审查并验收。
+                  </div>
+                  <p class="wb-msg wb-msg--lead" data-i18n="lightUi.mainReply">
+                    已在需求台账登记并创建独立 git worktree 现场，将需求拆分为 3 张票推进：
+                  </p>
+                  <p class="wb-msg" data-i18n="lightUi.bullet1">
+                    1. Ticket 01 · 分块流式 CSV 序列化器 — 独立 Reviewer 已审查通过并并入需求现场，10
+                    万行压测峰值 RSS 为 84 MiB。
+                  </p>
+                  <p class="wb-msg" data-i18n="lightUi.bullet2">
+                    2. Ticket 02 · 进度事件与取消清理 — Executor 已提交候选改动，正在由 Reviewer Lasius
+                    独立核验取消路径。
+                  </p>
+                  <div class="code-card">
+                    <div class="code-card__head">
+                      <span>ts · csv-stream.ts</span>
+                      <span>UTF-8</span>
+                    </div>
+                    <pre
+                      class="code-card__body"
+                    ><code><span class="tok-kw">export async function*</span> <span class="tok-fn">streamCsvRows</span><span class="tok-p">(cursor:</span> <span class="tok-type">AsyncIterable&lt;Row&gt;</span><span class="tok-p">, chunkSize =</span> <span class="tok-num">2000</span><span class="tok-p">) {</span>
+  <span class="tok-kw">yield</span> <span class="tok-str">"\uFEFFid,created_at,status,amount\n"</span><span class="tok-p">;</span>
+  <span class="tok-kw">for await</span> <span class="tok-p">(const batch of</span> <span class="tok-fn">chunked</span><span class="tok-p">(cursor, chunkSize)) {</span>
+    <span class="tok-kw">yield</span> batch.<span class="tok-fn">map</span>(formatCsvRow).<span class="tok-fn">join</span>(<span class="tok-str">""</span>)<span class="tok-p">;</span>
+  <span class="tok-p">}</span>
+<span class="tok-p">}</span></code></pre>
+                  </div>
+                </div>
+
+                <div class="wb-composer-wrap">
+                  <div class="wb-pulse-bar">
+                    <span class="wb-side-row__l">
+                      <span class="dot dot--ok"></span>
+                      <span data-i18n="lightUi.waiting">Main 在等子助手 · 1 个在工作 · 26:00</span>
+                    </span>
+                    <span class="mono" style="font-size: 11.5px; color: var(--ink-3)"
+                      >claude-sonnet-4 · high</span
+                    >
+                  </div>
+                  <div class="wb-composer">
+                    <span data-i18n="lightUi.placeholder">描述任务，或添加后续要求...</span>
+                    <span class="wb-send" aria-hidden="true">↑</span>
+                  </div>
+                </div>
+              </div>
+
+              <aside class="wb-delivery">
+                <div>
+                  <div
+                    style="font-size: 12px; font-weight: 600; color: var(--ink-3)"
+                    data-i18n="lightUi.panelTitle"
+                  >
+                    需求进度
+                  </div>
+                  <div
+                    style="font-size: 16px; font-weight: 700; margin-top: 4px"
+                    data-i18n="lightUi.reqTitle"
+                  >
+                    实现 CSV 批量流式导出
+                  </div>
+                  <div
+                    class="mono"
+                    style="
+                      display: flex;
+                      align-items: center;
+                      gap: 6px;
+                      font-size: 11.5px;
+                      color: var(--ink-2);
+                      margin-top: 6px;
+                    "
+                  >
+                    <span class="dot dot--review"></span>
+                    <span>Reviewer Lasius · reviewing</span>
+                  </div>
+                </div>
+
+                <div class="wb-mini-stepper">
+                  <div class="wb-mini-stepper__rail">
+                    <span class="wb-mini-stepper__dot wb-mini-stepper__dot--ok"></span>
+                    <span class="wb-mini-stepper__line wb-mini-stepper__line--ok"></span>
+                    <span class="wb-mini-stepper__dot wb-mini-stepper__dot--ok"></span>
+                    <span class="wb-mini-stepper__line wb-mini-stepper__line--review"></span>
+                    <span class="wb-mini-stepper__dot wb-mini-stepper__dot--review"></span>
+                    <span class="wb-mini-stepper__line"></span>
+                    <span class="wb-mini-stepper__dot"></span>
+                    <span class="wb-mini-stepper__line"></span>
+                    <span class="wb-mini-stepper__dot"></span>
+                  </div>
+                  <div class="wb-mini-stepper__labels">
+                    <span data-i18n="lightUi.stage.0">记录</span>
+                    <span data-i18n="lightUi.stage.1">开发</span>
+                    <span data-i18n="lightUi.stage.2">审查</span>
+                    <span data-i18n="lightUi.stage.3">合入</span>
+                    <span data-i18n="lightUi.stage.4">交付</span>
+                  </div>
+                </div>
+
+                <hr class="wb-rule" />
+
+                <div class="wb-list">
+                  <strong style="color: var(--ink-2)" data-i18n="lightUi.criteriaTitle">完成标准</strong>
+                  <span data-i18n="lightUi.criteria.0">✓ 10 万行导出内存峰值低于 128 MiB</span>
+                  <span data-i18n="lightUi.criteria.1">✓ 取消后自动清理临时文件句柄</span>
+                  <span data-i18n="lightUi.criteria.2">✓ 核验通过后发布到产出物列表</span>
+                </div>
+
+                <hr class="wb-rule" />
+
+                <div class="wb-list">
+                  <strong style="color: var(--ink-2)" data-i18n="lightUi.ticketsTitle">票 1/3 已并入</strong>
+                  <div class="wb-ticket-row">
+                    <span
+                      ><span class="mono" style="color: var(--ink-3)">01</span>
+                      <span data-i18n="lightUi.t0">分块流式 CSV 序列化器</span></span
+                    >
+                    <span class="badge badge--ok" data-i18n="lightUi.s0">已并入</span>
+                  </div>
+                  <div class="wb-ticket-row">
+                    <span
+                      ><span class="mono" style="color: var(--ink-3)">02</span>
+                      <span data-i18n="lightUi.t1">进度事件与取消清理</span></span
+                    >
+                    <span class="badge badge--review" data-i18n="lightUi.s1">审查中</span>
+                  </div>
+                  <div class="wb-ticket-row">
+                    <span
+                      ><span class="mono" style="color: var(--ink-3)">03</span>
+                      <span data-i18n="lightUi.t2">回归测试与产出物发布</span></span
+                    >
+                    <span class="badge badge--muted" data-i18n="lightUi.s2">已确认</span>
+                  </div>
+                </div>
+
+                <hr class="wb-rule" />
+
+                <div class="wb-diff">
+                  <strong style="color: var(--ink)" data-i18n="lightUi.diffTitle"
+                    >候选 839485c7 · 改动 4</strong
+                  >
+                  <div class="wb-diff__row">
+                    <span>csv-stream.ts</span><span style="color: var(--ok)">+42 -0</span>
+                  </div>
+                  <div class="wb-diff__row">
+                    <span>job-runner.ts</span><span style="color: var(--ok)">+18 -3</span>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+
+        <!-- Architectural Platform Spec Rail -->
+        <div class="platform-rail">
+          <div class="container platform-rail__grid">
+            <div class="platform-rail__cell">
+              <div class="platform-rail__top">
+                <span class="dot dot--ok"></span>
+                <span class="platform-rail__name">macOS 14+ Apple Silicon</span>
+                <span class="platform-rail__status" data-i18n="platforms.0.status">· 公开 Beta</span>
+              </div>
+              <p class="platform-rail__detail" data-i18n="platforms.0.detail">
+                DMG 安装包 · 浏览器与桌面 Computer Use
+              </p>
+            </div>
+            <div class="platform-rail__cell">
+              <div class="platform-rail__top">
+                <span class="dot dot--review"></span>
+                <span class="platform-rail__name">Windows 10 / 11 x64</span>
+                <span class="platform-rail__status" data-i18n="platforms.1.status">· 源码 / NSIS</span>
+              </div>
+              <p class="platform-rail__detail" data-i18n="platforms.1.detail">
+                托盘常驻 · 已登录浏览器标签页交接已可用
+              </p>
+            </div>
+            <div class="platform-rail__cell">
+              <div class="platform-rail__top">
+                <span class="dot dot--warn"></span>
+                <span class="platform-rail__name">Linux x64</span>
+                <span class="platform-rail__status" data-i18n="platforms.2.status">· 实验构建</span>
+              </div>
+              <p class="platform-rail__detail" data-i18n="platforms.2.detail">
+                AppImage 构建 · 隔离 Chromium 浏览器可用
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 2 · Full-Bleed Inverted-Polarity Domain Workspaces Triptych -->
+      <section class="workspaces" id="workspaces">
+        <div class="container workspaces__header">
+          <h2 class="workspaces__h2" data-i18n="workspaces.h2">一套底座，生长出不同形态的工作空间</h2>
+          <svg width="28" height="28" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+            <g transform="translate(2.545 2.545)" fill="currentColor">
+              <path
+                transform="translate(35.0664 77.3704)"
+                d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"
+              />
+              <path
+                transform="translate(33.3486 65.4404)"
+                d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"
+              />
+              <path
+                transform="translate(65.4404 33.3486)"
+                d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"
+              />
+              <path
+                transform="translate(48.4495 28.7755)"
+                d="M-.389 3.049l20.337-4.723 .777 3.348-20.336 4.722z"
+              />
+              <circle cx="80.946" cy="80.946" r="20.189" />
+              <circle cx="26.93" cy="76.737" r="5.155" />
+              <circle cx="54.829" cy="54.829" r="14.175" />
+              <circle cx="76.737" cy="26.93" r="5.155" />
+              <circle cx="36.315" cy="36.315" r="9.45" />
+            </g>
+          </svg>
+        </div>
+
+        <div class="workspaces__divider"></div>
+
+        <div class="container triptych">
+          <!-- Col 01: Coding Workspace -->
+          <article class="triptych__col">
+            <div class="triptych__top">
+              <div class="triptych__index-row">
+                <span class="triptych__num">01</span>
+                <div class="triptych__ants">
+                  <img
+                    class="ant-avatar ant-avatar--md"
+                    data-ant-inv="01"
+                    src="./assets/agents/ant-01-light.webp"
+                    alt="Coding Executor ant"
+                  />
+                  <img
+                    class="ant-avatar ant-avatar--md"
+                    data-ant-inv="08"
+                    src="./assets/agents/ant-08-light.webp"
+                    alt="Coding Reviewer ant"
+                  />
+                  <span class="badge badge--inv-ok">
+                    <span class="dot" style="background: var(--inv-ok)"></span>
+                    <span data-i18n="workspaces.codeTag">现已打透</span>
+                  </span>
+                </div>
+              </div>
+              <h3 class="triptych__title" data-i18n="workspaces.codeTitle">编码工作空间</h3>
+              <p class="triptych__desc" data-i18n="workspaces.codeDesc">
+                以个人编码 Agent 团队推进工程需求——兼顾对内自主开发与对外全自动交付。
+              </p>
+            </div>
+
+            <div class="ledger-card">
+              <div class="ledger-card__meta">
+                <span>formicand-core / req-042</span>
+                <span style="color: var(--inv-ok)" data-i18n="workspaces.ledgerStat">1 / 3 已并入</span>
+              </div>
+              <div class="ledger-card__row">
+                <span class="ledger-card__row-l">
+                  <span class="mono" style="color: var(--inv-ink-3); font-size: 12px">01</span>
+                  <span data-i18n="workspaces.t0">分块流式 CSV 序列化器</span>
+                </span>
+                <span class="badge badge--inv-ok" data-i18n="workspaces.s0">已并入</span>
+              </div>
+              <div class="ledger-card__row">
+                <span class="ledger-card__row-l">
+                  <span class="mono" style="color: var(--inv-ink-3); font-size: 12px">02</span>
+                  <span data-i18n="workspaces.t1">进度事件与取消清理</span>
+                </span>
+                <span class="badge badge--inv-review" data-i18n="workspaces.s1">Reviewer Lasius 审查中</span>
+              </div>
+              <div class="ledger-card__row">
+                <span class="ledger-card__row-l">
+                  <span class="mono" style="color: var(--inv-ink-3); font-size: 12px">03</span>
+                  <span data-i18n="workspaces.t2">回归测试与产出物发布</span>
+                </span>
+                <span class="badge badge--inv-muted" data-i18n="workspaces.s2">范围已冻结</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Col 02: Design Workspace -->
+          <article class="triptych__col">
+            <div class="triptych__top">
+              <div class="triptych__index-row">
+                <span class="triptych__num">02</span>
+                <img
+                  class="ant-avatar ant-avatar--lg"
+                  data-ant-inv="05"
+                  src="./assets/agents/ant-05-light.webp"
+                  alt="Design Workspace beret ant"
+                />
+              </div>
+              <div>
+                <h3 class="triptych__title triptych__title--sm" data-i18n="workspaces.designTitle">
+                  设计工作空间
+                </h3>
+                <div class="triptych__tag" style="margin-top: 6px" data-i18n="workspaces.designTag">
+                  本地优先 · 规划中
+                </div>
+              </div>
+              <p class="triptych__desc" data-i18n="workspaces.designDesc">
+                围绕本机设计稿、浏览器实时渲染与原生桌面应用协作，直接观察画面并持续迭代。
+              </p>
+            </div>
+            <div class="triptych__foot" data-i18n="workspaces.designMeta">
+              本地文件 · 视觉检查 · 桌面窗口协作
+            </div>
+          </article>
+
+          <!-- Col 03: Writing Workspace -->
+          <article class="triptych__col">
+            <div class="triptych__top">
+              <div class="triptych__index-row">
+                <span class="triptych__num">03</span>
+                <img
+                  class="ant-avatar ant-avatar--lg"
+                  data-ant-inv="12"
+                  src="./assets/agents/ant-12-light.webp"
+                  alt="Writing Workspace star ant"
+                />
+              </div>
+              <div>
+                <h3 class="triptych__title triptych__title--sm" data-i18n="workspaces.writingTitle">
+                  写作与研究空间
+                </h3>
+                <div class="triptych__tag" style="margin-top: 6px" data-i18n="workspaces.writingTag">
+                  本地优先 · 规划中
+                </div>
+              </div>
+              <p class="triptych__desc" data-i18n="workspaces.writingDesc">
+                结合项目长期记忆、Exa 联网检索与已登录浏览器交接，在本机资料库上完成起草与核验。
+              </p>
+            </div>
+            <div class="triptych__foot" data-i18n="workspaces.writingMeta">
+              长期记忆 · Exa 调研 · 浏览器交接
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Band 3 · Auditable Delivery Loop & Live Pulse -->
+      <section class="delivery" id="delivery">
+        <div class="container">
+          <div class="delivery__head">
+            <h2 class="section-h2" data-i18n="delivery.h2">不是一次对话碰运气， 而是可审查的交付闭环</h2>
+            <svg class="pulse-svg" width="440" height="28" viewBox="0 0 420 28" aria-hidden="true">
+              <path
+                class="pulse-svg__line"
+                stroke="var(--ok)"
+                opacity="0.35"
+                d="M0 24 L26 24 L36 10 L48 22 L62 12 L76 20 L92 8 L108 21 L122 11 L138 19 L154 7 L168 20 L184 12 L202 18 L218 6 L232 22 L248 14 L268 18 L284 9 L302 21 L320 13 L340 20 L356 10 L374 22 L396 15 L420 24"
+              />
+              <path
+                class="pulse-svg__sweep"
+                stroke="var(--ok)"
+                d="M0 24 L26 24 L36 10 L48 22 L62 12 L76 20 L92 8 L108 21 L122 11 L138 19 L154 7 L168 20 L184 12 L202 18 L218 6 L232 22 L248 14 L268 18 L284 9 L302 21 L320 13 L340 20 L356 10 L374 22 L396 15 L420 24"
+              />
+            </svg>
+          </div>
+
+          <div class="timeline-wrap">
+            <div class="timeline-progress" aria-hidden="true"><span id="timeline-progress-bar"></span></div>
+            <div class="timeline" role="list">
+              <button type="button" class="timeline__step" data-stage="0">
+                <span class="timeline__top">
+                  <span class="dot dot--ok"></span>
+                  <span class="timeline__num timeline__num--ok">01</span>
+                  <span class="timeline__title" data-i18n="delivery.s0.t">台账立案</span>
+                </span>
+                <span class="timeline__desc" data-i18n="delivery.s0.d">检索归属与上下文，创建隔离副本</span>
+              </button>
+
+              <button type="button" class="timeline__step" data-stage="1">
+                <span class="timeline__top">
+                  <span class="dot dot--ok"></span>
+                  <span class="timeline__num timeline__num--ok">02</span>
+                  <span class="timeline__title" data-i18n="delivery.s1.t">拆票确认</span>
+                </span>
+                <span class="timeline__desc" data-i18n="delivery.s1.d">拆分有序票组，经你点卡确认范围</span>
+              </button>
+
+              <button type="button" class="timeline__step" data-stage="2" aria-current="step">
+                <span class="timeline__top">
+                  <span class="dot dot--ink"></span>
+                  <span class="timeline__num">03</span>
+                  <span class="timeline__title" data-i18n="delivery.s2.t">Worktree 开发</span>
+                </span>
+                <span class="timeline__desc" data-i18n="delivery.s2.d">独立副本编码跑测，冻结候选提交</span>
+              </button>
+
+              <button type="button" class="timeline__step" data-stage="3">
+                <span class="timeline__top">
+                  <span class="dot dot--review"></span>
+                  <span class="timeline__num timeline__num--review">04</span>
+                  <span class="timeline__title" data-i18n="delivery.s3.t">独立审查与返修</span>
+                </span>
+                <span class="timeline__desc" data-i18n="delivery.s3.d"
+                  >Reviewer 核验候选，拦截回原现场修</span
+                >
+              </button>
+
+              <button type="button" class="timeline__step" data-stage="4">
+                <span class="timeline__top">
+                  <span class="dot dot--ring"></span>
+                  <span class="timeline__num">05</span>
+                  <span class="timeline__title" data-i18n="delivery.s4.t">终审合入</span>
+                </span>
+                <span class="timeline__desc" data-i18n="delivery.s4.d"
+                  >逐票并入与终审，合入 main 更新台账</span
+                >
+              </button>
+            </div>
+          </div>
+
+          <div class="observe-split">
+            <!-- Left Dominant Interactive Delivery Theatre (Works natively in Dark & Light!) -->
+            <div class="pulse-panel">
+              <div class="stage-theatre" id="stage-theatre" data-active-stage="2">
+                <div class="stage-theatre__bar">
+                  <div class="stage-theatre__bar-left">
+                    <span class="stage-theatre__pill mono" id="theatre-pill">STAGE 03 / 05</span>
+                    <span class="stage-theatre__cmd mono" id="stage-caption-trace"
+                      >call_subagent(Atta) · git worktree formicand/req-042</span
+                    >
+                  </div>
+                  <div class="stage-theatre__bar-right">
+                    <button type="button" class="stage-ctrl-btn" id="stage-autoplay" aria-pressed="false">
+                      <span class="dot dot--ok"></span>
+                      <span id="stage-autoplay-label" data-i18n="theatre.autoplay">自动演示</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="real-theatre-canvas" id="theatre-canvas"></div>
+              </div>
+
+              <div class="pulse-caption" id="stage-caption">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--ok)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
+                  />
+                </svg>
+                <span id="stage-caption-title" data-i18n="delivery.pulseTitle"
+                  >实时运行脉冲 · Worktree 开发</span
+                >
+                <span class="pulse-caption__trace mono" id="theatre-hint" data-i18n="theatre.hint"
+                  >点击上方 01–05 阶段切换实景</span
+                >
+              </div>
+            </div>
+
+            <!-- Right Engineering Guarantees + Compact Overview -->
+            <div class="guarantees">
+              <div class="guarantee" data-guarantee="0" data-active="true">
+                <h3 data-i18n="delivery.g0.t">可回退的隔离现场</h3>
+                <p data-i18n="delivery.g0.d">每张票在独立 git worktree 跑测，返修或失败不污染主干工作区。</p>
+              </div>
+              <div class="guarantee" data-guarantee="1">
+                <h3 data-i18n="delivery.g1.t">高风险路径强制独立审查</h3>
+                <p data-i18n="delivery.g1.d">
+                  涉及存储、接口、桌面宿主或安全边界的改动，禁止 Main 自审合入。
+                </p>
+              </div>
+              <div class="guarantee" data-guarantee="2">
+                <h3 data-i18n="delivery.g2.t">断电与重启无损续跑</h3>
+                <p data-i18n="delivery.g2.d">队列、动作与回执持续落盘，进程恢复后沿原会话接着推进。</p>
+              </div>
+
+              <div class="overview-mini only-dark">
+                <div class="overview-mini__bezel">
+                  <img
+                    id="observe-overview-shot"
+                    src="./assets/screenshots/observe-overview-zh.png"
+                    alt="Formicand 观测总览"
+                  />
+                </div>
+                <span class="overview-mini__cap" data-i18n="delivery.overviewCaption"
+                  >观测总览 · 跨项目阶段、节点名额与待办</span
+                >
+              </div>
+
+              <div class="overview-light-card only-light">
+                <div class="overview-light-card__row">
+                  <span style="font-weight: 500" data-i18n="lightPulse.ovHost"
+                    >本机 · 2 运行中 · 1 等待你 · 2 本周合入</span
+                  >
+                  <span class="dot dot--ok"></span>
+                </div>
+                <hr class="wb-rule" />
+                <div class="overview-light-card__row">
+                  <span
+                    class="mono"
+                    style="font-size: 12px; color: var(--ink-2)"
+                    data-i18n="lightPulse.ovRunner"
+                    >runner-01 · 1/3 常驻 · 1/2 接续</span
+                  >
+                  <span class="dot dot--ok"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 4 · Precision 2x2 Architectural Blueprint Grid -->
+      <section class="blueprint" id="runtime">
+        <div class="container">
+          <h2 class="section-h2 blueprint__h2" data-i18n="blueprint.h2">本地多智能体底座</h2>
+
+          <div class="blueprint-grid">
+            <!-- Room 1 · Colony Process Topology -->
+            <div class="room">
+              <div class="room__head">
+                <h3 class="room__title" data-i18n="blueprint.r1t">常驻 Main + 独立进程子代理</h3>
+                <p class="room__desc" data-i18n="blueprint.r1d">
+                  子代理以独立操作系统进程并行运行，支持向 Main 反向提问与同伴直接通信。
+                </p>
+              </div>
+
+              <div class="topology">
+                <div class="topo-main">
+                  <span
+                    style="
+                      display: inline-flex;
+                      align-items: center;
+                      gap: 10px;
+                      font-size: 14px;
+                      font-weight: 600;
+                    "
+                  >
+                    <svg width="18" height="18" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+                      <g transform="translate(2.545 2.545)" fill="currentColor">
+                        <path
+                          transform="translate(35.0664 77.3704)"
+                          d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"
+                        />
+                        <path
+                          transform="translate(33.3486 65.4404)"
+                          d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"
+                        />
+                        <path
+                          transform="translate(65.4404 33.3486)"
+                          d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"
+                        />
+                        <path
+                          transform="translate(48.4495 28.7755)"
+                          d="M-.389 3.049l20.337-4.723 .777 3.348-20.336 4.722z"
+                        />
+                        <circle cx="80.946" cy="80.946" r="20.189" />
+                        <circle cx="26.93" cy="76.737" r="5.155" />
+                        <circle cx="54.829" cy="54.829" r="14.175" />
+                        <circle cx="76.737" cy="26.93" r="5.155" />
+                        <circle cx="36.315" cy="36.315" r="9.45" />
+                      </g>
+                    </svg>
+                    <span data-i18n="blueprint.topoMain">Main · 常驻主会话</span>
+                  </span>
+                  <span class="mono" style="font-size: 11.5px; color: var(--ok)">PID · resident</span>
+                </div>
+
+                <div class="topo-signals">
+                  <span class="badge badge--muted mono">call_subagent</span>
+                  <span class="badge badge--ok mono">ask_main</span>
+                  <span class="badge badge--review mono">send_peer_message</span>
+                </div>
+
+                <div class="topo-subs">
+                  <div class="topo-sub">
+                    <img
+                      class="ant-avatar"
+                      data-ant="01"
+                      src="./assets/agents/ant-01-dark.webp"
+                      alt="Atta Executor"
+                    />
+                    <div>
+                      <div class="topo-sub__name">Atta · Executor</div>
+                      <div class="topo-sub__meta">git worktree · submit_report</div>
+                    </div>
+                  </div>
+                  <div class="topo-sub">
+                    <img
+                      class="ant-avatar"
+                      data-ant="08"
+                      src="./assets/agents/ant-08-dark.webp"
+                      alt="Lasius Reviewer"
+                    />
+                    <div>
+                      <div class="topo-sub__name">Lasius · Reviewer</div>
+                      <div class="topo-sub__meta" data-i18n="blueprint.topoRevMeta">
+                        独立只读审查 · submit_review
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Room 2 · Computer Use & QuickJS Sandbox -->
+            <div class="room">
+              <div class="room__head">
+                <h3 class="room__title" data-i18n="blueprint.r2t">Computer Use 与 QuickJS 沙箱</h3>
+                <p class="room__desc" data-i18n="blueprint.r2d">
+                  按需启用隔离 Chromium、已登录浏览器扩展、原生窗口控制与确定性批量脚本。
+                </p>
+              </div>
+
+              <div class="code-card">
+                <pre
+                  class="code-card__body"
+                ><code><span class="tok-cmt" data-i18n="blueprint.cuaComment">// 隔离 QuickJS 沙箱：无文件/网络/命令权限，64 MiB 上限</span>
+state.tab = <span class="tok-kw">await</span> <span class="tok-fn">cua.chrome.open</span>(<span class="tok-str">"https://app.local"</span>)<span class="tok-p">;</span>
+<span class="tok-kw">await</span> state.tab.<span class="tok-fn">getByRole</span>(<span class="tok-str">"button"</span>, { name: <span class="tok-str">"Export"</span> })
+  .<span class="tok-fn">click</span>({ expectDownload: <span class="tok-kw">true</span> })<span class="tok-p">;</span></code></pre>
+              </div>
+
+              <div class="safety-note">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--ok)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  style="flex-shrink: 0; margin-top: 2px"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+                  />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+                <span data-i18n="blueprint.cuaSafe"
+                  >硬安全边界：本机终端、钥匙串、密码管理器与系统授权弹窗永久禁访。</span
+                >
+              </div>
+            </div>
+
+            <!-- Room 3 · Role Model Routing -->
+            <div class="room">
+              <div class="room__head">
+                <h3 class="room__title" data-i18n="blueprint.r3t">按角色与项目独立配模</h3>
+                <p class="room__desc" data-i18n="blueprint.r3d">
+                  全局或单项目粒度，为每个角色分别指定模型与推理档位。
+                </p>
+              </div>
+
+              <div class="spec-table">
+                <div class="role-row">
+                  <span class="role-row__name">Main</span>
+                  <span class="role-row__model">claude-opus-4</span>
+                  <span class="badge badge--ok mono">high</span>
+                  <span class="role-row__scope" data-i18n="blueprint.role0"
+                    >拆票 · 编排 · 全部技能与 MCP</span
+                  >
+                </div>
+                <div class="role-row">
+                  <span class="role-row__name">Executor</span>
+                  <span class="role-row__model">claude-sonnet-4</span>
+                  <span class="badge badge--review mono">medium</span>
+                  <span class="role-row__scope" data-i18n="blueprint.role1">编码 · TDD · 独立 worktree</span>
+                </div>
+                <div class="role-row">
+                  <span class="role-row__name">Reviewer</span>
+                  <span class="role-row__model">o3 / deepseek-r1</span>
+                  <span class="badge badge--ok mono">high</span>
+                  <span class="role-row__scope" data-i18n="blueprint.role2">独立 diff 核验 · 边界审查</span>
+                </div>
+                <div class="role-row">
+                  <span class="role-row__name">Utility</span>
+                  <span class="role-row__model">gemini-flash</span>
+                  <span class="badge badge--muted mono">off</span>
+                  <span class="role-row__scope" data-i18n="blueprint.role3">换窗摘要 · 会话标题</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Room 4 · Local Sovereignty Spec Table -->
+            <div class="room">
+              <h3 class="room__title" data-i18n="blueprint.r4t">本地主权、长期记忆与零遥测</h3>
+
+              <div class="spec-table">
+                <div class="spec-row">
+                  <span class="spec-row__k" data-i18n="blueprint.sp0k">项目台账</span>
+                  <span class="spec-row__v" data-i18n="blueprint.sp0v"
+                    >默认本机 SQLite · 可切换 PostgreSQL 或共享服务</span
+                  >
+                </div>
+                <div class="spec-row">
+                  <span class="spec-row__k" data-i18n="blueprint.sp1k">凭据存储</span>
+                  <span class="spec-row__v" data-i18n="blueprint.sp1v"
+                    >credentials.json (0600) + 系统钥匙串加密，绝不明文回传</span
+                  >
+                </div>
+                <div class="spec-row">
+                  <span class="spec-row__k" data-i18n="blueprint.sp2k">记忆与扩展</span>
+                  <span class="spec-row__v" data-i18n="blueprint.sp2v"
+                    >用户/项目双层记忆 · SKILL.md · 自定义 Agent · MCP · Exa</span
+                  >
+                </div>
+                <div class="spec-row">
+                  <span class="spec-row__k" data-i18n="blueprint.sp3k">隐私与许可</span>
+                  <span class="spec-row__v" data-i18n="blueprint.sp3v"
+                    >0 bytes 遥测 · MIT 开源 · SignPath Windows 代码签名</span
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 5 · Open Model Ecosystem -->
+      <section class="providers" id="providers">
+        <div class="container">
+          <div class="providers__head">
+            <div>
+              <h2 class="section-h2" data-i18n="providers.h2">不绑定任何模型厂商。</h2>
+              <p class="providers__lead" data-i18n="providers.lead">
+                预置 25+ 云端与本地供应商，自动匹配接口格式、推理档位与视觉能力。
+              </p>
+            </div>
+            <div class="providers__protocols">
+              <span class="badge badge--muted mono">openai-responses</span>
+              <span class="badge badge--muted mono">openai-completions</span>
+              <span class="badge badge--muted mono">anthropic-messages</span>
+            </div>
+          </div>
+
+          <div class="provider-matrix">
+            <div class="provider-matrix__grid" id="provider-grid"></div>
+            <div class="provider-matrix__foot">
+              <span data-i18n="providers.custom">+ 自定义 OpenAI / Anthropic 端点</span>
+              <span class="mono" style="font-size: 12px; color: var(--ink-3)"
+                >Local Ollama · LM Studio · vLLM · Self-hosted Gateway</span
+              >
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 6 · Closing CTA + Theme-Native Terminal + Single-Row Colophon -->
+      <section class="closing" id="quickstart">
+        <div class="container closing__stage">
+          <div class="closing__left">
+            <h2 class="closing__h2" data-i18n="closing.h2">三分钟，启动你的 个人 Agent 团队。</h2>
+            <p class="closing__req" data-i18n="closing.reqLine">
+              源码运行环境：Node.js ≥ 22.19.0 · npm · Git
+            </p>
+            <div class="closing__ctas">
+              <a
+                class="btn-primary"
+                href="https://github.com/suntianc/formicand/releases"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+                </svg>
+                <span data-i18n="closing.ctaPrimary">下载 macOS Beta</span>
+              </a>
+              <a
+                class="btn-secondary"
+                href="https://github.com/suntianc/formicand#readme"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
+                  />
+                </svg>
+                <span data-i18n="closing.ctaSecondary">查看完整文档</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="closing__right">
+            <div class="terminal">
+              <div class="terminal__chrome">
+                <div class="terminal__dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                <span class="terminal__title">zsh — formicand</span>
+                <button
+                  type="button"
+                  class="copy-btn"
+                  data-copy="git clone https://github.com/suntianc/formicand.git&#10;cd formicand && npm ci&#10;npm run desktop"
+                >
+                  <span data-copy-label data-i18n="closing.copy">复制</span>
+                </button>
+              </div>
+              <div class="terminal__body">
+                <div class="term-line">
+                  <span class="term-prompt">$</span
+                  ><span>git clone https://github.com/suntianc/formicand.git</span>
+                </div>
+                <div class="term-line">
+                  <span class="term-prompt">$</span><span>cd formicand &amp;&amp; npm ci</span>
+                </div>
+                <div class="term-line">
+                  <span class="term-prompt">$</span>
+                  <strong>npm run desktop</strong>
+                  <span class="term-comment" data-i18n="closing.termComment"># 启动桌面端并连接本机后端</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="onboard-steps">
+              <div class="onboard-step">
+                <span class="onboard-step__num">01</span>
+                <span class="onboard-step__text" data-i18n="closing.st0"
+                  >填入 API Key 并一键验通流式与工具调用</span
+                >
+              </div>
+              <div class="onboard-step">
+                <span class="onboard-step__num">02</span>
+                <span class="onboard-step__text" data-i18n="closing.st1">在侧栏添加本机仓库或新建目录</span>
+              </div>
+              <div class="onboard-step">
+                <span class="onboard-step__num">03</span>
+                <span class="onboard-step__text" data-i18n="closing.st2">新建会话，委派你的第一个需求</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="colophon">
+          <div class="container colophon__inner">
+            <div class="colophon__left">
+              <a class="brand" href="#top" style="gap: 9px">
+                <svg width="20" height="20" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+                  <g transform="translate(2.545 2.545)" fill="currentColor">
+                    <path
+                      transform="translate(35.0664 77.3704)"
+                      d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"
+                    />
+                    <path
+                      transform="translate(33.3486 65.4404)"
+                      d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"
+                    />
+                    <path
+                      transform="translate(65.4404 33.3486)"
+                      d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"
+                    />
+                    <path
+                      transform="translate(48.4495 28.7755)"
+                      d="M-.389 3.049l20.337-4.723 .777 3.348-20.336 4.722z"
+                    />
+                    <circle cx="80.946" cy="80.946" r="20.189" />
+                    <circle cx="26.93" cy="76.737" r="5.155" />
+                    <circle cx="54.829" cy="54.829" r="14.175" />
+                    <circle cx="76.737" cy="26.93" r="5.155" />
+                    <circle cx="36.315" cy="36.315" r="9.45" />
+                  </g>
+                </svg>
+                <span style="font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em">Formicand</span>
+              </a>
+              <span class="colophon__sep" aria-hidden="true"></span>
+              <span class="colophon__legal" data-i18n="footer.legal"
+                >MIT License · 零遥测 · Windows 代码签名由 SignPath.io 提供</span
+              >
+            </div>
+
+            <div class="colophon__right">
+              <div class="colophon__links">
+                <a
+                  href="https://github.com/suntianc/formicand#readme"
+                  target="_blank"
+                  rel="noreferrer"
+                  data-i18n="footer.l0"
+                  >文档</a
+                >
+                <a href="https://github.com/suntianc/formicand" target="_blank" rel="noreferrer">GitHub</a>
+                <a href="https://github.com/suntianc/formicand/releases" target="_blank" rel="noreferrer"
+                  >Releases</a
+                >
+                <a
+                  href="https://github.com/suntianc/formicand/blob/main/LICENSE"
+                  target="_blank"
+                  rel="noreferrer"
+                  data-i18n="footer.l3"
+                  >隐私与许可</a
+                >
+              </div>
+              <span class="colophon__sep" aria-hidden="true"></span>
+              <button type="button" class="colophon__lang" id="colophon-lang">简体中文 / English</button>
+            </div>
+          </div>
+        </footer>
+      </section>
+    </main>
+
+    <script defer src="./real-ui.js?v=2"></script>
+  </body>
+</html>

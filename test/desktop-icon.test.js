@@ -43,7 +43,7 @@ function readPng(bytes) {
 
 const native = { skip: process.platform !== "darwin" && "Mac app icons are built on macOS" };
 
-test("Dock icon has transparent rounded corners and carries the dark Formicand tile", native, async () => {
+test("Dock icon has transparent rounded corners and carries the metal ring on white", native, async () => {
   const master = await readFile("build/formicand-icon.png");
   assert.deepEqual(await readFile("dist/src/desktop/formicand-icon.png"), master);
   const icon = readPng(master);
@@ -61,15 +61,18 @@ test("Dock icon has transparent rounded corners and carries the dark Formicand t
   assert.equal(icon.alpha(512, 120), 255, "tile is solid inside the top edge");
   assert.equal(icon.alpha(512, 512), 255, "tile center is solid");
   let lightPixels = 0;
-  let tilePixels = 0;
+  let metalPixels = 0;
+  let orangePixels = 0;
   for (let index = 0; index < icon.pixels.length; index += 4) {
     const [red, green, blue, alpha] = icon.pixels.subarray(index, index + 4);
     if (alpha !== 255) continue;
     if (red > 200 && green > 200 && blue > 200) lightPixels++;
-    if (red < 40 && green < 40 && blue < 40) tilePixels++;
+    if (red < 120 && green < 120 && blue < 120) metalPixels++;
+    if (red > 180 && green < 160 && blue < 80) orangePixels++;
   }
-  assert.ok(lightPixels > 50000, "the five-node mark remains prominent");
-  assert.ok(tilePixels > 300000, "the tile is dark rather than the previous white tile");
+  assert.ok(lightPixels > 300_000, "the light tile fills most of the icon");
+  assert.ok(metalPixels > 100_000, "the dark metal ring remains prominent");
+  assert.ok(orangePixels > 8_000, "the orange sphere and accent remain visible");
 });
 
 test("Finder ICNS includes transparent artwork at every standard and Retina size", native, async () => {

@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-// macOS displays the artwork silhouette; the exported icon already carries its own
-// rounded dark tile, so only the standard 96px canvas margin is added here.
+// The artwork already defines the rounded Formicand tile or the Queen sphere.
+// Keep its silhouette and add the standard 96px transparent canvas margin.
 guard CommandLine.arguments.count == 3,
       let artwork = NSImage(contentsOfFile: CommandLine.arguments[1]),
       let image = artwork.cgImage(forProposedRect: nil, context: nil, hints: nil),

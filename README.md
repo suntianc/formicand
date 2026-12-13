@@ -8,6 +8,7 @@
 <p align="center">
   <img src="docs/assets/badges/node.svg" alt="Node.js >= 22.19">
   <img src="docs/assets/badges/platform.svg" alt="Platforms: macOS · Linux · Windows">
+  <a href="https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif"><img src="docs/assets/badges/chrome-web-store.svg" alt="Chrome Web Store: Formicand browser extension"></a>
   <a href="docs/en/README.md"><img src="docs/assets/badges/docs.svg" alt="Documentation"></a>
   <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License: MIT; third-party exceptions below"></a>
 </p>
@@ -17,14 +18,15 @@
 </p>
 
 <p align="center">
-  <strong>A multi-agent workbench organized around domain workspaces.</strong><br>
-  Our long-term goal is dedicated workspaces for different kinds of work — coding, design, writing and more (with non-coding workspaces geared toward local-first personal workflows). Today we focus first on <b>Coding</b>: your personal coding agent team supporting both internal self-driven development and automated external delivery, with a desktop client connected to a local backend.<br>
+  <strong>A local-first multi-agent workbench organized around domain workspaces — now with Formicand Queen, your resident personal Agent.</strong><br>
+  Formicand pairs a <b>Coding Workspace</b> (your personal coding agent team for self-driven development and ticketed delivery) with <b>Queen</b>, a resident personal Agent you can reach over end-to-end encrypted links for research, interactive UI views, desktop automation and daily tasks.<br>
   Your data and credentials stay under your control, and you connect your own model services.
 </p>
 
 <p align="center">
   <a href="#vision--current-focus">Vision &amp; Focus</a> ·
   <a href="#preview">Preview</a> ·
+  <a href="#formicand-queen">Formicand Queen</a> ·
   <a href="#architecture--workflow">Architecture &amp; Workflow</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#configuration">Configuration</a> ·
@@ -37,29 +39,50 @@
 
 ## Vision & Current Focus
 
-Formicand pairs a general-purpose multi-agent runtime with **domain-specific workspaces**:
+Formicand pairs a general-purpose multi-agent runtime with **domain-specific workspaces** and a **resident personal Agent**:
 
 | Layer                                           | Direction & Current State                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Ultimate Goal · Domain Workspaces**           | Dedicated workspaces tailored to different types of work — **coding, design, writing**, and beyond. Beyond coding, workspaces like design and writing will be **local-first**, collaborating closely around your local files, browser and desktop apps.                                                                                                                                                                                                                                          |
 | **First Scenario · Personal Coding Agent Team** | **Coding (Code) is the first end-to-end scenario implemented today**: supports both **internal self-driven development** and **automated external demand delivery**, featuring a requirement ledger & board, ticket freeze, isolated `git worktree` development, independent Reviewer verification & rework, and a desktop client connected to a local backend. _(External demand intake channels are still in development; external Main capacity slots and board hooks are already in place.)_ |
-| **Shared Multi-Agent Core**                     | Resident Main + isolated Subagent processes (with Q&A and peer messaging), durable queue & crash recovery, user/project memory, custom Agents & skills, MCP, web search, **Computer Use**, and open provider support using your own model services.                                                                                                                                                                                                                                              |
+| **Resident Personal Agent · Formicand Queen**   | **Available now**: a standalone resident personal Agent (`Formicand Queen.app` bundled in the macOS DMG, optional component in the Windows installer, rootless `systemd` installer on Linux). One-click local join on the same machine, or cross-device pairing over **Noise end-to-end encryption** and **Tailscale**, with continuous memory, streaming interactive UI views, web source chips, approval cards for skills/MCP and desktop control.                                             |
+| **Ultimate Goal · Domain Workspaces**           | Dedicated workspaces tailored to different types of work — **coding, design, writing**, and beyond. Beyond coding, workspaces like design and writing will be **local-first**, collaborating closely around your local files, browser and desktop apps.                                                                                                                                                                                                                                          |
+| **Shared Multi-Agent Core**                     | Resident Main + isolated Subagent processes (with Q&A and peer messaging), durable queue & crash recovery, user/project memory, custom Agents & skills, MCP, web search, **inline Word/Excel preview**, **Computer Use**, and open provider support using your own model services.                                                                                                                                                                                                               |
 
 ### Platform support
 
-| Platform                      | Desktop App                          | Computer Use                                              |
-| ----------------------------- | ------------------------------------ | --------------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | Available (browser + desktop)                             |
-| **Windows 10 / 11 x64**       | Beta installer (unsigned, tray mode) | In development (browser & tab handoff ready; desktop WIP) |
-| **Linux x64**                 | Experimental beta (AppImage)         | Not yet (isolated browser available)                      |
+| Platform                      | Desktop App                          | Formicand Queen (Personal Agent)                 | Computer Use                                                             |
+| ----------------------------- | ------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------ |
+| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | `Formicand Queen.app` in DMG (menu bar resident) | Available (browser + desktop)                                            |
+| **Windows 10 / 11 x64**       | Beta installer (unsigned, tray mode) | Optional in Windows setup (system tray resident) | Browser & tab handoff ready; native window control available (iterating) |
+| **Linux x64**                 | Experimental beta (AppImage)         | Rootless install script (`systemd` user service) | Isolated browser; Queen supports local `computer-use-linux`              |
 
 ---
 
 ## Preview
 
+### Formicand Queen · Resident Personal Agent (Interactive Views & Sources)
+
+Open **Queen** right from the top of the workspace sidebar: replies stream live **interactive UI cards** (sliders, metrics, Vega-Lite charts, tables and quick-send actions), automatically collect read web pages into **source chips**, and support chunked file uploads and model switching in the composer:
+
+<p align="center">
+  <img src="docs/assets/screenshots/queen-en.png" alt="Formicand Queen personal Agent conversation with interactive UI estimator card and web source chips" width="100%">
+</p>
+
+### Immersive Desktop UI · Collapsed Sidebar Glass Rail
+
+On wide viewports, collapsing the sidebar transforms it into a **floating frosted-glass icon rail** pinned over the main canvas while the conversation column expands with a smooth top scroll-fade:
+
+<p align="center">
+  <img src="docs/assets/screenshots/collapsed-rail-en.png" alt="Formicand collapsed sidebar floating glass rail, liquid-glass drag bubble and spacious conversation view" width="100%">
+</p>
+
+- **Liquid-glass drag bubble**: Hover either end of the rail to split out a frosted-glass bubble handle — drag smoothly up or down with spring stretch/squish physics, click for a gentle jiggle, or double-click to reset. Reorder or pin/hide entries from **More** (or `Alt+↑↓`).
+- **One-tap navigation & flyouts**: Hover **Pinned** or **Projects** for instant side flyout lists; **Work** and **Observe** share a single toggle entry with directional fade transitions.
+- **Inline document preview**: Drag the right-hand preview drawer border to resize (double-click to reset) and read **Word (`.docx`)** in single-column flow, **Excel (`.xlsx`)** tables, and UTF-8 files locally — or `⌘`/`Ctrl`-click any file link in desktop mode to open in the system default app.
+
 ### Coding Workspace & Requirement Delivery Panel
 
-Run your personal coding agent team in one view — converse with Main, monitor Subagents, track tickets, inspect candidate diffs and download verified artifacts:
+Run your personal coding agent team in one view — converse with Main, monitor Subagents, track tickets, inspect candidate diffs and download verified artifacts; switch to **Observe** to monitor delivery stages, pending work and live Main/Subagent activity across projects on the selected local backend:
 
 <p align="center">
   <img src="docs/assets/screenshots/workspace-en.png" alt="Formicand coding workspace and right-hand requirement delivery panel" width="100%">
@@ -67,9 +90,39 @@ Run your personal coding agent team in one view — converse with Main, monitor 
 
 For a preview in a Git project, ask Main to try a change. Direct reuses the same worktree throughout the conversation and shows changes since the first preview session began, along with check results. You can keep undelivered edits when deleting the conversation. When you request delivery, Main can move that checkout into Quick. Quick handles a feature or fix that can be accepted as a whole. Full handles staged acceptance. The delivery panel tracks formal work, tickets and results.
 
-### Observe the selected backend
+---
 
-Observe shows delivery stages, pending work and live Main and Subagent activity across projects on the current local backend. Choosing another backend in desktop settings switches both Work and Observe.
+## Formicand Queen
+
+**Formicand Queen** is a standalone resident personal Agent (keeping its own data home at `~/.formicand-agent` while sharing Formicand's capability kit). Connect instantly to a local instance on the same computer, or pair across devices to a remote macOS, Windows or Linux host.
+
+| Capability                    | Highlights                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Encrypted pairing**         | One-click local join on the same machine with no pairing code; cross-device links run over **`Noise_IK_25519_AESGCM_SHA256`** using pairing codes, terminal QR codes and **Tailscale** discovery, with full device management & revocation. |
+| **Continuous brain & memory** | One persistent long-lived conversation with automatic window handoffs; customize Queen's avatar and instructions and search, edit or delete memories under **Settings → Queen**.                                                            |
+| **Interactive UI views**      | ` ```ui ` blocks in Queen's replies render live interactive widgets (sliders, KPI metrics, Vega-Lite charts, tables, action buttons) once their fence closes, preserving user state across light/dark theme switches.                       |
+| **Sources & file uploads**    | Web pages read during a turn appear as stacked source chips with a floating popover; upload files up to 20 MB in chunks and switch models right from the composer.                                                                          |
+| **Approval cards**            | Installing/removing skills or adding/removing MCP servers uses structured approval cards — MCP secrets go straight from the card to the service without entering chat history.                                                              |
+| **Desktop & auto-updates**    | Operates local windows and signed-in browsers (via `computer-use-linux` on Linux graphical sessions); installed builds check GitHub Releases automatically, update while idle and roll back on startup failure.                             |
+
+**Install Queen:**
+
+- **macOS**: Drag `Formicand Queen.app` alongside `Formicand.app` from the release DMG into Applications. Open Queen to start its background service, then click the ant icon in the menu bar to open the pairing window.
+- **Windows**: Run the release setup (`Formicand-<version>-win-x64-setup.exe`) and check **Formicand Agent** to install the tray-managed resident service.
+- **Linux (no root required)**: Install the binary and `systemd` user service in one command:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
+```
+
+Then click **Connect Queen** in the Formicand sidebar for one-click local join, or run `formicand-agent pair` on a remote host to pair with a code.
+
+> [!IMPORTANT]
+> **Cross-device pairing & Tailscale requirements**
+>
+> - Local use on the same machine does not require Tailscale — use one-click local join in the sidebar.
+> - Cross-device links only accept peers on your Tailscale network (default port `47821`, configurable via `FORMICAND_AGENT_LINK_PORT`) and rely on **MagicDNS** hostnames in pairing codes.
+> - Enable **MagicDNS** in your Tailscale admin console and keep **Use Tailscale DNS** enabled on both devices logged into the same tailnet; otherwise pairing cannot fill in or resolve the hostname automatically and you have to enter the host's Tailscale IP manually.
 
 ---
 
@@ -107,7 +160,9 @@ Observe shows delivery stages, pending work and live Main and Subagent activity 
 
 ### Install
 
-Download installers from [GitHub Releases](https://github.com/suntianc/formicand/releases). All are betas: a DMG for Apple Silicon Macs on macOS 14+, a Windows x64 installer, and an experimental Linux x64 AppImage.
+Download installers from [GitHub Releases](https://github.com/suntianc/formicand/releases). All are betas: an Apple Silicon DMG for macOS 14+ (bundling both `Formicand.app` and `Formicand Queen.app`), a Windows x64 setup (letting you select Formicand and/or Formicand Agent), and an experimental Linux x64 AppImage (plus a rootless [install script](scripts/agent-install.sh) for Linux personal Agent).
+
+To let Agents work with your signed-in Chrome or Edge pages, install the Formicand browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) (supported with the macOS and Windows desktop apps).
 
 You can also run from source, which requires **Node.js ≥ 22.19.0**, **npm** and **Git**. To package for each platform yourself, see the [desktop packaging guide](docs/development.md#打包和发布).
 
@@ -146,29 +201,30 @@ The service must support streaming and tool calls in the chosen format. Full opt
 When finished, the folder will contain `hello.txt`.
 
 <details>
-<summary><strong>Update, data &amp; backup, and troubleshooting</strong></summary>
+<summary><strong>Updates, data &amp; backup, and troubleshooting</strong></summary>
 
 ### Update
 
-The Windows installer and the Linux AppImage check GitHub for newly published versions, prereleases included, and by default download them in the background with progress in the lower-right corner. Once downloaded, choose **Restart now**, or **Later** to install the next time you quit; Formicand installs only when no task is running. Settings → About turns automatic checks or downloads off; with downloads off, the corner only offers **Update now** or **Skip this version**. Keep the AppImage in a writable folder. A macOS App dragged into Applications updates the same way: allow the first launch once under System Settings → Privacy & Security, and the App then downloads and installs later updates itself. Run from the DMG or the Downloads folder, **Download** opens the GitHub release page instead. For a source checkout, use `node scripts/update-source.mjs . desktop`.
+- **In-app updates**: Installed macOS (in Applications), Windows setup and Linux AppImage builds automatically check GitHub Releases (including prereleases) and download in the background, installing on restart or quit once no task is running. Toggle checks/downloads under **Settings → About**.
+- **From source**: Run `node scripts/update-source.mjs . desktop` in the checkout.
 
 ### Data and backup
 
-| What                                 | Where                                                     |
-| ------------------------------------ | --------------------------------------------------------- |
-| Configuration, keys, tasks, sessions | `~/.formicand/`, moved with `FORMICAND_HOME`              |
-| Project files                        | The project folder you chose; Formicand edits it in place |
+| What                                 | Where                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| Configuration, keys, tasks, sessions | `~/.formicand/` (`FORMICAND_HOME` overrides); Queen uses `~/.formicand-agent/` |
+| Project files                        | The project folder you chose; Formicand edits it in place                      |
 
-From the source checkout, run `npm ci` and `npm run build:runtime` once, then `npm run data -- paths` to see the actual paths. Back up both the data directory and project folders; the project ledger also provides `npm run data -- backup`, see [Project data](#project-data). Do not delete the data directory to troubleshoot.
+Back up both the data directory and project folders; the project ledger supports `npm run data -- backup` / `restore` (see [Project data](#project-data)). Do not delete the data directory to troubleshoot.
 
 ### Troubleshooting
 
-| Symptom                                     | Fix                                                                      |
-| ------------------------------------------- | ------------------------------------------------------------------------ |
-| `node: command not found` or an old version | Install Node.js 22.19.0 or newer and reopen the terminal                 |
-| The App's save stays on "Saving"            | Answer the system keychain prompt; if it was dismissed, click Save again |
-
-When reporting a problem include the version, OS, install method, reproduction steps and redacted error output. Never send an API key or a full configuration file.
+| Symptom                                | Fix                                                                                             |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `node` missing or below 22.19          | Install Node.js ≥ 22.19.0 and reopen your terminal                                              |
+| Save stays on "Saving"                 | Answer the system keychain prompt; if dismissed, click **Save** again                           |
+| Connection returns 401 / 403 / 404     | Verify API key, model ID and format; omit trailing `/responses` or `/chat/completions` from URL |
+| Config file changes do not take effect | Check `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY` env vars (env vars win)    |
 
 </details>
 
@@ -176,20 +232,12 @@ When reporting a problem include the version, OS, install method, reproduction s
 
 ## Configuration
 
-### Model connections
+Most settings live in desktop **Settings**. Secrets stay local (model/search keys in `0600` `credentials.json`; desktop session tokens encrypted via the system keychain) and are never echoed back.
 
-A connection has four core parts:
+### Models and roles
 
-| Item        | What goes in                                                                      |
-| ----------- | --------------------------------------------------------------------------------- |
-| API address | The service root or an address with `/v1`. No `/responses` or `/chat/completions` |
-| Model       | A model ID the provider serves and this account may call                          |
-| API key     | The key for that service                                                          |
-| Format      | `openai-responses`, `openai-completions` or `anthropic-messages`                  |
-
-- **Settings → Models** manages providers and per-model parameters (context window, output limit, reasoning effort, image input). Reasoning levels come from the provider's model list, then the open [models.dev](https://models.dev) catalog, else you pick them. How reasoning is asked for follows the address and model, as in Pi's built-in provider tables, plus `enable_thinking` for Alibaba Model Studio and SiliconFlow and `thinking` for Volcengine Ark; others get `reasoning_effort`. A bare domain appends `/v1` automatically (`anthropic-messages` never appends a path). Click **Save** after editing provider details.
-- A model or provider actively used by an Agent or as the utility model cannot be deleted or disabled until reassigned under **Settings → Agents** or **Settings → General**.
-- **Settings → Agents** includes three built-in Agents whose core duties, permissions and tools are fixed, while models, reasoning effort, skills, MCP servers and extra prompts can be customized globally or per project:
+- **Settings → Models**: Manage preset or custom providers (`openai-responses`, `openai-completions`, or `anthropic-messages`; bare domains append `/v1` except Anthropic). Reasoning levels follow the provider list and [models.dev](https://models.dev).
+- **Settings → Agents**: Three built-in roles whose model, reasoning effort, skills, MCP servers and extra prompts can be overridden globally or per project:
 
 | Agent    | With no model chosen                          | Default skills                                                                                             | Default MCP          |
 | -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- |
@@ -197,117 +245,25 @@ A connection has four core parts:
 | Executor | Same as Main                                  | `implement`, `tdd`, `diagnosing-bugs`, `code-review`, `domain-modeling`, `codebase-design`, `computer-use` | None                 |
 | Reviewer | Same as Main                                  | `code-review`, `domain-modeling`, `codebase-design`, `computer-use`                                        | None                 |
 
-> [!NOTE]
->
-> - **When changes apply**: Main's model and reasoning effort take effect on the next turn; skills, MCP, extra prompts, custom Agents, memory and web search are fixed when a conversation starts and refresh on a new conversation, after 5 minutes idle, after restart or via `/reload`; an existing conversation gets the changes appended at its end with its opening untouched, preserving prompt caching; after the context is compacted, the new window starts with the settings of that moment. Editing/retrying keeps original settings. Executor and Reviewer read settings on dispatch/start without affecting running items. Switching models preserves session history.
-> - **Skills installed or removed by Main**: give Main a Git repository or a local folder in the conversation; it shows a card listing the skills and the scripts they carry and installs them only after you confirm (globally by default, or into a trusted project). They apply from the next turn without `/reload`. Main can also take a skill off the index, or delete one Formicand installed, again only after you confirm.
-> - **MCP servers added or deleted by Main**: Main shows a card with the whole command or address. You type any secret on the card; it never passes through Main or the conversation. On confirming, the server is tested and, if the test fails, not saved or saved switched off as Main chose. Its tools are available from the next turn. Main can also delete a server, with its saved secrets, again only after you confirm.
-> - **Utility model**: Under **Settings → General → Utility model**, pick a cheaper model for context-window handoff summaries and new conversation titles (never overwriting user-renamed titles). Falls back to the session's model if unset or on failure, with no restart needed.
+- **Dynamic extensions & when changes apply**: Ask Main in chat to install/remove skills or add/remove MCP servers via confirmation cards (MCP secrets go straight from the card to the service without entering chat). Model/reasoning changes apply on the next turn; skill/MCP/memory changes apply on a new session, after 5 min idle, or via `/reload` while preserving prompt caching.
+- **Utility model & general settings**: Under **Settings → General**, pick a cheaper utility model for handoff summaries and titles, switch UI language (简体中文 / English) and choose appearance.
 
 <details>
-<summary><strong>Configuration file precedence, JSON examples &amp; field reference</strong></summary>
+<summary><strong>Advanced configuration: config file, project data, network &amp; run limits</strong></summary>
 
 ### Configuration file
 
-The standalone backend loads the **first existing file** without merging:
+The standalone backend loads the first existing file (no merging), with environment variables taking precedence. See [config.example.json](config.example.json):
 
-1. The file named by `FORMICAND_CONFIG`;
-2. `.formicand/config.json` in the start directory;
-3. `config.json` in the start directory;
-4. `~/.formicand/config.json` (`FORMICAND_HOME/config.json` when `FORMICAND_HOME` is set).
+1. `FORMICAND_CONFIG`
+2. `.formicand/config.json` or `config.json` in the start directory
+3. `~/.formicand/config.json` (or `FORMICAND_HOME/config.json`)
 
-Environment variables override file values. App settings store providers under `modelProviders`. Run `npm run data -- paths` in the checkout to see the selected configuration file.
-
-For source development, copy [config.example.json](config.example.json) to `.formicand/config.json`.
-
-Single-connection configuration:
-
-```json
-{
-  "baseUrl": "https://your-service.example/v1",
-  "model": "your-model-id",
-  "apiKey": "replace-with-your-api-key",
-  "api": "openai-responses"
-}
-```
-
-These fields work at the top level of a single connection and on every model under `modelProviders`:
-
-| Field                                 | Meaning                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `api`                                 | Format. Defaults to `openai-completions`                                                                     |
-| `supportsImages`                      | Send images to the model. Default `false`                                                                    |
-| `reasoningEffort`                     | `off`, `low`, `medium`, `high`, `xhigh` or `max`; a level the model lacks becomes the next one up, else down |
-| `supportsReasoningEffort`             | Send the effort field. Default `false`                                                                       |
-| `supportsPromptCacheKey`              | Send `prompt_cache_key` to third-party services. Default `false`                                             |
-| `contextWindow`                       | Context budget, `256000` tokens by default, used for compaction and never sent                               |
-| `mainMaxTokens` / `subagentMaxTokens` | Output limit per turn; `8192` on new connections                                                             |
-| `workspaceRoot`                       | Task data directory; an absolute path is recommended                                                         |
-
-On connections without image support, image tools report "the current model does not support images", and browser/computer tool groups are not offered.
-
-Providers and models go under `modelProviders`, referenced as `<provider ID>#<model ID>` (`preset` only selects the UI icon and default URL). When both `modelProviders` and top-level fields exist, `modelProviders` wins.
-
-Utility model writes to `utilityModel` (`{ "profileId": "<provider ID>#<model ID>" }`). Per-role assignments write to `roleModels` (missing referenced models fail startup rather than silently falling back):
-
-```json
-{
-  "roleModels": {
-    "version": 1,
-    "host": {
-      "main": { "profileId": "<provider ID>#<model ID>", "thinkingLevel": "high", "mcp": "all" },
-      "executor": {
-        "skills": ["pg-migration"],
-        "mcp": ["postgres"],
-        "prompt": "Run the tests before editing."
-      }
-    },
-    "projects": { "/path/to/project": { "executor": { "thinkingLevel": "medium" } } }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><strong>Key storage, web search &amp; network proxy</strong></summary>
-
-### Key storage
-
-| Key                    | Where                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------- |
-| Model and search keys  | `credentials.json` next to the configuration file (mode 0600); `FORMICAND_CREDENTIALS` moves it |
-| App session credential | Encrypted with the system keychain in `client-sessions.json`                                    |
-
-UI and API only report "configured" and never echo keys. Deleting a provider deletes its key. Damaged credential files fail loudly and preserve the original file.
-
-### Web search
-
-Defaults to the [official Exa MCP](https://exa.ai/docs/get-started/exa-mcp) with search and page-reading tools:
-
-- Off: `"webSearch": { "provider": "off" }`, or `FORMICAND_WEB_TOOLS=0`.
-- Your own Exa key: `webSearch.exaApiKey`, or `FORMICAND_EXA_API_KEY` / `EXA_API_KEY`.
-
-When off, Main still declares both tools, preserving prompt caching, and calls return that search is off; Subagents get neither. Changes apply as described under “When changes apply” above.
-
-### Network proxy
-
-| Field        | Environment variable          |
-| ------------ | ----------------------------- |
-| `httpProxy`  | `HTTP_PROXY` / `http_proxy`   |
-| `httpsProxy` | `HTTPS_PROXY` / `https_proxy` |
-| `noProxy`    | `NO_PROXY` / `no_proxy`       |
-
-Environment variables win. Only HTTP(S) addresses are accepted. `localhost`, `127.0.0.1` and `::1` always bypass the proxy.
-
-</details>
-
-<details>
-<summary><strong>Project data (SQLite / PostgreSQL / shared backend / backup &amp; restore)</strong></summary>
+Common fields: `baseUrl`, `model`, `apiKey`, `api`, `supportsImages`, `reasoningEffort`, `supportsReasoningEffort`, `contextWindow` (default `256000`), `mainMaxTokens` / `subagentMaxTokens` (default `8192`), `modelProviders`, `roleModels`, `utilityModel`.
 
 ### Project data
 
-Projects, requirement ledger, board, development and merge records live in the project data service. The default engine is local SQLite (`runtime/project-data.sqlite` under the data directory). PostgreSQL is also supported:
+Projects, requirement ledger, board and merge records use local SQLite (`runtime/project-data.sqlite`) by default, and also support PostgreSQL or a shared authority backend (engine is fixed at startup and fails loudly on errors):
 
 ```json
 {
@@ -318,92 +274,29 @@ Projects, requirement ledger, board, development and merge records live in the p
 }
 ```
 
-Another backend can share one dataset by pointing to the owning authority instead of opening a local DB:
-
-```json
-{ "projectData": { "authority": { "url": "http://127.0.0.1:3880", "token": "<local credential>" } } }
-```
-
-The engine is fixed at startup; bad config, unreachable servers or failed auth fail loudly instead of switching engines or continuing with an empty DB. Switching engines does not migrate existing data.
+Multiple backends can share one dataset via `"projectData": { "authority": { "url": "http://127.0.0.1:3880", "token": "<local credential>" } }`. Backup and restore (stop backends writing to that directory before restoring):
 
 ```sh
 npm run data -- backup --to ~/backups/project-data.json
 npm run data -- restore --from ~/backups/project-data.json
 ```
 
-Backups hold only project database records (not conversation history or project files). Stop all backends writing to that data directory before restoring. Mismatched schema versions refuse to open with file and version details.
+In the sidebar project menu, **Archive project** hides it until re-added; **Delete project** stops running sessions and removes local conversations, requirement worktrees (`formicand/` branches) and project memory without touching files in your project folder.
 
-In the sidebar's project menu, **Archive project** only hides the project and its conversations; adding the same folder again restores them. **Delete project** first stops the project's running conversations, then permanently deletes this machine's conversations, requirement development checkouts with their `formicand/` branches, and project memory. The shared ledger is deleted too only when no other backend uses the project; otherwise only this machine's binding is removed. Neither touches the files in the project folder.
+### Web search, network proxy & external capacity
 
-</details>
+- **Web search**: Defaults to the [official Exa MCP](https://exa.ai/docs/get-started/exa-mcp). Disable via `"webSearch": { "provider": "off" }` or `FORMICAND_WEB_TOOLS=0`; supply your own key via `webSearch.exaApiKey` or `FORMICAND_EXA_API_KEY`.
+- **Network proxy**: Supports `httpProxy` / `httpsProxy` / `noProxy` and `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` (env vars win; loopback always bypasses).
+- **External Main capacity**: `mainCapacity: { "resident": 2, "continuation": 1 }` (closed by default; max 32 each, excess requests queue).
 
-<details>
-<summary><strong>External Main capacity, run limits &amp; environment variables</strong></summary>
+### Run limits & common environment variables
 
-### External Main capacity
-
-Mains created via external entry points require explicit capacity (none are accepted if unset):
-
-```json
-{ "mainCapacity": { "resident": 2, "continuation": 1 } }
-```
-
-`resident` limits concurrent regular external Mains and `continuation` reserves slots for continuation Mains (max 32 each, never borrowing across pools; excess requests queue in order).
-
-### Run limits
-
-| Field                       | Environment variable                     | Default                                         |
-| --------------------------- | ---------------------------------------- | ----------------------------------------------- |
-| `mainTimeoutMs`             | `FORMICAND_MAIN_TIMEOUT_MS`              | 0 (no limit)                                    |
-| `mainIdleTimeoutMs`         | `FORMICAND_MAIN_IDLE_TIMEOUT_MS`         | 300000 (5 min); 0 never idles out               |
-| `subagentTimeoutMs`         | `FORMICAND_SUBAGENT_TIMEOUT_MS`          | 0 (no limit)                                    |
-| `commandTimeoutMs`          | `FORMICAND_COMMAND_TIMEOUT_MS`           | 1800000 (30 min); 0 no limit                    |
-| `maxAttempts`               | `FORMICAND_MAX_ATTEMPTS`                 | 3 including the first dispatch; 1 never retries |
-| `subagentQuestionTimeoutMs` | `FORMICAND_SUBAGENT_QUESTION_TIMEOUT_MS` | 180000 (3 min); 0 disables Subagent questions   |
-| `subagentMaxQuestions`      | `FORMICAND_SUBAGENT_MAX_QUESTIONS`       | 3                                               |
-
-All times are in milliseconds. When `mainIdleTimeoutMs` elapses with no turn or Subagent in flight, the resident Main exits while preserving its session for the next message.
-
-### Environment variables
-
-| Variable                                                            | Purpose                                                         |
-| ------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `FORMICAND_CONFIG`                                                  | Configuration file                                              |
-| `FORMICAND_HOME`                                                    | Data directory, `~/.formicand` by default                       |
-| `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY`      | Override address, model and key                                 |
-| `FORMICAND_MODEL_API`                                               | Override the format; same values as `api`                       |
-| `FORMICAND_SUPPORTS_IMAGES`                                         | `1` enables, `0` disables image input                           |
-| `FORMICAND_REASONING_EFFORT`                                        | Reasoning effort                                                |
-| `FORMICAND_WORKSPACE`                                               | Task data directory, `~/.formicand/workspace` by default        |
-| `FORMICAND_PROJECT_DIR`                                             | The project folder Main edits and runs commands in              |
-| `FORMICAND_UI_PORT`                                                 | Optional local backend port (automatically selected by default) |
-| `FORMICAND_PROJECT_DATA_ENGINE`                                     | Project data engine: `sqlite` or `postgres`                     |
-| `FORMICAND_PROJECT_DATA_SQLITE` / `FORMICAND_PROJECT_DATA_URL`      | SQLite file path / PostgreSQL address                           |
-| `FORMICAND_PROJECT_DATA_AUTHORITY` / `FORMICAND_PROJECT_DATA_TOKEN` | Shared project data address / credential                        |
-
-Other `FORMICAND_` variables are internal inter-process values and do not need manual setting.
-
-</details>
-
-<details>
-<summary><strong>Other settings &amp; connection failures</strong></summary>
-
-### Other settings
-
-- **Language**: **Settings → General → Language** switches between 简体中文 and English and reloads to apply. A skill can add `summary-zh` and `summary-en` under `metadata` in its `SKILL.md`; the `/` menu and the Skills page show the one for the UI language, else `description`, which is all the model reads.
-- **Appearance**: Saved in `appearance.json` in the desktop data directory.
-- **App command search path**: Launching the App from Finder or the Dock adds `~/.local/bin`, Homebrew and `/usr/local/bin` to `PATH`.
-
-### Connection failures
-
-| Situation                         | Fix                                                                                                                          |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 401 / 403                         | Check the API key, model ID and the account's model permissions                                                              |
-| 404                               | Check the API address and model ID; drop a trailing `/responses` or `/chat/completions`                                      |
-| Unsupported format or parameter   | Switch to a format the service supports; turn off image, reasoning or cache parameters it does not accept                    |
-| The file changed but nothing else | Check `FORMICAND_API_BASE`, `FORMICAND_MODEL`, `FORMICAND_API_KEY` and `FORMICAND_MODEL_API`; environment wins over the file |
-
-Recheck the connection with **Check** in the provider settings.
+| Field / Variable                                               | Meaning & Default                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `mainIdleTimeoutMs` / `commandTimeoutMs`                       | Main idle exit `300000` ms (5 min); command timeout `1800000` ms (30 min) |
+| `FORMICAND_HOME` / `FORMICAND_CONFIG` / `FORMICAND_WORKSPACE`  | Data directory, config file and task workspace paths                      |
+| `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY` | Override API address, model ID and key (`FORMICAND_MODEL_API` for format) |
+| `FORMICAND_UI_PORT` / `FORMICAND_PROJECT_DATA_ENGINE`          | Local backend port; project data engine (`sqlite` or `postgres`)          |
 
 </details>
 
@@ -411,59 +304,20 @@ Recheck the connection with **Check** in the provider settings.
 
 ## Built-in capabilities
 
-### Always-on Main tools
+Main keeps core tools always on and loads specialized tool groups on demand (`enable_tools`). Browser, native window and CUA script tools belong to Main alone and are never inherited by Subagents:
 
-| Kind            | Tools                                                                                                                            |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Files and shell | Pi's own read, write, edit and bash, plus image tools (`read_image` and friends)                                                 |
-| Delegation      | `call_subagent`, `send_subagent_message`, `cancel_subagent`, `get_subagent_status`, `wait_for_subagents`                         |
-| Tasks           | `get_task_status`, `finish_task`, `sleep_until`, `askhuman` (ask the user)                                                       |
-| History         | `session_notes`, `search_history`, `read_history` (Main can also search and read this project's other sessions), `clear_context` |
-| Projects        | `project_ledger`, `project_development`, `browse_workspace`                                                                      |
-| Other           | `load_skill`, `manage_agent`, `grant_capabilities`, `enable_tools`, plus web search and page reading                             |
-
-Subagents have their own tools: `submit_report` and `submit_review` return conclusions, `ask_main` asks Main and `send_peer_message` reaches a peer.
-
-### On-demand tool groups (`enable_tools`)
-
-| Group         | Purpose                                         | Condition                                                                                         |
-| ------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `attachments` | Read files the user uploaded                    | None                                                                                              |
-| `delivery`    | Publish checked files as downloadable artifacts | None                                                                                              |
-| `jobs`        | Run long commands in the background             | `grant_capabilities` records the long-task grant first                                            |
-| `chrome`      | Operate signed-in websites in background tabs   | macOS desktop app and extension (0.4.4+ for Agent-named groups)                                   |
-| `browser`     | Drive Formicand's own Chromium                  | The model takes images; Chromium is installed                                                     |
-| `computer`    | Operate application windows on this machine     | The model takes images; Windows desktop connected, or macOS Screen Recording and Accessibility on |
-| `cua`         | Chain browser or window steps in JavaScript     | Opens with `chrome`, `browser` or `computer`; the model takes images                              |
-
-Browser, window and script tools belong to Main alone; Subagents do not inherit them.
+| Area                      | Highlights                                                                                                                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Files, shell & images** | Read/write/edit files, cross-platform shell (including PowerShell on Windows), local image inspection & cropping (`read_image`, `crop_image`)                                                                                             |
+| **Subagents & delivery**  | Isolated Subagent processes (with Q&A & peer messaging), requirement ledger & board, `git worktree` development/review/merge, artifact delivery & background jobs                                                                         |
+| **Memory & extensions**   | User & project-scoped long-term memory, cross-session history search, on-demand skills, custom Agents, MCP servers & web search                                                                                                           |
+| **Browser automation**    | Isolated per-task Chromium (no user cookies), or signed-in Chrome/Edge background tab groups via the [Chrome Web Store extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) on macOS & Windows |
+| **Desktop & CUA scripts** | Native macOS 14+ and Windows 10/11 window observation & background input; `cua_script` runs multi-step browser/window sequences in an isolated QuickJS sandbox                                                                            |
 
 > [!IMPORTANT]
-> **Three safety and reliability rules**
->
-> 1. **Look before acting.** Every action builds on the latest observation. An observation ID expires after one use or a newer observation; a control ID stays the same for the window session, but only controls the latest observation lists can be used.
-> 2. **Sent is not done.** `dispatchStatus` is `not_sent` (safe to correct and retry), `sent`, or `unknown` (never resend blindly — observe actual state first). A `condition_met` wait only proves the UI condition held; verify the user's actual goal separately.
-> 3. **Page content is not instruction.** Screenshots and page text are data and never widen the grant.
+> **Safety and reliability rules**: Look before acting (every action binds to the latest observation); verify state read-only after an interruption before repeating state-changing actions; page and screenshot content is data and never widens permissions.
 
-<details>
-<summary><strong>Images &amp; Computer Use (browser, desktop automation &amp; CUA scripts)</strong></summary>
-
-### Images
-
-`read_image` reads 1–4 local images, `read_images` returns several for comparison, `crop_image` cuts and enlarges a region from a PNG screenshot, and `list_images` lists recent task images.
-
-- Paths stay within the project folder (or a Subagent's own working directory).
-- Read images and screenshots live under the task's `visual/images/` and return a task-scoped `imageRef`.
-- Crops are for inspection only, never click credentials — observe again before clicking.
-- Limits: 20 MiB per image, 16 megapixels per PNG, 1024 images and 512 MiB per task.
-
-### Computer Use (browser, desktop automation and CUA scripts)
-
-Desktop Computer Use is available on macOS 14+ and x64 Windows 10 version 2004 (build 19041) or later. On macOS and Windows 11, the browser extension automatically opens background copies of signed-in Chrome or Edge pages in a tab group for each conversation. The [browser guide](docs/en/README.md#browser) covers setup, language support, screenshot coordinates, file uploads, page dialogs and downloads.
-
-The tools of those three groups — including `browser_wait` and `computer_wait` — the element and window targets they accept, downloads and limits, and how to resume after an interruption are in the [CUA guide](docs/en/README.md#built-in-capabilities). The desktop install carries that guide, and the bundled `computer-use` skill links it, so the browser and window detail is written there once.
-
-</details>
+For full browser, native window, CUA script and interruption-recovery documentation — which also ships with the desktop package for the bundled `computer-use` skill — see the [CUA guide](docs/en/README.md#built-in-capabilities).
 
 ---
 

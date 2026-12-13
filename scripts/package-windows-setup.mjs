@@ -17,13 +17,14 @@ async function makensis() {
 }
 
 /** The command line that builds a setup program; without `formicandSetup`, Formicand Agent's own. Exported for its test. */
-export function setupDefines({ version, output, formicandSetup, agentArchive, icon }) {
+export function setupDefines({ version, output, formicandSetup, agentArchive, icon, agentIcon }) {
   return [
     `-DVERSION=${version}`,
     `-DOUTFILE=${output}`,
     ...(formicandSetup ? [`-DFORMICAND_SETUP=${formicandSetup}`] : []),
     `-DAGENT_ARCHIVE=${agentArchive}`,
-    `-DICON=${icon}`
+    `-DICON=${formicandSetup ? icon : agentIcon}`,
+    `-DAGENT_ICON=${agentIcon}`
   ];
 }
 
@@ -119,7 +120,8 @@ export async function packageWindowsSetup(root = process.cwd()) {
           output,
           ...(kind === "choice" ? { formicandSetup } : {}),
           agentArchive,
-          icon: resolve(root, "build/formicand.ico")
+          icon: resolve(root, "build/formicand.ico"),
+          agentIcon: resolve(root, "build/queen.ico")
         }),
         resolve(root, "scripts/windows-setup/setup.nsi")
       ],

@@ -262,19 +262,21 @@ test("Windows setup replaces the Agent only after extracting a complete archive"
 test("the Windows setup program receives every value its script reads", async () => {
   const { setupDefines } = await import("../scripts/package-windows-setup.mjs");
   const script = await readFile("scripts/windows-setup/setup.nsi", "utf8");
-  const defines = setupDefines({
+  const shared = {
     version: "1",
     output: "o",
-    formicandSetup: "f",
     agentArchive: "s",
-    icon: "i"
-  }).map((define) => /^-D([A-Z_]+)=/.exec(define)[1]);
-  // Without Formicand's installer the same script builds the Agent's own setup program.
-  assert.ok(
-    !setupDefines({ version: "1", output: "o", agentArchive: "s", icon: "i" }).some((define) =>
-      define.startsWith("-DFORMICAND_SETUP=")
-    )
-  );
+    icon: "formicand.ico",
+    agentIcon: "queen.ico"
+  };
+  const choice = setupDefines({ ...shared, formicandSetup: "f" });
+  const agent = setupDefines(shared);
+  assert.ok(choice.includes("-DICON=formicand.ico"));
+  assert.ok(agent.includes("-DICON=queen.ico"));
+  // Both installers write Queen's own uninstaller.
+  for (const args of [choice, agent]) assert.ok(args.includes("-DAGENT_ICON=queen.ico"));
+  assert.ok(!agent.some((define) => define.startsWith("-DFORMICAND_SETUP=")));
+  const defines = choice.map((define) => /^-D([A-Z_]+)=/.exec(define)[1]);
   for (const name of new Set([...script.matchAll(/\$\{([A-Z_]+)\}/g)].map((match) => match[1])))
     if (!/^(AGENT_NAME|AGENT_KEY|RUN_KEY|MENU_EXE|HOST_MANIFEST|POWERSHELL|LANG_[A-Z]+)$/.test(name))
       assert.ok(defines.includes(name), name);

@@ -115,6 +115,7 @@ if (process.platform === "darwin") {
         stdio: "inherit"
       });
     });
+  await copyFile("agent/native/macos-menu.svg", join(directory, "macos-menu.svg"));
 } else if (process.platform === "win32") {
   const compiler = join(
     process.env.WINDIR ?? "C:\\Windows",
