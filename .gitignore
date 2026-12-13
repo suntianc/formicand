@@ -37,3 +37,5 @@ playwright-report/
 
 /web/assets/markdown/generated/
 scripts/eval/results/
+# Design exports (PDF, PNG, ZIP) stay on this machine; the .pen sources are committed.
+/design/exports/
