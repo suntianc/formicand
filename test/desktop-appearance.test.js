@@ -170,6 +170,22 @@ test("invalid or unreadable appearance preferences follow system without blockin
   }
 });
 
+test("an earlier install that never chose an appearance keeps following the system after an update", async () => {
+  const { writeFile } = await import("node:fs/promises");
+  const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-update-"));
+  try {
+    // Every earlier launch recorded the data version before this one loads the appearance.
+    await writeFile(path.join(root, "data-version.json"), JSON.stringify({ formatVersion: 1 }) + "\n");
+    const { nativeTheme, calls } = nativeAppearance(true);
+    const host = createAppearanceHost({ userData: root, nativeTheme });
+    await host.load();
+    assert.deepEqual(calls, ["system"]);
+    assert.deepEqual(host.snapshot(), { preference: "system", effective: "dark" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("failed saves keep the previous file and native preference, and later saves recover", async () => {
   const { writeFile, mkdir } = await import("node:fs/promises");
   const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-failure-"));

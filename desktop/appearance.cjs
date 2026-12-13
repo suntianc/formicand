@@ -2,6 +2,15 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { assertTrustedSender } = require("./trusted-content.cjs");
 const valid = (value) => ["system", "light", "dark"].includes(value);
+async function exists(file) {
+  try {
+    await fs.access(file);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
 function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDashboardUrl }) {
   const file = path.join(userData, "appearance.json");
   let warning;
@@ -26,8 +35,11 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
         if (valid(saved?.preference)) preference = saved.preference;
         else warning = "外观偏好无法读取，已跟随系统。";
       } catch (error) {
-        if (error.code === "ENOENT") preference = "light";
-        else warning = "外观偏好无法读取，已跟随系统。";
+        if (error.code !== "ENOENT") warning = "外观偏好无法读取，已跟随系统。";
+        // A new install starts light. An earlier install that never chose keeps
+        // following the system: its data version was recorded on an earlier
+        // launch, since this launch records it only after the appearance loads.
+        else if (!(await exists(path.join(userData, "data-version.json")))) preference = "light";
       }
       nativeTheme.themeSource = preference;
     },
