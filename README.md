@@ -73,10 +73,10 @@ Open **Queen** right from the top of the workspace sidebar: replies stream live 
 On wide viewports, collapsing the sidebar transforms it into a **floating frosted-glass icon rail** pinned over the main canvas while the conversation column expands with a smooth top scroll-fade:
 
 <p align="center">
-  <img src="docs/assets/screenshots/collapsed-rail-en.png" alt="Formicand collapsed sidebar floating glass rail, liquid-glass drag bubble and spacious conversation view" width="100%">
+  <img src="docs/assets/screenshots/collapsed-rail-en.png" alt="Formicand collapsed sidebar floating glass rail and spacious conversation view" width="100%">
 </p>
 
-- **Liquid-glass drag bubble**: Hover either end of the rail to split out a frosted-glass bubble handle — drag smoothly up or down with spring stretch/squish physics, click for a gentle jiggle, or double-click to reset. Reorder or pin/hide entries from **More** (or `Alt+↑↓`).
+- **Ant drag handle**: Hover either end of the rail and a small ant walks out from under it — hold it to drag the rail up or down; a click makes it nod, and it walks back when the pointer leaves. With the keyboard, `↑↓` nudges the rail and `Home` resets it. Reorder or pin/hide entries from **More** (or `Alt+↑↓`).
 - **One-tap navigation & flyouts**: Hover **Pinned** or **Projects** for instant side flyout lists; **Work** and **Observe** share a single toggle entry with directional fade transitions.
 - **Inline document preview**: Drag the right-hand preview drawer border to resize (double-click to reset) and read **Word (`.docx`)** in single-column flow, **Excel (`.xlsx`)** tables, and UTF-8 files locally — or `⌘`/`Ctrl`-click any file link in desktop mode to open in the system default app.
 

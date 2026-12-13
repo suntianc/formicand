@@ -135,10 +135,13 @@ export function developmentGoal(value: unknown): string {
   return bounded(value, "开发目标", 20000);
 }
 
+export const COMPLETION_CRITERIA_LIMIT = 20;
+export const COMPLETION_CRITERION_LENGTH = 1000;
+
 export function developmentCompletionCriteria(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 20)
-    throw new ProjectDataInvalidError("完成标准须为 1–20 条");
-  return value.map((item) => bounded(item, "完成标准", 1000));
+  if (!Array.isArray(value) || value.length === 0 || value.length > COMPLETION_CRITERIA_LIMIT)
+    throw new ProjectDataInvalidError(`完成标准须为 1–${COMPLETION_CRITERIA_LIMIT} 条`);
+  return value.map((item) => bounded(item, "完成标准", COMPLETION_CRITERION_LENGTH));
 }
 
 export function developmentStatus(value: unknown): DevelopmentStatus {

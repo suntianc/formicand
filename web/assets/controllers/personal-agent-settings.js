@@ -84,7 +84,7 @@ export function installPersonalAgentSettings({
   navItem.hidden = !client.available;
   let generation = 0;
   let modelReading = 0;
-  let section = "model";
+  let section = SECTIONS[0].id;
   /** What the Agent last said; null where it has not answered yet. */
   let status = null;
   let devices = null;
@@ -380,6 +380,15 @@ export function installPersonalAgentSettings({
     }
   }
 
+  function showUnpaired() {
+    devices = null;
+    profile = null;
+    memory = null;
+    profileDraft = null;
+    memoryView.editing = null;
+    panel.innerHTML = `${head()}<div class="pa-settings-plain">${unpaired()}</div>`;
+  }
+
   async function render() {
     const mine = ++generation;
     modelReading++;
@@ -395,12 +404,7 @@ export function installPersonalAgentSettings({
       return;
     }
     if (!status.agent) {
-      devices = null;
-      profile = null;
-      memory = null;
-      profileDraft = null;
-      memoryView.editing = null;
-      panel.innerHTML = `${head()}<div class="pa-settings-plain">${unpaired()}</div>`;
+      showUnpaired();
       return;
     }
     paint();
@@ -414,6 +418,11 @@ export function installPersonalAgentSettings({
     const refreshed = await client.status();
     if (mine !== generation) return;
     status = refreshed;
+    // The pairing can be removed elsewhere while the pages load.
+    if (!status.agent) {
+      showUnpaired();
+      return;
+    }
     // The owner may already be editing a freshly loaded model while other pages finish loading.
     if (current().id === "model" && panel.querySelector("[data-pa-model]")) paintMenu();
     else paint();
@@ -697,7 +706,7 @@ export function installPersonalAgentSettings({
   host.onSection("personal-agent", () => void render());
 
   return {
-    open: (id = "profile") => {
+    open: (id = SECTIONS[0].id) => {
       section = id;
       host.open("personal-agent");
     },

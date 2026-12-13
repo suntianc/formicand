@@ -2,6 +2,15 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { assertTrustedSender } = require("./trusted-content.cjs");
 const valid = (value) => ["system", "light", "dark"].includes(value);
+async function exists(file) {
+  try {
+    await fs.access(file);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
 function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDashboardUrl }) {
   const file = path.join(userData, "appearance.json");
   let warning;
@@ -18,6 +27,12 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
     if (window && !window.isDestroyed()) window.webContents.send("formicand:appearance-changed", snapshot());
   };
   const trust = (event) => assertTrustedSender(event, getWindow(), getDashboardUrl());
+  /** The file is replaced whole, so a failed write leaves the previous choice. */
+  async function write(value) {
+    await fs.mkdir(userData, { recursive: true, mode: 0o700 });
+    await fs.writeFile(`${file}.tmp`, JSON.stringify({ preference: value }) + "\n", { mode: 0o600 });
+    await fs.rename(`${file}.tmp`, file);
+  }
   return {
     snapshot,
     async load() {
@@ -26,8 +41,14 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
         if (valid(saved?.preference)) preference = saved.preference;
         else warning = "外观偏好无法读取，已跟随系统。";
       } catch (error) {
-        if (error.code === "ENOENT") preference = "light";
-        else warning = "外观偏好无法读取，已跟随系统。";
+        if (error.code !== "ENOENT") warning = "外观偏好无法读取，已跟随系统。";
+        // A new install starts light and saves it, so later launches keep it until
+        // the owner chooses. An earlier install that never chose has no preference
+        // file but has a data version, which startup records right after this load.
+        else if (!(await exists(path.join(userData, "data-version.json")))) {
+          preference = "light";
+          await write(preference);
+        }
       }
       nativeTheme.themeSource = preference;
     },
@@ -49,9 +70,7 @@ function createAppearanceHost({ userData, nativeTheme, ipcMain, getWindow, getDa
           // eslint-disable-next-line no-restricted-syntax -- writes holds the previous save whose rejection was already returned to its caller; the chain only waits for it to settle
           .catch(() => {})
           .then(async () => {
-            await fs.mkdir(userData, { recursive: true });
-            await fs.writeFile(`${file}.tmp`, JSON.stringify({ preference: value }) + "\n", { mode: 0o600 });
-            await fs.rename(`${file}.tmp`, file);
+            await write(value);
             warning = undefined;
             preference = value;
             nativeTheme.themeSource = value;

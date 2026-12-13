@@ -491,8 +491,8 @@ export function createPersonalAgentView({
   }
   banner.addEventListener("click", (event) => {
     if (event.target.closest("[data-pa-retry]")) reconnect();
-    else if (event.target.closest("[data-pa-model]") || event.target.closest("[data-pa-settings-open]"))
-      openSettings();
+    else if (event.target.closest("[data-pa-model]")) openSettings("model");
+    else if (event.target.closest("[data-pa-settings-open]")) openSettings("version");
     else if (event.target.closest("[data-pa-app-updates]")) openAppUpdates();
     else if (event.target.closest("[data-pa-upgrade]")) void upgrade();
     else if (event.target.closest("[data-pa-upgrade-cancel]")) {

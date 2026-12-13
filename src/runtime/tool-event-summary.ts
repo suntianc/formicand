@@ -1,3 +1,5 @@
+import { COMPLETION_CRITERIA_LIMIT, COMPLETION_CRITERION_LENGTH } from "../domain/project-development.js";
+
 const TOOL_ARGS_INLINE_LIMIT = 512;
 const TOOL_RESULT_INLINE_LIMIT = 512;
 const TOOL_PARTIAL_INLINE_LIMIT = 1024;
@@ -125,7 +127,24 @@ export function summarizeToolArgs(args: unknown): { args: unknown; omitted: bool
   if (isRecord(args.action) && typeof args.action.type === "string") {
     compact.action = { type: clipText(args.action.type, 80) };
   }
+  // A saved criteria change stays under its reply after a reload, so a
+  // development record call keeps its identity and the criteria it sent.
+  for (const key of ["developmentId", "requirementId"] as const) {
+    const value = args[key];
+    if (typeof value === "string" && value.length <= 160) compact[key] = value;
+  }
+  if (Number.isSafeInteger(args.expectedRevision)) compact.expectedRevision = args.expectedRevision;
+  if (withinCriteriaLimits(args.completionCriteria)) compact.completionCriteria = args.completionCriteria;
   return { args: compact, omitted: true };
+}
+
+/** Larger criteria are refused by the record, so their call has no receipt to keep. */
+function withinCriteriaLimits(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= COMPLETION_CRITERIA_LIMIT &&
+    value.every((item) => typeof item === "string" && item.trim().length <= COMPLETION_CRITERION_LENGTH)
+  );
 }
 
 function collectSummaryDetails(result: unknown): Record<string, unknown> {

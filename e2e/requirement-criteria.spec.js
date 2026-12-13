@@ -12,13 +12,16 @@ import { withoutMainState } from "../test/fixtures/main-state.mjs";
 test("a saved change to the completion criteria stays with the reply after refresh", async ({ page }) => {
   const root = await mkdtemp(join(tmpdir(), "formicand-criteria-ui-"));
   const git = (...args) => promisify(execFile)("git", args, { cwd: root });
+  // Detailed criteria make the update call longer than the conversation
+  // preview keeps inline; the receipt must still come back after a reload.
   const criteria = [
-    "10 万行导出峰值不超过 128 MiB",
-    "取消后清理临时文件并关闭句柄",
-    "通过回归测试并生成导出报告"
+    "Exporting 100k rows keeps peak memory under 128 MiB; the regression test measures it on the slowest supported machine",
+    "Cancelling an export removes its temporary files, closes the file handle and lets the user start another export",
+    "Regression tests cover cancel, large file and empty result, run in CI on every platform, and an export report listing rows, bytes, duration and peak memory travels with the code"
   ];
   let step = 0;
   let reply;
+  let updateSize = 0;
   const provider = await modelProtocolFixture("openai-completions", (body) => {
     const last = body.messages.findLast((message) => message.role === "tool");
     const text =
@@ -51,16 +54,14 @@ test("a saved change to the completion criteria stays with the reply after refre
         };
       case 2: {
         const development = result.development;
-        return {
-          callId: "criteria-" + step,
-          name: "project_development",
-          arguments: {
-            action: "update",
-            developmentId: development.developmentId,
-            expectedRevision: development.revision,
-            completionCriteria: criteria
-          }
+        const update = {
+          action: "update",
+          developmentId: development.developmentId,
+          expectedRevision: development.revision,
+          completionCriteria: criteria
         };
+        updateSize = JSON.stringify(update).length;
+        return { callId: "criteria-" + step, name: "project_development", arguments: update };
       }
       default:
         reply = result;
@@ -98,6 +99,7 @@ test("a saved change to the completion criteria stays with the reply after refre
     });
 
     expect(reply.development.revision).toBe(2);
+    expect(updateSize).toBeGreaterThan(512);
     const row = page.locator(".conversation-item.active");
     await expect(row).toBeVisible();
     const receipt = page.locator(".chat-message.main .criteria-receipt");

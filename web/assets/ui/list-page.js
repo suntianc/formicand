@@ -2,8 +2,10 @@ import { icon } from "./icons.js";
 import { ui } from "./language.js";
 import { escapeHtml as esc } from "./html.js";
 
+export const LIST_PAGE_SIZE = 10;
+
 /** The owner keeps the cursor and the selection independent of the visible slice. */
-export function listPage(items, cursor, size = 10) {
+export function listPage(items, cursor, size = LIST_PAGE_SIZE) {
   const pages = Math.max(1, Math.ceil(items.length / size));
   cursor.page = Math.max(0, Math.min(pages - 1, cursor.page ?? 0));
   const start = cursor.page * size;

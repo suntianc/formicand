@@ -108,6 +108,16 @@ test("a unified diff without git headers still numbers its lines", () => {
   assert.equal(splitDom.querySelectorAll(".diff-pair").length, 2, "hunk row and one paired change");
 });
 
+test("terminal output marks test results but leaves list and package lines plain", () => {
+  const block = dom(
+    renderMarkdown("```terminal\n✔ keeps memory\n✖ cleans up\n- config.yml\n+ react 18.2.0\n```")
+  );
+  assert.deepEqual(
+    [...block.querySelectorAll(".terminal-line")].map((line) => line.getAttribute("data-mark")),
+    ["pass", "fail", null, null]
+  );
+});
+
 test("terminal output keeps colours, drops other escapes and folds long output", () => {
   assert.equal(
     ansiToHtml("\u001b[32m✔ ok\u001b[0m \u001b[1;31mfail\u001b[0m\u001b[2K"),
