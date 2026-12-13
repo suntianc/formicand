@@ -41,6 +41,35 @@ test("criteria receipts retain only a saved development identity in the conversa
   assert.equal(event.payload.detailOmitted, true);
 });
 
+test("a long criteria change keeps the fields its receipt needs after a reload", () => {
+  const criteria = Array.from(
+    { length: 5 },
+    (_, index) => `Criterion ${index + 1}: exporting 100k orders keeps peak memory under 128 MiB`
+  );
+  const args = {
+    action: "update",
+    developmentId: "dev",
+    expectedRevision: 1,
+    goal: "Stream order exports to disk so large exports stay within memory and can be cancelled.",
+    completionCriteria: criteria
+  };
+  const view = (call) =>
+    viewRuntimeEvent(
+      runtime({ type: "tool_execution_start", toolName: "project_development", toolCallId: "u", args: call })
+    ).payload;
+  const kept = view(args);
+  assert.equal(kept.detailOmitted, true);
+  assert.deepEqual(kept.args, {
+    action: "update",
+    developmentId: "dev",
+    expectedRevision: 1,
+    completionCriteria: criteria
+  });
+  // The record refuses more than 20 criteria, so the preview does not carry them.
+  const refused = view({ ...args, completionCriteria: Array.from({ length: 21 }, () => "x".repeat(40)) });
+  assert.equal(refused.args.completionCriteria, undefined);
+});
+
 test("the conversation view drops the system prompt and agent_end bodies, nothing else", () => {
   const prompt = "x".repeat(10_000);
   assert.deepEqual(
