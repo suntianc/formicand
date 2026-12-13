@@ -160,6 +160,90 @@ test("mixed prose keeps inline references together and standalone files in rows"
   }
 });
 
+test("inline web sources stay compact as icons arrive and disclose their host without reflow", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  const release = Promise.withResolvers();
+  try {
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "dark"));
+    const site = "https://source.example";
+    const first = `[1.8 发布说明](${site}/one)`;
+    const second = `[1.9 发布说明](${site}/two)`;
+    const long = "[文档](https://a-long-host-name-for-narrow-columns.docs.example/guide)";
+    await page.route("**/api/link-preview**", async (route) => {
+      await release.promise;
+      const url = new URL(route.request().url()).searchParams.get("url");
+      const mark =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6"/></svg>';
+      const icon = url.startsWith(site) ? `data:image/svg+xml,${encodeURIComponent(mark)}` : "";
+      await route.fulfill({ json: { url, icon, title: "来自预览的标题" } });
+    });
+    await seedConversation(
+      page,
+      dashboard,
+      `版本 ${first} · ${second}。\n\n${long}\n\n另见\n\n${first}\n${second}`
+    );
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    const body = page.locator('[data-answer-kind="final"] .markdown-body');
+    const paragraph = body.locator("p").first();
+    const links = paragraph.getByRole("link");
+    await expect(links).toHaveCount(2);
+    await body.evaluate(async (root) => {
+      root.style.width = "320px";
+      await document.fonts.ready;
+    });
+    const link = links.first();
+    const host = link.locator(".link-chip-host");
+    await expect(host).toBeHidden();
+    const before = await link.boundingBox();
+    release.resolve();
+    const image = link.locator("img");
+    await expect.poll(() => image.evaluate((node) => node.naturalWidth)).toBeGreaterThan(0);
+    await expect(image).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(link).toHaveAttribute("title", `${site}/one`);
+    await expect(link).toHaveAttribute("href", `${site}/one`);
+    await expect(link.locator(".link-chip-title")).toHaveText("1.8 发布说明");
+    await expect(paragraph).toHaveCSS("height", "26px");
+    await link.hover();
+    await expect(host).toBeInViewport({ ratio: 1 });
+    await expect(host).toHaveText("source.example");
+    expect(await link.boundingBox()).toEqual(before);
+    await page.mouse.move(0, 0);
+    await link.focus();
+    await page.keyboard.press("Tab");
+    await expect(links.last()).toBeFocused();
+    await expect(links.last().locator(".link-chip-host")).toBeInViewport({ ratio: 1 });
+    await expect(body.locator(".standalone-reference .link-chip-globe")).toBeVisible();
+    await expect(body.locator(".reference-list .link-chip-host").first()).toBeVisible();
+    // Make room for the first label but not its separator. The two should
+    // move down together instead of leaving a middle dot at the next line's start.
+    const separatorOffset = await paragraph.evaluate((node) => {
+      const anchor = node.querySelector("a");
+      node.style.width = `${Math.ceil(anchor.getBoundingClientRect().right - node.getBoundingClientRect().left)}px`;
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const index = walker.currentNode.data.indexOf("·");
+        if (index < 0) continue;
+        const range = document.createRange();
+        range.setStart(walker.currentNode, index);
+        range.setEnd(walker.currentNode, index + 1);
+        return Math.abs(range.getBoundingClientRect().top - anchor.getBoundingClientRect().top);
+      }
+      throw new Error("The separator was lost");
+    });
+    expect(separatorOffset).toBeLessThan(6);
+    await paragraph.evaluate((node) => node.style.removeProperty("width"));
+    await body.evaluate((root) => (root.style.width = "200px"));
+    await expect(paragraph).toHaveCSS("height", "52px");
+    expect(await body.evaluate((root) => root.scrollWidth - root.clientWidth)).toBe(0);
+  } finally {
+    release.resolve();
+    await dashboard.stop();
+  }
+});
+
 test("desktop chrome keeps a top drag band while pane content stays selectable", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {

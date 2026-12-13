@@ -254,7 +254,7 @@ function resolveArtifactTarget(path, options) {
   return stripped ? { local: stripped, line: Number(fragment[1] || fragment[2]) || undefined } : undefined;
 }
 
-const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(link|file)-chip"/;
+const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(?:link|file)-chip"/;
 
 function inlineMarkdown(value, options, onReference) {
   const fragments = [];
@@ -404,17 +404,15 @@ function inlineMarkdown(value, options, onReference) {
     onReference();
   // NUL sentinels protect inline code and complete links, including attributes,
   // from emphasis substitutions. Text and attributes are escaped exactly once.
-  // Atomic file buttons allow a line break even immediately after an opening
-  // bracket or before a full stop. Keep the punctuation with the file without
-  // inserting invisible characters into text copied from a reply.
+  // Inline-flex references allow a break on either side. Keep parentheses,
+  // punctuation and the separator between references off their own line
+  // without changing the text a reader copies.
   // eslint-disable-next-line no-control-regex -- 用 NUL 分隔的编号恢复已转义的内联片段。
-  const token = /([（(]?)\u0000(\d+)\u0000([）)]?[。，、！？；：,.!?;:]?)/g;
+  const token = /([（(]?)\u0000(\d+)\u0000([）)]?(?:[。，、！？；：,.!?;:]| ?·(?= *\u0000))?)/g;
   return text.replace(token, (_match, open, index, close) => {
     const fragment = fragments[Number(index)] || "";
     if (!open && !close) return fragment;
     const content = open + fragment + close;
-    return REFERENCE_CHIP.exec(fragment)?.[1] === "file"
-      ? `<span class="file-citation">${content}</span>`
-      : content;
+    return REFERENCE_CHIP.test(fragment) ? `<span class="inline-citation">${content}</span>` : content;
   });
 }
