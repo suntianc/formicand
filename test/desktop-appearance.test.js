@@ -193,6 +193,20 @@ test("a new install keeps its light start on later launches and updates", async 
   }
 });
 
+test("a new install whose light start cannot be saved stops startup before choosing a theme", async () => {
+  const { mkdir } = await import("node:fs/promises");
+  const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-unsaved-"));
+  try {
+    // A directory where the temporary file goes makes the write fail on every platform.
+    await mkdir(path.join(root, "appearance.json.tmp"));
+    const { nativeTheme, calls } = nativeAppearance(true);
+    await assert.rejects(createAppearanceHost({ userData: root, nativeTheme }).load());
+    assert.deepEqual(calls, []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("an earlier install that never chose an appearance keeps following the system after an update", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "formicand-appearance-update-"));
   try {
