@@ -174,7 +174,8 @@ export function terminalBlock(code, title = "") {
     lines
       .slice(from, to)
       .map((line) => {
-        const tone = /^\s*[+✓✔]\s/.test(line) ? "pass" : /^\s*[-✕✖×✗]\s/.test(line) ? "fail" : "";
+        // Test runners mark results with ticks and crosses; a leading - or + is a list or package line.
+        const tone = /^\s*[✓✔]\s/.test(line) ? "pass" : /^\s*[✕✖×✗]\s/.test(line) ? "fail" : "";
         return `<span class="terminal-line"${tone ? ` data-mark="${tone}"` : ""}>${ansiToHtml(line)}</span>`;
       })
       .join("");
