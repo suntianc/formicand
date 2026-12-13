@@ -159,7 +159,8 @@
   min-width: 20px;
   margin-left: auto;
   color: light-dark(var(--ui-secondary), #888);
-  font: 11px var(--ui-mono);
+  font: 11px var(--ui-font);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .project-chevron {
@@ -319,7 +320,7 @@
   flex: 1;
   overflow: hidden;
   color: light-dark(var(--ui-secondary), #aaa);
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -533,7 +534,7 @@
   color: light-dark(var(--ui-secondary), #bdbdbd);
   background: transparent;
   cursor: pointer;
-  font: 12px var(--ui-mono);
+  font: 12px var(--ui-font);
   text-align: left;
 }
 .model-option:hover,

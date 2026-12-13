@@ -191,7 +191,7 @@
   border-radius: 5px;
   color: #8f8f8f;
   background: #333;
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   cursor: pointer;
 }
 #task-search-results {
@@ -498,7 +498,7 @@
 }
 .modal-eyebrow {
   color: #858585;
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   letter-spacing: 0.12em;
 }
 .modal-field {

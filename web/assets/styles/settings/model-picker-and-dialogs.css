@@ -605,7 +605,7 @@ html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible
   flex: none;
 }
 .provider-endpoint input {
-  font: 400 13px/1.5 var(--ui-mono);
+  font: 400 13px/1.5 var(--ui-font);
 }
 .provider-dialog .provider-field-label,
 .provider-dialog .model-field-label {

@@ -10,9 +10,9 @@ License links below point to versioned upstream files or npm source archives con
 
 ## 界面、阅读和代码字体 / UI, reading and code fonts
 
-主应用与 Queen 配对窗口在本地加载 [Formicand Fonts 0.1.0 核心字库](web/assets/fonts/)（WOFF2，400、600）。字库沿用 **SIL Open Font License 1.1**，随字体保留以下原始许可和版权声明。Formicand 的修改包括字形绘制、字宽和重心调整、字符集裁剪与分区。
+主应用与 Queen 配对窗口在本地加载 [Formicand Fonts 0.1.1 核心字库](web/assets/fonts/)（WOFF2，400、600）。本次更新 Mono，其他字库保留 0.1.0 版。字库沿用 **SIL Open Font License 1.1**，随字体保留以下原始许可和版权声明。Formicand 的修改包括字形绘制、字宽和重心调整、字符集裁剪与分区。
 
-The application and Queen pairing window load Formicand Fonts 0.1.0 locally. The modified WOFF2 fonts, including revised outlines, metrics and regional subsets, remain under the **SIL Open Font License 1.1**. Both bundles retain the following upstream licenses and copyright notices.
+The application and Queen pairing window load Formicand Fonts 0.1.1 locally. This release updates Mono and retains version 0.1.0 of the other families. The modified WOFF2 fonts, including revised outlines, metrics and regional subsets, remain under the **SIL Open Font License 1.1**. Both bundles retain the following upstream licenses and copyright notices.
 
 | 字库 / Family                     | 来源 / Source                                                                                                                                                                                                              | 版权与许可 / Copyright and license                          |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |

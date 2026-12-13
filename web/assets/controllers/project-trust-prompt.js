@@ -23,7 +23,7 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
         <span class="trust-mark">${icon("shield-check")}</span>
         <h2 id="trust-title" data-trust-title></h2>
       </div>
-      <div class="trust-project">${icon("folder")}<div class="trust-head-text"><strong data-trust-name></strong><p class="trust-path is-mono" data-trust-path></p></div></div>
+      <div class="trust-project">${icon("folder")}<div class="trust-head-text"><strong data-trust-name></strong><p class="trust-path" data-trust-path></p></div></div>
       <p class="trust-copy" id="trust-copy">信任后，项目自带的 Agent 和技能会交给 Main 和子 Agent 使用，技能里的脚本也可能运行。不信任则全部忽略。</p>
       <div class="trust-groups" data-trust-groups></div>
       <div class="trust-foot">
@@ -55,7 +55,7 @@ export function createProjectTrustPrompt({ api, getProjectId, showToast = () => 
       ? `<p class="trust-override-note">${esc(note)}</p>`
       : "";
     return `<section class="trust-group">
-        <div class="trust-group-head">${icon(iconName)}<strong>${esc(title)}</strong><span class="is-mono">${esc(where)}</span></div>
+        <div class="trust-group-head">${icon(iconName)}<strong>${esc(title)}</strong><span class="trust-location">${esc(where)}</span></div>
         <ul class="trust-names">${names}</ul>${noteLine}
       </section>`;
   }

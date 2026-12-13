@@ -23,6 +23,10 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
   try {
     const home = dashboard.env.FORMICAND_HOME;
     await seedReferences(home);
+    const wideName = `web-${"w".repeat(56)}`;
+    const wideSkill = join(home, "skills", wideName);
+    await mkdir(wideSkill);
+    await writeFile(join(wideSkill, "SKILL.md"), `---\nname: ${wideName}\ndescription: 宽字符\n---\n`);
     await page.goto(dashboard.base);
     const settings = await openSettings(page, "agents");
     await expect(settings.locator("[data-agent-detail] .agent-portrait img")).toHaveAttribute(
@@ -58,6 +62,15 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
     await expect(detail.locator('[data-agent-tool][value="edit"]')).toBeEnabled();
     await detail.locator('[data-agent-tool][value="edit"]').check();
     await detail.getByRole("radio", { name: "指定", exact: true }).click();
+    // A wide Latin identifier must not push its remove action past the editor.
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ width: 800, height: 640 });
+    await detail.getByLabel("添加技能").selectOption(wideName);
+    const wideChip = detail.locator(".agent-chip", { hasText: wideName });
+    await expectNoHorizontalOverflow(page, detail.locator(".agent-pick").filter({ hasText: wideName }));
+    await wideChip.getByRole("button").click();
+    await expect(wideChip).toHaveCount(0);
+    await page.setViewportSize(viewport);
     await detail.getByLabel("添加技能").selectOption("pg-migration");
     await detail.getByLabel("添加 MCP 服务").selectOption("postgres");
     // Once every server is added, 添加 stays in place but cannot open.

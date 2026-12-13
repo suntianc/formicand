@@ -10,7 +10,7 @@
 .pane-kicker {
   margin-bottom: 6px;
   color: #91a0b6;
-  font: 9px var(--ui-mono);
+  font: 9px var(--ui-font);
   letter-spacing: 0.13em;
 }
 .agent-pane-header h2 {
@@ -29,7 +29,7 @@
   border-radius: 6px;
   color: #4968d6;
   background: #e6edff;
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   vertical-align: 2px;
 }
 .agent-room-status {
@@ -71,7 +71,7 @@
   display: flex;
   justify-content: space-between;
   color: #9aa8bf;
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
   letter-spacing: 0.08em;
 }
 .stage-label {
@@ -309,7 +309,7 @@
   bottom: 8px;
   z-index: 3;
   color: #93a0b5;
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
 }
 .stage-footer {
   position: absolute;
@@ -320,7 +320,7 @@
   display: flex;
   justify-content: space-between;
   color: #99a6ba;
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
 }
 .stage-footer span:first-child {
   display: inline-flex;
@@ -389,7 +389,7 @@
 .focus-agent-id {
   margin-top: 2px;
   color: #9aa7bb;
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
 }
 .focus-status {
   display: inline-flex;
@@ -429,7 +429,7 @@
 .focus-stat strong {
   overflow: hidden;
   color: #45577d;
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -465,7 +465,7 @@
   border-radius: 4px;
   color: #8190a9;
   background: rgba(255, 255, 255, 0.55);
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
 }
 .right-tab.active {
   color: #405a9c;
@@ -534,7 +534,7 @@
 }
 .timeline-copy span:last-child {
   color: #b0bac8;
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
 }
 .artifact-row {
   display: flex;
@@ -573,7 +573,7 @@
 .artifact-copy span {
   margin-top: 2px;
   color: #a1adbd;
-  font: 8px var(--ui-mono);
+  font: 8px var(--ui-font);
 }
 .empty-detail {
   display: flex;

@@ -85,7 +85,7 @@ export function createAgentSettings({
         <div class="settings-project" data-agent-project hidden>
           <label class="settings-project-picker">
             ${icon("folder")}
-            <span class="settings-project-text"><span data-agent-project-name></span><span class="is-mono" data-agent-project-dir></span></span>
+            <span class="settings-project-text"><span data-agent-project-name></span><span class="settings-project-path" data-agent-project-dir></span></span>
             ${icon("chevrons-up-down")}
             <select data-agent-project-select aria-label="项目"></select>
           </label>

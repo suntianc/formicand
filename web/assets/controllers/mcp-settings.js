@@ -260,7 +260,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     return entries
       .map(
         ([key, value]) =>
-          `<span class="mcp-pair"><span class="is-mono">${esc(key)}: ${esc(mask ? shownValue(value) : value)}</span>${fromEnvironment(value) ? `<span class="skill-tag">${esc(ui("取自环境变量"))}</span>` : ""}</span>`
+          `<span class="mcp-pair"><span>${esc(key)}: ${esc(mask ? shownValue(value) : value)}</span>${fromEnvironment(value) ? `<span class="skill-tag">${esc(ui("取自环境变量"))}</span>` : ""}</span>`
       )
       .join("");
   }
@@ -301,7 +301,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
       ? shown
           .map(
             (tool) => `<li class="mcp-tool">
-              <span class="is-mono">${esc(tool)}</span>
+              <span class="mcp-tool-name">${esc(tool)}</span>
               <label class="sr-only" for="mcp-tool-${esc(tool)}">${esc(ui`${tool} 的可见方式`)}</label>
               <select class="mcp-exposure-select" id="mcp-tool-${esc(tool)}" data-mcp-tool="${esc(tool)}" data-exposure="${esc(overrides[tool] ?? "")}">${exposureOptions(overrides[tool] ?? "", true)}</select>
             </li>`
@@ -340,11 +340,11 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     const login = server.login;
     const connection =
       server.kind === "http"
-        ? ui`<dt>远程地址</dt><dd class="is-mono">${esc(config.url ?? "")}</dd>
+        ? ui`<dt>远程地址</dt><dd>${esc(config.url ?? "")}</dd>
           ${Object.keys(config.headers ?? {}).length ? ui`<dt>请求头</dt><dd>${pairs(config.headers, true)}</dd>` : ""}`
-        : ui`<dt>命令</dt><dd class="is-mono">${esc([config.command, ...(config.args ?? [])].filter(Boolean).join(" "))}</dd>
+        : ui`<dt>命令</dt><dd class="is-command">${esc([config.command, ...(config.args ?? [])].filter(Boolean).join(" "))}</dd>
           ${Object.keys(config.env ?? {}).length ? ui`<dt>环境变量</dt><dd>${pairs(config.env, true)}</dd>` : ""}
-          ${config.cwd ? ui`<dt>工作目录</dt><dd class="is-mono">${esc(config.cwd)}</dd>` : ""}`;
+          ${config.cwd ? ui`<dt>工作目录</dt><dd>${esc(config.cwd)}</dd>` : ""}`;
     detail.innerHTML = ui`<div class="skill-detail-head">
         <span class="settings-icon-box is-large mcp-mark">${icon(server.kind === "http" ? "plug" : "square-terminal")}</span>
         <span class="skill-detail-title"><h2>${esc(server.name)}</h2><span class="mcp-state"><span class="settings-dot ${dotClass(server)}" aria-hidden="true"></span><span data-mcp-state>${esc(stateLine)}</span></span></span>
@@ -357,7 +357,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
       </div>
       ${login?.state === "waiting" ? ui`<p class="mcp-notice">${icon("loader")}<span>请在浏览器中完成登录。${login.url ? ui`<a href="${esc(login.url)}" target="_blank" rel="noopener noreferrer">浏览器没有打开？点这里</a>` : ""}</span></p>` : ""}
       ${login?.state === "failed" ? `<p class="skill-warning">${icon("triangle-alert")}<span>${esc(ui("登录未完成："))}${esc(login.error ?? "")}</span></p>` : ""}
-      ${status.state === "failed" || status.state === "invalid" ? `<p class="skill-warning">${icon("triangle-alert")}<span class="is-mono">${esc(status.error ?? "")}</span></p>` : ""}
+      ${status.state === "failed" || status.state === "invalid" ? `<p class="skill-warning">${icon("triangle-alert")}<span>${esc(status.error ?? "")}</span></p>` : ""}
       ${config.description ? `<p class="skill-description">${esc(config.description)}</p>` : ""}
       ${
         server.config

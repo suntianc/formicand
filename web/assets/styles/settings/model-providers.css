@@ -286,7 +286,7 @@
   border: 0;
   background: transparent;
   color: var(--color-text);
-  font: 400 13px/1.4 var(--ui-mono);
+  font: 400 13px/1.4 var(--ui-font);
   outline: none;
 }
 .provider-input-icon {
@@ -304,7 +304,7 @@
 }
 .provider-preview {
   color: var(--color-text-3);
-  font: 400 12px/1.5 var(--ui-mono);
+  font: 400 12px/1.5 var(--ui-font);
   overflow-wrap: anywhere;
 }
 .provider-field .settings-segmented {
@@ -408,7 +408,7 @@
 .provider-model-id {
   overflow: hidden;
   color: var(--color-text-3);
-  font: 400 12px/1.4 var(--ui-mono);
+  font: 400 12px/1.4 var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

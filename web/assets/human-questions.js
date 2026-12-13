@@ -115,7 +115,7 @@ function renderAgentProposal(request, draft, { busy, error, index, total }) {
   const tag = (mark, label) => `<span class="proposal-tag">${icon(mark)}${esc(label)}</span>`;
   return ui`<form class="human-question-form human-confirm agent-proposal" aria-labelledby="human-question-title">
     ${confirmHead("bot", ui(AGENT_ACTION[proposal.action] ?? "Agent"), index, total, agentAvatar(definition.name, request.taskId))}
-    <div class="human-card-body"><div class="agent-proposal-details"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath ?? proposal.path)}">${esc(proposal.displayPath ?? proposal.path)}</span></div>
+    <div class="human-card-body"><div class="agent-proposal-details"><div class="proposal-title"><h3 id="human-question-title">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath ?? proposal.path)}">${esc(proposal.displayPath ?? proposal.path)}</span></div>
     <div class="proposal-facts">${fact(ui("范围"), proposal.scope === "project" ? tag("folder", ui("项目")) : tag("globe", ui("全局")))}${fact(ui("权限"), definition.permission === "read" ? tag("eye", ui("只读")) : tag("pencil", ui("可写")))}${fact(ui("模型"), plain(definition.model || ui("沿用角色的模型")))}</div>
     <div class="proposal-facts">${fact(ui("工具"), definition.tools ? chips(definition.tools) : plain(ui("按权限的默认工具")))}${fact("MCP", chips(definition.mcp ?? [], "", " is-ok"))}${fact(ui("技能"), definition.skills ? chips(definition.skills) : plain(ui("全部技能")))}</div>
     ${definition.prompt ? ui`<details class="proposal-prompt"><summary><span class="proposal-key">提示词</span><span class="proposal-prompt-preview">${esc(definition.prompt)}</span>${icon("chevron-down")}</summary><p>${esc(definition.prompt)}</p></details>` : ""}</div></div>
@@ -139,7 +139,7 @@ function renderSkillProposal(request, draft, { busy, error, index, total }) {
   const scripts = proposal.skills.some((skill) => skill.scripts.length);
   return ui`<form class="human-question-form human-confirm skill-proposal" aria-labelledby="human-question-title">
     ${confirmHead("file-text", ui("安装技能"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.source)}</h3><span class="proposal-path" title="${esc(proposal.displayDestination)}">${esc(proposal.displayDestination)}</span></div>
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.source)}</h3><span class="proposal-path" title="${esc(proposal.displayDestination)}">${esc(proposal.displayDestination)}</span></div>
     <ul class="proposal-skills">${rows}</ul>
     ${scripts ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>所选技能包含脚本，模型加载后可能运行它们。只安装你信任的来源。</span></p>` : ""}</div>
     ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「只装第一个」")))}</form>`;
@@ -154,7 +154,7 @@ function renderSkillRemoval(request, draft, { busy, error, index, total }) {
   const deleting = proposal.action === "delete";
   return ui`<form class="human-question-form human-confirm skill-proposal" aria-labelledby="human-question-title">
     ${confirmHead("file-text", ui(deleting ? "删除技能" : "从索引移除技能"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.name)}</h3><span class="proposal-summary">${esc(proposal.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath)}">${esc(proposal.displayPath)}</span></div>
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.name)}</h3><span class="proposal-summary">${esc(proposal.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath)}">${esc(proposal.displayPath)}</span></div>
     ${deleting ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>会删除这个文件夹及其中所有文件，无法撤销。</span></p>` : ""}</div>
     ${confirmFooter(request, draft, { busy, error })}</form>`;
 }
@@ -162,10 +162,13 @@ function renderSkillRemoval(request, draft, { busy, error, index, total }) {
 /** An MCP server Main asks to delete: its name and what it runs or calls, and that this cannot be undone. */
 function renderMcpRemoval(request, draft, { busy, error, index, total }) {
   const { proposal } = request;
+  const target = /^https?:\/\//i.test(proposal.target)
+    ? `<span class="proposal-address">${esc(proposal.target)}</span>`
+    : `<code class="proposal-code">${esc(proposal.target)}</code>`;
   return ui`<form class="human-question-form human-confirm mcp-proposal" aria-labelledby="human-question-title">
     ${confirmHead("plug", ui("删除 MCP 服务"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.name)}</h3>${proposal.enabled ? "" : `<span class="proposal-tag">${esc(ui("已停用"))}</span>`}</div>
-    <div class="proposal-config"><code class="proposal-code">${esc(proposal.target)}</code></div>
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.name)}</h3>${proposal.enabled ? "" : `<span class="proposal-tag">${esc(ui("已停用"))}</span>`}</div>
+    <div class="proposal-config">${target}</div>
     <p class="proposal-warning">${icon("triangle-alert")}<span>会从配置里删除这个服务和为它保存的密钥，无法撤销。</span></p></div>
     ${confirmFooter(request, draft, { busy, error })}</form>`;
 }
@@ -182,8 +185,13 @@ function renderMcpProposal(request, draft, { busy, error, index, total }) {
   const { config } = proposal;
   const local = "command" in config;
   // A placeholder shows as the secret it asks for, which is typed below.
-  const code = (text) =>
-    `<code class="proposal-code">${esc(text).replace(SECRET_PLACEHOLDER, (_, label) => `<span class="proposal-tag">${icon("key-round")}${label}</span>`)}</code>`;
+  const withSecrets = (text) =>
+    esc(text).replace(
+      SECRET_PLACEHOLDER,
+      (_, label) => `<span class="proposal-tag">${icon("key-round")}${label}</span>`
+    );
+  const code = (text) => `<code class="proposal-code">${withSecrets(text)}</code>`;
+  const address = (text) => `<span class="proposal-address">${withSecrets(text)}</span>`;
   const fact = (label, value) =>
     `<span class="proposal-fact"><span class="proposal-key">${esc(label)}</span>${value}</span>`;
   const pairs = (map, separator) =>
@@ -193,23 +201,23 @@ function renderMcpProposal(request, draft, { busy, error, index, total }) {
   const rows = local
     ? [
         fact(ui("命令"), code([config.command, ...(config.args ?? [])].join(" "))),
-        config.cwd ? fact(ui("目录"), code(config.cwd)) : "",
+        config.cwd ? fact(ui("目录"), address(config.cwd)) : "",
         Object.keys(config.env ?? {}).length ? fact(ui("环境变量"), pairs(config.env, "=")) : ""
       ]
     : [
-        fact(ui("地址"), code(config.url)),
+        fact(ui("地址"), address(config.url)),
         Object.keys(config.headers ?? {}).length ? fact(ui("请求头"), pairs(config.headers, ": ")) : ""
       ];
   const failure = ui(proposal.onTestFailure === "save_disabled" ? "保存但停用" : "不保存");
   const secrets = proposal.secrets
     .map(
       (label) =>
-        `<label class="proposal-secret">${icon("key-round")}<span class="proposal-key is-mono">${esc(label)}</span><input type="password" data-human-secret="${esc(label)}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}" ${busy ? "disabled" : ""}></label>`
+        `<label class="proposal-secret">${icon("key-round")}<span class="proposal-key">${esc(label)}</span><input type="password" data-human-secret="${esc(label)}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}" ${busy ? "disabled" : ""}></label>`
     )
     .join("");
   return ui`<form class="human-question-form human-confirm mcp-proposal" aria-labelledby="human-question-title">
     ${confirmHead("plug", ui("添加 MCP 服务"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title" class="is-mono">${esc(proposal.name)}</h3><span class="proposal-tag">${icon(local ? "terminal" : "globe")}${esc(ui(local ? "本机命令" : "远程服务"))}</span></div>
+    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.name)}</h3><span class="proposal-tag">${icon(local ? "terminal" : "globe")}${esc(ui(local ? "本机命令" : "远程服务"))}</span></div>
     <div class="proposal-config">${rows.join("")}${fact(ui("测试失败时"), `<span class="proposal-plain">${esc(failure)}</span>`)}</div>
     ${secrets ? `<div class="proposal-secrets">${secrets}</div>` : ""}
     ${local ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>确认后会在本机运行这条命令：先测试一次，之后每次对话都会运行。只添加你信任的来源。</span></p>` : ""}</div>

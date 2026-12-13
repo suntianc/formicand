@@ -81,7 +81,7 @@ html[data-theme="light"] {
   flex: none;
   max-width: 60%;
   overflow: hidden;
-  font: 500 13px/1.4 var(--ui-mono);
+  font: 500 13px/1.4 var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -281,7 +281,7 @@ html[data-theme="light"] {
   font: 13px var(--ui-font);
 }
 .gu-number input {
-  font-family: var(--ui-mono);
+  font-family: var(--ui-font);
   font-variant-numeric: tabular-nums;
 }
 :is(.gu-number input, .gu-dropdown-trigger):focus-visible {
@@ -656,7 +656,7 @@ html[data-theme] .chat-pane .markdown-body .genui-block .gu-table thead td {
 }
 html[data-theme] .chat-pane .markdown-body .genui-block .gu-table td.num {
   text-align: right;
-  font-family: var(--ui-mono);
+  font-family: var(--ui-font);
   font-variant-numeric: tabular-nums;
 }
 
@@ -712,7 +712,7 @@ html:not([data-theme="light"]) #vg-tooltip-element {
   color: var(--color-text-2);
 }
 #vg-tooltip-element td.value {
-  font-family: var(--ui-mono);
+  font-family: var(--ui-font);
   font-variant-numeric: tabular-nums;
 }
 

@@ -338,7 +338,7 @@ function paintModels() {
       text.append(name);
       if (model.name) {
         const id = document.createElement("span");
-        id.className = "model-id mono";
+        id.className = "model-id";
         id.textContent = model.id;
         text.append(id);
       }

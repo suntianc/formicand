@@ -27,11 +27,11 @@ function pairs(heading, values) {
 
 function mcpDetail(config) {
   if (typeof config?.url === "string")
-    return `<dl class="pa-proposal-facts"><dt>${ui("连接网址")}</dt><dd><code>${esc(config.url)}</code></dd>${pairs(ui("请求头"), config.headers)}${config.oauth ? `<dt>OAuth</dt><dd><code>${esc(JSON.stringify(config.oauth))}</code></dd>` : ""}</dl>`;
+    return `<dl class="pa-proposal-facts"><dt>${ui("连接网址")}</dt><dd>${esc(config.url)}</dd>${pairs(ui("请求头"), config.headers)}${config.oauth ? `<dt>OAuth</dt><dd><code>${esc(JSON.stringify(config.oauth))}</code></dd>` : ""}</dl>`;
   const command = [config.command, ...(config.args ?? [])]
     .map((part) => (/\s/.test(part) || part === "" ? JSON.stringify(part) : part))
     .join(" ");
-  return `<dl class="pa-proposal-facts"><dt>${ui("每次大脑启动都会在本机运行")}</dt><dd><code>${esc(command)}</code></dd>${config.cwd ? `<dt>${ui("运行目录")}</dt><dd><code>${esc(config.cwd)}</code></dd>` : ""}${pairs(ui("环境变量"), config.env)}</dl>`;
+  return `<dl class="pa-proposal-facts"><dt>${ui("每次大脑启动都会在本机运行")}</dt><dd><code>${esc(command)}</code></dd>${config.cwd ? `<dt>${ui("运行目录")}</dt><dd>${esc(config.cwd)}</dd>` : ""}${pairs(ui("环境变量"), config.env)}</dl>`;
 }
 
 function title(proposal) {
@@ -51,7 +51,7 @@ function detail(proposal) {
         (skill) =>
           `<div class="pa-proposal-skill"><strong>${esc(skill.name)}</strong>${skill.replaces ? `<span class="settings-chip is-warn">${ui("替换已装的同名技能")}</span>` : ""}<p>${esc(skill.description)}</p><dl class="pa-proposal-facts"><dt>${ui("文件")}</dt><dd>${esc(skill.files.join("、"))}${skill.moreFiles ? esc(ui`，另有 ${skill.moreFiles} 个`) : ""}</dd>${skill.scripts.length ? `<dt>${ui("大脑可能运行的脚本")}</dt><dd>${esc(skill.scripts.join("、"))}</dd>` : ""}</dl></div>`
       )
-      .join("")}<p class="pa-proposal-source">${ui("来源")} <code>${esc(proposal.folder)}</code></p>`;
+      .join("")}<p class="pa-proposal-source">${ui("来源")} ${esc(proposal.folder)}</p>`;
   if (proposal.kind === "remove_skill") return `<p>${esc(proposal.description)}</p>`;
   if (proposal.kind === "add_mcp_server")
     return `${mcpDetail(proposal.config)}${proposal.secrets

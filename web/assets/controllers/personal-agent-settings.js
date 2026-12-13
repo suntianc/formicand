@@ -180,7 +180,7 @@ export function installPersonalAgentSettings({
 
   function connectionMarkup() {
     const agent = status.agent;
-    return `${detailHead("connection", summary("connection").sub)}<div class="settings-group"><div class="settings-rows">${row(ui("主机地址"), `<code>${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}</code>`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>${ui`<div class="settings-group"><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>断开并取消配对</strong><small>请 Queen 移除这台设备，再删掉本机保存的配对。Queen 上的会话和数据不受影响。</small></span></span><button type="button" class="app-button is-danger" data-pa-forget>取消配对</button></div></div></div>`}`;
+    return `${detailHead("connection", summary("connection").sub)}<div class="settings-group"><div class="settings-rows">${row(ui("主机地址"), `${esc(agent.host ?? "127.0.0.1")}:${esc(agent.port)}`)}${row(ui("主机指纹"), `<code>${esc(agent.fingerprint)}</code>`)}${row(ui("本机设备指纹"), `<code>${esc(status.device?.fingerprint ?? "")}</code>`)}${row(ui("配对时间"), esc(formatStamp(agent.pairedAt, "absolute")))}</div></div>${ui`<div class="settings-group"><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>断开并取消配对</strong><small>请 Queen 移除这台设备，再删掉本机保存的配对。Queen 上的会话和数据不受影响。</small></span></span><button type="button" class="app-button is-danger" data-pa-forget>取消配对</button></div></div></div>`}`;
   }
 
   /** The Agent's version and its upgrades, as the conversation page last heard them. */

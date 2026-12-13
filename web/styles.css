@@ -128,7 +128,7 @@ button {
   max-width: 210px;
   overflow: hidden;
   color: var(--ink-faint);
-  font-family: var(--ui-mono);
+  font-family: var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -231,7 +231,7 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 4px;
   color: #d3dcff;
-  font: 9px var(--ui-mono);
+  font: 9px var(--ui-font);
 }
 .sidebar-nav {
   display: grid;
@@ -280,7 +280,7 @@ button {
   border-radius: 5px;
   color: #b4c2e1;
   background: rgba(255, 255, 255, 0.08);
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   letter-spacing: 0;
 }
 .conversation-list {
@@ -359,7 +359,7 @@ button {
 .sidebar-status-value {
   margin-left: auto;
   color: #66cea8;
-  font: 9px var(--ui-mono);
+  font: 9px var(--ui-font);
 }
 .sidebar-project {
   display: flex;
@@ -415,7 +415,7 @@ button {
   justify-content: space-between;
   margin: 12px 7px 0;
   color: #586989;
-  font: 9px var(--ui-mono);
+  font: 9px var(--ui-font);
 }
 .sidebar-footer button {
   display: grid;
@@ -568,7 +568,7 @@ button {
   display: block;
   margin-bottom: 8px;
   color: #8997b4;
-  font: 9px var(--ui-mono);
+  font: 9px var(--ui-font);
   letter-spacing: 0.16em;
 }
 .chat-welcome h2 {
@@ -703,7 +703,7 @@ button {
 .message-meta {
   margin-bottom: 3px;
   color: #8997ad;
-  font: 9px var(--ui-mono);
+  font: 9px var(--ui-font);
   letter-spacing: 0.08em;
 }
 .mode-mark {

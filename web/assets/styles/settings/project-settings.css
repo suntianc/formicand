@@ -73,9 +73,9 @@
   color: var(--color-text);
   font: 500 13px/1.4 var(--ui-font);
 }
-.settings-project-text > .is-mono {
+.settings-project-text > .settings-project-path {
   color: var(--color-text-3);
-  font: 400 11px/1.4 var(--ui-mono);
+  font: 400 12px/1.4 var(--ui-font);
 }
 .settings-project-trust {
   display: flex;
@@ -139,10 +139,6 @@
   color: var(--color-text-3);
   font: 400 12px/1.4 var(--ui-font);
 }
-.agent-group .is-mono {
-  font-family: var(--ui-mono);
-  font-size: 11px;
-}
 .skill-row.is-muted .skill-row-name {
   color: var(--color-text-3);
 }
@@ -154,7 +150,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-3);
-  font: 400 12px/1.4 var(--ui-mono);
+  font: 400 13px/1.4 var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -253,9 +249,6 @@
   color: var(--color-text);
   font: 400 13px/1.5 var(--ui-font);
 }
-.agent-form .mcp-field > #agent-name {
-  font-family: var(--ui-mono);
-}
 .agent-form .mcp-field > textarea {
   resize: vertical;
 }
@@ -329,13 +322,14 @@
 .agent-tool {
   position: relative;
   display: inline-flex;
+  overflow-wrap: anywhere;
   gap: 4px;
   align-items: center;
   padding: 3px 9px;
   border-radius: 6px;
   background: var(--color-surface-2);
   color: var(--color-text-2);
-  font: 400 12px/1.5 var(--ui-mono);
+  font: 400 13px/18px var(--ui-font);
   cursor: pointer;
 }
 .agent-tool .ui-icon {
@@ -382,6 +376,7 @@
 .agent-chips {
   display: flex;
   flex-wrap: wrap;
+  min-width: 0;
   gap: 6px;
   align-items: center;
 }
@@ -392,11 +387,14 @@
   align-items: center;
   padding: 3px 8px;
   border-radius: 6px;
-  font: 400 12px/1.5 var(--ui-mono);
+  font: 400 13px/18px var(--ui-font);
 }
 .agent-chip {
+  min-width: 0;
+  max-width: 100%;
   background: var(--color-surface-2);
   color: var(--color-text);
+  overflow-wrap: anywhere;
 }
 .agent-chip .ui-icon,
 .agent-add .ui-icon {
@@ -409,6 +407,7 @@
 }
 .agent-chip button {
   display: inline-flex;
+  flex: none;
   padding: 0;
   border: 0;
   background: transparent;
@@ -422,7 +421,6 @@
   position: relative;
   border: 1px solid var(--color-line);
   color: var(--color-text-2);
-  font-family: var(--ui-font);
   cursor: pointer;
 }
 .agent-add:hover {
@@ -482,7 +480,7 @@
 .trust-dialog .trust-path {
   margin: 2px 0 0;
   color: var(--color-text-3);
-  font: 400 12px/1.4 var(--ui-mono);
+  font: 400 13px/1.4 var(--ui-font);
   overflow-wrap: anywhere;
 }
 .trust-dialog .trust-copy {
@@ -515,10 +513,11 @@
   height: 15px;
   color: var(--color-text-2);
 }
-.trust-group-head .is-mono {
+.trust-group-head .trust-location {
   margin-left: auto;
+  overflow-wrap: anywhere;
   color: var(--color-text-3);
-  font: 400 11px/1.4 var(--ui-mono);
+  font: 400 12px/1.4 var(--ui-font);
 }
 .trust-names {
   display: flex;
@@ -532,11 +531,12 @@
 }
 .trust-names li {
   padding: 2px 8px;
+  overflow-wrap: anywhere;
   border: 1px solid var(--color-line);
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text-2);
-  font: 400 12px/1.5 var(--ui-mono);
+  font: 400 13px/18px var(--ui-font);
 }
 .trust-names li.is-override {
   border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent);
@@ -793,15 +793,6 @@
   min-width: 118px;
   border-radius: 9px;
   font-size: 13px;
-}
-.agent-chip {
-  min-width: 0;
-  max-width: 100%;
-}
-.agent-chip > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 @media (min-width: 861px) {
   .settings-panel .agent-form-foot {

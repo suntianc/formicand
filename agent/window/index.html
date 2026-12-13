@@ -53,7 +53,7 @@
       <div class="service">
         <span id="state" class="dot" aria-hidden="true"></span>
         <span id="state-text" class="service-text">连接中</span>
-        <span id="version" class="mono version"></span>
+        <span id="version" class="version"></span>
       </div>
       <div class="tabs" role="tablist" aria-label="页面">
         <button id="tab-pairing" type="button" role="tab" aria-selected="true" aria-controls="pairing">
@@ -217,7 +217,6 @@
           <span class="input">
             <input
               id="base-url"
-              class="mono"
               type="url"
               spellcheck="false"
               autocomplete="off"
@@ -234,7 +233,7 @@
           </div>
           <div class="input-row">
             <div class="input key">
-              <input id="api-key" class="mono" type="password" spellcheck="false" autocomplete="off" />
+              <input id="api-key" type="password" spellcheck="false" autocomplete="off" />
               <button id="reveal" type="button" class="reveal" aria-label="显示 Key">
                 <svg class="icon"><use href="#i-eye" /></svg>
               </button>
@@ -248,7 +247,7 @@
         <label class="field" data-field="model">
           <span class="label">模型名称</span>
           <span class="input">
-            <input id="model-name" class="mono" spellcheck="false" autocomplete="off" placeholder="gpt-5.4"
+            <input id="model-name" spellcheck="false" autocomplete="off" placeholder="gpt-5.4"
           /></span>
           <span class="field-error" hidden></span>
         </label>
@@ -262,7 +261,7 @@
               aria-label="搜索模型"
           /></span>
           <button type="button" id="model-prev" aria-label="上一页">‹</button>
-          <span class="mono" id="model-page" aria-live="polite"></span>
+          <span id="model-page" aria-live="polite"></span>
           <button type="button" id="model-next" aria-label="下一页">›</button>
         </div>
         <div id="models" class="models" role="listbox" aria-label="模型列表" hidden></div>

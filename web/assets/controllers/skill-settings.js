@@ -81,7 +81,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
         <div class="settings-project" data-skill-project hidden>
           <label class="settings-project-picker">
             ${icon("folder")}
-            <span class="settings-project-text"><span data-skill-project-name></span><span class="is-mono" data-skill-project-dir></span></span>
+            <span class="settings-project-text"><span data-skill-project-name></span><span class="settings-project-path" data-skill-project-dir></span></span>
             ${icon("chevrons-up-down")}
             <select data-skill-project-select aria-label="项目"></select>
           </label>
@@ -259,7 +259,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
       ? view.data.skills.find((entry) => entry.directory === skill.shadowedBy)
       : undefined;
     const scripts = (names) =>
-      `<ul class="skill-scripts">${names.map((name) => `<li class="is-mono">${icon("file-code")}scripts/${esc(name)}</li>`).join("")}</ul>`;
+      `<ul class="skill-scripts">${names.map((name) => `<li>${icon("file-code")}scripts/${esc(name)}</li>`).join("")}</ul>`;
     detail.innerHTML = ui`<div class="skill-detail-head">
         ${skillMark(skill, " is-large")}
         <span class="skill-detail-title"><h2>${esc(skill.name)}</h2><span class="skill-tag">${icon("layers")}${esc(ui(SOURCE_LABEL[skill.source]))} · ${esc(ui(SCOPE_LABEL[view.scope]))}</span></span>
@@ -268,7 +268,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
       </div>
       <section class="skill-purpose"><h3>用途</h3><p class="skill-description">${esc(skillDescription(skill))}</p></section>
       <dl class="skill-facts">
-        <dt>文件位置</dt><dd class="is-mono" title="${esc(skill.path)}">${esc(skill.displayPath)}${detailAction("copy", "copy", ui("复制路径"))}</dd>
+        <dt>文件位置</dt><dd title="${esc(skill.path)}">${esc(skill.displayPath)}${detailAction("copy", "copy", ui("复制路径"))}</dd>
         ${shadow ? ui`<dt>同名技能</dt><dd>${ui("已被覆盖，当前不生效：")}${esc(shadow.name)} · ${esc(ui(SOURCE_LABEL[shadow.source]))}</dd>` : ""}
       </dl>
       ${

@@ -21,7 +21,6 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-family: var(--ui-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -504,7 +503,8 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
 }
 .diff-count {
   margin-left: 6px;
-  font-family: var(--ui-mono);
+  font-family: var(--ui-font);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 .diff-count.is-add {
@@ -710,7 +710,7 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   border-radius: 6px;
   color: var(--ui-text);
   background: var(--ui-raised);
-  font-family: var(--ui-mono);
+  font-family: var(--ui-text-font);
   font-size: 0.86em;
   line-height: 20px;
   text-decoration: none;

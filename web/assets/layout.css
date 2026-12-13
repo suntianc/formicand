@@ -201,9 +201,6 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.human-card-body h3.is-mono {
-  font-family: var(--ui-mono);
-}
 .human-question-context {
   margin: 4px 0 0;
   color: var(--ui-secondary);
@@ -223,7 +220,7 @@ body {
   align-items: center;
   gap: 2px;
   color: var(--ui-secondary);
-  font: 400 12px/1 var(--ui-mono);
+  font: 400 12px/1 var(--ui-font);
   font-variant-numeric: tabular-nums;
 }
 .human-question-pages button {
@@ -372,7 +369,7 @@ body {
   border: 1px solid var(--ui-border-hover);
   border-radius: 5px;
   color: var(--ui-secondary);
-  font: 400 11px/1 var(--ui-mono);
+  font: 400 11px/1 var(--ui-font);
 }
 /* The real control covers the row, so a click lands on it; the box is drawn. */
 .human-option input {
@@ -576,7 +573,7 @@ body {
   min-width: 0;
   margin-left: auto;
   color: var(--ui-muted);
-  font: 400 12px/1.4 var(--ui-mono);
+  font: 400 12px/1.4 var(--ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -616,9 +613,6 @@ body {
   font-size: 12px;
   line-height: 20px;
   white-space: nowrap;
-}
-.proposal-chip {
-  font-family: var(--ui-mono);
 }
 .proposal-chip.is-ok {
   background: color-mix(in srgb, var(--ui-success) 16%, transparent);
@@ -669,16 +663,19 @@ body {
   font-size: 13px;
   line-height: 1.6;
 }
-.proposal-code {
+.proposal-code,
+.proposal-address {
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--ui-hover);
   color: var(--ui-text);
-  font: 400 12px/1.6 var(--ui-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.proposal-code .proposal-tag {
+.proposal-code {
+  font: 400 12px/1.6 var(--ui-mono);
+}
+:is(.proposal-code, .proposal-address) .proposal-tag {
   margin: 0 2px;
   line-height: 16px;
 }
@@ -715,7 +712,7 @@ body {
   outline: 0;
   color: var(--ui-text);
   background: transparent;
-  font: 400 13px/1.4 var(--ui-mono);
+  font: 400 13px/1.4 var(--ui-font);
 }
 .proposal-prompt {
   margin: 4px 0 4px;

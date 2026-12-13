@@ -99,11 +99,14 @@ body {
 }
 /* Cover browser defaults in previews and embedded tools, including code
    inside a pre or a line-numbered editor. */
-:where(pre, code, kbd, samp) {
+:where(pre, code, samp) {
   font-family: var(--ui-mono);
   /* Keep the system fallback on the same half-em grid during a cold load. */
   font-size-adjust: ch-width 0.5;
   letter-spacing: normal;
+}
+kbd {
+  font-family: var(--ui-font);
 }
 .chat-pane {
   background: rgba(0, 0, 0, 0.48);
@@ -283,7 +286,7 @@ html[data-theme-sweep] .app-button {
 .ui-menu kbd {
   margin-left: auto;
   color: var(--ui-faint);
-  font: var(--ui-type-caption) var(--ui-mono);
+  font: var(--ui-type-caption) var(--ui-font);
 }
 .ui-status {
   display: inline-flex;

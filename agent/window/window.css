@@ -370,9 +370,7 @@ h3 {
   border-radius: 99px;
   background: transparent;
   color: var(--color-action);
-  font: var(--ui-weight-medium) var(--type-caption) var(--ui-mono);
-  font-size: var(--type-nav);
-  font-family: var(--ui-font);
+  font: var(--ui-weight-medium) var(--type-nav) var(--ui-font);
 }
 
 .pill .icon {
@@ -585,7 +583,8 @@ h3 {
 
 .banner .extra {
   margin-left: auto;
-  font: var(--ui-weight-regular) var(--type-caption) var(--ui-mono);
+  font: var(--ui-weight-regular) var(--type-caption) var(--ui-font);
+  font-variant-numeric: tabular-nums;
 }
 
 .banner .api {

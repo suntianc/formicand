@@ -445,7 +445,7 @@ Windows 发布时还生成 `Formicand-<版本>-win-x64-code.cab`，其中有一�
 - **颜色和动效用令牌。** 颜色以 [formicand.css](../web/assets/formicand.css) 开头的令牌为准，强调只用黑白，彩色只表达成功、警告、危险这类语义。浮层统一用 `--popover-*` 实色。动效时长用 [ui.css](../web/assets/ui.css) 的 `--motion-*` 令牌，不写裸时长。
 - **字号。** 界面正文 15px、控件 14px、辅助文字 12px、栏目标题 16px、面板和弹窗标题 18px。对话回答用 16px 字号、26px 行高，段间距 16px，普通列表项间距 10px。行内代码和代码块按正文的 93.75% 排版。
 - **回答中的引用。** 句中的文件和网页引用用 14px 文字，可打开的引用加下划线。文件保留行号。网页显示站点图标、标题和外链箭头，悬停或键盘聚焦时显示域名。独立网页引用直接显示域名，连续独立引用保留列表样式。
-- **字体。** 桌面端和 Queen 共用 [Formicand Fonts](../web/assets/fonts.css) 的本地 WOFF2 核心字库（400、600）。界面用 `--ui-font`（Sans），Markdown 正文和回答段落、列表中的行内代码用 `--ui-text-font`（Text），代码块、终端和差异用 `--ui-mono`（Mono）。Text 和 Mono 共用全宽汉字，Mono 中两个 ASCII 字符占一格汉字宽。明确标为 `text`、`plaintext` 或 `txt` 的段落式说明默认换行，日志和按空格或制表符对齐的列保留等宽。
+- **字体。** 桌面端和 Queen 共用 [Formicand Fonts](../web/assets/fonts.css) 的本地 WOFF2 核心字库（400、600）。界面标签、文件路径、地址、工具名和模型 ID 用 `--ui-font`（Sans），数值列使用 `tabular-nums`。Markdown 正文和回答段落、列表中的行内代码、文件与网页引用用 `--ui-text-font`（Text）。代码块跟随正文字号，和命令、终端、差异、配对码及设备指纹一起用 `--ui-mono`（Mono）。Text 和 Mono 共用全宽汉字，Mono 中两个 ASCII 字符占一格汉字宽。明确标为 `text`、`plaintext` 或 `txt` 的段落式说明默认换行，日志和按空格或制表符对齐的列保留等宽。
 - **语言。** 核心包优先覆盖简繁中文、英文和常用拉丁、希腊、西里尔文字。显式标记语言的繁体台湾文本优先用 TC 字形，香港、日文、韩文优先用当地系统字形。生僻字、其他文字和表情保留系统回退，数学公式使用 KaTeX。更新字库时同步替换[字库与许可](../web/assets/fonts/)，检查常规和半粗字重、离线加载、中英文列宽以及两种窗口的实际字体。
 - **用现成组件。** 菜单用 [menu.js](../web/assets/ui/menu.js)，弹窗用 [modal.js](../web/assets/ui/modal.js)，下拉框用 [select-menu.js](../web/assets/ui/select-menu.js)（最高 320 像素，再长就在里面滚动），短表单用 [dialogs.css](../web/assets/dialogs.css) 的 `.app-dialog`。图标按钮要有 `aria-label`。
 - **状态归控制器。** 界面状态和 DOM 分开，草稿和异步请求的归属由各自的控制器保存。异步回来的结果要核对原来的任务和导航，不要覆盖用户已经切到的新会话。不要往 `web/app.js` 里加功能专用的状态机。

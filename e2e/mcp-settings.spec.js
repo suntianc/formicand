@@ -1,4 +1,5 @@
 import { test, expect } from "./renderer-test.js";
+import { renderedFonts } from "./font-helper.js";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
@@ -35,6 +36,8 @@ test("a local server is tested, saved, tuned, switched off and deleted", async (
     await expect(list.getByRole("button", { name: /echoes/ })).toContainText("本地命令 · 2 个工具");
     const detail = settings.locator("[data-mcp-detail]");
     await expect(detail.locator("[data-mcp-state]")).toContainText("已连接 · 2 个工具");
+    expect(await renderedFonts(page, "[data-mcp-detail] .skill-facts dd")).toContain("FormicandMono-Regular");
+    expect(await renderedFonts(page, "[data-mcp-detail] .mcp-tool-name")).toContain("FormicandSans-Regular");
     await expect(detail).toContainText("ECHO_TOKEN: ${HOST_TOKEN}");
     await expect(detail).toContainText("取自环境变量");
     expect((await stored(home)).echoes).toEqual({

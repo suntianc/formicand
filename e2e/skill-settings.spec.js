@@ -1,4 +1,5 @@
 import { test, expect } from "./renderer-test.js";
+import { renderedFonts } from "./font-helper.js";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -59,6 +60,9 @@ test("global skills list every source, remove one from the index and restore it"
     await list.getByRole("button", { name: /notes/ }).click();
     const detail = settings.locator("[data-skill-detail]");
     await expect(detail).toContainText("scripts/build.sh");
+    for (const item of [".skill-facts dd", ".skill-scripts li"]) {
+      expect(await renderedFonts(page, `[data-skill-detail] ${item}`)).toContain("FormicandSans-Regular");
+    }
     await expect(detail.locator(".skill-mark.is-script")).toBeVisible();
 
     await filter("global-agents");

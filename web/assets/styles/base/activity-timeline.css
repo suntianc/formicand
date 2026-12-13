@@ -75,7 +75,7 @@
   border-radius: 50%;
   color: #c6c6c6;
   background: #202020;
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
 }
 .activity-step {
   position: relative;
@@ -195,7 +195,7 @@
 .activity-data-label {
   margin: 10px 0 5px;
   color: #707070;
-  font: 10px var(--ui-mono);
+  font: 10px var(--ui-font);
   text-transform: uppercase;
 }
 .activity-step .tool-call-body {
@@ -213,7 +213,7 @@
   border-radius: 7px;
   color: #a7a7a7;
   background: #1e1e1e;
-  font: 11px/1.65 var(--ui-mono);
+  font: 11px/1.65 var(--ui-text-font);
 }
 .reasoning-short {
   margin: 8px 0 0;
@@ -358,7 +358,7 @@
 }
 .tool-step .activity-step-head strong {
   color: #d0d0d0;
-  font: 12px var(--ui-mono);
+  font: 12px var(--ui-font);
   font-weight: 500;
 }
 .activity-status {

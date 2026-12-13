@@ -325,7 +325,7 @@ html[data-theme] .tool-step .tool-action strong {
 }
 html[data-theme] .tool-step .tool-subject {
   color: var(--color-text-3);
-  font-family: var(--ui-mono);
+  font-family: var(--ui-font);
   font-size: 12px;
 }
 html[data-theme] .tool-step .tool-duration {

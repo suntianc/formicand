@@ -166,7 +166,8 @@ html[data-theme] .conversation-pane.is-new-session:has(.first-use) #conversation
 .first-use-num {
   flex: 0 0 40px;
   color: var(--color-text-3);
-  font: 500 14px/18px var(--ui-mono, monospace);
+  font: 500 14px/18px var(--ui-font);
+  font-variant-numeric: tabular-nums;
 }
 .first-use-step[data-state="current"] .first-use-num {
   color: var(--color-action);
@@ -573,9 +574,6 @@ html[data-theme] .add-project-backdrop {
   background: var(--color-surface);
   font: inherit;
   font-size: 13px;
-}
-.add-project-input.is-mono {
-  font-family: var(--ui-mono);
 }
 .add-project-input::placeholder {
   color: var(--color-text-3);
