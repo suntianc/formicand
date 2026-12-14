@@ -180,7 +180,8 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
   color: var(--color-text);
   background: var(--hover-fill);
 }
-.reader-toolbar,
+/* One row under the title: open files on the left, the view switch and zoom on the right. */
+.reader-bar,
 .reader-find {
   display: flex;
   align-items: center;
@@ -190,21 +191,50 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
   padding: 0 14px;
   border-bottom: 1px solid var(--color-line);
 }
-#artifact-drawer .reader-toolbar .drawer-view-toggle {
+.reader-bar {
+  padding-left: 20px;
+}
+.reader-bar[hidden] {
+  display: none;
+}
+#artifact-drawer .reader-bar .drawer-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  padding: 0;
+}
+/* Tabs that do not fit fade out on the side that has more, instead of ending mid-word. */
+#artifact-drawer .reader-bar .drawer-tabs[data-fade="end"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+#artifact-drawer .reader-bar .drawer-tabs[data-fade="start"] {
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+#artifact-drawer .reader-bar .drawer-tabs[data-fade="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+.reader-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+#artifact-drawer .reader-bar .drawer-view-toggle {
   margin: 0;
   background: var(--color-surface-2);
   border-radius: 8px;
   padding: 3px;
   flex: none;
 }
-#artifact-drawer .reader-toolbar .drawer-view-toggle button {
+#artifact-drawer .reader-bar .drawer-view-toggle button {
   padding: 4px 13px;
   border-radius: 6px;
   font-weight: 500;
   height: 24px;
   font-size: 12px;
 }
-#artifact-drawer .reader-toolbar .drawer-view-toggle button[aria-pressed="true"] {
+#artifact-drawer .reader-bar .drawer-view-toggle button[aria-pressed="true"] {
   background: var(--color-raised);
   box-shadow: var(--panel-shadow);
 }
@@ -221,12 +251,9 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
   align-items: center;
   gap: 5px;
 }
-.reader-caption {
-  margin-left: auto;
-}
-.reader-caption:not(:empty) {
-  padding-right: 12px;
-  border-right: 1px solid var(--color-line);
+/* The caption describes a single file; with several open, the tabs take its place. */
+.drawer-tabs:not([hidden]) + .reader-caption {
+  display: none;
 }
 .reader-caption .ui-icon {
   width: 13px;
@@ -420,15 +447,12 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
   #artifact-drawer :is(.drawer-action.is-icon, .drawer-close, .reader-find button) {
     width: 27px;
   }
-  #artifact-drawer .reader-toolbar {
+  #artifact-drawer .reader-bar {
     padding: 0 8px;
     gap: 4px;
   }
   #artifact-drawer .reader-caption {
     display: none;
-  }
-  #artifact-drawer .reader-zoom {
-    margin-left: auto;
   }
   #artifact-drawer .drawer-content:has(> .reader-html) {
     padding: 8px;
@@ -446,7 +470,7 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
   #artifact-drawer .artifact-drawer-title strong {
     font-size: 13px;
   }
-  #artifact-drawer .reader-toolbar .drawer-view-toggle button {
+  #artifact-drawer .reader-bar .drawer-view-toggle button {
     padding-inline: 8px;
   }
 }
@@ -521,15 +545,37 @@ html[data-theme] .app-layout[data-reader] #work-entry .composer-keys {
 #artifact-drawer .reader-table td {
   word-break: normal;
 }
-#artifact-drawer .drawer-content:has(.reader-table) .drawer-pdf-pager {
-  height: 42px;
-  z-index: 3;
-  background: var(--color-card);
-  border-bottom: 1px solid var(--color-line);
-}
-#artifact-drawer .drawer-pdf-pager + .reader-table thead th {
-  top: calc(42px / var(--read-scale, 1));
-}
 #artifact-drawer .drawer-content:has(.reader-table) {
-  scroll-padding-top: 90px;
+  scroll-padding-top: 48px;
+}
+/* Long previews draw rows as they near the view; until then a chunk keeps its height. */
+formicand-lines {
+  display: block;
+}
+/* Coloured tokens sit on the text colour, as in the change view's lines. */
+#artifact-drawer .code-line code {
+  color: var(--color-text);
+}
+formicand-lines [data-pending] {
+  height: calc(var(--rows) * var(--row-height, 20px));
+  /* Rows near it keep the view in place when it is drawn and grows, not the blank itself. */
+  overflow-anchor: none;
+}
+.code-editor {
+  --row-height: 1lh;
+}
+/* Text lines use the body font and may wrap; one line of it is the best guess. */
+.artifact-code-wrap.is-prose .code-editor {
+  --row-height: max(1lh, var(--ui-font-size) * 1.72);
+}
+.drawer-lines.is-prose {
+  --row-height: calc(4px + max(16px, var(--ui-font-size) * 1.72));
+}
+.reader-table tbody[data-pending] {
+  height: auto;
+}
+.reader-table tbody[data-pending] td {
+  height: calc(var(--rows) * 37px);
+  padding: 0;
+  border: 0;
 }

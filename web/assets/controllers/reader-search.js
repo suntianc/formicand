@@ -1,7 +1,5 @@
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
-import { fileLanguage, linesPerPage } from "./artifact-preview-content.js";
-import { previewTable } from "./preview-table.js";
 
 export function searchBar() {
   return `<div class="reader-find" hidden role="search">
@@ -11,26 +9,6 @@ export function searchBar() {
     <button type="button" data-find-next aria-label="${ui("下一个匹配项")}">${icon("chevron-down")}</button>
     <button type="button" data-find-close aria-label="${ui("关闭查找")}">${icon("close")}</button>
   </div>`;
-}
-
-// Include off-screen pages without constructing a DOM for them.
-function pagedData(preview, name, raw) {
-  if (!preview?.content) return;
-  const type = fileLanguage(name);
-  if (!raw && (type === "CSV" || type === "TSV")) {
-    const table = previewTable(preview, type);
-    if (!table.invalid)
-      return { rows: table.rows, pageOf: (i) => Math.max(0, Math.floor((i - 1) / table.pageSize)) };
-  }
-  let text = preview.content;
-  if (!raw && type === "JSON") {
-    try {
-      text = JSON.stringify(JSON.parse(text), null, 2);
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-    }
-  }
-  return { rows: text.split("\n"), pageOf: (i) => Math.floor(i / linesPerPage) };
 }
 
 const LIMIT = 5000;
@@ -43,12 +21,19 @@ function occurrences(value, term, match) {
   }
 }
 
+// Long previews draw their rows as they scroll into view; they are searched by their rows.
+const skipLists = {
+  acceptNode: (node) =>
+    node.nodeName === "FORMICAND-LINES" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+};
+
 function ranges(root, term) {
   const doc = root.ownerDocument;
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, skipLists);
   const hits = [];
   while (walker.nextNode() && hits.length < LIMIT) {
     const node = walker.currentNode;
+    if (node.nodeType !== Node.TEXT_NODE) continue;
     if (
       node.parentElement.closest(
         "style,script,button,.line-number,.drawer-line-number,.drawer-pdf-pager,.artifact-preview-note,.code-block-head,th[scope=row]"
@@ -61,14 +46,25 @@ function ranges(root, term) {
       const range = doc.createRange();
       range.setStart(node, start);
       range.setEnd(node, start + term.length);
-      hits.push(range);
+      hits.push({ range });
       return hits.length < LIMIT;
     });
   }
   return hits;
 }
 
-export function createReaderSearch(turnPage) {
+function rowHits(list, term, hits) {
+  for (let row = list.first; row < list.count && hits.length < LIMIT; row++) {
+    const texts = list.texts(row);
+    for (let cell = 0; cell < texts.length && hits.length < LIMIT; cell++)
+      occurrences(texts[cell] ?? "", term, (start) => {
+        hits.push({ list, row, cell, start });
+        return hits.length < LIMIT;
+      });
+  }
+}
+
+export function createReaderSearch() {
   let session, bar, field, panel, mark, timer, runSearch;
   function clearHighlight() {
     clearTimeout(timer);
@@ -85,7 +81,7 @@ export function createReaderSearch(turnPage) {
     if (focus) panel?.querySelector("[data-find-file]")?.focus({ preventScroll: true });
     return true;
   }
-  function show() {
+  function show(scroll = true) {
     if (!bar || !session) return;
     clearHighlight();
     const { hits, index } = session;
@@ -98,11 +94,7 @@ export function createReaderSearch(turnPage) {
       button.disabled = hits.length < 2;
     const hit = hits[index];
     if (!hit) return;
-    if (hit.page !== undefined && hit.page !== session.page) {
-      turnPage(hit.page);
-      return;
-    }
-    const range = hit.range ?? session.visible[hit.local];
+    const range = hit.range ?? hit.list.range(hit.row, hit.cell, hit.start, session.term.length);
     if (!range) return;
     const node = range.startContainer.parentElement;
     const win = node.ownerDocument.defaultView;
@@ -110,9 +102,9 @@ export function createReaderSearch(turnPage) {
       win.CSS.highlights.set("reader-current", new win.Highlight(range));
       mark = win.CSS;
     }
-    node.scrollIntoView({ block: "center", inline: "nearest" });
+    if (scroll) node.scrollIntoView({ block: "center", inline: "nearest" });
   }
-  function bind(drawer, key, { preview, name, raw, page }) {
+  function bind(drawer, key) {
     if (session?.key !== key) close(false);
     panel = drawer;
     bar = panel.querySelector(".reader-find");
@@ -131,37 +123,20 @@ export function createReaderSearch(turnPage) {
         frame?.contentDocument?.body ??
         panel.querySelector(".office-doc")?.shadowRoot ??
         panel.querySelector(".drawer-content");
-      const visible = term ? ranges(root, term) : [];
-      const data =
-        term &&
-        root.querySelector(".code-editor .drawer-pdf-pager, .reader-table") &&
-        pagedData(preview, name, raw);
-      const hits = [];
-      if (data) {
-        let previous,
-          local = 0;
-        for (let i = 0; i < data.rows.length && hits.length < LIMIT; i++) {
-          const part = data.pageOf(i);
-          if (previous !== part) {
-            previous = part;
-            local = i && Array.isArray(data.rows[0]) ? hits.filter((hit) => hit.header).length : 0;
-          }
-          const values = Array.isArray(data.rows[i]) ? data.rows[i] : [data.rows[i]];
-          for (const value of values) {
-            occurrences(value, term, () => {
-              hits.push({ page: part, local: local++, header: i === 0 });
-              return hits.length < LIMIT;
-            });
-            if (hits.length >= LIMIT) break;
-          }
-        }
-      } else for (const range of visible) hits.push({ range });
+      const hits = term ? ranges(root, term) : [];
+      const list = root.querySelector("formicand-lines");
+      if (term && list) {
+        rowHits(list, term, hits);
+        // Colours arrive after the rows are drawn and replace their text: mark the match again.
+        list.onpaint = (start, end) => {
+          const hit = session?.hits[session.index];
+          if (hit?.list === list && hit.row >= start && hit.row < end) show(false);
+        };
+      }
       session = {
         key,
-        page,
         term,
         hits,
-        visible,
         index: reset ? 0 : Math.min(session?.index ?? 0, Math.max(0, hits.length - 1))
       };
       show();

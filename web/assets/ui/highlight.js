@@ -126,6 +126,24 @@ const LANGUAGES = {
     literals: new Set(),
     types: new Set(),
     noNumbers: true,
+    noWords: true,
+    embeds: { script: "clike", style: "css" }
+  },
+  markdown: {
+    comments: [/<!--[\s\S]*?(?:-->|$)/y],
+    strings: [/`[^`\n]*`?/y],
+    extra: [
+      [/^#{1,6}[ \t][^\n]*/my, "keyword"],
+      [/^(?:```|~~~)[^\n]*/my, "comment"],
+      [/^[ \t]*(?:[-*+]|\d+[.)])(?=[ \t])/my, "punct"],
+      [/^>[^\n]*/my, "comment"],
+      [/\*\*[^*\n]+\*\*|__[^_\n]+__/y, "type"],
+      [/!?\[[^\]\n]*\]\([^)\n]*\)/y, "function"]
+    ],
+    keywords: new Set(),
+    literals: new Set(),
+    types: new Set(),
+    noNumbers: true,
     noWords: true
   },
   sql: {
@@ -150,8 +168,13 @@ const ALIASES = {
   javascript: "clike",
   ts: "clike",
   tsx: "clike",
+  mts: "clike",
+  cts: "clike",
   typescript: "clike",
   java: "clike",
+  groovy: "clike",
+  gradle: "clike",
+  proto: "clike",
   kotlin: "clike",
   kt: "clike",
   scala: "clike",
@@ -191,14 +214,21 @@ const ALIASES = {
   yml: "yaml",
   toml: "toml",
   ini: "toml",
+  cfg: "toml",
   css: "css",
   scss: "css",
   less: "css",
   html: "markup",
+  htm: "markup",
+  xhtml: "markup",
+  plist: "markup",
   xml: "markup",
   svg: "markup",
   vue: "markup",
   svelte: "markup",
+  md: "markdown",
+  markdown: "markdown",
+  mdx: "markdown",
   sql: "sql",
   postgres: "sql",
   postgresql: "sql",
@@ -216,77 +246,85 @@ export function languageFamily(language) {
   return ALIASES[String(language || "").toLowerCase()];
 }
 
-function tokenize(spec, code) {
+/**
+ * The pieces of `code` in order as `[kind, text]`; plain text has an empty
+ * kind. A generator, so a long file can be coloured a slice at a time.
+ */
+function* tokens(spec, code) {
   const identifier = spec.identifier || IDENT;
-  const pieces = [];
-  let plain = "";
-  const flush = () => {
-    if (plain) pieces.push(escape(plain));
-    plain = "";
-  };
-  const take = (pattern, at) => {
-    pattern.lastIndex = at;
-    const match = pattern.exec(code);
-    return match && match[0] ? match[0] : undefined;
-  };
-  const emit = (kind, text) => {
-    flush();
-    pieces.push(`<span class="tok-${kind}">${escape(text)}</span>`);
-  };
   let at = 0;
-  outer: while (at < code.length) {
-    for (const pattern of spec.comments) {
-      const text = take(pattern, at);
-      if (text) {
-        emit("comment", text);
-        at += text.length;
-        continue outer;
+  let plain = "";
+  // Markup: the tag being opened, to colour a script or style body in its own language.
+  let opening;
+  const take = (pattern) => {
+    pattern.lastIndex = at;
+    return pattern.exec(code)?.[0] || undefined;
+  };
+  while (at < code.length) {
+    let kind, text;
+    for (const pattern of spec.comments) if ((text = take(pattern))) break;
+    if (text) kind = "comment";
+    else
+      for (const [pattern, type] of spec.extra || []) {
+        if ((text = take(pattern))) {
+          kind = type;
+          break;
+        }
       }
+    if (!kind) {
+      for (const pattern of spec.strings) if ((text = take(pattern))) break;
+      if (text) kind = "string";
     }
-    for (const [pattern, kind] of spec.extra || []) {
-      const text = take(pattern, at);
-      if (text) {
-        emit(kind, text);
-        at += text.length;
-        continue outer;
-      }
+    if (!kind && !spec.noNumbers && !/[\w$]/.test(code[at - 1] || "")) {
+      text = take(NUMBER);
+      if (text && !(spec.noNumbersInWords && /[A-Za-z]/.test(text.slice(-1)))) kind = "number";
     }
-    for (const pattern of spec.strings) {
-      const text = take(pattern, at);
-      if (text) {
-        emit("string", text);
-        at += text.length;
-        continue outer;
-      }
-    }
-    const previous = code[at - 1] || "";
-    if (!spec.noNumbers && !/[\w$]/.test(previous)) {
-      const text = take(NUMBER, at);
-      if (text && !(spec.noNumbersInWords && /[A-Za-z]/.test(text.slice(-1)))) {
-        emit("number", text);
-        at += text.length;
-        continue;
-      }
-    }
-    if (!spec.noWords) {
-      const word = take(identifier, at);
+    if (!kind && !spec.noWords) {
+      const word = take(identifier);
       if (word) {
         const key = spec.caseInsensitive ? word.toLowerCase() : word;
-        if (spec.keywords.has(key)) emit("keyword", word);
-        else if (spec.literals.has(key)) emit("number", word);
+        if (spec.keywords.has(key)) kind = "keyword";
+        else if (spec.literals.has(key)) kind = "number";
         else if (spec.types.has(key) || (/^[A-Z][a-z]\w*$/.test(word) && !spec.caseInsensitive))
-          emit("type", word);
-        else if (/^\s*\(/.test(code.slice(at + word.length, at + word.length + 8))) emit("function", word);
-        else plain += word;
-        at += word.length;
-        continue;
+          kind = "type";
+        else if (/^\s*\(/.test(code.slice(at + word.length, at + word.length + 8))) kind = "function";
+        else {
+          plain += word;
+          at += word.length;
+          continue;
+        }
+        text = word;
       }
     }
-    plain += code[at];
-    at += 1;
+    if (!kind) {
+      plain += code[at];
+      at += 1;
+      continue;
+    }
+    if (plain) yield ["", plain];
+    plain = "";
+    yield [kind, text];
+    at += text.length;
+    if (!spec.embeds || kind !== "keyword") continue;
+    if (text[0] === "<") opening = /^<([a-z]+)$/i.exec(text)?.[1].toLowerCase();
+    else if (text === ">" && spec.embeds[opening]) {
+      const close = new RegExp(`</${opening}\\s*>`, "ig");
+      close.lastIndex = at;
+      const end = close.exec(code)?.index ?? code.length;
+      yield* tokens(LANGUAGES[spec.embeds[opening]], code.slice(at, end));
+      at = end;
+      opening = undefined;
+    } else opening = undefined;
   }
-  flush();
-  return pieces.join("");
+  if (plain) yield ["", plain];
+}
+
+const span = (kind, text) => (kind ? `<span class="tok-${kind}">${escape(text)}</span>` : escape(text));
+
+function tokenize(spec, code) {
+  let html = "";
+  for (const [kind, text] of tokens(spec, code)) html += span(kind, text);
+  return html;
 }
 
 /**
@@ -307,4 +345,60 @@ export function highlightCode(language, code) {
   cache.set(key, html);
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value);
   return html;
+}
+
+/** A line longer than this stays plain: one huge coloured line lays out slowly. */
+const LINE_LIMIT = 5_000;
+
+/**
+ * Colours a whole file line by line, as far as asked and no further, so a
+ * preview colours what is on screen first and the rest while the page is idle.
+ * `lines` holds the escaped HTML of each finished line; `code` must be split on
+ * "\n" exactly as the caller splits it. Undefined for a language it does not know.
+ */
+export function colourLines(language, code) {
+  const family = languageFamily(language);
+  if (!family) return undefined;
+  const stream = tokens(LANGUAGES[family], code);
+  const lines = [];
+  let line = "";
+  let start = 0; // where the current line begins in `code`
+  let at = 0; // where the next piece begins
+  let done = false;
+  const finish = (end) => {
+    lines.push(end - start > LINE_LIMIT ? escape(code.slice(start, end)) : line);
+    line = "";
+    start = end + 1;
+  };
+  return {
+    lines,
+    /** Colours until `count` lines are finished, or stops early once `stop()` says so. */
+    advance(count, stop) {
+      let steps = 0;
+      while (!done && lines.length < count) {
+        const next = stream.next();
+        if (next.done) {
+          finish(code.length);
+          done = true;
+          break;
+        }
+        const [kind, text] = next.value;
+        let from = 0;
+        for (;;) {
+          const end = text.indexOf("\n", from);
+          const part = end < 0 ? text.slice(from) : text.slice(from, end);
+          if (part) line += span(kind, part);
+          if (end < 0) break;
+          finish(at + end);
+          from = end + 1;
+        }
+        at += text.length;
+        if (++steps % 256 === 0 && stop?.()) break;
+      }
+      return lines.length;
+    },
+    get done() {
+      return done;
+    }
+  };
 }

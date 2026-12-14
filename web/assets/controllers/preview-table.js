@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from "../ui/html.js";
 import { ui } from "../ui/language.js";
+import { lineList } from "./preview-lines.js";
 
 // The endpoint already caps text bytes. Bound the number of cells as well:
 // a small file consisting entirely of separators can otherwise exhaust the DOM.
@@ -66,12 +67,10 @@ export function previewTable(preview, language) {
   return parsed.get(preview);
 }
 
-export function renderTable({ rows, columns, limited, pageSize }, current) {
+/** The whole table as one scroll; rows are drawn a chunk at a time as they near the view. */
+export function renderTable({ rows, columns, limited, pageSize }) {
   if (!rows.length)
     return `<div class="drawer-state">${limited ? ui("表格过宽，请查看源码") : ui("文件为空")}</div>`;
-  const pages = Math.max(1, Math.ceil((rows.length - 1) / pageSize));
-  const page = Math.min(pages - 1, current);
-  const offset = page * pageSize + 1;
   const row = (values, index) => {
     const tag = index ? "td" : 'th scope="col"';
     const cells = Array.from(
@@ -80,13 +79,17 @@ export function renderTable({ rows, columns, limited, pageSize }, current) {
     );
     return `<tr><th scope="row">${index || ""}</th>${cells.join("")}</tr>`;
   };
-  const body = rows
-    .slice(offset, offset + pageSize)
-    .map((values, i) => row(values, offset + i))
-    .join("");
-  const pager =
-    pages > 1
-      ? `<nav class="drawer-pdf-pager" aria-label="${ui("预览分页")}"><button class="drawer-action" data-line-page="${page - 1}" ${!page ? "disabled" : ""}>${ui("上一页")}</button><span>${page + 1} / ${pages}</span><button class="drawer-action" data-line-page="${page + 1}" ${page + 1 === pages ? "disabled" : ""}>${ui("下一页")}</button></nav>`
-      : "";
-  return `${limited ? `<div class="artifact-preview-note">${ui("仅显示部分表格，可切换源码查看。")}</div>` : ""}${pager}<table class="reader-table"><thead>${row(rows[0], 0)}</thead><tbody>${body}</tbody></table>`;
+  const list = lineList({
+    count: rows.length - 1,
+    size: pageSize,
+    tag: "tbody",
+    gap: () => `<tr><td colspan="${columns + 1}"></td></tr>`,
+    open: `<table class="reader-table"><thead>${row(rows[0], 0)}</thead>`,
+    close: "</table>",
+    head: true,
+    row: (index) => row(rows[index + 1], index + 1),
+    texts: (index) => rows[index + 1],
+    cells: (tr) => tr.querySelectorAll(tr.parentElement.tagName === "THEAD" ? 'th[scope="col"]' : "td")
+  });
+  return `${limited ? `<div class="artifact-preview-note">${ui("仅显示部分表格，可切换源码查看。")}</div>` : ""}${list}`;
 }

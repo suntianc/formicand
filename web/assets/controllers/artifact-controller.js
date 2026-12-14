@@ -4,8 +4,7 @@ import {
   fileBaseName,
   fileLanguage,
   isImagePath,
-  downloadText,
-  linesPerPage
+  downloadText
 } from "./artifact-preview-content.js";
 import { copyFromButton, showCopyError } from "../ui/copy.js";
 import { createPreviewRequests } from "./preview-requests.js";
@@ -56,7 +55,6 @@ export function createArtifactController({
   let openFiles = [];
   let viewerTaskId = null;
   const artifactCache = new Map();
-  let linePage = 0;
   /** Previews of project files, by session and path. */
   const projectCache = new Map();
   const requests = createPreviewRequests({ api, render: renderArtifactDrawer });
@@ -139,18 +137,6 @@ export function createArtifactController({
   }
 
   const bindDrawer = createDrawerInteractions({
-    changeLinePage(value, drawer) {
-      const previous = linePage;
-      reader.changePage(value);
-      renderArtifactDrawer();
-      const lines = drawer.querySelector(".drawer-change-main");
-      if (lines) lines.scrollIntoView({ block: "start" });
-      else drawer.querySelector(".drawer-content").scrollTop = 0;
-      const next = drawer.querySelector(
-        `[data-line-page="${linePage + Math.sign(linePage - previous)}"]:not(:disabled)`
-      );
-      (next ?? drawer.querySelector("[data-line-page]:not(:disabled)"))?.focus();
-    },
     showTab(id) {
       navigation++;
       drawerLine = null;
@@ -363,12 +349,12 @@ export function createArtifactController({
   function revealLine() {
     const wanted = drawerLine;
     if (!wanted) return;
-    const node = $("#artifact-drawer")?.querySelector(`[data-preview-line="${Number(wanted.line)}"]`);
+    // Code and file contents are drawn a chunk at a time; the list draws the line's chunk first.
+    const node = $("#artifact-drawer")
+      ?.querySelector("formicand-lines:has(> [data-chunk] > [data-preview-line])")
+      ?.mark(Number(wanted.line) - 1);
     if (!node) return;
     drawerLine = null;
-    for (const previous of node.parentElement.querySelectorAll(".is-target"))
-      previous.classList.remove("is-target");
-    node.classList.add("is-target");
     node.scrollIntoView({ block: "center" });
   }
 
@@ -497,7 +483,7 @@ export function createArtifactController({
   /** Whether each opened file of the change shows its content or its diff. */
   const changeViews = new Map();
   const { changeView, renderWholeChange, renderSelectedDiff, renderChangeTab, renderArtifactDocument } =
-    createArtifactPreviewContent({ getLinePage: () => linePage, projectKey, selectedFile, changeViews });
+    createArtifactPreviewContent({ projectKey, selectedFile, changeViews });
   function changeRequest(path) {
     const developmentId = getDelivery()?.view?.development?.developmentId;
     return api(`/api/tasks/${encodeURIComponent(state.selected)}/deliveries`, {
@@ -691,11 +677,8 @@ export function createArtifactController({
       drawOffice
     });
     const pdfState = pdf ? requests.page(file, info.position.page + 1) : undefined;
-    linePage = info.position.page;
-    if (drawerLine?.path === tab.path && (view === "content" || isFile))
-      linePage = info.position.page = Math.max(0, Math.floor((drawerLine.line - 1) / linesPerPage));
     const signature = JSON.stringify([
-      linePage,
+      pdf ? info.position.page : 0,
       info.raw,
       info.version,
       state.selected,
@@ -734,7 +717,10 @@ export function createArtifactController({
       if (info.ready) {
         // Loading kept the header and file list alive, but had no reading tools yet.
         drawer.querySelector(".drawer-actions").insertAdjacentHTML("afterbegin", controls.find);
-        drawer.querySelector(".drawer-tabs").insertAdjacentHTML("afterend", reader.toolbar(info));
+        const bar = drawer.querySelector(".reader-bar");
+        bar.insertAdjacentHTML("beforeend", reader.toolbar(info));
+        bar.hidden = false;
+        bar.insertAdjacentHTML("afterend", reader.findBar(info));
         reader.mount(info, {});
       }
       return;
@@ -820,6 +806,7 @@ export function createArtifactController({
         : change?.status === "ready" && change.truncated
       : cached?.truncated && !drawOffice;
     const previewNote = partial ? previewNotice(isChange && view !== "content") : "";
+    const tools = reader.toolbar(info, cached);
     drawer.innerHTML = `<header class="artifact-drawer-head">${controls.lead}<div class="artifact-drawer-title"><strong>${esc(title)}</strong><span>${esc(
       meta
     )}</span></div><span class="rp-spacer"></span><div class="drawer-actions">${controls.find}${controls.expand}${openWith.markup(
@@ -827,7 +814,7 @@ export function createArtifactController({
       target
     )}${copyAction}${downloadAction}<button type="button" class="drawer-close" data-close-drawer aria-label="${ui(
       "关闭预览"
-    )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><nav class="drawer-tabs" ${tabs.length === 1 ? "hidden" : ""} role="tablist" aria-label="${ui(
+    )}" title="${ui("关闭预览")}">${icon("close")}</button></div></header><div class="reader-bar"${tabs.length === 1 && !tools ? " hidden" : ""}><nav class="drawer-tabs" ${tabs.length === 1 ? "hidden" : ""} role="tablist" aria-label="${ui(
       "预览内容"
     )}">${tabs
       .map(
@@ -844,7 +831,7 @@ export function createArtifactController({
       )
       .join(
         ""
-      )}</nav>${reader.toolbar(info, cached)}<div class="artifact-drawer-body"><div class="drawer-content ${
+      )}</nav>${tools}</div>${reader.findBar(info)}<div class="artifact-drawer-body"><div class="drawer-content ${
       pdf ? "is-pdf" : ""
     }">${previewNote}${content}</div></div>`;
     if (control)

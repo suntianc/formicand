@@ -98,10 +98,15 @@ test("a file a reply names opens from the project folder or anywhere by its full
       .toBe(Math.round(wide));
     await drawer.locator("[data-close-drawer]").click();
     await answer.locator("button.file-chip", { hasText: "notes.txt" }).click();
-    await expect(drawer.locator(".code-line.is-target")).toContainText("project line 501");
-    await expect(drawer.locator(".code-line")).toHaveCount(10);
-    await drawer.locator("[data-line-page]:not(:disabled)").click();
-    await expect(drawer.locator(".code-line")).toHaveCount(250);
+    // One scroll for the whole file: the linked line is drawn and shown, and the start is a scroll away.
+    const target = drawer.locator(".code-line.is-target");
+    await expect(target).toContainText("project line 501");
+    await expect(target).toBeInViewport();
+    await expect(drawer.locator("[data-line-page]")).toHaveCount(0);
+    await drawer.locator(".drawer-content").evaluate((node) => (node.scrollTop = 0));
+    await expect(drawer.locator('[data-preview-line="1"]')).toBeInViewport();
+    await drawer.locator(".drawer-content").evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await expect(drawer.locator('[data-preview-line="510"]')).toBeInViewport();
     await drawer.locator("[data-close-drawer]").click();
     // The browser has no host to hand a file to an application, so a ⌘/Ctrl click previews it.
     await answer
