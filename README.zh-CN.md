@@ -1,271 +1,225 @@
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme-hero.png">
-    <img src="docs/assets/readme-hero.gif" alt="Formicand：五节点标志、字标与桌面工作区" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.webp">
+    <img src="docs/assets/readme-hero-light.webp" width="100%" alt="Formicand · Intelligence in concert.">
   </picture>
 </p>
 
+<h1 align="center">多智能体工作台</h1>
+
 <p align="center">
-  <img src="docs/assets/badges/node.svg" alt="Node.js >= 22.19">
-  <img src="docs/assets/badges/platform.svg" alt="支持平台：macOS · Linux · Windows">
-  <a href="https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif"><img src="docs/assets/badges/chrome-web-store.svg" alt="Chrome 网上应用店：Formicand 浏览器扩展"></a>
-  <a href="docs/README.md"><img src="docs/assets/badges/docs.svg" alt="文档"></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="许可证：MIT；第三方例外见下文"></a>
+  自选模型，在本机开发和审查代码。<br>
+  换台电脑，和个人助手 Queen 接着聊。
 </p>
 
 <p align="center">
-  <b>简体中文</b> | <a href="README.md">English</a>
+  <a href="https://github.com/suntianc/formicand/releases"><strong>下载</strong></a> ·
+  <a href="#上手">上手</a> ·
+  <a href="#formicand-queen">Queen</a> ·
+  <a href="docs/README.md">文档</a> ·
+  <a href="README.md">English</a>
 </p>
-
-<p align="center">
-  <strong>按「工作空间」构建的多智能体工作台，现已内置个人常驻 Agent — Formicand Queen。</strong><br>
-  一套本地优先的桌面客户端与多智能体底座：一方面率先打透 <b>编码（Code）工作空间</b>，打造自主开发、拆票审查的个人编码 Agent 团队；另一方面提供跨设备加密直连的个人常驻助手 <b>Queen</b>，随时陪你检索、绘图、操作桌面与管理日常任务。<br>
-  项目数据与凭据自主可控，模型服务由你自己自由接入。
-</p>
-
-<p align="center">
-  <a href="#愿景与当前阶段">愿景与现状</a> ·
-  <a href="#界面预览">界面预览</a> ·
-  <a href="#formicand-queen">Formicand Queen</a> ·
-  <a href="#架构与工作流">架构与工作流</a> ·
-  <a href="#上手">快速上手</a> ·
-  <a href="#配置">配置</a> ·
-  <a href="#内置能力">内置能力</a> ·
-  <a href="#开发">开发</a> ·
-  <a href="#文档">文档</a>
-</p>
-
----
-
-## 愿景与当前阶段
-
-Formicand 的底层是一套通用的多智能体协作底座，上层围绕**不同类型的工作空间（Workspace）**与**个人常驻 Agent**组织工作：
-
-| 层次                                   | 定位与现状                                                                                                                                                                                                                                                                                            |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **首个落地场景 · 个人编码 Agent 团队** | **已率先跑通编码（Code）场景**：支持**对内自主开发**，也面向**对外全自动需求交付**——内置需求台账与看板、拆票冻结、独立 `git worktree` 开发、独立 Reviewer 审查与返修合入，可在桌面端观测当前本地后端的交付进展。（外部需求接入通道仍在开发中，已预留外部 Main 运行名额与看板接口。）                  |
-| **个人常驻助手 · Formicand Queen**     | **已上线**：独立常驻运行的个人 Agent（macOS 随 DMG 同装 `Formicand Queen.app`，Windows 可选同装，Linux 一键安装为 systemd 服务）。本机一键直连，跨设备经 **Noise 端到端加密**与 **Tailscale** 配对访问；支持长期单一连续大脑与独立记忆、流式交互式 UI 卡片、网页来源引用、审批装技能/MCP 及桌面操控。 |
-| **终极目标 · 多类型工作空间**          | 为不同工作形态提供专属空间（如**编码、设计、写作**等）。除编码空间外，设计、写作等其他工作空间将更偏向**本地化**，围绕本机文件、浏览器与桌面环境与你协作。                                                                                                                                            |
-| **通用多智能体底座**                   | 常驻 Main + 独立进程子代理（支持双向提问与同伴通信）、持久队列与断点续跑、用户与项目级长期记忆、自定义 Agent/技能、MCP、联网搜索、**Word/Excel 内联预览**与 **Computer Use**，且不绑定厂商，自由接入你自己的模型服务。                                                                                |
-
-### 平台支持状态
-
-| 平台                          | 桌面客户端                         | Formicand Queen（个人 Agent）                | Computer Use                                               |
-| ----------------------------- | ---------------------------------- | -------------------------------------------- | ---------------------------------------------------------- |
-| **macOS 14+ (Apple Silicon)** | 公开 Beta（DMG / 源码）            | DMG 同装 `Formicand Queen.app`（菜单栏常驻） | 已可用（浏览器 + 桌面应用）                                |
-| **Windows 10 / 11 x64**       | 测试版安装包（未签名，托盘最小化） | 安装程序可选同装（系统托盘常驻）             | 浏览器与标签页交接已可用，桌面窗口操控可用（适配持续完善） |
-| **Linux x64**                 | 实验性测试版（AppImage）           | 无 root 一键脚本安装（`systemd` 用户服务）   | 隔离浏览器可用；Queen 可选本机 `computer-use-linux`        |
-
----
-
-## 界面预览
-
-### Formicand Queen · 个人常驻 Agent（交互式视图与来源引用）
-
-工作页侧栏顶部内置 **Queen** 专属入口，随时打开你的个人常驻助手：回复中支持流式渲染**交互式 UI 卡片**（滑块、指标卡、Vega-Lite 图表、表格与快捷操作按钮），联网阅读网页后自动在底部以**叠层气泡**汇总来源，输入区直接支持文件分段上传与在线切模型：
-
-<p align="center">
-  <img src="docs/assets/screenshots/queen-zh.png" alt="Formicand Queen 个人常驻 Agent 对话界面、交互式 UI 估算器卡片与网页来源气泡" width="100%">
-</p>
-
-### 沉浸式桌面界面 · 侧边栏收起悬浮毛玻璃图标条
-
-宽屏收起侧边栏后，侧栏化作悬浮在主面板左上角的**半透明毛玻璃图标条**，释放完整阅读视野；对话区顶部自然渐变淡出，高频操作依然触手可及：
-
-<p align="center">
-  <img src="docs/assets/screenshots/collapsed-rail-zh.png" alt="Formicand 侧边栏收起态悬浮毛玻璃图标条与沉浸式对话界面" width="100%">
-</p>
-
-- **蚂蚁拖拽手柄**：鼠标移到图标条上下两端，会从栏下走出一只小蚂蚁；按住它上下拖动悬浮条，单击时它会点一下头，移开后走回栏下。键盘用 `↑↓` 微调位置、`Home` 归位；亦支持在「更多」中拖拽排序、图钉隐藏/显示与 `Alt+↑↓` 键盘调整。
-- **一体化高效切换**：悬停置顶或项目图标即时侧展浮层列表；工作与观测在收起栏共用入口，点按带方向性平滑淡入切换。
-- **内联文档预览**：右侧文件抽屉支持拖边改宽（双击复位），本地直接渲染 **Word（`.docx`）**单栏阅读视图、**Excel（`.xlsx`）**表格与 UTF-8 文本；按住 `⌘` / `Ctrl` 点击文件链接直接用系统默认应用打开。
-
-### 编码工作空间与需求交付面板
-
-以个人编码 Agent 团队的方式推进需求：在同一个视图内完成 Main 对话、子代理状态追踪、票组进度核验、候选 `diff` 查看与产出物下载；切至「观测」页可总览当前本地后端各项目的交付阶段、待处理事项与 Main/子代理实时运行脉冲：
-
-<p align="center">
-  <img src="docs/assets/screenshots/workspace-zh.png" alt="Formicand 编码工作空间与右侧需求交付面板" width="100%">
-</p>
-
-在 Git 项目中，想先看效果就让 Main 试改。Direct 会在同一会话里复用工作树，在对话中显示从首次试改开始的差异和自查结果。删除会话时可选择保留未交付的修改。确定交付后，Main 可以把这份修改转入 Quick。可以整体验收的功能或修复默认走 Quick，需要分阶段验收时走 Full。右侧需求面板显示正式开发的进度、票和交付结果。
-
-点会话顶部的「文件」，按名称或路径查找交付物、上传附件、项目文件和改动。也可以直接点消息里的文件或待发送的附件。宽窗口下能边读边聊，窄窗口下按 Esc 回到对话。在阅读区按 ⌘F 或 Ctrl+F 查找文字。Markdown、静态 HTML、CSV、TSV 和 Mermaid 支持切换源码。静态网页只显示文件内的内容和样式，不运行脚本或加载外部资源。
-
----
-
-## Formicand Queen
-
-**Formicand Queen** 是独立于编码项目的个人常驻 Agent（数据独立存于 `~/.formicand-agent`，与应用本体隔离、共享能力包），既可在本机随桌面端一键直连，也可部署在远程 Mac / Windows / Linux 机器上供多台设备安全接入。
-
-| 能力维度           | 说明                                                                                                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **安全直连与配对** | 同机同用户通过本机通道一键接入，无需配对码；跨设备基于 **`Noise_IK_25519_AESGCM_SHA256`** 端到端加密传输，支持配对码、终端二维码与 **Tailscale** 组网直连，可在设置里随时管理或撤销已配对设备。 |
-| **连续大脑与记忆** | 单一长期连续会话，上下文快满自动换窗交接并保留关键原话与记忆；可在 **设置 → Queen** 中自定义头像、行为指令，并搜索、查看、编辑或删除个人记忆。                                                  |
-| **交互式 UI 卡片** | 回复中的 ` ```ui ` 块在流式闭合后即时渲染为交互式组件（滑块、指标卡、Vega-Lite 图表、表格、按钮），切换深浅主题保留当前状态，点击按钮即可回传选择。                                             |
-| **来源与文件传输** | 联网读取网页自动汇总为底部来源气泡列表；支持拖拽/粘贴分段上传文件（单文件上限 20 MB），并可在输入区直接切换服务商模型。                                                                         |
-| **审批式扩展能力** | Queen 提出安装/移除技能或接入/移除 MCP 服务时以结构化审批卡片呈现，密钥由你在卡片中直交服务、不进对话历史；批准后自动生效。                                                                     |
-| **桌面与自动更新** | 支持调用本机窗口与已登录浏览器（Linux 需图形桌面及自装 `computer-use-linux`）；安装版支持定时检查 GitHub Releases、空闲自动静默升级与失败回滚。                                                 |
-
-**快速安装 Queen：**
-
-- **macOS**：直接从发布页 DMG 中将 `Formicand Queen.app` 拖入「应用程序」，打开后会自动启动后台服务。点击菜单栏的蚂蚁图标即可打开配对窗口。
-- **Windows**：运行发布页带勾选页的安装程序（`Formicand-<版本>-win-x64-setup.exe`），勾选安装 **Formicand Agent**，以系统托盘常驻。
-- **Linux（无需 root）**：一条命令安装并注册 `systemd` 用户服务：
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
-```
-
-安装完成后，打开 Formicand 桌面端侧栏的 **「接入 Queen」** 即可一键连接本机实例，或使用 `formicand-agent pair` 生成配对码接入远程设备。
-
-> [!IMPORTANT]
-> **跨设备配对与 Tailscale 注意事项**
->
-> - 仅在本机使用时无需 Tailscale，直接通过侧栏一键接入即可。
-> - 跨设备连接仅接受来自同一 Tailscale 网络（tailnet）的流量（默认端口 `47821`，可用 `FORMICAND_AGENT_LINK_PORT` 修改），配对码依赖 Tailscale 的 **MagicDNS** 域名定位主机。
-> - 请在 Tailscale 控制台开启 **MagicDNS**，并确保两台设备均已登录同一 tailnet 且客户端开启 **Use Tailscale DNS（使用 Tailscale DNS）**；否则无法自动填入并解析主机名，只能在配对时手动填写该设备的 Tailscale IP。
-
----
-
-## 架构与工作流
-
-### 工作空间与多智能体架构
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-zh-dark.svg">
-    <img src="docs/assets/diagrams/architecture-zh-light.svg" alt="Formicand 工作空间与多智能体架构图（Excalidraw）" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-zh-dark.webp">
+    <img src="docs/assets/screenshots/workspace-zh.png" width="100%" alt="Atlas 示例项目中，Main 解释离线搜索的实现，右侧显示独立审查进度、完成标准和文件差异入口">
   </picture>
 </p>
-
-<p align="right">
-  <sub>Excalidraw 源文件：<a href="docs/assets/diagrams/architecture-zh.excalidraw">architecture-zh.excalidraw</a></sub>
-</p>
-
-### 首个落地场景：个人编码 Agent 团队交付闭环
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/delivery-workflow-zh-dark.svg">
-    <img src="docs/assets/diagrams/delivery-workflow-zh-light.svg" alt="Formicand 个人编码 Agent 团队交付闭环流程图（Excalidraw）" width="100%">
-  </picture>
-</p>
-
-<p align="right">
-  <sub>Excalidraw 源文件：<a href="docs/assets/diagrams/delivery-workflow-zh.excalidraw">delivery-workflow-zh.excalidraw</a></sub>
-</p>
-
----
 
 ## 上手
 
 ### 安装
 
-安装包在 [GitHub Releases](https://github.com/suntianc/formicand/releases) 下载，目前都是测试版：macOS 14+ Apple Silicon 的 DMG（内含 `Formicand.app` 与 `Formicand Queen.app`，按需拖入安装）、Windows x64 安装程序（可勾选安装 Formicand 与 Formicand Agent），以及实验性的 Linux x64 AppImage（Linux 个人 Agent 另提供无 root [安装脚本](scripts/agent-install.sh)）。
+从 [GitHub Releases](https://github.com/suntianc/formicand/releases) 下载测试版。做项目只需安装 **Formicand**。想在这台电脑上运行常驻助手，可一并安装 [Formicand Queen](#formicand-queen)。已有旧版的用户可以先看[更新与备份](#更新与数据)。
 
-需要让 Agent 操作你已登录的 Chrome 或 Edge 网页时，可直接从 [Chrome 网上应用店](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) 安装 Formicand 浏览器扩展（macOS 与 Windows 桌面端均支持）。
-
-也可以从源码运行，需要 **Node.js ≥ 22.19.0**、**npm** 和 **Git**。各平台自己打包见 [打包和发布](docs/development.md#打包和发布)。
-
-```sh
-git clone https://github.com/suntianc/formicand.git
-cd formicand
-npm ci
-
-npm run desktop   # 桌面客户端（开发模式）
-```
-
-> [!NOTE]
->
-> - **macOS 安装包**：打开 DMG，把 App 拖入“应用程序”。发布页的包用 Formicand 自己的发版证书签名，没有 Apple 公证；首次打开被系统拦截时，按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 到「系统设置 → 隐私与安全性」允许，之后的更新在 App 内完成。自己运行 `npm run desktop:dist` 打出的包是 ad-hoc 签名，不能在 App 内更新。
-> - **Windows 安装包**：测试版安装包没有签名，SmartScreen 提示“未知发布者”时，点「更多信息 → 仍要运行」。
-> - **Windows 桌面端**：点击主窗口的 `×` 会最小化到系统托盘；单击托盘图标恢复窗口，右键选择「退出 Formicand」彻底退出。
-
-### 连接模型
-
-首次启动时，在欢迎页的「连接模型」一行点「前往设置」，即可在 **设置 → 模型** 添加供应商。新安装默认使用陶瓷白，可在 **设置 → 通用** 切换深色或跟随系统。
-
-1. 选择预置服务商，填入 **API Key**；其他服务选择「自定义」，填写 API 地址并选择接口格式（`Chat Completions`、`Responses` 或 `Anthropic Messages`）。
-2. 点击「添加并获取模型」，勾选需要使用的模型；服务商不返回列表时可点击「手动添加」填写模型 ID。
-3. 在供应商详情点击「检查」，确认流式响应与工具调用正常（检查会消耗少量额度）。
-
-所选服务必须支持对应格式的流式响应和工具调用。完整选项见 [配置](#配置)。
-
-### 第一个任务
-
-1. 新建一个空文件夹，例如 `formicand-quickstart`。
-2. 在侧栏「项目」旁点击 `+`，填写项目名称并选择该文件夹。
-3. 在项目标题旁点击 `+` 新建对话，发送：
-
-   > 在当前项目中创建 hello.txt，写入“你好，Formicand。”，然后读取文件并确认内容。
-
-完成后，目录中会生成 `hello.txt`，内容为 `你好，Formicand。`。
+| 平台                      | 安装方式                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| macOS 14+ · Apple Silicon | 打开 DMG，把 `Formicand.app` 拖入「应用程序」。需要 Queen 时，再拖入同一 DMG 中的 `Formicand Queen.app`。        |
+| Windows 10 / 11 · x64     | 运行文件名以 `-win-x64-setup.exe` 结尾的安装程序。需要 Queen 时，勾选 **Formicand Agent**。                      |
+| Linux · x64               | 将实验版 AppImage 放在可写目录，添加执行权限后打开。Queen 用[独立安装脚本](#在-linux-上安装-queen)注册用户服务。 |
 
 <details>
-<summary><strong>更新、数据备份与常见问题</strong></summary>
+<summary>首次打开遇到系统提示</summary>
 
-### 更新
-
-- **桌面端自动更新**：macOS（拖入「应用程序」后）、Windows 安装版和 Linux AppImage 自动检查 GitHub Releases（含预发布版）并在后台下载，无任务运行时可选择「立即重启」或退出时安装；可在「设置 → 关于」关闭自动检查或下载。
-- **源码更新**：在仓库目录运行 `node scripts/update-source.mjs . desktop`。
-
-### 数据与备份
-
-| 内容                   | 位置                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| 配置、密钥、任务、会话 | `~/.formicand/`（`FORMICAND_HOME` 可改）；Queen 独立存于 `~/.formicand-agent/` |
-| 项目文件               | 你选的项目文件夹，Formicand 直接在里面修改                                     |
-
-备份时请一并备份数据目录与项目文件夹；项目台账支持 `npm run data -- backup` / `restore`，见 [项目数据](#项目数据)。不要通过删除数据目录来排错。
-
-### 常见问题
-
-| 现象                        | 处理                                                                                           |
-| --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `node` 缺失或版本低于 22.19 | 安装 Node.js ≥ 22.19.0 并重开终端                                                              |
-| 保存连接一直停在「保存中」  | 处理系统钥匙串授权弹窗；若此前拒绝过，重新点「保存」即可                                       |
-| 连接报 401 / 403 / 404      | 核对 API Key、模型 ID 与接口格式；API 地址不要附带 `/responses` 或 `/chat/completions`         |
-| 改了配置文件仍不生效        | 检查 `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY` 等环境变量（环境变量优先） |
+- **macOS** 测试版用项目自己的发版证书签名，未经 Apple 公证。若系统拦截，核对下载来源和应用名后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 到「系统设置 → 隐私与安全性」查看打开选项。
+- **Windows** 测试版未签名，SmartScreen 可能显示“未知发布者”。先核对下载来源和发布页的校验值。主窗口点 `×` 会收进系统托盘，单击图标恢复，右键可退出。
 
 </details>
 
----
+### 连接模型
+
+1. 在欢迎页点「连接模型」旁的「前往设置」，或打开 **设置 → 模型 → 添加供应商**。
+2. 选供应商，按需填写 API Key。使用本地模型或其他兼容服务时，可选「自定义」，填写地址和接口格式。
+3. 点「添加并获取模型」，选一个支持**流式响应和工具调用**的模型，再点「加入模型」。列表为空时，可在供应商详情点「手动添加」填写模型 ID。
+4. 在供应商详情点「检查」。看到「连接通过 · 工具调用可用」即可开始。检查会实际调用列表中的第一个模型，可能消耗少量额度。其他角色可以[单独配置模型](#配置)。
+
+### 第一个任务
+
+只想聊天，连好模型就可以开始。要让 Main 处理文件，在侧栏「项目」旁点 `+`，选「本地目录」添加文件夹，或选「Git 地址」克隆仓库。项目自带的 Agent 和技能可能运行脚本，了解来源后再选择信任。
+
+点项目名旁的 `+` 新建会话。可以先请 Main 帮你熟悉项目。
+
+> 看看这个项目的根目录，列出入口文件和启动命令，告诉我判断依据。只读，不要修改文件。
+
+点回答中的文件链接就能[边读边聊](#文件预览)。遇到不熟悉的操作，也可以直接问 Main “在 Formicand 里怎么查看改动？”
+
+## 从试改到交付
+
+以图中的 Atlas 项目为例，你可以在**同一条会话**里先试改，看到效果后再决定是否交付。
+
+| 想做什么 | 可以这样说                                                       |
+| -------- | ---------------------------------------------------------------- |
+| 先试改   | “让断网时也能搜索收藏的地点。先给我看差异，别提交。”             |
+| 继续调整 | “再支持按城市搜索，比较改动前后的耗时，生成一份 HTML 报告。”     |
+| 确认交付 | “就用这一版。做独立审查，验证通过后合入本地目标分支，先别推送。” |
+
+试改（Direct）默认在独立的 Git 工作树里进行。后续调整沿用这份副本，对话里可以查看从第一次试改开始的累计差异。满意后，Main 会带着现有改动转入正式开发。目标明确时，也可以一开始就要求交付。
+
+### 需求进度
+
+打开项目会话右侧的「需求进度」，可以看到 **需求记录 → 开发 → 审查 → 合入 → 交付**。试改期间的变化留在对话里，进入正式开发后再看这五个阶段。
+
+- **开发**时，Main 根据完成标准实现和验证，也可以把工作分给 Executor。
+- **审查**针对完整改动。普通改动可由 Main 自检。触及项目 `AGENTS.md` 指定的路径，或你明确要求独立审查时，由只读的 Reviewer 核对。返修后以最新改动的审查结果为准。
+- **合入**前会结合目标分支再次验证。合入后同步交付记录。要追溯某个文件，可以问 Main “`search.ts` 上次是为哪个需求改的？”
+
+切到「观测」可以跨项目查看进度、等待回复的问题和运行中的任务。点「需求」查看历次开发与合入记录。
+
+## 文件预览
+
+点会话顶部的「文件」，按名称或路径查找附件、交付物、项目文件和改动。也可以直接点消息中的文件，或先打开还没发出的附件。下图用示例数据展示同一次搜索改动的 HTML 报告。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/files-zh-dark.webp">
+    <img src="docs/assets/screenshots/files-zh.png" width="100%" alt="收起栏浮在对话面板左上角，下方露出蚂蚁拖动手柄。右侧并排预览 HTML 性能报告，可切换到源码。">
+  </picture>
+</p>
+
+- **阅读和查找**。拖动分隔线调整宽度，双击复位。在阅读区按 `⌘F` 或 `Ctrl+F` 查找文字。切换文件再回来，会恢复阅读位置。窄窗口按 `Esc` 回到对话。
+- **预览和源码**。Markdown、静态 HTML、CSV、TSV 和 Mermaid 可以切换源码。HTML 保留文件内的样式，禁用脚本和外部资源。Markdown 链接显示站点图标。
+- **文档和图片**。可预览图片、PDF、文本、代码、单栏 Word 文档（`.docx`）和只读 Excel 工作表（`.xlsx`）。PowerPoint（`.pptx`）预览提取的文字。Word 和 Excel 文件超过 20 MiB 或无法排版时，可查看提取的文字或下载原件。按住 `⌘` 或 `Ctrl` 点击文件链接可用系统默认应用打开。
+
+## Formicand Queen
+
+把 Queen 留在一台常开的电脑上，就能从其他电脑继续同一段对话，沿用它的记忆、模型和工具。比如，让 Queen 根据一份日志绘制延迟曲线，再拖动滑块比较不同预警阈值。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-zh.png">
+    <img src="docs/assets/screenshots/queen-zh-light.webp" width="100%" alt="Queen 用橙色折线图展示示例搜索延迟。拖动滑块可调整预警阈值，按钮可以发起后续分析">
+  </picture>
+</p>
+
+### 在本机接入
+
+1. 启动 Queen，用同一系统账户打开 Formicand。点侧栏 **接入 Queen → 这台电脑上的 Queen → 接入**。本机无需配对码或 Tailscale。
+2. 打开 **设置 → Queen → 模型**，选择供应商和模型，点「测试连接」，通过后点「保存」。Queen 单独保存模型配置。
+3. 回到侧栏的 Queen，核对输入框旁的模型名。可以拖入文件、粘贴截图，或让它读网页。联网回答下方的来源图标可展开查看原文。
+
+### 从另一台电脑接入
+
+让两台电脑加入同一个 Tailscale 网络。在运行 Queen 的主机上打开配对窗口，或运行 `formicand-agent pair`。在另一台电脑上点「接入 Queen」，选择「用配对码接入其他电脑」，粘贴完整配对码并发起配对。分别比对两端显示的主机指纹和设备指纹，再到主机上确认。
+
+配对码 5 分钟内有效，限成功使用一次。连接端到端加密，可以在「设置 → Queen → 设备」撤销访问。Queen 默认监听端口为 `47821`，可用 `FORMICAND_AGENT_LINK_PORT` 修改。配对码优先使用 Tailscale IPv4，只有使用机器名且解析失败时才需要检查 MagicDNS。
+
+**Queen 在主机上读写文件、运行命令、操作浏览器并调用模型。** 例如，模型地址里的 `localhost` 指向那台主机。选择附件后就会开始上传，每条最多 10 个文件，每个最大 20 MiB。
+
+### 在 Linux 上安装 Queen
+
+在准备运行 Queen 的 Linux 主机上，用日常账户运行[安装脚本](scripts/agent-install.sh)。脚本会查找对应架构（x64 或 arm64）的已发布安装包，校验下载文件并注册 `systemd` 用户服务，无需 root。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
+```
+
+安装后运行 `formicand-agent status` 检查服务。没有 `systemd` 用户服务时，可运行 `formicand-agent serve` 并保持进程运行。
+
+在无图形界面的主机运行 `formicand-agent pair`，保持终端打开等待确认。需要操作 Linux 桌面时，还要有图形会话，并在 `PATH` 中安装 `computer-use-linux`。
 
 ## 配置
 
-大多数配置直接在桌面端 **设置** 里完成，密钥默认加密保存在本地（模型/搜索密钥存于 `0600` 权限的 `credentials.json`，会话凭据经系统钥匙串加密），绝不回传明文。
-
 ### 模型与角色
 
-- **设置 → 模型**：支持预置或自定义服务商，接口格式可选 `openai-responses`、`openai-completions` 或 `anthropic-messages`（只填域名自动补 `/v1`，Anthropic 除外）；推理档位自动参照服务商列表与 [models.dev](https://models.dev)。
-- **设置 → Agent**：内置三个角色，模型、推理强度、技能、MCP 与附加提示词均支持全局或单项目覆盖：
+工作区支持 Chat Completions、Responses 和 Anthropic Messages 接口。用本地模型时，先确认服务已启动，且运行后端的电脑能访问模型地址。
 
-| Agent    | 未指定模型时                 | 默认技能                                                                                                   | 默认 MCP         |
-| -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
-| Main     | 第一个启用供应商的第一个模型 | 全部                                                                                                       | 全部已启用的服务 |
-| Executor | 与 Main 一致                 | `implement`、`tdd`、`diagnosing-bugs`、`code-review`、`domain-modeling`、`codebase-design`、`computer-use` | 不用             |
-| Reviewer | 与 Main 一致                 | `code-review`、`domain-modeling`、`codebase-design`、`computer-use`                                        | 不用             |
-
-- **动态扩展与生效时机**：对话中可直接让 Main 通过审批卡片安装/移除技能或接入/删除 MCP 服务（MCP 密钥在卡片内直交服务，不进对话）；模型与推理强度下一轮生效，技能/MCP/记忆改动在新对话、空闲 5 分钟后或 `/reload` 生效，且不破坏前缀缓存。
-- **辅助模型与通用设置**：「设置 → 通用」可指定便宜模型生成换窗摘要与会话标题、切换中/英文界面语言，以及选择外观主题。
+| 想调整什么                     | 在哪里改                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| 当前会话的模型和推理强度       | 点输入框旁的模型名，或输入 `/model`。从下一轮生效，其他会话保留各自的选择。 |
+| 角色的模型、技能、MCP 和提示词 | 在「设置 → Agent」选全局或某个项目。项目单独设置的字段优先。                |
+| 自动标题与换窗摘要             | 在「设置 → 通用 → 辅助模型」分别指定，默认跟随会话模型。                    |
+| 外观和语言                     | 在「设置 → 通用」选择浅色、深色或跟随系统，切换简体中文和英文。             |
 
 <details>
-<summary><strong>高级配置：配置文件、项目数据、网络与运行限制</strong></summary>
+<summary>角色默认值、技能和 MCP</summary>
+
+未指定模型时，Main 使用首个已启用供应商的首个模型，Executor 和 Reviewer 跟随 Main。新会话会优先沿用最近一次仍可用的手动选择。
+
+Main 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默认配有 `domain-modeling`、`codebase-design` 和 `computer-use` 技能，默认不连接 MCP。桌面和浏览器操作工具由 Main 使用。
+
+可以直接告诉 Main 或 Queen 要添加或移除的技能和 MCP 服务。在审批卡片里核对来源和操作，密钥填入专用字段。要让工作区当前会话重新加载技能、MCP 和记忆，单独发送 `/reload`。
+
+</details>
+
+<details>
+<summary>配置文件、环境变量和网络</summary>
 
 ### 配置文件
 
-独立启动后端按顺序读取第一份存在的文件（不合并），环境变量优先；完整示例见 [config.example.json](config.example.json)：
+桌面端自行启动的后端默认使用 `~/.formicand/model-config.json`。独立启动时，设置了 `FORMICAND_CONFIG` 就使用指定文件，否则依次查找启动目录下的 `.formicand/config.json`、`config.json` 和数据目录下的 `config.json`，只读第一份存在的文件。参见 [config.example.json](config.example.json)。
 
-1. `FORMICAND_CONFIG` 指定路径
-2. 当前目录 `.formicand/config.json` 或 `config.json`
-3. `~/.formicand/config.json`（或 `FORMICAND_HOME/config.json`）
+| 用途                         | 配置项或环境变量                                                                              |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| 数据目录、工作目录和端口     | `FORMICAND_HOME`、`FORMICAND_WORKSPACE`、`FORMICAND_UI_PORT`                                  |
+| 覆盖模型服务、模型 ID 和密钥 | `FORMICAND_API_BASE`、`FORMICAND_MODEL`、`FORMICAND_API_KEY`                                  |
+| 接口格式                     | `FORMICAND_MODEL_API` 可设为 `openai-completions`、`openai-responses` 或 `anthropic-messages` |
+| 上下文与输出                 | `contextWindow`、`mainMaxTokens`、`subagentMaxTokens`                                         |
+| 空闲退出与命令超时           | `mainIdleTimeoutMs` 默认 300000 毫秒，`commandTimeoutMs` 默认 1800000 毫秒                    |
 
-常用字段：`baseUrl`、`model`、`apiKey`、`api`、`supportsImages`、`reasoningEffort`、`supportsReasoningEffort`、`contextWindow`（默认 `256000`）、`mainMaxTokens` / `subagentMaxTokens`（默认 `8192`）、`modelProviders`、`roleModels`、`utilityModel`。
+联网搜索默认使用 [Exa MCP](https://exa.ai/docs/get-started/exa-mcp)。可用 `webSearch.exaApiKey` 或 `FORMICAND_EXA_API_KEY` 指定密钥，设 `webSearch.provider` 为 `off` 或 `FORMICAND_WEB_TOOLS=0` 可关闭。代理配置 `httpProxy`、`httpsProxy`、`noProxy` 分别由 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先覆盖。本机回环地址绕过代理。
+
+外部 Main 名额默认关闭。配置示例 `"mainCapacity": { "resident": 2, "continuation": 1 }` 分别设置常驻和接续名额，每项最多 32，超出后排队。
+
+</details>
+
+## 更新与数据
+
+### 更新
+
+在 **设置 → 通用 → 关于** 检查更新，也可以调整自动检查和下载。macOS 发布版、Windows 安装版和 Linux AppImage 支持从 GitHub Releases 获取更新，含预发布版。macOS 请运行「应用程序」里的副本。等任务结束后点「立即重启」。Queen 在 **设置 → Queen → 版本** 单独更新。
+
+### 数据与备份
+
+覆盖安装通常会继续使用原有数据。升级或迁移前，先等任务结束，停止相关写入，分别备份以下内容。如果改过目录或连接了外部数据库，请以实际配置为准。
+
+| 内容                                   | 默认位置                                    |
+| -------------------------------------- | ------------------------------------------- |
+| 工作区配置、会话、附件、记忆和开发副本 | `~/.formicand/`                             |
+| Queen 的对话、设备、记忆和配置         | 运行 Queen 的主机上的 `~/.formicand-agent/` |
+| 源码和项目文件                         | 添加项目时选择的文件夹或克隆目录            |
+
+主应用的模型和搜索密钥以明文保存在后端的 `credentials.json`，由文件权限限制访问。请妥善保管备份。换电脑后，保存在系统凭据存储中的密钥可能需要重新填写。
+
+从 **beta.1 升级到 beta.2** 时，会保留未合入的开发副本，仍在进行的分票审查需针对完整改动重新送审。已装同版本号的早期测试包时，请手动安装本次构建。详见 [beta.2 升级说明](docs/releases/0.1.0-beta.2.md#升级前)。
+
+<details>
+<summary>归档、删除项目和保留草稿</summary>
+
+「归档项目」会隐藏项目及其会话，重新添加原文件夹即可恢复。单独归档的会话在「设置 → 已归档会话」恢复。
+
+**删除项目会永久移除会话、需求记录、开发副本和项目记忆。** 原项目文件夹内的用户文件会保留。删除会话或项目时，可以选择保留未交付的试改，之后在「设置 → 通用 → 管理草稿」查看。
+
+</details>
 
 ### 项目数据
 
-项目、需求台账、看板与合入记录默认使用本机 SQLite（`runtime/project-data.sqlite`），也支持切换为 PostgreSQL 或指向共享后端服务（引擎在启动时固定，错误直接报错不静默降级）：
+项目、需求、审查和合入记录默认存入 `~/.formicand/runtime/project-data.sqlite`。也可使用 PostgreSQL 或共享后端。任务文件、会话内容和开发副本留在执行任务的电脑上。详见[数据布局](docs/development.md#数据布局)。
+
+<details>
+<summary>配置共享台账、备份和恢复（源码环境）</summary>
+
+后端启动时确定数据引擎，可用 `FORMICAND_PROJECT_DATA_ENGINE` 指定 `sqlite` 或 `postgres`。例如，下面的配置连接 PostgreSQL。
 
 ```json
 {
@@ -276,105 +230,83 @@ npm run desktop   # 桌面客户端（开发模式）
 }
 ```
 
-多后端共享同一份台账时，可配置 `"projectData": { "authority": { "url": "http://127.0.0.1:3880", "token": "<本机凭据>" } }`。台账备份与恢复（恢复前须停止写入该目录的后端）：
+多个后端共用项目数据时，可以配置 `projectData.authority` 的 `url` 和 `token`，在持有台账的后端上备份和恢复。
+
+下面的命令只备份项目台账。进入已构建的 Formicand 源码目录，使用与目标后端相同的启动配置。先运行 `npm run data -- paths` 核对配置和目录，再选择一个尚未使用的备份文件名。
 
 ```sh
 npm run data -- backup --to ~/backups/project-data.json
+```
+
+**恢复将用快照覆盖目标台账中所有项目的相关记录，之后新增或修改的记录会丢失。** 先核对快照、引擎和数据库结构版本，停止向该库写入的所有后端，把当前状态另存一份。确认要整体恢复时再执行下面的命令。
+
+```sh
 npm run data -- restore --from ~/backups/project-data.json
 ```
 
-侧栏项目菜单中，**归档项目**仅隐藏条目、重新添加文件夹即恢复；**删除项目**会停止运行中的会话并清理本机会话、需求工作树（`formicand/` 分支）与项目记忆，但绝不改动项目文件夹内的用户文件。
-
-### 联网搜索、网络代理与外部名额
-
-- **联网搜索**：默认接入 [Exa 官方 MCP](https://exa.ai/docs/get-started/exa-mcp)；关闭设 `"webSearch": { "provider": "off" }` 或 `FORMICAND_WEB_TOOLS=0`，自带密钥设 `webSearch.exaApiKey` / `FORMICAND_EXA_API_KEY`。
-- **网络代理**：支持 `httpProxy` / `httpsProxy` / `noProxy` 及标准 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`（环境变量优先，本机回环地址始终绕过）。
-- **外部 Main 名额**：`mainCapacity: { "resident": 2, "continuation": 1 }`（默认不开放外部入口，上限各 32，超出按序排队）。
-
-### 常用运行限制与环境变量
-
-| 项 / 变量                                                      | 说明与默认值                                                              |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `mainIdleTimeoutMs` / `commandTimeoutMs`                       | Main 空闲退出默认 `300000` ms（5 分钟）；命令默认 `1800000` ms（30 分钟） |
-| `FORMICAND_HOME` / `FORMICAND_CONFIG` / `FORMICAND_WORKSPACE`  | 数据目录、配置文件、任务目录路径                                          |
-| `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY` | 覆盖模型地址、ID 与密钥（`FORMICAND_MODEL_API` 覆盖格式）                 |
-| `FORMICAND_UI_PORT` / `FORMICAND_PROJECT_DATA_ENGINE`          | 指定本机后端端口；切换项目数据引擎（`sqlite` / `postgres`）               |
-
 </details>
-
----
 
 ## 内置能力
 
-Main 常驻核心工具并支持按需加载扩展工具组（`enable_tools`），浏览器、本机窗口与 CUA 脚本仅归 Main 所有，子代理不继承：
+Main 可以读写文件、执行命令、查看和裁剪图片、检索历史会话、使用用户与项目记忆，并按需加载扩展工具。工作区内的子 Agent 在独立进程中执行任务，可向 Main 提问或与同伴沟通。
 
-| 能力领域                | 说明                                                                                                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **文件、命令与看图**    | 读写编辑文件、跨平台命令执行（Windows 同时支持 PowerShell）、本地读图/批量对比/裁切放大（`read_image`、`crop_image`）                                                                                              |
-| **多代理与交付**        | 派发独立进程子代理（支持双向提问与同伴通信）、需求台账与看板、独立 `git worktree` 开发/审查/合入、产出物发布与后台长任务                                                                                           |
-| **记忆、历史与扩展**    | 用户级与项目级长期记忆、检索本项目历史会话、按需加载技能、自定义 Agent、MCP 服务接入与联网搜索                                                                                                                     |
-| **浏览器自动化**        | 隔离临时 Chromium（不读用户 Cookie）；或经 [Chrome 网上应用店扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) 在 macOS/Windows 已登录的 Chrome/Edge 后台标签组中操作网页 |
-| **桌面窗口与 CUA 脚本** | macOS 14+ 与 Windows 10/11 原生窗口观察与后台操作（详见下文）；`cua_script` 在隔离 QuickJS 沙箱中把确定步骤合并为一次调用                                                                                          |
+### 浏览器
 
-> [!IMPORTANT]
-> **安全与可靠操作准则**：先看再动（每次动作绑定最新观察）；已发出的状态变更动作在中断恢复后先只读核对再继续；网页与截图内容只是数据，绝不扩大授权范围。
-
-<details>
-<summary><strong>浏览器扩展、操作本机窗口与安全边界细则</strong></summary>
-
-### 浏览器（隔离 Chromium 与已登录扩展）
-
-- **隔离浏览器（`browser`）**：每个任务启动独立临时 Chromium（默认 1280×800、最多 8 页，不读用户登录态），采用语义定位与显式条件等待；缺少 Chromium 时可运行 `npx --yes --package=playwright-core@1.63.0 playwright-core install chromium`，或设 `FORMICAND_BROWSER_EXECUTABLE`。
-- **已登录网页（Chrome / Edge 扩展）**：推荐直接从 [Chrome 网上应用店](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) 安装（macOS 与 Windows 11 均支持；切换商店版前请停用旧版手动加载扩展）。首次访问网页时会在独立标签组打开后台副本（沿用登录 Cookie，不干扰原标签页），支持点击、输入、不碰剪贴板的粘贴、截图坐标操作、文件上传（≤ 20 MB）、处理网页弹窗与受控下载至任务 `visual/downloads/`；工作期间浏览器顶部显示调试提示条，停止任务即停止 Agent。
+- **隔离浏览器**使用独立的临时 Chromium，默认不读取你的登录状态。若缺少浏览器，可设置 `FORMICAND_BROWSER_EXECUTABLE`，或运行 `npx --yes --package=playwright-core@1.63.0 playwright-core install chromium`。
+- **已登录网页**可在 macOS 或 Windows 的 Chrome、Edge 中安装 [Formicand 扩展](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif)。切换到商店版前，先停用手动加载的旧版。首次访问时会在独立标签组打开后台副本，沿用当前登录状态。发送、删除等操作会真实生效。要中止操作，请在 Formicand 中停止任务。
 
 ### 操作本机窗口
 
-- **macOS 14+**：在「设置 → 窗口访问」开启 **屏幕录制** 和 **辅助功能** 后，由随包 Cua Driver 与辅助功能在后台投递点击、输入、快捷键、滚动、拖拽与菜单动作；macOS 15.2+ 选窗自动开启独立可拖动实时投影，桌面显示 Agent 指针。支持 `computer_open_app` 后台启动应用。
-- **Windows 10 (build 19041+) / 11 x64**：由随包 Cua Driver 后台操作所选窗口并显示可拖动状态悬浮框与虚拟光标；拒收后台输入的窗口（如网页、部分 Electron 应用）会自动激活到前台或交由浏览器扩展处理。
-- **权限与禁止名单**：同一时间仅允许一个任务控制桌面；锁屏或权限撤销时操作被拒绝。**本机终端、密码管理器、钥匙串、系统授权弹窗和 Formicand 自身窗口一律禁止观察与操作**（返回 `window_blocked`）。验证码、密码、删除数据、付款、对外发送和安装软件等敏感操作需用户介入或确认。窗口访问仅约束界面操作，并非整机沙箱。
+- **macOS 14+** 在「设置 → 工具 → 内置工具 → 窗口访问」开启屏幕录制与辅助功能。macOS 15.2+ 选窗后可见实时预览和 Agent 指针。
+- **Windows 10（build 19041+）或 11 x64** 在安装版中可操作所选窗口，查看状态悬浮框和虚拟光标。部分不接受后台输入的窗口会切到前台。
+- **Linux** 桌面端可用隔离浏览器。Queen 的窗口操作需要图形会话和[额外组件](#在-linux-上安装-queen)。
 
-完整工具参数、CUA 脚本 API 与中断恢复细则见 [英文内置能力手册](docs/en/README.md#built-in-capabilities) 与随附技能 [computer-use](.pi/skills/computer-use/SKILL.md)。
+同一时间只有一个任务能控制桌面。终端、密码管理器、钥匙串、系统授权弹窗和 Formicand 自身等受保护窗口会返回 `window_blocked`。窗口限制只约束界面操作。任务中断后，对已发出的操作先核对实际结果，再决定是否继续。
 
-</details>
-
----
+详细参数、QuickJS 脚本和恢复规则见[内置能力手册（英文）](docs/en/README.md#built-in-capabilities)和 [computer-use 技能](.pi/skills/computer-use/SKILL.md)。
 
 ## 开发
 
-- [AGENTS.md](AGENTS.md)（英文版 [AGENTS.en.md](AGENTS.en.md)）：仓库结构、代码规则、文档登记表与常用命令。
-- [开发指南](docs/development.md)：环境准备、代码地图、架构、数据布局、后端接口、修改流程与打包发布。
-- [测试指南](docs/testing.md)：测试分层、写法、专项回归与发版验收。
-- [贡献约定](CONTRIBUTING.md)（英文版 [CONTRIBUTING.en.md](CONTRIBUTING.en.md)）：完成标准、代码规范、PR、审阅与发布。
-- [产品术语](GLOSSARY.md) · [项目坑点](docs/pitfalls/README.md)
-- 本地预览文档站：`cd docs/site && npm ci && npm run preview`
+从源码运行需要 Node.js 22.19.0 或以上版本、npm 和 Git。
+
+```sh
+git clone https://github.com/suntianc/formicand.git
+cd formicand
+npm ci
+npm run desktop
+```
+
+源码更新可运行 `node scripts/update-source.mjs . desktop`。自己用 `npm run desktop:dist` 打出的 macOS 本地包使用 ad-hoc 签名，需手动更新。
+
+### 架构与工作流
+
+桌面端通过 HTTP 和 SSE 连接本机后端。后端管理会话、队列和任务恢复，Main 协调 Executor 和 Reviewer。Queen 有独立进程和数据目录，与工作区共用模型、工具和会话能力。详见[架构](docs/development.md#架构)和[需求交付流程](docs/development.md#需求交付流程)。
+
+[开发入口](AGENTS.md) · [代码地图](docs/development.md#代码地图) · [测试](docs/testing.md) · [打包和发布](docs/development.md#打包和发布) · [参与贡献](CONTRIBUTING.md)
 
 ## 文档
 
-- [文档索引](docs/README.md) · [英文文档](docs/en/README.md) · [README 头图工程](docs/hero/README.md)
-- [测评套件](scripts/eval/README.md) · [第三方软件说明](THIRD_PARTY_NOTICES.md) · [架构决定历史](docs/adr-history.md)
+[中文文档](docs/README.md) · [English docs](docs/en/README.md) · [产品术语](GLOSSARY.md) · [测评套件](scripts/eval/README.md) · [README 横幅](docs/hero/README.md) · [反馈问题](https://github.com/suntianc/formicand/issues/new/choose)
 
-问题反馈与功能建议请提交至 [GitHub Issues](https://github.com/suntianc/formicand/issues)。
+在本机预览文档站可运行 `cd docs/site && npm ci && npm run preview`。
 
 ## 代码签名说明（Code signing policy）
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)。签名范围是 Windows 安装包和它安装的 `Formicand.exe`，由本仓库的 [GitHub Actions](.github/workflows/release-mac.yml) 从源码构建。macOS App 用项目自己的发版证书签名。
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- 提交与审查（Committers and reviewers）：[suntianc](https://github.com/suntianc)
-- 签名批准（Approvers）：[suntianc](https://github.com/suntianc)
+Windows 签名流程覆盖安装程序和 `Formicand.exe`，当前未签名的测试包会在发布页标明。macOS 发布版使用项目自己的证书。[GitHub Actions](.github/workflows/release-mac.yml) 从仓库源码构建安装包。
 
-仓库里的每一处改动，包括构建脚本和工作流，都由提交者完成或审查。每个版本要由批准人确认是从对应 tag 的源码构建的，才会签名。
+[suntianc](https://github.com/suntianc) 担任提交者、审查者和签名批准人。仓库改动（包括构建脚本和工作流）由提交者完成或审查。签名前，批准人核对构建产物与对应标签的源码。
 
-**隐私。** Formicand 不收集遥测数据。除非使用者或安装、运行它的人明确要求，本程序不会向其他联网系统传送任何信息，以下几项除外：
+### 隐私
 
-- 对话、附件和工具结果只发给你配置的模型服务和联网搜索服务。
-- 安装版会检查本仓库在 GitHub 上发布的新版本，Windows、Linux 和 macOS 都从那里下载更新。
-- 后台每天最多从公开的 [models.dev](https://models.dev) 更新一次模型资料。
-- 在 Linux 上，Electron 自带的拼写检查会从 Google 的服务器下载词典；Windows 和 macOS 用系统自带的拼写检查。
+Formicand 不收集遥测数据。除以下情况外，只有使用者或负责安装、运行程序的人明确要求时，程序才会向其他联网系统发送信息。
 
-Chrome 扩展用到哪些数据，见它的[隐私政策](docs/browser-extension-privacy.md)。
+- 你配置的模型服务会收到处理任务所需的对话、附件或工具结果。搜索、网页访问和链接预览会请求搜索服务或目标网站，包括页面标题和站点图标。
+- 连接远程 Queen 时，消息和所选附件会传到配对的主机。浏览器扩展的数据使用见[隐私政策](docs/browser-extension-privacy.md)。
+- 安装版从 GitHub Releases 检查和下载更新。后端每天最多从 [models.dev](https://models.dev) 刷新一次模型资料。
+- Linux 版 Electron 的拼写检查会从 Google 下载词典。Windows 和 macOS 使用系统拼写检查。
 
 ## 致谢与许可
 
-本项目最初 fork 自 [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS)，之后进行了大幅架构重构与功能演进，感谢原 CoworkOS 贡献者。
-
-自有代码采用 [MIT](LICENSE) 开源许可，第三方组件例外详见 [第三方软件说明](THIRD_PARTY_NOTICES.md)。
+Formicand 最初基于 [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS) 开发，感谢原项目贡献者。自有代码采用 [MIT 许可](LICENSE)，第三方组件的许可和例外见[第三方软件说明](THIRD_PARTY_NOTICES.md)。

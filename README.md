@@ -1,271 +1,225 @@
 <p align="center">
   <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme-hero.png">
-    <img src="docs/assets/readme-hero.gif" alt="Formicand: five-node mark, wordmark and desktop workspace" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.webp">
+    <img src="docs/assets/readme-hero-light.webp" width="100%" alt="Formicand · Intelligence in concert.">
   </picture>
 </p>
 
+<h1 align="center">A local-first AI workspace</h1>
+
 <p align="center">
-  <img src="docs/assets/badges/node.svg" alt="Node.js >= 22.19">
-  <img src="docs/assets/badges/platform.svg" alt="Platforms: macOS · Linux · Windows">
-  <a href="https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif"><img src="docs/assets/badges/chrome-web-store.svg" alt="Chrome Web Store: Formicand browser extension"></a>
-  <a href="docs/en/README.md"><img src="docs/assets/badges/docs.svg" alt="Documentation"></a>
-  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="License: MIT; third-party exceptions below"></a>
+  Use your own models to write, test and review code with a team of agents.<br>
+  Continue your conversation with Queen on any paired computer.
 </p>
 
 <p align="center">
-  <a href="README.zh-CN.md">简体中文</a> | <b>English</b>
+  <a href="https://github.com/suntianc/formicand/releases"><strong>Download</strong></a> ·
+  <a href="#getting-started">Start</a> ·
+  <a href="#formicand-queen">Queen</a> ·
+  <a href="docs/en/README.md">Docs</a> ·
+  <a href="README.zh-CN.md">中文</a>
 </p>
-
-<p align="center">
-  <strong>A local-first multi-agent workbench organized around domain workspaces — now with Formicand Queen, your resident personal Agent.</strong><br>
-  Formicand pairs a <b>Coding Workspace</b> (your personal coding agent team for self-driven development and ticketed delivery) with <b>Queen</b>, a resident personal Agent you can reach over end-to-end encrypted links for research, interactive UI views, desktop automation and daily tasks.<br>
-  Your data and credentials stay under your control, and you connect your own model services.
-</p>
-
-<p align="center">
-  <a href="#vision--current-focus">Vision &amp; Focus</a> ·
-  <a href="#preview">Preview</a> ·
-  <a href="#formicand-queen">Formicand Queen</a> ·
-  <a href="#architecture--workflow">Architecture &amp; Workflow</a> ·
-  <a href="#getting-started">Getting started</a> ·
-  <a href="#configuration">Configuration</a> ·
-  <a href="#built-in-capabilities">Built-in capabilities</a> ·
-  <a href="#development">Development</a> ·
-  <a href="#documentation">Documentation</a>
-</p>
-
----
-
-## Vision & Current Focus
-
-Formicand pairs a general-purpose multi-agent runtime with **domain-specific workspaces** and a **resident personal Agent**:
-
-| Layer                                           | Direction & Current State                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **First Scenario · Personal Coding Agent Team** | **Coding (Code) is the first end-to-end scenario implemented today**: supports both **internal self-driven development** and **automated external demand delivery**, featuring a requirement ledger & board, ticket freeze, isolated `git worktree` development, independent Reviewer verification & rework, and a desktop client connected to a local backend. _(External demand intake channels are still in development; external Main capacity slots and board hooks are already in place.)_ |
-| **Resident Personal Agent · Formicand Queen**   | **Available now**: a standalone resident personal Agent (`Formicand Queen.app` bundled in the macOS DMG, optional component in the Windows installer, rootless `systemd` installer on Linux). One-click local join on the same machine, or cross-device pairing over **Noise end-to-end encryption** and **Tailscale**, with continuous memory, streaming interactive UI views, web source chips, approval cards for skills/MCP and desktop control.                                             |
-| **Ultimate Goal · Domain Workspaces**           | Dedicated workspaces tailored to different types of work — **coding, design, writing**, and beyond. Beyond coding, workspaces like design and writing will be **local-first**, collaborating closely around your local files, browser and desktop apps.                                                                                                                                                                                                                                          |
-| **Shared Multi-Agent Core**                     | Resident Main + isolated Subagent processes (with Q&A and peer messaging), durable queue & crash recovery, user/project memory, custom Agents & skills, MCP, web search, **inline Word/Excel preview**, **Computer Use**, and open provider support using your own model services.                                                                                                                                                                                                               |
-
-### Platform support
-
-| Platform                      | Desktop App                          | Formicand Queen (Personal Agent)                 | Computer Use                                                             |
-| ----------------------------- | ------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------ |
-| **macOS 14+ (Apple Silicon)** | Public Beta (DMG / from source)      | `Formicand Queen.app` in DMG (menu bar resident) | Available (browser + desktop)                                            |
-| **Windows 10 / 11 x64**       | Beta installer (unsigned, tray mode) | Optional in Windows setup (system tray resident) | Browser & tab handoff ready; native window control available (iterating) |
-| **Linux x64**                 | Experimental beta (AppImage)         | Rootless install script (`systemd` user service) | Isolated browser; Queen supports local `computer-use-linux`              |
-
----
-
-## Preview
-
-### Formicand Queen · Resident Personal Agent (Interactive Views & Sources)
-
-Open **Queen** right from the top of the workspace sidebar: replies stream live **interactive UI cards** (sliders, metrics, Vega-Lite charts, tables and quick-send actions), automatically collect read web pages into **source chips**, and support chunked file uploads and model switching in the composer:
-
-<p align="center">
-  <img src="docs/assets/screenshots/queen-en.png" alt="Formicand Queen personal Agent conversation with interactive UI estimator card and web source chips" width="100%">
-</p>
-
-### Immersive Desktop UI · Collapsed Sidebar Glass Rail
-
-On wide viewports, collapsing the sidebar transforms it into a **floating frosted-glass icon rail** pinned over the main canvas while the conversation column expands with a smooth top scroll-fade:
-
-<p align="center">
-  <img src="docs/assets/screenshots/collapsed-rail-en.png" alt="Formicand collapsed sidebar floating glass rail and spacious conversation view" width="100%">
-</p>
-
-- **Ant drag handle**: Hover either end of the rail and a small ant walks out from under it — hold it to drag the rail up or down; a click makes it nod, and it walks back when the pointer leaves. With the keyboard, `↑↓` nudges the rail and `Home` resets it. Reorder or pin/hide entries from **More** (or `Alt+↑↓`).
-- **One-tap navigation & flyouts**: Hover **Pinned** or **Projects** for instant side flyout lists; **Work** and **Observe** share a single toggle entry with directional fade transitions.
-- **Inline document preview**: Drag the right-hand preview drawer border to resize (double-click to reset) and read **Word (`.docx`)** in single-column flow, **Excel (`.xlsx`)** tables, and UTF-8 files locally — or `⌘`/`Ctrl`-click any file link in desktop mode to open in the system default app.
-
-### Coding Workspace & Requirement Delivery Panel
-
-Run your personal coding agent team in one view — converse with Main, monitor Subagents, track tickets, inspect candidate diffs and download verified artifacts; switch to **Observe** to monitor delivery stages, pending work and live Main/Subagent activity across projects on the selected local backend:
-
-<p align="center">
-  <img src="docs/assets/screenshots/workspace-en.png" alt="Formicand coding workspace and right-hand requirement delivery panel" width="100%">
-</p>
-
-For a preview in a Git project, ask Main to try a change. Direct reuses the same worktree throughout the conversation and shows changes since the first preview session began, along with check results. You can keep undelivered edits when deleting the conversation. When you request delivery, Main can move that checkout into Quick. Quick handles a feature or fix that can be accepted as a whole. Full handles staged acceptance. The delivery panel tracks formal work, tickets and results.
-
-Open **Files** above a conversation to find deliverables, uploads, project files and changes by name or path. You can also open a file in a reply or check an attachment before sending it. Read alongside the conversation in a wide window, or press Esc to return to the conversation in a narrow window. Press ⌘F or Ctrl+F to find text in the reader. Markdown, static HTML, CSV, TSV and Mermaid have a source view. Static HTML displays embedded content and styles with scripts and external resources disabled.
-
----
-
-## Formicand Queen
-
-**Formicand Queen** is a standalone resident personal Agent (keeping its own data home at `~/.formicand-agent` while sharing Formicand's capability kit). Connect instantly to a local instance on the same computer, or pair across devices to a remote macOS, Windows or Linux host.
-
-| Capability                    | Highlights                                                                                                                                                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Encrypted pairing**         | One-click local join on the same machine with no pairing code; cross-device links run over **`Noise_IK_25519_AESGCM_SHA256`** using pairing codes, terminal QR codes and **Tailscale** discovery, with full device management & revocation. |
-| **Continuous brain & memory** | One persistent long-lived conversation with automatic window handoffs; customize Queen's avatar and instructions and search, edit or delete memories under **Settings → Queen**.                                                            |
-| **Interactive UI views**      | ` ```ui ` blocks in Queen's replies render live interactive widgets (sliders, KPI metrics, Vega-Lite charts, tables, action buttons) once their fence closes, preserving user state across light/dark theme switches.                       |
-| **Sources & file uploads**    | Web pages read during a turn appear as stacked source chips with a floating popover; upload files up to 20 MB in chunks and switch models right from the composer.                                                                          |
-| **Approval cards**            | Installing/removing skills or adding/removing MCP servers uses structured approval cards — MCP secrets go straight from the card to the service without entering chat history.                                                              |
-| **Desktop & auto-updates**    | Operates local windows and signed-in browsers (via `computer-use-linux` on Linux graphical sessions); installed builds check GitHub Releases automatically, update while idle and roll back on startup failure.                             |
-
-**Install Queen:**
-
-- **macOS**: Drag `Formicand Queen.app` alongside `Formicand.app` from the release DMG into Applications. Open Queen to start its background service, then click the ant icon in the menu bar to open the pairing window.
-- **Windows**: Run the release setup (`Formicand-<version>-win-x64-setup.exe`) and check **Formicand Agent** to install the tray-managed resident service.
-- **Linux (no root required)**: Install the binary and `systemd` user service in one command:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
-```
-
-Then click **Connect Queen** in the Formicand sidebar for one-click local join, or run `formicand-agent pair` on a remote host to pair with a code.
-
-> [!IMPORTANT]
-> **Cross-device pairing & Tailscale requirements**
->
-> - Local use on the same machine does not require Tailscale — use one-click local join in the sidebar.
-> - Cross-device links only accept peers on your Tailscale network (default port `47821`, configurable via `FORMICAND_AGENT_LINK_PORT`) and rely on **MagicDNS** hostnames in pairing codes.
-> - Enable **MagicDNS** in your Tailscale admin console and keep **Use Tailscale DNS** enabled on both devices logged into the same tailnet; otherwise pairing cannot fill in or resolve the hostname automatically and you have to enter the host's Tailscale IP manually.
-
----
-
-## Architecture & Workflow
-
-### Workspaces & Multi-Agent Architecture
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/architecture-en-dark.svg">
-    <img src="docs/assets/diagrams/architecture-en-light.svg" alt="Formicand workspaces and multi-agent architecture (Excalidraw)" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-en-dark.webp">
+    <img src="docs/assets/screenshots/workspace-en.png" width="100%" alt="Main explains offline search in the Atlas sample project. The panel shows the independent reviewer, completion criteria and changed files.">
   </picture>
 </p>
-
-<p align="right">
-  <sub>Editable Excalidraw source: <a href="docs/assets/diagrams/architecture-en.excalidraw">architecture-en.excalidraw</a></sub>
-</p>
-
-### First Scenario: Personal Coding Agent Team Workloop
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/delivery-workflow-en-dark.svg">
-    <img src="docs/assets/diagrams/delivery-workflow-en-light.svg" alt="Formicand personal coding agent team workloop (Excalidraw)" width="100%">
-  </picture>
-</p>
-
-<p align="right">
-  <sub>Editable Excalidraw source: <a href="docs/assets/diagrams/delivery-workflow-en.excalidraw">delivery-workflow-en.excalidraw</a></sub>
-</p>
-
----
 
 ## Getting started
 
 ### Install
 
-Download installers from [GitHub Releases](https://github.com/suntianc/formicand/releases). All are betas: an Apple Silicon DMG for macOS 14+ (bundling both `Formicand.app` and `Formicand Queen.app`), a Windows x64 setup (letting you select Formicand and/or Formicand Agent), and an experimental Linux x64 AppImage (plus a rootless [install script](scripts/agent-install.sh) for Linux personal Agent).
+Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand/releases). **Formicand** is all you need for project work. Install [Formicand Queen](#formicand-queen) on the computer where you want your personal assistant to run. Upgrading an existing installation? See [updates and backup](#updates-and-data).
 
-To let Agents work with your signed-in Chrome or Edge pages, install the Formicand browser extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) (supported with the macOS and Windows desktop apps).
-
-You can also run from source, which requires **Node.js ≥ 22.19.0**, **npm** and **Git**. To package for each platform yourself, see the [desktop packaging guide](docs/development.md#打包和发布).
-
-```sh
-git clone https://github.com/suntianc/formicand.git
-cd formicand
-npm ci
-
-npm run desktop   # Desktop App (development mode)
-```
-
-> [!NOTE]
->
-> - **macOS DMG**: Open the DMG and drag the App into Applications. Release builds are signed with the Formicand release certificate and not notarized; allow first launch under **System Settings → Privacy & Security** as [Apple describes](https://support.apple.com/102445). Later updates install from inside the App. A DMG you build with `npm run desktop:dist` is ad-hoc signed and cannot update itself.
-> - **Windows installer**: Beta installers are unsigned. When SmartScreen reports an unknown publisher, choose **More info → Run anyway**.
-> - **Windows desktop client**: Closing the main window sends it to the system tray. Click the Formicand tray icon to restore, or right-click and select **Quit Formicand** to exit.
-
-### Connect a model
-
-On the welcome screen, choose **Go to settings** next to **Connect a model** to add a provider under **Settings → Models**. A new installation starts in ceramic white. Switch to dark or follow the system under **Settings → General**.
-
-1. Pick a preset provider and supply your **API key**. For other endpoints choose **Custom**, enter the API address and choose the format (`Chat Completions`, `Responses` or `Anthropic Messages`).
-2. Click **Add and fetch models** and tick the models you use (or add model IDs manually if the provider does not list them).
-3. Open the provider and click **Check** to confirm streaming and tool calls work (spends a small amount of quota).
-
-The service must support streaming and tool calls in the chosen format. Full options are under [Configuration](#configuration).
-
-### First task
-
-1. Create an empty folder, for example `formicand-quickstart`.
-2. Next to **Projects** in the sidebar click `+`, name it and choose that folder.
-3. Next to the project title click `+` for a new conversation and send:
-
-   > Create hello.txt in the current project, write "Hello, Formicand." into it, then read the file back and confirm the contents.
-
-When finished, the folder will contain `hello.txt`.
+| Platform                  | Installation                                                                                                                                    |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 14+ · Apple Silicon | Open the DMG and drag `Formicand.app` to Applications. To run Queen locally, drag `Formicand Queen.app` there too.                              |
+| Windows 10 / 11 · x64     | Run the installer ending in `-win-x64-setup.exe`. Select **Formicand Agent** to include Queen.                                                  |
+| Linux · x64               | Put the experimental AppImage in a writable folder, mark it executable and open it. Queen uses a [separate installer](#install-queen-on-linux). |
 
 <details>
-<summary><strong>Updates, data &amp; backup, and troubleshooting</strong></summary>
+<summary>Prompts on first launch</summary>
 
-### Update
-
-- **In-app updates**: Installed macOS (in Applications), Windows setup and Linux AppImage builds automatically check GitHub Releases (including prereleases) and download in the background, installing on restart or quit once no task is running. Toggle checks/downloads under **Settings → About**.
-- **From source**: Run `node scripts/update-source.mjs . desktop` in the checkout.
-
-### Data and backup
-
-| What                                 | Where                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------ |
-| Configuration, keys, tasks, sessions | `~/.formicand/` (`FORMICAND_HOME` overrides); Queen uses `~/.formicand-agent/` |
-| Project files                        | The project folder you chose; Formicand edits it in place                      |
-
-Back up both the data directory and project folders; the project ledger supports `npm run data -- backup` / `restore` (see [Project data](#project-data)). Do not delete the data directory to troubleshoot.
-
-### Troubleshooting
-
-| Symptom                                | Fix                                                                                             |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `node` missing or below 22.19          | Install Node.js ≥ 22.19.0 and reopen your terminal                                              |
-| Save stays on "Saving"                 | Answer the system keychain prompt; if dismissed, click **Save** again                           |
-| Connection returns 401 / 403 / 404     | Verify API key, model ID and format; omit trailing `/responses` or `/chat/completions` from URL |
-| Config file changes do not take effect | Check `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY` env vars (env vars win)    |
+- **macOS** beta builds use the project's own signing certificate and lack Apple notarization. If macOS blocks the app, verify the source and app name, then follow [Apple's instructions](https://support.apple.com/en-us/102445) in System Settings → Privacy & Security.
+- **Windows** beta builds are unsigned. If SmartScreen shows “Unknown publisher,” verify the source and checksum against the release page. Closing the window minimizes the app to the system tray. Click the icon to restore it or right-click to quit.
 
 </details>
 
----
+### Connect a model
+
+1. On the welcome screen, choose **Open settings** next to **Connect model**, or go to **Settings → Models → Add provider**.
+2. Choose a provider and enter an API key if needed. For a local model or another compatible service, choose **Custom** and enter the endpoint and API format.
+3. Select **Add and fetch models**, pick a model that supports **streaming and tool calls**, then choose **Add models**. If the list is empty, choose **Add manually** in the provider details and enter a model ID.
+4. Select **Check** in the provider details. Look for “Connection OK · tool calls work.” The check sends a real request to the first model in the list and may incur a small charge. You can [assign different models to each role](#configuration).
+
+### First task
+
+You can start chatting as soon as you connect a model. To work with files, select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. Project agents and skills can run scripts, so grant trust only if you know their source.
+
+Select `+` next to the project name to start a session. A useful first task is to ask Main to show you around.
+
+> Look through the project root. Find the entry points and startup commands, and show me how you identified them. Leave the files unchanged.
+
+Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Main how to use Formicand, for example, “Where can I see what changed?”
+
+## From a draft to delivery
+
+In a Git project, you can try an idea before deciding to merge it. Here’s how one conversation might unfold in the Atlas example above.
+
+| Goal        | What to ask                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Try an idea | “Let people search saved places offline. Show me the diff before committing.”                                             |
+| Refine it   | “Add city search, compare response times and generate an HTML report.”                                                    |
+| Deliver it  | “Use this version. Have it reviewed independently, then merge into the local target branch once checks pass. Don’t push.” |
+
+By default, a trial change (Direct) gets its own Git worktree. Follow-ups in that session reuse it, and the conversation shows the cumulative diff. Main can carry the draft into development when you’re ready. You can also ask for delivery from the start.
+
+### Requirement progress
+
+Open **Requirement progress** on the right to follow **Recorded → Develop → Review → Merge → Delivery**. A draft stays in the conversation until you take it into development.
+
+- **Development.** Main works against the completion criteria, runs checks and can delegate parts of the work to an Executor.
+- **Review.** Main can check routine changes. A read-only Reviewer examines the full change if you request independent review or it touches paths your project lists for review in `AGENTS.md`. After revisions, the latest review applies.
+- **Merge and delivery.** Formicand checks the change against the target branch before merging and records delivery afterward. To trace a file, ask Main “Which requirement last changed `search.ts`?”
+
+Switch to **Observe** to see active tasks and questions waiting for you across projects. Open a requirement to see previous development and merge records.
+
+## File preview
+
+Open **Files** at the top of a conversation to find attachments, deliverables, project files and changes by name or path. You can also open files directly from a message or preview an attachment before sending it. This sample HTML report compares the same offline search change using illustrative data.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/files-en-dark.webp">
+    <img src="docs/assets/screenshots/files-en.png" width="100%" alt="The collapsed sidebar floats inside the conversation pane, with the ant drag handle visible below it. The HTML benchmark report appears beside the search code.">
+  </picture>
+</p>
+
+- **Read and search.** Drag the divider to resize the reader, or double-click to reset it. Use `⌘F` or `Ctrl+F` to find text. Returning to a file restores your reading position. In narrow windows, press `Esc` to return to the conversation.
+- **Preview and source.** Switch between the rendered view and source for Markdown, static HTML, CSV, TSV and Mermaid. HTML keeps embedded styles and blocks scripts and external resources. Markdown links show site icons.
+- **Documents and images.** Preview images, PDFs, text, code, single-column Word documents (`.docx`) and read-only Excel sheets (`.xlsx`). PowerPoint (`.pptx`) previews show extracted text. Word and Excel files over 20 MiB or those that fail to render fall back to extracted text or a download. Hold `⌘` or `Ctrl` while clicking a file link to open it in the system default app.
+
+## Formicand Queen
+
+Run Queen on a computer you leave on. Connect from another computer to continue the same conversation with the same memory, models and tools. For example, ask Queen to plot latency from a log, then drag the slider to compare alert thresholds.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/queen-en.png">
+    <img src="docs/assets/screenshots/queen-en-light.webp" width="100%" alt="Queen plots sample search latency in orange. A slider adjusts the threshold and a follow-up button explores peak hours.">
+  </picture>
+</p>
+
+### Connect on this computer
+
+1. Start Queen and open Formicand under the same operating system account. In the sidebar, select **Connect Queen → Queen on this computer → Connect**. Local connections need neither a pairing code nor Tailscale.
+2. Go to **Settings → Queen → Models**. Choose a provider and model, select **Test connection**, then **Save**. Queen has its own model settings.
+3. Open Queen in the sidebar and check the model beside the input box. Drop in a file, paste a screenshot or ask Queen to read a webpage. Expand the source icons under a web answer to open the original pages.
+
+### Connect from another computer
+
+Join both computers to the same Tailscale network. Open the pairing window on the Queen host or run `formicand-agent pair`. On the other computer, select **Connect Queen** and **Use a pairing code for another computer**. Paste the complete code and select **Pair**. Compare the host fingerprints across the two screens, then the device fingerprints. Confirm the request on the host.
+
+A code expires after five minutes and works once. The connection is end-to-end encrypted. Revoke access in **Settings → Queen → Devices**. Queen listens on port `47821` by default. Set `FORMICAND_AGENT_LINK_PORT` on the host to change it. Pairing codes prefer a Tailscale IPv4 address. Check MagicDNS only if the code uses a hostname that fails to resolve.
+
+**Queen works with files, runs commands, browses and calls models on its host.** For example, `localhost` in a model endpoint refers to that computer. Attachments start uploading when selected. Each message accepts up to 10 files of up to 20 MiB each.
+
+### Install Queen on Linux
+
+Run the [installer](scripts/agent-install.sh) as your regular user on the Linux host. It looks for a published build matching the host architecture (x64 or arm64), verifies the download and registers a `systemd` user service without root access.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/agent-install.sh | sh
+```
+
+Run `formicand-agent status` to check the service. Without a `systemd` user service, run `formicand-agent serve` and keep the process running.
+
+On a headless host, run `formicand-agent pair` and leave the terminal open to confirm the request. To operate Linux desktop windows, Queen also needs a graphical session and `computer-use-linux` on `PATH`.
 
 ## Configuration
 
-Most settings live in desktop **Settings**. Secrets stay local (model/search keys in `0600` `credentials.json`; desktop session tokens encrypted via the system keychain) and are never echoed back.
-
 ### Models and roles
 
-- **Settings → Models**: Manage preset or custom providers (`openai-responses`, `openai-completions`, or `anthropic-messages`; bare domains append `/v1` except Anthropic). Reasoning levels follow the provider list and [models.dev](https://models.dev).
-- **Settings → Agents**: Three built-in roles whose model, reasoning effort, skills, MCP servers and extra prompts can be overridden globally or per project:
+The workspace supports Chat Completions, Responses and Anthropic Messages. For a local model, start its server and make sure the computer running the backend can reach it.
 
-| Agent    | With no model chosen                          | Default skills                                                                                             | Default MCP          |
-| -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- |
-| Main     | The first model of the first enabled provider | Everything                                                                                                 | Every enabled server |
-| Executor | Same as Main                                  | `implement`, `tdd`, `diagnosing-bugs`, `code-review`, `domain-modeling`, `codebase-design`, `computer-use` | None                 |
-| Reviewer | Same as Main                                  | `code-review`, `domain-modeling`, `codebase-design`, `computer-use`                                        | None                 |
-
-- **Dynamic extensions & when changes apply**: Ask Main in chat to install/remove skills or add/remove MCP servers via confirmation cards (MCP secrets go straight from the card to the service without entering chat). Model/reasoning changes apply on the next turn; skill/MCP/memory changes apply on a new session, after 5 min idle, or via `/reload` while preserving prompt caching.
-- **Utility model & general settings**: Under **Settings → General**, pick a cheaper utility model for handoff summaries and titles, switch UI language (简体中文 / English) and choose appearance.
+| What to change                                        | Where to change it                                                                                                    |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Model and reasoning effort for this session           | Click the model beside the input box or type `/model`. The next turn uses your selection. Other sessions keep theirs. |
+| Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                     |
+| Automatic titles and context summaries                | Choose utility models in **Settings → General**. Both follow the conversation model by default.                       |
+| Appearance and language                               | In **Settings → General**, choose light, dark or system appearance and switch between English and Simplified Chinese. |
 
 <details>
-<summary><strong>Advanced configuration: config file, project data, network &amp; run limits</strong></summary>
+<summary>Role defaults, skills and MCP</summary>
+
+Without a model assignment, Main uses the first model of the first enabled provider. Executor and Reviewer follow Main. New sessions prefer the most recent manual selection if it is still available.
+
+Main starts with all skills and enabled MCP services. The built-in subagents start with the `domain-modeling`, `codebase-design` and `computer-use` skills and no MCP services. In the workspace, only Main can operate the browser and desktop.
+
+Ask Main or Queen to add or remove skills and MCP services. Check the source and action in the approval card, and enter secrets in the dedicated fields. To reload skills, MCP and memory in the current workspace session, send `/reload` on its own.
+
+</details>
+
+<details>
+<summary>Configuration files, environment variables and networking</summary>
 
 ### Configuration file
 
-The standalone backend loads the first existing file (no merging), with environment variables taking precedence. See [config.example.json](config.example.json):
+The desktop-managed backend uses `~/.formicand/model-config.json` by default. A standalone backend uses `FORMICAND_CONFIG` if set. Otherwise it reads the first file it finds, checking `.formicand/config.json` and `config.json` in the launch directory, then `config.json` in the data directory. See [config.example.json](config.example.json).
 
-1. `FORMICAND_CONFIG`
-2. `.formicand/config.json` or `config.json` in the start directory
-3. `~/.formicand/config.json` (or `FORMICAND_HOME/config.json`)
+| Use                  | Fields or environment variables                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| Data, tasks and port | `FORMICAND_HOME`, `FORMICAND_WORKSPACE`, `FORMICAND_UI_PORT`                                  |
+| Model and key        | `FORMICAND_API_BASE`, `FORMICAND_MODEL`, `FORMICAND_API_KEY`                                  |
+| API format           | Set `FORMICAND_MODEL_API` to `openai-completions`, `openai-responses` or `anthropic-messages` |
+| Token limits         | `contextWindow`, `mainMaxTokens`, `subagentMaxTokens`                                         |
+| Time limits          | `mainIdleTimeoutMs` defaults to 300000 ms and `commandTimeoutMs` to 1800000 ms                |
 
-Common fields: `baseUrl`, `model`, `apiKey`, `api`, `supportsImages`, `reasoningEffort`, `supportsReasoningEffort`, `contextWindow` (default `256000`), `mainMaxTokens` / `subagentMaxTokens` (default `8192`), `modelProviders`, `roleModels`, `utilityModel`.
+Web search uses [Exa MCP](https://exa.ai/docs/get-started/exa-mcp) by default. Supply a key with `webSearch.exaApiKey` or `FORMICAND_EXA_API_KEY`. Set `webSearch.provider` to `off` or use `FORMICAND_WEB_TOOLS=0` to disable it. The environment variables `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` override `httpProxy`, `httpsProxy` and `noProxy` respectively. Loopback traffic bypasses the proxy.
+
+External Main sessions are disabled by default. For example, `"mainCapacity": { "resident": 2, "continuation": 1 }` reserves two resident slots and one continuation slot. Each pool accepts up to 32 slots. Additional requests queue.
+
+</details>
+
+## Updates and data
+
+### Update
+
+Go to **Settings → General → About** to check for updates or adjust automatic checks and downloads. macOS release builds, installed Windows builds and Linux AppImages can update from GitHub Releases, including prereleases. On macOS, run the copy in Applications. Wait for tasks to finish before restarting. Update Queen separately in **Settings → Queen → Version**.
+
+### Data and backup
+
+Installing over an existing copy normally reuses its data. Before upgrading or moving computers, finish active tasks, stop processes writing to the data and back up each location. Include any custom directories and external databases.
+
+| Contents                                                             | Default location                        |
+| -------------------------------------------------------------------- | --------------------------------------- |
+| Workspace settings, conversations, attachments, memory and worktrees | `~/.formicand/`                         |
+| Queen conversations, devices, memory and settings                    | `~/.formicand-agent/` on the Queen host |
+| Source code and project files                                        | The folder you selected or cloned into  |
+
+The main app stores model and search keys in plaintext in `credentials.json` on the backend computer. File permissions restrict access. Protect your backups accordingly. You may need to re-enter keys held in the operating system’s credential store on a new computer.
+
+**Upgrading from beta.1 to beta.2** keeps unmerged worktrees. If individual tasks were still under review, submit the full change for a new review. If you installed an earlier test build with the same version number, install this build manually. See the [beta.2 upgrade notes](docs/releases/0.1.0-beta.2.md#升级前) (Chinese).
+
+<details>
+<summary>Archive a project, delete it or keep a draft</summary>
+
+Archiving hides the project and its conversations. Add the original folder again to restore them. Restore individually archived conversations in **Settings → Archived conversations**.
+
+**Deleting a project permanently removes its conversations, requirement records, development worktrees and project memory.** Files in the original project folder stay in place. When deleting a conversation or project, you can keep undelivered drafts and find them later in **Settings → General → Manage drafts**.
+
+</details>
 
 ### Project data
 
-Projects, requirement ledger, board and merge records use local SQLite (`runtime/project-data.sqlite`) by default, and also support PostgreSQL or a shared authority backend (engine is fixed at startup and fails loudly on errors):
+Formicand stores project, requirement, review and merge records in `~/.formicand/runtime/project-data.sqlite` by default. You can also use PostgreSQL or a shared backend. Task files, conversation contents and worktrees stay on the computer that runs the task. See the [data layout](docs/development.md#数据布局) (Chinese).
+
+<details>
+<summary>Shared project data, backup and restore from a source checkout</summary>
+
+The backend selects its storage engine at startup. Set `FORMICAND_PROJECT_DATA_ENGINE` to `sqlite` or `postgres`. This example connects to PostgreSQL.
 
 ```json
 {
@@ -276,89 +230,73 @@ Projects, requirement ledger, board and merge records use local SQLite (`runtime
 }
 ```
 
-Multiple backends can share one dataset via `"projectData": { "authority": { "url": "http://127.0.0.1:3880", "token": "<local credential>" } }`. Backup and restore (stop backends writing to that directory before restoring):
+To share project records across backends, configure `url` and `token` under `projectData.authority`. Run backups and restores on the backend that owns the data.
+
+The following command backs up the project ledger only. In a built Formicand checkout, use the target backend’s startup configuration. Run `npm run data -- paths` to confirm the configuration and directories, then choose an unused backup filename.
 
 ```sh
 npm run data -- backup --to ~/backups/project-data.json
+```
+
+**Restoring replaces the ledger for all projects in the target database. Changes made since the snapshot will be lost.** Check the snapshot, database engine and schema version. Stop all backends writing to that database and take a separate backup of its current state before running the restore.
+
+```sh
 npm run data -- restore --from ~/backups/project-data.json
 ```
 
-In the sidebar project menu, **Archive project** hides it until re-added; **Delete project** stops running sessions and removes local conversations, requirement worktrees (`formicand/` branches) and project memory without touching files in your project folder.
-
-### Web search, network proxy & external capacity
-
-- **Web search**: Defaults to the [official Exa MCP](https://exa.ai/docs/get-started/exa-mcp). Disable via `"webSearch": { "provider": "off" }` or `FORMICAND_WEB_TOOLS=0`; supply your own key via `webSearch.exaApiKey` or `FORMICAND_EXA_API_KEY`.
-- **Network proxy**: Supports `httpProxy` / `httpsProxy` / `noProxy` and `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` (env vars win; loopback always bypasses).
-- **External Main capacity**: `mainCapacity: { "resident": 2, "continuation": 1 }` (closed by default; max 32 each, excess requests queue).
-
-### Run limits & common environment variables
-
-| Field / Variable                                               | Meaning & Default                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `mainIdleTimeoutMs` / `commandTimeoutMs`                       | Main idle exit `300000` ms (5 min); command timeout `1800000` ms (30 min) |
-| `FORMICAND_HOME` / `FORMICAND_CONFIG` / `FORMICAND_WORKSPACE`  | Data directory, config file and task workspace paths                      |
-| `FORMICAND_API_BASE` / `FORMICAND_MODEL` / `FORMICAND_API_KEY` | Override API address, model ID and key (`FORMICAND_MODEL_API` for format) |
-| `FORMICAND_UI_PORT` / `FORMICAND_PROJECT_DATA_ENGINE`          | Local backend port; project data engine (`sqlite` or `postgres`)          |
-
 </details>
-
----
 
 ## Built-in capabilities
 
-Main keeps core tools always on and loads specialized tool groups on demand (`enable_tools`). Browser, native window and CUA script tools belong to Main alone and are never inherited by Subagents:
+Main can read and edit files, run commands, inspect and crop images, search conversation history, use personal and project memory, and load tools on demand. Subagents run in separate processes and can ask Main or one another questions.
 
-| Area                      | Highlights                                                                                                                                                                                                                                |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Files, shell & images** | Read/write/edit files, cross-platform shell (including PowerShell on Windows), local image inspection & cropping (`read_image`, `crop_image`)                                                                                             |
-| **Subagents & delivery**  | Isolated Subagent processes (with Q&A & peer messaging), requirement ledger & board, `git worktree` development/review/merge, artifact delivery & background jobs                                                                         |
-| **Memory & extensions**   | User & project-scoped long-term memory, cross-session history search, on-demand skills, custom Agents, MCP servers & web search                                                                                                           |
-| **Browser automation**    | Isolated per-task Chromium (no user cookies), or signed-in Chrome/Edge background tab groups via the [Chrome Web Store extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif) on macOS & Windows |
-| **Desktop & CUA scripts** | Native macOS 14+ and Windows 10/11 window observation & background input; `cua_script` runs multi-step browser/window sequences in an isolated QuickJS sandbox                                                                            |
+- **Browser.** Use isolated Chromium for a fresh session. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). The working tab uses your account, so actions such as sending a message take effect there.
+- **Desktop.** Main can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-on-linux).
 
-> [!IMPORTANT]
-> **Safety and reliability rules**: Look before acting (every action binds to the latest observation); verify state read-only after an interruption before repeating state-changing actions; page and screenshot content is data and never widens permissions.
-
-For full browser, native window, CUA script and interruption-recovery documentation — which also ships with the desktop package for the bundled `computer-use` skill — see the [CUA guide](docs/en/README.md#built-in-capabilities).
-
----
+The [built-in capabilities guide](docs/en/README.md#built-in-capabilities) covers [browsers](docs/en/README.md#browser), [native windows and permissions](docs/en/README.md#native-windows), [QuickJS scripts](docs/en/README.md#cua-scripts) and [recovery after interruption](docs/en/README.md#resuming-after-an-interruption).
 
 ## Development
 
-- [AGENTS.md](AGENTS.md) (English: [AGENTS.en.md](AGENTS.en.md)): repository layout, code rules, document registry and common commands.
-- [Development guide](docs/development.md): environment, code map, architecture, data layout, backend API, change workflow, checks, packaging and releases (Chinese).
-- [Testing](docs/testing.md): test layers, writing tests, platform checks and release acceptance (Chinese).
-- [Contributing](CONTRIBUTING.en.md) (中文: [CONTRIBUTING.md](CONTRIBUTING.md)): completion criteria, code and interface rules, PRs, review and releases.
-- [Product glossary](GLOSSARY.md) (Chinese) · [Pitfalls](docs/pitfalls/README.md) (Chinese)
-- Local docs site preview: `cd docs/site && npm ci && npm run preview`
+To run from source, install Node.js 22.19.0 or later, npm and Git.
+
+```sh
+git clone https://github.com/suntianc/formicand.git
+cd formicand
+npm ci
+npm run desktop
+```
+
+Update a source installation with `node scripts/update-source.mjs . desktop`. Local macOS builds from `npm run desktop:dist` use ad-hoc signing and require manual updates.
+
+### Architecture & Workflow
+
+The desktop client talks to a local backend over HTTP and SSE. The backend manages sessions, queues and recovery. Main coordinates Executors and Reviewers. Queen runs in its own process with a separate data directory. Both apps share code for models, tools and sessions. See [architecture](docs/development.md#架构) and [delivery](docs/development.md#需求交付流程) (Chinese).
+
+[Developer guide](AGENTS.en.md) · [Contributing](CONTRIBUTING.en.md) · [Code map](docs/development.md#代码地图) · [Testing](docs/testing.md) · [Packaging and releases](docs/development.md#打包和发布)
 
 ## Documentation
 
-- [Documentation index](docs/README.md) · [English docs](docs/en/README.md) · [README hero project](docs/hero/README.md)
-- [Evaluation](scripts/eval/README.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Decision history](docs/adr-history.md)
+[English docs](docs/en/README.md) · [中文文档](docs/README.md) · [Glossary](GLOSSARY.md) · [Evaluation](scripts/eval/README.md) · [README banner](docs/hero/README.md) · [Report an issue](https://github.com/suntianc/formicand/issues/new/choose)
 
-Report bugs and ideas in [GitHub Issues](https://github.com/suntianc/formicand/issues).
+Preview the documentation site locally with `cd docs/site && npm ci && npm run preview`.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). This covers the Windows installer and the `Formicand.exe` it installs, built by [GitHub Actions](.github/workflows/release-mac.yml) from this repository. The macOS App is signed with the project's own release certificate.
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- Committers and reviewers: [suntianc](https://github.com/suntianc)
-- Approvers: [suntianc](https://github.com/suntianc)
+The Windows signing process covers the installer and `Formicand.exe`. The release page identifies unsigned beta builds. macOS release builds use the project’s own certificate. [GitHub Actions](.github/workflows/release-mac.yml) builds the packages from this repository.
 
-Every change to this repository, including its build scripts and workflows, is made or reviewed by a committer. Each release is signed only after an approver checks that it was built from the tagged source.
+[suntianc](https://github.com/suntianc) serves as committer, reviewer and signing approver. A committer makes or reviews every change, including changes to build scripts and workflows. Before signing, the approver checks that the build came from the tagged source.
 
-**Privacy.** Formicand collects no telemetry. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with these exceptions:
+### Privacy
 
-- Conversations, attachments and tool results go only to the model providers and web search services you configure.
-- The installed App checks this repository's GitHub releases for updates and, on Windows, Linux and macOS, downloads them from there.
-- The backend refreshes the public [models.dev](https://models.dev) model catalog at most once a day.
-- On Linux, the spell checker built into Electron downloads its dictionaries from Google's servers; Windows and macOS use the system spell checker.
+Formicand collects no telemetry. Apart from the requests listed below, the program sends information to other networked systems only when the user or the person installing or operating it explicitly asks it to.
 
-The Chrome extension's data use is described in its [privacy policy](docs/browser-extension-privacy.md).
+- Your model provider receives the conversation, attachments or tool results needed for the task. Search, web visits and link previews can contact search services and destination sites, including requests for page titles and icons.
+- Remote Queen sessions send messages and selected attachments to the paired host. See the [privacy policy for the browser extension](docs/browser-extension-privacy.md).
+- Installed builds check for and download updates from GitHub Releases. The backend refreshes model information from [models.dev](https://models.dev) at most once a day.
+- On Linux, Electron’s spell checker downloads dictionaries from Google. Windows and macOS use the system spell checker.
 
 ## Credits and license
 
-This project started as a fork of [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS) and has since been substantially reworked. Thanks to the original CoworkOS contributors.
-
-Original code is licensed under [MIT](LICENSE); third-party exceptions are listed in [Third-party software](THIRD_PARTY_NOTICES.md).
+Formicand started as a fork of [RUC-NLPIR/CoworkOS](https://github.com/RUC-NLPIR/CoworkOS). Thanks to the original contributors. Formicand’s own code is available under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for other licenses and exceptions.
