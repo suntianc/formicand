@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { readdir } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { basename, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { containedDirectory, containedFile, pathParts, UnsafePath } from "./contained-path.js";
 
 const run = promisify(execFile);
 
@@ -17,6 +18,54 @@ const SKIPPED_FOLDERS = new Set([
   "target",
   ".venv"
 ]);
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const PAGE_SIZE = 30;
+
+// Keep the browser's sorted view for the lifetime of the same immutable Git/walk listing.
+// Do not reorder the shared listing used by mentions and reference resolution.
+const listings = new WeakMap<readonly string[], readonly string[]>();
+function browsePaths(files: readonly string[]) {
+  const cached = listings.get(files);
+  if (cached) return cached;
+  const paths = files
+    .filter((path) => {
+      try {
+        return (
+          path.length <= 4096 && !pathParts(path).some((part) => part === ".git" || part === ".formicand")
+        );
+      } catch (error) {
+        if (error instanceof UnsafePath) return false;
+        throw error;
+      }
+    })
+    .sort(byName.compare);
+  listings.set(files, paths);
+  return paths;
+}
+
+/** Browse one level of the existing project index, or search names and paths across the project. */
+export function projectFilePage(files: readonly string[], folder: string, query: string, offset: number) {
+  const term = query.trim().toLowerCase();
+  const prefix = folder ? folder + "/" : "";
+  const directories = new Map<string, number>();
+  const paths: string[] = [];
+  for (const path of browsePaths(files)) {
+    if (term ? !path.toLowerCase().includes(term) : !path.startsWith(prefix)) continue;
+    const slash = term ? -1 : path.indexOf("/", prefix.length);
+    if (slash < 0) paths.push(path);
+    else {
+      const name = path.slice(0, slash);
+      directories.set(name, (directories.get(name) ?? 0) + 1);
+    }
+  }
+  const total = directories.size + paths.length;
+  const start = Math.min(offset, total);
+  const rows = [...Array.from(directories.keys()).sort(byName.compare), ...paths]
+    .slice(start, start + PAGE_SIZE)
+    .map((path) => ({ path, count: directories.get(path) }));
+  return { rows, total, offset: start, pageSize: PAGE_SIZE, limited: files.length >= FILE_LIMIT };
+}
 
 /** Subsequence match: lower is better, undefined when the letters are not all there in order. */
 export function fuzzyScore(path: string, query: string): number | undefined {
@@ -63,6 +112,7 @@ export function createProjectFileIndex() {
         throw error;
       }
       for (const entry of entries) {
+        if (files.length >= FILE_LIMIT) break;
         if (entry.isDirectory() && !SKIPPED_FOLDERS.has(entry.name)) queue.push(join(folder, entry.name));
         else if (entry.isFile()) files.push(relative(root, join(folder, entry.name)).split(sep).join("/"));
       }
@@ -95,8 +145,36 @@ export function createProjectFileIndex() {
     return listed;
   }
 
+  // Git also indexes links, submodules and tracked files missing from the worktree.
+  // Check only the visible page. Keeping unavailable rows preserves pagination.
+  async function browse(root: string, folder: string, query: string, offset: number) {
+    const page = projectFilePage(await files(root), folder, query, offset);
+    const base = await realpath(root);
+    const rows = await Promise.all(
+      page.rows.map(async (row) => {
+        try {
+          if (row.count !== undefined) {
+            await containedDirectory(base, pathParts(row.path));
+            return row;
+          }
+          const { stat } = await containedFile(base, row.path);
+          return { ...row, size: stat.size, mtimeMs: stat.mtimeMs };
+        } catch (error) {
+          if (
+            error instanceof UnsafePath ||
+            ["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")
+          )
+            return { path: row.path, unavailable: true };
+          throw error;
+        }
+      })
+    );
+    return { ...page, rows };
+  }
+
   return {
     files,
+    browse,
 
     /** Files whose path matches the query, best first. */
     async search(root: string, query: string, limit: number): Promise<string[]> {

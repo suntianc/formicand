@@ -3,7 +3,7 @@ import { ui } from "./ui/language.js";
 export const MAX_ATTACHMENT_BYTES = 128 * 1024;
 export const MAX_PROMPT_BYTES = 512 * 1024;
 const textExtensions =
-  /\.(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|xml|html|css|js|mjs|cjs|ts|tsx|jsx|py|sh|sql|log|ini|toml|tex|svg)$/i;
+  /\.(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|xml|html|htm|mmd|mermaid|css|js|mjs|cjs|ts|tsx|jsx|py|sh|sql|log|ini|toml|tex|svg)$/i;
 /** Accept complete UTF-8 documents only; never silently truncate or stringify binaries. */
 export async function readTextAttachments(files) {
   if (files.length > 3) throw new Error(ui("每条消息最多添加 3 个文件，请减少后重试"));

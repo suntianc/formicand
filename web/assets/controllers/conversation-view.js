@@ -53,6 +53,7 @@ export function createConversationView({
   edit,
   messageEdit,
   openArtifact,
+  openFiles,
   fork,
   resolveFile,
   loadToolDetail,
@@ -365,6 +366,20 @@ export function createConversationView({
     return task.taskId && state.detail?.messages?.length ? ui("你发送的内容和已有过程已保留。") : "";
   }
   function bindArtifactLinks(roots) {
+    if (openFiles)
+      for (const list of queryInRoots(roots, ".reference-list")) {
+        if (
+          list.nextElementSibling?.hasAttribute("data-all-files") ||
+          list.querySelectorAll("[data-file-ref],[data-message-artifact]").length < 2
+        )
+          continue;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.allFiles = "";
+        button.innerHTML = `${icon("folder")}${ui("全部文件")}${icon("chevron-right")}`;
+        button.addEventListener("click", () => openFiles(""));
+        list.after(button);
+      }
     queryInRoots(roots, "[data-message-artifact]").forEach((link) => {
       if (boundNodes.has(link)) return;
       boundNodes.add(link);
@@ -381,7 +396,10 @@ export function createConversationView({
             (artifact) => artifact.taskId === taskId && artifact.relativePath === path
           )
         )
-          openArtifact?.(path, { inApp: event.metaKey || event.ctrlKey });
+          openArtifact?.(path, {
+            inApp: event.metaKey || event.ctrlKey,
+            line: Number(link.dataset.fileLine) || undefined
+          });
       });
     });
   }

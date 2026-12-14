@@ -9,7 +9,8 @@ import { installAttachmentPreview } from "./attachment-preview.js";
 export function createComposerAttachments({
   $,
   state,
-  api,
+  openUpload,
+  onFilesChanged,
   upload,
   mediaUrl,
   session,
@@ -32,6 +33,7 @@ export function createComposerAttachments({
     strip.querySelectorAll("[data-remove-attachment]").forEach((node) =>
       node.addEventListener("click", () => {
         state.attachments.splice(Number(node.dataset.removeAttachment), 1);
+        onFilesChanged();
         renderAttachments();
         const remaining = strip.querySelectorAll("[data-remove-attachment]");
         (
@@ -46,18 +48,20 @@ export function createComposerAttachments({
 
   function clearAttachments() {
     state.attachments = [];
+    onFilesChanged();
     const input = $("#file-input");
     if (input) input.value = "";
     renderAttachments();
   }
 
-  const attachmentPreview = installAttachmentPreview({ api, mediaUrl });
+  const attachmentPreview = installAttachmentPreview({ openUpload, mediaUrl });
   const fileUpload = createFileUpload({
     upload: (file, options) => upload(file, options),
     getDraftIdentity: () => session().shownDraftIdentity,
     getFiles: () => state.attachments,
     setFiles: (files) => {
       state.attachments = files;
+      onFilesChanged();
       renderAttachments();
       session().save();
       updateSendButton();

@@ -188,15 +188,14 @@ test("attachment previews retain file content and styled page controls at deskto
     await page.locator("#file-input").setInputFiles({
       name: "一份标题比较长的预览资料.txt",
       mimeType: "text/plain",
-      buffer: Buffer.from("预览正文\n保留原文件内容。")
+      buffer: Buffer.from(Array.from({ length: 520 }, (_, i) => `第 ${i + 1} 行：预览正文`).join("\n"))
     });
     await expect(page.locator("#attachment-strip").locator("[data-upload-preview]").first()).toBeVisible();
-    let preview;
-    await page.route("**/api/uploads/*/preview?*", async (route) => {
-      const current = Number(new URL(route.request().url()).searchParams.get("page"));
-      if (current === 3) return route.fulfill({ status: 503, json: { error: "预览暂时不可用" } });
-      preview ??= await (await route.fetch()).json();
-      return route.fulfill({ json: { ...preview, pages: 3, content: `第 ${current} 页：预览正文` } });
+    let failed = false;
+    await page.route("**/api/uploads/*/preview", async (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      return route.fulfill({ status: 503, json: { error: "预览暂时不可用" } });
     });
     for (const [width, theme] of [
       [1440, "light"],
@@ -206,21 +205,29 @@ test("attachment previews retain file content and styled page controls at deskto
       await page.emulateMedia({ colorScheme: theme });
       const trigger = page.locator("[data-upload-preview]");
       await trigger.click();
-      const dialog = page.getByRole("dialog", { name: "一份标题比较长的预览资料.txt", exact: true });
+      const dialog = page.locator("#artifact-drawer");
+      if (width === 1440) {
+        await expect(dialog.getByRole("alert")).toContainText("预览暂时不可用");
+        await expect(dialog.locator("a[download]")).toBeVisible();
+        await dialog.locator("[data-retry-artifact]").click();
+      }
+      await expect(dialog.locator(".drawer-content")).toContainText("第 1 行：预览正文");
       await contained(dialog, page);
-      await expect(dialog.locator("[data-preview-content]")).toContainText("第 1 页：预览正文");
-      await expect(dialog.locator("[data-previous-page]")).toBeDisabled();
-      await expect(dialog.locator("[data-next-page]")).toHaveCSS("font-size", "14px");
-      await expect(dialog.locator("[data-preview-close]")).toHaveCSS("width", "32px");
-      await expect(page.locator(".attachment-preview")).toHaveCSS("backdrop-filter", "none");
-      await expect(dialog.locator("[data-preview-download]")).toBeInViewport();
+      const previous = dialog.getByRole("button", { name: "上一页" });
+      const next = dialog.getByRole("button", { name: "下一页" });
+      await expect(previous).toBeDisabled();
+      await expect(next).toBeInViewport();
+      await expect(dialog.locator("[data-close-drawer]")).toBeInViewport();
+      await expect(dialog.locator("a[download]")).toBeInViewport();
       await page.screenshot({ path: info.outputPath(`attachment-${theme}-${width}.png`) });
-      await dialog.locator("[data-next-page]").click();
-      await expect(dialog.locator("[data-preview-content]")).toContainText("第 2 页：预览正文");
-      await expect(dialog.locator("[data-previous-page]")).toBeEnabled();
-      await dialog.locator("[data-next-page]").click();
-      await expect(dialog.getByRole("alert")).toContainText("可下载原文件查看");
-      await expect(dialog.locator("[data-preview-download]")).toBeVisible();
+      await next.click();
+      await expect(dialog.locator(".drawer-content")).toContainText("第 251 行：预览正文");
+      await expect(previous).toBeEnabled();
+      await next.click();
+      await expect(dialog.locator(".drawer-content")).toContainText("第 520 行：预览正文");
+      await expect(next).toBeDisabled();
+      await previous.click();
+      await previous.click();
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();

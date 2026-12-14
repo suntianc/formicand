@@ -179,11 +179,11 @@ test("the same screenshot pasted twice becomes two numbered one-line attachments
     // Anywhere on the chip opens the preview, not only its name.
     const icon = chips.first().locator(".attachment-chip-icon");
     await icon.click();
-    await expect(page.locator(".attachment-preview:not([hidden])")).toBeVisible();
+    await expect(page.locator("#artifact-drawer:not([hidden])")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.locator(".attachment-preview:not([hidden])")).toHaveCount(0);
+    await expect(page.locator("#artifact-drawer:not([hidden])")).toHaveCount(0);
     await chips.first().locator("small").click();
-    await expect(page.locator(".attachment-preview:not([hidden])")).toBeVisible();
+    await expect(page.locator("#artifact-drawer:not([hidden])")).toBeVisible();
     await page.keyboard.press("Escape");
     // Removing the first frees its number for the next paste.
     await chips.first().locator("[data-remove-attachment]").click();

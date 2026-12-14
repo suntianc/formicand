@@ -98,7 +98,7 @@ test("long criteria, changes and attachments fold, the phase reads as one line o
     await expect(folder).toContainText("reports");
     await expect(folder.locator(".rp-folder-count")).toHaveText("3");
     await folder.click();
-    const catalog = page.getByRole("dialog", { name: "交付物" });
+    const catalog = page.locator("#artifact-drawer .artifact-catalog");
     await expect(catalog.locator(".rp-attachment")).toHaveCount(3);
     const search = catalog.getByRole("searchbox");
     await expect(search).toBeFocused();
@@ -114,6 +114,7 @@ test("long criteria, changes and attachments fold, the phase reads as one line o
     await catalog.getByRole("button", { name: "上一级" }).click();
     await expect(catalog.locator(".rp-attachment")).toHaveCount(7);
     await expect(catalog.locator("[data-range]")).toHaveText("1 个文件夹，7 个文件");
+    await catalog.locator("summary").click();
     await catalog.getByRole("button", { name: "表格" }).click();
     await expect(catalog.locator(".rp-folder-count")).toHaveText("1 项");
     await catalog.locator(".rp-folder").click();

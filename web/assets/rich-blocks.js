@@ -321,7 +321,7 @@ export function tableBlock(table, rows, columns) {
 const CODE_EXTENSIONS =
   "ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|kts|swift|c|h|cc|cpp|cxx|hpp|cs|rb|php|sh|bash|zsh|fish|ps1|bats|sql|vue|svelte|css|scss|less|html|htm|xml|dart|lua|scala|zig|nim|graphql|proto|ex|exs|erl|hs|clj|pl";
 const OTHER_EXTENSIONS =
-  "json|jsonc|json5|md|mdx|markdown|rst|rtf|yml|yaml|toml|ini|txt|lock|svg|png|jpg|jpeg|gif|webp|bmp|ico|avif|heic|pdf|csv|tsv|xlsx|xls|docx|doc|pptx|zip|tar|gz|tgz|bz2|xz|7z|rar|ipynb|pen|diff|patch|mmd";
+  "json|jsonc|json5|md|mdx|markdown|rst|rtf|yml|yaml|toml|ini|txt|lock|svg|png|jpg|jpeg|gif|webp|bmp|ico|avif|heic|pdf|csv|tsv|xlsx|xls|docx|doc|pptx|zip|tar|gz|tgz|bz2|xz|7z|rar|ipynb|pen|diff|patch|mmd|mermaid";
 const SPECIAL_FILENAMES =
   "makefile|dockerfile(?:\\.[\\p{L}\\p{N}_-]+)?|rakefile|gemfile|procfile|\\.(?:gitignore|gitattributes|gitmodules|dockerignore|npmignore|prettierignore|eslintignore|editorconfig|npmrc|nvmrc|prettierrc|eslintrc|env(?:\\.[\\p{L}\\p{N}_-]+)?)";
 const LINE_SUFFIX = "(?::(\\d+)(?:[-:]\\d+)?|\\s*\\((?:line|行|第)\\s*(\\d+)\\s*行?\\))";
@@ -422,7 +422,7 @@ export function fileChip({ path, line }, { openable = false, label, link, title:
   const content = `${folder ? icon("folder", "file-icon") : fileIcon(path)}<span class="file-chip-name">${esc(name)}</span>${line ? `<span class="file-chip-line">:${line}</span>` : ""}`;
   const kind = ` data-file-kind="${folder ? "directory" : fileKind(path)}" data-file-detail="${esc(kindName)}"`;
   if (link)
-    return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${kind} title="${esc(title)}">${content}${icon("arrow-up-right", "file-chip-out")}</a>`;
+    return `<a class="file-chip" href="${esc(link.href)}" data-message-artifact="${esc(link.artifactPath)}" data-message-task="${esc(link.taskId)}"${line ? ` data-file-line="${Number(line)}"` : ""}${kind} title="${esc(title)}">${content}${icon("arrow-up-right", "file-chip-out")}</a>`;
   return openable
     ? `<button type="button" class="file-chip" data-file-ref="${esc(path)}"${line ? ` data-file-line="${line}"` : ""}${kind} title="${esc(ui`打开 ${title}`)}">${content}${icon("arrow-up-right", "file-chip-out")}</button>`
     : `<span class="file-chip"${kind} title="${esc(title)}">${content}</span>`;

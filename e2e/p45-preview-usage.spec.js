@@ -120,8 +120,10 @@ test("usage stays folded until asked, and diff and attachments preview inside th
     await expect(expanded).toHaveAttribute("aria-expanded", "true");
     await expect(drawer.locator(".drawer-change-main")).toHaveCount(1);
 
-    // A file row of the panel opens that file on its own diff, in its own tab.
-    await panel.locator('[data-open-file="summarize.sh"]').click();
+    // A file row in the change list opens that file on its own diff, in its own tab.
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-scope="changes"]').click();
+    await drawer.locator('[data-change="summarize.sh"]').click();
     const fileTab = drawer.locator('[data-drawer-tab="change:summarize.sh"]');
     await expect(fileTab).toHaveAttribute("aria-selected", "true");
     await expect(drawer.locator("[data-drawer-tab]")).toHaveCount(2);
@@ -134,13 +136,17 @@ test("usage stays folded until asked, and diff and attachments preview inside th
     await expect(drawer.locator(".drawer-line")).toHaveCount(0);
     // Opening the same file again selects its tab instead of adding another.
     await diffTab.click();
-    await panel.locator('[data-open-file="summarize.sh"]').click();
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-scope="changes"]').click();
+    await drawer.locator('[data-change="summarize.sh"]').click();
     await expect(fileTab).toHaveAttribute("aria-selected", "true");
     await expect(drawer.locator("[data-drawer-tab]")).toHaveCount(2);
 
     // An attachment gets a tab only once it is opened.
     await expect(drawer.locator('[data-drawer-file="验收记录.md"]')).toHaveCount(0);
-    await panel.locator('[data-artifact="验收记录.md"]').click();
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-scope="session"]').click();
+    await drawer.locator('[data-artifact="验收记录.md"]').click();
     await expect(drawer.locator('[data-drawer-file="验收记录.md"]')).toHaveAttribute("aria-selected", "true");
     await expect(drawer.locator(".drawer-content")).toContainText("三条完成标准通过。");
     await expect(drawer.getByRole("link", { name: "下载", exact: true })).toBeVisible();
@@ -204,17 +210,23 @@ test("a changed image opens in the image viewer, from its row and from the whole
     await page.locator("#output-pane-toggle").click();
     const panel = page.locator("[data-requirement-panel]");
     await panel.locator('[data-open-file="logo.png"]').click();
+    const inline = page.locator("#artifact-drawer .artifact-image img");
+    await expect(inline).toBeVisible();
+    await inline.click();
     const viewer = page.locator(".attachment-preview");
     await expect(viewer.locator("img")).toBeVisible();
     await expect.poll(() => viewer.locator("img").evaluate((image) => image.naturalWidth)).toBe(1);
-    await expect(page.locator("#artifact-drawer")).toBeHidden();
+    await expect(page.locator("#artifact-drawer")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(viewer).toBeHidden();
+    await expect(inline).toBeVisible();
+    await page.keyboard.press("Escape");
 
     // In the whole change the image row opens the same viewer.
     await panel.getByRole("button", { name: "查看 diff" }).click();
     const drawer = page.locator("#artifact-drawer");
     await drawer.locator('[data-change-select="logo.png"]').click();
+    await inline.click();
     await expect(viewer.locator("img")).toBeVisible();
   } finally {
     await dashboard.stop();

@@ -879,6 +879,19 @@
               <svg class="ui-icon" aria-hidden="true"><use href="#i-panel-right" /></svg>
               <span class="session-header-label" data-panel-toggle-label></span>
             </button>
+            <button
+              class="session-header-button"
+              id="files-pane-toggle"
+              type="button"
+              title="文件"
+              aria-label="文件"
+              aria-controls="artifact-drawer"
+              aria-expanded="false"
+              hidden
+            >
+              <svg class="ui-icon" aria-hidden="true"><use href="#i-folder" /></svg>
+              <span class="session-header-label">文件</span>
+            </button>
           </div>
         </header>
         <aside class="conversation-sidebar" id="conversation-sidebar" aria-label="工作与观测">
@@ -1354,7 +1367,7 @@
     <input
       id="file-input"
       type="file"
-      accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.sh,.sql,.log,.ini,.toml,.tex,.svg"
+      accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.htm,.mmd,.mermaid,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.sh,.sql,.log,.ini,.toml,.tex,.svg"
       multiple
       hidden
     />

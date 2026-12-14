@@ -5,7 +5,7 @@ import {
 } from "./fixtures/backend-credentials.mjs";
 import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,13 +48,16 @@ test(
       await writeFile(join(root, "secret.txt"), "outside");
       await mkdir(join(projectDirectory, "src", "hazard"), { recursive: true });
       await mkdir(join(projectDirectory, "docs"), { recursive: true });
-      await mkdir(join(projectDirectory, ".git"));
-      await writeFile(join(projectDirectory, ".git", "config"), "[core]\n");
+      const git = (...args) => execFileSync("git", args, { cwd: projectDirectory });
+      git("init", "-q");
       await writeFile(join(projectDirectory, "src", "hazard", "HazardQuery.kt"), "fun query() = 1\n");
       await writeFile(join(projectDirectory, "src", "Other.kt"), "class Other\n");
       await writeFile(join(projectDirectory, "docs", "说明 1.md"), "# 说明\n");
       await writeFile(join(projectDirectory, "blob.bin"), Buffer.from([1, 0, 2]));
       await symlink(join(root, "secret.txt"), join(projectDirectory, "linked.txt"));
+      await writeFile(join(projectDirectory, "deleted.md"), "removed from worktree");
+      git("add", "--force", "--", "linked.txt", "deleted.md", "docs", "src", "blob.bin");
+      await rm(join(projectDirectory, "deleted.md"));
       await symlink(join(root, "secret.txt"), join(artifacts, "escape.txt"));
       const config = join(root, "config.json");
       await writeFile(config, "{}");
@@ -153,6 +156,31 @@ test(
       assert.equal((await fixtureFetch(projectUrl("missing.kt"))).status, 404);
       for (const path of [".git/config", "linked.txt", "../secret.txt", "/etc/passwd"])
         assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
+      const list = `${base}/api/tasks/task/project-files`;
+      const rootPage = await (await fixtureFetch(list)).json();
+      assert.equal(rootPage.total, 5);
+      assert.deepEqual(rootPage.rows.slice(0, 2), [
+        { path: "docs", count: 1 },
+        { path: "src", count: 2 }
+      ]);
+      assert.equal(rootPage.rows[2].path, "blob.bin");
+      assert.equal(rootPage.rows[2].size, 3);
+      assert.ok(rootPage.rows[2].mtimeMs > 0);
+      assert.deepEqual(rootPage.rows.slice(3), [
+        { path: "deleted.md", unavailable: true },
+        { path: "linked.txt", unavailable: true }
+      ]);
+      const listPaths = async (query) =>
+        (await (await fixtureFetch(list + "?" + query)).json()).rows.map((row) => row.path);
+      assert.deepEqual(
+        await listPaths("offset=1"),
+        rootPage.rows.slice(1).map((row) => row.path)
+      );
+      assert.deepEqual(await listPaths("offset=5"), []);
+      assert.deepEqual(await listPaths("folder=src"), ["src/hazard", "src/Other.kt"]);
+      assert.deepEqual(await listPaths("q=HAZARD%2F"), ["src/hazard/HazardQuery.kt"]);
+      for (const params of ["folder=..", "folder=/etc", "folder=.git", "offset=-3", "offset=3.1"])
+        assert.equal((await fixtureFetch(list + "?" + params)).status, 400);
       const resolveUrl = (reference) =>
         `${base}/api/tasks/task/project-file/resolve?path=${encodeURIComponent(reference)}`;
       const resolved = async (reference) =>

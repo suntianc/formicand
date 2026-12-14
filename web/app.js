@@ -242,7 +242,8 @@ await composerSession.ready;
 const composerAttachments = createComposerAttachments({
   $,
   state,
-  api,
+  openUpload: (id, name) => artifacts.openUpload(id, name),
+  onFilesChanged: () => artifacts.updateUploads(),
   upload: (file, options) => management.upload(file, options),
   mediaUrl: (path) => backendFiles.mediaUrl(path),
   session: () => composerSession,
@@ -328,6 +329,7 @@ const humanQuestions = createHumanQuestions($("#human-questions"), {
 const computerUse = installComputerUse(window.formicandDesktop.computerUse);
 const artifacts = createArtifactController({
   hasMedia: backendFiles.hasMedia,
+  getBackend: () => management.state().backendId,
   state,
   $,
   api,
@@ -353,6 +355,7 @@ const requirementPanel = createRequirementPanel({
   api,
   onCollapse: () => void workView.toggleOutputPane(),
   openArtifact,
+  openFiles: artifacts.openFiles,
   openPreview,
   onRendered: () => workView.paintTopbarContext()
 });
@@ -362,6 +365,7 @@ const conversationView = createConversationView({
   $,
   textContent,
   openArtifact,
+  openFiles: artifacts.openFiles,
   retry: (taskId) => void delivery.retryFailedRequest(taskId),
   messageEdit,
   edit: (taskId, target) => messageEdit.begin(taskId, target),
@@ -583,6 +587,8 @@ bindWorkShortcuts({
   openTaskSearch,
   toggleOutputPane: () => workView.toggleOutputPane(),
   artifactDrawerOpen: artifacts.isOpen,
+  openFiles: artifacts.openFiles,
+  readerShortcut: artifacts.shortcut,
   closeArtifactDrawer
 });
 const sessionAction = createConversationOperations({
@@ -670,6 +676,7 @@ personalAgentView = createPersonalAgentView({
   onOpen: () => {
     if (entryController.state().mode !== "work") entryController.setMode("work");
     responsiveShell.close({ restoreFocus: false });
+    closeArtifactDrawer();
     state.personalAgentOpen = true;
     workView.renderConversationList();
   },

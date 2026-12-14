@@ -3,28 +3,29 @@ import { icon } from "../ui/icons.js";
 import { renderMarkdown } from "../markdown.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-/** Types the preview endpoint renders in place; everything else downloads. */
-const TEXTUAL_TYPES = [
-  "application/json",
-  "application/x-ndjson",
-  "application/xml",
-  "application/javascript"
-];
-const OFFICE_TYPES = [
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-];
-function previewable(artifact) {
-  const mime = String(artifact?.mimeType || "");
-  return (
-    mime === "application/pdf" ||
-    mime.startsWith("image/") ||
-    mime.startsWith("text/") ||
-    TEXTUAL_TYPES.includes(mime) ||
-    OFFICE_TYPES.includes(mime)
-  );
+import { mermaidBlock } from "../rich-blocks.js";
+import { staticPage } from "./preview-html.js";
+import { previewTable, renderTable } from "./preview-table.js";
+
+export function previewLabel(preview, path) {
+  if (preview?.previewKind !== "text") return "";
+  switch (fileLanguage(path)) {
+    case "HTML":
+      return ui("网页");
+    case "CSV":
+    case "TSV":
+      return ui("表格");
+    case "Markdown":
+      return ui("预览");
+    case "Mermaid":
+      return ui("图表");
+    case "JSON":
+      return ui("格式化");
+    default:
+      return "";
+  }
 }
+
 function fileBaseName(path) {
   const parts = String(path || "")
     .split(/[\\/]/)
@@ -46,6 +47,8 @@ function fileLanguage(path) {
       css: "CSS",
       html: "HTML",
       htm: "HTML",
+      mmd: "Mermaid",
+      mermaid: "Mermaid",
       py: "Python",
       sh: "Shell",
       yaml: "YAML",
@@ -57,7 +60,6 @@ function fileLanguage(path) {
     }[extension] || extension.toUpperCase()
   );
 }
-/** Images open in the full-screen viewer, never as a drawer tab. */
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"]);
 function isImagePath(path) {
   return IMAGE_EXTENSIONS.has(fileBaseName(path).split(".").at(-1)?.toLowerCase() ?? "");
@@ -80,7 +82,7 @@ const drawerState = (title, detail = "") =>
 /** A changed file still being read, or the reason it could not be. */
 const linesPerPage = 250;
 
-export { fileBaseName, fileLanguage, isImagePath, previewable, downloadText, linesPerPage, drawerState };
+export { fileBaseName, fileLanguage, isImagePath, downloadText, linesPerPage, drawerState };
 export function createArtifactPreviewContent({ getLinePage, projectKey, selectedFile, changeViews }) {
   function renderLinePage(rows, renderRow) {
     const pages = Math.ceil(rows.length / linesPerPage);
@@ -129,6 +131,8 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
 
   function renderFileContent(entry) {
     const content = entry.content;
+    if (content?.kind === "image" && content.data)
+      return `<div class="artifact-image"><img src="data:${esc(content.mimeType)};base64,${esc(content.data)}" alt="${esc(fileBaseName(content.path))}" /></div>`;
     if (content?.kind === "deleted") return drawerState(ui("这个文件在这次改动里已删除"));
     if (content?.kind === "binary") return drawerState(ui("二进制文件，不能预览"));
     if (content?.kind === "large") return drawerState(ui("文件太大，不能预览"), ui("可以切到“改动”查看。"));
@@ -145,6 +149,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
   /** One file of the change; a file the change deleted has only its diff. */
   function changeView(tab, entry) {
     if (entry?.content?.kind === "deleted") return "diff";
+    if (entry?.content?.kind === "image") return "content";
     return changeViews.get(projectKey(tab.path)) ?? "content";
   }
 
@@ -152,18 +157,17 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     const waiting = changeFileState(entry, fileBaseName(tab.path));
     if (waiting) return waiting;
     const view = changeView(tab, entry);
-    const toggle =
-      entry.content?.kind === "deleted"
-        ? ""
-        : `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${[
-            ["content", ui("内容")],
-            ["diff", ui("改动")]
-          ]
-            .map(
-              ([id, label]) =>
-                `<button type="button" data-change-view="${id}" aria-pressed="${view === id}">${label}</button>`
-            )
-            .join("")}</div>`;
+    const toggle = ["deleted", "image"].includes(entry.content?.kind)
+      ? ""
+      : `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${[
+          ["content", ui("内容")],
+          ["diff", ui("改动")]
+        ]
+          .map(
+            ([id, label]) =>
+              `<button type="button" data-change-view="${id}" aria-pressed="${view === id}">${label}</button>`
+          )
+          .join("")}</div>`;
     return `${toggle}${view === "diff" ? renderFileDiff(entry) : renderFileContent(entry)}`;
   }
 
@@ -191,15 +195,15 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
    * `drawOffice`: a Word or Excel file is drawn into a slot from its bytes;
    * what the backend made of it (extracted text, or a download) is the fallback.
    */
-  function renderArtifactDocument(preview, path, urls, { drawOffice = false } = {}) {
-    const shown = renderDocumentBody(preview, path, urls);
+  function renderArtifactDocument(preview, path, urls, { drawOffice = false, source = false } = {}) {
+    const shown = renderDocumentBody(preview, path, urls, source);
     if (!drawOffice) return shown;
     return `<div class="office-view" data-office-view><div class="drawer-state"><formicand-spinner class="editor-spinner" aria-hidden="true"></formicand-spinner><strong>${ui`正在打开 ${esc(
       fileBaseName(path)
     )}`}</strong></div><template data-office-fallback>${shown}</template></div>`;
   }
 
-  function renderDocumentBody(preview, path, urls) {
+  function renderDocumentBody(preview, path, urls, source) {
     const media = renderArtifactMedia(preview, {
       name: fileBaseName(path),
       typeLabel: fileLanguage(path),
@@ -207,9 +211,16 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     });
     if (media !== null) return media;
     const text = preview.content;
-    if (preview.previewKind === "office")
+    if (source || preview.previewKind === "office")
       return `<div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
     const language = fileLanguage(path);
+    if (language === "HTML") return staticPage();
+    if (language === "Mermaid") return mermaidBlock(text);
+    if (language === "CSV" || language === "TSV") {
+      const table = previewTable(preview, language);
+      if (!table.invalid) return renderTable(table, getLinePage());
+      return `<div class="artifact-preview-note">${ui("表格格式有误，已显示源码")}</div><div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
+    }
     if (language === "Markdown")
       return `<article class="artifact-markdown markdown-body">${renderMarkdown(text)}</article>`;
     let normalized = text;

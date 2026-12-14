@@ -62,10 +62,15 @@ test("desktop response links use the system browser and backend URLs cannot open
     await page.locator("#send-button").click();
     await expect(page.locator("#conversation")).toContainText("参考资料");
     await expect(page.locator("#stop-button")).toBeHidden();
-    await page.getByRole("link", { name: "产品文档 example.com", exact: true }).click();
+    // Inline links reveal their domain on hover or keyboard focus.
+    const reference = page.getByRole("link", { name: "产品文档" });
+    await expect(reference.locator(".link-chip-title")).toHaveText("产品文档");
+    await expect(reference.locator(".link-chip-host")).toHaveText("example.com");
+    await reference.click();
     await expect
       .poll(() => native.evaluate(() => globalThis.openedExternalLinks))
       .toEqual(["https://example.com/reference?q=formicand#section"]);
+    await expect(page.locator("#artifact-drawer")).toBeHidden();
     expect(await native.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
 
     // Only the existing dashboard window has the backend session. Local URLs must stay in it.

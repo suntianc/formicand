@@ -25,20 +25,21 @@ for (const width of [1440, 900, 640])
           .evaluate((node) => node.scrollWidth <= node.clientWidth && node.clientWidth > 0)
       ).toBe(true);
       await page.locator("[data-upload-preview]").click();
-      await expect(page.locator(".attachment-preview")).toBeVisible();
-      await expect(page.locator("[data-preview-content]")).toContainText("完整 UTF-8 😀");
+      const reader = page.locator("#artifact-drawer");
+      await expect(reader).toBeVisible();
+      await expect(reader.locator(".drawer-content")).toContainText("完整 UTF-8 😀");
       // The shared reader shows text up to 1 MiB, so this whole file is there.
-      await expect(page.locator("[data-preview-content]")).toContainText("FILE_END");
+      await expect(reader.locator(".drawer-content")).toContainText("FILE_END");
       const original = await (
         await fixtureRequest(
           page,
           "get",
-          new URL(await page.locator("[data-preview-download]").getAttribute("href"), dashboard.base).href
+          new URL(await reader.locator("a[download]").getAttribute("href"), dashboard.base).href
         )
       ).body();
       expect(original.toString()).toBe(text);
       await page.keyboard.press("Escape");
-      await expect(page.locator(".attachment-preview")).toBeHidden();
+      await expect(reader).toBeHidden();
       const image = await readFile("web/assets/brand/formicand-icon.png");
       await page
         .locator("#file-input")
@@ -47,6 +48,8 @@ for (const width of [1440, 900, 640])
       await page.reload();
       await expect(page.locator("#attachment-strip")).toContainText("截图.png");
       await expect(page.locator("#attachment-strip")).toContainText("示例.txt");
+      await page.locator("#attachment-strip [data-upload-preview]").nth(1).click();
+      await expect(reader.locator(".artifact-image img")).toBeVisible();
       // Sample every painted frame from the click, including the opening animation.
       const previewFrames = page.evaluate(
         () =>
@@ -70,7 +73,7 @@ for (const width of [1440, 900, 640])
             );
           })
       );
-      await page.locator("#attachment-strip [data-upload-preview]").nth(1).click();
+      await reader.locator(".artifact-image img").click();
       const frames = await previewFrames;
       expect(frames.length).toBeGreaterThan(0);
       expect(frames.every(({ top, right }) => top === 16 && right === 16)).toBe(true);
@@ -98,10 +101,10 @@ for (const width of [1440, 900, 640])
       await page.mouse.click(10, 300);
       await expect(viewer).toBeVisible();
       // The toolbar zooms in steps and the level returns to fit.
-      await page.getByRole("button", { name: "放大", exact: true }).click();
+      await viewer.getByRole("button", { name: "放大", exact: true }).click();
       await expect(level).toHaveText("125%");
-      await page.getByRole("button", { name: "缩小", exact: true }).click();
-      await page.getByRole("button", { name: "缩小", exact: true }).click();
+      await viewer.getByRole("button", { name: "缩小", exact: true }).click();
+      await viewer.getByRole("button", { name: "缩小", exact: true }).click();
       await expect(level).toHaveText("80%");
       await level.click();
       await expect(level).toHaveText("100%");
@@ -123,10 +126,11 @@ for (const width of [1440, 900, 640])
       // The close key at the top right closes it.
       await page.getByRole("button", { name: "关闭图片预览" }).click();
       await expect(viewer).toBeHidden();
-      // A text file keeps its card with the name and the download.
-      await page.locator("#attachment-strip [data-upload-preview]").nth(0).click();
-      await expect(page.locator(".attachment-preview")).toHaveAttribute("data-kind", "file");
-      await expect(page.locator("[data-preview-download]")).toBeVisible();
+      await expect(reader).toBeVisible();
+      await reader.locator("[data-reader-files]").click();
+      await reader.locator("[data-upload]", { hasText: "示例.txt" }).click();
+      await expect(reader.locator(".drawer-content")).toContainText("FILE_END");
+      await expect(reader.locator("a[download]")).toBeVisible();
       await page.keyboard.press("Escape");
       await page.route("**/run", (route) => {
         submitted = route.request().postDataJSON();
@@ -167,6 +171,12 @@ test("a sent image is hydrated from the bound session without exposing upload me
     await expect(thumbnail).toHaveAttribute("src", /^blob:/);
     await expect.poll(() => thumbnail.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
     await expect(page.locator(".chat-message.user").first()).not.toContainText("formicand_uploaded_files");
+    await thumbnail.click();
+    const reader = page.locator("#artifact-drawer");
+    await expect(reader.locator(".artifact-image img")).toBeVisible();
+    await reader.locator("[data-reader-files]").click();
+    await expect(reader.locator("[data-upload]")).toContainText("截图.png");
+    await reader.locator("[data-close]").click();
     await expect(page.locator('[data-answer-kind="final"]')).toContainText("协议会话验证成功", {
       timeout: 30_000
     });

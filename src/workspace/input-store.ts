@@ -20,7 +20,7 @@ const formats: Record<string, [string, string] | undefined> = {
   xlsx: ["office", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]
 };
 const textExtensions =
-  /^(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|xml|html|css|js|mjs|cjs|ts|tsx|jsx|py|sh|sql|log|ini|toml|tex|svg)$/;
+  /^(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|xml|html|htm|mmd|mermaid|css|js|mjs|cjs|ts|tsx|jsx|py|sh|sql|log|ini|toml|tex|svg)$/;
 export interface InputFile {
   uploadId: string;
   name: string;

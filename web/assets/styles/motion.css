@@ -301,7 +301,6 @@ formicand-spinner.action-spinner {
 .ui-panel {
   animation: formicand-panel-in var(--motion-enter);
 }
-.artifact-drawer,
 .ui-drawer {
   animation: formicand-drawer-in var(--motion-base) var(--ease-standard);
 }

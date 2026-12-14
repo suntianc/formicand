@@ -170,7 +170,7 @@ test("桌面版用本机应用打开产物，并且只接受后端解析到的�
     await drawer.locator("[data-close-drawer]").click();
     await page.evaluate(() => localStorage.setItem("svg-preview-probe", "untouched"));
     await panel.locator('[data-artifact="picture.svg"]').click();
-    const image = page.locator(".attachment-preview img");
+    const image = drawer.locator(".artifact-image img");
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate((element) => element.naturalWidth)).toBe(20);
     expect(await page.evaluate(() => localStorage.getItem("svg-preview-probe"))).toBe("untouched");
@@ -182,7 +182,7 @@ test("桌面版用本机应用打开产物，并且只接受后端解析到的�
       drawer.locator(".drawer-pdf-page img").or(drawer.getByText("无法预览这个 PDF。", { exact: true }))
     ).toBeVisible();
     const link = drawer.getByRole("link", { name: "下载", exact: true });
-    await expect(link).toHaveAttribute("href", /^blob:/);
+    await expect(link).toHaveAttribute("href", /artifact\?.*download=1/);
     const file = join(root, "downloaded.pdf");
     await native.evaluate(({ BrowserWindow }, target) => {
       const window = BrowserWindow.getAllWindows().find((win) =>

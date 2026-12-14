@@ -86,6 +86,10 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
     await expect(drawer.locator('.office-view[data-state="ready"]')).toBeVisible();
     const page1 = drawer.locator("section.docx").first();
     await expect(page1).toContainText("活跃用户达到");
+    await drawer.locator("[data-find-file]").click();
+    await drawer.getByRole("searchbox").fill("活跃用户");
+    await expect(drawer.locator("[data-find-count]")).toHaveText("1 / 1");
+    await page.keyboard.press("Escape");
     const highlight = page1.getByText("128 万");
     await expect(highlight).toHaveCSS("color", "rgb(192, 57, 43)");
     await expect(highlight).toHaveCSS("font-weight", "700");
@@ -99,7 +103,8 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
     // The extracted-text notice belongs to the text view only.
     await expect(drawer.locator(".artifact-preview-note")).toHaveCount(0);
 
-    await panel.locator('[data-artifact="销售.xlsx"]').click();
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-artifact="销售.xlsx"]').click();
     const sheet = drawer.locator(".office-sheet-grid");
     await expect(sheet.locator("td", { hasText: "第三季度销售" })).toHaveAttribute("colspan", "3");
     await expect(sheet.locator("td", { hasText: "日期" })).toHaveCSS("background-color", "rgb(47, 111, 222)");
@@ -113,9 +118,14 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
     await expect(sheet.locator("td", { hasText: "日期" })).toHaveCSS("position", "sticky");
     const tabs = drawer.locator(".office-sheet-tabs [role=tab]");
     await expect(tabs).toHaveText(["销售明细", "区域汇总"]);
+    await drawer.locator("[data-find-file]").click();
+    await drawer.getByRole("searchbox").fill("华东");
+    await expect(drawer.locator("[data-find-count]")).toHaveText("无匹配");
     await tabs.nth(1).click();
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(used(0)).toHaveText(["华东", "812000"]);
+    await expect(drawer.locator("[data-find-count]")).toHaveText("1 / 1", { timeout: 2000 });
+    await page.keyboard.press("Escape");
 
     // Switching back reuses the drawn document.
     await drawer.locator('[data-drawer-file="报告.docx"]').click();
@@ -123,7 +133,11 @@ test("Word and Excel artifacts are drawn in the preview, and a damaged one falls
       "活跃用户达到"
     );
 
-    await panel.locator('[data-artifact="损坏.docx"]').click();
+    await drawer.locator('[data-drawer-file="销售.xlsx"]').click();
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+    await expect(used(0)).toHaveText(["华东", "812000"]);
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-artifact="损坏.docx"]').click();
     await expect(drawer.locator("[data-office-view]")).toHaveCount(0);
     await expect(drawer.locator(".artifact-download-card")).toBeVisible();
   } finally {

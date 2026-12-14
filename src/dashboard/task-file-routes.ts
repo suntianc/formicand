@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveTaskArtifact } from "../workspace/artifact-store.js";
-import { UnsafePath } from "../workspace/contained-path.js";
+import { pathParts, UnsafePath } from "../workspace/contained-path.js";
 import type { ProjectFileIndex } from "../workspace/project-file-index.js";
 import {
   ProjectFileMissing,
@@ -15,7 +15,8 @@ import type { TaskLocation } from "./workspace-directory.js";
 /** Most candidates one file reference offers. */
 const REFERENCE_MATCHES = 20;
 
-const TASK_FILE_PATH = /^\/api\/tasks\/([^/]+)\/(artifact|project-file|project-file\/resolve|file-location)$/;
+const TASK_FILE_PATH =
+  /^\/api\/tasks\/([^/]+)\/(artifact|project-files|project-file|project-file\/resolve|file-location)$/;
 
 export interface TaskFilePorts {
   locateTask(taskId: string): Promise<TaskLocation>;
@@ -75,6 +76,22 @@ export async function handleTaskFileRequest(
       version: artifact.sha256,
       endpoint: `/api/tasks/${encodeURIComponent(taskId)}/artifact?path=${encodeURIComponent(relativePath)}`
     });
+    return true;
+  }
+  if (route === "project-files") {
+    const folder = url.searchParams.get("folder") ?? "";
+    const query = url.searchParams.get("q") ?? "";
+    const offset = url.searchParams.get("offset") ?? "0";
+    if (folder.length > 4096 || query.length > 512 || !/^\d{1,6}$/.test(offset))
+      throw new HttpError(400, "项目文件查询不合法");
+    try {
+      if (folder && pathParts(folder).includes(".git")) throw new UnsafePath();
+    } catch (error) {
+      if (error instanceof UnsafePath) throw new HttpError(400, "项目文件路径无效");
+      throw error;
+    }
+    const page = await ports.projectFiles.browse(location.projectDirectory, folder, query, Number(offset));
+    sendJson(response, 200, page);
     return true;
   }
   if (route === "project-file") {
