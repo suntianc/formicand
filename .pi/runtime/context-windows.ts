@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerContextWindows as registerKitContextWindows } from "../../dist/src/kit/session/context-windows.js";
 import type { SummaryModel } from "../../dist/src/kit/session/handoff-summary.js";
+import type { WindowProgress } from "../../dist/src/kit/session/context-windows.js";
 import {
   SUMMARY_INSTRUCTIONS,
   sessionHandoff,
@@ -29,8 +30,13 @@ function utilityModel(): SummaryModel | undefined {
 }
 
 /** Formicand's context windows: its records on the handoff page, session notes and memory. */
-export function registerContextWindows(pi: ExtensionAPI, scope: HandoffScope) {
+export function registerContextWindows(
+  pi: ExtensionAPI,
+  scope: HandoffScope,
+  { onProgress }: { onProgress?: (progress: WindowProgress) => void } = {}
+) {
   return registerKitContextWindows(pi, {
+    ...(onProgress ? { onProgress } : {}),
     summaryInstructions: SUMMARY_INSTRUCTIONS,
     summaryModel: utilityModel,
     handoff: ({ ctx, ...rest }) =>

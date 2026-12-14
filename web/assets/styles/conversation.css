@@ -237,6 +237,13 @@ html[data-theme] .composer-tray .queued-message {
 .composer-wrap:has(#run-control:not([hidden], [data-state="asking"])) .composer-hint-running {
   display: inline;
 }
+.composer-hint-window,
+.composer-wrap:has(#run-control[data-state="compacting"]) .composer-hint-running {
+  display: none;
+}
+.composer-wrap:has(#run-control[data-state="compacting"]:not([hidden])) .composer-hint-window {
+  display: inline;
+}
 @media (max-width: 720px) {
   .composer-keys {
     display: none;
@@ -666,6 +673,105 @@ html[data-theme] .context-window-divider::after {
   content: "";
   flex: 1 1 auto;
   border-top: 1px dashed var(--color-line);
+}
+/* While Main writes the handoff the divider to come is drawn faint, with a
+   light sweeping along it every 1.4s. The light runs in each half of the
+   rule, measured against the whole row (cqw), so it seems to pass behind
+   the words. Reduced motion stops the sweep (motion.css). */
+html[data-theme] .context-window-divider.is-pending {
+  container-type: inline-size;
+}
+html[data-theme] .context-window-divider.is-pending::before,
+html[data-theme] .context-window-divider.is-pending::after {
+  content: none;
+}
+html[data-theme] .context-window-divider.is-pending .context-window-label {
+  opacity: 0.55;
+}
+.context-window-line {
+  position: relative;
+  flex: 1 1 auto;
+  height: 2px;
+  overflow: hidden;
+}
+.context-window-line::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  border-top: 1px dashed var(--color-line);
+}
+.context-window-line > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 150px;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--color-action) 90%, transparent) 55%,
+    transparent
+  );
+  animation: context-window-sweep 1.4s ease-in-out infinite;
+}
+.context-window-line:last-child > i {
+  right: 0;
+  left: auto;
+  animation-name: context-window-sweep-end;
+}
+@keyframes context-window-sweep {
+  from {
+    transform: translateX(-150px);
+  }
+  to {
+    transform: translateX(100cqw);
+  }
+}
+@keyframes context-window-sweep-end {
+  from {
+    transform: translateX(-100cqw);
+  }
+  to {
+    transform: translateX(150px);
+  }
+}
+html[data-theme] .context-window-divider.is-arriving > span {
+  animation: context-window-arrive 200ms ease-out;
+}
+@keyframes context-window-arrive {
+  from {
+    opacity: 0.55;
+  }
+}
+html[data-theme] .context-window-divider.is-failed {
+  color: var(--color-danger);
+}
+.context-window-divider.is-failed > .ui-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.context-window-retry {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 6px;
+  color: var(--color-text-2);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.context-window-retry:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+.context-window-retry .ui-icon {
+  width: 13px;
+  height: 13px;
 }
 
 /* Subagents a step sent out: one row each with its avatar, name, role, task

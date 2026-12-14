@@ -77,7 +77,9 @@ export function installMotion() {
     if (!animation.animationName || animation.effect.getTiming().iterations <= 1) return;
     const element = animation.effect.target;
     if (!element || element.localName === "formicand-spinner") return;
-    const host = element.closest(".ant-mark") || element;
+    // A loop that moves in and out of its own clip (a light sweeping a line)
+    // is seen while its host is; judged alone it would pause once clipped.
+    const host = element.closest(".ant-mark, [data-loop-host]") || element;
     let group = loops.get(host);
     if (!group) {
       group = { visible: false, animations: new Set() };

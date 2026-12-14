@@ -19,7 +19,8 @@ import { icon } from "../ui/icons.js";
 import { reconcileParts, reconcileRange } from "../ui/reconcile.js";
 import { playMotion, reducedMotion, rememberMotionPhase } from "../ui/motion.js";
 import { createStreamReveal } from "../ui/stream-reveal.js";
-import { contextWindowDividers } from "../ui/context-window.js";
+import { contextWindowDividers, contextWindowPending } from "../ui/context-window.js";
+import { selectedWindowProgress } from "../context-window-progress.js";
 import { fingerprint } from "../ui/fingerprint.js";
 
 /** Two placeholder rounds in the shape of the conversation that is loading. */
@@ -50,6 +51,7 @@ export function createConversationView({
   textContent,
   retry,
   retryDetail,
+  retryWindow,
   edit,
   messageEdit,
   openArtifact,
@@ -60,6 +62,7 @@ export function createConversationView({
   hydrateImages = () => {}
 }) {
   const streamReveal = createStreamReveal();
+  let pendingWindow;
   const activityStates = new Map();
   // Session-scoped on-demand L3 tool detail cache. Cleared on task switch so
   // large tool arguments/outputs never accumulate across conversations.
@@ -637,10 +640,13 @@ export function createConversationView({
     const restoredEditor = inlineEditorRendered
       ? ""
       : messageEdit?.markup(task.taskId, messageEdit.editingMessageId) || "";
+    const windowProgress = selectedWindowProgress(state);
     const trailingPart =
       (restoredEditor
         ? `<article class="chat-message user is-editing" data-view-key="${esc(`${task.taskId}:restored-edit`)}"><div class="message-copy"><div class="user-message-bubble">${restoredEditor}${messageEdit.actions?.(task.taskId, messageEdit.editingMessageId) || ""}</div></div></article>`
-        : "") + (failure ? renderFailure(task, failure) : "");
+        : "") +
+      (failure ? renderFailure(task, failure) : "") +
+      contextWindowPending(windowProgress);
     parts.push(trailingPart);
     partSignatures.push(fingerprint(trailingPart));
     let changed = false;
@@ -684,6 +690,14 @@ export function createConversationView({
         }
       }
     }
+    // The divider drawn while the change ran turns solid where the new window begins.
+    const pendingBefore = pendingWindow;
+    pendingWindow =
+      windowProgress?.kind === "compacting" ? { taskId: task.taskId, windows: windows.length } : undefined;
+    if (pendingBefore?.taskId === task.taskId && !pendingWindow && windows.length > pendingBefore.windows)
+      [...scroll.querySelectorAll(".context-window-divider:not(.is-pending)")]
+        .at(-1)
+        ?.classList.add("is-arriving");
     if (changed) {
       lastRender = {
         taskId: task.taskId,
@@ -699,14 +713,15 @@ export function createConversationView({
       const ownsRecovery = () => state.selected === task.taskId && state.detail?.task?.taskId === task.taskId;
       for (const [selector, action] of [
         ["[data-edit-message]", () => edit?.(task.taskId, state.detail?.editableMessage)],
-        ["[data-retry-request]", () => retry?.(task.taskId)]
+        ["[data-retry-request]", () => retry?.(task.taskId)],
+        ["[data-window-retry]", () => retryWindow?.(task.taskId)]
       ]) {
         const node = queryInRoots(bindRoots, selector)[0];
         if (!node || boundNodes.has(node)) continue;
         boundNodes.add(node);
         node.addEventListener("click", async () => {
           if (!ownsRecovery() || node.disabled) return;
-          if (!node.hasAttribute("data-retry-request")) return action();
+          if (!node.matches("[data-retry-request], [data-window-retry]")) return action();
           node.disabled = true;
           node.setAttribute("aria-busy", "true");
           const label = node.querySelector("span");

@@ -483,6 +483,14 @@ export function createConversationDelivery({
     if (currentSubmission() || !state.online || isTaskStopping()) return;
     const draft = submissionDraft();
     const submission = beginSubmission();
+    // The conversation answers at once; Main's own report takes over when it comes.
+    const request = {
+      taskId,
+      at: Date.now(),
+      queued: Boolean(state.detail?.task?.taskId === taskId && state.detail.runtime?.active)
+    };
+    state.windowRequest = request;
+    renderAll();
     updateSendButton();
     try {
       await api(`/api/tasks/${encodeURIComponent(taskId)}/action`, {
@@ -502,6 +510,10 @@ export function createConversationDelivery({
       }
       await loadDetail(taskId);
     } catch (error) {
+      if (state.windowRequest === request) {
+        state.windowRequest = undefined;
+        renderAll();
+      }
       showToast(requestErrorMessage(error));
     } finally {
       finishSubmission(submission);

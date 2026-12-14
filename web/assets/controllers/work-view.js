@@ -1,7 +1,7 @@
 import { ui } from "../ui/language.js";
 import { visibleDialog } from "../ui/modal.js";
 import { isPrimaryModifier } from "../ui/keyboard-shortcuts.js";
-import { animateLayout } from "../ui/motion.js";
+import { animateLayout, reducedMotion } from "../ui/motion.js";
 import { conversationTitle, truncate } from "./work-title.js";
 
 export function createWorkView({
@@ -93,6 +93,19 @@ export function createWorkView({
     // adding a project is a step above it.
     if (firstUse.blocksSending()) $("#composer-project").hidden = true;
   }
+  // After a window change the usage rolls down to the new window's share.
+  let usageShown;
+  let usageRoll;
+  function rollUsage(label, from, to) {
+    const start = performance.now();
+    const frame = (now) => {
+      const progress = Math.min(1, (now - start) / 400);
+      const value = Math.round(from + (to - from) * (1 - (1 - progress) ** 3));
+      label.textContent = ui`上下文 ${value}%`;
+      usageRoll = progress < 1 ? requestAnimationFrame(frame) : undefined;
+    };
+    usageRoll = requestAnimationFrame(frame);
+  }
   function paintTopbarContext() {
     composerModel.syncProject();
     const idleTitle = firstUse.active() ? ui("开始使用") : ui("新会话");
@@ -109,7 +122,16 @@ export function createWorkView({
       const used = numbers.format(usage.tokens);
       const limit = numbers.format(usage.contextWindow);
       usageLabel.title = ui`上下文窗口 ${usage.window} · 已用 ${used} / ${limit} tokens`;
-      usageLabel.textContent = ui`上下文 ${Math.round((100 * usage.tokens) / usage.contextWindow)}%`;
+      const percent = Math.round((100 * usage.tokens) / usage.contextWindow);
+      const previous = usageShown;
+      usageShown = { taskId: state.selected, window: usage.window, percent };
+      if (previous?.taskId !== state.selected || previous.percent !== percent) {
+        if (usageRoll !== undefined) cancelAnimationFrame(usageRoll);
+        usageRoll = undefined;
+        if (previous?.taskId === state.selected && previous.window !== usage.window && !reducedMotion())
+          rollUsage(usageLabel, previous.percent, percent);
+      }
+      if (usageRoll === undefined) usageLabel.textContent = ui`上下文 ${percent}%`;
       usageLabel.setAttribute("aria-label", usageLabel.title);
     }
     // The title row names where the conversation lives and what it is working on.

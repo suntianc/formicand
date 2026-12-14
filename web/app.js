@@ -31,6 +31,7 @@ import { createEntryController } from "./assets/controllers/entry-controller.js"
 import { createProjectTrustPrompt } from "./assets/controllers/project-trust-prompt.js";
 import { createRequirementPanel } from "./assets/controllers/requirement-panel.js";
 import { createRunControl } from "./assets/controllers/run-control.js";
+import { createWindowWatch } from "./assets/context-window-progress.js";
 import { configureLinkPreviews } from "./assets/link-previews.js";
 import { createNewSessionView } from "./assets/controllers/new-session.js";
 import { createFirstUseView } from "./assets/controllers/first-use.js";
@@ -366,6 +367,7 @@ const conversationView = createConversationView({
   openArtifact,
   openFiles: artifacts.openFiles,
   retry: (taskId) => void delivery.retryFailedRequest(taskId),
+  retryWindow: (taskId) => (state.selected === taskId ? delivery.compactConversation() : undefined),
   messageEdit,
   edit: (taskId, target) => messageEdit.begin(taskId, target),
   fork: (taskId, messageId) => workSessions.forkConversation(taskId, messageId),
@@ -398,12 +400,18 @@ const runControl = createRunControl({
   isContinuing: (taskId) => delivery.isContinuing(taskId)
 });
 const { renderConversation } = conversationView;
+const windowWatch = createWindowWatch({
+  state,
+  loadDetail: (taskId, options) => loadDetail(taskId, options),
+  renderList: () => projectController.render()
+});
 const connection = createConnectionController({
   state,
   renderConversation,
   loadDetail,
   renderRunState: () => {
     runControl.render();
+    windowWatch.sync();
     updateSendButton();
   },
   openStream: (path, options) => management.openStream(path, options)
@@ -724,7 +732,10 @@ const workView = createWorkView({
   renderArtifactDrawer,
   updateSendButton,
   reconcileAttachments: artifacts.reconcileAttachments,
-  renderRunControl: () => runControl.render(),
+  renderRunControl: () => {
+    runControl.render();
+    windowWatch.sync();
+  },
   markRendered: (detail) => {
     catalog.markRendered(detail);
     updateScrollback();

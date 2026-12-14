@@ -26,6 +26,16 @@ import { truncateToolText } from "../tool-output.js";
 
 const NOTICE_THRESHOLD = 0.75;
 
+/**
+ * A step of a window change, for an application that shows it while it runs.
+ * `requested` is a change waiting for the step in flight to end; `finished`
+ * comes when the handoff is ready, just before the session records it.
+ */
+export type WindowProgress = {
+  reason: WindowDetails["reason"];
+  requestId?: string;
+} & ({ phase: "requested" | "started" | "finished" } | { phase: "failed"; error: string });
+
 /** How one application fills in the context windows the kit manages. */
 export interface ContextWindowOptions {
   /** The handoff page, from the summary and the application's records. */
@@ -45,6 +55,8 @@ export interface ContextWindowOptions {
   capacityNotice?: (remainingTokens: number) => string;
   /** The description of a `clear_context` tool the agent can call; no tool when absent. */
   clearContextTool?: string;
+  /** Told each step of a window change; the application keeps its own failures to itself. */
+  onProgress?: (progress: WindowProgress) => void;
 }
 
 /** The model's summary of the window being left: the cheaper model's, else the session's own. */
@@ -94,7 +106,36 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
     toolRequested = false;
   });
 
+  const progress = (
+    phase: "requested" | "started" | "finished",
+    reason: WindowDetails["reason"],
+    requestId?: string
+  ) => options.onProgress?.({ phase, reason, ...(requestId ? { requestId } : {}) });
+  const failed = (reason: WindowDetails["reason"], requestId: string | undefined, error: unknown) =>
+    options.onProgress?.({
+      phase: "failed",
+      reason,
+      ...(requestId ? { requestId } : {}),
+      error: error instanceof Error ? error.message : String(error)
+    });
+
   const build = async (
+    ctx: ExtensionContext,
+    reason: WindowDetails["reason"],
+    requestId?: string,
+    signal?: AbortSignal
+  ) => {
+    progress("started", reason, requestId);
+    try {
+      const draft = await draftWindow(ctx, reason, requestId, signal);
+      progress("finished", reason, requestId);
+      return draft;
+    } catch (error) {
+      failed(reason, requestId, error);
+      throw error;
+    }
+  };
+  const draftWindow = async (
     ctx: ExtensionContext,
     reason: WindowDetails["reason"],
     requestId?: string,
@@ -159,6 +200,7 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
       }),
       async execute(_id, params) {
         toolRequested = true;
+        progress("requested", "manual");
         return {
           content: [{ type: "text", text: "A new context window will start at this step boundary." }],
           details: { scheduled: true, reason: params.reason }
@@ -252,15 +294,22 @@ export function registerContextWindows(pi: ExtensionAPI, options: ContextWindowO
         return;
       if (!ctx.isIdle()) {
         pi.appendEntry(CONTEXT_WINDOW_REQUEST, requestId);
+        progress("requested", "manual", requestId);
         return;
       }
-      await new Promise<void>((resolve, reject) => {
-        ctx.compact({
-          customInstructions: requestId,
-          onComplete: () => resolve(),
-          onError: reject
+      try {
+        await new Promise<void>((resolve, reject) => {
+          ctx.compact({
+            customInstructions: requestId,
+            onComplete: () => resolve(),
+            onError: reject
+          });
         });
-      });
+      } catch (error) {
+        // Pi can refuse before the handoff is built, which then never reports.
+        failed("manual", requestId, error);
+        throw error;
+      }
     }
   };
 }
