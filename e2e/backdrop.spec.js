@@ -31,7 +31,7 @@ const darkTokens = {
 
 const lightTokens = {
   "--color-bg": "#f2f2f0",
-  "--color-surface": "#fff",
+  "--color-surface": "#fcfbf8",
   "--color-raised": "#eeede9",
   "--composer-fill": "#fcfbf8",
   "--color-surface-2": "#0000000a",

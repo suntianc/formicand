@@ -95,7 +95,7 @@ test("rename uses the shared dialog controls in light and dark at desktop and na
         expect(controls.primaryBackground).toBe(theme === "light" ? "rgb(27, 27, 28)" : "rgb(243, 243, 241)");
         expect(controls.primaryColor).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(22, 23, 26)");
         // Dialogs are solid overlays (#28).
-        expect(controls.panelBackground).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(35, 36, 39)");
+        expect(controls.panelBackground).toBe(theme === "light" ? "rgb(252, 251, 248)" : "rgb(35, 36, 39)");
         expect(controls.backdrop).toBe("none");
         await expect(save).toBeInViewport();
         await expect(cancel).toBeInViewport();
