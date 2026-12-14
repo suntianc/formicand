@@ -326,3 +326,85 @@ test("a conversation in its own folder keeps its project visible while explicit 
     await dashboard.stop();
   }
 });
+
+test("project context menu opens the bound directory, keeps the fold and retries inline", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard({ defaultProject: false });
+  try {
+    const folder = join(dashboard.root, "a long project name", "验证 & directory");
+    const { projectId } = await createProject(page, dashboard, "Project A", folder);
+    const location = await fixtureRequest(
+      page,
+      "get",
+      dashboard.base + "/api/projects/" + projectId + "/directory"
+    );
+    expect(await location.json()).toEqual({ projectDirectory: folder });
+    await page.addInitScript(() => {
+      window.calls = [];
+      window.formicandDesktop = {
+        openProjectDirectory: async (...args) => {
+          window.calls.push(args);
+          return window.calls.length === 1 ? "missing" : "opened";
+        }
+      };
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text) => {
+            window.copied = text;
+          }
+        }
+      });
+    });
+    await page.goto(dashboard.base);
+    await page.evaluate(() => {
+      document.documentElement.dataset.desktopPlatform = "darwin";
+    });
+    const row = groupFor(page, projectId).locator(".project-row");
+    await expect(row).toBeVisible();
+    const expanded = await row.getAttribute("aria-expanded");
+    await page.locator("#composer-input").fill("草稿");
+    await row.click({ button: "right" });
+    const menu = page.locator(".project-menu");
+    const open = menu.getByRole("menuitem", { name: "在访达中打开" });
+    await expect(open).toHaveAttribute("title", folder);
+    await page.screenshot({ path: test.info().outputPath("directory-finder.png") });
+    await open.click();
+    await expect(menu).toContainText("找不到项目目录");
+    await page.screenshot({ path: test.info().outputPath("directory-missing.png") });
+    await menu.locator("[data-copy-path]").click();
+    await expect(menu.locator("[data-copy-path]")).toHaveClass(/is-copied/);
+    expect(await page.evaluate(() => window.copied)).toBe(folder);
+    await menu.locator("[data-retry]").click();
+    await expect(menu).toBeHidden();
+    await expect(row).toHaveAttribute("aria-expanded", expanded);
+    await expect(page.locator("#composer-input")).toHaveValue("草稿");
+    await page.evaluate(() => {
+      document.documentElement.dataset.desktopPlatform = "win32";
+    });
+    await row.hover();
+    await settingsFor(page, projectId).click();
+    await menu.getByRole("menuitem", { name: "在文件资源管理器中打开" }).click();
+    await expect(menu).toBeHidden();
+    expect(await page.evaluate(() => window.calls)).toEqual(Array(3).fill([projectId, folder]));
+    await row.press("Shift+F10");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator("#sidebar-toggle").click();
+    await page.locator("#rail-projects").hover();
+    await expect(row).toBeVisible();
+    await row.click({ button: "right" });
+    await menu.locator(".project-directory-open").click();
+    await expect(menu).toBeHidden();
+    await page.locator("#sidebar-toggle").click();
+    await page.setViewportSize({ width: 760, height: 700 });
+    await row.hover();
+    const rail = groupFor(page, projectId).locator(".project-rail-head");
+    await rail.click({ button: "right" });
+    await menu.locator(".project-directory-open").click();
+    await expect(menu).toBeHidden();
+    expect(await page.evaluate(() => window.calls)).toEqual(Array(5).fill([projectId, folder]));
+  } finally {
+    await dashboard.stop();
+  }
+});

@@ -28,7 +28,7 @@ export function createTaskLifecycle({
   function completeTask(taskId: string) {
     return serialize(taskId, async () => {
       const { workspaceRoot, store, task } = await locateTask(taskId);
-      if ((await new HumanRequestStore(workspaceRoot).list(taskId, "pending")).length)
+      if ((await new HumanRequestStore(workspaceRoot).list(taskId, "pending", task.activeRunId)).length)
         return { error: "任务仍有待回答的问题" };
       if ((await new SubagentQuestionStore(workspaceRoot).list(taskId, "pending")).length)
         return { error: "仍有协作者在等待回答" };

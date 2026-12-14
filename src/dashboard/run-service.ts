@@ -206,6 +206,11 @@ export function createDashboardRunService({
     // any process decision so it cannot resume the replacement branch.
     if (submission?.source === "human" && task.activeRunId !== requestedRunId)
       throw new RequestInputError("该问题所属运行已变更，请刷新任务。");
+    if (
+      (task.pause || task.status === "paused") &&
+      (submission?.origin === "internal" || submission?.source === "human")
+    )
+      throw new RequestInputError("任务已暂停，请先继续运行。");
     const options = { prompt, requestedRunId, resume, requestedModel, retryRequestId, submission };
     const resident = await reuseResidentMain(location, options, admission);
     if ("status" in resident) return resident;
@@ -345,6 +350,7 @@ export function createDashboardRunService({
     subagents,
     releaseTaskWindows,
     finalizeSessionRun,
+    settleResidentTurn,
     cancellations,
     mainCapacity,
     humanWakeups,

@@ -6,6 +6,7 @@ import { reconcileMarkup } from "../ui/reconcile.js";
 import { icon } from "../ui/icons.js";
 import { createModal } from "../ui/modal.js";
 import { playMotion, reducedMotion } from "../ui/motion.js";
+import { mountProjectDirectory } from "./project-directory.js";
 import { createMenu } from "../ui/menu.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { agentAvatar } from "../agent-names.js";
@@ -342,6 +343,23 @@ export function createProjectController({
     on("click", "[data-project-settings], [data-rail-settings]", (node) =>
       openProjectMenu(node, node.dataset.projectSettings ?? node.dataset.railSettings)
     );
+    const showProjectMenu = (node, event) => {
+      event.preventDefault();
+      const group = node.closest(".project-group");
+      const trigger =
+        node.closest(".project-rail-head")?.querySelector("[data-rail-settings]") ??
+        group.querySelector("[data-project-settings]");
+      openProjectMenu(trigger, group.dataset.project, node);
+    };
+    on(
+      "contextmenu",
+      "[data-project] > .project-heading, [data-project] .project-rail-head",
+      showProjectMenu
+    );
+    on("keydown", "[data-project-id], [data-rail-settings]", (node, event) => {
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
+        showProjectMenu(node, event);
+    });
     on("click", "[data-project-id]", (node) => {
       const id = node.dataset.projectId;
       select(id);
@@ -393,9 +411,18 @@ export function createProjectController({
     const temporary = state.tasks
       .filter((task) => task.temporaryWorkspaceRoot && (!separatePinned || !task.pinned) && visibleTask(task))
       .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || byRecent(a, b));
-    const temporaryMarkup = temporary.length
-      ? ui`<section class="temporary-conversations"><div class="editor-empty-label">临时会话</div>${temporary.map(taskRow).join("")}</section>`
-      : "";
+    const temporaryRows = temporary.map(taskRow).join("");
+    const hasQuestion = temporary.some((task) => task.pendingQuestion);
+    const temporaryMarkup = !temporary.length
+      ? ""
+      : iconRail.matches
+        ? ui`<section class="temporary-conversations project-group">
+          <div class="project-heading"><button type="button" class="project-row" aria-label="临时会话" title="临时会话">
+            ${icon("history")}${hasQuestion ? ui('<span class="project-question" role="img" aria-label="有待回答的问题"></span>') : ""}
+          </button></div>
+          <div class="conversation-list"><div class="editor-empty-label">临时会话</div>${temporaryRows}</div>
+        </section>`
+        : ui`<section class="temporary-conversations"><div class="editor-empty-label">临时会话</div>${temporaryRows}</section>`;
     const cloneMarkup = clones.markup();
     const markup =
       temporaryMarkup +
@@ -609,20 +636,17 @@ export function createProjectController({
     dialog.open();
     $("#project-name").focus();
   }
-  /**
-   * The project row's ⋯ menu (#33): rename, archive (off the list, restorable)
-   * and delete. Folder changes have no entry here any more.
-   */
+  // These entry points share one menu and never select or unfold a project.
   let projectMenu, menuPanel, menuProjectId;
-  function openProjectMenu(trigger, id) {
+  function openProjectMenu(trigger, id, anchor = trigger) {
     if (!menuPanel) {
       menuPanel = document.createElement("div");
       menuPanel.className = "session-menu conversation-context-menu project-menu";
       menuPanel.setAttribute("role", "menu");
       menuPanel.hidden = true;
-      menuPanel.innerHTML = ui`<div class="session-menu-main"><button type="button" role="menuitem" data-project-action="rename">${icon("pencil")}<span data-menu-label>重命名项目</span></button><button type="button" role="menuitem" data-project-action="archive">${icon("archive")}<span data-menu-label>归档项目</span></button><button type="button" role="menuitem" data-project-action="delete" class="is-danger">${icon("trash")}<span data-menu-label>删除项目</span></button></div>`;
+      menuPanel.innerHTML = ui`<div class="session-menu-main"><div class="project-directory"></div><button type="button" role="menuitem" data-project-action="rename">${icon("pencil")}<span data-menu-label>重命名项目</span></button><button type="button" role="menuitem" data-project-action="archive">${icon("archive")}<span data-menu-label>归档项目</span></button><div class="session-menu-separator" role="separator"></div><button type="button" role="menuitem" data-project-action="delete" class="is-danger">${icon("trash")}<span data-menu-label>删除项目</span></button></div>`;
       document.body.append(menuPanel);
-      projectMenu = createMenu(trigger, menuPanel, { toggleOnClick: false });
+      projectMenu = createMenu(trigger, menuPanel, { toggleOnClick: false, closeOnSelect: false });
       document.addEventListener(
         "scroll",
         (event) => {
@@ -642,6 +666,7 @@ export function createProjectController({
         const action = event.target.closest("[data-project-action]")?.dataset.projectAction;
         const project = find(menuProjectId);
         if (!action || !project) return;
+        projectMenu.close(true);
         if (action === "rename") renameProject(project);
         else if (action === "archive") confirmArchive(project);
         else confirmDelete(project);
@@ -650,13 +675,19 @@ export function createProjectController({
     if (!menuPanel.hidden && menuProjectId === id) return projectMenu.close(true);
     projectMenu.close();
     menuProjectId = id;
-    menuPanel.setAttribute("aria-label", ui`项目操作：${find(id)?.projectName || ""}`);
+    const project = find(id);
+    if (!project) return;
+    menuPanel.setAttribute("aria-label", ui`项目操作：${project.projectName}`);
     projectMenu.setTrigger(trigger);
+    const position = () => {
+      const rect = anchor.getBoundingClientRect();
+      const { width, height } = menuPanel.getBoundingClientRect();
+      menuPanel.style.left = `${Math.max(8, Math.min(rect.right - width, innerWidth - width - 8))}px`;
+      menuPanel.style.top = `${Math.max(8, Math.min(rect.bottom + 4, innerHeight - height - 8))}px`;
+    };
+    mountProjectDirectory(menuPanel, project, () => projectMenu.close(), position);
     projectMenu.open();
-    const anchor = trigger.getBoundingClientRect(),
-      { width, height } = menuPanel.getBoundingClientRect();
-    menuPanel.style.left = `${Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))}px`;
-    menuPanel.style.top = `${Math.max(8, Math.min(anchor.bottom + 4, innerHeight - height - 8))}px`;
+    position();
   }
 
   /**

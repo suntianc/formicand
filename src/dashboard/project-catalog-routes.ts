@@ -15,6 +15,7 @@ export async function handleProjectCatalogRequest(
     DashboardRoutePorts,
     | "commands"
     | "createProject"
+    | "projectForId"
     | "updateProject"
     | "archiveProject"
     | "deleteProject"
@@ -64,6 +65,16 @@ export async function handleProjectCatalogRequest(
         }
       })
     );
+    return true;
+  }
+  // Read the local binding even if its volume is offline. Resolving a project
+  // for execution here would also initialize its workspace.
+  const directory = /^\/api\/projects\/([^/]+)\/directory$/.exec(url.pathname);
+  if (request.method === "GET" && directory) {
+    const project = await ports.projectForId(decodeURIComponent(directory[1]));
+    if (!project) throw new HttpError(404, "找不到项目");
+    response.setHeader("cache-control", "no-store");
+    sendJson(response, 200, { projectDirectory: project.projectDirectory });
     return true;
   }
   const projectMatch = url.pathname.match(/^\/api\/projects\/([^/]+)$/);

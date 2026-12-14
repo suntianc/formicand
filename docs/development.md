@@ -124,6 +124,10 @@ macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩
 - **加一个工具**：按领域放进对应模块，参数用 typebox 定义；改了工具就同步更新 [内置能力](../README.zh-CN.md#内置能力) 和相关测试。
 - **拆一个大模块**：先按职责拆出新文件，保持对外接口不变，测试全过后再调整调用方。
 
+**字号与项目目录。** [偏好控制器](../web/assets/controllers/preferences.js) 把字号保存在本机的 `formicand.font-size`。[构建脚本](../scripts/build-web-assets.mjs) 为桌面样式里的字号和固定行高引入 `--text-scale`。拖动滑块时只改变样例，确认后更新根节点。[项目菜单](../web/assets/controllers/project-directory.js) 通过 `formicand:open-project-directory` 传项目 ID 和菜单上看到的路径，[桌面宿主](../desktop/file-open.cjs) 用当前后端重新核对绑定，再打开已存在的本机目录。
+
+**会话提问。** [提问工具](../.pi/runtime/tools/coordination.ts) 在发布前保存上下文，返回问题编号。[回答控制器](../web/assets/human-questions.js) 管理分题草稿、跳过、收起和发送倒计时。[问题视图](../web/assets/human-question-view.js) 绘制输入框上方的纵向选项和对话里的回答摘要。[提案处理](../src/dashboard/proposal-answer.ts) 和 [MCP 确认](../src/dashboard/mcp-answer.ts) 只在明确确认后执行写入。
+
 ### 跨平台行为
 
 三个桌面包共用 `computer_status`、`computer_discover`、`computer_select`、`computer_observe`、`computer_wait`、`computer_act` 和 `computer_release`。包内 `package.json` 的 `formicandDesktopTarget` 记录目标 `platform` 和 `arch`。执行后端按自身平台选择适配器。macOS 适配器另提供 `computer_open_app`（`POST /api/tasks/:id/computer/open-app`），沿用任务队列，默认后台启动。浏览器工作标签由 Agent 通过 `browser_handoff.groupName` 命名，扩展在首次建组时选色。macOS arm64 包携带 Swift Helper 和 Cua Driver；Windows x64 包携带 Rust Helper，由安装包内的执行后端通过私有管道绑定和操作窗口。独立启动的 Helper 或通用 Node 进程不能列窗、截图或操作。一次性还原凭据由最小化窗口的控制会话签发；还原后重新观察。Windows 窗口操作支持 build 19041+。Linux x64 桌面包不携带窗口 Helper。Windows 开发机运行 `npm run build:computer-use` 需要 Rust/Cargo 的 `x86_64-pc-windows-msvc` 工具链、MSVC 链接器和 Windows SDK。
@@ -211,6 +215,8 @@ Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-ag
 **完成判定由程序做。** 状态和输出落盘后才算完成，不能拿最后一条回复代替。完成判定会检查有没有没结束的派单、后台任务、待回答的提问和未读消息。
 
 **会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。会话笔记和历史查询按会话隔离。
+
+**异步回答。** 新提问带 `delivery: "inbox"`。Main 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题仍走原有恢复路径。
 
 ## 需求交付流程
 
@@ -323,6 +329,10 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 在源码目录使用 `npm run data -- paths` 查看路径，使用 `npm run data -- backup --to PATH`、`npm run data -- restore --from PATH` 备份和恢复项目台账。
 
 改接口时，同时改生产者、消费者和行为测试。
+
+`GET /api/projects/:id/directory` 读取本机项目的 `projectDirectory`。读取绑定不创建工作区。
+
+`POST /api/tasks/:id/human/:requestId/answer` 接收 `answer`，或按提问顺序提交 `parts` 数组。每项为非空字符串，选填题可用 `null` 表示跳过。提案只接收整项决定，MCP 的 `secrets` 单独提交。已关闭或已换 Run 的请求返回 409。
 
 ## Pi 命令执行适配
 

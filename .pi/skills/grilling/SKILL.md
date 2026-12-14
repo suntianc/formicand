@@ -6,7 +6,7 @@ metadata:
   summary-en: Question a plan round by round until you agree on it
 ---
 
-<!-- Adapted from mattpocock/skills (MIT), skills/productivity/grilling at abeeaf9. Changes: questions go through askhuman, which waits for the answers. -->
+<!-- Adapted from mattpocock/skills (MIT), skills/productivity/grilling at abeeaf9. Changes: questions use the asynchronous askhuman tool. -->
 
 Interview the user until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
@@ -20,7 +20,7 @@ Q2 <question title>: <question body>
 → <your recommended answer>
 ```
 
-Word each question so "yes" accepts your recommended answer, and say that replying "yes" accepts them all. Then wait for the answers before the next round.
+Use `required: true` for a decision that must be settled. `askhuman` returns a pending request ID. Continue independent research, then wait for the matching `human.answer` before the next round. Leave skipped preferences open. A recommendation needs an explicit answer before it can settle a decision.
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
 

@@ -314,17 +314,17 @@ window.addEventListener("pagehide", () => composerSession.save());
 const humanQuestions = createHumanQuestions($("#human-questions"), {
   onError: showToast,
   // An MCP card's secrets go beside the answer, never in it.
-  submit: (taskId, requestId, answer, secrets) =>
+  submit: (taskId, requestId, answer, secrets, parts) =>
     humanAction(
       taskId,
       `human/${encodeURIComponent(requestId)}/answer`,
-      secrets ? { answer, secrets } : { answer }
+      parts ? { parts } : secrets ? { answer, secrets } : { answer }
     ),
   resume: (taskId) => humanAction(taskId, "human/resume", {}),
   onEditProposal: (proposal) => observation.openAgentProposal(proposal),
-  onVisibility: (visible) => {
-    $(".composer").hidden = visible;
-  }
+  isCurrent: (taskId) =>
+    taskId === state.selected && !state.personalAgentOpen && !delivery.isTaskStopping(taskId),
+  onRetryStop: () => runControl.interrupt()
 });
 const computerUse = installComputerUse(window.formicandDesktop.computerUse);
 const artifacts = createArtifactController({
@@ -492,12 +492,15 @@ const draftRecovery = createDraftRecovery({
   openDraft: (projectId) => beginNewConversation(projectId)
 });
 async function humanAction(taskId, action, body) {
+  const revision = catalog.revision;
+  const current = () =>
+    state.selected === taskId && !state.personalAgentOpen && catalog.revision === revision;
   const result = await api(`/api/tasks/${encodeURIComponent(taskId)}/${action}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body)
   });
-  if (state.selected === taskId) {
+  if (current()) {
     if (result.request?.status === "answered" && state.detail?.task?.taskId === taskId) {
       state.detail.humanRequests = (state.detail.humanRequests || []).map((request) =>
         request.requestId === result.request.requestId ? result.request : request
@@ -506,7 +509,7 @@ async function humanAction(taskId, action, body) {
       humanQuestions.update(state.detail);
     }
     await loadDetail(taskId);
-    connectEventStream(taskId);
+    if (current()) connectEventStream(taskId);
   }
   return result;
 }
@@ -786,6 +789,7 @@ const delivery = createConversationDelivery({
   loadDetail,
   isBackendReady: () => Boolean(backendConnection?.ready()),
   waiting: () => runControl.waiting(),
+  questionStop: (taskId, error) => humanQuestions.stopState(taskId, error),
   openModelSettings: () => modelSettings.open(),
   showToast
 });

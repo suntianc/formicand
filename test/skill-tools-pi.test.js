@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
-import { withoutMainState } from "./fixtures/main-state.mjs";
+import { humanDecision, withoutMainState } from "./fixtures/main-state.mjs";
 
 /**
  * Main installing and removing a skill the user asked for. A real Main
@@ -59,7 +59,7 @@ async function turn(dashboard, prompt, answer) {
         answer: answer(request)
       });
     }
-    if (!pending.length && !detail.runtime.active && detail.task.status !== "running") return questions;
+    if (!pending.length && !detail.runtime.active && detail.task.status === "completed") return questions;
   }
 }
 
@@ -106,7 +106,21 @@ async function skillTurn(t, answer, calls, { installed = false } = {}) {
     projectId: project.projectId
   });
   const questions = await turn(dashboard, "处理这个技能", answer);
-  return { dashboard, provider, results, questions, installed: join(dashboard.root, "home", "skills") };
+  let decision;
+  if (questions.length) {
+    const receipt = JSON.parse(results[1]);
+    assert.equal(receipt.status, "pending");
+    assert.equal(receipt.requestId, questions[0].requestId);
+    decision = humanDecision(provider.requests, receipt.requestId);
+  }
+  return {
+    dashboard,
+    provider,
+    results,
+    decision,
+    questions,
+    installed: join(dashboard.root, "home", "skills")
+  };
 }
 
 // The source is relative to the project, which sits beside it under the dashboard root.
@@ -123,7 +137,7 @@ test(
   "a confirmed skill is installed after the user saw its scripts, and the next turn lists it",
   { timeout: 120_000 },
   async (t) => {
-    const { dashboard, provider, results, questions, installed } = await skillTurn(
+    const { dashboard, provider, decision, questions, installed } = await skillTurn(
       t,
       (request) => request.options[0],
       CALLS
@@ -132,8 +146,10 @@ test(
     assert.equal(questions[0].question, "安装技能：fixture-skill");
     assert.deepEqual(questions[0].options, ["确认安装", "拒绝"]);
     assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
+    assert.ok(questions[0].proposal.stagingId);
     assert.deepEqual(questions[0].proposal, {
       kind: "skill",
+      stagingId: questions[0].proposal.stagingId,
       source: "../source/fixture-skill",
       scope: "global",
       displayDestination: join(dashboard.root, "home", "skills"),
@@ -146,7 +162,7 @@ test(
         }
       ]
     });
-    const outcome = JSON.parse(results[1]);
+    const outcome = decision.proposalOutcome;
     assert.deepEqual(outcome.installed, ["fixture-skill"]);
     assert.match(
       await readFile(join(installed, "fixture-skill", "SKILL.md"), "utf8"),
@@ -162,9 +178,9 @@ test(
 );
 
 test("a rejected skill is not installed", { timeout: 120_000 }, async (t) => {
-  const { results, questions, installed } = await skillTurn(t, (request) => request.options[1], CALLS);
+  const { decision, questions, installed } = await skillTurn(t, (request) => request.options[1], CALLS);
   assert.equal(questions.length, 1);
-  assert.equal(JSON.parse(results[1]).installed, false);
+  assert.equal(decision.proposalOutcome.applied, false);
   assert.equal(existsSync(join(installed, "fixture-skill")), false);
 });
 
@@ -172,7 +188,7 @@ test(
   "a confirmed removal takes the skill off the list and keeps its files, and the next turn follows",
   { timeout: 120_000 },
   async (t) => {
-    const { dashboard, provider, results, questions, installed } = await skillTurn(
+    const { dashboard, provider, decision, questions, installed } = await skillTurn(
       t,
       (request) => request.options[0],
       removeCalls({}),
@@ -182,15 +198,18 @@ test(
     assert.equal(questions[0].question, "从索引移除技能：fixture-skill");
     assert.deepEqual(questions[0].options, ["确认移除", "拒绝"]);
     assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
+    assert.match(questions[0].proposal.revision, /^[a-f0-9]{64}$/);
     assert.deepEqual(questions[0].proposal, {
       kind: "skill_removal",
+      revision: questions[0].proposal.revision,
+      directory: join(installed, "fixture-skill"),
       action: "remove",
       scope: "global",
       name: "fixture-skill",
       description: "Formats fixture reports.",
       displayPath: join(installed, "fixture-skill", "SKILL.md")
     });
-    assert.equal(JSON.parse(results[1]).changed, true);
+    assert.equal(decision.proposalOutcome.applied, true);
     assert.equal(existsSync(join(installed, "fixture-skill", "SKILL.md")), true, "the files stay");
     const listed = await api(dashboard, "/api/skills?scope=global");
     assert.equal(listed.skills.find((skill) => skill.name === "fixture-skill").removed, true);
@@ -206,7 +225,7 @@ test(
 );
 
 test("a confirmed delete removes the folder Formicand installed", { timeout: 120_000 }, async (t) => {
-  const { results, questions, installed } = await skillTurn(
+  const { decision, questions, installed } = await skillTurn(
     t,
     (request) => request.options[0],
     removeCalls({ delete: true }),
@@ -214,7 +233,7 @@ test("a confirmed delete removes the folder Formicand installed", { timeout: 120
   );
   assert.equal(questions[0].question, "删除技能：fixture-skill");
   assert.equal(questions[0].proposal.action, "delete");
-  assert.equal(JSON.parse(results[1]).changed, true);
+  assert.equal(decision.proposalOutcome.applied, true);
   assert.equal(existsSync(join(installed, "fixture-skill")), false);
 });
 

@@ -3,11 +3,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { McpProposal, McpRemovalProposal } from "../../../dist/src/runtime/human.js";
 import { parseMcpServer, sameMcpServerName } from "../../../dist/src/kit/mcp/mcp-config.js";
 import { mcpSecretLabels } from "../../../dist/src/kit/mcp/mcp-secrets.js";
-import { requestMainPromptRefresh } from "../../../dist/src/runtime/main-prompt-snapshot.js";
 import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
 import { backendRequest } from "./backend-request.ts";
-import { askHumanAndWait } from "./coordination.ts";
+import { publishQuestion } from "./coordination.ts";
 
 const CONFIRM = "确认添加";
 const REMOVE = "确认删除";
@@ -72,7 +71,7 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         secrets: mcpSecretLabels(parsed.config),
         onTestFailure: params.onTestFailure ?? "discard"
       };
-      const { settled } = await askHumanAndWait(
+      return publishQuestion(
         context,
         {
           question: `添加 MCP 服务：${params.name}`,
@@ -82,34 +81,6 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         signal,
         ctx
       );
-      const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
-      const outcome = settled.request.mcpOutcome;
-      if (answer !== CONFIRM || !outcome)
-        return result({
-          added: false,
-          status: settled.status,
-          ...(answer && answer !== CONFIRM ? { answer } : {}),
-          instruction: "用户没有确认，什么也没加。"
-        });
-      if (outcome.saved) await requestMainPromptRefresh(context.workspaceRoot, context.taskId);
-      return result({
-        added: outcome.saved,
-        enabled: outcome.enabled,
-        test: outcome.state,
-        tools: outcome.tools,
-        ...(outcome.error ? { error: outcome.error } : {}),
-        note: outcome.existing
-          ? outcome.enabled
-            ? "这个服务已经在配置里，没有重新测试；下一轮起可用。"
-            : "这个服务已经在配置里且是停用的，没有重新测试；用户可以在「设置 → MCP」里启用。"
-          : !outcome.saved
-            ? "连接测试失败，没有保存。"
-            : !outcome.enabled
-              ? "连接测试失败，已保存但停用；用户可以在「设置 → MCP」里修改后启用。"
-              : outcome.state === "needs-auth"
-                ? "已保存；用户要先在「设置 → MCP」里登录，下一轮起可用。"
-                : "已保存，下一轮起可用。"
-      });
     }
   });
   pi.registerTool({
@@ -122,7 +93,9 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
       { additionalProperties: false }
     ),
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
-      let server: { name: string; enabled: boolean; config?: { command?: string; url?: string } } | undefined;
+      let server:
+        | { name: string; revision: string; enabled: boolean; config?: { command?: string; url?: string } }
+        | undefined;
       try {
         const listed = (await backend("/api/mcp", undefined, signal)) as unknown as {
           servers: NonNullable<typeof server>[];
@@ -137,10 +110,11 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
       const proposal: McpRemovalProposal = {
         kind: "mcp_removal",
         name: server.name,
+        revision: server.revision,
         target: address ? address.origin : (server.config?.command ?? ""),
         enabled: server.enabled
       };
-      const { settled } = await askHumanAndWait(
+      return publishQuestion(
         context,
         {
           question: `删除 MCP 服务：${server.name}`,
@@ -150,21 +124,6 @@ export function registerMcpTools(pi: ExtensionAPI, context: FormicandToolContext
         signal,
         ctx
       );
-      const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
-      if (answer !== REMOVE)
-        return result({
-          removed: false,
-          status: settled.status,
-          ...(answer ? { answer } : {}),
-          instruction: "用户没有确认，什么也没删。"
-        });
-      try {
-        await backend("/api/mcp/remove", { name: server.name }, signal);
-      } catch (error) {
-        return result({ removed: false, error: errorMessage(error) }, true);
-      }
-      await requestMainPromptRefresh(context.workspaceRoot, context.taskId);
-      return result({ removed: true, name: server.name, note: "已删除，下一轮起它的工具不再可用。" });
     }
   });
   return ["add_mcp_server", "remove_mcp_server"];

@@ -251,7 +251,13 @@ export function createWorkspaceDirectory(
     // catalog does not read a request directory for every archived session.
     const pendingQuestion =
       ["running", "waiting"].includes(location.task.status) &&
-      (await new HumanRequestStore(location.workspaceRoot).list(location.task.taskId, "pending")).length > 0;
+      (
+        await new HumanRequestStore(location.workspaceRoot).list(
+          location.task.taskId,
+          "pending",
+          location.task.activeRunId
+        )
+      ).length > 0;
     return {
       ...location.task,
       workspaceRoot: location.projectDirectory,

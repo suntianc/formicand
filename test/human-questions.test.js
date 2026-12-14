@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
 import { InboxStore } from "../dist/src/runtime/scheduler.js";
+import { mainContextPaths } from "../dist/src/runtime/main-context.js";
+import { takeMainPromptRefresh } from "../dist/src/runtime/main-prompt-snapshot.js";
 import {
   humanAnswer,
   renderHumanQuestion,
@@ -230,7 +232,7 @@ test("a recommended option is offered as a hint the person can accept", async (t
   const html = renderHumanQuestion(request);
   assert.match(
     html,
-    /PDF<\/span><em class="human-option-mark">推荐/,
+    /PDF<\/span>\s*<em class="human-option-mark">推荐/,
     "the recommended option is marked in the UI"
   );
 
@@ -324,6 +326,40 @@ test("saved human questions survive store recreation, with idempotent durable an
   ]);
   assert.equal((await inbox.list("main")).length, 1);
   assert.equal((await inbox.list("main"))[0].state, "consumed");
+});
+
+test("failed settings refresh after an approval preserves the outcome and retries only delivery", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "formicand-human-refresh-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const human = new HumanRequestStore(root);
+  const { requestId } = await human.create({
+    taskId: "task",
+    runId: "run",
+    question: "删除？",
+    delivery: "inbox",
+    options: ["确认删除", "拒绝"]
+  });
+  const marker = join(mainContextPaths(root, "task").directory, "prompt-refresh");
+  await mkdir(marker, { recursive: true });
+  let applied = 0;
+  const change = async () => {
+    applied++;
+    return { proposalOutcome: { applied: true } };
+  };
+  await assert.rejects(human.submitAnswer("task", requestId, "确认删除", change), (error) =>
+    ["EISDIR", "EACCES", "EPERM"].includes(error.code)
+  );
+  const stored = await human.read("task", requestId);
+  assert.equal(stored.status, "answered");
+  assert.equal(stored.proposalOutcome.applied, true);
+  const inbox = new InboxStore(join(root, "task", "runs", "run", "agents", "main", "inbox-store.json"));
+  assert.deepEqual(await inbox.list("main"), []);
+  await rm(marker, { recursive: true });
+  const retried = await human.submitAnswer("task", requestId, "拒绝", change);
+  assert.equal(retried.request.answer, "确认删除");
+  assert.equal(applied, 1);
+  assert.equal(await takeMainPromptRefresh(root, "task"), true);
+  assert.equal((await inbox.list("main"))[0].payload.proposalOutcome.applied, true);
 });
 
 test("an answer consumed while its durable Inbox write is delayed never replays", async (t) => {

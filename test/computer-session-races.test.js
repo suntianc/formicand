@@ -1,3 +1,6 @@
+// This fixture constructs a Dashboard in-process, including when invoked
+// directly with node --test outside the repository's test runner.
+import "./isolate-user-data.mjs";
 import {
   registerFixtureBackend,
   forgetFixtureBackend,
@@ -148,7 +151,9 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
         pending.write(body.slice(0, 1));
         await arrived;
         if (boundary === "stop") {
+          const humanWakeups = new Set([taskId]);
           const control = createTaskRunControl({
+            humanWakeups,
             serialize: (_id, action) => action(),
             locateTask: async () => ({ task: { activeRunId: "active" }, workspaceRoot: root }),
             adoptResidentMain: async () => undefined,
@@ -158,6 +163,7 @@ test("HTTP admission invalidates incomplete desktop requests across a task stop 
             releaseTaskWindows: (id) => dashboard.routePorts.computer.finishTask(id)
           });
           assert.equal((await control.stopTask(taskId)).stopped, true);
+          assert.equal(humanWakeups.has(taskId), false);
         } else {
           dashboard.routePorts.computer.connect(false);
           dashboard.routePorts.computer.connect(true);

@@ -101,6 +101,7 @@ export interface DashboardRoutePorts {
   workspaceRoot(): string;
   globalTaskPayload: WorkspaceDirectory["globalTaskPayload"];
   locateTask: WorkspaceDirectory["locateTask"];
+  withTaskProjectLock: WorkspaceDirectory["withTaskProjectLock"];
   taskListItem: WorkspaceDirectory["taskListItem"];
   projectForRoot: WorkspaceDirectory["projectForRoot"];
   projectForId: WorkspaceDirectory["projectForId"];

@@ -214,3 +214,52 @@ test("open-with uses cached native Finder icon on macOS, folder icon on Windows,
   ]);
   assert.equal(enumerations, 0);
 });
+
+test("project folders are resolved from the active local binding and never create or open a missing path", async (t) => {
+  const { mkdtemp, realpath, rm, writeFile, mkdir, symlink } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = await mkdtemp(join(tmpdir(), "formicand-open-project-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const opened = [];
+  const opener = createFileOpener({
+    platform: "darwin",
+    shell: {
+      openPath: async (path) => {
+        opened.push(path);
+        return "";
+      }
+    }
+  });
+  const id = "project_123-abc";
+  let bound = directory;
+  let current = true;
+  const options = {
+    base: "http://127.0.0.1:2345",
+    token: "test-session",
+    stillCurrent: () => current,
+    async fetchImpl(url, init) {
+      assert.equal(url.pathname, "/api/projects/project_123-abc/directory");
+      assert.equal(init.headers["x-formicand-token"], "test-session");
+      assert.equal(init.redirect, "error");
+      return Response.json({ projectDirectory: bound });
+    }
+  };
+  const invoke = (path = bound) => opener.openProjectDirectory(id, path, options);
+  await assert.rejects(opener.openProjectDirectory("../file", directory, options), /invalid project/);
+  assert.equal(await invoke(join(directory, "stale")), "changed");
+  assert.equal(await invoke(), "opened");
+  current = false;
+  assert.equal(await invoke(), "offline");
+  current = true;
+  bound = join(directory, "missing");
+  assert.equal(await invoke(), "missing");
+  await writeFile(bound, "file");
+  assert.equal(await invoke(), "missing");
+  const bundle = join(directory, "bundle.app");
+  await mkdir(bundle);
+  bound = join(directory, "project");
+  await symlink(bundle, bound, "junction");
+  assert.equal(await invoke(), "unavailable");
+  assert.deepEqual(opened, [await realpath(directory)]);
+});

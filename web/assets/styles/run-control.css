@@ -1,9 +1,7 @@
 /* P4.5 run feedback: run bar, paused boundary, cancel confirmation, error card
    and notifications. Geometry and type follow the「工作 · 运行反馈」board. */
 
-/* Above the composer, at most one thing: the status line alone is one plain
-   row of words; with a question or queued messages it heads a tray that sits
-   on the composer's top edge, the question and the queue under it. */
+/* The status and any queued messages sit above the optional question. */
 html[data-theme] .composer-tray {
   position: relative;
   z-index: 0;
@@ -12,7 +10,7 @@ html[data-theme] .composer-tray {
   min-width: 0;
   margin: 0 14px;
 }
-html[data-theme] .composer-tray:has(> #human-questions:not([hidden]), > #queued-messages:not([hidden])) {
+html[data-theme] .composer-tray:has(> #queued-messages:not([hidden])) {
   margin-bottom: -18px;
   padding: 4px 12px 26px;
   border: 1px solid var(--color-line-strong);
@@ -29,7 +27,7 @@ html[data-theme] .composer-tray .run-control {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  height: 30px;
+  min-height: 30px;
   padding: 0 4px;
   color: var(--color-text-2);
   font-size: 12.5px;
@@ -83,7 +81,10 @@ html[data-theme] .run-control[data-state="waiting"] .run-control-dot {
   height: 14px;
 }
 .run-control-label {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--color-text-2);
   font-weight: 500;
 }
@@ -143,6 +144,7 @@ html[data-theme] .run-control[data-state="waiting"] .run-control-dot {
 }
 .run-control-button {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
@@ -160,6 +162,22 @@ html[data-theme] .run-control[data-state="waiting"] .run-control-dot {
   width: 13px;
   height: 13px;
   flex: none;
+}
+.run-control-button.is-hint svg {
+  display: none;
+}
+@container (width < 520px) {
+  .run-control-time,
+  .run-control-button:not(.is-primary) svg {
+    display: none;
+  }
+  html[data-theme] .composer-tray .run-control {
+    gap: 3px;
+    padding-inline: 0;
+  }
+  .run-control .run-control-button {
+    padding-inline: 4px;
+  }
 }
 .run-control-button:hover:not(:disabled) {
   background: var(--color-line-strong);
@@ -491,38 +509,5 @@ html[data-theme] .composer .reasoning-label {
 @media (max-width: 520px) {
   .composer .reasoning-label {
     display: none;
-  }
-}
-
-/* A question in the tray: the composer is hidden, so the tray is the card,
-   drawn like the composer, and its status row (Main 在问你) is the heading. */
-html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) {
-  margin: 0;
-  padding: 2px 8px 10px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 18px;
-  background-color: var(--composer-fill);
-  box-shadow: none;
-}
-html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-control {
-  padding: 0 10px;
-}
-
-#human-questions[tabindex="-1"]:focus {
-  outline: none;
-}
-
-html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-control[data-state="asking"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-@container (min-width:540px) {
-  html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) {
-    padding: 0;
-    margin-bottom: clamp(0px, 17dvh - 119px, 34px);
   }
 }

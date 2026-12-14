@@ -630,7 +630,9 @@ export async function prepareMessageEdit(
     .filter(
       (question) =>
         question.runId === request.runId &&
-        Date.parse(question.createdAt) >= Date.parse(entry.timestamp) &&
+        // The replacement branches to a new Run. Old Inbox requests cannot
+        // deliver to that branch, even when they precede the edited follow-up.
+        (question.delivery === "inbox" || Date.parse(question.createdAt) >= Date.parse(entry.timestamp)) &&
         question.status === "pending"
     )
     .map((question) => question.requestId);

@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { mainContextUsagePath, type SessionContextUsage } from "../runtime/session-context-usage.js";
 import { readSleep, clearSleep } from "../runtime/main-sleep.js";
 import { InboxStore } from "../runtime/scheduler.js";
+import { HumanRequestStore } from "../runtime/human.js";
 import { mainIsAlive, readHeartbeat } from "../runtime/main-heartbeat.js";
 import { projectExecutionIsAlive } from "../workspace/project-execution.js";
 import { ProjectCatalogError } from "../workspace/project-catalog.js";
@@ -39,6 +40,7 @@ export function createTaskRunControl({
   subagents,
   releaseTaskWindows,
   finalizeSessionRun,
+  settleResidentTurn,
   cancellations,
   mainCapacity,
   humanWakeups,
@@ -63,6 +65,7 @@ export function createTaskRunControl({
   subagents: RunServicePorts["subagents"];
   releaseTaskWindows: NonNullable<RunServicePorts["releaseTaskWindows"]>;
   finalizeSessionRun: ReturnType<typeof createResidentMainSettlement>["finalizeSessionRun"];
+  settleResidentTurn: ReturnType<typeof createResidentMainSettlement>["settleResidentTurn"];
   cancellations: Set<string>;
   mainCapacity: RunServicePorts["mainCapacity"];
   humanWakeups: Set<string>;
@@ -309,7 +312,13 @@ export function createTaskRunControl({
         workspaceRoot: location.workspaceRoot,
         timeoutMs: 0
       });
-      if (!turnActive && !coordination.pending.length) return { refused: "no_active_turn" as const };
+      const human = new HumanRequestStore(location.workspaceRoot);
+      if (
+        !turnActive &&
+        !coordination.pending.length &&
+        !(await human.list(taskId, "pending")).some((request) => request.runId === runId)
+      )
+        return { refused: "no_active_turn" as const };
       releaseTaskWindows(taskId);
       // A pause still waiting for its boundary would otherwise be recorded
       // when the aborted turn settles.
@@ -349,6 +358,10 @@ export function createTaskRunControl({
           messageId
         });
       }
+      await human.cancelPending(taskId, runId);
+      humanWakeups.delete(taskId);
+      if (!turnActive && resident && !coordination.pending.length && !coordination.callbackPending.length)
+        await settleResidentTurn(resident, resident.requestId, "idle_stop");
       return { taskId, runId, stopped: true, subagents: coordination.pending.length };
     });
   }
@@ -425,6 +438,9 @@ export function createTaskRunControl({
             );
         });
         await attempt(() => clearSleep(location.workspaceRoot, taskId));
+        const runId = location.task.activeRunId;
+        if (runId)
+          await attempt(() => new HumanRequestStore(location.workspaceRoot).cancelPending(taskId, runId));
         // End the session before its delegated work settles: the settlement
         // callback is durable, and a Main still watching its Inbox would start
         // a turn from it and reopen the Task that was just closed.

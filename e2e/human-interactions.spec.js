@@ -143,7 +143,7 @@ async function nativeDrafts(page, store) {
   });
 }
 
-async function questionFixture(page, base) {
+async function questionFixture(page, base, expand = true) {
   await page.route("**/app.js", (route) =>
     route.fulfill({ contentType: "application/javascript", body: "// Isolated human-question UI." })
   );
@@ -157,6 +157,7 @@ async function questionFixture(page, base) {
       context: "确认后继续当前任务。",
       options: ["Markdown", "PDF"],
       recommended: [0],
+      delivery: "inbox",
       status: "pending"
     };
     let detail = { task: { taskId: "human-task", status: "running" }, humanRequests: [request] };
@@ -169,10 +170,7 @@ async function questionFixture(page, base) {
           window.__humanReject = reject;
         });
       },
-      resume: async () => ({ status: "error", error: "合成恢复失败" }),
-      onVisibility: (visible) => {
-        document.querySelector(".composer").hidden = visible;
-      }
+      resume: async () => ({ status: "error", error: "合成恢复失败" })
     });
     window.formicandDesktop?.onPrepareClose(async () => controller.flushDrafts?.() ?? true);
     window.humanFixture = {
@@ -228,6 +226,7 @@ async function questionFixture(page, base) {
     };
     controller.update(detail);
   });
+  if (expand) await page.locator("[data-human-expand]").click();
 }
 
 test("replacing an answer moves the radio selection with the mouse or number keys", async ({ page }) => {
@@ -263,7 +262,7 @@ test("human drafts keep focus through a refresh and failed submission without re
   try {
     await questionFixture(page, dashboard.base);
     const answer = page.getByRole("textbox", { name: "其他回答或补充说明" });
-    const submit = page.getByRole("button", { name: "发送", exact: true });
+    const submit = page.getByRole("button", { name: "发送回答", exact: true });
     await page.getByRole("radio", { name: "PDF", exact: true }).check();
     await answer.fill("保留原回答和插入位置");
     await answer.evaluate((node) => node.setSelectionRange(2, 5));
@@ -271,6 +270,7 @@ test("human drafts keep focus through a refresh and failed submission without re
     await expect(answer).toBeFocused();
     expect(await answer.evaluate((node) => [node.selectionStart, node.selectionEnd])).toEqual([2, 5]);
     await submit.click();
+    await page.locator("[data-human-now]").click();
     await expect(page.getByRole("button", { name: "正在提交…" })).toBeDisabled();
     await page.evaluate(() => window.humanFixture.fail());
     await expect(page.locator(".human-error")).toContainText("合成保存失败");
@@ -278,6 +278,7 @@ test("human drafts keep focus through a refresh and failed submission without re
     await expect(page.getByRole("radio", { name: "PDF", exact: true })).toBeChecked();
     await expect(submit).toBeFocused();
     await submit.press("Enter");
+    await page.locator("[data-human-now]").click();
     await page.evaluate(() => window.humanFixture.answered());
     await expect(page.locator("#human-questions")).toBeHidden();
     expect(await page.evaluate(() => window.humanFixture.submissions)).toEqual([
@@ -322,8 +323,10 @@ test("a late rejected submission cannot take focus from another task", async ({ 
     const answer = page.getByRole("textbox", { name: "其他回答或补充说明" });
     await page.getByRole("radio", { name: "PDF", exact: true }).check();
     await answer.fill("提交中的回复");
-    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await page.getByRole("button", { name: "发送回答", exact: true }).click();
+    await page.locator("[data-human-now]").click();
     await page.evaluate(() => window.humanFixture.changeTask("human-other"));
+    await page.locator("[data-human-expand]").click();
     await answer.fill("另一任务的回复");
     await answer.evaluate((node) => node.setSelectionRange(1, 3));
     await page.evaluate(() => window.humanFixture.fail());
@@ -346,7 +349,7 @@ test("long human questions scroll inside the card and keep the submission contro
     await questionFixture(page, dashboard.base);
     await page.evaluate(() => window.humanFixture.longQuestion());
     const card = page.locator("#human-questions");
-    const submit = page.getByRole("button", { name: "发送", exact: true });
+    const submit = page.getByRole("button", { name: "发送回答", exact: true });
     await expect(card).toBeVisible();
     await expect(submit).toBeInViewport();
     const geometry = await card.evaluate((node) => {
@@ -394,6 +397,7 @@ test("the shipped app close handler refuses a memory-only human reply and saves 
     });
     await page.goto(dashboard.base);
     await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator("[data-human-expand]").click();
     const answer = page.getByRole("textbox", { name: "你的回答", exact: true });
     await expect(answer).toBeVisible();
     await page.evaluate(() => {
@@ -447,7 +451,8 @@ test("desktop human draft and explicit choice survive a new origin and are remov
       "重启后继续完整的人工回复 😀"
     );
     await expect(restored.getByRole("radio", { name: "PDF", exact: true })).toBeChecked();
-    await restored.getByRole("button", { name: "发送" }).click();
+    await restored.getByRole("button", { name: "发送回答" }).click();
+    await restored.locator("[data-human-now]").click();
     await restored.evaluate(() => window.humanFixture.answered());
     await expect(restored.locator("#human-questions")).toBeHidden();
     await restored.evaluate(() =>
@@ -475,9 +480,11 @@ test("human drafts belong to their task and memory-only changes refuse a desktop
     const answer = page.getByRole("textbox", { name: "其他回答或补充说明" });
     await answer.fill("A 的独立回复");
     await page.evaluate(() => window.humanFixture.changeTask("human-other"));
+    await page.locator("[data-human-expand]").click();
     await expect(answer).toHaveValue("");
     await answer.fill("B 的独立回复");
     await page.evaluate(() => window.humanFixture.changeTask("human-task"));
+    await page.locator("[data-human-expand]").click();
     await expect(answer).toHaveValue("A 的独立回复");
     await page.evaluate(() => {
       window.__realHumanSetItem = Storage.prototype.setItem;

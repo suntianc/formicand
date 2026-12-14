@@ -104,7 +104,9 @@ test(
     assert.equal(system(sent[1]), prompt, "loading tools does not touch the system prompt");
     // A tool's guidance travels in its own description.
     const ask = sent[0].tools.find((tool) => tool.function.name === "askhuman").function.description;
-    assert.match(ask, /\n- Use askhuman only when/);
+    assert.match(ask, /\n- Ask only when/);
+    assert.match(ask, /Continue work independent of the reply/);
+    assert.match(ask, /skipped item never grants permission/);
   }
 );
 

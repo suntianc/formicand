@@ -16,17 +16,20 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "askhuman",
     label: "Ask Human",
     description:
-      "Ask the user a question and wait for their answer, which comes back as this tool's result. There is no time limit: you wait until they answer, and you never proceed on your own recommendation. The request is durable, so a UI or CLI can still answer it after a restart.",
-    promptSnippet: "Ask the user for a decision or missing information",
+      "Ask the user for missing information or a preference. Returns a pending request ID immediately. The answer arrives later as a human.answer Inbox message with that ID, even after a restart.",
+    promptSnippet: "Ask a question and continue independent work",
     promptGuidelines: [
-      "Use askhuman only when the answer changes the task or a safe autonomous choice is not possible.",
-      "Ask the smallest useful questions, with enough context to decide and a short list of options when appropriate. Questions you need answered together go in one call; the user answers them one after another and sends them at once.",
-      "Mark the option you would choose as recommended (several when multiple), so the user can accept the obvious answer quickly."
+      "Ask only when the answer changes the task. Group related questions in one call. Do not repeat pending questions.",
+      "Continue work independent of the reply. When only dependent work remains, end your turn with a short progress update. The reply wakes you. Do not poll, sleep, or call finish_task while waiting.",
+      "Set required for indispensable input or authorization. A recommendation, silence or a skipped item never grants permission. For a skipped preference choose a reasonable reversible default. Use the dedicated proposal tools for managed changes."
     ],
     parameters: Type.Object({
       questions: Type.Array(
         Type.Object({
           question: Type.String({ description: "A concrete question the user can answer." }),
+          required: Type.Optional(
+            Type.Boolean({ description: "Require a reply for this item. Omit for skippable preferences." })
+          ),
           label: Type.Optional(
             Type.String({
               description: "Two to four words naming the question, shown on its step when you ask several."
@@ -56,6 +59,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           : undefined;
       const questions = (Array.isArray(params.questions) ? params.questions : []).map((entry) => ({
         question: typeof entry.question === "string" ? entry.question : "",
+        required: entry.required === true,
         label: typeof entry.label === "string" ? entry.label : undefined,
         context: typeof entry.context === "string" ? entry.context : undefined,
         options: strings(entry.options),
@@ -65,24 +69,15 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
           : undefined
       }));
       if (!questions.length) throw new Error("askhuman requires at least one question");
-      const { request, settled } = await askHumanAndWait(
+      return publishQuestion(
         context,
-        { ...questions[0], ...(questions.length > 1 ? { questions } : {}) },
+        {
+          ...questions[0],
+          ...(questions.length > 1 ? { questions } : {})
+        },
         signal,
         ctx
       );
-      const asked = request.questions ?? [request];
-      if (settled.status === "answered") {
-        const payload = {
-          status: "answered",
-          requestId: request.requestId,
-          questions: asked.map((entry) => entry.question),
-          answer: settled.request.answer
-        };
-        return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
-      }
-      const payload = { status: "cancelled", requestId: request.requestId, question: request.question };
-      return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
     }
   });
 
@@ -593,7 +588,8 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         pendingCalls: coordination.pending.length,
         pendingJobs: await context.pollJobs(),
         pendingCallbacks: Math.max(context.inboxDelivery.queuedCount, coordination.callbackPending.length),
-        pendingHumanRequests: (await context.humanStore.list(context.taskId, "pending")).length,
+        pendingHumanRequests: (await context.humanStore.list(context.taskId, "pending", context.mainRunId))
+          .length,
         pendingSubagentQuestions: (await context.questionStore.list(context.taskId, "pending")).length
       });
       if (!assessment.ready) {
@@ -631,21 +627,54 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
 
 type HumanInput = Parameters<FormicandToolContext["humanStore"]["create"]>[0];
 
-/**
- * Ask the user and wait, so the answer is the calling tool's result.
- *
- * Returning immediately meant the answer had to re-enter as a fabricated user
- * turn, which showed up in the transcript as something the person had typed.
- * The wait has no deadline; if this process ends first, the question stays
- * pending and the answer reaches Main through the durable path.
- */
+/** Publish only after the originating turn and request are recoverable. */
+export async function publishQuestion(
+  context: FormicandToolContext,
+  input: Omit<HumanInput, "taskId" | "runId" | "delivery">,
+  signal: AbortSignal | undefined,
+  ctx: Parameters<typeof askHumanAndWait>[3]
+): Promise<RuntimeToolResult> {
+  await context.flushSessionContext({ sessionManager: ctx.sessionManager });
+  await context.materializeRequestSnapshot();
+  const request = await context.humanStore.create({
+    ...input,
+    ...(input.proposal ? { required: true } : {}),
+    taskId: context.taskId,
+    runId: context.mainRunId,
+    delivery: "inbox"
+  });
+  const status = signal?.aborted
+    ? (await context.humanStore.cancel(context.taskId, request.requestId)).status
+    : request.status;
+  if (status === "pending") {
+    await context.updateRuntime({
+      runtimeLastEvent: { type: "human_question_created", summary: request.question.slice(0, 240) }
+    });
+    ctx.ui.notify(`Question sent · ${request.requestId}`, "info");
+  }
+  const payload = {
+    status,
+    requestId: request.requestId,
+    questions: (input.questions ?? [input]).map((entry) => entry.question),
+    ...(status === "pending"
+      ? {
+          instruction: input.proposal
+            ? "The user will review this proposal. Nothing has been applied. Continue independent work. Do not repeat or apply it yourself. Check the matching human.answer outcome before using the change."
+            : "Continue independent work. Wait for the matching human.answer before dependent actions. End your turn when only those actions remain."
+        }
+      : {})
+  };
+  return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
+}
+
+/** A standalone Main has no dashboard to apply an approved Agent definition. */
 export async function askHumanAndWait(
   context: FormicandToolContext,
   input: Omit<HumanInput, "taskId" | "runId">,
   signal: AbortSignal | undefined,
   ctx: {
     ui: { notify(message: string, type?: "info" | "warning" | "error"): void };
-    sessionManager?: Parameters<FormicandToolContext["flushSessionContext"]>[0]["sessionManager"];
+    sessionManager: Parameters<FormicandToolContext["flushSessionContext"]>[0]["sessionManager"];
   },
   requestId?: string
 ) {
@@ -654,7 +683,7 @@ export async function askHumanAndWait(
     // Publish durable context and native v1 retry state BEFORE creating the
     // pending human request, because the edit endpoint accepts edits as soon as
     // that pending question becomes visible.
-    if (ctx.sessionManager) await context.flushSessionContext({ sessionManager: ctx.sessionManager });
+    await context.flushSessionContext({ sessionManager: ctx.sessionManager });
     await context.materializeRequestSnapshot();
     const request = await context.humanStore.create(
       { ...input, taskId: context.taskId, runId: context.mainRunId },

@@ -55,6 +55,7 @@ export interface MainSupervisorDecision {
     | "main_alive"
     | "no_pending_work"
     | "parked"
+    | "paused"
     | "awaiting_human"
     | "task_closed"
     | "no_run"
@@ -124,11 +125,12 @@ export class MainSupervisor {
     }
     const runId = task.activeRunId;
     if (!runId) return { taskId, action: "skipped", reason: "no_run" };
+    if (task.pause || task.status === "paused") return { taskId, action: "skipped", reason: "paused" };
 
     // A Task parked on a question belongs to the user until they answer it.
     // Restarting past that would let the supervisor decide the question by
     // resuming without it.
-    if ((await new HumanRequestStore(this.options.workspaceRoot).list(taskId, "pending")).length) {
+    if (await new HumanRequestStore(this.options.workspaceRoot).hasBlockingRequest(taskId, runId)) {
       return { taskId, action: "skipped", reason: "awaiting_human" };
     }
 
@@ -196,6 +198,11 @@ export class MainSupervisor {
     // Take the Task's lock for the launch itself, so two supervisors cannot
     // both observe "no Main" and both start one.
     return withFileLock(join(this.options.workspaceRoot, taskId, ".main-supervisor"), async () => {
+      const current = await store.readTask(taskId);
+      if (current.pause || current.status === "paused")
+        return { taskId, action: "skipped", reason: "paused" };
+      if (current.activeRunId !== runId || ["completed", "failed", "cancelled"].includes(current.status))
+        return { taskId, action: "skipped", reason: "task_closed" };
       // The winner of the lock may have started a Main while this call waited.
       // A process this host owns is alive even before its heartbeat lands.
       if (

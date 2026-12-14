@@ -58,7 +58,8 @@ function validateEntries(entries, limit = maximumBytes) {
         Array.isArray(entry.choices) &&
         entry.choices.every(index) &&
         typeof entry.text === "string" &&
-        Object.keys(entry).every((field) => field === "choices" || field === "text");
+        (entry.skipped === undefined || (entry.skipped === true && !entry.choices.length && !entry.text)) &&
+        Object.keys(entry).every((field) => field === "choices" || field === "text" || field === "skipped");
       if (
         !draft ||
         typeof draft !== "object" ||

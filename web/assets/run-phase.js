@@ -5,6 +5,20 @@ const LIVE_AGENT_STATES = new Set(["running", "waiting", "queued"]);
 const LIVE_PROGRESS_STATES = new Set(["running", "queued"]);
 const WAITING_TOOLS = new Set(["wait_for_subagents", "call_subagent"]);
 
+/** A question does not replace the progress of independent work. */
+export function waitingForReply(detail, working = 0) {
+  const busy =
+    detail?.runtime?.active ||
+    working ||
+    detail?.progress?.agents?.some((agent) => LIVE_PROGRESS_STATES.has(agent.status)) ||
+    detail?.jobs?.some((job) => job.state === "running");
+  return (
+    detail?.humanRequests?.some(
+      (request) => request.status === "pending" && (request.delivery !== "inbox" || !busy)
+    ) ?? false
+  );
+}
+
 /** The tool Main started last and has not returned from, if any. */
 function openTool(events = []) {
   const open = new Map();
@@ -44,8 +58,7 @@ export function runPhase({ task, detail, agents = [] }) {
   const working = Math.max(live.length, progressed);
   if (task.status === "paused" && !active)
     return { kind: "paused", agents: working, names: live.map((agent) => agent.name || agent.agentId) };
-  if ((own?.humanRequests || []).some((request) => request.status === "pending"))
-    return { kind: "asking", agents: working };
+  if (waitingForReply(own, working)) return { kind: "asking", agents: working };
   const parked = Boolean(own?.parked && ["running", "waiting"].includes(task.status));
   if (!active && !working && !parked) return undefined;
   if (active && task.pause) return { kind: "pausing", agents: working };

@@ -104,7 +104,7 @@ export interface MainInboxDeliveryOptions {
    * Hand everything ready in this pass to Pi before any turn starts.
    *
    * At process startup, one trigger starts the Run. On a later idle wake,
-   * "userTurn" batches only when an opening user prompt is in this pass.
+   * "userTurn" batches an opening user prompt or a group of Inbox answers.
    */
   batchStart?: boolean | "userTurn";
 }
@@ -366,7 +366,14 @@ export class MainInboxDelivery {
       // turn, and the initial user turn (or, without one, the resume command
       // or the last message) is what starts the single run.
       const openingUserTurn = batchStart && !paused ? ready.find(isOpeningUserTurn) : undefined;
-      const trigger = openingUserTurn ?? (batchStart === true ? startupTrigger(ready) : undefined);
+      const answersReady =
+        batchStart === "userTurn" &&
+        !paused &&
+        !holdAnswers &&
+        !this.humanAnswerWaits &&
+        ready.some(isHumanAnswerMessage);
+      const trigger =
+        openingUserTurn ?? (batchStart === true || answersReady ? startupTrigger(ready) : undefined);
       const candidates = trigger
         ? [...ready.filter((message) => message.messageId !== trigger.messageId), trigger]
         : ready;

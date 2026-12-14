@@ -191,9 +191,14 @@ export function createMainRunProcess({
       ? await prepareMessageEdit(taskWorkspace, taskId, submission.edit, prompt, runId, messageId)
       : undefined;
     if (edit?.rollback) submission?.onPrepared?.(edit.rollback);
-    // Preparing an edit retires only questions from the replaced message's tail.
-    // Ordinary continuation and unrelated pending decisions retain the same gate.
-    if ((await new HumanRequestStore(taskWorkspace).list(taskId, "pending")).length)
+    // An edit creates a new branch. Preserve the original gate for unrelated
+    // legacy tools still awaiting a synchronous reply. Inbox questions never block.
+    if (
+      await new HumanRequestStore(taskWorkspace).hasBlockingRequest(
+        taskId,
+        edit ? undefined : task.activeRunId
+      )
+    )
       throw new RequestInputError("请先回答任务中待确认的问题，再继续运行。");
     const savedVersions = await readMessageVersions(taskWorkspace, taskId);
     const versions = savedVersions
@@ -262,6 +267,11 @@ export function createMainRunProcess({
       await requestStore.clear();
     }
     if (retryRequest) await requestStore.reassignRun(retryRequest, runId);
+    // A rejected launch must leave questions intact. Edit transactions
+    // already own their retirement and rollback.
+    if (!edit && task.activeRunId && task.activeRunId !== runId) {
+      await new HumanRequestStore(taskWorkspace).cancelPending(taskId, task.activeRunId);
+    }
     if (task.status === "completed" || task.status === "failed" || task.status === "cancelled") {
       await location.store.transitionTask(taskId, "running", { runId, reason: "dashboard_run_restart" });
     }

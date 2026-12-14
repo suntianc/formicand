@@ -1,4 +1,5 @@
 import { readdir } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { basename, join, resolve } from "node:path";
 import {
   agentDefinitionSchema,
@@ -291,7 +292,12 @@ export function createAgentService(options: AgentServiceOptions) {
       };
     },
 
-    async save(target: AgentScope, raw: unknown, previousName?: string) {
+    async save(
+      target: AgentScope,
+      raw: unknown,
+      previousName?: string,
+      reviewed?: { path: string; previous?: AgentDefinition }
+    ) {
       const parsed = agentDefinitionSchema.safeParse(raw);
       if (!parsed.success)
         throw new HttpError(
@@ -307,6 +313,15 @@ export function createAgentService(options: AgentServiceOptions) {
           "agent_name_reserved"
         );
       const folder = await root(target);
+      if (reviewed) {
+        const current = previousName ? await existing(target, previousName) : undefined;
+        if (
+          join(folder, definition.name + ".md") !== reviewed.path ||
+          (current &&
+            (current.path !== reviewed.path || !isDeepStrictEqual(current.definition, reviewed.previous)))
+        )
+          throw new HttpError(409, "Agent 定义或位置已变化，请让 Main 重新提出", "proposal_changed");
+      }
       const names = await definitionNames(folder);
       const renamed = previousName !== undefined && previousName !== definition.name;
       if ((previousName === undefined || renamed) && names.includes(definition.name))

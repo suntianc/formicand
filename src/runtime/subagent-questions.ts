@@ -291,7 +291,7 @@ export class SubagentQuestionStore {
   ): Promise<{ waiting: boolean; freeSince?: number }> {
     let freeSince: number | undefined;
     for (const request of await new HumanRequestStore(this.workspaceRoot).list(taskId)) {
-      if (request.runId !== runId) continue;
+      if (request.runId !== runId || request.delivery === "inbox") continue;
       if (request.status === "pending") return { waiting: true };
       const ended = Date.parse(request.answeredAt ?? request.closedAt ?? "");
       if (ended > since) freeSince = Math.max(freeSince ?? 0, ended);

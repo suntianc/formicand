@@ -33,9 +33,6 @@ test("human replies use the shared palette and retain answers through a visible 
           throw new Error("测试回复暂未送达，请重试");
         },
         resume: async () => {},
-        onVisibility: (visible) => {
-          document.querySelector(".composer").hidden = visible;
-        },
         onError: () => {}
       });
       questions.update({
@@ -53,21 +50,24 @@ test("human replies use the shared palette and retain answers through a visible 
       });
     });
     const card = page.locator("#human-questions");
+    await card.locator("[data-human-expand]").click();
     const answer = card.getByRole("textbox");
-    const submit = card.getByRole("button", { name: "发送", exact: true });
+    const submit = card.getByRole("button", { name: "发送回答", exact: true });
     for (const theme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: theme });
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       const colors = await palette(page);
       for (const width of [1440, 320]) {
         await page.setViewportSize({ width, height: 760 });
-        // The question sits in the composer's tray, which is its surface.
-        await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-        expect(
-          await page.locator("#composer-tray").evaluate((node) => getComputedStyle(node).backgroundColor)
-        ).not.toBe("rgba(0, 0, 0, 0)");
+        await expect(page.locator("#composer-input")).toBeVisible();
+        expect(await card.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe(
+          "rgba(0, 0, 0, 0)"
+        );
         await expect(card).toHaveCSS("color", colors.text);
+        await expect(submit).toBeDisabled();
+        await card.getByRole("radio").first().check();
         await expect(submit).toHaveCSS("background-color", colors.accent);
+        await card.getByRole("radio").first().click();
         await expect(answer).toHaveCSS("font-size", "14px");
         await expect(submit).toBeInViewport();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -76,6 +76,7 @@ test("human replies use the shared palette and retain answers through a visible 
     }
     await answer.fill("保留图表与引用");
     await submit.click();
+    await card.locator("[data-human-now]").click();
     await expect(card.locator(".human-error")).toContainText("测试回复暂未送达");
     await expect(answer).toHaveValue("保留图表与引用");
     await expect(submit).toBeEnabled();

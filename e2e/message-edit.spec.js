@@ -64,7 +64,7 @@ for (const pause of ["restart", "stop"]) {
         await questionGate;
         return { name: "askhuman", arguments: { questions: [{ question: "你想查询哪个城市今天的天气？" }] } };
       }
-      return { text: "北京天气的新回复。" };
+      return { text: requests.length === 2 ? "等你提供城市。" : "北京天气的新回复。" };
     });
     const dashboard = await startDashboard({
       modelEndpoint: provider.baseUrl,
@@ -85,16 +85,14 @@ for (const pause of ["restart", "stop"]) {
         await dashboard.restart();
         await page.reload();
         await expect(page.locator("#human-questions")).toBeVisible();
-        // The resident Main outlives the backend and stays parked on the durable
-        // question, so the turn is still in flight after the restart and the
-        // edit retires that question instead of waiting for the turn to settle.
+        // The independent turn finishes while the unanswered question stays editable.
         await expect
           .poll(
             async () =>
               (await (await fixtureRequest(page, "get", `${dashboard.base}/api/tasks/${taskId}`)).json())
                 .runtime.active
           )
-          .toBe(true);
+          .toBe(false);
       } else {
         await page.locator(".conversation-item.active").click({ button: "right" });
         await page.locator('[data-session-action="stop"]').click();

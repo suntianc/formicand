@@ -58,11 +58,13 @@ Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand
 
 You can start chatting as soon as you connect a model. To work with files, select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. Project agents and skills can run scripts, so grant trust only if you know their source.
 
-Select `+` next to the project name to start a session. A useful first task is to ask Main to show you around.
+Right-click a project name to open its folder in Finder, File Explorer or your system file manager. Select `+` next to the project name to start a session. A useful first task is to ask Main to show you around.
 
 > Look through the project root. Find the entry points and startup commands, and show me how you identified them. Leave the files unchanged.
 
 Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Main how to use Formicand, for example, “Where can I see what changed?”
+
+When Main asks a question, select **Answer** above the message box. You can collapse the options and keep chatting while Main works on anything independent of your answer. You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an Agent have separate approval and rejection buttons.
 
 ## From a draft to delivery
 
@@ -144,12 +146,13 @@ On a headless host, run `formicand-agent pair` and leave the terminal open to co
 
 The workspace supports Chat Completions, Responses and Anthropic Messages. For a local model, start its server and make sure the computer running the backend can reach it.
 
-| What to change                                        | Where to change it                                                                                                    |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Model and reasoning effort for this session           | Click the model beside the input box or type `/model`. The next turn uses your selection. Other sessions keep theirs. |
-| Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                     |
-| Automatic titles and context summaries                | Choose utility models in **Settings → General**. Both follow the conversation model by default.                       |
-| Appearance and language                               | In **Settings → General**, choose light, dark or system appearance and switch between English and Simplified Chinese. |
+| What to change                                        | Where to change it                                                                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Model and reasoning effort for this session           | Click the model beside the input box or type `/model`. The next turn uses your selection. Other sessions keep theirs.                 |
+| Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                                     |
+| Automatic titles and context summaries                | Choose utility models in **Settings → General**. Both follow the conversation model by default.                                       |
+| Appearance and language                               | In **Settings → General**, choose light, dark or system appearance and switch between English and Simplified Chinese.                 |
+| Font size                                             | In **Settings → General**, drag the slider to preview text from 90% to 150%. Release to apply it on this device. The default is 100%. |
 
 <details>
 <summary>Role defaults, skills and MCP</summary>

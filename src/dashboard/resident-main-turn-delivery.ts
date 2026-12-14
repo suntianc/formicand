@@ -7,6 +7,7 @@ import { mainInputPath, saveMainInput, type MainInput } from "../runtime/main-co
 import { join } from "node:path";
 import { HumanRequestStore } from "../runtime/human.js";
 import { InboxStore } from "../runtime/scheduler.js";
+import { notifyAgentProcess } from "../runtime/agent-wake.js";
 import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import { now, type TaskRecord } from "../domain/types.js";
 import type { TaskLocation } from "./workspace-directory.js";
@@ -79,37 +80,54 @@ export function createResidentMainTurnDelivery({
     if (!prompt.trim() && !continuation) throw new RequestInputError("prompt must not be empty");
     const taskWorkspace = location.workspaceRoot;
     // The same gates the launch path applies before a Main may take work.
-    if ((await new HumanRequestStore(taskWorkspace).list(resident.taskId, "pending")).length)
+    if (await new HumanRequestStore(taskWorkspace).hasBlockingRequest(resident.taskId, resident.runId))
       throw new RequestInputError("请先回答任务中待确认的问题，再继续运行。");
     const model = task.model || "";
     // A message that arrives while the Task is paused stays queued: the pause
     // is the user's hold on new turns, so only an explicit resume clears it and
     // the API answers with the status the Task actually has.
     const staysPaused = !continuation && Boolean(task.pause);
+    const mainDirectory = join(taskWorkspace, resident.taskId, "runs", resident.runId, "agents", "main");
+    const inbox = new InboxStore(join(mainDirectory, "inbox-store.json"));
+    // Inspect while the pause still holds. Lifting it can release the answer
+    // immediately, before a later read of the Inbox could observe it.
+    const queuedDecision =
+      continuation &&
+      (await inbox.list("main")).some(
+        (item) =>
+          item.state === "ready" && (item.payload as { type?: string } | undefined)?.type === "human.answer"
+      );
     await location.store.updateTask(resident.taskId, {
       ...(!continuation ? { goal: task.goal || stripReferencesBlock(prompt).slice(0, 4_000) } : {}),
       model,
       activeRunId: resident.runId,
       ...(task.pause && !staysPaused ? { pause: undefined } : {})
     });
-    const inbox = new InboxStore(
-      join(taskWorkspace, resident.taskId, "runs", resident.runId, "agents", "main", "inbox-store.json")
-    );
     if (continuation) {
-      // An explicit resume always wakes the process: the pause it just lifted
-      // stopped its turn loop, so queued work alone would wait for the next
-      // file event. The queued work is steered into the turn it starts.
-      const resumeId = `main-resume-${randomUUID()}`;
-      await inbox.enqueue({
-        messageId: resumeId,
-        recipientAgentId: "main",
-        kind: "human_command",
-        eventId: `main-resume-event-${resumeId}`,
-        priority: 100,
-        state: "ready",
-        payload: { type: "main.resume" },
-        createdAt: now()
-      });
+      // Publish the lifted pause before the Inbox write wakes the reader.
+      // Otherwise it can take only main.resume and defer the person's
+      // already queued answer to a second, unnecessary model call.
+      if (["paused", "waiting", "completed"].includes(task.status))
+        await location.store.transitionTask(resident.taskId, "running", {
+          runId: resident.runId,
+          reason: "main_turn_delivered"
+        });
+      // An answer opens its own turn. A second resume command would run
+      // without it or trigger a duplicate call on a concurrent Inbox wake.
+      if (queuedDecision) notifyAgentProcess(mainDirectory);
+      else {
+        const resumeId = `main-resume-${randomUUID()}`;
+        await inbox.enqueue({
+          messageId: resumeId,
+          recipientAgentId: "main",
+          kind: "human_command",
+          eventId: `main-resume-event-${resumeId}`,
+          priority: 100,
+          state: "ready",
+          payload: { type: "main.resume" },
+          createdAt: now()
+        });
+      }
     } else {
       const body: MainInput = {
         version: 1,
@@ -147,7 +165,7 @@ export function createResidentMainTurnDelivery({
     // The accepted turn is the Task's current work: a reader that sees the
     // resume answered must not still read the state this turn replaces, and an
     // idle resident must not be mistaken for one with nothing to run.
-    if (!staysPaused && ["paused", "waiting", "completed"].includes(task.status))
+    if (!continuation && !staysPaused && ["paused", "waiting", "completed"].includes(task.status))
       await location.store.transitionTask(resident.taskId, "running", {
         runId: resident.runId,
         reason: "main_turn_delivered"

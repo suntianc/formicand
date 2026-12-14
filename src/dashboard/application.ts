@@ -674,6 +674,7 @@ export function createDashboardApplication(options: {
     modelSettings,
     globalTaskPayload,
     locateTask,
+    withTaskProjectLock: workspaces.withTaskProjectLock,
     projectForRoot: workspaces.projectForRoot,
     projectForId: workspaces.projectForId,
     workspaceRoot: () => workspaceRoot,

@@ -40,6 +40,7 @@ test("a Main question marks its session and its folded project until the person 
     await session.click();
     const answer = page.locator("#human-questions");
     await expect(answer).toContainText("合入前需要保留旧接口吗？");
+    await answer.locator("[data-human-expand]").click();
     await answer.locator("#human-answer-text").fill("保留旧接口，并补一个兼容测试");
     await answer.locator(".human-submit").click();
 

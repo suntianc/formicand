@@ -151,6 +151,7 @@ test("human reply records validate choices without capturing other data", async 
       step: 1,
       parts: [
         { choices: [0, 2], text: "" },
+        { choices: [], text: "", skipped: true },
         { choices: [], text: "人工回复 😀" }
       ]
     })
@@ -168,6 +169,8 @@ test("human reply records validate choices without capturing other data", async 
     { text: 3 },
     { step: -1 },
     { parts: [{ choices: [0.5], text: "" }] },
+    { parts: [{ choices: [0], text: "", skipped: true }] },
+    { parts: [{ choices: [], text: "", skipped: "yes" }] },
     { parts: [{ choices: [], text: "draft", apiKey: "must-not-persist" }] },
     { text: "draft", apiKey: "must-not-persist" }
   ])

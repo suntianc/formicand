@@ -22,6 +22,7 @@ export function createConversationDelivery({
   loadDetail,
   isBackendReady,
   waiting,
+  questionStop,
   openModelSettings,
   showToast
 }) {
@@ -31,17 +32,13 @@ export function createConversationDelivery({
   const stopEpochs = new Map();
   const promotingMessages = new Set();
 
-  /**
-   * Interrupt the turn Main is producing.
-   *
-   * The session, its Subagents and everything already done stay; the process
-   * waits for the next message.
-   */
   /** Stop the round: Main's turn and its working Subagents, all at once; the session stays. */
   async function stopRound(taskId = state.selected) {
     if (!taskId || isTaskStopping(taskId)) return;
     stopEpochs.set(taskId, (stopEpochs.get(taskId) || 0) + 1);
     stoppingTasks.add(taskId);
+    const asking = state.selected === taskId && $("#human-questions")?.hidden === false;
+    if (asking) questionStop?.(taskId);
     updateSendButton();
     try {
       await api(`/api/tasks/${encodeURIComponent(taskId)}/action`, {
@@ -50,9 +47,13 @@ export function createConversationDelivery({
         body: JSON.stringify({ action: "stop" })
       });
       await refresh();
+      if (asking) questionStop?.(taskId, null);
       showToast(ui("已停止，做完的步骤和结果保留"));
     } catch (error) {
-      showToast(requestErrorMessage(error));
+      const message = requestErrorMessage(error);
+      if (asking && state.selected === taskId && !$("#human-questions").hidden)
+        questionStop?.(taskId, message);
+      else showToast(message);
     } finally {
       stoppingTasks.delete(taskId);
       updateSendButton();
@@ -255,12 +256,7 @@ export function createConversationDelivery({
       input.value = "";
       attachments.clear();
       composerSession.save();
-      if (
-        draft.focusedSend &&
-        document.activeElement === document.body &&
-        input.getClientRects().length &&
-        $("#human-questions").hidden
-      )
+      if (draft.focusedSend && document.activeElement === document.body && input.getClientRects().length)
         input.focus({ preventScroll: true });
     }
   }
@@ -372,7 +368,8 @@ export function createConversationDelivery({
     const hasDraft = Boolean($("#composer-input").value.trim() || state.attachments.length);
     // Main waiting on its Subagents is not Main working: the composer stays a
     // send box and the status line carries pause and stop.
-    const showStop = stopping || (running && !hasDraft && !waiting());
+    const answering = state.detail?.humanRequests?.some((request) => request.status === "pending");
+    const showStop = stopping || (running && !hasDraft && !waiting() && !answering);
     if (event?.type !== "input")
       renderMessageQueue($("#queued-messages"), {
         taskId: state.selected,
@@ -546,7 +543,6 @@ export function createConversationDelivery({
   }
 
   async function sendMessage({ queue = false } = {}) {
-    if (!$("#human-questions").hidden) return;
     if (firstUse.blocksSending()) return;
     const input = $("#composer-input");
     // Attachments alone are a message: nothing is typed on the person's behalf.
@@ -594,7 +590,6 @@ export function createConversationDelivery({
         !state.online ||
         isTaskStopping() ||
         composerSession.editing ||
-        !$("#human-questions").hidden ||
         firstUse.blocksSending()
       )
         return;

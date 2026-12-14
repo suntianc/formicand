@@ -1,6 +1,11 @@
 import { fixtureRequest, test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard, startDashboard } from "../test/dashboard-fixture.mjs";
-import { chooseAppearance, closeSettings } from "./settings-helper.js";
+import {
+  chooseAppearance,
+  closeSettings,
+  openSettings,
+  expectNoHorizontalOverflow
+} from "./settings-helper.js";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 
 async function uiColors(page) {
@@ -557,6 +562,61 @@ test("native system appearance uses host changes even when browser media differs
     await expect(html).toHaveCSS("color-scheme", "dark");
     await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute("content", "#101113");
     await expect(page.locator('[data-appearance-value="system"]')).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("font size previews locally, scales text on commit and survives reload without zooming icons", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.goto(dashboard.base);
+    await openSettings(page);
+    const slider = page.locator("#font-size");
+    const metrics = () =>
+      page.evaluate(() => {
+        const size = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+        return {
+          title: size(".settings-intro h1"),
+          composer: size("#composer-input"),
+          sample: size("#font-size-preview p"),
+          icon: document.querySelector(".settings-nav-item .ui-icon").getBoundingClientRect().width,
+          viewport: innerWidth
+        };
+      });
+    const before = await metrics();
+    await expect(slider).toHaveValue("100");
+    await slider.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("font-settings.png") });
+    await slider.evaluate((input) => {
+      input.value = "150";
+      input.dispatchEvent(new Event("input"));
+    });
+    const preview = await metrics();
+    expect(preview).toMatchObject({ ...before, sample: before.sample * 1.5 });
+    await slider.dispatchEvent("change");
+    const after = await metrics();
+    expect(after).toMatchObject({ ...preview, title: before.title * 1.5, composer: before.composer * 1.5 });
+    await expect(page.locator("#font-size-up")).toBeDisabled();
+    await page.setViewportSize({ width: 760, height: 700 });
+    await expectNoHorizontalOverflow(page, page.locator(".appearance-gallery"));
+    await slider.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("font-large.png") });
+    await page.reload();
+    await openSettings(page);
+    await expect(slider).toHaveValue("150");
+    await expect(page.locator("#font-size-value")).toHaveText("150%");
+    await slider.press("ArrowLeft");
+    await expect(slider).toHaveValue("140");
+    await page.locator("#font-size-reset").click();
+    await expect(slider).toHaveValue("100");
+    await page.locator("#font-size-down").click();
+    await expect(slider).toHaveValue("90");
+    await expect(page.locator("#font-size-down")).toBeDisabled();
+    await page.locator("#font-size-up").click();
+    await expect(page.locator("#font-size-reset")).toBeHidden();
   } finally {
     await dashboard.stop();
   }

@@ -62,7 +62,18 @@ async function provider(t) {
         });
       if (response.destroyed) return;
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(protocolStream("openai-completions", { text: `完成 ${tag ?? ""}` }));
+      const ask = tag === "pending-question" && requests.filter((item) => item.tag === tag).length === 1;
+      response.end(
+        protocolStream(
+          "openai-completions",
+          ask
+            ? {
+                name: "askhuman",
+                arguments: { questions: [{ question: "导出格式？", options: ["CSV", "PDF"] }] }
+              }
+            : { text: `完成 ${tag ?? ""}` }
+        )
+      );
     } catch (error) {
       failures.push(error.stack ?? error.message);
       response.destroy(error);
@@ -366,6 +377,45 @@ test(
     );
     // Cleanup never touched a process this Ticket does not own.
     assert.equal(decoyAlive(), true);
+    assert.deepEqual(local.failures, []);
+  }
+);
+
+test(
+  "stopping the last idle question frees the slot without waiting for process exit",
+  { timeout: 90_000 },
+  async (t) => {
+    const local = await provider(t);
+    const dashboard = await startDashboard({
+      modelEndpoint: local.base,
+      model: "fixture-model",
+      defaultProject: false,
+      env: { FORMICAND_MAIN_IDLE_TIMEOUT_MS: "60000" },
+      config: { mainCapacity: { resident: 1, continuation: 0 } }
+    });
+    t.after(() => dashboard.stop());
+    const request = client(dashboard);
+    const create = async (name) =>
+      externalSession(request, (await createProject(request, dashboard, name)).projectId, name);
+    const asking = await create("pending-question");
+    const next = await create("next-demand");
+    await runTask(request, asking.taskId, {
+      prompt: "[tag:pending-question] 选择格式。",
+      mainSessionId: asking.sessionId
+    });
+    const idle = await settle(request, asking.taskId, "waiting");
+    assert.equal(idle.humanRequests[0].status, "pending");
+    const queued = await runTask(request, next.taskId, {
+      prompt: "[tag:next-demand] 继续。",
+      mainSessionId: next.sessionId
+    });
+    assert.equal(queued.body.status, "queued", JSON.stringify(queued.body));
+    const stopped = await request(`/api/tasks/${asking.taskId}/action`, { action: "stop" });
+    assert.equal(stopped.status, 202, JSON.stringify(stopped.body));
+    await waitFor(() => local.tags().includes("next-demand"), "the idle question kept its slot", 12000);
+    await settle(request, next.taskId, "completed");
+    assert.equal((await taskDetail(request, asking.taskId)).body.humanRequests[0].status, "cancelled");
+    assert.equal(local.tags().filter((tag) => tag === "next-demand").length, 1);
     assert.deepEqual(local.failures, []);
   }
 );
@@ -772,145 +822,167 @@ test(
   }
 );
 
-test(
-  "a durable human answer waits in the queue when the budget is full and continues after release",
-  { timeout: 180_000 },
-  async (t) => {
-    const local = await provider(t);
-    const dashboard = await startDashboard({
-      modelEndpoint: local.base,
-      model: "fixture-model",
-      defaultProject: false,
-      config: { mainCapacity: { resident: 1, continuation: 0 } }
-    });
-    t.after(() => dashboard.stop());
-    const request = client(dashboard);
-    const blocker = await createProject(request, dashboard, "answer-blocker");
-    const answerProject = await createProject(request, dashboard, "answer-project");
-    const blockerSession = await externalSession(request, blocker.projectId, "blocker");
-    const answerSession = await externalSession(request, answerProject.projectId, "answer");
+for (const delivery of ["legacy", "inbox"])
+  test(
+    `a durable human answer waits in the queue when the budget is full and continues after release (${delivery})`,
+    { timeout: 180_000 },
+    async (t) => {
+      const local = await provider(t);
+      const dashboard = await startDashboard({
+        modelEndpoint: local.base,
+        model: "fixture-model",
+        defaultProject: false,
+        config: { mainCapacity: { resident: 1, continuation: 0 } }
+      });
+      t.after(() => dashboard.stop());
+      const request = client(dashboard);
+      const blocker = await createProject(request, dashboard, "answer-blocker");
+      const answerProject = await createProject(request, dashboard, "answer-project");
+      const blockerSession = await externalSession(request, blocker.projectId, "blocker");
+      const answerSession = await externalSession(request, answerProject.projectId, "answer");
 
-    // A completed conversation is the history container the answer resumes.
-    const first = await runTask(request, answerSession.taskId, {
-      prompt: "[tag:first-turn] 先完成一轮。",
-      mainSessionId: answerSession.sessionId
-    });
-    assert.equal(first.body.status, "running", JSON.stringify(first.body));
-    await settle(request, answerSession.taskId, "completed");
-    const answerRunId = (await taskDetail(request, answerSession.taskId)).body.task.activeRunId;
-    assert.ok(answerRunId);
-    // Persist the answer where the askhuman flow leaves it.
-    const inbox = join(dashboard.workspaceRoot, answerSession.taskId, "runs", answerRunId, "agents", "main");
-    await mkdir(inbox, { recursive: true });
-    await writeFile(
-      join(inbox, "inbox-store.json"),
-      JSON.stringify([
-        {
-          messageId: "human-answer-1",
-          recipientAgentId: "main",
-          kind: "human_command",
-          eventId: "human-answer-event-1",
-          priority: 120,
-          state: "ready",
-          payload: {
-            type: "human.answer",
-            question: "部署到哪个环境？",
-            answer: "[tag:answer-turn] 只在预发布验证。"
-          },
-          createdAt: new Date().toISOString()
-        }
-      ])
-    );
-
-    local.hold("blocker");
-    const blocking = await runTask(request, blockerSession.taskId, {
-      prompt: "[tag:blocker] 占住唯一名额。",
-      mainSessionId: blockerSession.sessionId
-    });
-    assert.equal(blocking.body.status, "running", JSON.stringify(blocking.body));
-    // The blocker's own entry, not a Run that is still finishing, is what has
-    // to hold the budget before the answer arrives; otherwise the answer is
-    // admitted in the instant a slot looks free.
-    await waitFor(
-      async () =>
-        (await capacity(request)).body.running.some((entry) => entry.taskId === blockerSession.taskId),
-      "the blocking Main did not take the slot"
-    );
-
-    // The answer arrives while the budget is full: it must wait, not be lost.
-    const resumed = await request(`/api/tasks/${encodeURIComponent(answerSession.taskId)}/human/resume`, {});
-    assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
-    assert.equal(resumed.body.status, "queued", JSON.stringify(resumed.body));
-    const queuedView = await capacity(request);
-    assert.deepEqual(
-      queuedView.body.queued.map((entry) => [entry.taskId, entry.origin]),
-      [[answerSession.taskId, "internal"]]
-    );
-    const waiting = await taskDetail(request, answerSession.taskId);
-    assert.equal(waiting.body.runtime.active, false);
-    assert.equal(waiting.body.task.status, "completed");
-
-    // Freeing the slot resumes the durable answer through the program's queue.
-    local.release("blocker");
-    await settle(request, blockerSession.taskId, "completed");
-    // The answer starts and its turn may settle again before a poll sees it in
-    // `running`, so the observation is that the demand reached the model and
-    // left the queue — the slot it took is released with its turn.
-    await waitFor(async () => {
-      const view = await capacity(request);
-      const reached = local.tags().includes("answer-turn");
-      return reached && view.body.queued.length === 0;
-    }, "the queued answer did not resume after the slot was released");
-    await settle(request, answerSession.taskId, "completed");
-    assert.deepEqual((await capacity(request)).body.queued, []);
-
-    // A watch wake is a durable demand too: with the budget full it waits in
-    // the same queue and starts when a slot frees. Wait for the completed Run
-    // to release its slot before filling it again.
-    await waitFor(
-      async () => (await capacity(request)).body.running.length === 0,
-      "the answer Run did not release its slot"
-    );
-    local.hold("blocker-again");
-    const blockingAgain = await runTask(request, blockerSession.taskId, {
-      prompt: "[tag:blocker-again] 再次占住唯一名额。",
-      mainSessionId: blockerSession.sessionId
-    });
-    assert.equal(blockingAgain.body.status, "running", JSON.stringify(blockingAgain.body));
-    await waitFor(
-      async () =>
-        (await capacity(request)).body.running.some((entry) => entry.taskId === blockerSession.taskId),
-      "the second blocking Main did not take the slot"
-    );
-    const woken = await request(`/api/tasks/${encodeURIComponent(answerSession.taskId)}/events`, {
-      type: "external.event",
-      payload: { kind: "fixture" },
-      wake: true
-    });
-    assert.equal(woken.status, 202, JSON.stringify(woken.body));
-    assert.equal(woken.body.wake.status, "queued", JSON.stringify(woken.body.wake));
-    await waitFor(
-      async () =>
-        (await capacity(request)).body.queued.some((entry) => entry.taskId === answerSession.taskId),
-      "the wake did not join the queue"
-    );
-    local.release("blocker-again");
-    await settle(request, blockerSession.taskId, "completed");
-    // The wake starts and its turn may settle again before a poll sees it in
-    // `running`, so the observation is that the demand reached the model and
-    // left the queue — the slot it took is released with its turn.
-    await waitFor(async () => {
-      const view = await capacity(request);
-      const reached = local.requests.some((entry) =>
-        JSON.stringify(entry.body.messages ?? []).includes("An external event has arrived for this Task.")
+      // A completed conversation is the history container the answer resumes.
+      const first = await runTask(request, answerSession.taskId, {
+        prompt: "[tag:first-turn] 先完成一轮。",
+        mainSessionId: answerSession.sessionId
+      });
+      assert.equal(first.body.status, "running", JSON.stringify(first.body));
+      await settle(request, answerSession.taskId, "completed");
+      const answerRunId = (await taskDetail(request, answerSession.taskId)).body.task.activeRunId;
+      assert.ok(answerRunId);
+      // Persist the answer where the askhuman flow leaves it.
+      const inbox = join(
+        dashboard.workspaceRoot,
+        answerSession.taskId,
+        "runs",
+        answerRunId,
+        "agents",
+        "main"
       );
-      return reached && view.body.queued.length === 0;
-    }, "the queued wake did not start after the slot was released");
-    await settle(request, answerSession.taskId, "completed");
-    assert.deepEqual((await capacity(request)).body.queued, []);
-    assert.deepEqual(local.failures, []);
-  }
-);
+      await mkdir(inbox, { recursive: true });
+      await writeFile(
+        join(inbox, "inbox-store.json"),
+        JSON.stringify([
+          {
+            messageId: "human-answer-1",
+            recipientAgentId: "main",
+            kind: "human_command",
+            eventId: "human-answer-event-1",
+            priority: 120,
+            state: "ready",
+            payload: {
+              type: "human.answer",
+              ...(delivery === "inbox" ? { delivery, requestId: "human-1", skipped: [1] } : {}),
+              question: "部署到哪个环境？",
+              answer: "[tag:answer-turn] 只在预发布验证。"
+            },
+            createdAt: new Date().toISOString()
+          }
+        ])
+      );
+
+      local.hold("blocker");
+      const blocking = await runTask(request, blockerSession.taskId, {
+        prompt: "[tag:blocker] 占住唯一名额。",
+        mainSessionId: blockerSession.sessionId
+      });
+      assert.equal(blocking.body.status, "running", JSON.stringify(blocking.body));
+      // The blocker's own entry, not a Run that is still finishing, is what has
+      // to hold the budget before the answer arrives; otherwise the answer is
+      // admitted in the instant a slot looks free.
+      await waitFor(
+        async () =>
+          (await capacity(request)).body.running.some((entry) => entry.taskId === blockerSession.taskId),
+        "the blocking Main did not take the slot"
+      );
+
+      // The answer arrives while the budget is full: it must wait, not be lost.
+      const resumed = await request(
+        `/api/tasks/${encodeURIComponent(answerSession.taskId)}/human/resume`,
+        {}
+      );
+      assert.equal(resumed.status, 200, JSON.stringify(resumed.body));
+      assert.equal(resumed.body.status, "queued", JSON.stringify(resumed.body));
+      const queuedView = await capacity(request);
+      assert.deepEqual(
+        queuedView.body.queued.map((entry) => [entry.taskId, entry.origin]),
+        [[answerSession.taskId, "internal"]]
+      );
+      const waiting = await taskDetail(request, answerSession.taskId);
+      assert.equal(waiting.body.runtime.active, false);
+      assert.equal(waiting.body.task.status, "completed");
+
+      // Freeing the slot resumes the durable answer through the program's queue.
+      local.release("blocker");
+      await settle(request, blockerSession.taskId, "completed");
+      // The answer starts and its turn may settle again before a poll sees it in
+      // `running`, so the observation is that the demand reached the model and
+      // left the queue — the slot it took is released with its turn.
+      await waitFor(
+        async () => {
+          const view = await capacity(request);
+          const reached = local.tags().includes("answer-turn");
+          return reached && view.body.queued.length === 0;
+        },
+        "the queued answer did not resume after the slot was released (" + delivery + ")"
+      );
+      await settle(request, answerSession.taskId, "completed");
+      assert.deepEqual((await capacity(request)).body.queued, []);
+      if (delivery === "inbox") {
+        const answers = local.requests.filter((entry) => entry.tag === "answer-turn");
+        assert.equal(answers.length, 1);
+        assert.match(JSON.stringify(answers[0].body.messages), /human-1/);
+        assert.deepEqual(local.failures, []);
+        return;
+      }
+
+      // A watch wake is a durable demand too: with the budget full it waits in
+      // the same queue and starts when a slot frees. Wait for the completed Run
+      // to release its slot before filling it again.
+      await waitFor(
+        async () => (await capacity(request)).body.running.length === 0,
+        "the answer Run did not release its slot"
+      );
+      local.hold("blocker-again");
+      const blockingAgain = await runTask(request, blockerSession.taskId, {
+        prompt: "[tag:blocker-again] 再次占住唯一名额。",
+        mainSessionId: blockerSession.sessionId
+      });
+      assert.equal(blockingAgain.body.status, "running", JSON.stringify(blockingAgain.body));
+      await waitFor(
+        async () =>
+          (await capacity(request)).body.running.some((entry) => entry.taskId === blockerSession.taskId),
+        "the second blocking Main did not take the slot"
+      );
+      const woken = await request(`/api/tasks/${encodeURIComponent(answerSession.taskId)}/events`, {
+        type: "external.event",
+        payload: { kind: "fixture" },
+        wake: true
+      });
+      assert.equal(woken.status, 202, JSON.stringify(woken.body));
+      assert.equal(woken.body.wake.status, "queued", JSON.stringify(woken.body.wake));
+      await waitFor(
+        async () =>
+          (await capacity(request)).body.queued.some((entry) => entry.taskId === answerSession.taskId),
+        "the wake did not join the queue"
+      );
+      local.release("blocker-again");
+      await settle(request, blockerSession.taskId, "completed");
+      // The wake starts and its turn may settle again before a poll sees it in
+      // `running`, so the observation is that the demand reached the model and
+      // left the queue — the slot it took is released with its turn.
+      await waitFor(async () => {
+        const view = await capacity(request);
+        const reached = local.requests.some((entry) =>
+          JSON.stringify(entry.body.messages ?? []).includes("An external event has arrived for this Task.")
+        );
+        return reached && view.body.queued.length === 0;
+      }, "the queued wake did not start after the slot was released");
+      await settle(request, answerSession.taskId, "completed");
+      assert.deepEqual((await capacity(request)).body.queued, []);
+      assert.deepEqual(local.failures, []);
+    }
+  );
 
 test(
   "a shared session outage never drops a known external Task or counts it as zero",

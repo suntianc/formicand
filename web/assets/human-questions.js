@@ -1,289 +1,28 @@
-import { agentAvatar } from "./agent-names.js";
-import { icon } from "./ui/icons.js";
 import { ui } from "./ui/language.js";
-const esc = (value) =>
-  String(value ?? "").replace(
-    /[&<>"']/g,
-    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]
-  );
-
-/**
- * The turn the Dashboard resumes a run with after a question is answered.
- *
- * The model needs the answer as an ordinary user turn — that is how the run
- * continues — but it is not something the person typed into the composer, and
- * showing it as one made their own transcript read as if they had said it
- * twice. Written here so the shape the Dashboard produces and the shape the
- * transcript recognises cannot drift apart.
- */
-export const humanAnswerTurn = (question, answer) => ui`关于“${question}”，我的回答是：\n${answer}`;
-
-/**
- * Whether a user turn is a submitted answer rather than something typed.
- *
- * Matched against the answered requests the Task already reports, not by
- * pattern alone: a person who happens to type the same words is still saying
- * it themselves.
- */
-export function answeredRequestFor(message, humanRequests = []) {
-  const text =
-    typeof message?.content === "string"
-      ? message.content
-      : (message?.content || []).map((part) => part?.text || "").join("");
-  if (!text.trim()) return undefined;
-  return humanRequests.find(
-    (request) =>
-      request.status === "answered" &&
-      request.answer &&
-      text.trim() === humanAnswerTurn(request.question, request.answer).trim()
-  );
-}
-
-/** Every question in a request, in the order they are answered. */
-export const questionsOf = (request) => request.questions ?? [request];
-
-function partAnswer(question, part = {}) {
-  const choice = (part.choices ?? [])
-    .map((index) => question.options?.[index])
-    .filter(Boolean)
-    .join("、");
-  const text = String(part.text || "").trim();
-  return choice && text ? ui`${choice}\n\n补充说明：${text}` : choice || text;
-}
-
-const PROPOSAL_KINDS = new Set(["agent", "skill", "skill_removal", "mcp", "mcp_removal"]);
-/** A card of a retired proposal kind (tickets before v17) is shown and answered as a plain question. */
-const isProposal = (request) => PROPOSAL_KINDS.has(request.proposal?.kind);
-
-/**
- * The one answer a request gets: a proposal's typed change, or every
- * question's choices and words, numbered when there are several. Empty until
- * each question has an answer.
- */
-export function humanAnswer(request, draft = {}) {
-  if (isProposal(request)) return String(draft.text || "").trim();
-  const questions = questionsOf(request);
-  const answers = questions.map((question, index) => partAnswer(question, draft.parts?.[index]));
-  if (answers.some((answer) => !answer)) return "";
-  if (answers.length === 1) return answers[0];
-  return answers.map((answer, index) => `${index + 1}. ${questions[index].question}\n${answer}`).join("\n\n");
-}
-
-const pagesFor = (index, total) =>
-  total > 1
-    ? ui`<span class="human-question-pages"><button type="button" data-human-page="-1" aria-label="上一个问题" ${index === 0 ? "disabled" : ""}>${icon("chevron-left")}</button><span>${index + 1} / ${total}</span><button type="button" data-human-page="1" aria-label="下一个问题" ${index === total - 1 ? "disabled" : ""}>${icon("chevron-right")}</button></span>`
-    : "";
-
-const feedbackField = (draft, busy, placeholder) =>
-  `<label class="sr-only" for="human-answer-text">${esc(ui("修改意见"))}</label><textarea id="human-answer-text" class="human-feedback" name="human-text" rows="1" placeholder="${esc(placeholder)}" ${busy ? "disabled" : ""}>${esc(draft.text || "")}</textarea>`;
-
-/** The footer every confirmation shares: a typed change, reject, confirm. */
-function confirmFooter(request, draft, { busy, error }, extra = "") {
-  const confirm = request.options?.[0] ?? ui("确认");
-  const reject = request.options?.[1] ?? ui("拒绝");
-  const typed = String(draft.text || "").trim();
-  return ui`<div class="human-card-footer"><p class="human-error" role="status">${esc(error)}</p>${extra}
-    <button class="human-secondary" type="button" data-human-answer="${esc(reject)}" ${busy ? "disabled" : ""}>${esc(reject)}</button>
-    <button class="human-secondary" type="submit" data-human-feedback ${typed ? "" : "hidden"} ${busy ? "disabled" : ""}>发送修改意见</button>
-    <button class="human-submit" type="button" data-human-answer="${esc(confirm)}" ${busy ? "disabled" : ""}>${icon("check")}<span>${esc(confirm)}</span></button></div>`;
-}
-
-const confirmHead = (mark, label, index, total, avatar = "") =>
-  ui`<div class="human-confirm-head">${avatar || icon(mark)}<span class="human-confirm-title">${esc(label)}</span>${pagesFor(index, total)}<span class="proposal-waiting">${icon("circle-alert")}等你确认</span></div>`;
-
-const AGENT_ACTION = {
-  create: "创建 Agent",
-  update: "修改 Agent",
-  disable: "停用 Agent",
-  enable: "启用 Agent"
-};
-
-/**
- * A change Main asks the user to approve: the Agent's name and file, what it
- * may use in two rows, its prompt folded. Typed changes go back to Main.
- */
-function renderAgentProposal(request, draft, { busy, error, index, total }) {
-  const { proposal } = request;
-  const definition = proposal.definition;
-  const chips = (list, mark = "", tone = "") =>
-    list
-      .map((name) => `<span class="proposal-chip${tone}">${mark ? icon(mark) : ""}${esc(name)}</span>`)
-      .join("") || `<span class="proposal-plain">${esc(ui("无"))}</span>`;
-  const fact = (label, value) =>
-    `<span class="proposal-fact"><span class="proposal-key">${label}</span>${value}</span>`;
-  const plain = (text) => `<span class="proposal-plain">${esc(text)}</span>`;
-  const tag = (mark, label) => `<span class="proposal-tag">${icon(mark)}${esc(label)}</span>`;
-  return ui`<form class="human-question-form human-confirm agent-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("bot", ui(AGENT_ACTION[proposal.action] ?? "Agent"), index, total, agentAvatar(definition.name, request.taskId))}
-    <div class="human-card-body"><div class="agent-proposal-details"><div class="proposal-title"><h3 id="human-question-title">${esc(definition.name)}</h3><span class="proposal-summary">${esc(definition.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath ?? proposal.path)}">${esc(proposal.displayPath ?? proposal.path)}</span></div>
-    <div class="proposal-facts">${fact(ui("范围"), proposal.scope === "project" ? tag("folder", ui("项目")) : tag("globe", ui("全局")))}${fact(ui("权限"), definition.permission === "read" ? tag("eye", ui("只读")) : tag("pencil", ui("可写")))}${fact(ui("模型"), plain(definition.model || ui("沿用角色的模型")))}</div>
-    <div class="proposal-facts">${fact(ui("工具"), definition.tools ? chips(definition.tools) : plain(ui("按权限的默认工具")))}${fact("MCP", chips(definition.mcp ?? [], "", " is-ok"))}${fact(ui("技能"), definition.skills ? chips(definition.skills) : plain(ui("全部技能")))}</div>
-    ${definition.prompt ? ui`<details class="proposal-prompt"><summary><span class="proposal-key">提示词</span><span class="proposal-prompt-preview">${esc(definition.prompt)}</span>${icon("chevron-down")}</summary><p>${esc(definition.prompt)}</p></details>` : ""}</div></div>
-    ${confirmFooter(request, draft, { busy, error }, `${feedbackField(draft, busy, ui("写修改意见，比如「改成只读」"))}<button class="human-secondary" type="button" data-human-edit ${busy ? "disabled" : ""}>${ui("在设置里修改")}</button>`)}</form>`;
-}
-
-/**
- * Skills Main asks to install: the source and where they go, each skill with
- * its scripts and whether it replaces one, and why scripts deserve a look.
- */
-function renderSkillProposal(request, draft, { busy, error, index, total }) {
-  const { proposal } = request;
-  const warn = (text, title = "") =>
-    `<span class="proposal-tag is-warn"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
-  const rows = proposal.skills
-    .map(
-      (skill) =>
-        `<li class="proposal-skill"><span class="proposal-chip">${esc(skill.name)}</span><span class="proposal-summary">${esc(skill.description)}</span>${skill.scripts.length ? warn(ui`含 ${skill.scripts.length} 个脚本`, skill.scripts.map((name) => `scripts/${name}`).join("\n")) : ""}${skill.replaces ? warn(ui("将替换同名")) : ""}</li>`
-    )
-    .join("");
-  const scripts = proposal.skills.some((skill) => skill.scripts.length);
-  return ui`<form class="human-question-form human-confirm skill-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("file-text", ui("安装技能"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.source)}</h3><span class="proposal-path" title="${esc(proposal.displayDestination)}">${esc(proposal.displayDestination)}</span></div>
-    <ul class="proposal-skills">${rows}</ul>
-    ${scripts ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>所选技能包含脚本，模型加载后可能运行它们。只安装你信任的来源。</span></p>` : ""}</div>
-    ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「只装第一个」")))}</form>`;
-}
-
-/**
- * A skill Main asks to take off the skill list, or to delete: the skill and its
- * folder, and for a delete that the folder goes for good.
- */
-function renderSkillRemoval(request, draft, { busy, error, index, total }) {
-  const { proposal } = request;
-  const deleting = proposal.action === "delete";
-  return ui`<form class="human-question-form human-confirm skill-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("file-text", ui(deleting ? "删除技能" : "从索引移除技能"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.name)}</h3><span class="proposal-summary">${esc(proposal.description)}</span><span class="proposal-path" title="${esc(proposal.displayPath)}">${esc(proposal.displayPath)}</span></div>
-    ${deleting ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>会删除这个文件夹及其中所有文件，无法撤销。</span></p>` : ""}</div>
-    ${confirmFooter(request, draft, { busy, error })}</form>`;
-}
-
-/** An MCP server Main asks to delete: its name and what it runs or calls, and that this cannot be undone. */
-function renderMcpRemoval(request, draft, { busy, error, index, total }) {
-  const { proposal } = request;
-  const target = /^https?:\/\//i.test(proposal.target)
-    ? `<span class="proposal-address">${esc(proposal.target)}</span>`
-    : `<code class="proposal-code">${esc(proposal.target)}</code>`;
-  return ui`<form class="human-question-form human-confirm mcp-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("plug", ui("删除 MCP 服务"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.name)}</h3>${proposal.enabled ? "" : `<span class="proposal-tag">${esc(ui("已停用"))}</span>`}</div>
-    <div class="proposal-config">${target}</div>
-    <p class="proposal-warning">${icon("triangle-alert")}<span>会从配置里删除这个服务和为它保存的密钥，无法撤销。</span></p></div>
-    ${confirmFooter(request, draft, { busy, error })}</form>`;
-}
-
-const SECRET_PLACEHOLDER = /\{\{secret:([A-Za-z0-9_.-]{1,64})\}\}/g;
-
-/**
- * An MCP server Main asks to add: the whole command it runs or the address it
- * calls, a field for each secret Main left as a placeholder, and what happens
- * when its test fails. A local command is called out: it runs on this computer.
- */
-function renderMcpProposal(request, draft, { busy, error, index, total }) {
-  const { proposal } = request;
-  const { config } = proposal;
-  const local = "command" in config;
-  // A placeholder shows as the secret it asks for, which is typed below.
-  const withSecrets = (text) =>
-    esc(text).replace(
-      SECRET_PLACEHOLDER,
-      (_, label) => `<span class="proposal-tag">${icon("key-round")}${label}</span>`
-    );
-  const code = (text) => `<code class="proposal-code">${withSecrets(text)}</code>`;
-  const address = (text) => `<span class="proposal-address">${withSecrets(text)}</span>`;
-  const fact = (label, value) =>
-    `<span class="proposal-fact"><span class="proposal-key">${esc(label)}</span>${value}</span>`;
-  const pairs = (map, separator) =>
-    Object.entries(map ?? {})
-      .map(([key, value]) => code(`${key}${separator}${value}`))
-      .join("");
-  const rows = local
-    ? [
-        fact(ui("命令"), code([config.command, ...(config.args ?? [])].join(" "))),
-        config.cwd ? fact(ui("目录"), address(config.cwd)) : "",
-        Object.keys(config.env ?? {}).length ? fact(ui("环境变量"), pairs(config.env, "=")) : ""
-      ]
-    : [
-        fact(ui("地址"), address(config.url)),
-        Object.keys(config.headers ?? {}).length ? fact(ui("请求头"), pairs(config.headers, ": ")) : ""
-      ];
-  const failure = ui(proposal.onTestFailure === "save_disabled" ? "保存但停用" : "不保存");
-  const secrets = proposal.secrets
-    .map(
-      (label) =>
-        `<label class="proposal-secret">${icon("key-round")}<span class="proposal-key">${esc(label)}</span><input type="password" data-human-secret="${esc(label)}" autocomplete="off" spellcheck="false" aria-label="${esc(label)}" ${busy ? "disabled" : ""}></label>`
-    )
-    .join("");
-  return ui`<form class="human-question-form human-confirm mcp-proposal" aria-labelledby="human-question-title">
-    ${confirmHead("plug", ui("添加 MCP 服务"), index, total)}
-    <div class="human-card-body"><div class="proposal-title"><h3 id="human-question-title">${esc(proposal.name)}</h3><span class="proposal-tag">${icon(local ? "terminal" : "globe")}${esc(ui(local ? "本机命令" : "远程服务"))}</span></div>
-    <div class="proposal-config">${rows.join("")}${fact(ui("测试失败时"), `<span class="proposal-plain">${esc(failure)}</span>`)}</div>
-    ${secrets ? `<div class="proposal-secrets">${secrets}</div>` : ""}
-    ${local ? ui`<p class="proposal-warning">${icon("triangle-alert")}<span>确认后会在本机运行这条命令：先测试一次，之后每次对话都会运行。只添加你信任的来源。</span></p>` : ""}</div>
-    ${confirmFooter(request, draft, { busy, error }, feedbackField(draft, busy, ui("写修改意见，比如「换成远程地址」")))}</form>`;
-}
-
-function renderAsk(request, draft, { busy, error, index, total }) {
-  const questions = questionsOf(request);
-  const step = Math.min(Math.max(0, draft.step ?? 0), questions.length - 1);
-  const question = questions[step];
-  const part = draft.parts?.[step] ?? {};
-  const options = question.options ?? [];
-  const many = questions.length > 1;
-  const last = step === questions.length - 1;
-  const kind = question.multiple ? "checkbox" : "radio";
-  const steps = many
-    ? `<span class="human-progress"><span>${step + 1} / ${questions.length}</span><span class="human-steps" role="tablist" aria-label="${esc(ui("问题"))}">${questions
-        .map((entry, at) => {
-          const answer = partAnswer(entry, draft.parts?.[at]);
-          const state = at === step ? "is-current" : answer ? "is-answered" : "";
-          return `<button type="button" role="tab" class="human-step ${state}" data-human-step="${at}" title="${esc(entry.label || entry.question)}" aria-selected="${at === step}"><span class="human-step-mark">${answer && at !== step ? icon("check") : at + 1}</span><span class="human-step-label">${esc(entry.label || entry.question)}</span>${answer && at !== step ? `<span class="human-step-answer">${esc(answer.split("\n")[0])}</span>` : ""}</button>`;
-        })
-        .join("")}</span></span>`
-    : "";
-  const option = (text, at) => {
-    const recommended = question.recommended?.includes(at);
-    const checked = part.choices?.includes(at);
-    return `<label class="human-option${checked ? " is-checked" : ""}"><kbd aria-hidden="true">${at + 1}</kbd><input type="${kind}" name="human-choice" value="${at}" ${checked ? "checked" : ""}/><span class="human-option-text">${esc(text)}</span>${recommended ? ui('<em class="human-option-mark">推荐</em>') : ""}<span class="human-option-box" aria-hidden="true">${kind === "checkbox" ? icon("check") : ""}</span></label>`;
-  };
-  const count = (part.choices ?? []).length;
-  const hint = options.length
-    ? question.multiple
-      ? ui("数字键勾选")
-      : ui("数字键选择")
-    : ui("Shift+回车换行");
-  const forward = many && !last;
-  return ui`<form class="human-question-form human-ask" aria-labelledby="human-question-title">
-    <div class="human-card-body"><div class="human-ask-title"><span class="dialog-mark">${icon("message-circle-question")}</span><h3 id="human-question-title">${esc(question.question)}</h3><span class="human-ask-aside">${many ? steps : options.length ? esc(ui(question.multiple ? "可多选" : "单选")) : ""}${pagesFor(index, total)}</span></div>
-    ${question.context ? `<p class="human-question-context">${esc(question.context)}</p>` : ""}
-    <fieldset ${busy ? "disabled" : ""}><legend class="sr-only">你的回答</legend><div class="human-options" role="${question.multiple ? "group" : "radiogroup"}" aria-labelledby="human-question-title">${options.map(option).join("")}
-    <label class="human-option human-option-other">${options.length ? `<kbd aria-hidden="true">${options.length + 1}</kbd>` : ""}<textarea id="human-answer-text" name="human-text" rows="1" aria-label="${esc(options.length ? ui("其他回答或补充说明") : ui("你的回答"))}" placeholder="${esc(options.length ? ui("其他回答，或补充说明…") : ui("你的回答"))}">${esc(part.text || "")}</textarea>${icon("pencil")}</label></div></fieldset></div>
-    <div class="human-card-footer"><span class="human-hint">${esc(hint)} · ${esc(forward ? ui("回车下一个") : ui("回车发送"))}</span><p class="human-error" role="status">${esc(error)}</p>${question.multiple ? `<span class="human-count" data-human-count>${esc(ui`已选 ${count} 项`)}</span>` : ""}
-    ${many ? `<button class="human-secondary" type="button" data-human-move="-1" ${step === 0 || busy ? "disabled" : ""}>${icon("arrow-left")}<span>${esc(ui("上一个"))}</span></button>` : ""}
-    ${forward ? `<button class="human-submit" type="button" data-human-move="1" ${busy ? "disabled" : ""}><span>${esc(ui("下一个"))}</span>${icon("arrow-right")}</button>` : `<button class="human-submit" type="submit" ${busy || !humanAnswer(request, draft) ? "disabled" : ""}>${busy ? esc(ui("正在提交…")) : `${icon("arrow-up")}<span>${esc(ui("发送"))}</span>`}</button>`}</div></form>`;
-}
-
-export function renderHumanQuestion(
-  request,
-  draft = {},
-  { busy = false, error = "", index = 0, total = 1 } = {}
-) {
-  if (request.proposal?.kind === "agent")
-    return renderAgentProposal(request, draft, { busy, error, index, total });
-  if (request.proposal?.kind === "skill")
-    return renderSkillProposal(request, draft, { busy, error, index, total });
-  if (request.proposal?.kind === "skill_removal")
-    return renderSkillRemoval(request, draft, { busy, error, index, total });
-  if (request.proposal?.kind === "mcp")
-    return renderMcpProposal(request, draft, { busy, error, index, total });
-  if (request.proposal?.kind === "mcp_removal")
-    return renderMcpRemoval(request, draft, { busy, error, index, total });
-  return renderAsk(request, draft, { busy, error, index, total });
-}
+import { escapeHtml as esc } from "./ui/html.js";
+import { icon } from "./ui/icons.js";
+import {
+  compactQuestion,
+  humanAnswer,
+  isProposal,
+  questionsOf,
+  renderHumanQuestion,
+  replies,
+  skippable
+} from "./human-question-view.js";
+export {
+  humanAnswerTurn,
+  answeredRequestFor,
+  humanAnswer,
+  questionsOf,
+  renderHumanQuestion
+} from "./human-question-view.js";
 
 /** Keep form DOM and drafts stable across polling, navigation and restarts. */
-export function createHumanQuestions(root, { submit, resume, onVisibility, onError, onEditProposal }) {
+export function createHumanQuestions(
+  root,
+  { submit, resume, onVisibility, onError, onEditProposal, isCurrent = () => true, onRetryStop }
+) {
   const drafts = new Map();
   const pendingStorage = new Map();
   const storageErrors = new Set();
@@ -335,6 +74,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
           if (index(saved.step)) draft.step = saved.step;
           if (Array.isArray(saved.parts))
             draft.parts = saved.parts.map((part) => ({
+              ...(part?.skipped === true ? { skipped: true } : {}),
               choices: Array.isArray(part?.choices) ? part.choices.filter(index) : [],
               text: typeof part?.text === "string" ? part.text : ""
             }));
@@ -349,6 +89,9 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
   }
   function rememberFocus(key) {
     const active = document.activeElement;
+    const scroll = root.querySelector(".human-card-body")?.scrollTop ?? 0;
+    const previous = retainedFocus.get(key);
+    if (previous) previous.scroll = scroll;
     if (!root.contains(active) || active === root) return;
     let selector;
     if (active.matches("textarea")) selector = "textarea";
@@ -362,13 +105,17 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       selector = `[data-human-step="${active.dataset.humanStep}"]`;
     else if (active.matches("[data-human-move]")) selector = ".human-card-footer .human-submit";
     else if (active.matches(".human-submit")) selector = ".human-submit";
-    if (!selector) return;
+    else if (active.matches("[data-human-history]")) selector = "[data-human-history]";
+    if (!selector) {
+      if (previous) return;
+      selector = 'input[name="human-choice"]:checked, textarea';
+    }
     retainedFocus.set(key, {
       selector,
       start: active.selectionStart,
       end: active.selectionEnd,
       direction: active.selectionDirection,
-      scroll: root.querySelector(".human-card-body")?.scrollTop ?? 0
+      scroll
     });
   }
   function restoreFocus(key, ownedFocus) {
@@ -388,12 +135,103 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       root.focus({ preventScroll: true });
     }
   }
+
+  // Only an explicit click opens the editor. Fresh Inbox events cannot move
+  // the caret from the ordinary draft, or start an approval by pressing Enter.
+  let expanded;
+  let countdown;
+  let stop;
+  const history = new Map();
+  const composer = () => document.querySelector("#composer-input");
+  const pendingFor = () =>
+    detail?.task?.status === "cancelled"
+      ? []
+      : (detail?.humanRequests || []).filter(
+          (request) =>
+            request.status === "pending" &&
+            (!detail.task?.activeRunId || !request.runId || request.runId === detail.task.activeRunId)
+        );
+
+  function clearCountdown() {
+    clearTimeout(countdown?.timer);
+    countdown = undefined;
+  }
+  window.addEventListener("pagehide", clearCountdown);
+  const refresh = () => {
+    signature = undefined;
+    render();
+  };
+  function collapseEditor() {
+    flush();
+    expanded = undefined;
+    refresh();
+    composer()?.focus({ preventScroll: true });
+  }
+  function expandEditor(key) {
+    expanded = key;
+    refresh();
+    if (retainedFocus.has(key)) restoreFocus(key, true);
+    else focusAnswer();
+  }
+  function focusAnswer() {
+    const input =
+      root.querySelector('input[name="human-choice"]:checked') ??
+      root.querySelector('input[name="human-choice"], [data-human-secret], textarea') ??
+      root.querySelector("[data-human-collapse]");
+    input?.focus({ preventScroll: true });
+    if (input?.checked) input.closest("label").scrollIntoView({ block: "nearest" });
+  }
+  function undoSend() {
+    clearCountdown();
+    expandEditor(displayedKey);
+  }
+  root.closest(".composer-wrap").addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    if (root.hidden || stop || busy.has(displayedKey)) return;
+    if (
+      !root.contains(event.target) &&
+      (!event.target.matches("#composer-input,.composer-rich") || (!countdown && !expanded))
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (countdown) undoSend();
+    else if (expanded) collapseEditor();
+    else composer()?.focus({ preventScroll: true });
+  });
+  function schedule(taskId, key, request) {
+    if (busy.has(key) || countdown) return;
+    const answer = humanAnswer(request, draftFor(key));
+    if (!answer) return;
+    const deadline = Date.now() + 3000;
+    countdown = { key, answer, left: 3 };
+    const tick = () => {
+      if (!countdown || countdown.key !== key) return;
+      const left = Math.ceil((deadline - Date.now()) / 1000);
+      if (left <= 0) {
+        clearCountdown();
+        if (
+          key === displayedKey &&
+          isCurrent(taskId) &&
+          !stop &&
+          pendingFor().some((entry) => entry.requestId === request.requestId && entry.runId === request.runId)
+        )
+          void send(taskId, key, request);
+        else refresh();
+        return;
+      }
+      const label = root.querySelector("[data-human-countdown]");
+      countdown.left = left;
+      if (label) label.textContent = ui`${left}秒后发送`;
+      countdown.timer = setTimeout(tick, deadline - Date.now() - (left - 1) * 1000);
+    };
+    refresh();
+    tick();
+    root.querySelector("[data-human-undo-send]")?.focus({ preventScroll: true });
+  }
   function render() {
     const taskId = detail?.task?.taskId;
-    const pending =
-      detail?.task?.status === "cancelled"
-        ? []
-        : (detail?.humanRequests || []).filter((request) => request.status === "pending");
+    const pending = pendingFor();
     const resumeNeeded = Boolean(detail?.humanResumePending);
     const visible = pending.length > 0 || resumeNeeded;
     const index = Math.max(
@@ -401,79 +239,175 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       pending.findIndex((request) => request.requestId === selected.get(taskId))
     );
     const request = pending[index];
+    if (request) selected.set(taskId, request.requestId);
     const key = keyFor(taskId, request?.requestId || "resume");
-    // A card that left this conversation takes the secrets typed on it along.
-    for (const typed of secrets.keys())
-      if (
-        typed.startsWith(keyFor(taskId, "")) &&
-        !pending.some((entry) => keyFor(taskId, entry.requestId) === typed)
-      )
-        secrets.delete(typed);
-    const draft = request ? draftFor(key) : undefined;
-    const error = errors.get(key) || (storageErrors.has(key) ? storageMessage : "");
-    const next = JSON.stringify([taskId, pending, resumeNeeded, index, busy.has(key), error]);
-    const ownedFocus = displayedKey === key && root.contains(document.activeElement);
-    // A newly shown card hides the composer; unless the person is typing
-    // elsewhere, its first answer control takes focus so Enter answers it.
-    const active = document.activeElement;
-    const takeFocus =
-      displayedKey !== key && (!active || active === document.body || Boolean(active.closest(".composer")));
-    const leavingQuestion = !visible && displayedTaskId === taskId && root.contains(document.activeElement);
-    if (signature !== next) rememberFocus(displayedKey);
-    root.hidden = !visible;
-    onVisibility(visible, pending.length);
-    if (signature === next) return;
     const sameQuestion = displayedKey === key;
-    if (!sameQuestion) flush();
+    if (!sameQuestion) {
+      flush();
+      clearCountdown();
+      expanded = undefined;
+    }
+    if (stop && (taskId !== stop.taskId || !visible)) stop = undefined;
+    // One accepted answer or a stop in another window retires its local draft.
+    for (const entry of detail?.humanRequests ?? []) {
+      const stored = keyFor(taskId, entry.requestId);
+      if (entry.status === "pending" && detail.task.status !== "cancelled") continue;
+      if (drafts.delete(stored)) persist(stored, null);
+      secrets.delete(stored);
+      history.delete(stored);
+      errors.delete(stored);
+      retainedFocus.delete(stored);
+    }
+    const draft = request ? draftFor(key) : undefined;
+    if (draft && draft.step >= questionsOf(request).length) draft.step = 0;
+    const error = errors.get(key) || (storageErrors.has(key) ? storageMessage : "");
+    const next = JSON.stringify([
+      taskId,
+      pending,
+      resumeNeeded,
+      index,
+      busy.has(key),
+      error,
+      expanded,
+      countdown?.key,
+      stop
+    ]);
+    if (signature === next) return;
+    const ownedFocus = sameQuestion && root.contains(document.activeElement);
+    const leaving = displayedTaskId === taskId && root.contains(document.activeElement) && !sameQuestion;
+    if (displayedKey && root.querySelector("form")) rememberFocus(displayedKey);
     const disclosures = sameQuestion ? [...root.querySelectorAll("details")].map((node) => node.open) : [];
     signature = next;
     displayedKey = key;
     displayedTaskId = taskId;
+    root.hidden = !visible;
+    root.classList.toggle("is-expanded", expanded === key && !countdown && !stop);
+    onVisibility?.(visible, pending.length);
+    if (leaving) composer()?.focus({ preventScroll: true });
     if (!visible) {
-      root.innerHTML = "";
-      if (leavingQuestion) document.querySelector("#composer-input")?.focus({ preventScroll: true });
+      root.replaceChildren();
+      return;
+    }
+    if (stop) {
+      root.innerHTML = stop.error
+        ? ui`<div class="human-bar">${icon("triangle-alert")}<span class="human-summary" role="alert" title="${esc(stop.error)}">停止状态待确认</span>
+        <button type="button" class="human-link" data-back>返回问题</button><button type="button" class="human-submit" data-retry>重试停止</button></div>`
+        : ui`<div class="human-bar" role="status">${icon("stop")}正在停止本轮…</div>`;
+      root.querySelector("[data-back]")?.addEventListener("click", () => {
+        stop = undefined;
+        refresh();
+      });
+      root.querySelector("[data-retry]")?.addEventListener("click", () => onRetryStop?.());
       return;
     }
     if (!request) {
-      root.innerHTML = ui`<div class="human-card-heading"><strong>回答已保存</strong></div><p class="human-question-context">Formicand 尚未继续运行，可以重试。</p><div class="human-card-footer"><p class="human-error" role="status">${esc(error)}</p><button class="human-submit" data-human-resume ${busy.has(key) ? "disabled" : ""}>${busy.has(key) ? ui("正在继续…") : ui("继续运行")}</button></div>`;
+      root.innerHTML = ui`<div class="human-bar"><span class="human-summary">回答已保存</span><p class="human-error" role="status">${esc(error)}</p><button class="human-submit" data-human-resume ${busy.has(key) ? "disabled" : ""}>${busy.has(key) ? ui("正在继续…") : ui("继续运行")}</button></div>`;
       root.querySelector("[data-human-resume]").addEventListener("click", () => void send(taskId, key));
-      restoreFocus(key, ownedFocus);
       return;
     }
-    root.innerHTML = renderHumanQuestion(request, draft, {
-      busy: busy.has(key),
-      error,
-      index,
-      total: pending.length
-    });
-    root.querySelectorAll("[data-human-secret]").forEach((input) => {
-      input.value = secrets.get(key)?.[input.dataset.humanSecret] ?? "";
-    });
-    root.querySelectorAll("details").forEach((node, i) => {
-      if (i < disclosures.length) node.open = disclosures[i];
-    });
+    if (countdown) {
+      root.innerHTML = ui`<div class="human-bar human-countdown">${icon("rotate-ccw")}<span data-human-countdown>${countdown.left}秒后发送</span>
+        <span class="human-summary">${esc(countdown.answer)}</span>
+        <button class="human-link" type="button" data-human-now>立即发送</button>
+        <button class="human-link is-action" type="button" data-human-undo-send>${icon("undo")}撤销发送</button></div>`;
+      root.querySelector("[data-human-now]").onclick = () => {
+        clearCountdown();
+        void send(taskId, key, request);
+      };
+      root.querySelector("[data-human-undo-send]").onclick = undoSend;
+      return;
+    }
+    const options = { busy: busy.has(key), error, index, total: pending.length };
+    root.innerHTML =
+      expanded === key
+        ? renderHumanQuestion(request, draft, options)
+        : compactQuestion(request, draft, options);
     root.querySelectorAll("[data-human-page]").forEach((button) =>
       button.addEventListener("click", () => {
         selected.set(taskId, pending[index + Number(button.dataset.humanPage)].requestId);
+        const wasOpen = expanded === key;
         render();
+        if (wasOpen) expandEditor(displayedKey);
+        else root.querySelector("[data-human-expand]")?.focus({ preventScroll: true });
       })
     );
-    const form = root.querySelector("form");
+    root.querySelector("[data-human-expand]")?.addEventListener("click", () => expandEditor(key));
+    root.querySelector("[data-human-collapse]")?.addEventListener("click", collapseEditor);
     const steps = isProposal(request) ? 1 : questionsOf(request).length;
     const goTo = (step) => {
       const current = draftFor(key);
       const next = { ...current, step: Math.min(Math.max(0, step), steps - 1) };
       drafts.set(key, next);
       persist(key, next);
-      signature = undefined;
-      render();
-      root.querySelector('input[name="human-choice"], textarea')?.focus({ preventScroll: true });
+      refresh();
+      const body = root.querySelector(".human-card-body");
+      if (body) body.scrollTop = 0;
+      focusAnswer();
+      root.querySelector(".human-step.is-current")?.scrollIntoView({ inline: "nearest", block: "nearest" });
     };
+    root.querySelector("[data-human-skip]")?.addEventListener("click", () => {
+      const current = draftFor(key);
+      const step = Math.min(current.step ?? 0, steps - 1);
+      if (!skippable(request, questionsOf(request)[step]) || busy.has(key)) return;
+      const parts = Array.from(
+        { length: steps },
+        (_, at) => current.parts?.[at] ?? { choices: [], text: "" }
+      );
+      parts[step] = { skipped: true, choices: [], text: "" };
+      history.get(key)?.delete(step);
+      const next = { ...current, parts };
+      errors.delete(key);
+      drafts.set(key, next);
+      persist(key, next);
+      if (steps === 1) return void send(taskId, key, request);
+      const missing = replies(request, next).findIndex((answer) => answer === "");
+      goTo(step < steps - 1 ? step + 1 : missing >= 0 ? missing : step);
+    });
+    const form = root.querySelector("form");
+    if (!form) return;
+    root.querySelectorAll("[data-human-secret]").forEach((input) => {
+      input.value = secrets.get(key)?.[input.dataset.humanSecret] ?? "";
+    });
+    root.querySelectorAll("details").forEach((node, i) => {
+      if (i < disclosures.length) node.open = disclosures[i];
+    });
+    const stepIndex = Math.min(draft.step ?? 0, steps - 1);
+    const undo = form.querySelector("[data-human-history]");
+    function paintHistory() {
+      if (!undo) return;
+      const change = history.get(key)?.get(stepIndex);
+      undo.hidden = !change;
+      undo.disabled = busy.has(key);
+      undo.classList.toggle("is-redo", !!change?.redo);
+      undo.title = ui(change?.redo ? "重做选择" : "撤销选择");
+      undo.setAttribute("aria-label", undo.title);
+      undo.querySelector("span").textContent = undo.title;
+    }
+    paintHistory();
+    undo?.addEventListener("click", () => {
+      const change = history.get(key).get(stepIndex);
+      const current = draftFor(key);
+      const parts = [...current.parts];
+      const old = parts[stepIndex];
+      parts[stepIndex] = {
+        text: old.text,
+        choices: change.choices,
+        ...(change.skipped && !old.text ? { skipped: true } : {})
+      };
+      change.choices = old.choices;
+      change.skipped = old.skipped;
+      change.redo = !change.redo;
+      const next = { ...current, parts };
+      drafts.set(key, next);
+      persist(key, next);
+      refresh();
+      root.querySelector("[data-human-history]").focus({ preventScroll: true });
+    });
     const validateStep = (all) => {
       if (isProposal(request)) return true;
       const current = draftFor(key);
-      const missing = questionsOf(request).findIndex(
-        (question, i) => (all || i === (current.step ?? 0)) && !partAnswer(question, current.parts?.[i])
+      const missing = replies(request, current).findIndex(
+        (answer, i) => (all || i === (current.step ?? 0)) && answer === ""
       );
       if (missing < 0) return true;
       errors.set(key, ui("请先选择选项或填写回答"));
@@ -494,6 +428,22 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
         const choices = [...form.querySelectorAll('input[name="human-choice"]:checked')].map((input) =>
           Number(input.value)
         );
+        if (event.target.matches('input[name="human-choice"]')) {
+          if (!history.has(key)) history.set(key, new Map());
+          history
+            .get(key)
+            .set(step, { choices: parts[step].choices, skipped: parts[step].skipped, redo: false });
+          paintHistory();
+        }
+        if (parts[step].skipped) {
+          const tab = form.querySelector(".human-step.is-current");
+          if (tab) {
+            tab.querySelector(".human-step-mark").textContent = String(step + 1);
+            tab.querySelector("[data-skipped]")?.remove();
+          }
+          const skip = form.querySelector("[data-human-skip]");
+          if (skip) skip.hidden = false;
+        }
         parts[step] = { choices, text };
         draft = { step, parts };
         form
@@ -535,7 +485,9 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (validateStep(true) && humanAnswer(request, draftFor(key))) void send(taskId, key, request);
+      if (!validateStep(true) || !humanAnswer(request, draftFor(key))) return;
+      if (isProposal(request)) void send(taskId, key, request);
+      else schedule(taskId, key, request);
     });
     form
       .querySelectorAll("[data-human-step]")
@@ -558,6 +510,7 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
           event.preventDefault();
           choices[at].click();
           choices[at].focus({ preventScroll: true });
+          choices[at].closest("label").scrollIntoView({ block: "nearest" });
         } else if (at === choices.length) {
           event.preventDefault();
           form.querySelector("textarea")?.focus();
@@ -568,10 +521,8 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       event.preventDefault();
       const forward = form.querySelector('[data-human-move="1"]');
       if (forward) forward.click();
-      // A proposal with nothing typed has one answer to Enter: confirm it.
-      else if (isProposal(request) && !humanAnswer(request, draftFor(key)))
-        form.querySelector(".human-submit[data-human-answer]")?.click();
-      else form.requestSubmit();
+      // Only the explicit confirmation button can approve a proposal.
+      else if (!isProposal(request) || humanAnswer(request, draftFor(key))) form.requestSubmit();
     });
     // A proposal's buttons answer directly: confirm, reject, or edit it in settings.
     form
@@ -584,18 +535,16 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
       onEditProposal?.(request.proposal);
     });
     restoreFocus(key, ownedFocus);
-    if (takeFocus)
-      (isProposal(request)
-        ? form.querySelector(".human-submit[data-human-answer]")
-        : form.querySelector('input[name="human-choice"]:checked, input[name="human-choice"], textarea')
-      )?.focus({ preventScroll: true });
   }
   async function send(taskId, key, request, chosen) {
-    if (busy.has(key)) return;
-    const answer = request && (chosen ?? humanAnswer(request, draftFor(key)));
+    if (busy.has(key) || stop || !isCurrent(taskId) || key !== displayedKey) return;
+    const typedAnswer = request && humanAnswer(request, draftFor(key));
+    const answer =
+      request &&
+      (chosen ?? (isProposal(request) && typedAnswer ? ui`修改意见：${typedAnswer}` : typedAnswer));
     if (request && !answer) return;
     const typed =
-      request?.proposal?.kind === "mcp" && answer === request.options?.[0]
+      request?.proposal?.kind === "mcp" && chosen === request.options?.[0]
         ? (secrets.get(key) ?? {})
         : undefined;
     if (typed && request.proposal.secrets.some((label) => !typed[label]?.trim())) {
@@ -608,7 +557,10 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     errors.delete(key);
     render();
     try {
-      const result = request ? await submit(taskId, request.requestId, answer, typed) : await resume(taskId);
+      const parts = request && !isProposal(request) ? replies(request, draftFor(key)) : [];
+      const result = request
+        ? await submit(taskId, request.requestId, answer, typed, parts.includes(null) ? parts : undefined)
+        : await resume(taskId);
       const outcome = result.resume || result;
       if (outcome.status === "error")
         errors.set(keyFor(taskId, "resume"), outcome.error || ui("继续运行失败，请重试。"));
@@ -628,6 +580,12 @@ export function createHumanQuestions(root, { submit, resume, onVisibility, onErr
     update(value) {
       detail = value;
       render();
+    },
+    stopState(taskId, error) {
+      if (taskId !== displayedTaskId || root.hidden) return;
+      clearCountdown();
+      stop = error === null ? undefined : { taskId, error };
+      refresh();
     },
     flushDrafts() {
       flush();

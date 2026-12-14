@@ -18,6 +18,7 @@ import {
 } from "../runtime/skill-index.js";
 import {
   installedSkillRoot,
+  skillRevision,
   listSkillEntries,
   skillRootsFor,
   type SkillEntry,
@@ -84,6 +85,8 @@ export const SKILL_ARCHIVE_LIMIT = 50 * 1024 * 1024;
 
 interface Staging {
   root: string;
+  destination: string;
+  revisions: Map<string, { name: string; source: string; installed?: string }>;
   /** The temporary folder (zip, git) the service removes; a local folder is only read. */
   cleanup?: string;
   createdAt: number;
@@ -189,21 +192,32 @@ export function createSkillService(options: SkillServiceOptions) {
       if (cleanup) await rm(cleanup, { recursive: true, force: true });
       throw new HttpError(422, "这里没有找到技能（需要包含 SKILL.md 的文件夹）", "skill_none_found");
     }
-    staging.set(id, { root, ...(cleanup ? { cleanup } : {}), createdAt: Date.now() });
     const destination = await installRoot(target);
-    return {
-      stagingId: id,
-      skills: await Promise.all(
-        found.map(async (skill) => ({
-          name: skill.name,
-          description: skill.description,
-          ...(skill.summary ? { summary: skill.summary } : {}),
-          scripts: await scripts(skill.directory),
-          valid: SKILL_NAME.test(skill.name),
-          exists: existsSync(join(destination, skill.name))
-        }))
-      )
-    };
+    const skills = await Promise.all(
+      found.map(async (skill) => ({
+        name: skill.name,
+        description: skill.description,
+        ...(skill.summary ? { summary: skill.summary } : {}),
+        scripts: await scripts(skill.directory),
+        valid: SKILL_NAME.test(skill.name),
+        exists: existsSync(join(destination, skill.name))
+      }))
+    );
+    const revisions: Staging["revisions"] = new Map();
+    const sources = new Map<string, string>();
+    for (const skill of found) {
+      if (!SKILL_NAME.test(skill.name)) continue;
+      const into = join(destination, skill.name);
+      const source = sources.get(skill.directory) ?? (await skillRevision(skill.directory));
+      sources.set(skill.directory, source);
+      revisions.set(skill.path, {
+        name: skill.name,
+        source,
+        ...(existsSync(into) ? { installed: await skillRevision(into) } : {})
+      });
+    }
+    staging.set(id, { root, destination, revisions, ...(cleanup ? { cleanup } : {}), createdAt: Date.now() });
+    return { stagingId: id, skills };
   }
 
   async function newStaging(): Promise<{ id: string; root: string }> {
@@ -298,6 +312,22 @@ export function createSkillService(options: SkillServiceOptions) {
         throw new HttpError(409, `${inside.name} 已经在安装位置里，无需再次添加`, "skill_already_installed");
       const clash = chosen.find((skill) => existsSync(join(destination, skill.name)));
       if (clash && !replace) throw new HttpError(409, `已存在同名技能：${clash.name}`, "skill_exists");
+      // A pending approval may outlive the previewed project binding, files,
+      // or another installation. Check every selected skill before replacing any.
+      const sources = new Map<string, string>();
+      for (const skill of chosen) {
+        const into = join(destination, skill.name);
+        const revision = entry.revisions.get(skill.path);
+        const source = sources.get(skill.directory) ?? (await skillRevision(skill.directory));
+        sources.set(skill.directory, source);
+        if (
+          destination !== entry.destination ||
+          revision?.name !== skill.name ||
+          revision.source !== source ||
+          revision.installed !== (existsSync(into) ? await skillRevision(into) : undefined)
+        )
+          throw new HttpError(409, "技能或安装位置已变化，请重新预览", "skill_preview_changed");
+      }
       await mkdir(destination, { recursive: true });
       for (const skill of chosen) {
         const into = join(destination, skill.name);

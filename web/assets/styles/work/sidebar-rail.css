@@ -2,6 +2,13 @@
    Scoped to this file because it restates the tree's own row geometry. A
    collapsed sidebar is the floating rail instead (sidebar-collapsed-rail.css). */
 @media (min-width: 640px) and (max-width: 1023px) {
+  html[data-theme] body.sidebar-collapsed .temporary-conversations .project-heading {
+    display: none;
+  }
+  html[data-theme] body:not(.sidebar-collapsed) .temporary-conversations .project-row > .ui-icon {
+    width: 16px;
+    height: 16px;
+  }
   /* Work rail: a new-session button, a hairline, then one icon per project. */
   html[data-theme] body:not(.sidebar-collapsed) .work-sidebar {
     align-items: center;

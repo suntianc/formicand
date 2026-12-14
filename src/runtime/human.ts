@@ -4,11 +4,12 @@ import { id, now, type InboxMessage } from "../domain/types.js";
 import { atomicWrite, syncDirectory } from "../storage/atomic-file.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { InboxStore } from "./scheduler.js";
+import { requestMainPromptRefresh } from "./main-prompt-snapshot.js";
 import type { AgentDefinition } from "./agent-definitions.js";
 import type { McpServerConfig } from "../kit/mcp/mcp-config.js";
 
 /**
- * `pending` means Main is blocked on the person; a question has no deadline,
+ * `pending` means the person has not answered yet. A question has no deadline,
  * so it stays pending until they answer, it is cancelled with its Run, or a
  * newer question or an edited message replaces it.
  */
@@ -27,11 +28,15 @@ export interface AgentProposal {
   /** `path` as shown to the user: relative in the project, `~/…` under home. */
   displayPath: string;
   definition: AgentDefinition;
+  /** Configuration shown before an update, enable or disable. */
+  previous?: AgentDefinition;
 }
 
 /** Skills Main wants to install from a folder or a Git repository; see the install_skill tool. */
 export interface SkillProposal {
   kind: "skill";
+  /** The backend preview this proposal refers to. Older tools installed it themselves. */
+  stagingId?: string;
   /** The folder or repository as Main named it. */
   source: string;
   scope: "global" | "project";
@@ -50,6 +55,9 @@ export interface SkillProposal {
 /** A skill Main wants taken off the skill list, or deleted; see the remove_skill tool. */
 export interface SkillRemovalProposal {
   kind: "skill_removal";
+  /** Absolute identity from the service, never accepted as a write path. */
+  directory?: string;
+  revision?: string;
   /** remove keeps the folder and can be undone in settings; delete removes the folder. */
   action: "remove" | "delete";
   scope: "global" | "project";
@@ -75,6 +83,8 @@ export interface McpProposal {
 export interface McpRemovalProposal {
   kind: "mcp_removal";
   name: string;
+  /** Opaque settings revision, without the server's arguments or secrets. */
+  revision?: string;
   /** The command it runs, or the origin it calls; never an argument, variable, header, path or query. */
   target: string;
   enabled: boolean;
@@ -97,6 +107,8 @@ export type HumanProposal =
 /** One question with its choices. */
 export interface HumanQuestion {
   question: string;
+  /** A prerequisite cannot be skipped. Recommendations are never consent. */
+  required?: boolean;
   /** A few words naming the question on its step, when several are asked together. */
   label?: string;
   context?: string;
@@ -120,6 +132,10 @@ export interface HumanRequest extends HumanQuestion {
   taskId: string;
   runId: string;
   questions?: HumanQuestion[];
+  /** Older requests and standalone tools may still wait for the answer in place. */
+  delivery?: "inbox";
+  /** Indexes explicitly skipped, distinct from an answer or an approval. */
+  skipped?: number[];
   status: HumanRequestStatus;
   answer?: string;
   createdAt: string;
@@ -130,31 +146,34 @@ export interface HumanRequest extends HumanQuestion {
   superseded?: { runId: string };
   /** What the backend did on confirming, when the change is applied there (an MCP server). */
   mcpOutcome?: McpOutcome;
+  /** A decision alone is never evidence that the proposed change took effect. */
+  proposalOutcome?: ProposalOutcome;
   /** What the answer approves, when the question is a confirmation of a change. */
   proposal?: HumanProposal;
 }
 
-/**
- * Durable, deliberately small human-in-the-loop store. A request is a file so
- * a CLI, UI or another process can answer it without keeping the Main model
- * process alive. The answer is delivered through the ordinary Main Inbox by
- * the caller that owns the run.
- */
-/**
- * Applies a confirmed change before the answer is recorded; what it returns is
- * recorded with the answer, so the tool waiting on it learns the result.
- */
+/** Settings service result delivered alongside the user's decision. */
+export interface ProposalOutcome {
+  applied: boolean;
+  installed?: string[];
+}
+
+export class HumanRequestClosed extends Error {}
+
+/** Runs inside the request lock before the decision is recorded. */
 export type BeforeAnswer = (
   request: HumanRequest,
   answer: string
-) => Promise<void | { mcpOutcome?: McpOutcome }>;
+) => Promise<void | { mcpOutcome?: McpOutcome; proposalOutcome?: ProposalOutcome; skipped?: number[] }>;
 
+/** Each request is a file. Main can receive the decision through its Inbox
+ * even if the original process has exited. */
 export class HumanRequestStore {
   constructor(private readonly workspaceRoot: string) {}
 
   async create(
     input: HumanQuestion &
-      Pick<HumanRequest, "taskId" | "runId" | "proposal"> & { questions?: HumanQuestion[] },
+      Pick<HumanRequest, "taskId" | "runId" | "proposal" | "delivery"> & { questions?: HumanQuestion[] },
     requestId?: string
   ): Promise<HumanRequest> {
     const questions = (input.questions?.length ? input.questions : [input]).map(normalizeQuestion);
@@ -164,6 +183,7 @@ export class HumanRequestStore {
       taskId: safe(input.taskId),
       runId: safe(input.runId),
       ...questions[0],
+      ...(input.delivery ? { delivery: input.delivery } : {}),
       ...(questions.length > 1 ? { questions } : {}),
       ...(input.proposal ? { proposal: input.proposal } : {}),
       status: "pending",
@@ -187,13 +207,8 @@ export class HumanRequestStore {
     return JSON.parse(await readFile(this.path(taskId, requestId), "utf8")) as HumanRequest;
   }
 
-  /**
-   * Requests recorded for a Task, oldest first.
-   *
-   * Launch and resume gates ask for `pending`: a pending question means the
-   * Task is the user's until they answer it.
-   */
-  async list(taskId: string, status?: HumanRequestStatus): Promise<HumanRequest[]> {
+  /** Requests recorded for a Task, oldest first. */
+  async list(taskId: string, status?: HumanRequestStatus, runId?: string): Promise<HumanRequest[]> {
     const directory = join(this.workspaceRoot, safe(taskId), "human", "requests");
     let entries;
     try {
@@ -207,7 +222,8 @@ export class HumanRequestStore {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
       try {
         const request = await this.read(taskId, entry.name.slice(0, -5));
-        if (!status || request.status === status) requests.push(request);
+        if ((!status || request.status === status) && (!runId || runId === request.runId))
+          requests.push(request);
       } catch (error) {
         // A request removed since the listing, or written halfway, is skipped;
         // one that cannot be read must not hide a pending question.
@@ -216,6 +232,16 @@ export class HumanRequestStore {
       }
     }
     return requests.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /** Only a tool still awaiting its own result can block a follow-up. */
+  async hasBlockingRequest(taskId: string, runId?: string): Promise<boolean> {
+    return (await this.list(taskId, "pending", runId)).some((request) => request.delivery !== "inbox");
+  }
+
+  async cancelPending(taskId: string, runId: string): Promise<void> {
+    for (const request of await this.list(taskId, "pending", runId))
+      await this.cancel(taskId, request.requestId);
   }
 
   async answer(
@@ -228,11 +254,14 @@ export class HumanRequestStore {
     return withFileLock(path, async () => {
       const request = await this.read(taskId, requestId);
       if (request.status === "answered") return request;
-      if (request.status === "cancelled") throw new Error(`human request is cancelled: ${requestId}`);
+      if (request.status === "cancelled")
+        throw new HumanRequestClosed(`human request is cancelled: ${requestId}`);
       const next: HumanRequest = { ...request, status: "answered", answer: answer.trim(), answeredAt: now() };
       if (!next.answer) throw new Error("human answer must not be empty");
       const applied = await beforeAnswer?.(request, next.answer);
       if (applied?.mcpOutcome) next.mcpOutcome = applied.mcpOutcome;
+      if (applied?.proposalOutcome) next.proposalOutcome = applied.proposalOutcome;
+      if (applied?.skipped?.length) next.skipped = applied.skipped;
       await atomicWrite(path, json(next));
       return next;
     });
@@ -241,9 +270,8 @@ export class HumanRequestStore {
   /**
    * Block until the person answers or the wait is cancelled.
    *
-   * This is what makes `askhuman` an ordinary asynchronous tool: the answer
-   * comes back as its tool result, so the transcript records a tool call and
-   * its result instead of a fabricated user turn. It polls a file for the same
+   * Change proposals need confirmation before the calling tool can apply
+   * anything. The tool polls a file for the same
    * reason `SubagentQuestionStore.waitForAnswer` does — the answer arrives in
    * another process (the Dashboard), and nothing signals this one.
    *
@@ -322,17 +350,26 @@ export class HumanRequestStore {
   async submitAnswer(taskId: string, requestId: string, answer: string, beforeAnswer?: BeforeAnswer) {
     if (!answer.trim()) throw new Error("human answer must not be empty");
     const request = await this.answer(taskId, requestId, answer, beforeAnswer);
+    const message = await this.enqueueAnswer(request);
+    return { request, message };
+  }
+
+  /** Only refresh after the actual decision is durable. If the marker cannot
+   * be written, a retry repairs delivery without applying the proposal again. */
+  async enqueueAnswer(request: HumanRequest) {
+    if (request.status !== "answered") throw new HumanRequestClosed("unanswered human request");
+    if (request.mcpOutcome?.saved || request.proposalOutcome?.applied)
+      await requestMainPromptRefresh(this.workspaceRoot, request.taskId);
     // enqueue never replaces the consumed receipt a waiting tool may have
     // written between recording the answer and queuing this recovery copy.
-    const message = await this.answerInbox(request).enqueue(answerMessage(request));
-    return { request, message };
+    return this.answerInbox(request).enqueue(answerMessage(request));
   }
 
   /**
    * Mark the durable copy of an answer as already delivered.
    *
    * An answer is written in two places on purpose: the request file, which a
-   * blocked `askhuman` reads, and the Inbox, which is what reaches Main after a
+   * waiting tool reads, and the Inbox, which is what reaches Main after a
    * restart. When the waiting tool got the answer itself, the Inbox copy is a
    * duplicate — left queued, it arrived as a second, unprompted instruction in
    * the next turn, telling Main to act on a decision it had already acted on.
@@ -366,7 +403,7 @@ export class HumanRequestStore {
 
 /**
  * Blank options are dropped, and a recommendation is kept only where it points
- * at a real option, so the UI and the timeout path never guard against an
+ * at a real option, so the UI never has to guard against an
  * index that is not there.
  */
 function normalizeQuestion(input: HumanQuestion): HumanQuestion {
@@ -379,12 +416,22 @@ function normalizeQuestion(input: HumanQuestion): HumanQuestion {
     .slice(0, input.multiple ? undefined : 1);
   return {
     question: input.question.trim(),
+    ...(input.required ? { required: true } : {}),
     ...(input.label?.trim() ? { label: input.label.trim() } : {}),
     ...(input.context?.trim() ? { context: input.context.trim() } : {}),
     ...(choices.length ? { options: choices.map((option) => option.text) } : {}),
     ...(input.multiple && choices.length ? { multiple: true } : {}),
     ...(recommended.length ? { recommended } : {})
   };
+}
+
+/** Rebuild only missing delivery envelopes. Consumed receipts always win. */
+export function missingAnswerMessages(requests: HumanRequest[], runId: string, messages: InboxMessage[]) {
+  const ids = new Set(messages.map((entry) => entry.messageId));
+  return requests
+    .filter((entry) => entry.runId === runId && entry.delivery === "inbox" && entry.status === "answered")
+    .map((request) => ({ request, message: answerMessage(request) }))
+    .filter(({ message }) => !ids.has(message.messageId));
 }
 
 function answerMessage(request: HumanRequest, state: "ready" | "consumed" = "ready"): InboxMessage {
@@ -399,6 +446,10 @@ function answerMessage(request: HumanRequest, state: "ready" | "consumed" = "rea
       type: "human.answer",
       requestId: request.requestId,
       question: request.question,
+      ...(request.questions ? { questions: request.questions.map((item) => item.question) } : {}),
+      ...(request.skipped ? { skipped: request.skipped } : {}),
+      ...(request.delivery ? { delivery: request.delivery } : {}),
+      ...(request.proposalOutcome ? { proposalOutcome: request.proposalOutcome } : {}),
       answer: request.answer,
       context: request.context,
       // What the backend did on confirming reaches Main even when the waiting tool gave up first.

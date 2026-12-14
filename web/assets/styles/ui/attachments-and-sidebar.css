@@ -520,3 +520,40 @@ html[data-theme] .conversation-context-menu [data-session-action]:focus::after {
   font-size: 12px;
   color: var(--color-text-2);
 }
+
+.project-menu .project-directory-open {
+  color: var(--color-text);
+}
+.project-menu .project-directory-open:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.project-menu .project-directory-open .ui-icon,
+.project-menu [data-retry] {
+  color: var(--color-action);
+}
+.project-menu .project-directory-open small {
+  display: flex;
+  margin-top: 2px;
+  font: 400 12px/1.5 var(--ui-font);
+  color: var(--color-text-2);
+}
+.project-directory-open small > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-directory-open small bdi {
+  flex-shrink: 0;
+  max-width: 78%;
+}
+.project-menu .project-directory-actions:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.project-menu .project-directory-actions button {
+  gap: 8px;
+  width: auto;
+  font-size: 12px;
+}
