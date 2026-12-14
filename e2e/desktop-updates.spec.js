@@ -1,5 +1,7 @@
 import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
+import { createTask } from "./p45-work-helpers.js";
+import { seedRun } from "./p45-requirement-fixture.js";
 
 /** A desktop bridge whose host state the test drives; every call the page makes is recorded. */
 async function bridge(page, mode, installMethod, options = {}) {
@@ -77,6 +79,15 @@ async function bridge(page, mode, installMethod, options = {}) {
 const calls = (page) => page.evaluate(() => window.__updateCalls);
 const status = (page, value) => page.evaluate((patch) => window.__updateStatus(patch), value);
 
+async function expectLowerRight(control) {
+  await expect(control).toHaveCSS("opacity", "1");
+  await expect(control).toBeInViewport({ ratio: 1 });
+  const box = await control.boundingBox();
+  const { width, height } = control.page().viewportSize();
+  expect(width - box.x - box.width).toBeLessThanOrEqual(24);
+  expect(height - box.y - box.height).toBeLessThanOrEqual(24);
+}
+
 test("an automatic download shows the pill, then asks to restart; later leaves a dot on settings", async ({
   page
 }, testInfo) => {
@@ -101,10 +112,11 @@ test("an automatic download shows the pill, then asks to restart; later leaves a
     await expect(pill).toContainText("63%");
     // Downloading never locks the page.
     expect(await page.locator(".app-shell").evaluate((node) => node.inert)).toBe(false);
-    await expect(pill).toHaveCSS("opacity", "1");
+    await expectLowerRight(pill);
     await page.screenshot({ path: testInfo.outputPath("update-pill.png") });
 
     await pill.click();
+    await expect(pill).toBeHidden();
     const about = page.locator("#profile-settings-about");
     await expect(about.locator("[data-update-status]")).toContainText("正在更新到 0.1.2");
     await expect(about.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "63");
@@ -115,7 +127,7 @@ test("an automatic download shows the pill, then asks to restart; later leaves a
     const bar = page.locator(".update-bar");
     await expect(bar).toContainText("0.1.2 已准备好");
     await expect(bar.getByRole("button", { name: "关闭" })).toHaveCount(0);
-    await expect(bar).toHaveCSS("opacity", "1");
+    await expectLowerRight(bar);
     await page.screenshot({ path: testInfo.outputPath("update-ready.png") });
     await bar.getByRole("button", { name: "稍后", exact: true }).click();
     await expect(bar).toHaveCount(0);
@@ -187,7 +199,7 @@ test("with automatic downloads off a bar offers the update, and a skipped versio
     const bar = page.locator(".update-bar");
     await expect(bar).toContainText("0.1.2 可以更新");
     await expect(page.locator("#user-menu-button")).not.toHaveClass(/has-update/);
-    await expect(bar).toHaveCSS("opacity", "1");
+    await expectLowerRight(bar);
     await page.screenshot({ path: testInfo.outputPath("update-available.png") });
 
     await bar.getByRole("button", { name: "跳过此版本", exact: true }).click();
@@ -348,17 +360,68 @@ test("the bar and the About section stay inside a narrow window", async ({ page 
     const bar = page.locator(".update-bar");
     await expect(bar).toBeVisible();
     await expect(bar.getByRole("button", { name: "立即更新", exact: true })).toBeInViewport();
-    const box = await bar.boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(640);
-    await expect(bar).toHaveCSS("opacity", "1");
+    await expectLowerRight(bar);
     await page.screenshot({ path: testInfo.outputPath("update-bar-640.png") });
     await page.locator("#user-menu-button").click();
+    await expect(bar).toBeHidden();
     await page.locator("#settings-about").click();
     const about = page.locator("#profile-settings-about");
     await about.scrollIntoViewIfNeeded();
     expect(await about.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("about-640.png") });
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a wrapped update card clears the usage control and the composer across window sizes", async ({
+  page
+}, testInfo) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await createTask(page, dashboard, {
+      taskId: "update-layout",
+      goal: "检查新版本",
+      projectId: dashboard.projectId
+    });
+    await seedRun(page, dashboard, "update-layout", { toolCalls: 0 });
+    await bridge(page, "release", "installer", { preferences: { autoDownload: false } });
+    await page.addInitScript(() => {
+      localStorage.setItem("formicand.appearance", "light");
+      localStorage.setItem("formicand.language", "en");
+    });
+    await page.goto(`${dashboard.base}?task=update-layout`);
+    await page.locator("#composer-input").fill("更新前的草稿");
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("0.1.2");
+    await status(page, { version: "0.1.0-beta.3" });
+    await expect(bar).toContainText("0.1.0-beta.3 available");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const panel = page.locator("#output-pane-toggle");
+    await panel.click();
+    const usage = page.locator("[data-usage-toggle]");
+    await expect(usage).toBeVisible();
+    await expectLowerRight(bar);
+    await expect
+      .poll(async () => {
+        const control = await usage.boundingBox();
+        return (await bar.boundingBox()).y - control.y - control.height;
+      })
+      .toBeGreaterThan(0);
+    await page.screenshot({ path: testInfo.outputPath("update-light-1280.png"), animations: "disabled" });
+    await panel.click();
+    for (const width of [474, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      await expectLowerRight(bar);
+      await page.locator("#send-button").click({ trial: true });
+      await bar.getByRole("button", { name: "Update now" }).click({ trial: true });
+      await page.screenshot({
+        path: testInfo.outputPath(`update-light-${width}.png`),
+        animations: "disabled"
+      });
+    }
+    await bar.getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("#composer-input")).toHaveValue("更新前的草稿");
   } finally {
     await dashboard.stop();
   }

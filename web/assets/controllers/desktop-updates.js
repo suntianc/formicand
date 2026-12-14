@@ -8,7 +8,7 @@ const MB = 1024 * 1024;
 
 /**
  * Host-owned updates without paths, commands or download URLs on the page: the About section in
- * settings, a notice in the upper right when an update needs a decision, and a pill while one downloads.
+ * settings, a bar in the lower right when an update needs a decision, and a pill while one downloads.
  */
 export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   const desktop = window.formicandDesktop;
@@ -24,7 +24,15 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   const corner = document.createElement("div");
   corner.className = "update-corner";
   corner.dataset.updateCorner = "";
-  document.querySelector(".notification-stack").prepend(corner);
+  document.body.append(corner);
+  // Version strings and translated actions can wrap. Only reserve the space actually in use.
+  const layout = document.querySelector(".app-layout");
+  const cornerSize = new ResizeObserver(([entry]) => {
+    const height = entry.borderBoxSize[0].blockSize;
+    if (height) layout.style.setProperty("--update-space", `${height}px`);
+    else layout.style.removeProperty("--update-space");
+  });
+  cornerSize.observe(corner, { box: "border-box" });
 
   let state = { phase: "idle" };
   let pending = false;
@@ -45,7 +53,6 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   function lockEditors(value) {
     if (locked === value) return;
     locked = value;
-    corner.inert = value;
     if (value) {
       restoreInert = [...document.body.children]
         .filter((element) => element !== panel && !element.matches("script, svg, .notification-stack"))
@@ -200,14 +207,16 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   /* --------------------------------------------------------------- corner */
 
   function bar(key, kind, title, actions, closable = true) {
-    const badge = kind === "error" ? "triangle-alert" : "circle-check";
-    const heading = kind === "available" ? ui("Formicand 有新版本") : "Formicand";
+    const badge = { ready: "check", error: "triangle-alert" }[kind];
+    const accessibleName = kind === "available" ? ui("Formicand 有新版本") : "Formicand";
+    const detail = kind === "error" && typeof state.error === "string" ? ` title="${esc(state.error)}"` : "";
     // A new key is a new node, so each bar enters once and then updates in place.
-    return `<div class="update-bar is-${kind} is-entering" data-view-key="${esc(key)}" role="${kind === "error" ? "alert" : "status"}"><span class="update-bar-icon">${icon(badge)}</span><strong class="update-bar-heading">${esc(heading)}</strong><span class="update-bar-title"${kind === "error" && typeof state.error === "string" ? ` title="${esc(state.error)}"` : ""}>${esc(title)}</span><span class="update-bar-actions">${actions}</span>${
-      closable
-        ? `<button class="update-bar-close notice-close" type="button" data-update-do="dismiss" aria-label="${esc(ui("关闭"))}" title="${esc(ui("关闭"))}">${icon("close")}</button>`
-        : ""
-    }</div>`;
+    return `<div class="update-bar is-${kind} is-entering" data-view-key="${esc(key)}" role="${kind === "error" ? "alert" : "status"}" aria-label="${esc(accessibleName)}">
+      <span class="update-bar-icon">${icon("formicand-mark")}${badge ? `<span class="update-bar-badge">${icon(badge)}</span>` : ""}</span>
+      <span class="update-bar-title"${detail}>${esc(title)}</span>
+      <span class="update-bar-actions">${actions}</span>
+      ${closable ? `<button class="update-bar-close notice-close" type="button" data-update-do="dismiss" aria-label="${esc(ui("关闭"))}" title="${esc(ui("关闭"))}">${icon("close")}</button>` : ""}
+    </div>`;
   }
 
   function cornerView() {
@@ -423,6 +432,8 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
       window.removeEventListener("keydown", preventClose, true);
       panel.removeEventListener("click", preventClose, true);
       lockEditors(false);
+      cornerSize.disconnect();
+      layout.style.removeProperty("--update-space");
       corner.remove();
     },
     { once: true }
