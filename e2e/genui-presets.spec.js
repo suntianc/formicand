@@ -103,6 +103,30 @@ test("Queen's interactive layouts fit the conversation and keep choices across t
     await expect(cleanup.locator(".gu-button[data-style='danger']")).toBeVisible();
     await expect(card("13-visa").locator(".gu-step[aria-current='step']")).toContainText("使馆审核");
 
+    // Flowcharts: each step marked by its state, the edges coloured from them;
+    // a step's details open beside it and its action sends.
+    const release = card("14-release-flow");
+    await expect(release.locator(".gu-flow")).toHaveAttribute("data-mode", "graph");
+    await expect(release.locator(".gu-flow-node[data-state='current']")).toContainText("签名");
+    await expect(release.locator(".gu-flow-edge[data-kind='lead']")).toHaveCount(1);
+    await expect(release.locator(".gu-flow-edge[data-kind='skip']")).toHaveCount(2);
+    const sign = release.getByRole("button", { name: /签名/ });
+    await sign.click();
+    await expect(sign).toHaveAttribute("aria-expanded", "true");
+    const details = release.getByRole("dialog", { name: "签名" });
+    await expect(details).toContainText("Formicand Release");
+    await details.getByRole("button", { name: "看日志" }).click();
+    await expect(details.locator(".gu-sent")).toContainText("看日志");
+    expect(await page.evaluate(() => window.genuiSent)).toBe("把签名的日志发给我看看。");
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await expect(sign).toBeFocused();
+    await expect(card("15-checks-flow").locator(".gu-flow-node[data-state='error']")).toContainText(
+      "浏览器测试"
+    );
+    await expect(card("16-lanes-flow").locator(".gu-flow-lane")).toHaveCount(3);
+    await expect(card("16-lanes-flow").locator(".gu-flow-node[data-state='wait']")).toContainText("确认改动");
+
     await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
     await expect(card("06-trend").getByRole("slider")).toHaveValue(limit);
     await expect(card("04-window").getByRole("radio", { name: "120 分钟" })).toHaveAttribute(
@@ -112,7 +136,12 @@ test("Queen's interactive layouts fit the conversation and keep choices across t
     // A tab the reader opened stays open when the view is drawn again.
     await expect(inbox.getByRole("tab", { name: "通知" })).toHaveAttribute("aria-selected", "true");
     await expect(mail.locator(".gu-sent")).toBeVisible();
+    await release.getByRole("button", { name: /签名/ }).click();
+    await expect(release.getByRole("dialog", { name: "签名" }).locator(".gu-sent")).toContainText("看日志");
+    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 360, height: 760 });
+    // Too narrow for the drawing: each flowchart becomes the stacked list.
+    await expect(page.locator("#samples .gu-flow[data-mode='compact']")).toHaveCount(3);
     await expect
       .poll(() => cards.evaluateAll((roots) => roots.map((el) => el.scrollWidth - el.clientWidth)))
       .toEqual(samples.map(() => 0));

@@ -16,6 +16,9 @@ html[data-theme] {
   --genui-grid: #ffffff12;
   --genui-domain: #ffffff24;
   --genui-rule: #ffffff47;
+  /* Flow edges: the drawn path reads clearly, the path not yet reached recedes. */
+  --genui-flow-edge: #7a7b81;
+  --genui-flow-faint: #4c4d53;
   /* Series open on the brand orange; the rest are calmer hues stepped light,
      dark, light... so neighbours stay apart for colour-blind readers too.
      Status colours stay out of the series. Checked with the dataviz palette
@@ -42,6 +45,8 @@ html[data-theme="light"] {
   --genui-grid: #0000000f;
   --genui-domain: #00000021;
   --genui-rule: #00000047;
+  --genui-flow-edge: #9c9a93;
+  --genui-flow-faint: #c8c6bf;
   --genui-series-2: #255ea2;
   --genui-series-3: #ab7306;
   --genui-series-4: #644c9c;
@@ -1111,6 +1116,427 @@ html[data-theme] .chat-pane .markdown-body .genui-block :is(dl, dt, dd) {
   left: calc(50% + 16px);
   width: auto;
   height: 2px;
+}
+
+/* Flow: boxes placed by flow.js over one SVG of edges. A step's state sets its
+   fill and edge colours; edges take theirs from the states at their ends. */
+.gu-flow {
+  position: relative;
+  min-width: 0;
+}
+.gu-flow-ruler {
+  height: 0;
+}
+.gu-flow-canvas {
+  position: relative;
+  margin: 0 auto;
+}
+.gu-flow-edges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+:is(.gu-flow-edge, .gu-flow-link) {
+  --edge: var(--genui-flow-edge);
+  transition: opacity var(--motion-hover) var(--ease-standard);
+}
+:is(.gu-flow-edge, .gu-flow-link) path:first-child {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:is(.gu-flow-edge, .gu-flow-link) path:last-child {
+  fill: var(--edge);
+}
+:is(.gu-flow-edge, .gu-flow-link):is([data-kind="todo"], [data-kind="skip"]) {
+  --edge: var(--genui-flow-faint);
+}
+:is(.gu-flow-edge, .gu-flow-link)[data-kind="lead"] {
+  --edge: var(--color-hot);
+}
+:is(.gu-flow-edge, .gu-flow-link)[data-kind="skip"] path:first-child {
+  stroke-dasharray: 5 4;
+}
+.gu-flow[data-focus] :is(.gu-flow-edge, .gu-flow-tag):not(.is-near) {
+  opacity: 0.3;
+}
+.gu-flow-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 7px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 6px;
+  background: var(--genui-block-bg);
+  color: var(--color-text-2);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transition: opacity var(--motion-hover) var(--ease-standard);
+}
+.gu-flow-tag:is([data-kind="walked"], [data-kind="lead"], [data-kind="plain"]) {
+  border-color: var(--genui-flow-edge);
+  color: var(--color-text);
+}
+.gu-flow-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.gu-flow-node {
+  --node-fill: var(--color-raised);
+  --node-edge: var(--color-line-strong);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 120px;
+  max-width: 220px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--node-edge);
+  border-radius: 10px;
+  background: var(--node-fill);
+  color: var(--color-text);
+  font: 500 14px/1.4 var(--ui-font);
+  text-align: left;
+}
+.gu-flow-node[data-state="current"],
+.gu-flow-node[data-state="wait"] {
+  --node-fill: var(--color-action-soft);
+  --node-edge: var(--color-hot);
+  box-shadow: inset 0 0 0 0.5px var(--color-hot);
+}
+.gu-flow-node[data-state="error"] {
+  --node-fill: var(--color-danger-soft);
+  --node-edge: var(--color-danger);
+}
+.gu-flow-node[data-state="todo"] {
+  --node-fill: var(--genui-block-bg);
+  border-style: dashed;
+  color: var(--color-text-2);
+}
+.gu-flow-node[data-state="skip"] {
+  --node-fill: var(--genui-block-bg);
+  --node-edge: var(--color-line);
+  color: var(--color-text-3);
+}
+button.gu-flow-node {
+  cursor: pointer;
+}
+button.gu-flow-node::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--motion-hover) var(--ease-standard);
+  pointer-events: none;
+}
+button.gu-flow-node:not([data-shape="decision"]):is(:hover, [aria-expanded="true"])::after {
+  opacity: 0.06;
+}
+button.gu-flow-node:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.gu-flow-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.gu-flow-label {
+  overflow-wrap: anywhere;
+}
+.gu-flow-detail {
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.gu-flow-node:is([data-state="current"], [data-state="wait"]) .gu-flow-detail {
+  color: var(--color-action);
+}
+.gu-flow-node[data-state="error"] .gu-flow-detail {
+  color: var(--color-danger);
+}
+.gu-flow-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+.gu-flow-node:not([data-state]) .gu-flow-mark,
+.gu-flow-node:is([data-shape="decision"], [data-shape="terminal"]) .gu-flow-mark {
+  display: none;
+}
+.gu-flow-mark svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.4;
+}
+[data-state="done"] > .gu-flow-mark {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+[data-state="error"] > .gu-flow-mark {
+  background: var(--color-danger);
+  color: var(--genui-block-bg);
+}
+[data-state="wait"] > .gu-flow-mark {
+  background: var(--color-hot);
+  color: var(--color-on-accent);
+}
+[data-state="skip"] > .gu-flow-mark {
+  background: var(--color-surface-3);
+  color: var(--color-text-3);
+}
+[data-state="todo"] > .gu-flow-mark {
+  border: 1.5px solid var(--genui-flow-faint);
+}
+/* A ring two-thirds round: under way, without claiming to be live. */
+[data-state="current"] > .gu-flow-mark {
+  background: conic-gradient(var(--color-hot) 0 240deg, var(--genui-rail) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+}
+.gu-flow-node[data-shape="decision"] {
+  justify-content: center;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.gu-flow-diamond {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.gu-flow-diamond polygon {
+  fill: var(--node-fill);
+  stroke: var(--node-edge);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+[data-state="todo"] > .gu-flow-diamond polygon {
+  stroke-dasharray: 4 3;
+}
+.gu-flow-node[data-shape="decision"] .gu-flow-copy {
+  position: relative;
+  max-width: 150px;
+  align-items: center;
+  font-size: 13px;
+  text-align: center;
+}
+.gu-flow-node[data-shape="terminal"] {
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--color-surface-3);
+  box-shadow: none;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+.gu-flow-lane {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  box-sizing: border-box;
+  color: var(--color-text-3);
+  font: 500 12px/24px var(--ui-font);
+  pointer-events: none;
+}
+.gu-flow[data-direction="down"] .gu-flow-lane {
+  justify-content: center;
+}
+.gu-flow[data-direction="down"] .gu-flow-lane + .gu-flow-lane {
+  border-left: 1px solid var(--color-line);
+}
+.gu-flow[data-direction="right"] .gu-flow-lane {
+  align-items: center;
+}
+.gu-flow[data-direction="right"] .gu-flow-lane + .gu-flow-lane {
+  border-top: 1px solid var(--color-line);
+}
+.gu-flow-lane-rule {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--color-line);
+}
+/* What the compact form says in words instead of drawing; the drawing leaves
+   it for screen readers only. */
+.gu-flow-sr,
+.gu-flow:not([data-mode="compact"]) :is(.gu-flow-via, .gu-flow-lane-tag, .gu-flow-back) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.gu-flow[data-mode="compact"]
+  :is(.gu-flow-edge, .gu-flow-tag, .gu-flow-lane, .gu-flow-lane-rule, .gu-flow-diamond) {
+  display: none;
+}
+.gu-flow[data-mode="compact"] .gu-flow-node {
+  max-width: none;
+}
+.gu-flow[data-mode="compact"] .gu-flow-node[data-shape="decision"] {
+  justify-content: flex-start;
+  padding: 8px 12px;
+  border: 1px solid var(--node-edge);
+  border-radius: 10px;
+  background: var(--node-fill);
+}
+.gu-flow[data-mode="compact"] .gu-flow-node[data-shape="decision"] .gu-flow-copy {
+  max-width: none;
+  align-items: flex-start;
+  text-align: left;
+}
+.gu-flow[data-mode="compact"] .gu-flow-node[data-shape="decision"][data-state] .gu-flow-mark {
+  display: grid;
+}
+.gu-flow[data-mode="compact"] .gu-flow-copy {
+  flex: 1;
+}
+.gu-flow[data-mode="compact"] .gu-flow-lane-tag {
+  display: block;
+  flex: none;
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.gu-flow[data-mode="compact"] :is(.gu-flow-via, .gu-flow-back) {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.gu-flow[data-mode="compact"] .gu-flow-via {
+  padding: 0 6px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 6px;
+  line-height: 16px;
+}
+.gu-flow-back svg {
+  width: 12px;
+  height: 12px;
+}
+.gu-flow-item[data-role="row"] .gu-flow-node {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.gu-flow-item[data-role="row"] .gu-flow-node:not([data-state="error"]) {
+  border-color: transparent;
+}
+.gu-flow-item[data-role="row"] .gu-flow-copy {
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+.gu-flow-item[data-role="row"] .gu-flow-detail {
+  margin-left: auto;
+}
+.gu-flow-group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 12px;
+}
+.gu-flow-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  box-sizing: border-box;
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+.gu-flow-group-head svg {
+  width: 13px;
+  height: 13px;
+}
+.gu-flow-pop {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: min(300px, 100%);
+  padding: 14px 16px;
+  border: 1px solid var(--popover-edge);
+  border-radius: 12px;
+  background: var(--popover-fill);
+  box-shadow: var(--popover-shadow);
+}
+.gu-flow-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gu-flow-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gu-flow-panel-title {
+  font: 600 14px/1.4 var(--ui-font);
+}
+.gu-flow-chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--color-surface-3);
+  color: var(--color-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.gu-flow-chip:empty {
+  display: none;
+}
+.gu-flow-chip[data-state="done"] {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+.gu-flow-chip:is([data-state="current"], [data-state="wait"]) {
+  background: var(--color-action-soft);
+  color: var(--color-action);
+}
+.gu-flow-chip[data-state="error"] {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.gu-flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* Tabs: an underline under the open one; its panel fades in. */
