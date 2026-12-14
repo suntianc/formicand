@@ -210,7 +210,7 @@ test("a backend left running by an older build offers a restart that waits for t
     await bridge(page, "release", "installer", { backendOutdated: true, preferences: { autoCheck: false } });
     await page.goto(dashboard.base);
     const bar = page.locator(".update-bar");
-    await expect(bar).toContainText("后台服务还是旧版本，重启后才能用新功能");
+    await expect(bar).toContainText("后台服务和应用不是同一个版本，重启服务后才能正常使用");
     await expectLowerRight(bar);
     const restart = bar.getByRole("button", { name: "重启服务", exact: true });
 
@@ -239,7 +239,7 @@ test("a backend left running by an older build offers a restart that waits for t
 
     // The host reports a backend that turned outdated again; “later” puts the bar away for this session.
     await page.evaluate(() => window.__backendVersion({ outdated: true }));
-    await expect(bar).toContainText("后台服务还是旧版本");
+    await expect(bar).toContainText("后台服务和应用不是同一个版本");
     await bar.getByRole("button", { name: "稍后", exact: true }).click();
     await expect(bar).toHaveCount(0);
   } finally {

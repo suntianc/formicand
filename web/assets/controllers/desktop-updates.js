@@ -257,7 +257,7 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
           backendFailure ||
           (waitingForTasks()
             ? ui("有任务在运行，结束后再重启")
-            : ui("后台服务还是旧版本，重启后才能用新功能"));
+            : ui("后台服务和应用不是同一个版本，重启服务后才能正常使用"));
         return {
           key,
           dismiss: key,

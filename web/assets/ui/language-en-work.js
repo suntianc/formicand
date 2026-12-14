@@ -415,8 +415,8 @@ export default {
   已准备好: "ready",
   重启后生效: "Takes effect after restart",
   "有任务在运行，结束后再重启": "Tasks are running. Restart after they finish",
-  "后台服务还是旧版本，重启后才能用新功能":
-    "The background service is from an older version. Restart it to use new features",
+  "后台服务和应用不是同一个版本，重启服务后才能正常使用":
+    "The background service is from a different version. Restart it to use everything normally",
   重启服务: "Restart service",
   "正在重启后台服务…": "Restarting the background service…",
   "后台服务没能重启，请退出 Formicand 后重新打开":

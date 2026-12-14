@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRequire } from "node:module";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 const require = createRequire(import.meta.url);
@@ -98,6 +98,7 @@ test("native backend owns readiness, authenticates its API and shuts down", asyn
     assert.equal(backend.outdated, false);
     const record = JSON.parse(await readFile(instancePath(paths), "utf8"));
     assert.equal(record.build, own);
+    assert.equal(record.codeRoot, await realpath(resolve(".")));
     assert.equal((await connectBackend(paths, {}, process.execPath)).outdated, false);
     await writeFile(instancePath(paths), JSON.stringify({ ...record, build: "an-older-build" }));
     const reused = await connectBackend(paths, {}, process.execPath);
@@ -116,6 +117,33 @@ test("native backend owns readiness, authenticates its API and shuts down", asyn
     });
     assert.equal(busy, reused);
     assert.match(warnings[0], /仍有任务正在运行/);
+    // Another installation's backend is only offered a restart, never stopped unasked.
+    await writeFile(
+      instancePath(paths),
+      JSON.stringify({ ...unnamed, codeRoot: join(root, "another-install") })
+    );
+    const foreign = await connectBackend(paths, {}, process.execPath);
+    assert.equal(foreign.outdated, true);
+    assert.equal(foreign.otherInstall, true);
+    assert.equal(
+      await replaceOutdatedBackend(foreign, {
+        reconnect: () => assert.fail("another installation's backend is not replaced"),
+        warn: (...line) => warnings.push(line.join(" "))
+      }),
+      foreign
+    );
+    await writeFile(instancePath(paths), JSON.stringify(unnamed));
+    // A stop that does not finish does not fail the launch: whatever still serves is attached.
+    const unstopped = await replaceOutdatedBackend(reused, {
+      stop: async () => {
+        throw new Error("本地服务未完成停止，请重试或检查服务状态");
+      },
+      reconnect: () => connectBackend(paths, {}, process.execPath),
+      warn: (...line) => warnings.push(line.join(" "))
+    });
+    assert.equal(unstopped.pid, reused.pid);
+    assert.equal(unstopped.outdated, true);
+    assert.match(warnings.at(-1), /没有停下/);
     const outdatedOrigin = reused.url;
     const replaced = await replaceOutdatedBackend(reused, {
       reconnect: () => connectBackend(paths, {}, process.execPath)

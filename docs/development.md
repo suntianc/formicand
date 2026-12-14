@@ -18,7 +18,7 @@
 - **开发版 App。** `npm run desktop` 构建后启动 `Formicand Dev`。`npm run desktop:install-dev` 把它装成固定的 `~/Applications/Formicand Dev.app`，可以从 Finder 或 Dock 打开，读的是当前仓库的代码；仓库换了位置要重新安装。开发版和正式版共用数据目录和单实例锁，不能同时打开。
 - **系统权限。** 验收屏幕录制和辅助功能时，从 Finder 或 `npm run desktop` 打开 App，不要直接执行 `Contents/MacOS/` 里的程序，否则权限会记到终端名下。每次开发运行时的身份不同，需要在系统设置里给对应的 `Formicand Dev` 条目授权。在登录钥匙串里建一张名为 `Formicand Local` 的自签名代码签名证书（或用 `FORMICAND_DEV_SIGNING_IDENTITY` 指定其他证书）后，开发运行时改用它签名，同一检出目录重建后保留授权。
 - **只改页面。** 改了前端模块或样式后运行 `npm run build:web-assets` 再刷新；持续开发时另开终端运行 `npm run watch:web-assets`。改了 TypeScript 或 Swift 要重新构建并重启。
-- **独立后端。** `node dist/src/cli/backend.js start|status|stop` 单独管理后端。实例信息在 `~/.formicand/runtime/backend-instance.json`，其中记着后端代码的构建号（构建时写进 `dist/src/build.json`）。同一个数据目录只会有一个后端，再启动会复用已有的那个；桌面应用打开时发现它来自别的构建（比如手动装了新版本），没有任务在跑就停掉换成新的，有任务在跑就在右下角提示重启。
+- **独立后端。** `node dist/src/cli/backend.js start|status|stop` 单独管理后端。实例信息在 `~/.formicand/runtime/backend-instance.json`，其中记着后端代码的构建号（构建时写进 `dist/src/build.json`）。同一个数据目录只会有一个后端，再启动会复用已有的那个；桌面应用打开时发现它来自别的构建（比如手动装了新版本）：同一安装位置启动的、没有任务在跑，就停掉换成新的；有任务在跑或来自另一个安装位置（如开发版和安装版共用数据目录），只在右下角提示重启，由用户决定。
 - **更新源码。** 在当前开发分支运行 `node scripts/update-source.mjs . --check` 查看可用更新，运行 `node scripts/update-source.mjs . desktop` 更新并构建桌面应用。
 
 ## 代码地图

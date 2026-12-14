@@ -519,6 +519,7 @@ ipcMain.handle("formicand:restart-backend", async (event) => {
   if (closing || quitting || restarting) throw new Error("应用正在关闭或重启，请稍后重试");
   if (!backendOutdated || !backend) return { outdated: false };
   restarting = true;
+  let stopping = false;
   try {
     await computerTargets.beginSwitch();
     try {
@@ -527,9 +528,19 @@ ipcMain.handle("formicand:restart-backend", async (event) => {
       if (error.code === "tasks_running") return { outdated: true, blocked: true };
       throw error;
     }
+    stopping = true;
     await stopSelectedExecutionHost(backend);
     await launchBackend({ computerTransitionHeld: true });
     return { outdated: backendOutdated };
+  } catch (error) {
+    if (stopping) {
+      // The old backend may be gone: the startup page reconnects, says what failed and offers a retry.
+      const window = mainWindow;
+      startupPromise = startupPromise
+        .then(() => launchWindowBackend(window))
+        .catch((failure) => dialog.showErrorBox("Formicand 无法连接本地服务", failure.message));
+    }
+    throw error;
   } finally {
     computerTargets.endSwitch();
     restarting = false;

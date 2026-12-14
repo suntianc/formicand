@@ -135,8 +135,14 @@ async function connectBackend(paths, settings, executable = process.execPath, tr
   )
     throw new Error("本地服务的实例记录与启动结果不一致，请重试");
   const own = await appBuild(paths.appRoot);
+  const outdated = status.state === "running" && own !== undefined && instance.build !== own;
   return {
-    outdated: status.state === "running" && own !== undefined && instance.build !== own,
+    outdated,
+    // Another installation's backend on this data root is not this App's to stop unasked.
+    otherInstall:
+      outdated &&
+      typeof instance.codeRoot === "string" &&
+      instance.codeRoot !== (await fs.realpath(paths.appRoot)),
     backendId: instance.backendId,
     pid: instance.pid,
     port: instance.port,
@@ -150,21 +156,30 @@ async function connectBackend(paths, settings, executable = process.execPath, tr
 
 /**
  * A backend left running by another build (a manual install does not stop it)
- * serves old code to this App's page. With no task running it is stopped and a
- * current one started, as an update would; otherwise it keeps serving and the
- * caller offers a restart.
+ * serves old code to this App's page. When it came from this App's install
+ * location and no task runs, it is stopped and a current one started, as an
+ * update would; otherwise it keeps serving and the caller offers a restart.
  */
 async function replaceOutdatedBackend(
   connection,
   { reconnect, stop = (previous) => previous.stop(), fetchImpl = fetch, warn = console.warn }
 ) {
+  if (connection.otherInstall) {
+    warn("本地服务来自另一个安装位置的 Formicand，不自动替换");
+    return connection;
+  }
   try {
     await idleCheck({ backend: connection, action: "换用新版本的本地服务", fetchImpl })();
   } catch (error) {
     warn("本地服务来自旧版本，暂不替换", error.message);
     return connection;
   }
-  await stop(connection);
+  try {
+    await stop(connection);
+  } catch (error) {
+    // Whatever serves now is attached below: the old backend if it is still up, then offered a restart.
+    warn("旧版本的本地服务没有停下", error.message);
+  }
   return reconnect();
 }
 
