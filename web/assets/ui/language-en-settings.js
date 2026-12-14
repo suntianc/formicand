@@ -298,7 +298,6 @@ export default {
   已导入: "Imported",
   个服务: "servers",
   保存未完成: "Save did not finish",
-  切换本会话的模型与推理强度: "Switch this session's model and reasoning effort",
   "没有匹配的技能、模板或命令": "No matching skills, templates or commands",
   "没有匹配的文件、Agent 或资源": "No matching files, Agents or resources",
   "↑↓ 选择": "↑↓ Select",

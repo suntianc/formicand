@@ -674,6 +674,8 @@ export default {
   "上下文 ": "Context ",
   新的上下文窗口: "New context window",
   换一个上下文窗口: "Start a new context window",
+  "重新读取技能、MCP、Agent、记忆和 AGENTS.md，下一轮生效":
+    "Read skills, MCP, Agents, memory and AGENTS.md again, from the next turn",
   "发送第一条消息后可换窗口。": "Send a message before starting a new context window.",
   "发送第一条消息后可重新加载。": "Send a message before reloading.",
   "已重新加载，下一轮起生效。": "Reloaded. Takes effect from the next turn.",

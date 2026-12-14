@@ -266,13 +266,14 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   pi.on("context_with_system", async (event, ctx) => {
     const prompt = promptSources.head;
     let messages = prompt
-      ? withSystemLayout(event.messages, (current) =>
-          mainPromptSections(promptSettings(prompt), {
+      ? withSystemLayout(event.messages, (current) => {
+          const projectContext = promptSources.projectContext(current.project_context);
+          return mainPromptSections(promptSettings(prompt), {
             preamble: current.preamble ?? "",
             workspace: workspaceSection(),
-            ...(current.project_context ? { projectContext: current.project_context } : {})
-          })
-        )
+            ...(projectContext ? { projectContext } : {})
+          });
+        })
       : event.messages;
     if (persistence.paths) {
       try {

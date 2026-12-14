@@ -1709,3 +1709,58 @@ test(
     assert.match(JSON.stringify(f.requests.at(-1).messages), /Web search is on: search and visit work/);
   }
 );
+
+test(
+  "a resident Main reads the project's AGENTS.md again on a reload, and only when it changed",
+  { timeout: 180_000 },
+  async (t) => {
+    const f = await fixture(t, {
+      handle: async ({ response, requests }) => complete(response, `answer ${requests.length}`)
+    });
+    /** The system prompt one recorded request sends. */
+    const system = (body) =>
+      body.messages
+        .filter((message) => ["system", "developer"].includes(message.role))
+        .map((message) =>
+          typeof message.content === "string" ? message.content : JSON.stringify(message.content)
+        )
+        .join("\n");
+    await f.createTask("resident-agents-md", "Project instructions between turns");
+    const directory = (await f.detail("resident-agents-md")).task.projectDirectory;
+    assert.ok(directory, "the task has a project directory");
+    const instructions = join(directory, "AGENTS.md");
+    await writeFile(instructions, "RULE_ONE: answer in short sentences.\n");
+    const turn = async (prompt) => {
+      await f.api("/api/tasks/resident-agents-md/run", { prompt });
+      await f.settleTurn("resident-agents-md");
+      return system(f.requests.at(-1));
+    };
+
+    const first = await turn("AGENTS_FIRST_INPUT");
+    assert.match(first, /RULE_ONE/);
+    assert.match(first, /<project_instructions path="[^"]*AGENTS\.md">/);
+    const record = await f.mainRecord("resident-agents-md");
+
+    // Unchanged files leave the prompt as it was, so its cached prefix survives a reload.
+    await f.api("/api/tasks/resident-agents-md/action", { action: "reload" });
+    assert.equal(await turn("AGENTS_SECOND_INPUT"), first);
+
+    // An edit waits for a reload...
+    await writeFile(instructions, "RULE_TWO: answer with a list.\n");
+    assert.equal(await turn("AGENTS_THIRD_INPUT"), first);
+
+    // ...which carries the new text in the same process, in place of the old.
+    await f.api("/api/tasks/resident-agents-md/action", { action: "reload" });
+    const reloaded = await turn("AGENTS_FOURTH_INPUT");
+    assert.equal((await f.mainRecord("resident-agents-md")).pid, record.pid, "the same resident served it");
+    assert.match(reloaded, /RULE_TWO/);
+    assert.doesNotMatch(reloaded, /RULE_ONE/);
+    assert.equal(
+      reloaded,
+      first.replace("RULE_ONE: answer in short sentences.", "RULE_TWO: answer with a list."),
+      "only the project instructions changed"
+    );
+    // The next turn keeps it without another reload.
+    assert.equal(await turn("AGENTS_FIFTH_INPUT"), reloaded);
+  }
+);

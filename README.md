@@ -146,7 +146,7 @@ The workspace supports Chat Completions, Responses and Anthropic Messages. For a
 
 | What to change                                        | Where to change it                                                                                                    |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Model and reasoning effort for this session           | Click the model beside the input box or type `/model`. The next turn uses your selection. Other sessions keep theirs. |
+| Model and reasoning effort for this session           | Click the model beside the input box. The next turn uses your selection. Other sessions keep theirs.                  |
 | Models, skills, MCP services and instructions by role | Open **Settings → Agent**. Project overrides take precedence over global settings for each field.                     |
 | Automatic titles and context summaries                | Choose utility models in **Settings → General**. Both follow the conversation model by default.                       |
 | Appearance and language                               | In **Settings → General**, choose light, dark or system appearance and switch between English and Simplified Chinese. |
@@ -158,7 +158,7 @@ Without a model assignment, Main uses the first model of the first enabled provi
 
 Main starts with all skills and enabled MCP services. The built-in subagents start with the `domain-modeling`, `codebase-design` and `computer-use` skills and no MCP services. In the workspace, only Main can operate the browser and desktop.
 
-Ask Main or Queen to add or remove skills and MCP services. Check the source and action in the approval card, and enter secrets in the dedicated fields. To reload skills, MCP and memory in the current workspace session, send `/reload` on its own.
+Ask Main or Queen to add or remove skills and MCP services. Check the source and action in the approval card, and enter secrets in the dedicated fields. After changing skills, MCP, memory or the project's AGENTS.md, send `/reload` on its own so the current workspace session reads them again from the next turn.
 
 </details>
 

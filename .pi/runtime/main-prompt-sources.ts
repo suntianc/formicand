@@ -22,6 +22,7 @@ import {
 } from "../../dist/src/runtime/main-prompt-snapshot.js";
 import { errorMessage, loadConfig } from "./helpers.ts";
 import { createMcpRegistration } from "./mcp.ts";
+import { createProjectInstructions } from "./project-instructions.ts";
 
 export async function createMainPromptSources(
   pi: ExtensionAPI,
@@ -47,6 +48,8 @@ export async function createMainPromptSources(
   }
 ) {
   let web = configuredWebTools(config);
+  // Read where Pi reads them, at the same start; read again only on a reload.
+  const instructions = createProjectInstructions(process.cwd());
   /**
    * The one skill catalog Main sees in its prompt and loads with load_skill.
    *
@@ -162,6 +165,7 @@ export async function createMainPromptSources(
     // A retry sends its failed request again unchanged; a reload waits for the turn after it.
     const replay = replaying();
     const refresh = !replay && (await takeMainPromptRefresh(workspaceRoot, taskId));
+    if (refresh) instructions.reload();
     let prompt = head;
     if (!prompt) {
       prompt = head = await savedPrompt(model);
@@ -213,6 +217,8 @@ export async function createMainPromptSources(
     get web() {
       return web;
     },
+    /** The project instructions section to send, given the one Pi wrote at the start. */
+    projectContext: (current: string | undefined) => instructions.section(current),
     skillCatalogNow: async () => target?.skills ?? (await skillCatalogNow())
   };
 }
