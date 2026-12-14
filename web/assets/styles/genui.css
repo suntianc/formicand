@@ -16,23 +16,42 @@ html[data-theme] {
   --genui-grid: #ffffff12;
   --genui-domain: #ffffff24;
   --genui-rule: #ffffff47;
+  /* Series open on the brand orange; the rest are calmer hues stepped light,
+     dark, light... so neighbours stay apart for colour-blind readers too.
+     Status colours stay out of the series. Checked with the dataviz palette
+     validator against the card colour (lightness band, chroma, CVD, contrast). */
   --genui-series-1: var(--color-hot);
-  --genui-series-2: var(--color-review);
-  --genui-series-3: var(--color-violet);
-  --genui-series-4: var(--color-ok);
-  --genui-series-5: var(--color-warn);
-  --genui-series-6: var(--color-danger);
-  --genui-series-7: var(--color-text-3);
+  --genui-series-2: #4379bc;
+  --genui-series-3: #c6903b;
+  --genui-series-4: #7d67b6;
+  --genui-series-5: #69af6c;
+  --genui-series-6: #a85887;
+  --genui-series-7: #00b2b2;
   --genui-ok: var(--color-ok);
-  --genui-warn: var(--color-warn);
   --genui-danger: var(--color-danger);
-  --genui-info: var(--color-review);
+  /* Pointing one item out: it takes the accent, the others a quiet grey. */
+  --genui-warn: var(--color-hot);
+  --genui-info: #55565c;
   --genui-muted: var(--color-text-3);
+  /* Amounts (heatmaps): one hue, brighter for more on the dark card. */
+  --genui-ramp-1: #3b2a22;
+  --genui-ramp-2: #e85a1f;
+  --genui-ramp-3: #ffc4a3;
 }
 html[data-theme="light"] {
   --genui-grid: #0000000f;
   --genui-domain: #00000021;
   --genui-rule: #00000047;
+  --genui-series-2: #255ea2;
+  --genui-series-3: #ab7306;
+  --genui-series-4: #644c9c;
+  --genui-series-5: #4b934f;
+  --genui-series-6: #8d3c6e;
+  --genui-series-7: #009697;
+  --genui-info: #bdbab2;
+  --genui-ramp-1: #fde6d8;
+  --genui-ramp-2: #f25918;
+  --genui-ramp-3: #8a2e06;
 }
 
 .genui-block {

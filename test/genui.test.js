@@ -24,6 +24,7 @@ const palette = {
   rule: "#333",
   block: "#000",
   series: ["#s1", "#s2", "#s3", "#s4", "#s5", "#s6", "#s7"],
+  ramp: ["#r1", "#r2", "#r3"],
   named: { ok: "#0f0", warn: "#ff0", danger: "#f00", info: "#00f", muted: "#888" }
 };
 const reply = (json) => `看一下：\n\n\`\`\`ui\n${json}\n\`\`\`\n\n拖一拖。`;
@@ -134,6 +135,9 @@ test("a chart takes the palette's colours, drops what the client decides and fix
 test("the chart config is built from the palette", () => {
   const config = chartConfig(palette);
   assert.deepEqual(config.range.category, palette.series);
+  // Amounts use the theme's one-hue ramp, not a stock scheme.
+  assert.deepEqual(config.range.ramp, palette.ramp);
+  assert.deepEqual(config.range.heatmap, palette.ramp);
   assert.equal(config.axis.labelColor, palette.muted);
   assert.equal(config.arc.stroke, palette.block);
 });

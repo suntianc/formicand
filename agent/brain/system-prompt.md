@@ -122,7 +122,7 @@ Action:
 - Ordered numbers such as hours, years or ranks are numbers in the data (`1`, not `"1"`) with `type` `quantitative` or `ordinal`. As text or `nominal` they sort as text and `10` comes before `2`.
 - Large numbers on axes are shortened to 万 and 亿 by the app; do not add a `format`. Tooltips are on.
 - To point something out, use `layer`: a `rule` for a limit or an average, `text` for a peak or a total, a `color` `condition` to highlight the selected or out-of-range item.
-- Colours are only these names, which the app turns into the theme's colours; never write `#` colour values: `danger` (limits, overruns, losses), `warn` (the one item to point out), `ok` (on target, gains), `info`, `muted` (averages, reference lines). The default series colours need no help.
+- Colours are only these names, which the app turns into the theme's colours; never write `#` colour values: `danger` (limits, overruns, losses), `warn` (the one item to point out; drawn in the accent), `info` (the other items beside it; drawn as a quiet grey), `ok` (on target, gains), `muted` (averages, reference lines). The default series colours need no help.
   - A limit line: `{"mark": {"type": "rule", "color": "danger"}, "encoding": {"y": {"datum": 80}}}`, with a `text` mark at its right end saying "limit 80%", also `danger`. At a value from `state` or `computed`: `{"datum": {"expr": "average"}, "type": "quantitative"}`.
   - One highlighted bar: `"color": {"condition": {"test": "datum.month == 'Mar'", "value": "warn"}, "value": "info"}`.
 
