@@ -1,3 +1,4 @@
+import { isWindowsHost } from "./file-path.js";
 import { playMotion } from "./motion.js";
 
 /**
@@ -18,18 +19,6 @@ import { playMotion } from "./motion.js";
 const SETTLE_MS = 900;
 const INPUT_MS = 1000;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
-
-function isWindowsHost(doc) {
-  const view = doc.defaultView;
-  const platform =
-    doc.documentElement?.dataset?.desktopPlatform ||
-    view?.formicandDesktop?.capabilities?.platform ||
-    view?.navigator?.userAgentData?.platform ||
-    // eslint-disable-next-line no-restricted-syntax -- browsers on Windows without UA Client Hints need navigator.platform so Chromium avoids native scrollbar arrow buttons.
-    view?.navigator?.platform ||
-    "";
-  return /^win/i.test(platform);
-}
 
 export function revealScrollbarsWhileScrolling(doc = document) {
   const view = doc.defaultView;

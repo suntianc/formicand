@@ -1,14 +1,15 @@
 import { test, expect } from "./renderer-test.js";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startDashboard } from "../test/dashboard-fixture.mjs";
 import { readFixtureRequestBody } from "../test/http-request-body-fixture.mjs";
 import { createTask } from "./p45-work-helpers.js";
 
-const reply =
-  "查询在 `src/hazard/HazardQuery.kt:3`，上传在 `Shared.kt`，另见 `missing.kt` 和 `notes.txt:501`。";
+const reply = (outside) =>
+  `查询在 \`src/hazard/HazardQuery.kt:3\`，上传在 \`Shared.kt\`，另见 \`missing.kt\`、\`notes.txt:501\` 和项目外的 \`${outside}\`。`;
 
 function complete(response, text) {
   response.writeHead(200, { "content-type": "text/event-stream" });
@@ -19,10 +20,13 @@ function complete(response, text) {
   response.end("data: [DONE]\n\n");
 }
 
-test("a file a reply names opens from the project folder, previews on a ⌘ click in the browser, or offers the matches", async ({
+test("a file a reply names opens from the project folder or anywhere by its full path, previews on a ⌘ click in the browser, or offers the matches", async ({
   page
 }) => {
   test.setTimeout(120_000);
+  const elsewhere = await mkdtemp(join(tmpdir(), "formicand-outside-"));
+  const outside = join(elsewhere, "outside-notes.md");
+  await writeFile(outside, "# Outside\n\nkept beside the project\n");
   const provider = createServer(async (request, response) => {
     await readFixtureRequestBody(request);
     if (request.method !== "POST") {
@@ -30,7 +34,7 @@ test("a file a reply names opens from the project folder, previews on a ⌘ clic
       response.end(JSON.stringify({ data: [{ id: "fixture-model" }] }));
       return;
     }
-    complete(response, reply);
+    complete(response, reply(outside));
   });
   provider.listen(0, "127.0.0.1");
   await once(provider, "listening");
@@ -61,7 +65,7 @@ test("a file a reply names opens from the project folder, previews on a ⌘ clic
     await page.locator("#send-button").click();
     const answer = page.locator('.chat-message.main[data-answer-kind="final"] .markdown-body');
     await expect(answer).toBeVisible({ timeout: 30_000 });
-    await expect(answer.locator("button.file-chip")).toHaveCount(4);
+    await expect(answer.locator("button.file-chip")).toHaveCount(5);
 
     const drawer = page.locator("#artifact-drawer");
     await answer.locator("button.file-chip", { hasText: "HazardQuery.kt" }).click();
@@ -115,11 +119,17 @@ test("a file a reply names opens from the project folder, previews on a ⌘ clic
     await expect(drawer.locator(".drawer-content")).toContainText("// web upload");
 
     await drawer.locator("[data-close-drawer]").click();
+    await answer.locator("button.file-chip", { hasText: "outside-notes.md" }).click();
+    await expect(drawer.locator(".drawer-tab.active")).toHaveText("outside-notes.md");
+    await expect(drawer.locator(".drawer-content")).toContainText("kept beside the project");
+    await drawer.locator("[data-close-drawer]").click();
+
     await answer.locator("button.file-chip", { hasText: "missing.kt" }).click();
     await expect(page.locator("#toast")).toContainText("项目里找不到这个文件");
   } finally {
     await local.stop();
     provider.closeAllConnections();
     await new Promise((done) => provider.close(done));
+    await rm(elsewhere, { recursive: true, force: true });
   }
 });

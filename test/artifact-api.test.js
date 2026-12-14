@@ -7,7 +7,7 @@ import { availableLocalHttpPort } from "../dist/src/platform/local-http-port.js"
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -154,8 +154,37 @@ test(
       assert.match(source.rawUrl, /project-file\?path=src%2Fhazard%2FHazardQuery\.kt&raw=1$/);
       assert.equal((await (await fixtureFetch(projectUrl("blob.bin"))).json()).previewKind, "download");
       assert.equal((await fixtureFetch(projectUrl("missing.kt"))).status, 404);
-      for (const path of [".git/config", "linked.txt", "../secret.txt", "/etc/passwd"])
+      for (const path of [".git/config", "linked.txt", "../secret.txt"])
         assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
+      // A full path previews any regular file on this machine, never a folder or a network share.
+      const outside = join(root, "secret.txt");
+      const outsidePreview = await (await fixtureFetch(projectUrl(outside))).json();
+      assert.equal(outsidePreview.content, "outside");
+      assert.equal(await (await fixtureFetch(projectUrl(outside, "&raw=1"))).text(), "outside");
+      assert.equal((await fixtureFetch(projectUrl(join(root, "missing.txt")))).status, 404);
+      // A linked file is read through its target, since files are opened without following links.
+      await symlink(outside, join(root, "alias.txt"));
+      assert.equal(
+        (await (await fixtureFetch(projectUrl(join(root, "alias.txt")))).json()).content,
+        "outside"
+      );
+      for (const path of [root, `//127.0.0.1${outside}`, "\\\\127.0.0.1\\share\\a.txt"])
+        assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
+      // A full path into the project keeps the project's rules.
+      assert.equal(
+        (await (await fixtureFetch(projectUrl(join(projectDirectory, "src", "Other.kt")))).json()).content,
+        "class Other\n"
+      );
+      for (const path of [join(projectDirectory, ".git", "config"), join(projectDirectory, "linked.txt")])
+        assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
+      if (process.platform !== "win32" && process.getuid?.() !== 0) {
+        const locked = join(root, "locked.txt");
+        await writeFile(locked, "private");
+        await chmod(locked, 0o000);
+        const refused = await fixtureFetch(projectUrl(locked));
+        assert.equal(refused.status, 403);
+        assert.match((await refused.json()).error, /没有权限/);
+      }
       const list = `${base}/api/tasks/task/project-files`;
       const rootPage = await (await fixtureFetch(list)).json();
       assert.equal(rootPage.total, 5);
@@ -199,14 +228,23 @@ test(
         await resolved(`file://other-host${pathToFileURL(join(projectDirectory, "src/Other.kt")).pathname}`),
         []
       );
-      assert.deepEqual(await resolved("file:///etc/passwd"), []);
+      assert.deepEqual(await resolved(pathToFileURL(outside).href), [outside]);
       assert.deepEqual(await resolved("hazard/HazardQuery.kt"), ["src/hazard/HazardQuery.kt"]);
       assert.deepEqual(await resolved("HazardQuery.kt"), ["src/hazard/HazardQuery.kt"]);
-      assert.deepEqual(await resolved("/etc/passwd"), []);
+      assert.deepEqual(await resolved(outside), [outside]);
+      // A full path that names no file, or a folder, is not answered with a same-named project file.
+      assert.deepEqual(await resolved(join(root, "elsewhere", "Other.kt")), []);
+      assert.deepEqual(await resolved(root), []);
+      assert.deepEqual(await resolved(join(root, `${"n".repeat(300)}.md`)), []);
+      assert.equal((await fixtureFetch(resolveUrl(".git/config"))).status, 400);
       const located = await (
         await fixtureFetch(`${base}/api/tasks/task/file-location?source=project&path=src%2FOther.kt`)
       ).json();
       assert.equal(located.absolutePath, join(await realpath(projectDirectory), "src", "Other.kt"));
+      const outsideLocation = await fixtureFetch(
+        `${base}/api/tasks/task/file-location?source=project&path=${encodeURIComponent(outside)}`
+      );
+      assert.equal((await outsideLocation.json()).absolutePath, await realpath(outside));
       const artifactLocation = await fixtureFetch(
         `${base}/api/tasks/task/file-location?source=artifact&path=${encodeURIComponent("报告 说明.md")}`
       );
