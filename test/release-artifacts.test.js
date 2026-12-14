@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { marked } from "marked";
+import { releaseHighlights } from "../desktop/release-updates.cjs";
 import {
   inspectReleaseArtifacts,
   releaseFiles,
@@ -246,10 +248,10 @@ test("a prerelease without a Windows certificate ships the installer unsigned; a
     const manifest = await writeReleaseArtifacts(f.options);
     assert.deepEqual(manifest.windows, { signing: "unsigned" });
     const notes = await readFile(manifest.notesPath, "utf8");
-    assert.match(
-      notes,
-      /\| Windows 10 \/ 11 x64 \| \[Formicand-0\.1\.2-beta\.1-win-x64\.exe\]\(https:\/\/github\.com\/fixture-owner\/formicand\/releases\/download\/v0\.1\.2-beta\.1\/Formicand-0\.1\.2-beta\.1-win-x64\.exe\) \| 安装包未签名/
+    assert.ok(
+      notes.includes(`[EXE](https://github.com/${repository}/releases/download/${tag}/${installer})`)
     );
+    assert.match(notes, /Windows.*未签名/);
     assert.doesNotMatch(notes, /linux-x64\.AppImage/);
     delete record.windowsSigning;
     await writeFile(receipt, JSON.stringify(record));
@@ -299,8 +301,11 @@ test("beta manifest fingerprints actual payloads and binds a clean tag and DMG p
   assert.equal(verified.files.length, 7);
   const notes = await readFile(result.notesPath, "utf8");
   assert.match(notes, /macOS 14/);
-  assert.match(notes, /ad-hoc.*Developer ID/);
-  assert.doesNotMatch(notes, /npm install --global/);
+  assert.doesNotMatch(notes, /Windows|Linux|Queen|待填写|每格填|npm install --global/);
+  assert.deepEqual(releaseHighlights(notes), []);
+  const highlights = ["优化深色模式下的对话排版", "修复链接换行", "支持按文件追溯需求"];
+  const edited = notes.replace(/^## 本版变化.*$/m, (heading) => heading + "\n\n- " + highlights.join("\n- "));
+  assert.deepEqual(releaseHighlights(edited), highlights);
   assert.ok(notes.includes(f.commit));
   assert.ok(notes.includes(releaseFiles(version).manifest));
   assert.doesNotMatch(notes, /\{\{[A-Z_]+\}\}/);
@@ -316,6 +321,36 @@ test("version-specific review notes override the generic template and keep autom
   assert.match(notes, /Fixture installation evidence/);
   assert.doesNotMatch(notes, /待维护者填写/);
   assert.ok(notes.includes(f.commit));
+});
+
+test("reviewed release notes expose downloads and checksums while About only shows the summary", async (t) => {
+  const f = await fixture(t, {
+    notes: [
+      "## 本版变化",
+      "",
+      "- **会话** 支持连续试改",
+      "",
+      "## 下载",
+      "",
+      "<!-- {{DOWNLOADS}} -->",
+      "",
+      "## 更新详情",
+      "",
+      "### 从试改到交付",
+      "",
+      "- 可以从文件反查需求",
+      "",
+      "<!-- {{BUILD_LINKS}} -->"
+    ].join("\r\n")
+  });
+  const result = await writeReleaseArtifacts(f.options);
+  const notes = await readFile(result.notesPath, "utf8");
+  assert.deepEqual(releaseHighlights(notes), ["会话 支持连续试改"]);
+  const visible = marked.parse(notes).replace(/<!--[\s\S]*?-->/g, "");
+  assert.ok(visible.includes(f.dmg));
+  assert.match(visible, /可以从文件反查需求/);
+  assert.ok(visible.includes(f.commit));
+  assert.ok(visible.includes(releaseFiles(version).manifest + ".sha256"));
 });
 
 test("actual signing reports and their generated checksum are included in distribution provenance", async (t) => {
@@ -340,7 +375,8 @@ test("actual signing reports and their generated checksum are included in distri
   assert.equal(result.uploaded, 9);
   assert.ok(github.calls.at(-1).some((arg) => arg.endsWith(name)));
   const notes = await readFile(manifest.notesPath, "utf8");
-  assert.match(notes, /实际模式：adhoc/);
+  assert.match(notes, /ad-hoc.*Developer ID.*未公证/);
+  assert.ok(notes.includes(`/releases/download/${tag}/${name})`));
   await writeFile(join(f.root, "release", name + ".sha256"), "0".repeat(64) + "  " + name + "\n");
   await assert.rejects(verifyReleaseArtifacts(f.options), /checksum/);
 });
@@ -649,15 +685,21 @@ test("Formicand Agent's packages travel with each platform's build, checked agai
   for (const name of [choice, agentSetup, tarball, zip])
     for (const file of [name, name + ".sha256"]) assert.ok(verified.files.includes(file), file);
   const notes = await readFile(manifest.notesPath, "utf8");
-  assert.match(notes, /里面有 Formicand 和 Formicand Queen（personal Agent）两个 App/);
-  assert.match(
-    notes,
-    new RegExp(`\\| Windows 10 / 11 x64 \\| \\[${choice.replaceAll(".", "\\.")}\\]\\(.*\\) \\| 可选装`)
+  const table = marked.lexer(notes).find((token) => token.type === "table");
+  assert.equal(table.rows.length, 3);
+  assert.match(table.rows[0][2].text, /DMG/);
+  assert.match(table.rows[1][2].text, /可选/);
+  const links = table.rows.flat().flatMap((cell) => cell.tokens.filter((token) => token.type === "link"));
+  assert.deepEqual(
+    links.map((link) => link.href),
+    [f.dmg, choice, `Formicand-${version}-linux-x64.AppImage`, tarball].map(
+      (name) => `https://github.com/${repository}/releases/download/${tag}/${name}`
+    )
   );
-  assert.match(
-    notes,
-    /\| Linux x64 · Formicand Agent \| .*`curl -fsSL https:\/\/raw\.githubusercontent\.com\/fixture-owner\/formicand\/main\/scripts\/agent-install\.sh \\\| sh` \|/
-  );
+  assert.ok(links.every((link) => !link.text.includes(version)));
+  assert.match(notes, /Windows.*未签名/);
+  assert.match(notes, /Formicand Queen\.app/);
+  assert.match(notes, /README\.zh-CN\.md#formicand-queen/);
 
   await writeFile(join(f.root, "release", tarball), "changed archive");
   await assert.rejects(verifyReleaseArtifacts(options), /differs from its provenance/);
@@ -700,6 +742,9 @@ test("a stable release leaves the Agent's unsigned Windows setup programs out an
   assert.equal(record.agentFiles, undefined);
   const manifest = await writeReleaseArtifacts(f.options);
   assert.ok(!manifest.artifacts.some(({ name }) => name.endsWith("setup.exe")));
+  const notes = await readFile(manifest.notesPath, "utf8");
+  assert.match(notes, /Windows.*Authenticode/);
+  assert.doesNotMatch(notes, /setup\.exe|Windows.*未签名/);
   // A receipt that lists them anyway is refused.
   record.agentFiles = [];
   await writeFile(receipt, JSON.stringify(record));

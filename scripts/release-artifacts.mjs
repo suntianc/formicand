@@ -485,47 +485,62 @@ export async function inspectReleaseArtifacts({
   };
 }
 
-/** One row per installer the release carries, with how its signature affects the first launch. */
-function downloadTable(manifest, macNotice) {
-  const url = (name) => releaseAssetUrl(manifest.source.repository, manifest.source.tag, name);
-  const has = (name) => manifest.artifacts.some((artifact) => artifact.name === name);
-  const unsigned = "安装包未签名（测试版）：SmartScreen 提示“未知发布者”时，点“更多信息 → 仍要运行”。";
-  const agentDmg = has(`formicand-agent-${manifest.version}-mac-arm64.zip`)
-    ? "里面有 Formicand 和 Formicand Queen（personal Agent）两个 App，拖哪个装哪个。"
-    : "";
-  const choice = `Formicand-${manifest.version}-win-x64-setup.exe`;
-  const rows = [
-    [
-      "macOS 14+（Apple Silicon）",
-      `Formicand-${manifest.version}-mac-arm64.dmg`,
-      "打开后拖进“应用程序”。" + agentDmg + macNotice
-    ],
-    has(choice)
-      ? ["Windows 10 / 11 x64", choice, "可选装 Formicand、Formicand Agent 或两个都装。" + unsigned]
-      : [
-          "Windows 10 / 11 x64",
-          `Formicand-${manifest.version}-win-x64.exe`,
-          manifest.windows?.signing === "unsigned" ? unsigned : "安装包有 Authenticode 签名。"
-        ],
-    [
-      "Linux x64（实验性）",
-      `Formicand-${manifest.version}-linux-x64.AppImage`,
-      "下载后运行 `chmod +x`；放在可写的目录才能 App 内更新。"
-    ],
-    [
-      "Linux x64 · Formicand Agent",
-      `formicand-agent-${manifest.version}-linux-x64.tar.gz`,
-      "用一条命令装到当前用户目录，不用 sudo，之后自动更新：`curl -fsSL https://raw.githubusercontent.com/" +
-        manifest.source.repository +
-        "/main/scripts/agent-install.sh \\| sh`"
-    ]
-  ].filter(([, name]) => has(name));
+/** Link to the installer people should open, never the updater's payloads. */
+function downloads(manifest, macNotice) {
+  const { version, source } = manifest;
+  const files = new Map(manifest.artifacts.map((file) => [file.name, file]));
+  const link = (label, name) => {
+    const size = Math.round(files.get(name).size / 1024 ** 2);
+    const url = releaseAssetUrl(source.repository, source.tag, name);
+    return `[${label}](${url})${size ? ` · ${size}&nbsp;MiB` : ""}`;
+  };
+  const rows = [];
+  const instructions = [];
+  const dmg = `Formicand-${version}-mac-arm64.dmg`;
+  const choice = `Formicand-${version}-win-x64-setup.exe`;
+  const exe = files.has(choice) ? choice : `Formicand-${version}-win-x64.exe`;
+  const appImage = `Formicand-${version}-linux-x64.AppImage`;
+  const agent = `formicand-agent-${version}-linux-x64.tar.gz`;
+
+  if (files.has(dmg)) {
+    const queen = files.has(`formicand-agent-${version}-mac-arm64.zip`);
+    const apps = queen ? "Formicand.app 或 Formicand Queen.app" : "Formicand.app";
+    rows.push(["macOS 14+ · Apple Silicon", link("DMG", dmg), queen ? "包含在 DMG 中" : ""]);
+    instructions.push(`- **macOS** 将 ${apps} 拖入「应用程序」。${macNotice}`);
+  }
+  if (files.has(exe)) {
+    const optional = files.has(choice);
+    const windowsNotice =
+      optional || manifest.windows?.signing === "unsigned"
+        ? "安装包未签名，可用同名的 `.sha256` 文件校验。"
+        : "安装包已通过 Authenticode 签名校验。";
+    rows.push(["Windows 10 / 11 · x64", link("EXE", exe), optional ? "安装时可选" : ""]);
+    const select = optional ? "如需 Queen，请勾选 Formicand Agent。" : "";
+    instructions.push(`- **Windows** ${select}${windowsNotice}`);
+  }
+  if (files.has(appImage)) {
+    const queen = files.has(agent);
+    rows.push(["Linux · x64（实验性）", link("AppImage", appImage), queen ? link("tar.gz", agent) : ""]);
+    const guide = `https://github.com/${source.repository}/blob/${source.tag}/README.zh-CN.md#formicand-queen`;
+    instructions.push(
+      "- **Linux** 为 AppImage 添加执行权限，放在可写目录以便应用内更新。" +
+        (queen ? `[安装 Queen](${guide})` : "")
+    );
+  }
+  const showQueen = rows.some(([, , queen]) => queen);
   return [
-    "| 平台 | 安装包 | 说明 |",
-    "| --- | --- | --- |",
-    ...rows.map(([platform, name, note]) => `| ${platform} | [${name}](${url(name)}) | ${note} |`),
+    showQueen ? "| 平台 | Formicand | Queen |" : "| 平台 | Formicand |",
+    showQueen ? "| --- | --- | --- |" : "| --- | --- |",
+    ...rows.map(([platform, app, queen]) =>
+      showQueen ? `| ${platform} | ${app} | ${queen || "—"} |` : `| ${platform} | ${app} |`
+    ),
     "",
-    "同名 `.sha256` 是校验值。`.zip`、`.cab`、`.blockmap`、`latest*.yml` 和 Mac、Windows 的 `formicand-agent-*` 供自动更新使用，不用手动下载。"
+    "<details>",
+    "<summary>安装与签名</summary>",
+    "",
+    ...instructions,
+    "",
+    "</details>"
   ].join("\n");
 }
 
@@ -537,62 +552,38 @@ export async function renderReleaseNotes(root, manifest) {
   let notes = await readFile(source, "utf8");
   if (!notes.trim() || Buffer.byteLength(notes) > 128 * 1024)
     throw new Error("Release notes must be nonempty and at most 128 KiB");
-  const repositoryUrl = "https://github.com/" + manifest.source.repository;
+  const { repository, tag, commit } = manifest.source;
+  const repositoryUrl = "https://github.com/" + repository;
   const macNotice =
     manifest.mac?.developerId === true
-      ? "此包使用 Developer ID 签名；公证与 Gatekeeper 安装仍须单独验收。"
+      ? "已使用 Developer ID 签名，公证状态需另行核实。"
       : manifest.mac?.signing === "self-signed"
-        ? "此包使用 Formicand 自签名发版证书签名，不含 Developer ID 签名或公证。首次打开需要在“系统设置 → 隐私与安全性”批准；之后可在 App 内更新。"
-        : "此包使用 ad-hoc 签名，不含 Developer ID 签名或公证。首次打开可能需要在“系统设置 → 隐私与安全性”批准；无需关闭系统安全保护。";
+        ? "使用 Formicand 自签名发版证书，无 Developer ID 签名，未公证。首次打开按系统提示批准，之后可在 App 内更新。"
+        : manifest.mac?.signing === "adhoc"
+          ? "使用 ad-hoc 签名，无 Developer ID 签名，未公证。首次打开按系统提示批准。"
+          : "本次构建未提供签名记录。";
+  const name = releaseFiles(manifest.version).manifest;
+  const url = releaseAssetUrl(repository, tag, name);
+  const links = [
+    `[源码 ${commit.slice(0, 8)}](${repositoryUrl}/tree/${commit})`,
+    `[文件清单](${url})`,
+    `[清单 SHA-256](${url}.sha256)`
+  ];
+  const report = manifest.artifacts.find((file) => file.name.endsWith(".signing.json"));
+  if (report) links.push(`[macOS 签名记录](${releaseAssetUrl(repository, tag, report.name)})`);
+  // Keep generated sections invisible in the Markdown source until the release is assembled.
+  notes = notes.replace(/^<!-- (\{\{(?:DOWNLOADS|BUILD_LINKS)\}\}) -->$/gm, "$1");
+  // Older version-specific notes have no slot for provenance. Keep their automatic footer.
+  if (!notes.includes("{{BUILD_LINKS}}")) notes = notes.trimEnd() + "\n\n---\n\n{{BUILD_LINKS}}";
   const values = {
     VERSION: manifest.version,
-    TAG: manifest.source.tag,
+    TAG: tag,
     REPOSITORY_URL: repositoryUrl,
     MAC_SIGNING_NOTICE: macNotice,
-    DOWNLOADS: downloadTable(manifest, macNotice)
+    DOWNLOADS: downloads(manifest, macNotice),
+    BUILD_LINKS: links.join(" · ")
   };
-  notes = notes.replace(
-    /\{\{(VERSION|TAG|REPOSITORY_URL|MAC_SIGNING_NOTICE|DOWNLOADS)\}\}/g,
-    (_, key) => values[key]
-  );
-  const name = releaseFiles(manifest.version).manifest;
-  const url = releaseAssetUrl(manifest.source.repository, manifest.source.tag, name);
-  const tick = String.fromCharCode(96);
-  return (
-    notes.trimEnd() +
-    "\n\n---\n\n来源 / Provenance: [" +
-    tick +
-    manifest.source.commit +
-    tick +
-    "](" +
-    repositoryUrl +
-    "/tree/" +
-    manifest.source.commit +
-    "), tag " +
-    tick +
-    manifest.source.tag +
-    tick +
-    ".\n" +
-    "产物名称、大小及 SHA-256 见 [" +
-    name +
-    "](" +
-    url +
-    ")；同时下载清单的 " +
-    tick +
-    ".sha256" +
-    tick +
-    "。\n" +
-    (manifest.mac
-      ? "Mac 签名记录见同版本 .signing.json 与 .sha256；实际模式：" +
-        manifest.mac.signing +
-        "，最低 macOS " +
-        manifest.mac.minimumSystemVersion +
-        "；公证状态：" +
-        (manifest.mac.notarized === false ? "未公证" : "未独立验证") +
-        "。\n"
-      : "") +
-    "发布前由维护者核对最终安装验收与已知限制；此工作流只准备草稿，不证明干净机器或真实模型已通过。\n"
-  );
+  return notes.trimEnd().replace(/\{\{([A-Z_]+)\}\}/g, (token, key) => values[key] ?? token) + "\n";
 }
 
 export async function writeReleaseArtifacts(options = {}) {

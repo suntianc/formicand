@@ -47,6 +47,7 @@
 | `AGENTS.en.md`                      | instructions | global       |
 | `docs/adr`                          | adr          | global       |
 | `docs/adr-history.md`               | history      | global       |
+| `docs/releases`                     | product      | 发布说明     |
 | `docs/pitfalls`                     | pitfalls     | global       |
 | `docs/development.md`               | standards    | 开发         |
 | `docs/testing.md`                   | standards    | 测试         |

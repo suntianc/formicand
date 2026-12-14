@@ -51,6 +51,8 @@ scripts/package-dependencies.mjs   Mac、Windows 主应用共用的按包 ASAR �
 scripts/mac-package-dependencies.mjs  Mac 主应用和 Queen 的依赖裁剪规则，主应用签名前归档
 scripts/windows-package-dependencies.mjs  Windows 目录包校验、归档及代码更新包入口
 scripts/mac-application.mjs        Mac 主应用目录打包、签名和版本验证
+scripts/release-artifacts.mjs      根据产物清单和 .github/RELEASE_TEMPLATE.md 生成发布说明
+scripts/release-draft.mjs          校验 GitHub 草稿并上传已核对的附件
 scripts/install-mac.mjs            本机安装主应用，同卷暂存、替换和回滚
 scripts/mac-install-runtime.mjs    核对进程归属、空闲停机和新窗口就绪
 src/kit/computer/computer-platform.ts 按平台装配窗口驱动
@@ -440,7 +442,11 @@ Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构�
 
 Mac 的发版证书是一张自签名代码签名证书，名称 `Formicand Release`，指纹固定在 [mac-release-certificate.json](../scripts/mac-release-certificate.json)，发版构建和产物检查都拒绝别的证书，没填指纹时 Mac 发版直接失败，所以建好证书后先提交指纹再打 tag。固定证书模式先生成未签名的目录包，再用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定的证书从里到外签一次。脚本按真实路径去重，单独签 Mach-O 和嵌套应用、框架，静态资源由所在包的签名覆盖（钥匙串不在默认搜索列表时用 `FORMICAND_MAC_SIGNING_KEYCHAIN` 指定）。签名的身份要求写的是证书指纹而不是这一版的代码哈希，所以已安装的 App 只接受同一证书签的新版本，系统权限也按这张证书识别。App 下载 `.zip`，核对发布里的 SHA-256、签名和版本号，再把新 App 空跑一次，让系统对新 App 的首次扫描（约 3 秒）在后台做完。等 App 退出后在原位置替换，先打开新 App 再删旧 App；替换失败时放回旧 App，这个版本改为打开发布页。只有拖进可写目录、没有被系统隔离运行的 App 才走这条路，否则打开发布页。工作流从密钥 `MAC_SIGNING_P12`（base64 的 .p12）和 `MAC_SIGNING_PASSWORD` 导入证书；仓库变量 `CSC_NAME` 设了 Developer ID 时改用 Developer ID。证书要一直沿用并另外备份：换证书后，已安装的 App 无法自动更新，用户要手动重装并重新授权。
 
-[桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验；没配 Windows 证书（`WIN_CSC_LINK`）时，测试版 tag（版本号带 `-` 后缀，如 `v0.1.0-beta.1`）发不签名的安装包，发布说明会注明，正式版 tag 直接失败。草稿说明来自发布模板 `.github/RELEASE_TEMPLATE.md`，下载表按实际产物自动生成，发布前把“待填写”换成本版变化和验证情况；想在打 tag 前写好，可放在 `docs/releases/<版本>.md`，它会代替模板。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
+[桌面发版工作流](../.github/workflows/release-mac.yml) 在版本 tag 上构建三端产物，手动运行时默认构建 Mac 包，可选择加入 Windows 和 Linux。Windows 正式包须在原生机通过 Authenticode 和时间戳校验；没配 Windows 证书（`WIN_CSC_LINK`）时，测试版 tag（版本号带 `-` 后缀，如 `v0.1.0-beta.1`）发不签名的安装包，发布说明会注明，正式版 tag 直接失败。内部 Mac 测试包可运行 [Internal Mac package](../.github/workflows/internal-mac.yml)。已经发布的版本不能替换文件，修复要发新版本，不要移动 tag。
+
+仓库中的发布模板 `.github/RELEASE_TEMPLATE.md` 把「本版变化」和下载放在前面。对照上一公开版本与本次候选的提交和最终代码，在 `## 本版变化` 下用一至三条短句概括重点，供应用内「关于」展示。需要用户处理的升级步骤和已知问题放在下载前的独立二级标题下。更新较多时，在下载后另写 `## 更新详情`，按使用场景分组并附上版本对比链接，条数不限。将「测试范围与文件校验」折叠区的默认说明换成[本版验证记录](../CONTRIBUTING.md#pr审阅与发布)，保留失败、跳过和未验证项。编辑时可在草稿里预览，发布前从 Assets 取包，按 tag 生成的下载链接在发布后生效。
+
+生成脚本 `scripts/release-artifacts.mjs` 按实际附件生成平台表、安装和签名说明，自动附上源码和校验链接。也可以提前在 `docs/releases/<版本>.md` 写好整份说明，见 [beta.2 发布说明](releases/0.1.0-beta.2.md)。用 `{{DOWNLOADS}}` 插入下载区，用 `{{BUILD_LINKS}}` 指定源码和校验链接的位置，省略后者时链接会自动附在末尾。两者也可以单独占一行写成 `<!-- {{DOWNLOADS}} -->` 和 `<!-- {{BUILD_LINKS}} -->`，直接阅读文档时隐藏占位符。已有草稿默认保留人工编辑的正文，手动运行工作流时勾选 `replace_notes` 才会用生成结果替换。
 
 应用保留真实目录，供 Pi 扩展、子进程、原生驱动和浏览器宿主使用。Windows 打包时将列入清单的纯 JS 依赖分别写入各自的 `package.asar`，通过包的 `exports` 保留 ESM、CommonJS 和子路径入口。桌面和以 Node 模式运行的 Electron 直接读取归档。Windows 包级冒烟通过本地模型服务跑一轮真实 Agent 对话。打包用白名单挑文件，但发布前仍要检查最终包里有没有不该带的东西，不能只靠 `.gitignore`。
 
