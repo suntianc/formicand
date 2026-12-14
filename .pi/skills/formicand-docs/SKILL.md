@@ -1,6 +1,6 @@
 ---
 name: formicand-docs
-description: 当用户询问如何使用 Formicand 或 Formicand Queen、某个入口在哪里、设置为何没生效或遇到报错时加载。覆盖安装、项目与会话、模型、Agent、技能、MCP、记忆、浏览器、窗口、配对、更新和数据管理。
+description: 当用户询问如何使用 Formicand 或 Formicand Queen、某个入口在哪里、设置为何没生效或遇到报错时加载。覆盖安装、项目与会话、开发工作流、Direct 试改、需求台账、审查与交付、模型、Agent、技能、MCP、记忆、浏览器、窗口、配对、更新和数据管理。
 metadata:
   summary-zh: 查询 Formicand 与 Queen 的使用说明、配置与排查指引
   summary-en: Guide users on how to use, configure and troubleshoot Formicand and Queen
@@ -18,6 +18,7 @@ metadata:
 | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | 下载安装、首次连接模型、添加本地项目、克隆 Git 仓库、运行第一个任务、检查更新                       | [安装与上手](references/getting-started.md)                     |
 | 找回侧栏或会话、编辑重发、Fork、暂停与插话、撤回排队消息、`/` 或 `@` 补全、附件、预览、快捷键、观测 | [工作区与会话](references/workspace-ui.md)                      |
+| 先试改再交付、看差异、找 Direct 草稿、按文件查需求、读懂五阶段进度、独立审查、合入、暂停或撤回开发  | [项目工作流与需求交付](references/workflow.md)                  |
 | 添加供应商、检查失败、选择默认模型、切换推理强度、设置辅助模型、配置角色或自定义 Agent              | [模型与 Agent](references/models-and-agents.md)                 |
 | 项目信任、安装 ZIP 技能、技能找不到、MCP 登录或工具不可用、记忆、联网搜索、`/reload`                | [技能、MCP 与记忆](references/skills-mcp-memory.md)             |
 | 接入 Queen、跨设备配对、远端模型列表、Queen 会话与附件、设备管理、升级或断线                        | [Queen](references/queen.md)                                    |
@@ -25,6 +26,7 @@ metadata:
 | 找设置、归档或删除项目、后端连接、配置文件、环境变量、代理、备份与恢复                              | [设置、数据与排障](references/settings-data-troubleshooting.md) |
 
 - 先用已有信息判断用户在工作区还是 Queen。涉及 Queen 的操作先读 Queen 说明。远程使用还要区分当前电脑和运行 Queen 的电脑。
+- 用户问“为什么没合入”时，结合实际开发记录解释当前状态。用户要求实际改项目代码时，按 `requirement-delivery` 执行，沿用已说明的提交、合入和发布范围。
 - “改了没效果”“连不上”先找对应功能的排查步骤。涉及启动方式、网络或数据位置时，再读设置与排障。只有答案会因此改变时，才追问缺少的信息，例如“你点的是工作区输入框，还是 Queen 聊天框旁的模型名？”
 - 用户只描述了界面文字时，优先按提示原文和所在页面定位。不要把主应用的菜单、命令和配置路径套到 Queen 上。
 

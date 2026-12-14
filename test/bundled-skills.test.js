@@ -15,6 +15,7 @@ import { builtinAgentDefaults } from "../dist/src/runtime/role-models.js";
 
 const names = [
   "computer-use",
+  "formicand-docs",
   "requirement-delivery",
   "grilling",
   "domain-modeling",
