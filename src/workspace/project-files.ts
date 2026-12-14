@@ -1,13 +1,18 @@
 import { fileURLToPath } from "node:url";
-import type { Stats } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { access, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { containedFile, inside, pathParts, UnsafePath } from "./contained-path.js";
 
 /** The reference names no file in the project. */
 export class ProjectFileMissing extends Error {}
 
-const MISSING = ["ENOENT", "ENOTDIR"];
+/** A path that names no file: absent, through a file, a link loop, too long or malformed. */
+const MISSING = ["ENOENT", "ENOTDIR", "ELOOP", "ENAMETOOLONG", "EINVAL"];
+
+function missing(error: unknown): boolean {
+  return MISSING.includes((error as NodeJS.ErrnoException).code ?? "");
+}
 
 /**
  * An absolute local path: `/…` or a drive path. Network shares (`//host`,
@@ -17,39 +22,58 @@ export function localAbsolutePath(path: string): boolean {
   return /^(?:\/(?![/\\])|[a-zA-Z]:[/\\])/.test(path) && isAbsolute(path) && !/[\x00-\x1f\x7f]/.test(path);
 }
 
-/** A regular file anywhere on this machine, links followed, for a read-only preview. */
-async function localFile(path: string): Promise<{ absolutePath: string; stat: Stats }> {
-  let details: Stats;
+/** The project-relative form of an absolute path inside the folder (`""` for the folder itself). */
+async function projectRelative(projectDirectory: string, path: string): Promise<string | undefined> {
+  const roots = [projectDirectory, await realpath(projectDirectory)];
+  const root = roots.find((candidate) => inside(candidate, path));
+  return root === undefined ? undefined : relative(root, path).split(sep).join("/");
+}
+
+/** A regular file of the project folder, reached without links and never inside `.git`. */
+async function projectFile(root: string, path: string): Promise<{ absolutePath: string; stat: Stats }> {
+  if (pathParts(path).includes(".git")) throw new UnsafePath(`unsafe path: ${path}`);
   try {
-    details = await stat(path);
+    return await containedFile(root, path);
   } catch (error) {
-    if (MISSING.includes((error as NodeJS.ErrnoException).code ?? ""))
-      throw new ProjectFileMissing(`找不到这个文件：${path}`);
+    if (missing(error)) throw new ProjectFileMissing(`项目里没有这个文件：${path}`);
     throw error;
   }
-  if (!details.isFile()) throw new UnsafePath(`not a regular file: ${path}`);
-  return { absolutePath: path, stat: details };
 }
 
 /**
- * A file to preview read-only. A relative path is a regular file of the
- * session's project folder, reached without links and never inside `.git`;
- * an absolute path is any regular file on this machine.
+ * A readable regular file anywhere on this machine, served from its real path
+ * since files are opened without following links. A path that turns out to
+ * be inside the project keeps the project's rules.
+ */
+async function localFile(root: string, path: string): Promise<{ absolutePath: string; stat: Stats }> {
+  let real: string;
+  try {
+    real = await realpath(path);
+  } catch (error) {
+    if (missing(error)) throw new ProjectFileMissing(`找不到这个文件：${path}`);
+    throw error;
+  }
+  if (inside(root, real)) return projectFile(root, relative(root, real).split(sep).join("/"));
+  const details = await stat(real);
+  if (!details.isFile()) throw new UnsafePath(`not a regular file: ${path}`);
+  await access(real, constants.R_OK);
+  return { absolutePath: real, stat: details };
+}
+
+/**
+ * A file to preview read-only. A relative path, or an absolute one inside the
+ * session's project folder, is a regular file of that folder, reached without
+ * links and never inside `.git`; any other absolute path is a readable
+ * regular file anywhere on this machine.
  */
 export async function resolveProjectFile(
   projectDirectory: string,
   path: string
 ): Promise<{ absolutePath: string; stat: Stats }> {
-  if (localAbsolutePath(path)) return localFile(path);
-  if (pathParts(path).includes(".git")) throw new UnsafePath(`unsafe path: ${path}`);
   const root = await realpath(projectDirectory);
-  try {
-    return await containedFile(root, path);
-  } catch (error) {
-    if (MISSING.includes((error as NodeJS.ErrnoException).code ?? ""))
-      throw new ProjectFileMissing(`项目里没有这个文件：${path}`);
-    throw error;
-  }
+  if (!localAbsolutePath(path)) return projectFile(root, path);
+  const local = await projectRelative(projectDirectory, path);
+  return local === undefined ? localFile(root, path) : projectFile(root, local);
 }
 
 /** Changes whenever the file is replaced or rewritten. */
@@ -95,9 +119,7 @@ export async function projectReference(
     const clean = text.replace(/^(\.\/)+/, "");
     return clean || undefined;
   }
-  const roots = [projectDirectory, await realpath(projectDirectory)];
-  const root = roots.find((candidate) => inside(candidate, text));
-  if (!root) return localAbsolutePath(text) ? text : undefined;
-  const local = relative(root, text).split(sep).join("/");
+  const local = await projectRelative(projectDirectory, text);
+  if (local === undefined) return localAbsolutePath(text) ? text : undefined;
   return local || undefined;
 }

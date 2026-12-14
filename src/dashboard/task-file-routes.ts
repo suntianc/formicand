@@ -121,12 +121,13 @@ export async function handleTaskFileRequest(
       return true;
     } catch (error) {
       // A shortened path or a bare name is looked up in the project's listing;
-      // a missing absolute path names no other file.
-      if (!(error instanceof HttpError) || error.status !== 404) throw error;
-      if (localAbsolutePath(reference)) {
+      // a full path that names no file (or a folder) names no other file either.
+      if (!(error instanceof HttpError)) throw error;
+      if (localAbsolutePath(reference) && [400, 404].includes(error.status)) {
         sendJson(response, 200, { matches: [] });
         return true;
       }
+      if (error.status !== 404) throw error;
     }
     sendJson(response, 200, {
       matches: await ports.projectFiles.candidates(location.projectDirectory, reference, REFERENCE_MATCHES)
