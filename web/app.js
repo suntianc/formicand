@@ -267,7 +267,6 @@ const composerMenu = createComposerMenu({
   api,
   getProjectId: composerProjectId,
   commands: [
-    { name: "new", icon: "square-pen", description: ui("新会话"), run: () => beginNewConversation() },
     {
       name: "compact",
       icon: "refresh",
@@ -275,10 +274,10 @@ const composerMenu = createComposerMenu({
       run: () => void delivery.compactConversation()
     },
     {
-      name: "model",
-      icon: "cpu",
-      description: ui("切换本会话的模型与推理强度"),
-      run: () => void composerModel.toggleMenu()
+      name: "reload",
+      icon: "rotate",
+      description: ui("重新读取技能、MCP、Agent、记忆和 AGENTS.md，下一轮生效"),
+      run: () => void delivery.reloadConversation()
     }
   ],
   onError: showToast

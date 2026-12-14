@@ -230,13 +230,17 @@ test("/ and @ leave words in the draft and send what they name to Main", async (
     // A command runs at once and leaves nothing in the draft.
     await expect(input).toHaveValue("");
     await expect(rich).toBeHidden();
-    await input.pressSequentially("/mod");
+    // The menu offers the commands that act on the conversation, not new or model.
+    await input.pressSequentially("/");
+    const commands = menu.locator(".composer-menu-label").filter({ hasText: /^(compact|reload|new|model)$/ });
+    await expect(commands).toHaveCount(2);
+    await input.pressSequentially("rel");
     // Skills in the user's own ~/.agents/skills may also match, so the command is picked by name.
     await expect(menu.locator(".composer-menu-group").last()).toHaveText("命令");
     await input.press("ArrowUp");
-    await expect(menu.locator(".composer-menu-item.is-active")).toHaveText(/^model/);
+    await expect(menu.locator(".composer-menu-item.is-active")).toHaveText(/^reload/);
     await input.press("Enter");
-    await expect(page.locator("#model-menu")).toBeVisible();
+    await expect(page.locator(".toast-card", { hasText: "已重新加载，下一轮起生效。" })).toBeVisible();
     await expect(input).toHaveValue("");
     expect(errors).toEqual([]);
   } finally {

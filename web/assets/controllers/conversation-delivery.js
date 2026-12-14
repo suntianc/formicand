@@ -512,7 +512,7 @@ export function createConversationDelivery({
     }
   }
 
-  /** Apply skills, MCP servers, Agents and memory saved since the conversation began. */
+  /** Apply skills, MCP servers, Agents, memory and AGENTS.md changed since the conversation began. */
   async function reloadConversation() {
     const taskId = state.selected;
     if (!taskId) return showToast(ui("发送第一条消息后可重新加载。"));
@@ -766,6 +766,7 @@ export function createConversationDelivery({
     isContinuing: (taskId) => continuingTasks.has(taskId),
     retryFailedRequest,
     compactConversation,
+    reloadConversation,
     submitMessageEdit
   };
 }
