@@ -6,6 +6,7 @@ import { escapeHtml as esc } from "../ui/html.js";
 import { mermaidBlock } from "../rich-blocks.js";
 import { staticPage } from "./preview-html.js";
 import { previewTable, renderTable } from "./preview-table.js";
+import { lineList } from "./preview-lines.js";
 
 export function previewLabel(preview, path) {
   if (preview?.previewKind !== "text") return "";
@@ -60,6 +61,10 @@ function fileLanguage(path) {
     }[extension] || extension.toUpperCase()
   );
 }
+/** What a file's syntax colours go by: its extension, or the name of an extensionless file (Makefile). */
+function codeLanguage(path) {
+  return fileBaseName(path).split(".").at(-1)?.toLowerCase() ?? "";
+}
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"]);
 function isImagePath(path) {
   return IMAGE_EXTENSIONS.has(fileBaseName(path).split(".").at(-1)?.toLowerCase() ?? "");
@@ -79,35 +84,41 @@ function downloadText(text, name) {
 const drawerState = (title, detail = "") =>
   `<div class="drawer-state"><strong>${title}</strong>${detail ? `<p>${detail}</p>` : ""}</div>`;
 
-/** A changed file still being read, or the reason it could not be. */
-const linesPerPage = 250;
+export { fileBaseName, fileLanguage, isImagePath, downloadText, drawerState };
 
-export { fileBaseName, fileLanguage, isImagePath, downloadText, linesPerPage, drawerState };
-export function createArtifactPreviewContent({ getLinePage, projectKey, selectedFile, changeViews }) {
-  function renderLinePage(rows, renderRow) {
-    const pages = Math.ceil(rows.length / linesPerPage);
-    const page = Math.max(0, Math.min(getLinePage(), pages - 1));
-    const offset = page * linesPerPage;
-    const controls =
-      pages > 1
-        ? `<nav class="drawer-pdf-pager" aria-label="${ui("预览分页")}"><button class="drawer-action" data-line-page="${page - 1}" ${page === 0 ? "disabled" : ""}>${ui("上一页")}</button><span>${page + 1} / ${pages}</span><button class="drawer-action" data-line-page="${page + 1}" ${page + 1 === pages ? "disabled" : ""}>${ui("下一页")}</button></nav>`
-        : "";
-    return (
-      controls +
-      rows
-        .slice(offset, offset + linesPerPage)
-        .map((row, index) => renderRow(row, offset + index))
-        .join("")
-    );
-  }
+/** Numbered source lines; `className` names a row, `numberClass` its number. */
+function sourceLines(text, path, className, numberClass, attrs) {
+  const lines = text.split("\n");
+  return lineList({
+    count: lines.length,
+    attrs,
+    row: (index, coloured) =>
+      `<div class="${className}" data-preview-line="${index + 1}"><span class="${numberClass}">${index + 1}</span><code>${(coloured ?? esc(lines[index])) || " "}</code></div>`,
+    texts: (index) => [lines[index]],
+    cells: (row) => [row.querySelector("code")],
+    colour: { language: codeLanguage(path), code: text }
+  });
+}
 
+export function createArtifactPreviewContent({ projectKey, selectedFile, changeViews }) {
   function renderDiffLines(file) {
     const rows = file.lines.flatMap((hunk) => (hunk.header ? [hunk.header, ...hunk.lines] : hunk.lines));
-    return renderLinePage(rows, (row) =>
-      typeof row === "string"
-        ? `<div class="drawer-hunk">${esc(row)}</div>`
-        : `<div class="drawer-line" data-kind="${row.kind}"><span class="drawer-line-number">${row.number}</span><span class="drawer-line-sign">${row.kind === "add" ? "+" : row.kind === "delete" ? "−" : ""}</span><code>${esc(row.text) || " "}</code></div>`
-    );
+    // Colour the changed lines as one piece of code; hunk headers are not code.
+    const lineOf = [];
+    const code = [];
+    for (const row of rows) lineOf.push(typeof row === "string" ? -1 : code.push(row.text) - 1);
+    return lineList({
+      count: rows.length,
+      row: (index, coloured) => {
+        const row = rows[index];
+        return typeof row === "string"
+          ? `<div class="drawer-hunk">${esc(row)}</div>`
+          : `<div class="drawer-line" data-kind="${row.kind}"><span class="drawer-line-number">${row.number}</span><span class="drawer-line-sign">${row.kind === "add" ? "+" : row.kind === "delete" ? "−" : ""}</span><code>${(coloured ?? esc(row.text)) || " "}</code></div>`;
+      },
+      texts: (index) => [typeof rows[index] === "string" ? rows[index] : rows[index].text],
+      cells: (row) => [row.querySelector("code") ?? row],
+      colour: { language: codeLanguage(file.path), code: code.join("\n"), lineOf }
+    });
   }
 
   function changeFileState(entry, name) {
@@ -138,12 +149,13 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     if (content?.kind === "large") return drawerState(ui("文件太大，不能预览"), ui("可以切到“改动”查看。"));
     if (content?.kind !== "text") return drawerState(ui("读不到这个文件"));
     // A final newline ends the last line; it does not start another.
-    const lines = content.content.replace(/\n$/, "").split("\n");
-    return `<div class="drawer-lines${fileLanguage(content.path) === "Plain text" ? " is-prose" : ""}">${renderLinePage(
-      lines,
-      (line, index) =>
-        `<div class="drawer-file-line" data-preview-line="${index + 1}"><span class="drawer-line-number">${index + 1}</span><code>${esc(line) || " "}</code></div>`
-    )}</div>`;
+    return sourceLines(
+      content.content.replace(/\n$/, ""),
+      content.path,
+      "drawer-file-line",
+      "drawer-line-number",
+      `class="drawer-lines${fileLanguage(content.path) === "Plain text" ? " is-prose" : ""}"`
+    );
   }
 
   /** One file of the change; a file the change deleted has only its diff. */
@@ -156,19 +168,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
   function renderChangeTab(tab, entry) {
     const waiting = changeFileState(entry, fileBaseName(tab.path));
     if (waiting) return waiting;
-    const view = changeView(tab, entry);
-    const toggle = ["deleted", "image"].includes(entry.content?.kind)
-      ? ""
-      : `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${[
-          ["content", ui("内容")],
-          ["diff", ui("改动")]
-        ]
-          .map(
-            ([id, label]) =>
-              `<button type="button" data-change-view="${id}" aria-pressed="${view === id}">${label}</button>`
-          )
-          .join("")}</div>`;
-    return `${toggle}${view === "diff" ? renderFileDiff(entry) : renderFileContent(entry)}`;
+    return changeView(tab, entry) === "diff" ? renderFileDiff(entry) : renderFileContent(entry);
   }
 
   function renderSelectedDiff(entry, path) {
@@ -218,7 +218,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     if (language === "Mermaid") return mermaidBlock(text);
     if (language === "CSV" || language === "TSV") {
       const table = previewTable(preview, language);
-      if (!table.invalid) return renderTable(table, getLinePage());
+      if (!table.invalid) return renderTable(table);
       return `<div class="artifact-preview-note">${ui("表格格式有误，已显示源码")}</div><div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
     }
     if (language === "Markdown")
@@ -236,14 +236,13 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
   }
 
   function renderCodeEditor(content, path) {
-    const text = String(content ?? "");
-    const lines = text.split("\n");
-    const lineMarkup = renderLinePage(
-      lines,
-      (line, index) =>
-        `<div class="code-line" data-preview-line="${index + 1}"><span class="line-number">${index + 1}</span><code>${esc(line) || " "}</code></div>`
+    return sourceLines(
+      String(content ?? ""),
+      path,
+      "code-line",
+      "line-number",
+      `class="code-editor" data-language="${esc(fileLanguage(path))}"`
     );
-    return `<div class="code-editor" data-language="${esc(fileLanguage(path))}">${lineMarkup}</div>`;
   }
   return { changeView, renderWholeChange, renderSelectedDiff, renderChangeTab, renderArtifactDocument };
 }

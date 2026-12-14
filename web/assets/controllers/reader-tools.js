@@ -10,6 +10,38 @@ import { mountStaticPage } from "./preview-html.js";
 import { createReadingPositions } from "./reading-position.js";
 import { createReaderSearch, searchBar } from "./reader-search.js";
 
+const count = (value) => value.toLocaleString("en-US");
+/** Lines in a file; a final newline ends the last line rather than starting another. */
+function lineCount(text) {
+  let lines = 1;
+  for (let at = text.indexOf("\n"); at >= 0 && at < text.length - 1; at = text.indexOf("\n", at + 1)) lines++;
+  return lines;
+}
+
+/** Fades the side of the tab strip that has tabs out of view; `reveal` scrolls the open tab into it. */
+function fitTabs(tabs, reveal = false) {
+  const hidden = tabs.scrollWidth - tabs.clientWidth;
+  const active = tabs.querySelector(".drawer-tab.active");
+  if (reveal && hidden > 0) {
+    const left = active.offsetLeft - tabs.offsetLeft;
+    if (left < tabs.scrollLeft || left + active.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+      tabs.scrollLeft = left - (tabs.clientWidth - active.offsetWidth) / 2;
+  }
+  const before = hidden > 0 && tabs.scrollLeft > 1;
+  const after = hidden > 0 && tabs.scrollLeft < hidden - 1;
+  if (before || after) tabs.dataset.fade = before && after ? "both" : before ? "start" : "end";
+  else delete tabs.dataset.fade;
+}
+
+function switcher(name, options, pressed) {
+  return `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">${options
+    .map(
+      ([id, label]) =>
+        `<button type="button" data-${name}="${id}" aria-pressed="${id === pressed}">${label}</button>`
+    )
+    .join("")}</div>`;
+}
+
 function tool(data, glyph, label) {
   return `<button type="button" class="drawer-action is-icon" data-${data} title="${label}" aria-label="${label}">${icon(glyph)}</button>`;
 }
@@ -30,12 +62,9 @@ export function createReaderTools({
   let current,
     diagramObserver,
     linkObserver,
+    tabsObserver,
     full = false;
-  const search = createReaderSearch((page) => {
-    if (!current) return;
-    current.position.page = page;
-    render();
-  });
+  const search = createReaderSearch();
   let marked;
   function markActive(tab) {
     if (!tab && !marked) return;
@@ -166,7 +195,7 @@ export function createReaderTools({
       (drawOffice ||
         ["text", "office"].includes(cached?.previewKind) ||
         (["diff", "change"].includes(tab.kind) && change?.content?.kind !== "image"));
-    return { tab, entry, version, position, raw, label, name, readable, searchable, ready };
+    return { tab, entry, version, position, raw, label, name, readable, searchable, ready, view, change };
   }
   function controls(info, isChange) {
     const { name, searchable } = info;
@@ -183,35 +212,53 @@ export function createReaderTools({
       expand
     };
   }
+  /** What sits right of the file tabs: a short caption, the view switch and zoom. */
   function toolbar(info, preview) {
-    const { name, readable, raw, label, searchable } = info;
+    const { name, readable, raw, label, tab, view, change } = info;
     if (!readable) return "";
     let caption = "";
+    let toggle = "";
     const language = fileLanguage(name);
-    if (label && !raw) {
-      if (language === "HTML") caption = `${icon("shield-check")} ${ui("静态预览")}`;
-      if (language === "CSV" || language === "TSV") {
-        const { rows, columns } = previewTable(preview, language);
-        if (rows) caption = ui`${Math.max(0, rows.length - 1)} 行 × ${columns} 列`;
-      }
+    const lines = (text) => ui`${count(lineCount(text))} 行内容`;
+    if (tab.kind === "change") {
+      if (!["deleted", "image"].includes(change.content?.kind))
+        toggle = switcher(
+          "change-view",
+          [
+            ["content", ui("内容")],
+            ["diff", ui("改动")]
+          ],
+          view
+        );
+      if (view === "content" && change.content?.kind === "text") caption = lines(change.content.content);
+    } else if (label) {
+      toggle = switcher(
+        "read-mode",
+        [
+          ["preview", label],
+          ["source", ui("源码")]
+        ],
+        raw ? "source" : "preview"
+      );
     }
-    return `<div class="reader-toolbar">
-      ${
-        label
-          ? `<div class="drawer-view-toggle" role="group" aria-label="${ui("查看方式")}">
-      <button type="button" data-read-mode="preview" aria-pressed="${!raw}">${label}</button>
-      <button type="button" data-read-mode="source" aria-pressed="${raw}">${ui("源码")}</button></div>`
-          : ""
-      }
-      <span class="reader-caption">${caption}</span>
+    if (tab.kind !== "change" && preview?.previewKind === "text") {
+      if (label && !raw && language === "HTML") caption = `${icon("shield-check")} ${ui("静态预览")}`;
+      else if (label && !raw && (language === "CSV" || language === "TSV")) {
+        const { rows, columns } = previewTable(preview, language);
+        if (rows) caption = ui`${count(Math.max(0, rows.length - 1))} 行 × ${columns} 列`;
+      } else if (raw || !label) caption = lines(preview.content);
+    }
+    return `<span class="reader-caption">${caption}</span><div class="reader-tools">${toggle}
       <div class="reader-zoom" role="group" aria-label="${ui("缩放")}">
       ${tool('read-zoom="-10"', "minus", ui("缩小"))}
       <button type="button" data-read-zoom="reset" title="${ui("重置缩放")}" aria-label="${ui("重置缩放")}">100%</button>
-      ${tool('read-zoom="10"', "plus", ui("放大"))}</div>
-    </div>${searchable ? searchBar() : ""}`;
+      ${tool('read-zoom="10"', "plus", ui("放大"))}</div></div>`;
   }
+  const findBar = ({ searchable }) => (searchable ? searchBar() : "");
 
   function leave(changing = false) {
+    tabsObserver?.disconnect();
+    tabsObserver = undefined;
     linkObserver?.disconnect();
     linkObserver = undefined;
     diagramObserver?.disconnect();
@@ -224,9 +271,12 @@ export function createReaderTools({
     current = info;
     const { position, entry, name, ready, raw } = info;
     const tabs = drawer.querySelector(".drawer-tabs");
-    if (!tabs.hidden && tabs.scrollWidth > tabs.clientWidth) {
-      const active = tabs.querySelector(".drawer-tab.active");
-      tabs.scrollLeft = active.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
+    if (!tabs.hidden) {
+      fitTabs(tabs, true);
+      // The drawer can be resized; keep the open file's tab in view.
+      tabsObserver = new ResizeObserver(() => fitTabs(tabs, true));
+      tabsObserver.observe(tabs);
+      tabs.onscroll = () => fitTabs(tabs);
     }
     const content = drawer.querySelector(".drawer-content");
     const button = drawer.querySelector("[data-reader-full]");
@@ -251,7 +301,7 @@ export function createReaderTools({
     const waiting = !ready || (content.querySelector(".editor-spinner") && !officeDraw);
     const restore = waiting ? undefined : positions.mount(content, entry, position);
     const key = JSON.stringify([entry.key, entry.version, raw]);
-    const bindSearch = () => search.bind(drawer, key, { preview, name, raw, page: position.page });
+    const bindSearch = () => search.bind(drawer, key);
     const display = () => {
       if (current !== info) return;
       zoom(0);
@@ -299,9 +349,11 @@ export function createReaderTools({
     describe,
     controls,
     toolbar,
+    findBar,
     mount,
     leave,
     anchorConversation,
+    /** A PDF is still read a page at a time. */
     changePage(page) {
       if (current) current.position.page = page;
     },

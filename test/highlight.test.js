@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HIGHLIGHT_LIMIT, highlightCode, languageFamily } from "../web/assets/ui/highlight.js";
+import { HIGHLIGHT_LIMIT, colourLines, highlightCode, languageFamily } from "../web/assets/ui/highlight.js";
 
 /** Code blocks are coloured by language (#26); the text itself never changes. */
 
@@ -95,4 +95,51 @@ test("a long block is coloured quickly and served from the cache when unchanged"
   const again = performance.now();
   assert.equal(highlightCode("ts", code), first);
   assert.ok(performance.now() - again < 5);
+});
+
+/** File previews colour whole files line by line, as far as they are read. */
+test("file lines keep their text, carry multi-line comments and strings, and colour embedded code", () => {
+  const ts = "const a = `one\ntwo`; /* note\nstill */\nfunction f() {}\n";
+  const lines = colourLines("ts", ts);
+  assert.equal(lines.advance(Infinity), 5);
+  assert.deepEqual(lines.lines.map(text), ts.split("\n"));
+  assert.deepEqual(tokens(lines.lines[1], "string"), ["two`"]);
+  assert.deepEqual(tokens(lines.lines[2], "comment"), ["still */"]);
+  assert.equal(lines.done, true);
+
+  const vue =
+    '<template>\n  <p class="x">{{ a }}</p>\n</template>\n<script setup lang="ts">\nimport x from "y";\n</script>\n<style>\n.p { color: #fff; }\n</style>';
+  const sfc = colourLines("vue", vue);
+  sfc.advance(Infinity);
+  assert.deepEqual(sfc.lines.map(text), vue.split("\n"));
+  assert.deepEqual(tokens(sfc.lines[4], "keyword"), ["import", "from"]);
+  assert.deepEqual(tokens(sfc.lines[7], "number"), ["#fff"]);
+  assert.deepEqual(tokens(sfc.lines[5], "keyword"), ["</script", ">"]);
+
+  const md = colourLines("md", "# Title\nSome `code` and **bold**.\n- item");
+  md.advance(Infinity);
+  assert.deepEqual(tokens(md.lines[0], "keyword"), ["# Title"]);
+  assert.deepEqual(tokens(md.lines[1], "string"), ["`code`"]);
+  assert.deepEqual(tokens(md.lines[2], "punct"), ["-"]);
+  assert.equal(colourLines("log", "plain"), undefined);
+});
+
+test("file lines are coloured only as far as asked, can pause, and leave a huge line plain", () => {
+  const code = Array.from({ length: 5000 }, (_, i) => `const v${i} = ${i}; // ${i}`).join("\n");
+  const lines = colourLines("js", code);
+  assert.equal(lines.advance(200), 200);
+  assert.equal(lines.done, false);
+  let checks = 0;
+  lines.advance(Infinity, () => ++checks > 2);
+  assert.ok(lines.lines.length < 5000, "stopped when asked");
+  lines.advance(Infinity);
+  assert.equal(lines.lines.length, 5000);
+  assert.equal(text(lines.lines[4999]), "const v4999 = 4999; // 4999");
+
+  const long = "x".repeat(10) + " ".repeat(6000) + "// end";
+  const huge = colourLines("js", `${long}\nlet y = 1;`);
+  huge.advance(Infinity);
+  assert.doesNotMatch(huge.lines[0], /tok-/);
+  assert.equal(text(huge.lines[0]), long);
+  assert.match(huge.lines[1], /tok-keyword/);
 });

@@ -85,27 +85,27 @@ button.is-copy-error .ui-icon {
   overflow-wrap: anywhere;
 }
 
-/* Syntax colours (#26), from the theme's code tokens; plain text keeps the block colour. */
-.code-block code .tok-keyword {
+/* Syntax colours (#26) in replies and file previews, from the theme's code tokens; plain text keeps the block colour. */
+:is(.code-block, .artifact-drawer) code .tok-keyword {
   color: var(--code-keyword, #c2410c);
 }
-.code-block code .tok-string {
+:is(.code-block, .artifact-drawer) code .tok-string {
   color: var(--code-string, #15803d);
 }
-.code-block code .tok-number {
+:is(.code-block, .artifact-drawer) code .tok-number {
   color: var(--code-number, #a16207);
 }
-.code-block code .tok-function {
+:is(.code-block, .artifact-drawer) code .tok-function {
   color: var(--code-function, #1d4ed8);
 }
-.code-block code .tok-type {
+:is(.code-block, .artifact-drawer) code .tok-type {
   color: var(--code-type, #0f766e);
 }
-.code-block code .tok-comment {
+:is(.code-block, .artifact-drawer) code .tok-comment {
   color: var(--code-comment, #6b6b74);
   font-style: italic;
 }
-.code-block code .tok-punct {
+:is(.code-block, .artifact-drawer) code .tok-punct {
   color: var(--code-punct, #52525b);
 }
 
@@ -979,8 +979,10 @@ html[data-theme="dark"] .link-chip-favicon {
 /* Long conversations (#17): rounds out of view skip style and layout work.
    The last few children stay live; that is where streaming and focus are.
    Virtualized shells carry measured/estimated min-heights and stay visible so
-   contain-intrinsic-size does not override their height measurements. */
-#conversation:has(> :nth-child(121)) > :not(:nth-last-child(-n + 4)):not(.is-virtual-shell) {
+   contain-intrinsic-size does not override their height measurements.
+   The rounds' class keeps the rule from being tried on every element that is
+   added anywhere on the page (counting siblings from the end is costly). */
+#conversation:has(> :nth-child(121)) > .chat-message:not(:nth-last-child(-n + 4)):not(.is-virtual-shell) {
   content-visibility: auto;
   contain-intrinsic-size: auto 240px;
 }

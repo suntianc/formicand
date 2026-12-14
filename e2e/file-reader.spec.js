@@ -61,6 +61,104 @@ test("TXT 正文使用阅读字体并按栏宽折行，日志和代码保持等�
   });
 });
 
+test("长代码整份连续滚动并按语言着色，查找未画出的行，多个文件时标签和缩放在同一行", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    const lines = Array.from(
+      { length: 3000 },
+      (_, i) => `export const v${i + 1} = "${i + 1}"; // line ${i + 1}`
+    );
+    await seed("长代码.ts", lines.join("\n") + "\n");
+    await seed("说明.md", "# 说明");
+    await start();
+    await page.locator("#files-pane-toggle").click();
+    await drawer.locator('[data-artifact="长代码.ts"]').click();
+    const bar = drawer.locator(".reader-bar");
+    await expect(bar.locator(".reader-caption")).toHaveText("3,000 行内容");
+    await expect(bar.locator(".drawer-tabs")).toBeHidden();
+    await expect(drawer.locator("[data-line-page]")).toHaveCount(0);
+    const first = drawer.locator('[data-preview-line="1"] code');
+    await expect(first.locator(".tok-keyword")).toHaveText(["export", "const"]);
+    await expect(first.locator(".tok-string")).toHaveText('"1"');
+    const keyword = await first
+      .locator(".tok-keyword")
+      .first()
+      .evaluate((node) => getComputedStyle(node).color);
+    expect(keyword).not.toBe(await first.evaluate((node) => getComputedStyle(node).color));
+    // Only what is near the view is drawn; the rest keeps its height.
+    expect(await drawer.locator(".code-line").count()).toBeLessThan(1000);
+    const content = drawer.locator(".drawer-content");
+    expect(await content.evaluate((node) => node.scrollHeight)).toBeGreaterThan(3000 * 19);
+
+    await drawer.locator("[data-find-file]").click();
+    await drawer.locator(".reader-find input").fill("line 2500");
+    await expect(drawer.locator("[data-find-count]")).toHaveText("1 / 1");
+    const found = drawer.locator('[data-preview-line="2500"]');
+    await expect(found).toBeInViewport();
+    // Colours arrive after the line is drawn; the match stays marked on the coloured text.
+    await expect(found.locator(".tok-comment")).toHaveText("// line 2500");
+    await expect
+      .poll(() => page.evaluate(() => [...(CSS.highlights.get("reader-current") ?? [])].map(String)))
+      .toEqual(["line 2500"]);
+    await page.keyboard.press("Escape");
+
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-artifact="说明.md"]').click();
+    const tabs = bar.locator(".drawer-tabs");
+    await expect(tabs.locator(".drawer-tab")).toHaveCount(2);
+    await expect(bar.locator(".reader-caption")).toBeHidden();
+    const middle = async (locator) => {
+      const box = await locator.boundingBox();
+      return Math.round(box.y + box.height / 2);
+    };
+    const row = await middle(tabs.locator(".drawer-tab.active"));
+    expect(await middle(bar.locator(".reader-zoom"))).toBe(row);
+    expect(await middle(bar.locator(".drawer-view-toggle"))).toBe(row);
+    await expect(drawer.locator(".reader-bar")).toHaveCount(1);
+  });
+});
+
+test("折行的长文本切走再回来，回到原来读到的那一行", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    const words = "蚂蚁沿着气味搬运食物，回到巢里再出发。".repeat(12);
+    await seed("长文.txt", Array.from({ length: 1500 }, (_, i) => `第 ${i + 1} 段 ${words}`).join("\n"));
+    await seed("说明.md", "# 说明");
+    await start();
+    await page.locator("#files-pane-toggle").click();
+    await drawer.locator('[data-artifact="长文.txt"]').click();
+    const content = drawer.locator(".drawer-content");
+    await expect(drawer.locator('[data-preview-line="1"]')).toBeVisible();
+    const top = () =>
+      content.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const row = document
+          .elementFromPoint(box.left + box.width / 2, box.top + 1)
+          ?.closest("[data-preview-line]");
+        return (
+          row && {
+            line: row.dataset.previewLine,
+            offset: Math.round(row.getBoundingClientRect().top - box.top)
+          }
+        );
+      });
+    // Read down through a few hundred paragraphs, so what is above has been drawn at its real height.
+    for (let step = 0; step < 16; step++) {
+      await content.evaluate((node) => (node.scrollTop += node.clientHeight * 4));
+      await page.waitForTimeout(30);
+    }
+    await expect.poll(top).not.toBeNull();
+    const reading = await top();
+    expect(Number(reading.line)).toBeGreaterThan(200);
+    await page.waitForTimeout(300);
+    expect(await top()).toEqual(reading);
+
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-artifact="说明.md"]').click();
+    await expect(drawer.locator(".drawer-tab.active")).toHaveText("说明.md");
+    await drawer.locator('[data-drawer-file="长文.txt"]').click();
+    await expect.poll(top).toEqual(reading);
+  });
+});
+
 test("HTML 默认加载本地阅读字体，保留网页定义的字体和源码等宽字体", async ({ page }) => {
   await withReader(page, async ({ seed, start, drawer }) => {
     await seed("报告.html", "<p>Formicand 正文</p><b>Bold 强调</b><p style='font-family:serif'>原样式</p>");
@@ -230,7 +328,9 @@ test("文件中心按目录浏览，搜索超过一页的项目文件，关闭�
   });
 });
 
-test("CSV 按页查找和恢复阅读位置，保留原文和空值，Mermaid 渲染与源码互切", async ({ page }) => {
+test("CSV 整表连续滚动，查找未画出的行并恢复阅读位置，保留原文和空值，Mermaid 渲染与源码互切", async ({
+  page
+}) => {
   await withReader(page, async ({ seed, start, drawer }) => {
     const rows = Array.from(
       { length: 240 },
@@ -255,8 +355,11 @@ test("CSV 按页查找和恢复阅读位置，保留原文和空值，Mermaid �
     await expect(grid.locator("tbody tr").nth(1).locator("td").nth(2)).toHaveText("");
     await drawer.locator("[data-find-file]").click();
     const find = drawer.locator(".reader-find input");
+    // Row 226 is far below the rows drawn with the table; finding it draws and shows it.
+    await expect(grid.getByText("唯一值")).toHaveCount(0);
     await find.fill("唯一值");
     await expect(grid.getByText("唯一值")).toBeInViewport();
+    await expect(drawer.locator("[data-line-page]")).toHaveCount(0);
     await expect(drawer.locator("[data-find-count]")).toHaveText("1 / 1");
     await page.keyboard.press("Escape");
     await expect(drawer).toBeVisible();
@@ -266,7 +369,7 @@ test("CSV 按页查找和恢复阅读位置，保留原文和空值，Mermaid �
     await drawer.locator('[data-read-mode="source"]').click();
     await expect(drawer.locator(".code-line").first()).toContainText("编号,地区");
     await drawer.locator('[data-read-mode="preview"]').click();
-    await expect(grid).toContainText("唯一值");
+    await expect(grid.locator("tbody tr").first()).toBeVisible();
     await expect.poll(() => content.evaluate((node) => node.scrollTop)).toBeCloseTo(370, 0);
     await drawer.locator("[data-reader-files]").click();
     await drawer.locator('[data-artifact="流程.mmd"]').click();
@@ -280,7 +383,7 @@ test("CSV 按页查找和恢复阅读位置，保留原文和空值，Mermaid �
     await page.reload();
     await page.locator("#files-pane-toggle").click();
     await drawer.locator('[data-artifact="数据.csv"]').click();
-    await expect(grid).toContainText("唯一值");
+    await expect(grid.locator("tbody tr").first()).toBeVisible();
     await expect.poll(() => content.evaluate((node) => node.scrollTop)).toBeCloseTo(370, 0);
     await drawer.locator("[data-reader-files]").click();
     await drawer.locator('[data-artifact="汇总.tsv"]').click();

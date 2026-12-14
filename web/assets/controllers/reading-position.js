@@ -12,6 +12,9 @@ function restore(value) {
     x: number(value?.x),
     y: number(value?.y),
     page: Math.trunc(number(value?.page, 10000)),
+    // A long preview is drawn as it scrolls, so its place is kept as a row, not a height.
+    line: Number.isInteger(value?.line) && value.line >= 0 ? value.line : undefined,
+    shift: Number.isFinite(value?.shift) ? Math.max(-1e5, Math.min(value.shift, 1e5)) : 0,
     zoom: Math.min(300, Math.max(50, number(value?.zoom) || 100))
   };
 }
@@ -59,6 +62,10 @@ export function createReadingPositions() {
     if (ready) {
       position.top = content.scrollTop;
       position.left = content.scrollLeft;
+      const list = content.querySelector("formicand-lines");
+      const spot = list?.count ? list.at(content.getBoundingClientRect().top) : undefined;
+      position.line = spot?.index;
+      position.shift = spot?.shift ?? 0;
       const child = inner(content);
       if (child) {
         position.x = child.scrollLeft;
@@ -95,6 +102,11 @@ export function createReadingPositions() {
       const child = inner(content);
       if (child) child.scrollTo(position.x, position.y);
       content.scrollTo(position.left, position.top);
+      if (position.line === undefined) return;
+      const row = content.querySelector("formicand-lines")?.reveal(position.line);
+      if (row)
+        content.scrollTop +=
+          row.getBoundingClientRect().top - content.getBoundingClientRect().top + position.shift;
     };
   }
   return { file, mount, leave, track };

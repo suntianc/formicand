@@ -8,7 +8,6 @@ export function createDrawerInteractions(actions) {
     else actions.selectChange(path, drawer);
   }
   const clicks = {
-    "line-page": (node, ctx, drawer) => actions.changeLinePage(Number(node.dataset.linePage), drawer),
     "drawer-tab": (node) => actions.showTab(node.dataset.drawerTab),
     "close-tab": (node) => actions.closeTab(node.dataset.closeTab),
     "change-select": (node, ctx, drawer) => pick(node.dataset.changeSelect, drawer),

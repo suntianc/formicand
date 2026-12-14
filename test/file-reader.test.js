@@ -44,13 +44,16 @@ test("CSV and TSV preserve empty fields, escaped quotes, quoted line breaks and 
     assert.equal(parseTable(malformed, ",").invalid, true);
 });
 
-test("table preview escapes markup, pages rows and caps the number of visible cells", () => {
+test("table preview escapes markup, draws the first rows at once and caps the number of visible cells", () => {
   const table = previewTable({ content: "a,b\n" + "<img>,&\n".repeat(101) }, "CSV");
-  const last = renderTable(table, 1);
-  assert.doesNotMatch(last, /<img>/);
-  assert.match(last, /&lt;img&gt;/);
-  assert.match(last, /&amp;/);
-  assert.equal(last.match(/<tr>/g).length, 2);
+  const html = renderTable(table);
+  assert.doesNotMatch(html, /<img>/);
+  assert.match(html, /&lt;img&gt;/);
+  assert.match(html, /&amp;/);
+  // One scroll, no pages: the header, the first 100 rows, and a chunk drawn when it nears the view.
+  assert.doesNotMatch(html, /data-line-page|上一页/);
+  assert.equal(html.match(/<tr>/g).length, 1 + 100 + 1);
+  assert.match(html, /<tbody data-chunk="100" data-pending style="--rows:1">/);
   const wide = parseTable("a,b\n" + ",".repeat(128), ",");
   assert.equal(wide.limited, true);
   assert.deepEqual(wide.rows, [["a", "b"]]);
