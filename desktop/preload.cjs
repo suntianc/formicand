@@ -293,6 +293,15 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   applyUpdate: () => ipcRenderer.invoke("formicand:apply-update"),
   setUpdatePreferences: (input) => ipcRenderer.invoke("formicand:update-preferences", input),
   openUpdatePage: (page) => ipcRenderer.invoke("formicand:open-update-page", page),
+  // Whether the backend was left running by another build, and the restart that replaces it.
+  backendVersion: () => ipcRenderer.invoke("formicand:backend-version"),
+  restartBackend: () => ipcRenderer.invoke("formicand:restart-backend"),
+  onBackendVersion: (handler) => {
+    if (typeof handler !== "function") return () => {};
+    const listener = (_event, value) => handler(value);
+    ipcRenderer.on("formicand:backend-version", listener);
+    return () => ipcRenderer.removeListener("formicand:backend-version", listener);
+  },
   onUpdateStatus: (handler) => {
     if (typeof handler !== "function") return () => {};
     const listener = (_event, value) => handler(value);

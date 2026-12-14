@@ -46,6 +46,10 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   let blockedUntil = 0;
   let tasksRunning = false;
   let noticeShown = false;
+  // The backend was left running by another build; restarting it is offered until it is replaced.
+  let backendOutdated = false;
+  let backendRestarting = false;
+  let backendFailure = "";
   let rate;
   // Bars closed with × stay closed until the next start; a skipped release stays skipped.
   const dismissed = new Set();
@@ -244,6 +248,29 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
         button("retry", ui("重试"), "primary", retryHeld());
       return { key, dismiss: key, html: bar(key, "error", ui`${label()} 更新失败`, actions) };
     }
+    if (backendOutdated) {
+      const key = "backend-outdated";
+      if (backendRestarting)
+        return { key, html: bar(key, "backend", ui("正在重启后台服务…"), spinner, false) };
+      if (!dismissed.has(key)) {
+        const title =
+          backendFailure ||
+          (waitingForTasks()
+            ? ui("有任务在运行，结束后再重启")
+            : ui("后台服务还是旧版本，重启后才能用新功能"));
+        return {
+          key,
+          dismiss: key,
+          html: bar(
+            key,
+            "backend",
+            title,
+            button("later", ui("稍后")) + button("restart-backend", ui("重启服务"), "primary", tasksRunning),
+            false
+          )
+        };
+      }
+    }
     if (prepared() && state.phase !== "error") {
       const key = `ready:${target()}`;
       if (dismissed.has(key)) return { key: "" };
@@ -282,7 +309,7 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   function render() {
     if (disposed) return;
     sample();
-    tasksRunning = prepared() && runningTasks() > 0;
+    tasksRunning = (prepared() || backendOutdated) && runningTasks() > 0;
     noticeShown = Date.now() < blockedUntil;
     lockEditors(finished() || Boolean(state.applying) || (source() && downloading()));
     const version = about.querySelector("[data-update-version]");
@@ -367,6 +394,24 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
         render();
       }
     },
+    "restart-backend": async () => {
+      if (tasksRunning || backendRestarting) return;
+      blockedUntil = 0;
+      backendFailure = "";
+      backendRestarting = true;
+      render();
+      try {
+        // A restart that goes through reloads this page; only a refusal or a failure comes back.
+        const value = await desktop.restartBackend();
+        if (value?.blocked === true) blockedUntil = Date.now() + 15_000;
+        backendOutdated = value?.outdated === true;
+      } catch (failure) {
+        backendFailure = failure?.message || ui("后台服务没能重启，请退出 Formicand 后重新打开");
+      } finally {
+        backendRestarting = false;
+        render();
+      }
+    },
     retry: () => (prepared() ? actions.restart() : target() ? download() : runCheck()),
     skip: () => setPreferences({ skipped: target() }),
     unskip: () => setPreferences({ skipped: null }),
@@ -405,9 +450,18 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
   panel.addEventListener("click", preventClose, true);
   window.addEventListener("keydown", preventClose, true);
   const unsubscribe = desktop.onUpdateStatus?.(reflect);
+  const showBackendVersion = (value) => {
+    backendOutdated = value?.outdated === true;
+    render();
+  };
+  const unsubscribeBackend = desktop.onBackendVersion?.(showBackendVersion);
+  void desktop
+    .backendVersion?.()
+    .then(showBackendVersion)
+    .catch((failure) => console.warn("无法读取后台服务版本", failure));
   // Task states live in the page, not in update status: recheck them while a restart is offered.
   const watchTasks = setInterval(() => {
-    if (!prepared()) return;
+    if (!prepared() && !backendOutdated) return;
     const running = runningTasks() > 0;
     const notice = Date.now() < blockedUntil;
     if (running !== tasksRunning || notice !== noticeShown) render();
@@ -429,6 +483,7 @@ export function installDesktopUpdates({ host, runningTasks = () => 0 } = {}) {
       disposed = true;
       clearInterval(watchTasks);
       unsubscribe?.();
+      unsubscribeBackend?.();
       window.removeEventListener("keydown", preventClose, true);
       panel.removeEventListener("click", preventClose, true);
       lockEditors(false);

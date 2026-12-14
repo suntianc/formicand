@@ -59,7 +59,7 @@ const { createComposerDraftStore } = require("./composer-drafts.cjs");
 const { createUiPreferenceStore } = require("./ui-preferences.cjs");
 const { installEditContextMenu } = require("./edit-context-menu.cjs");
 const { connectRenderer } = require("./renderer-connection.cjs");
-const { connectBackend } = require("./backend.cjs");
+const { connectBackend, replaceOutdatedBackend } = require("./backend.cjs");
 const { createStartupTrace, launchWithFeedback, showStartupView } = require("./startup-feedback.cjs");
 const { createBackendAuthorization } = require("./backend-authorization.cjs");
 const { createSettingsTargetGuard } = require("./settings-target.cjs");
@@ -121,6 +121,8 @@ let rendererTrace;
 let updateHandedOver = false;
 // Windows put away once the install no longer needs the page; a failed install shows them again.
 let updateHidden = [];
+// The page talks to a backend left running by another build: it offers a restart.
+let backendOutdated = false;
 function revealUpdateHidden() {
   for (const window of updateHidden) if (!window.isDestroyed()) window.show();
   updateHidden = [];
@@ -176,6 +178,10 @@ async function stopSelectedExecutionHost(previous) {
   computerTargets.invalidateStopped(previous.backendId, previous.pid);
   return result;
 }
+function reportBackendVersion(outdated) {
+  backendOutdated = outdated;
+  mainWindow?.webContents.send("formicand:backend-version", { outdated });
+}
 async function launchBackend({ computerTransitionHeld = false, trace, window = mainWindow } = {}) {
   if (!computerTransitionHeld) await computerTargets.beginSwitch({ waitForNavigationRelease: true });
   try {
@@ -183,6 +189,14 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
     // quits, so there is no child exit to report and no shutdown here.
     trace?.mark("backend_connect");
     backend = await connectBackend(paths, undefined, process.execPath, trace);
+    if (backend.outdated)
+      backend = await replaceOutdatedBackend(backend, {
+        stop: stopSelectedExecutionHost,
+        reconnect: () => {
+          trace?.mark("outdated_backend_replaced");
+          return connectBackend(paths, undefined, process.execPath, trace);
+        }
+      });
     if (closing || quitting || window !== mainWindow) return;
     if (!backendAuthorization)
       backendAuthorization = createBackendAuthorization({
@@ -206,6 +220,7 @@ async function launchBackend({ computerTransitionHeld = false, trace, window = m
       selectedRoot = paths.userData;
       selectedBackend = await backendAuthorization.select(selectedRoot);
     }
+    reportBackendVersion(backend.outdated && selectedBackend.backendId === backend.backendId);
     const target = await computerTargets.activate(
       selectedRoot || paths.userData,
       backendAuthorization.computerBackend(selectedBackend)
@@ -493,6 +508,32 @@ ipcMain.handle("formicand:notify", async (event, value) => {
 ipcMain.handle("formicand:attention", async (event, value) => {
   trust(event);
   return attentionBadge.show(value);
+});
+ipcMain.handle("formicand:backend-version", (event) => {
+  trust(event);
+  return { outdated: backendOutdated };
+});
+// The page's restart of an outdated backend: saved and idle first, as an update is.
+ipcMain.handle("formicand:restart-backend", async (event) => {
+  trust(event);
+  if (closing || quitting || restarting) throw new Error("应用正在关闭或重启，请稍后重试");
+  if (!backendOutdated || !backend) return { outdated: false };
+  restarting = true;
+  try {
+    await computerTargets.beginSwitch();
+    try {
+      await prepareDesktopChange({ backend, documents, action: "重启本地服务" });
+    } catch (error) {
+      if (error.code === "tasks_running") return { outdated: true, blocked: true };
+      throw error;
+    }
+    await stopSelectedExecutionHost(backend);
+    await launchBackend({ computerTransitionHeld: true });
+    return { outdated: backendOutdated };
+  } finally {
+    computerTargets.endSwitch();
+    restarting = false;
+  }
 });
 ipcMain.handle("formicand:choose-backend", async (event) => {
   trust(event);

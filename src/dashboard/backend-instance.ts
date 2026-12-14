@@ -23,6 +23,8 @@ export interface BackendIdentity {
 
 export interface BackendInstance extends BackendIdentity {
   claimDigest?: string;
+  /** The build the serving code came from (`dist/src/build.json`); absent before builds were named. */
+  build?: string;
   pid: number;
   port: number;
   url: string;
@@ -96,6 +98,23 @@ function starting(value: unknown): BackendStarting | undefined {
   return { version: 1, token: record.token, pid: record.pid!, startedAt: record.startedAt };
 }
 
+function buildName(value: unknown): value is string {
+  return typeof value === "string" && /^[\w.-]{1,100}$/.test(value);
+}
+
+/** The build this code came from, or undefined when it was compiled without a name. */
+export async function codeBuild(): Promise<string | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(new URL("../build.json", import.meta.url), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const { build } = JSON.parse(raw) as { build?: unknown };
+  return buildName(build) ? build : undefined;
+}
+
 function instance(value: unknown): BackendInstance | undefined {
   const base = identity(value);
   if (!base) return undefined;
@@ -111,6 +130,7 @@ function instance(value: unknown): BackendInstance | undefined {
     ...(typeof record.claimDigest === "string" && /^[a-f0-9]{64}$/.test(record.claimDigest)
       ? { claimDigest: record.claimDigest }
       : {}),
+    ...(buildName(record.build) ? { build: record.build } : {}),
     pid: record.pid!,
     port: record.port!,
     url: record.url,
