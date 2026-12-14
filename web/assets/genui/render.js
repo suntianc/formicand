@@ -10,6 +10,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reducedMotion } from "../ui/motion.js";
 import { element, fallback } from "./fallback.js";
+import { buildFlow } from "./flow.js";
 import {
   COLOR_NAMES,
   FORBIDDEN,
@@ -887,6 +888,9 @@ export async function renderUi(
         el.append(scroll);
         break;
       }
+      case "flow":
+        buildFlow(el, node, path, { fail, exprSignal, template, watch, build, buildList, cleanup });
+        break;
       case "chart": {
         if (!node.spec || typeof node.spec !== "object" || Array.isArray(node.spec))
           fail(`${path}.spec`, "必须是 Vega-Lite 对象");

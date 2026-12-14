@@ -1,0 +1,52 @@
+{
+  "body": [
+    {
+      "type": "card",
+      "title": "合并前检查",
+      "children": [
+        {
+          "type": "flow",
+          "direction": "right",
+          "nodes": [
+            { "id": "pull", "label": "拉取分支", "detail": "3 秒", "state": "done" },
+            { "id": "unit", "label": "单元测试", "detail": "386 项通过", "state": "done" },
+            {
+              "id": "e2e",
+              "label": "浏览器测试",
+              "detail": "2 项失败",
+              "state": "error",
+              "fields": [
+                { "label": "收起栏浮在预览面板内", "value": "file-reader:333" },
+                { "label": "长文件跳到第 501 行", "value": "file-preview:118" }
+              ],
+              "actions": [{ "label": "只重跑这两项", "send": "只重跑失败的两项浏览器测试。" }]
+            },
+            { "id": "lint", "label": "静态检查", "detail": "没有问题", "state": "done" },
+            { "id": "sum", "label": "汇总结果", "state": "todo" },
+            { "id": "merge", "label": "合入 main", "state": "todo" }
+          ],
+          "edges": [
+            { "from": "pull", "to": "unit" },
+            { "from": "pull", "to": "e2e" },
+            { "from": "pull", "to": "lint" },
+            { "from": "unit", "to": "sum" },
+            { "from": "e2e", "to": "sum" },
+            { "from": "lint", "to": "sum" },
+            { "from": "sum", "to": "merge" }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "让 Queen 修复",
+              "send": "先修好这两项失败的浏览器测试，再跑一遍检查。"
+            },
+            { "type": "button", "label": "先不合入", "send": "先不合入，失败项我自己看。" }
+          ]
+        }
+      ]
+    }
+  ]
+}

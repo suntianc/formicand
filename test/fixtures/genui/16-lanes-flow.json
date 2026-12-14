@@ -1,0 +1,30 @@
+{
+  "body": [
+    {
+      "type": "card",
+      "title": "设置页导出",
+      "children": [
+        {
+          "type": "flow",
+          "lanes": ["你", "Queen", "Formicand"],
+          "nodes": [
+            { "label": "提出需求", "detail": "设置页加导出", "lane": "你", "state": "done" },
+            { "label": "拆成任务", "detail": "3 个任务", "lane": "Queen", "state": "done" },
+            { "label": "执行任务", "detail": "3 / 3 完成", "lane": "Formicand", "state": "done" },
+            { "label": "检查结果", "detail": "改了 6 个文件", "lane": "Queen", "state": "done" },
+            { "label": "确认改动", "detail": "等你确认", "lane": "你", "state": "wait" },
+            { "label": "合入 main", "lane": "Formicand", "state": "todo" }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            { "type": "button", "label": "确认合入", "send": "确认，合入 main。" },
+            { "type": "button", "label": "看改动", "send": "把这 6 个文件的改动列给我看。" },
+            { "type": "button", "label": "还要改", "send": "先别合入，我还要改。" }
+          ]
+        }
+      ]
+    }
+  ]
+}

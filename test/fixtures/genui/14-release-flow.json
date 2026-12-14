@@ -1,0 +1,44 @@
+{
+  "body": [
+    {
+      "type": "card",
+      "title": "发布 beta.2",
+      "children": [
+        {
+          "type": "flow",
+          "nodes": [
+            { "id": "start", "label": "开始", "shape": "terminal" },
+            { "id": "test", "label": "跑测试", "detail": "386 项通过 · 4 分 02 秒", "state": "done" },
+            { "id": "ok", "label": "全部通过？", "shape": "decision", "state": "done" },
+            { "id": "pack", "label": "打包", "detail": "2 分 14 秒", "state": "done" },
+            {
+              "id": "sign",
+              "label": "签名",
+              "detail": "签名中 · 38 秒",
+              "state": "current",
+              "fields": [
+                { "label": "证书", "value": "Formicand Release" },
+                { "label": "应用", "value": "已签 1 个，共 2 个" },
+                { "label": "已用", "value": "38 秒" }
+              ],
+              "actions": [{ "label": "看日志", "send": "把签名的日志发给我看看。" }]
+            },
+            { "id": "upload", "label": "上传草稿", "state": "todo" },
+            { "id": "end", "label": "草稿就绪", "shape": "terminal" },
+            { "id": "fix", "label": "修复失败项", "state": "skip" }
+          ],
+          "edges": [
+            { "from": "start", "to": "test" },
+            { "from": "test", "to": "ok" },
+            { "from": "ok", "to": "pack", "label": "是" },
+            { "from": "pack", "to": "sign" },
+            { "from": "sign", "to": "upload" },
+            { "from": "upload", "to": "end" },
+            { "from": "ok", "to": "fix", "label": "否" },
+            { "from": "fix", "to": "test" }
+          ]
+        }
+      ]
+    }
+  ]
+}
