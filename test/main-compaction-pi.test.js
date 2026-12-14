@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { HumanRequestStore } from "../dist/src/runtime/human.js";
@@ -18,6 +18,14 @@ const lastTool = (body) =>
     providerText({ messages: [body.messages.findLast((message) => message.role === "tool")] })
   );
 const notice = "Context capacity: about ";
+/** The steps of window changes Main recorded in its Run's ledger, for the conversation to show. */
+const windowSteps = async (fixture) =>
+  (await readFile(join(fixture.workspace, fixture.taskId, "runs", fixture.runId, "run_events.jsonl"), "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((event) => event.type.startsWith("main.window_"))
+    .map((event) => `${event.type.slice("main.window_".length)}:${event.payload.reason}`);
 const handoff = "Context window handoff";
 
 test(
@@ -96,6 +104,8 @@ test(
     assert.equal(windows.length, 1);
     assert.equal(windows[0].details.reason, "threshold");
     assert.equal(windows[0].fromHook, true);
+    // A change at the threshold shows in the conversation like one asked for.
+    assert.deepEqual(await windowSteps(fixture), ["started:threshold", "finished:threshold"]);
     assert.ok(windows[0].summary.length <= 60_000);
     // The model summarized the window it was leaving, from its conversation, without tools.
     assert.equal(fixture.summaries.length, 1);
@@ -144,6 +154,11 @@ for (const role of ["main", "executor"]) {
       const window = entries.find((entry) => entry.type === "compaction");
       assert.equal(window.details.reason, "manual");
       assert.equal(fixture.requests.length, 4);
+      // Main's own request waits for its turn's step; a Subagent's changes are not shown.
+      assert.deepEqual(
+        await windowSteps(fixture),
+        role === "main" ? ["requested:manual", "started:manual", "finished:manual"] : []
+      );
     }
   );
 }
@@ -197,6 +212,7 @@ for (const hugeFirst of [true, false]) {
       const entries = await fixture.history();
       const window = entries.find((entry) => entry.type === "compaction");
       assert.equal(window.details.reason, "overflow");
+      assert.deepEqual(await windowSteps(fixture), ["started:overflow", "finished:overflow"]);
       assert.equal(window.firstKeptEntryId, window.id, "emergency has no retained original tail");
       assert.ok(window.summary.length <= 6_000);
       assert.equal(fixture.summaries.length, 0, "an overflow handoff asks for no summary");

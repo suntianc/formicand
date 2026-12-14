@@ -144,7 +144,9 @@ export async function readTaskRuntimeEvents(
         (event) =>
           ["user.interjected", "user.message_promoted", "user.message_cancelled", "inbox.consumed"].includes(
             event.type
-          ) || /^main\.run_(completed|failed|waiting|cancelled|stopped)$/.test(event.type)
+          ) ||
+          /^main\.run_(completed|failed|waiting|cancelled|stopped)$/.test(event.type) ||
+          /^main\.window_(requested|started|finished|failed)$/.test(event.type)
       );
       // Edit discovery uses runtime records only to establish membership of a Run.
       // Any saved ledger entry already establishes that same membership.

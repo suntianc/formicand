@@ -11,6 +11,7 @@ import { createMenu } from "../ui/menu.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { agentAvatar } from "../agent-names.js";
 import { formatRunDuration } from "../run-overview.js";
+import { selectedWindowProgress } from "../context-window-progress.js";
 
 /** Project navigation, directory settings and creation do not mutate conversation drafts. */
 export function createProjectController({
@@ -105,8 +106,10 @@ export function createProjectController({
   };
   // The slot left of the title holds one state, a waiting question before
   // running work; a result not yet seen is a dot at the row's right end.
+  const changingWindow = (task) =>
+    task.taskId === state.selected && selectedWindowProgress(state)?.kind === "compacting";
   const taskLabel = (task) =>
-    `${task.pendingQuestion ? `<span class="conversation-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : task.status === "running" ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}<span class="conversation-item-title"><span class="conversation-title-text">${esc(conversationTitle(task))}</span></span>${isUnread(task.taskId) ? ui('<span class="conversation-unread" role="img" aria-label="未读"></span>') : ""}`;
+    `${task.pendingQuestion ? `<span class="conversation-question" role="img" aria-label="${esc(ui("有待回答的问题"))}"></span>` : task.status === "running" || changingWindow(task) ? `<formicand-spinner class="conversation-activity" data-state="running" role="img" aria-label="${esc(ui("运行中"))}"></formicand-spinner>` : ""}<span class="conversation-item-title"><span class="conversation-title-text">${esc(conversationTitle(task))}</span></span>${isUnread(task.taskId) ? ui('<span class="conversation-unread" role="img" aria-label="未读"></span>') : ""}`;
   const taskRow = (task) => {
     const id = esc(task.taskId),
       agents = subagentsOf(task),

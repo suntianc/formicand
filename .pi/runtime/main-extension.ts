@@ -101,22 +101,48 @@ export async function registerMainExtension(pi: ExtensionAPI) {
   // A stable task id gives the Main Run a stable Inbox across Pi restarts.
   // Override either value when deliberately starting a fresh run.
   const mainRunId = process.env.FORMICAND_RUN_ID ?? `main-${taskId}`;
-  const windows = registerContextWindows(pi, {
-    workspaceRoot,
-    taskId,
-    runId: mainRunId,
-    ...(dashboardUrl && process.env.FORMICAND_API_TOKEN
-      ? {
-          readDevelopment: async (signal) => {
-            const response = await createProjectDevelopmentClient({ dashboardUrl, taskId })(
-              { action: "context_handoff" },
-              signal
-            );
-            return response.development as WindowDevelopment | undefined;
+  // Each step of a window change goes to the Run's ledger, in order, so the
+  // conversation can show it while it runs (web/assets/context-window-progress.js).
+  const runLedger = new JsonlEventStore(join(workspaceRoot, taskId, "runs", mainRunId, "run_events.jsonl"));
+  let windowSteps = Promise.resolve();
+  const windows = registerContextWindows(
+    pi,
+    {
+      workspaceRoot,
+      taskId,
+      runId: mainRunId,
+      ...(dashboardUrl && process.env.FORMICAND_API_TOKEN
+        ? {
+            readDevelopment: async (signal) => {
+              const response = await createProjectDevelopmentClient({ dashboardUrl, taskId })(
+                { action: "context_handoff" },
+                signal
+              );
+              return response.development as WindowDevelopment | undefined;
+            }
           }
-        }
-      : {})
-  });
+        : {})
+    },
+    {
+      onProgress: ({ phase, ...payload }) => {
+        const event = {
+          eventId: `window-${randomUUID()}`,
+          type: `main.window_${phase}`,
+          taskId,
+          runId: mainRunId,
+          agentId: "main",
+          occurredAt: new Date().toISOString(),
+          payload: "error" in payload ? { ...payload, error: payload.error.slice(0, 500) } : payload
+        };
+        // Showing the change is not the change: a ledger that cannot be written is logged and passed by.
+        windowSteps = windowSteps
+          .then(() => runLedger.append(event))
+          .catch((error: unknown) => {
+            console.error(`[Formicand] Window progress was not recorded: ${errorMessage(error)}`);
+          });
+      }
+    }
+  );
   const taskWorkspace = resolve(workspaceRoot, taskId);
   const projectDirectory = resolve(process.env.FORMICAND_PROJECT_DIR ?? process.cwd());
   const harnessRoot = process.env.FORMICAND_HARNESS_ROOT ?? process.cwd();

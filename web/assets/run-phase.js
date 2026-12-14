@@ -41,11 +41,14 @@ function openTool(events = []) {
  *   retrying  the model connection failed and is being retried
  *   pausing   a pause was asked for and Main has not reached a step boundary
  *   paused    the round is paused
+ *   compacting  the conversation is moving to a new context window
  *
+ * `windowChange` is where a window change stands (context-window-progress.js): one
+ * waiting for the step in flight marks the working state `windowQueued`.
  * What exactly is happening (the thought, the file, the attempt) is the
  * transcript's to say; this names only which of these the round is in.
  */
-export function runPhase({ task, detail, agents = [] }) {
+export function runPhase({ task, detail, agents = [], windowChange }) {
   if (!task) return undefined;
   const own = detail?.task?.taskId === task.taskId ? detail : undefined;
   const active = Boolean(own?.runtime?.active);
@@ -58,6 +61,9 @@ export function runPhase({ task, detail, agents = [] }) {
   const working = Math.max(live.length, progressed);
   if (task.status === "paused" && !active)
     return { kind: "paused", agents: working, names: live.map((agent) => agent.name || agent.agentId) };
+  if (windowChange?.kind === "compacting")
+    return { kind: "compacting", agents: working, startedAt: windowChange.startedAt, active };
+  const queued = windowChange?.kind === "queued" ? { windowQueued: true } : {};
   if (waitingForReply(own, working)) return { kind: "asking", agents: working };
   const parked = Boolean(own?.parked && ["running", "waiting"].includes(task.status));
   if (!active && !working && !parked) return undefined;
@@ -68,6 +74,6 @@ export function runPhase({ task, detail, agents = [] }) {
   // count of working Subagents reaches the page.
   if (parked) return { kind: "waiting", agents: working, parked: true };
   const waitingTool = active && WAITING_TOOLS.has(openTool(own?.runtimeEvents));
-  if ((working && !active) || waitingTool) return { kind: "waiting", agents: working };
-  return active ? { kind: "working", agents: working } : undefined;
+  if ((working && !active) || waitingTool) return { kind: "waiting", agents: working, ...queued };
+  return active ? { kind: "working", agents: working, ...queued } : undefined;
 }

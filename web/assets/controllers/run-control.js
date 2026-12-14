@@ -1,13 +1,16 @@
 import { formatRunDuration, runElapsed } from "../run-overview.js";
 import { requestErrorMessage } from "../request-error.js";
 import { runPhase } from "../run-phase.js";
+import { selectedWindowProgress } from "../context-window-progress.js";
 import { ui } from "../ui/language.js";
 
 /**
  * The status line above the composer.
  *
  * It names only the round's coarse state and how long it has run: Main 工作中,
- * Main 在等子助手 · N 个在工作, Main 在问你, 模型重连中, 已暂停. What exactly
+ * Main 在等子助手 · N 个在工作, Main 在问你, 模型重连中, 已暂停, 正在换窗口
+ * (timed from the change's start; a change waiting for the step in flight
+ * adds 这一步做完就换窗口 to the working line). What exactly
  * is happening is the transcript's to say. It disappears when nothing runs.
  * With a question or queued messages it is the first row of the tray they
  * share on the composer's top edge.
@@ -49,7 +52,8 @@ export function createRunControl({
     runPhase({
       task: selectedTask(),
       detail: state.detail,
-      agents: state.tasks.find((task) => task.taskId === state.selected)?.activity?.agents || []
+      agents: state.tasks.find((task) => task.taskId === state.selected)?.activity?.agents || [],
+      windowChange: selectedWindowProgress(state)
     });
 
   const stopTicker = () => {
@@ -61,9 +65,11 @@ export function createRunControl({
     if (ticker !== undefined) return;
     ticker = setInterval(renderTime, 1000);
   };
+  let compactingSince;
   function renderTime() {
     if (!root || root.hidden) return;
-    const elapsed = runElapsed(state.detail?.statistics);
+    const elapsed =
+      compactingSince === undefined ? runElapsed(state.detail?.statistics) : Date.now() - compactingSince;
     time.textContent = Number.isFinite(elapsed) ? `· ${formatRunDuration(elapsed)}` : "";
   }
 
@@ -112,6 +118,7 @@ export function createRunControl({
           : ui("Main 在等子助手"),
     asking: () => ui("Main 等你回答"),
     retrying: () => ui("模型重连中"),
+    compacting: () => ui("正在换窗口"),
     // Main paused its Subagents before itself; the line says so by name.
     paused: (current) =>
       current.names?.length ? ui`已暂停 · ${current.names.join(ui("、"))} 也已暂停` : ui("已暂停")
@@ -125,9 +132,11 @@ export function createRunControl({
       root.hidden = true;
       delete root.dataset.state;
       root.removeAttribute("data-run-paused");
+      compactingSince = undefined;
       stopTicker();
       return;
     }
+    compactingSince = current.kind === "compacting" ? current.startedAt : undefined;
     const paused = current.kind === "paused";
     root.hidden = false;
     root.dataset.state = current.kind;
@@ -141,8 +150,10 @@ export function createRunControl({
     stopButton.disabled = stopping;
     stopButton.setAttribute("aria-busy", String(stopping));
     label.textContent = name;
-    detail.hidden = true;
-    root.setAttribute("aria-label", name);
+    const queued = current.windowQueued && !stopping ? ui("这一步做完就换窗口") : "";
+    detail.textContent = queued ? `· ${queued}` : "";
+    detail.hidden = !queued;
+    root.setAttribute("aria-label", queued ? `${name} · ${queued}` : name);
     renderTime();
     if (paused) stopTicker();
     else startTicker();
@@ -159,13 +170,16 @@ export function createRunControl({
     const resting = current.parked && !state.detail.runtime.active && !current.agents;
     const question = state.detail?.humanRequests?.some((item) => item.status === "pending");
     const stopLabel = question ? ui("停止本轮") : ui("停止");
-    stopButton.hidden = Boolean(resting && !question);
+    // A change made between turns has no turn to stop or pause.
+    const between = current.kind === "compacting" && !current.active;
+    stopButton.hidden = Boolean((resting && !question) || between);
     stopButton.classList.toggle("is-hint", !waiting && !question);
     stopButton.querySelector("[data-run-stop-key]").hidden = waiting || question;
     stopButton.querySelector("span").textContent = stopLabel;
     stopButton.setAttribute("aria-label", stopLabel);
     stopButton.title = stopLabel;
-    pauseButton.hidden = current.kind === "asking" || (resting && !state.detail.runtime.mainRunning);
+    pauseButton.hidden =
+      current.kind === "asking" || between || (resting && !state.detail.runtime.mainRunning);
     const pausing = current.kind === "pausing";
     const busy = pausingTasks.has(state.selected);
     pauseButton.setAttribute("aria-busy", String(busy));
@@ -202,7 +216,7 @@ export function createRunControl({
       !root.getClientRects().length ||
       stopButton.disabled ||
       stopButton.hidden ||
-      !["working", "retrying", "waiting", "pausing"].includes(kind)
+      !["working", "retrying", "waiting", "pausing", "compacting"].includes(kind)
     )
       return;
     if (

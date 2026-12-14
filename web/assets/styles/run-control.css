@@ -45,7 +45,7 @@ html[data-theme] .composer-tray .run-control {
   border-radius: 50%;
   background: var(--color-accent);
 }
-.run-control[data-state="working"] .run-control-dot {
+.run-control:is([data-state="working"], [data-state="compacting"]) .run-control-dot {
   display: none;
 }
 html[data-theme]
@@ -87,6 +87,13 @@ html[data-theme] .run-control[data-state="waiting"] .run-control-dot {
   white-space: nowrap;
   color: var(--color-text-2);
   font-weight: 500;
+}
+.run-control-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .run-control-detail[hidden] {
   display: none;
