@@ -72,6 +72,7 @@ test("a file a reply names opens from the project folder, previews on a ⌘ clic
     // and a double click restores the default.
     const edge = drawer.locator(".artifact-drawer-resizer");
     const wide = (await drawer.boundingBox()).width;
+    const max = (await page.locator("#work-entry").boundingBox()).width - 408;
     const grip = await edge.boundingBox();
     await page.mouse.move(grip.x + grip.width / 2, grip.y + 200);
     await page.mouse.down();
@@ -79,13 +80,14 @@ test("a file a reply names opens from the project folder, previews on a ⌘ clic
     await page.mouse.up();
     await expect
       .poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0))
-      .toBe(Math.round(wide + 200));
+      .toBe(Math.round(Math.min(max, wide + 200)));
     await drawer.locator("[data-close-drawer]").click();
     await answer.locator("button.file-chip", { hasText: "HazardQuery.kt" }).click();
     await expect(drawer).toBeVisible();
     await expect
       .poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0))
-      .toBe(Math.round(wide + 200));
+      .toBe(Math.round(Math.min(max, wide + 200)));
+    expect((await page.locator(".chat-body").boundingBox()).width).toBeGreaterThanOrEqual(400);
     await edge.dblclick();
     await expect
       .poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0))

@@ -4,10 +4,16 @@ import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 const motion = (page) =>
   page.evaluate(() => {
     const style = (selector) => getComputedStyle(document.querySelector(selector));
+    const drawer = document.createElement("div");
+    drawer.className = "ui-drawer";
+    document.body.append(drawer);
+    const drawerAnimation = getComputedStyle(drawer).animationName;
+    drawer.remove();
     return {
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
       panelAnimation: style(".agent-pane").animationName,
-      drawerAnimation: style(".artifact-drawer").animationName,
+      drawerAnimation,
+      readerAnimation: style(".artifact-drawer").animationName,
       listAnimation: style(".project-list").animationName,
       panelTransform: style(".agent-pane").transform,
       drawerTransform: style(".artifact-drawer").transform
@@ -39,9 +45,10 @@ test("reduced motion stops every rendered animation while keeping opacity transi
 
     const normal = await motion(page);
     expect(normal.reduced).toBe(false);
-    // The side panel is a layout column with no entrance of its own (#22);
+    // Both the progress and file panels occupy columns without an entrance of their own.
     // other panels (.ui-panel) still use the entrance keyframes checked below.
     expect(normal.panelAnimation).toBe("none");
+    expect(normal.readerAnimation).toBe("none");
     expect(normal.drawerAnimation).toBe("formicand-drawer-in");
     expect(normal.listAnimation).toBe("formicand-list-in");
     expect(await keyframes(page, "formicand-panel-in")).toEqual(["0%", "100%"]);
@@ -65,6 +72,7 @@ test("reduced motion stops every rendered animation while keeping opacity transi
 
     const reduced = await motion(page);
     expect(reduced.panelAnimation).toBe("none");
+    expect(reduced.readerAnimation).toBe("none");
     expect(reduced.drawerAnimation).toBe("none");
     expect(reduced.listAnimation).toBe("none");
     expect(reduced.panelTransform).toBe("none");

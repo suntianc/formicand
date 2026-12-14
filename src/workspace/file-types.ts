@@ -56,6 +56,8 @@ const PLAIN_TEXT = new Set([
   ".cpp",
   ".java",
   ".ipynb",
+  ".mmd",
+  ".mermaid",
   ".env"
 ]);
 const PLAIN_TEXT_NAMES = new Set(["Dockerfile", "Makefile", "LICENSE", ".gitignore", ".env"]);

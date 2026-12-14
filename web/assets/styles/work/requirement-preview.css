@@ -1,23 +1,21 @@
 /* ---- side preview --------------------------------------------------------- */
 
 html[data-theme] .artifact-drawer {
-  position: absolute;
-  z-index: 6;
-  top: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  inset: auto;
+  container: reader / inline-size;
+  flex: 0 0 auto;
   display: flex;
-  width: min(var(--preview-width, 540px), 100%);
+  width: clamp(420px, var(--preview-width, 60%), 100% - 408px);
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-  border: 1px solid var(--popover-edge);
-  border-radius: 18px;
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius-panel);
   color: var(--color-text);
-  background-color: var(--drawer-fill);
-  background-image: none;
-  box-shadow: var(--drawer-shadow);
+  background: var(--panel-fill) var(--panel-sheen);
+  box-shadow: var(--panel-shadow);
 }
 .artifact-drawer[hidden] {
   display: none;
@@ -195,6 +193,9 @@ html[data-theme] .artifact-drawer-head {
 }
 .drawer-tab > [data-drawer-tab] {
   height: 100%;
+  max-width: min(45cqw, 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 5px 4px 5px 10px;
   border: 0;
   color: inherit;
@@ -379,15 +380,6 @@ html[data-theme="dark"] .office-doc {
   background: var(--color-surface-3);
 }
 /* The candidate is a single list. Only the expanded file loads its diff. */
-#work-entry:has(> .artifact-drawer:not([hidden]))::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--color-veil);
-  z-index: 5;
-  border-radius: inherit;
-}
 .drawer-tabs[hidden] {
   display: none;
 }
@@ -582,9 +574,6 @@ html[data-theme] .artifact-drawer .artifact-markdown {
   color: var(--color-text);
 }
 
-/* Below the desktop layout the preview covers the work area instead of
-   docking beside it, the same trade the shared drawer made before this ticket;
-   the panel itself is the narrow-window problem #14 owns. */
 @media (max-width: 900px) {
   html[data-theme] .artifact-drawer {
     width: 100%;

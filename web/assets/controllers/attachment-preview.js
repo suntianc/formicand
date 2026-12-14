@@ -4,26 +4,14 @@ import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
 
 /** Local previews share the shell's keyboard and focus behavior. */
-export function installAttachmentPreview({ api, mediaUrl } = {}) {
-  /** Every request belongs to the page's bound backend; the fallback is same-origin. */
-  const readPreview =
-    api ||
-    (async (path, options) => {
-      const response = await fetch(path, options);
-      const preview = await response.json();
-      if (!response.ok) throw new Error(preview.error || ui("预览失败"));
-      return preview;
-    });
+export function installAttachmentPreview({ openUpload, mediaUrl }) {
   const panel = document.createElement("div");
   panel.className = "modal-overlay attachment-preview";
   panel.hidden = true;
-  panel.innerHTML = ui`<section class="attachment-preview-card" role="dialog" aria-modal="true" aria-labelledby="attachment-preview-title"><header><strong id="attachment-preview-title">附件预览</strong><a class="app-button is-secondary" data-preview-download download>下载原文件</a><button type="button" class="app-button is-icon" data-preview-close aria-label="关闭附件预览">${icon("close")}</button></header><div data-preview-content></div><footer data-preview-pages hidden></footer><div class="preview-tools" data-preview-tools role="toolbar" aria-label="图片查看"><button type="button" data-zoom="out" aria-label="缩小" title="缩小">${icon("zoom-out")}</button><button type="button" class="preview-zoom-level" data-zoom="fit" aria-label="适应窗口" title="适应窗口">100%</button><button type="button" data-zoom="in" aria-label="放大" title="放大">${icon("zoom-in")}</button><span class="preview-tools-divider" aria-hidden="true"></span><button type="button" data-preview-image-close aria-label="关闭图片预览" title="关闭">${icon("close")}</button></div></section>`;
+  panel.innerHTML = ui`<section class="attachment-preview-card" role="dialog" aria-modal="true" aria-labelledby="attachment-preview-title"><header><strong id="attachment-preview-title">附件预览</strong><a class="app-button is-secondary" data-preview-download download>下载原文件</a><button type="button" class="app-button is-icon" data-preview-close aria-label="关闭附件预览">${icon("close")}</button></header><div data-preview-content></div><div class="preview-tools" data-preview-tools role="toolbar" aria-label="图片查看"><button type="button" data-zoom="out" aria-label="缩小" title="缩小">${icon("zoom-out")}</button><button type="button" class="preview-zoom-level" data-zoom="fit" aria-label="适应窗口" title="适应窗口">100%</button><button type="button" data-zoom="in" aria-label="放大" title="放大">${icon("zoom-in")}</button><span class="preview-tools-divider" aria-hidden="true"></span><button type="button" data-preview-image-close aria-label="关闭图片预览" title="关闭">${icon("close")}</button></div></section>`;
   document.body.append(panel);
-  const body = panel.querySelector("[data-preview-content]"),
-    pages = panel.querySelector("[data-preview-pages]");
-  let request,
-    previewId,
-    sequence = 0;
+  const body = panel.querySelector("[data-preview-content]");
+  let sequence = 0;
   const viewer = createImageViewer(panel);
   const coversCaption = (kind) => kind === "image" || kind === "loading";
   function setKind(kind) {
@@ -50,7 +38,7 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
     animateCard: false,
     onClose() {
       sequence++;
-      request?.abort();
+      body.replaceChildren();
       setKind();
     }
   });
@@ -64,81 +52,15 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
       .querySelector("img")
       ?.addEventListener("error", () => showFailure(current, ui("图片预览失败")), { once: true });
   }
-  async function open(id, page = 1) {
-    request?.abort();
-    request = new AbortController();
-    const current = ++sequence;
-    const opening = panel.hidden || previewId !== id;
-    previewId = id;
-    // Until the file says what it is, the preview shows only a quiet line; an
-    // image then fills the screen on its own, anything else gets the card.
-    setKind("loading");
-    body.innerHTML = ui`<p class="attachment-preview-message" role="status">正在生成预览…</p>`;
-    pages.hidden = true;
-    const download = panel.querySelector("[data-preview-download]");
-    download.href = `/api/uploads/${encodeURIComponent(id)}`;
-    if (opening) {
-      panel.querySelector("#attachment-preview-title").textContent = ui("附件预览");
-      download.download = "";
-    }
-    modal.open();
-    try {
-      const preview = await readPreview(`/api/uploads/${encodeURIComponent(id)}/preview?page=${page}`, {
-        signal: request.signal
-      });
-      if (current !== sequence) return;
-      panel.querySelector("#attachment-preview-title").textContent = preview.file.name;
-      download.download = preview.file.name;
-      setKind(preview.file.kind === "image" ? "image" : "file");
-      if (preview.file.kind === "image") {
-        const source = `/api/uploads/${encodeURIComponent(id)}`;
-        body.innerHTML = mediaUrl
-          ? `<img alt="${esc(preview.file.name)}" draggable="false" />`
-          : `<img src="${source}" alt="${esc(preview.file.name)}" draggable="false" />`;
-        watchImage(current);
-        viewer.reset();
-        if (mediaUrl)
-          void mediaUrl(source)
-            .then((href) => {
-              if (current !== sequence) return;
-              const image = body.querySelector("img");
-              if (image) image.src = href;
-            })
-            .catch((error) => showFailure(current, error?.message || ui("图片预览失败")));
-      } else if (preview.image && preview.mimeType === "image/png")
-        body.innerHTML = `<img src="data:image/png;base64,${preview.image.replace(/[^A-Za-z0-9+/=]/g, "")}" alt="${esc(ui("页"))} ${page}" />`;
-      else if (preview.previewKind === "download")
-        body.innerHTML = ui`<p class="attachment-preview-message" role="status">${esc(
-          preview.notice || ui("此格式无法预览。")
-        )} <span>可下载原文件查看。</span></p>`;
-      else
-        body.innerHTML = `<pre>${esc(preview.content || ui("此文件没有可提取文字。请下载原文件查看。"))}</pre>${preview.truncated ? ui`<p class="preview-caption">只显示了开头部分，完整内容保留在原文件中。</p>` : ""}`;
-      if (preview.pages > 1) {
-        pages.hidden = false;
-        pages.innerHTML = ui`<button type="button" class="app-button is-secondary" data-previous-page ${page === 1 ? "disabled" : ""}>上一页</button><span>${page} / ${preview.pages}</span><button type="button" class="app-button is-secondary" data-next-page ${page === preview.pages ? "disabled" : ""}>下一页</button>`;
-        pages.querySelector("[data-previous-page]").onclick = () => open(id, page - 1);
-        pages.querySelector("[data-next-page]").onclick = () => open(id, page + 1);
-      }
-    } catch (error) {
-      showFailure(current, error.message || ui("预览失败"));
-    }
-  }
-  /**
-   * Shows an image that is not an upload: a session file, a project file or
-   * one file of a change. `source` is a backend path read through the bound
-   * backend, or a data URL that already holds the bytes.
-   */
+  /** Enlarge the current reader image with the native zoom and pan controls. */
   function openImage({ name, source, download }) {
-    request?.abort();
     const current = ++sequence;
-    previewId = undefined;
-    pages.hidden = true;
     panel.querySelector("#attachment-preview-title").textContent = name;
     const link = panel.querySelector("[data-preview-download]");
     link.href = download || source;
     link.download = name;
     setKind("image");
-    const inline = source.startsWith("data:") || !mediaUrl;
+    const inline = /^(data:|blob:)/.test(source) || !mediaUrl;
     body.innerHTML = inline
       ? `<img src="${esc(source)}" alt="${esc(name)}" draggable="false" />`
       : `<img alt="${esc(name)}" draggable="false" />`;
@@ -164,7 +86,7 @@ export function installAttachmentPreview({ api, mediaUrl } = {}) {
         ? chip.querySelector("[data-upload-preview]")
         : null);
     if (button && /^upload-[a-f0-9-]{36}$/.test(button.dataset.uploadPreview))
-      void open(button.dataset.uploadPreview);
+      openUpload(button.dataset.uploadPreview, button.title);
   });
   return { close: modal.close, openImage };
 }

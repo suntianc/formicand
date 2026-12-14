@@ -1,5 +1,4 @@
 import { createRequirementHandoff, hasHandoff } from "./requirement-handoff.js";
-import { createArtifactCatalog } from "./artifact-catalog.js";
 import { agentAvatar, agentDisplayName } from "../agent-names.js";
 import { artifactRequestUrls, artifactVersion } from "../artifacts.js";
 import { requirementProgress } from "../requirement-stages.js";
@@ -55,6 +54,7 @@ export function createRequirementPanel({
   api,
   onCollapse,
   openArtifact,
+  openFiles,
   openPreview,
   onRendered = () => {}
 }) {
@@ -67,13 +67,12 @@ export function createRequirementPanel({
   let stage = "";
   // What the reader unfolded in this conversation's lists.
   let unfolded = new Set();
-  const catalog = createArtifactCatalog({ openArtifact, attachmentRow });
   const handoff = createRequirementHandoff({
     openDiff: () => openPreview({ tab: "diff" }),
     openFiles: () => {
       const files = state.detail?.artifacts ?? [];
-      if (files.length === 1) openArtifact(files[0].relativePath, { inApp: true });
-      else if (files.length) catalog.open(state.selected, files, "");
+      if (files.length === 1) openArtifact(files[0].relativePath);
+      else if (files.length) openFiles("");
     }
   });
   function handoffData(progress) {
@@ -107,7 +106,13 @@ export function createRequirementPanel({
     toggle.setAttribute("aria-label", label);
     toggle.title = label;
     toggle.setAttribute("aria-controls", "agent-pane");
-    toggle.setAttribute("aria-expanded", String(!document.body.classList.contains("output-collapsed")));
+    toggle.setAttribute(
+      "aria-expanded",
+      String(
+        !document.body.classList.contains("output-collapsed") &&
+          !$(".app-layout")?.hasAttribute("data-reader")
+      )
+    );
   }
   narrowWindow.addEventListener?.("change", paintToggle);
 
@@ -188,7 +193,6 @@ export function createRequirementPanel({
   /** Forget the records; `keepTaskId` keeps them when the reset is for the Task already shown. */
   function reset(keepTaskId) {
     if (keepTaskId && (loaded?.taskId === keepTaskId || loading?.taskId === keepTaskId)) return;
-    catalog.close();
     handoff.close();
     epoch += 1;
     loading = null;
@@ -472,9 +476,7 @@ export function createRequirementPanel({
         openArtifact(node.dataset.artifact, { inApp: event.metaKey || event.ctrlKey })
       );
     for (const button of body.querySelectorAll("[data-catalog]"))
-      button.addEventListener("click", () =>
-        catalog.open(state.selected, state.detail.artifacts, button.dataset.catalog)
-      );
+      button.addEventListener("click", () => openFiles(button.dataset.catalog));
     for (const node of body.querySelectorAll("[data-unfold]"))
       node.addEventListener("click", () => {
         const key = node.dataset.unfold;
@@ -552,7 +554,6 @@ export function createRequirementPanel({
 
   function render() {
     if (!$("[data-requirement-panel]")) return;
-    catalog.update(state.selected, state.detail?.artifacts);
     // The selected requirement's phase also labels the run bar, so the records
     // are read even while the panel itself is collapsed. The panel keeps its
     // last rendering for the moment it reopens.

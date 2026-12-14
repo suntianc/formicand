@@ -162,6 +162,8 @@ export function bindWorkShortcuts({
   openTaskSearch,
   toggleOutputPane,
   artifactDrawerOpen,
+  openFiles,
+  readerShortcut,
   closeArtifactDrawer
 }) {
   const floatingPanelOpen = () =>
@@ -173,7 +175,7 @@ export function bindWorkShortcuts({
       floatingPanelOpen() &&
       !artifactDrawerOpen() &&
       !event.target.closest(
-        '#agent-pane, #output-pane-toggle, #topbar-requirement, dialog[open], [role="dialog"], .modal-backdrop'
+        '#agent-pane, #output-pane-toggle, #files-pane-toggle, #topbar-requirement, dialog[open], [role="dialog"], .modal-backdrop'
       )
     )
       void toggleOutputPane();
@@ -181,10 +183,21 @@ export function bindWorkShortcuts({
   $("#new-conversation").addEventListener("click", beginNewConversation);
   $("#titlebar-new-session").addEventListener("click", () => beginNewConversation());
   $("#topbar-requirement").addEventListener("click", () => {
+    if (artifactDrawerOpen()) closeArtifactDrawer();
     if (document.body.classList.contains("output-collapsed")) void toggleOutputPane();
     else $("#agent-pane").querySelector("button, [tabindex]")?.focus();
   });
-  $("#output-pane-toggle").addEventListener("click", toggleOutputPane);
+  $("#output-pane-toggle").addEventListener("click", () => {
+    if (artifactDrawerOpen()) {
+      closeArtifactDrawer();
+      if (!document.body.classList.contains("output-collapsed")) return;
+    }
+    void toggleOutputPane();
+  });
+  $("#files-pane-toggle").addEventListener("click", () => {
+    if (artifactDrawerOpen()) closeArtifactDrawer(true);
+    else openFiles();
+  });
   $("[data-panel-collapse]")?.addEventListener("click", () => void toggleOutputPane());
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || !$("#settings-entry").hidden) return;
@@ -202,11 +215,12 @@ export function bindWorkShortcuts({
       event.preventDefault();
       beginNewConversation();
     }
-    if (event.key !== "Escape") return;
+    if ($("#work-entry").hidden) return;
     if (artifactDrawerOpen()) {
-      event.preventDefault();
-      closeArtifactDrawer(true);
-    } else if (floatingPanelOpen()) {
+      readerShortcut(event);
+      return;
+    }
+    if (event.key === "Escape" && floatingPanelOpen()) {
       event.preventDefault();
       void toggleOutputPane();
     }

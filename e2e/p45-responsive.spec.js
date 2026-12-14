@@ -127,9 +127,12 @@ test("the work surface keeps three columns at 1440 and turns the requirement pan
     expect(await documentWidth(page)).toBe(1440);
     expect(visible(wide.panel)).toBe(false);
 
-    // The panel toggle keeps the 10 px window edge whether the panel is open or not.
+    // The pair of controls keeps a 10 px margin, with Files nearest the window edge.
     const toggleEdge = async () => {
-      const box = await page.locator("#output-pane-toggle").boundingBox();
+      await expect(page.locator("#files-pane-toggle")).toBeVisible();
+      const box = await page.locator("#files-pane-toggle").boundingBox();
+      const progress = await page.locator("#output-pane-toggle").boundingBox();
+      expect(progress.x + progress.width).toBeLessThanOrEqual(box.x);
       return Math.round(1440 - box.x - box.width);
     };
     expect(await toggleEdge()).toBe(10);

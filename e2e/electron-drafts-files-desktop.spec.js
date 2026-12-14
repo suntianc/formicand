@@ -183,8 +183,8 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     await (await cancelled).setFiles([]);
     await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(2);
     await page.locator("#attachment-strip [data-upload-preview]").first().click();
-    await expect(page.locator(".attachment-preview [data-preview-content]")).toContainText("native file A1");
-    await page.locator(".attachment-preview [data-preview-close]").click();
+    await expect(page.locator("#artifact-drawer .drawer-content")).toContainText("native file A1");
+    await page.locator("#artifact-drawer [data-close-drawer]").click();
     if (evidence) await page.screenshot({ path: join(evidence, "draft-a.png") });
 
     await selectBackend(otherHome, other);
@@ -199,8 +199,8 @@ test("desktop keeps drafts and selected file bytes with their backend", async ()
     });
     await expect(page.locator("#attachment-strip [data-upload-preview]")).toHaveCount(1);
     await page.locator("#attachment-strip [data-upload-preview]").click();
-    await expect(page.locator(".attachment-preview [data-preview-content]")).toContainText("native file B");
-    await page.locator(".attachment-preview [data-preview-close]").click();
+    await expect(page.locator("#artifact-drawer .drawer-content")).toContainText("native file B");
+    await page.locator("#artifact-drawer [data-close-drawer]").click();
     await page.locator("#output-pane-toggle").click();
     await page.locator('[data-artifact="report.txt"]').click();
     const drawer = page.locator("#artifact-drawer");

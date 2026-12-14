@@ -57,7 +57,7 @@ export function createOfficePreview({ read }) {
     const entry = view(key, path);
     // A sheet fills the drawer by measuring it, so the host is in the drawer while it draws.
     slot.append(entry.host);
-    entry.done.then(
+    return entry.done.then(
       () => {
         if (entry.host.parentElement === slot) slot.dataset.state = "ready";
       },

@@ -67,6 +67,8 @@ Run your personal coding agent team in one view — converse with Main, monitor 
 
 For a preview in a Git project, ask Main to try a change. Direct reuses the same worktree throughout the conversation and shows changes since the first preview session began, along with check results. You can keep undelivered edits when deleting the conversation. When you request delivery, Main can move that checkout into Quick. Quick handles a feature or fix that can be accepted as a whole. Full handles staged acceptance. The delivery panel tracks formal work, tickets and results.
 
+Open **Files** above a conversation to find deliverables, uploads, project files and changes by name or path. You can also open a file in a reply or check an attachment before sending it. Read alongside the conversation in a wide window, or press Esc to return to the conversation in a narrow window. Press ⌘F or Ctrl+F to find text in the reader. Markdown, static HTML, CSV, TSV and Mermaid have a source view. Static HTML displays embedded content and styles with scripts and external resources disabled.
+
 ### Observe the selected backend
 
 Observe shows delivery stages, pending work and live Main and Subagent activity across projects on the current local backend. Choosing another backend in desktop settings switches both Work and Observe.

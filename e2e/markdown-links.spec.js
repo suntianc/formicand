@@ -90,16 +90,21 @@ test("a final local artifact link downloads its indexed file without leaving the
     // window, which would ask the backend without the session.
     const popups = [];
     page.on("popup", (popup) => popups.push(popup));
+    const drawer = page.locator("#artifact-drawer");
     const viaModifier = page.waitForEvent("download");
     await link.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    await drawer.getByRole("link", { name: "下载", exact: true }).click();
     expect(await readFile(await (await viaModifier).path())).toEqual(bytes);
+    await drawer.locator("[data-close-drawer]").click();
     await link.click({ button: "middle" });
-    // A file the preview cannot show downloads straight away; it never opens
-    // the artifact drawer.
-    const download = page.waitForEvent("download");
+    // Unknown extensions with text bytes still open in the shared reader.
     await link.click();
+    await expect(drawer).toContainText(bytes.toString());
+    const download = page.waitForEvent("download");
+    await drawer.getByRole("link", { name: "下载", exact: true }).click();
     const file = await download;
-    await expect(page.locator("#artifact-drawer")).toBeHidden();
+    await drawer.locator("[data-close-drawer]").click();
+    await expect(drawer).toBeHidden();
     // Chromium sanitizes '?' in a suggested download filename; the request
     // below must still address the original indexed path and original bytes.
     expect(file.suggestedFilename()).toBe("光影 场景_01 & #_.blend");

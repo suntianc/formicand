@@ -46,6 +46,7 @@ const LANGUAGES = {
 };
 
 const KINDS = [
+  ["code", "git-branch", /^(mmd|mermaid)$/],
   ["shell", "terminal", /^(sh|bash|zsh|fish|ps1|bats)$/],
   ["image", "image", /^(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic)$/],
   ["table", "table", /^(csv|tsv|xlsx?|numbers)$/],

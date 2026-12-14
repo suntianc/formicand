@@ -355,6 +355,9 @@ export function createSessionCatalog({
 
   function loadDetail(taskId, options) {
     if (state.selected === taskId) {
+      // Bind the reader when switching conversations. A preview opened while
+      // the first detail is in flight already belongs to this task.
+      if (adoptArtifactTask(taskId)) resetRequirements(taskId);
       composerSession.activate(taskId);
       if (state.detail?.task?.taskId !== taskId) {
         pages.reset();
@@ -386,7 +389,6 @@ export function createSessionCatalog({
       const unchanged = response.historyPage?.mode === "unchanged";
       const restore = expanding && captureScrollAnchor();
       const detail = pages.adopt(taskId, response);
-      if (adoptArtifactTask(taskId)) resetRequirements(taskId);
       if (paged && !unchanged && state.detail?.task?.taskId !== taskId)
         detail.runtimeEvents = detail.runtimeEvents.slice();
       if (state.detail?.task?.taskId === taskId) {

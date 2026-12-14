@@ -2,22 +2,23 @@ import { ui } from "../ui/language.js";
 
 const STORAGE_KEY = "formicand.preview-width";
 const MIN_WIDTH = 420;
-// The drawer keeps this much of the window to its left.
-const LEFT_ROOM = 24;
+// Reserve the conversation column and the panel gap even when the sidebar is visible.
+const LEFT_ROOM = 408;
 
 /**
  * The preview drawer's left edge drags to make it wider or narrower. The
  * width is presentation state, kept for the next file; the stylesheet still
  * caps it to the window, and a narrow window shows the drawer full width.
  */
-export function createDrawerResize(root = document.documentElement) {
+export function createDrawerResize(anchorConversation) {
+  const root = document.documentElement;
   const handle = document.createElement("div");
   handle.className = "artifact-drawer-resizer";
   handle.setAttribute("role", "separator");
   handle.setAttribute("aria-orientation", "vertical");
   handle.setAttribute("aria-valuemin", String(MIN_WIDTH));
   handle.tabIndex = 0;
-  let drawer, dragging, right, grab, pending, frame;
+  let drawer, dragging, right, grab, pending, frame, restore;
 
   const label = () => {
     handle.setAttribute("aria-label", ui("调整预览宽度"));
@@ -25,7 +26,7 @@ export function createDrawerResize(root = document.documentElement) {
   };
   const limits = () => ({
     min: MIN_WIDTH,
-    max: Math.max(MIN_WIDTH, drawer.getBoundingClientRect().right - LEFT_ROOM)
+    max: Math.max(MIN_WIDTH, drawer.parentElement.clientWidth - LEFT_ROOM)
   });
   const measure = () => {
     if (!drawer) return;
@@ -33,10 +34,13 @@ export function createDrawerResize(root = document.documentElement) {
     handle.setAttribute("aria-valuemax", String(Math.round(max)));
     handle.setAttribute("aria-valuenow", String(Math.round(drawer.getBoundingClientRect().width)));
   };
+  const observer = new ResizeObserver(measure);
   const setWidth = (width) => {
+    const anchor = restore ?? anchorConversation();
     const { min, max } = limits();
     root.style.setProperty("--preview-width", `${Math.round(Math.max(min, Math.min(max, width)))}px`);
     measure();
+    anchor?.();
   };
   const store = (action) => {
     try {
@@ -62,6 +66,7 @@ export function createDrawerResize(root = document.documentElement) {
   handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     dragging = true;
+    restore = anchorConversation();
     const box = drawer.getBoundingClientRect();
     right = box.right;
     // Keep the grabbed point of the edge under the pointer.
@@ -82,6 +87,7 @@ export function createDrawerResize(root = document.documentElement) {
     dragging = false;
     cancelAnimationFrame(frame);
     applyDrag();
+    restore = undefined;
     document.body.classList.remove("workspace-resizing");
     save();
   };
@@ -96,13 +102,16 @@ export function createDrawerResize(root = document.documentElement) {
     save();
   });
   handle.addEventListener("dblclick", () => {
+    const anchor = anchorConversation();
     root.style.removeProperty("--preview-width");
+    anchor?.();
     store((storage) => storage.removeItem(STORAGE_KEY));
     measure();
   });
 
   /** Put the edge back on the drawer after its markup was redrawn. */
   return function attach(target) {
+    if (drawer !== target) observer.observe(target);
     drawer = target;
     label();
     if (handle.parentNode !== target) target.append(handle);

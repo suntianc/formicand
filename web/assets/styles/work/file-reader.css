@@ -1,0 +1,517 @@
+/* File preview shares the work area with the conversation. Opening it never
+   writes a sidebar preference or changes the saved progress-panel state. */
+html[data-theme] .app-layout[data-entry="work"][data-reader] #work-entry {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  min-width: 0;
+}
+html[data-theme] body.output-collapsed .app-layout[data-entry="work"][data-reader] {
+  padding-right: 10px;
+}
+html[data-theme]:not([data-title-bar="overlay"])
+  body
+  .app-layout[data-entry="work"][data-reader]
+  .app-titlebar {
+  padding-right: 0;
+}
+html[data-theme] .app-layout[data-reader] #work-entry > .chat-body {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius-panel);
+  background-color: var(--panel-fill);
+  background-image: var(--panel-sheen);
+  box-shadow: var(--panel-shadow);
+}
+html[data-theme] .app-layout[data-reader] #agent-pane,
+html[data-theme] .app-layout[data-reader] #work-entry::after,
+html[data-theme] .app-layout[data-reader="full"] .artifact-drawer-resizer,
+html[data-theme] #artifact-drawer[hidden] {
+  display: none;
+}
+html[data-theme] .app-layout[data-reader="full"] #work-entry > .chat-body {
+  position: absolute;
+  visibility: hidden;
+  inset: 0;
+}
+html[data-theme] .app-layout[data-reader="full"] #artifact-drawer {
+  width: 100%;
+}
+html[data-theme] .app-layout[data-reader] #output-pane-toggle {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  background: transparent;
+}
+html[data-theme] #files-pane-toggle[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+@media (min-width: 901px) {
+  html[data-theme] .app-layout #files-pane-toggle {
+    width: auto;
+    gap: 6px;
+    padding: 0 10px;
+  }
+  html[data-theme] #files-pane-toggle .session-header-label {
+    display: inline;
+    white-space: nowrap;
+    font-size: var(--type-caption);
+  }
+}
+@media (max-width: 1279px) {
+  html[data-theme] body .app-layout[data-entry="work"][data-reader] #work-entry {
+    grid-column: 1 / -1;
+    margin-left: 10px;
+  }
+  html[data-theme] .app-layout[data-entry="work"][data-reader] :is(.conversation-sidebar, .sidebar-divider) {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  html[data-theme] .app-layout[data-reader] #work-entry > .chat-body {
+    position: absolute;
+    visibility: hidden;
+    inset: 0;
+  }
+  html[data-theme] .app-layout[data-reader] #work-entry .artifact-drawer {
+    width: 100%;
+  }
+  #artifact-drawer .drawer-actions [data-reader-full].drawer-action.is-icon,
+  html[data-theme] #files-pane-toggle .session-header-label {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  html[data-theme] body .app-layout[data-entry="work"][data-reader] #work-entry {
+    margin-left: 0;
+  }
+  html[data-theme]
+    .app-layout:has(#files-pane-toggle:not([hidden]))
+    #output-pane-toggle
+    .session-header-label {
+    display: none;
+  }
+}
+
+/* File identity stays on the first line, format-specific tools on the next. */
+html[data-theme] #artifact-drawer .artifact-drawer-head {
+  padding: 0 12px;
+  height: 60px;
+  min-height: 60px;
+  flex-basis: 60px;
+  gap: 8px;
+  justify-content: flex-start;
+}
+#artifact-drawer .artifact-drawer-title {
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+#artifact-drawer .artifact-drawer-title :is(strong, span) {
+  display: block;
+  line-height: 1.3;
+}
+#artifact-drawer .artifact-drawer-title span:empty,
+#artifact-drawer .artifact-drawer-head > .rp-spacer {
+  display: none;
+}
+.reader-type {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--color-text-2);
+  background: var(--color-surface-2);
+}
+.reader-type .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+.reader-type:has(.is-table) {
+  background: color-mix(in srgb, #3fb8a9 12%, transparent);
+}
+.reader-type:has(.is-text) {
+  background: color-mix(in srgb, var(--color-review) 10%, transparent);
+}
+.reader-type:has([data-language="html5"]) {
+  background: var(--color-action-soft);
+}
+.reader-type:has(.is-image) {
+  background: color-mix(in srgb, var(--color-ok) 10%, transparent);
+}
+#artifact-drawer .drawer-actions {
+  gap: 3px;
+}
+#artifact-drawer :is(.drawer-action.is-icon, .drawer-close, .reader-find button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 30px;
+  width: 30px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--color-text-2);
+  background: none;
+  cursor: pointer;
+}
+#artifact-drawer .reader-zoom button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#artifact-drawer
+  :is(.drawer-action.is-icon, .drawer-close, .reader-find button, .reader-zoom button):hover:enabled,
+#artifact-drawer .drawer-action.is-icon[href]:hover {
+  color: var(--color-text);
+  background: var(--hover-fill);
+}
+.reader-toolbar,
+.reader-find {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  flex: none;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--color-line);
+}
+#artifact-drawer .reader-toolbar .drawer-view-toggle {
+  margin: 0;
+  background: var(--color-surface-2);
+  border-radius: 8px;
+  padding: 3px;
+  flex: none;
+}
+#artifact-drawer .reader-toolbar .drawer-view-toggle button {
+  padding: 4px 13px;
+  border-radius: 6px;
+  font-weight: 500;
+  height: 24px;
+  font-size: 12px;
+}
+#artifact-drawer .reader-toolbar .drawer-view-toggle button[aria-pressed="true"] {
+  background: var(--color-raised);
+  box-shadow: var(--panel-shadow);
+}
+.reader-caption,
+.reader-zoom,
+.reader-find {
+  color: var(--color-text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.reader-zoom,
+.reader-caption {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.reader-caption {
+  margin-left: auto;
+}
+.reader-caption:not(:empty) {
+  padding-right: 12px;
+  border-right: 1px solid var(--color-line);
+}
+.reader-caption .ui-icon {
+  width: 13px;
+  height: 13px;
+}
+.reader-zoom {
+  gap: 1px;
+}
+.reader-zoom button {
+  background: none;
+  border: 0;
+  padding: 4px;
+  border-radius: 6px;
+  min-width: 46px;
+  color: var(--color-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.reader-find[hidden] {
+  display: none;
+}
+.reader-find {
+  gap: 4px;
+}
+.reader-find input {
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px;
+  min-width: 0;
+  flex: 1;
+  border: none;
+  color: var(--color-text);
+}
+.reader-find input:focus-visible {
+  outline: none;
+}
+.reader-find:focus-within {
+  box-shadow: inset 0 -2px var(--ui-accent);
+}
+.reader-find button:disabled {
+  opacity: 0.4;
+}
+::highlight(reader-current) {
+  background: Highlight;
+  color: HighlightText;
+}
+#artifact-drawer .drawer-content {
+  overscroll-behavior: contain;
+}
+#artifact-drawer
+  .drawer-content
+  > :not(.reader-html, .drawer-pdf-pager, .artifact-preview-note, .artifact-image, .drawer-pdf-page) {
+  zoom: var(--read-scale, 1);
+}
+#artifact-drawer .drawer-content:has(> .reader-html) {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  background: var(--color-surface-2);
+}
+.reader-html {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  color-scheme: light;
+  background: Canvas;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  box-shadow: var(--panel-shadow);
+}
+#artifact-drawer .drawer-content > .diagram-block {
+  margin: 0;
+  min-height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#artifact-drawer .drawer-content > .diagram-block > .code-block-head,
+#artifact-drawer .drawer-content > .diagram-block:not(.is-failed) > .diagram-source {
+  display: none;
+}
+#artifact-drawer .drawer-content > .diagram-block > .diagram-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 8px 16px;
+}
+/* Keep Mermaid's generated drop shadows from glowing over the dark canvas. */
+#artifact-drawer .diagram-canvas .node :is(rect, polygon, circle, ellipse, path) {
+  filter: none !important;
+}
+#artifact-drawer .drawer-content > .diagram-block .diagram-canvas {
+  max-height: none;
+  padding: 32px 20px;
+  overflow: visible;
+}
+#artifact-drawer .drawer-content > .diagram-block .diagram-canvas svg {
+  max-height: none;
+}
+#artifact-drawer .artifact-image,
+#artifact-drawer .drawer-pdf-page {
+  width: calc(100% * var(--read-scale, 1));
+  margin: auto;
+}
+#artifact-drawer .artifact-image {
+  align-items: center;
+}
+#artifact-drawer .artifact-image img {
+  background: transparent;
+  object-fit: contain;
+  max-width: 100%;
+  max-height: calc((100cqh - 48px) * var(--read-scale, 1));
+  cursor: zoom-in;
+  zoom: var(--read-scale, 1);
+}
+.reader-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.reader-table :is(th, td) {
+  text-align: left;
+  min-width: 118px;
+  max-width: 360px;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-line);
+  border-right: 1px solid var(--color-line);
+}
+.reader-table th {
+  position: sticky;
+  background: var(--color-card);
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+.reader-table thead th {
+  top: 0;
+  z-index: 1;
+}
+.reader-table th[scope="row"] {
+  left: 0;
+  width: 48px;
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+.reader-table thead th[scope="row"] {
+  z-index: 2;
+}
+.reader-table tbody tr:hover {
+  background: var(--hover-fill);
+}
+@container reader (max-width:540px) {
+  html[data-theme] #artifact-drawer .artifact-drawer-head {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  #artifact-drawer .artifact-drawer-head .reader-type {
+    display: none;
+  }
+  #artifact-drawer .drawer-actions {
+    gap: 0;
+  }
+  #artifact-drawer :is(.drawer-action.is-icon, .drawer-close, .reader-find button) {
+    width: 27px;
+  }
+  #artifact-drawer .reader-toolbar {
+    padding: 0 8px;
+    gap: 4px;
+  }
+  #artifact-drawer .reader-caption {
+    display: none;
+  }
+  #artifact-drawer .reader-zoom {
+    margin-left: auto;
+  }
+  #artifact-drawer .drawer-content:has(> .reader-html) {
+    padding: 8px;
+  }
+}
+@container reader (max-width:400px) {
+  #artifact-drawer .drawer-open-with .drawer-open-main {
+    font-size: 0;
+    gap: 0;
+    padding: 0 6px;
+  }
+  #artifact-drawer .drawer-actions {
+    flex: none;
+  }
+  #artifact-drawer .artifact-drawer-title strong {
+    font-size: 13px;
+  }
+  #artifact-drawer .reader-toolbar .drawer-view-toggle button {
+    padding-inline: 8px;
+  }
+}
+
+/* Show which reply or upload the open preview belongs to. */
+#work-entry .chat-body :is(.file-chip, .upload-card)[aria-current="true"],
+#work-entry .attachment-chip:has([aria-current="true"]) {
+  background: var(--color-action-soft);
+  color: var(--color-action);
+}
+#work-entry .reference-list .file-chip[aria-current="true"] .file-chip-out {
+  color: var(--color-action);
+}
+#conversation .reference-list:has(+ [data-all-files]) {
+  padding: 4px;
+  margin-bottom: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+}
+#conversation .reference-list:has(+ [data-all-files]) li {
+  border: 0;
+}
+#conversation .reference-list:has(+ [data-all-files]) .file-chip {
+  padding-inline: 10px;
+  gap: 11px;
+  min-height: 54px;
+}
+#conversation .reference-list:has(+ [data-all-files]) .file-chip .file-icon {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+#conversation .reference-list .file-icon.is-table {
+  color: #3fb8a9;
+}
+#conversation .reference-list .file-icon.is-text {
+  color: var(--color-review);
+}
+#conversation .reference-list .file-icon.is-image {
+  color: var(--color-ok);
+}
+#conversation [data-all-files] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px;
+  background: none;
+  font-size: 13px;
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+#conversation [data-all-files]:hover {
+  background: var(--hover-fill);
+}
+#conversation [data-all-files] .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+#conversation [data-all-files] .ui-icon:last-child {
+  width: 12px;
+}
+html[data-theme] .app-layout[data-reader] #work-entry .composer-hint-idle {
+  display: none;
+}
+html[data-theme] .app-layout[data-reader] #work-entry .composer-keys {
+  margin-left: auto;
+}
+#artifact-drawer .reader-table td {
+  word-break: normal;
+}
+#artifact-drawer .drawer-content:has(.reader-table) .drawer-pdf-pager {
+  height: 42px;
+  z-index: 3;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-line);
+}
+#artifact-drawer .drawer-pdf-pager + .reader-table thead th {
+  top: calc(42px / var(--read-scale, 1));
+}
+#artifact-drawer .drawer-content:has(.reader-table) {
+  scroll-padding-top: 90px;
+}

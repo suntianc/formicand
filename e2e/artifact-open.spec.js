@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { configureMerge, seedArtifact, seedRequirement } from "./p45-requirement-fixture.js";
 
-test("点击产物只读预览并可下载，不可预览的直接下载，且没有编辑器入口", async ({ page }) => {
+test("点击产物只读预览并可下载，不可预览的显示下载卡片，且没有编辑器入口", async ({ page }) => {
   test.setTimeout(120_000);
   const dashboard = await startConfiguredDashboard({ defaultProject: false });
   try {
@@ -44,10 +44,13 @@ test("点击产物只读预览并可下载，不可预览的直接下载，且�
     await drawer.getByRole("button", { name: "关闭预览" }).click();
     await expect(drawer).toBeHidden();
 
-    // An artifact the preview cannot show downloads directly instead of opening an empty pane.
-    const binary = page.waitForEvent("download");
+    // Unsupported files always require an explicit download from the reader.
     await panel.locator('[data-artifact="数据.bin"]').click();
+    await expect(drawer.locator(".artifact-download-card")).toBeVisible();
+    const binary = page.waitForEvent("download");
+    await drawer.locator(".artifact-download-card a").click();
     expect((await binary).suggestedFilename()).toBe("数据.bin");
+    await drawer.locator("[data-close-drawer]").click();
     await expect(drawer).toBeHidden();
 
     // The diff view and attachment preview still live in the same drawer.

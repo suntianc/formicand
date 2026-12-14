@@ -16,7 +16,7 @@ export function createDrawerInteractions(actions) {
     "change-view": (node, { tab }) => actions.viewChange(tab, node.dataset.changeView),
     "retry-change": (_node, { change }) => actions.retryChange(change),
     "choose-file": (node) => actions.chooseFile(node.dataset.chooseFile),
-    "pdf-page": (node, { file }) => actions.showPdfPage(file, Number(node.dataset.pdfPage)),
+    "pdf-page": (node) => actions.showPdfPage(Number(node.dataset.pdfPage)),
     "download-diff": (_node, { tab, change }) => actions.downloadDiff(tab, change),
     "close-drawer": () => actions.close(),
     "retry-artifact": (_node, { file }) => actions.retryFile(file),
