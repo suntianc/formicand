@@ -1,20 +1,24 @@
 // Display-only projection of assistant messages. Callers must keep user
 // messages and the persisted provider content unchanged.
 
-// Sticky patterns match at one position without copying the rest of the
-// text; the scan visits every character, so a copy there grows with the
-// square of a long streamed thought.
+// Sticky patterns check a candidate without copying the rest of the text.
 const fenceAt = /[ \t]*(`{3,}|~{3,})[^\n]*(?:\n|$)/y;
 const indentedAt = /(?: {4}|\t)[^\n]*(?:\n|$)/y;
 const backticksAt = /`+/y;
+const quotes = { '"': '"', "'": "'", "“": "”", "‘": "’", "「": "」", "『": "』" };
+const apostropheAt = /(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])/uy;
 const matchAt = (pattern, source, index) => {
   pattern.lastIndex = index;
   return pattern.exec(source);
 };
 
-function protectedRanges(source) {
+function protectedRanges(source, { recovering = false, streaming = false } = {}) {
   const ranges = [];
-  for (let index = 0; index < source.length; index += 1) {
+  // Skip prose between possible Markdown delimiters. Only recovery also
+  // treats quotes in prose and JSON as literal examples.
+  const starts = recovering ? /^[ \t~]|[`\\$"'“‘「『]/gm : /^[ \t~]|[`\\$]/gm;
+  for (let start = starts.exec(source); start; start = starts.exec(source)) {
+    const index = start.index;
     const lineStart = index === 0 || source[index - 1] === "\n";
     const fence = lineStart && matchAt(fenceAt, source, index);
     if (fence) {
@@ -24,23 +28,34 @@ function protectedRanges(source) {
       const match = closing.exec(source);
       const end = match ? match.index + match[0].length : source.length;
       ranges.push([index, end]);
-      index = end - 1;
+      starts.lastIndex = end;
       continue;
     }
     const indented = lineStart && matchAt(indentedAt, source, index);
     if (indented) {
       const end = index + indented[0].length;
       ranges.push([index, end]);
-      index = end - 1;
+      starts.lastIndex = end;
       continue;
     }
     const escaped = index > 0 && source[index - 1] === "\\";
+    const quote = recovering && !escaped && quotes[source[index]];
+    if (quote && !matchAt(apostropheAt, source, index)) {
+      let end = index + 1;
+      while (end < source.length && source[end] !== "\n") {
+        if (source[end++] === quote) break;
+        if (source[end - 1] === "\\" && end < source.length) end += 1;
+      }
+      ranges.push([index, end]);
+      starts.lastIndex = end;
+      continue;
+    }
     const backticks = !escaped && source[index] === "`" && matchAt(backticksAt, source, index)[0];
     if (backticks) {
       let end = source.indexOf(backticks, index + backticks.length);
       end = end < 0 ? source.length : end + backticks.length;
       ranges.push([index, end]);
-      index = end - 1;
+      starts.lastIndex = end;
       continue;
     }
     const math =
@@ -55,10 +70,24 @@ function protectedRanges(source) {
               : undefined;
     if (math) {
       const closing = source.indexOf(math[1], index + math[0].length);
+      // A formula's closing delimiter can arrive after an example tag.
+      // Don't delay the reply for a price such as $3.
+      if (closing < 0 && streaming && (math[0] !== "$" || !/[\d\s]/.test(source[index + 1]))) {
+        ranges.push([index, source.length]);
+        break;
+      }
       if (closing >= 0) {
+        // As in the Markdown renderer, a price starting the next phrase
+        // cannot close inline math across a reasoning boundary.
+        if (
+          recovering &&
+          math[0] === "$" &&
+          (/\s/.test(source[closing - 1]) || /\d/.test(source[closing + 1]))
+        )
+          continue;
         const end = closing + math[1].length;
         ranges.push([index, end]);
-        index = end - 1;
+        starts.lastIndex = end;
       }
     }
   }
@@ -66,6 +95,36 @@ function protectedRanges(source) {
 }
 
 const protectedAt = (index, ranges) => ranges.some(([start, end]) => index >= start && index < end);
+
+// A provider can consume a quoted </think> as its delimiter. The opening
+// quote (sometimes followed by a literal \n) stays in thinking, the matching
+// quote starts text, and the actual delimiter arrives later in that text.
+function quotedThinkingBoundary(thinking, text, streaming) {
+  if (!thinking || !/^[`"'”’」』]/.test(text) || text[1] === text[0]) return;
+  const opening = /([`"'“‘「『])(?:\\r)?(?:\\n)?$/.exec(thinking);
+  if (!opening || (quotes[opening[1]] ?? opening[1]) !== text[0]) return;
+  // A balanced span ending just before an answer that begins with code is normal.
+  if (protectedRanges(thinking, { recovering: true }).at(-1)?.[0] !== opening.index) return;
+
+  // The first quote closes the previous span. Parsing it as a new opener
+  // would hide the real end marker and expose examples inside the span.
+  const rest = text.slice(1);
+  let ranges;
+  for (const tag of rest.matchAll(/<\/?think(?:ing)?>/gi)) {
+    ranges ??= protectedRanges(rest, { recovering: true, streaming });
+    const before = rest[tag.index - 1];
+    if (before === "\\" || protectedAt(tag.index, ranges)) continue;
+    if (tag[0][1] !== "/") return;
+    const end = tag.index + tag[0].length;
+    // A standalone word in a sentence may be a literal mention of the tag.
+    if (/[ \t]/.test(before) && /[ \t]/.test(rest[end])) continue;
+    if (rest.slice(0, tag.index).trim() && rest.slice(end).trim())
+      return { start: tag.index + 1, end: end + 1 };
+  }
+  // A snapshot, interruption or following tool releases unconfirmed text.
+  if (streaming) return { pending: true };
+}
+
 const envelopeBoundary = (source, cursor, index) => {
   const before = source.slice(cursor, index);
   return !before.trim() || /\n[ \t]*\n[ \t]*$/.test(before);
@@ -74,6 +133,7 @@ const tagPrefix = (value) =>
   ["<thinking>", "<think>", "</thinking>", "</think>"].some((tag) => tag.startsWith(value.toLowerCase()));
 
 function splitEnvelopes(source, { streaming = false } = {}) {
+  if (!source.includes("<")) return [{ type: "text", text: source }];
   const parts = [];
   const ranges = protectedRanges(source);
   const opening = /<(thinking|think)>/gi;
@@ -130,6 +190,7 @@ function splitEnvelopes(source, { streaming = false } = {}) {
 }
 
 function normalizeProse(source, removeEmptyMarkers) {
+  if (!/^[ \t]*(?:\*\*|__)/m.test(source)) return source;
   const ranges = protectedRanges(source);
   let result = source.replace(/^[ \t]*(?:\*\*|__)[^\n]*$/gm, (line, offset) => {
     if (ranges.some(([start, end]) => offset < end && offset + line.length > start)) return line;
@@ -156,8 +217,8 @@ function normalizeProse(source, removeEmptyMarkers) {
     if (headings.length && /^(?:\*{1,2}|_{1,2})$/.test(value.slice(cursor))) return headings.join("\n\n");
     return headings.length > 1 && cursor === value.length ? headings.join("\n\n") : line;
   });
-  if (removeEmptyMarkers) {
-    const updatedRanges = protectedRanges(result);
+  if (removeEmptyMarkers && result.includes("****")) {
+    const updatedRanges = result === source ? ranges : protectedRanges(result);
     result = result.replace(/(^|\n)([ \t]*\*{4,}[ \t]*)(?=\n|$)/g, (line, before, markers, offset) =>
       protectedAt(offset + before.length, updatedRanges) ? line : before
     );
@@ -199,11 +260,15 @@ function layoutReasoning(source, options) {
 
 const completeHeading = (source) =>
   /^(?:\*\*[^*\n]+\*\*|__[^_\n]+__|#{1,6}[ \t]+[^\n]+)$/.test(source.trim());
-function joinTextParts(parts) {
-  return parts.reduce((text, part, index) => {
-    const next = String(part.text ?? "");
-    const previous = String(parts[index - 1]?.text ?? "");
-    return text + (index && completeHeading(previous) && completeHeading(next) ? "\n\n" : "") + next;
+function joinTextParts(parts, skip = 0) {
+  let previous = "";
+  return parts.reduce((text, part) => {
+    const raw = String(part.text ?? "");
+    const next = raw.slice(skip);
+    skip = Math.max(0, skip - raw.length);
+    const separator = previous && completeHeading(previous) && completeHeading(next) ? "\n\n" : "";
+    previous = next;
+    return text + separator + next;
   }, "");
 }
 
@@ -232,10 +297,25 @@ export function assistantDisplayContent(content, options = {}) {
       if (part && typeof part === "object") result.push({ ...part });
       continue;
     }
+    const previous = input[index - 1];
     const group = [part];
     while (input[index + 1]?.type === "text") group.push(input[++index]);
-    const joined = joinTextParts(group);
-    const rawGroup = group.map((entry) => String(entry.text ?? "")).join("");
+    let rawGroup = group.map((entry) => String(entry.text ?? "")).join("");
+    const boundary =
+      previous?.type === "thinking"
+        ? quotedThinkingBoundary(previous.thinking, rawGroup, options.streaming && index === input.length - 1)
+        : undefined;
+    if (boundary?.pending) continue;
+    if (boundary) {
+      const thought = result.at(-1);
+      thought.thinking = normalizeReasoningDisplay(
+        previous.thinking + rawGroup.slice(0, boundary.start),
+        options
+      );
+      if (options.includeRaw) thought.rawText += rawGroup.slice(0, boundary.end);
+      rawGroup = rawGroup.slice(boundary.end);
+    }
+    const joined = joinTextParts(group, boundary?.end);
     const segments = splitEnvelopes(joined, options);
     const hasEnvelope = segments.some((segment) => segment.type === "thinking");
     const counters = { thinking: 0, text: 0 };

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  applyStreamingTextDeltas,
   assistantDisplayContent,
   buildLiveActivity,
   normalizeReasoningDisplay,
+  projectLiveActivity,
   reasoningPreview
 } from "../web/assets/activity.js";
 
@@ -364,6 +366,133 @@ test("split persisted text tokens are classified as a whole and display projecti
   ]);
   assert.deepEqual(assistantDisplayContent(display), display);
   assert.deepEqual(content, original);
+});
+
+test("a quoted delimiter split between Pi blocks never flashes as an answer, including during fast updates", () => {
+  const thought = "核对返回值 `\\n";
+  const rest = "`，随后核对 `id`。\n\n继续检查。";
+  const events = [...start(), update("thinking_end", 0, { content: thought })];
+  for (const delta of rest + "</think>\n") {
+    events.push(update("text_delta", 1, { delta }));
+    const { turns, streaming } = projectLiveActivity(events);
+    assert.equal(turns[0].answer, "");
+    assert.equal(streaming, undefined);
+  }
+  events.push(update("text_delta", 1, { delta: "已核对" }));
+  const { turns, streaming } = projectLiveActivity(events);
+  assert.equal(turns[0].reasoning, thought + rest);
+  assert.equal(turns[0].answer, "\n已核对");
+  const fast = applyStreamingTextDeltas(streaming, 1, "。");
+  assert.equal(fast.ok, true);
+  assert.equal(fast.answerText, "\n已核对。");
+  events.push(
+    snapshot([
+      { type: "thinking", thinking: thought },
+      { type: "text", text: rest + "</think>\n已核对。" }
+    ])
+  );
+  assert.equal(buildLiveActivity(events)[0].answer, fast.answerText);
+  assert.equal(reasoning(events).length, 1);
+});
+
+test("spliced thoughts preserve technical examples, original bytes, and the following answer and tool", () => {
+  const thought = "Check the file's contents `\\n";
+  const rest = [
+    "`，示例 `</think>` 和 $</think>$。",
+    "公式 \\(a</think>b\\) 和 $x</think>y$。",
+    '示例 {"note":"a </think> b"}，以及 \'</think>\'。',
+    "示例'</think>'和“包含</think>的文本”。",
+    "~~~xml\n</think>\n~~~",
+    "转义 \\</think>，剩余内容。"
+  ].join("\n");
+  const answer = "使用 `</think>` 结束。";
+  const call = { type: "toolCall", name: "read", id: "file", arguments: { path: "sample" } };
+  const input = [
+    { type: "thinking", thinking: thought },
+    { type: "text", text: rest + "</th" },
+    { type: "text", text: "ink>" + answer },
+    call
+  ];
+  const original = structuredClone(input);
+  for (let end = 1; end <= rest.length; end++) {
+    const prefix = rest.slice(0, end);
+    const live = assistantDisplayContent([input[0], { type: "text", text: prefix }], { streaming: true });
+    assert.equal(live.length, 1, prefix);
+  }
+  const display = assistantDisplayContent(input, { includeRaw: true });
+  assert.deepEqual(display, [
+    { type: "thinking", thinking: thought + rest, rawText: thought + rest + "</think>" },
+    { type: "text", text: answer },
+    call
+  ]);
+  assert.deepEqual(assistantDisplayContent(display, { includeRaw: true }), display);
+  assert.deepEqual(input, original);
+});
+
+test("a price in the reply cannot turn an earlier delimiter into part of a formula", () => {
+  const thought = { type: "thinking", thinking: "核对 `" };
+  const prefix = "`，示例成本 $3。</think>";
+  const answer = "总额 $12。";
+  for (let end = 1; end <= answer.length; end++) {
+    const text = answer.slice(0, end);
+    const display = assistantDisplayContent([thought, { type: "text", text: prefix + text }], {
+      streaming: true
+    });
+    assert.equal(display.at(-1).text, text);
+  }
+});
+
+test("only matching unfinished quotations can bridge a native thinking and text block", () => {
+  for (const [open, close] of ["``", '""', "''", "“”", "‘’", "「」", "『』"]) {
+    const thinking = "引用 " + open;
+    const text = close + " 后续核对。</thinking>完成。";
+    assert.deepEqual(
+      assistantDisplayContent([
+        { type: "thinking", thinking },
+        { type: "text", text }
+      ]),
+      [
+        { type: "thinking", thinking: thinking + close + " 后续核对。" },
+        { type: "text", text: "完成。" }
+      ]
+    );
+  }
+  for (const [thinking, text] of [
+    ["已检查 `name`", "`</think>` 是示例"],
+    ['已检查 "name"', '"说明" 后接 </think> 示例'],
+    ["已检查", "直接展示 </think> 标签。"],
+    ["转义 \\`", "` 示例</think>不应切分"],
+    ["核对 `\\n", "```html\n</think>\n```"],
+    ["核对 `\\n", "正文中使用 `</think>`。"]
+  ]) {
+    const input = [
+      { type: "thinking", thinking },
+      { type: "text", text }
+    ];
+    assert.deepEqual(assistantDisplayContent(input, { streaming: true }), input);
+  }
+});
+
+test("unconfirmed boundaries release the original text on interruption, completion and tool boundaries", () => {
+  const thinking = "检查 `\\n";
+  for (const text of ["` 未完成</thi", "` 示例 `</think>`。", "` 示例</think>", "` 保留内容"]) {
+    const events = [
+      ...start(),
+      update("thinking_end", 0, { content: thinking }),
+      update("text_delta", 1, { delta: text })
+    ];
+    assert.equal(buildLiveActivity(events)[0].answer, "");
+    assert.equal(projectLiveActivity(events, { active: false }).turns[0].answer, text);
+    const content = [
+      { type: "thinking", thinking },
+      { type: "text", text }
+    ];
+    assert.deepEqual(assistantDisplayContent(content), content);
+    const tool = { type: "toolCall", name: "read", id: "read" };
+    assert.deepEqual(assistantDisplayContent([...content, tool], { streaming: true }), [...content, tool]);
+    const separate = [content[0], tool, { type: "text", text: "` 示例</think>原文" }];
+    assert.deepEqual(assistantDisplayContent(separate, { streaming: true }), separate);
+  }
 });
 
 test("known reasoning cleans isolated marker fragments but preserves technical literal content", () => {

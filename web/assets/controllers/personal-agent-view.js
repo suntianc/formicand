@@ -218,6 +218,8 @@ export function turnFailure(reason, events = []) {
 
 /** The key a turn's steps go by, which the open state of its rows hangs on. */
 const turnKey = (id) => `pa:${id}`;
+const settledReply = (turn) =>
+  projectLiveActivity(turn.events, { active: false }).turns.at(-1)?.answer?.trim() ?? "";
 
 /**
  * A turn drawn as Formicand draws a round: the owner's message, the steps
@@ -270,9 +272,7 @@ function createTurnView({ isHistoryOpen, isActivityOpen, isErrorOpen, canRetry }
       ]
     };
     const interrupted = turn.stopped || turn.errors.length > 0;
-    const finalText = turn.settled
-      ? (projectLiveActivity(turn.events).turns.at(-1)?.answer?.trim() ?? "")
-      : "";
+    const finalText = turn.settled ? settledReply(turn) : "";
     const hasFinal = Boolean(finalText) && !interrupted;
     const { markup: workflow } = renderLiveActivity(
       turn.events,
@@ -663,7 +663,7 @@ export function createPersonalAgentView({
     // The reply as it was written, Markdown and all, as Formicand copies its own.
     const id = button.closest(".chat-message.main")?.dataset.viewKey?.split(":")[1];
     const turn = id && turns.turns.get(id);
-    const text = turn ? (projectLiveActivity(turn.events).turns.at(-1)?.answer?.trim() ?? "") : "";
+    const text = turn ? settledReply(turn) : "";
     await copyFromButton(button, text);
   });
   const schedulePaint = () => {

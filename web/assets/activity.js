@@ -70,8 +70,8 @@ export function hasReasoningMore(reasoning, preview = reasoningPreview(reasoning
   return false;
 }
 
-function displayMessageItems(entry, turnDone) {
-  const parts = [...entry.blocks.entries()]
+function displayMessageItems(blocks, { turnDone, streaming }) {
+  const parts = [...blocks.entries()]
     // Content indexes retain message order even if the event window starts
     // mid-stream and the complete snapshot fills in earlier blocks later.
     .sort(([a], [b]) => (typeof a === "number" && typeof b === "number" ? a - b : 0))
@@ -82,10 +82,7 @@ function displayMessageItems(entry, turnDone) {
           ? { ...item, type: "text" }
           : item
     );
-  return assistantDisplayContent(parts, {
-    streaming: !entry.closed && !turnDone,
-    includeRaw: true
-  })
+  return assistantDisplayContent(parts, { streaming, includeRaw: true })
     .map((part) => ({
       ...part,
       type: part.type === "thinking" ? "reasoning" : part.type === "text" ? "answer" : part.type,
@@ -106,12 +103,7 @@ function trailingAnswerSummary(items) {
   return { key: items[first].key, text };
 }
 
-function buildStreamingAnswerState(turns) {
-  const lastTurn = turns.at(-1);
-  if (!lastTurn || lastTurn.done) return undefined;
-  const lastMessage = lastTurn.messages.at(-1);
-  if (!lastMessage || lastMessage.closed) return undefined;
-  const displayItems = displayMessageItems(lastMessage, false);
+function buildStreamingAnswerState(lastMessage, displayItems) {
   const summary = trailingAnswerSummary(displayItems);
   if (!summary) return undefined;
   const sortedBlocks = [...lastMessage.blocks.entries()].sort(([a], [b]) =>
@@ -146,7 +138,7 @@ export function applyStreamingTextDeltas(state, contentIndex, delta) {
   if (!target || target.type !== "answer" || target.complete) return { ok: false };
   const nextBlocks = new Map(state.blocks);
   nextBlocks.set(contentIndex, { ...target, text: target.text + delta });
-  const nextItems = displayMessageItems({ blocks: nextBlocks, closed: false }, false);
+  const nextItems = displayMessageItems(nextBlocks, { streaming: true });
   if (nextItems.length !== state.displayShape.length) return { ok: false };
   for (let index = 0; index < nextItems.length; index += 1) {
     const prev = state.displayShape[index];
@@ -177,7 +169,7 @@ export function applyStreamingTextDeltas(state, contentIndex, delta) {
 // Streaming deltas, block endings and message snapshots describe the same
 // content blocks. Keep their identity within each assistant message so later
 // snapshots update the transcript without appending the reasoning again.
-export function projectLiveActivity(events) {
+export function projectLiveActivity(events, { active = true } = {}) {
   const turns = [];
   const callsById = new Map();
   let turn;
@@ -333,10 +325,17 @@ export function projectLiveActivity(events) {
     }
   }
 
-  const streaming = buildStreamingAnswerState(turns);
+  // An interrupted stream may never send message_end. Only the current
+  // message can still receive the rest of a possible reasoning delimiter.
+  // Project it once for both the rendered rows and subsequent fast updates.
+  const live = active && message && !message.closed && !turn.done ? message : undefined;
+  const liveItems = live && displayMessageItems(live.blocks, { streaming: true });
+  const streaming = live && buildStreamingAnswerState(live, liveItems);
   const projected = turns
     .map((current) => {
-      const items = current.messages.flatMap((entry) => displayMessageItems(entry, current.done));
+      const items = current.messages.flatMap((entry) =>
+        entry === live ? liveItems : displayMessageItems(entry.blocks, { turnDone: current.done })
+      );
       return {
         reasoning: items
           .filter((item) => item.type === "reasoning")

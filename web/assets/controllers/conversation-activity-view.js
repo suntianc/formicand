@@ -159,7 +159,7 @@ export function createConversationActivityView({
     { rawL1 = false } = {}
   ) {
     const { taskId, detail } = activityContext();
-    const { turns, streaming: streamingState } = projectLiveActivity(events);
+    const { turns, streaming: streamingState } = projectLiveActivity(events, { active });
     const execution = exchangeExecutionState(events);
     const retry = active && execution.retry;
     const retryCode = retry && /\b(429|5\d\d)\b/.exec(retry.errorMessage || "")?.[1];
@@ -365,14 +365,21 @@ export function createConversationActivityView({
           const segmentLive = Boolean(
             (isLastSegment && retry) || runningToolItem || activeReasoning || waitingNext
           );
-          const emptyReasoningOnly =
-            segmentItems.length === 1 &&
-            segmentItems[0].type === "reasoning" &&
-            !segmentCalls.length &&
-            !reasoningPreview(
-              normalizeReasoningDisplay(segmentItems[0].text, { streaming: !segmentItems[0].done })
-            );
-          if (emptyReasoningOnly) {
+          // A recovered thought can grow by many paragraphs at once. Reuse
+          // its first sentence for the empty, one-line and folded states.
+          const singleThought = segmentItems.length === 1 && lastItem.type === "reasoning";
+          let thoughtPreview = "";
+          let interruptedThought = false;
+          if (!segmentCalls.length && (singleThought || !segmentLive)) {
+            for (const item of segmentItems) {
+              if (item.type !== "reasoning") continue;
+              interruptedThought ||= !item.complete;
+              thoughtPreview ||= reasoningPreview(
+                normalizeReasoningDisplay(item.text, { streaming: segmentLive && !item.done })
+              );
+            }
+          }
+          if (singleThought && !thoughtPreview) {
             return segmentLive
               ? thinkingRow(
                   segmentKey,
@@ -381,26 +388,13 @@ export function createConversationActivityView({
                 )
               : "";
           }
-          if (!segmentLive && !segmentCalls.length) {
-            const interruptedThought = segmentItems.some(
-              (item) => item.type === "reasoning" && !item.complete
-            );
-            const firstThought = segmentItems.find(
-              (item) =>
-                item.type === "reasoning" &&
-                reasoningPreview(normalizeReasoningDisplay(item.text, { streaming: false }))
-            );
-            const thoughtPreview = firstThought
-              ? reasoningPreview(normalizeReasoningDisplay(firstThought.text, { streaming: false }))
-              : "";
-            if (
-              !interruptedThought &&
-              segmentItems.length === 1 &&
-              thoughtPreview &&
-              !hasReasoningMore(firstThought.text, thoughtPreview)
-            ) {
-              return `<div class="process-segment is-thought-only" data-view-key="${esc(segmentKey)}"><span class="process-segment-icon" aria-hidden="true">${icon("activity")}</span><span class="process-segment-label" title="${esc(thoughtPreview)}">${esc(thoughtPreview)}</span></div>`;
-            }
+          if (
+            singleThought &&
+            !segmentLive &&
+            !interruptedThought &&
+            !hasReasoningMore(lastItem.text, thoughtPreview)
+          ) {
+            return `<div class="process-segment is-thought-only" data-view-key="${esc(segmentKey)}"><span class="process-segment-icon" aria-hidden="true">${icon("activity")}</span><span class="process-segment-label" title="${esc(thoughtPreview)}">${esc(thoughtPreview)}</span></div>`;
           }
           const segmentOpen = Boolean(isActivityOpen(segmentKey));
           let summary;
@@ -450,17 +444,6 @@ export function createConversationActivityView({
               leadIcon = categoryMeta[[...counts.keys()][0]].icon;
               titleText = [...counts].map(([kind, count]) => categoryMeta[kind].done(count)).join(" · ");
             } else {
-              const interruptedThought = segmentItems.some(
-                (item) => item.type === "reasoning" && !item.complete
-              );
-              const firstThought = segmentItems.find(
-                (item) =>
-                  item.type === "reasoning" &&
-                  reasoningPreview(normalizeReasoningDisplay(item.text, { streaming: false }))
-              );
-              const thoughtPreview = firstThought
-                ? reasoningPreview(normalizeReasoningDisplay(firstThought.text, { streaming: false }))
-                : "";
               titleText = interruptedThought ? ui("思考已停止") : thoughtPreview || ui("思考完成");
             }
             const showFailed = !collapsible && segmentFailed > 0;

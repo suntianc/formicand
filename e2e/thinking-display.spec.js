@@ -52,6 +52,7 @@ async function renderSyntheticThought(page, base, firstThoughtInput) {
         typeof content === "string" ? content : (content || []).map((part) => part.text || "").join("")
     });
     let messages = [user];
+    let reply = "";
     const render = () => view.renderConversation(messages, state.detail.task);
     window.thoughtFixture = {
       poll: render,
@@ -90,6 +91,28 @@ async function renderSyntheticThought(page, base, firstThoughtInput) {
       },
       streamReply() {
         state.detail.runtimeEvents.push(update("text_delta", 3, { delta: "正在整理附件内容。" }));
+        render();
+      },
+      appendReply(delta, finish = false) {
+        reply += delta;
+        state.detail.runtimeEvents.push(update("text_delta", 1, { delta }));
+        if (finish) {
+          const message = {
+            id: "quoted-delimiter",
+            role: "assistant",
+            timestamp: 2,
+            stopReason: "stop",
+            content: [
+              { type: "thinking", thinking: firstThought },
+              { type: "text", text: reply }
+            ]
+          };
+          state.detail.runtimeEvents.push({ type: "message_end", message }, { type: "turn_end", message });
+          messages = [user, message];
+          state.detail.messages = messages;
+          state.detail.runtime.active = false;
+          state.detail.task.status = "completed";
+        }
         render();
       },
       stop() {
@@ -186,6 +209,52 @@ async function renderSyntheticThought(page, base, firstThoughtInput) {
   }, firstThoughtInput);
   return apiRequests;
 }
+
+test("a quoted think tag split across fields stays out of streamed, saved and copied replies", async ({
+  page,
+  context
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await renderSyntheticThought(page, dashboard.base, "检查示例。\n\n输入包含 `\\n");
+    await page.evaluate(() => window.thoughtFixture.endThought());
+    await page.evaluate(() => window.thoughtFixture.appendReply("`，继续检查示例。</thi"));
+    await expect(page.locator(".live-answer")).toHaveCount(0);
+    await expect(page.locator(".process-segment.is-live")).toBeVisible();
+    await page.evaluate(() => window.thoughtFixture.appendReply("nk>检查**通过**"));
+    await expect(page.locator(".live-answer")).toHaveText("检查通过");
+    await page.locator(".process-segment > summary").click();
+    await expect(page.locator(".reasoning-copy")).toContainText("继续检查示例");
+    await page.evaluate(() => window.thoughtFixture.appendReply("。", true));
+    const saved = page.locator('[data-answer-kind="final"]');
+    await expect(saved.locator(".markdown-body")).toHaveText("检查通过。");
+    await expect(page.locator(".live-answer")).toHaveCount(0);
+    await saved.locator("[data-reply-copy]").click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("检查**通过**。");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("stopping without a final snapshot restores a reply held for an unconfirmed delimiter", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await renderSyntheticThought(page, dashboard.base, "核对示例 `\\n");
+    await page.evaluate(() => {
+      window.thoughtFixture.endThought();
+      window.thoughtFixture.appendReply("` 这段尚未确认。");
+    });
+    await expect(page.locator(".live-answer")).toHaveCount(0);
+    await page.evaluate(() => window.thoughtFixture.stop());
+    await expect(page.locator(".live-answer")).toBeVisible();
+    await expect(page.locator(".live-answer")).toHaveText("` 这段尚未确认。");
+  } finally {
+    await dashboard.stop();
+  }
+});
 
 test("completed tool batches are compact, keyboard accessible, and keep failures and active commands visible at all widths", async ({
   page
