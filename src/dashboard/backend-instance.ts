@@ -1,7 +1,8 @@
 import { atomicWrite } from "../storage/atomic-file.js";
 import { runBackendEndpointPath } from "../runtime/run-backend-endpoint.js";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { id } from "../domain/types.js";
 import { processIsAlive } from "../runtime/process-identity.js";
 
@@ -23,6 +24,10 @@ export interface BackendIdentity {
 
 export interface BackendInstance extends BackendIdentity {
   claimDigest?: string;
+  /** The build the serving code came from (`dist/src/build.json`); absent before builds were named. */
+  build?: string;
+  /** Where the serving code is installed; absent before it was recorded. */
+  codeRoot?: string;
   pid: number;
   port: number;
   url: string;
@@ -96,6 +101,28 @@ function starting(value: unknown): BackendStarting | undefined {
   return { version: 1, token: record.token, pid: record.pid!, startedAt: record.startedAt };
 }
 
+function buildName(value: unknown): value is string {
+  return typeof value === "string" && /^[\w.-]{1,100}$/.test(value);
+}
+
+/** The build this code came from, or undefined when it was compiled without a name. */
+export async function codeBuild(): Promise<string | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(new URL("../build.json", import.meta.url), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const { build } = JSON.parse(raw) as { build?: unknown };
+  return buildName(build) ? build : undefined;
+}
+
+/** Where this code is installed: `dist/src/dashboard/` is three levels below it. */
+export function codeRoot(): Promise<string> {
+  return realpath(fileURLToPath(new URL("../../../", import.meta.url)));
+}
+
 function instance(value: unknown): BackendInstance | undefined {
   const base = identity(value);
   if (!base) return undefined;
@@ -110,6 +137,10 @@ function instance(value: unknown): BackendInstance | undefined {
     ...base,
     ...(typeof record.claimDigest === "string" && /^[a-f0-9]{64}$/.test(record.claimDigest)
       ? { claimDigest: record.claimDigest }
+      : {}),
+    ...(buildName(record.build) ? { build: record.build } : {}),
+    ...(typeof record.codeRoot === "string" && isAbsolute(record.codeRoot) && record.codeRoot.length <= 4096
+      ? { codeRoot: record.codeRoot }
       : {}),
     pid: record.pid!,
     port: record.port!,

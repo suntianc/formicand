@@ -1,7 +1,8 @@
 import ts from "typescript";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { cleanCompiled } from "./clean-compiled.mjs";
 
 // Compile the backend and the shared Agent runtime.
@@ -11,6 +12,8 @@ await rm(resolve("dist/src/tools/science"), { recursive: true, force: true });
 execFileSync(process.execPath, [resolve("node_modules/typescript/bin/tsc"), "-p", "tsconfig.json"], {
   stdio: "inherit"
 });
+// Each build is told apart from the last, so an App can tell a backend left running by an older one.
+await writeFile(resolve("dist/src/build.json"), `${JSON.stringify({ build: randomUUID() })}\n`);
 
 await rm(resolve("dist/cli-ui-manifest.json"), { force: true });
 const { preflightCliShell } = await import("./cli-shell-compatibility.mjs");

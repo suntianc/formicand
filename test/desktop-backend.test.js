@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRequire } from "node:module";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 const require = createRequire(import.meta.url);
-const { connectBackend, backendEnvironment } = require("../desktop/backend.cjs");
+const {
+  appBuild,
+  connectBackend,
+  backendEnvironment,
+  instancePath,
+  replaceOutdatedBackend
+} = require("../desktop/backend.cjs");
 const { desktopBackendEnvironment } = require("../desktop/backend-environment.cjs");
 const { desktopPaths, prepareDesktopData } = require("../desktop/paths.cjs");
 
@@ -86,6 +92,67 @@ test("native backend owns readiness, authenticates its API and shuts down", asyn
     await request("/api/tasks", { taskId: "native-task", goal: "native backend auth" });
     const created = await request("/api/tasks/native-task");
     assert.equal(created.task.taskId, "native-task");
+    // The backend names the build it runs; the same App finds it current, another build outdated.
+    const own = await appBuild(resolve("."));
+    assert.ok(own, "build:runtime names the build in dist/src/build.json");
+    assert.equal(backend.outdated, false);
+    const record = JSON.parse(await readFile(instancePath(paths), "utf8"));
+    assert.equal(record.build, own);
+    assert.equal(record.codeRoot, await realpath(resolve(".")));
+    assert.equal((await connectBackend(paths, {}, process.execPath)).outdated, false);
+    await writeFile(instancePath(paths), JSON.stringify({ ...record, build: "an-older-build" }));
+    const reused = await connectBackend(paths, {}, process.execPath);
+    assert.equal(reused.backendId, backend.backendId);
+    assert.equal(reused.outdated, true);
+    const { build: _dropped, ...unnamed } = record;
+    await writeFile(instancePath(paths), JSON.stringify(unnamed));
+    assert.equal((await connectBackend(paths, {}, process.execPath)).outdated, true);
+    // A running task keeps the outdated backend serving; an idle one is stopped and replaced.
+    const warnings = [];
+    const busy = await replaceOutdatedBackend(reused, {
+      reconnect: () => assert.fail("a busy backend is not replaced"),
+      fetchImpl: async () =>
+        Response.json({ tasks: [{ taskId: "busy", status: "running" }], turnActive: false }),
+      warn: (...line) => warnings.push(line.join(" "))
+    });
+    assert.equal(busy, reused);
+    assert.match(warnings[0], /仍有任务正在运行/);
+    // Another installation's backend is only offered a restart, never stopped unasked.
+    await writeFile(
+      instancePath(paths),
+      JSON.stringify({ ...unnamed, codeRoot: join(root, "another-install") })
+    );
+    const foreign = await connectBackend(paths, {}, process.execPath);
+    assert.equal(foreign.outdated, true);
+    assert.equal(foreign.otherInstall, true);
+    assert.equal(
+      await replaceOutdatedBackend(foreign, {
+        reconnect: () => assert.fail("another installation's backend is not replaced"),
+        warn: (...line) => warnings.push(line.join(" "))
+      }),
+      foreign
+    );
+    await writeFile(instancePath(paths), JSON.stringify(unnamed));
+    // A stop that does not finish does not fail the launch: whatever still serves is attached.
+    const unstopped = await replaceOutdatedBackend(reused, {
+      stop: async () => {
+        throw new Error("本地服务未完成停止，请重试或检查服务状态");
+      },
+      reconnect: () => connectBackend(paths, {}, process.execPath),
+      warn: (...line) => warnings.push(line.join(" "))
+    });
+    assert.equal(unstopped.pid, reused.pid);
+    assert.equal(unstopped.outdated, true);
+    assert.match(warnings.at(-1), /没有停下/);
+    const outdatedOrigin = reused.url;
+    const replaced = await replaceOutdatedBackend(reused, {
+      reconnect: () => connectBackend(paths, {}, process.execPath)
+    });
+    assert.notEqual(replaced.pid, reused.pid);
+    assert.equal(replaced.outdated, false);
+    assert.equal(JSON.parse(await readFile(instancePath(paths), "utf8")).build, own);
+    await assert.rejects(fetch(`${outdatedOrigin}/api/tasks`));
+    backend = replaced;
     const origin = backend.url;
     assert.equal((await backend.stop()).state, "stopped");
     backend = undefined;

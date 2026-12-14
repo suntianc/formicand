@@ -69,6 +69,19 @@ async function bridge(page, mode, installMethod, options = {}) {
         },
         openUpdatePage: async (which) => {
           window.__updateCalls.push(["page", which]);
+        },
+        backendVersion: async () => ({ outdated: options.backendOutdated === true }),
+        onBackendVersion: (callback) => {
+          window.__backendVersion = callback;
+          return () => {
+            window.__backendVersion = undefined;
+          };
+        },
+        restartBackend: async () => {
+          window.__updateCalls.push(["restart-backend"]);
+          if (window.__restartError) throw new Error(window.__restartError);
+          if (window.__restartBlocked) return { outdated: true, blocked: true };
+          return { outdated: false };
         }
       };
     },
@@ -184,6 +197,51 @@ test("restarting from the bar keeps it on screen, and a task that started holds 
     await status(page, { applying: false, busy: false, prepared: false, updated: true, needsRelaunch: true });
     await expect(applying).toContainText("正在重新打开…");
     await expect.poll(() => calls(page)).toEqual([["apply"], ["apply"]]);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("a backend left running by an older build offers a restart that waits for tasks and reports failures", async ({
+  page
+}) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await bridge(page, "release", "installer", { backendOutdated: true, preferences: { autoCheck: false } });
+    await page.goto(dashboard.base);
+    const bar = page.locator(".update-bar");
+    await expect(bar).toContainText("后台服务和应用不是同一个版本，重启服务后才能正常使用");
+    await expectLowerRight(bar);
+    const restart = bar.getByRole("button", { name: "重启服务", exact: true });
+
+    await page.evaluate(() => {
+      window.__restartBlocked = true;
+    });
+    await restart.click();
+    await expect(bar).toContainText("有任务在运行，结束后再重启");
+    await expect(restart).toBeEnabled();
+
+    await page.evaluate(() => {
+      window.__restartBlocked = false;
+      window.__restartError = "本地服务未完成停止，请重试或检查服务状态";
+    });
+    await restart.click();
+    await expect(bar).toContainText("本地服务未完成停止，请重试或检查服务状态");
+
+    await page.evaluate(() => {
+      window.__restartError = undefined;
+    });
+    await restart.click();
+    await expect(bar).toHaveCount(0);
+    await expect
+      .poll(() => calls(page))
+      .toEqual([["restart-backend"], ["restart-backend"], ["restart-backend"]]);
+
+    // The host reports a backend that turned outdated again; “later” puts the bar away for this session.
+    await page.evaluate(() => window.__backendVersion({ outdated: true }));
+    await expect(bar).toContainText("后台服务和应用不是同一个版本");
+    await bar.getByRole("button", { name: "稍后", exact: true }).click();
+    await expect(bar).toHaveCount(0);
   } finally {
     await dashboard.stop();
   }

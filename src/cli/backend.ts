@@ -17,6 +17,8 @@ import { withFileLock } from "../storage/file-lock.js";
 import {
   BackendInstanceConflict,
   backendPaths,
+  codeBuild,
+  codeRoot,
   ensureBackendIdentity,
   inspectBackend,
   probeBackend,
@@ -513,6 +515,8 @@ export async function serveBackend(claimToken?: string, executable = process.exe
   const trace = backendStartupTrace(process.env.FORMICAND_STARTUP_ATTEMPT);
   delete process.env.FORMICAND_STARTUP_ATTEMPT;
   const { createDashboardApplication } = await import("../dashboard/application.js");
+  const build = await codeBuild();
+  const root = await codeRoot();
   const env = process.env;
   const paths = backendPaths(formicandHome(env));
   // The models.dev copy lives in this backend's own data home, whatever an outer process named.
@@ -573,6 +577,8 @@ export async function serveBackend(claimToken?: string, executable = process.exe
     backendId: identity.backendId,
     createdAt: identity.createdAt,
     claimDigest: tokenDigest(claimToken),
+    ...(build ? { build } : {}),
+    codeRoot: root,
     pid: process.pid,
     port,
     url: application.dashboardUrl,
