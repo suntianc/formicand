@@ -355,6 +355,10 @@
                   "type": "string",
                   "description": "A concrete question the user can answer."
                 },
+                "required": {
+                  "type": "boolean",
+                  "description": "Require a reply for this item. Omit for skippable preferences."
+                },
                 "label": {
                   "type": "string",
                   "description": "Two to four words naming the question, shown on its step when you ask several."

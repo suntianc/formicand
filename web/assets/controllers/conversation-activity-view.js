@@ -1,6 +1,7 @@
 import { mainAuthor } from "../ui/reply-author.js";
 import { ui } from "../ui/language.js";
 import { outstandingWork } from "../tool-lifecycle.js";
+import { questionActivity } from "../human-question-view.js";
 import { diffBlock } from "../rich-blocks.js";
 import { presentToolCall } from "../tool-presentation.js";
 import {
@@ -284,6 +285,11 @@ export function createConversationActivityView({
         segments.push({ kind: "answer", item });
         continue;
       }
+      const question = item.type === "tool" && presentations.get(item.call)?.question;
+      if (question) {
+        segments.push({ kind: "question", key: item.key, question });
+        continue;
+      }
       if (item.type === "tool" && item.call.name === "call_subagent") {
         const previous = segments.at(-1);
         if (previous?.kind === "subagents") previous.items.push(item);
@@ -339,6 +345,7 @@ export function createConversationActivityView({
           }
           if (segment.kind === "subagents")
             return renderSubagentGroup(segment, presentations, detail, taskId);
+          if (segment.kind === "question") return questionActivity(segment.question, segment.key, detail);
           const currentProcessIndex = processIndex++;
           const isLastSegment = segmentIndex === segments.length - 1;
           const segmentKey = `${historyKey}:proc:${currentProcessIndex}`;
@@ -460,7 +467,7 @@ export function createConversationActivityView({
         .join("");
 
       const trailingThinking =
-        active && (segments.at(-1)?.kind === "answer" || segments.at(-1)?.kind === "subagents") && !tailLive
+        active && ["answer", "subagents", "question"].includes(segments.at(-1)?.kind) && !tailLive
           ? thinkingRow(historyKey, retry ? ui("正在恢复模型连接…") : undefined, !retry)
           : "";
       return `${segmentMarkup}${trailingThinking}${endNotice}${retryBanner}`;

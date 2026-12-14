@@ -441,28 +441,6 @@
 
 /* An application waiting for a document reads as a container, not a file. */
 
-/*
- * The option Formicand would pick itself.
- *
- * It is not decoration: the wait for an answer is bounded, and this is what
- * Formicand proceeds on if nobody replies in time. Saying so lets a person accept
- * the obvious answer without reading every option, and makes the unattended
- * outcome predictable.
- */
-.human-option.is-recommended {
-  border-color: var(--ui-border-hover);
-  background: var(--control-fill);
-}
-.human-option-mark {
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 1px 6px;
-  border-radius: 5px;
-  color: var(--ui-secondary);
-  background: var(--ui-hover);
-  font-size: var(--ui-type-caption);
-  font-style: normal;
-}
 /* Each application owns a collapsible list of its open views. */
 
 /* Keep the editor visible while selecting a collaboration conversation. */

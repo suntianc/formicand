@@ -60,8 +60,11 @@ export function toolLifecycle(name, args, data, { completed, active, detail = {}
         : !completed && entry.question === (args.questions?.[0]?.question ?? args.question)
     );
     const status = request?.status || data.status;
+    if (status === "pending" && request?.delivery === "inbox" && active) return phase("recorded", "已提问");
     if (status === "pending") return phase("waiting", "等待答复");
     if (!completed) return active === false ? undefined : phase("waiting", "等待答复");
+    if (status === "answered" && request?.skipped?.length === (request?.questions?.length ?? 1))
+      return phase("recorded", "已跳过");
     if (status === "answered") return phase("completed", "已答复");
     if (status === "cancelled") return phase("interrupted", "询问已取消");
     return phase("recorded", "询问已结束");

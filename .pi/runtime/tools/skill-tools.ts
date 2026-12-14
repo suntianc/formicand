@@ -6,12 +6,11 @@ import { isAbsolute, join, resolve } from "node:path";
 import { formicandHome } from "../../../scripts/data-home.cjs";
 import { displayPath } from "../../../dist/src/runtime/display-path.js";
 import type { SkillProposal, SkillRemovalProposal } from "../../../dist/src/runtime/human.js";
-import { requestMainPromptRefresh } from "../../../dist/src/runtime/main-prompt-snapshot.js";
-import { installedSkillRoot } from "../../../dist/src/runtime/skill-registry.js";
+import { installedSkillRoot, skillRevision } from "../../../dist/src/runtime/skill-registry.js";
 import { projectForDirectory } from "../../../dist/src/workspace/project-catalog.js";
 import type { FormicandToolContext } from "../extension.ts";
 import { errorMessage, type RuntimeToolResult } from "../helpers.ts";
-import { askHumanAndWait } from "./coordination.ts";
+import { publishQuestion } from "./coordination.ts";
 import { backendRequest } from "./backend-request.ts";
 
 const CONFIRM = "确认安装";
@@ -135,6 +134,7 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
       const names = chosen.map((skill) => skill.name);
       const proposal: SkillProposal = {
         kind: "skill",
+        stagingId: preview.stagingId,
         source,
         scope,
         displayDestination: displayPath(destination, {
@@ -148,7 +148,7 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
           replaces: skill.exists
         }))
       };
-      const { settled } = await askHumanAndWait(
+      return publishQuestion(
         context,
         {
           question: `安装技能：${names.join("、")}`,
@@ -158,31 +158,6 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
         signal,
         ctx
       );
-      const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
-      if (!answer.startsWith(CONFIRM))
-        return result({
-          installed: false,
-          status: settled.status,
-          ...(answer ? { answer } : {}),
-          instruction: "用户没有确认，什么也没装。"
-        });
-      let installed: { installed: string[]; directory: string };
-      try {
-        installed = (await backend(
-          "/api/skills/install",
-          { target, stagingId: preview.stagingId, names, replace: Boolean(params.replace) },
-          signal
-        )) as unknown as typeof installed;
-      } catch (error) {
-        return result({ installed: false, error: errorMessage(error) }, true);
-      }
-      // The next turn reads the settings again and tells Main what was added.
-      await requestMainPromptRefresh(context.workspaceRoot, context.taskId);
-      return result({
-        installed: installed.installed,
-        directory: installed.directory,
-        note: "下一轮起出现在技能清单里；这一轮要用，直接读该技能文件夹里的 SKILL.md。"
-      });
     }
   });
   pi.registerTool({
@@ -204,7 +179,7 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
     ),
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<RuntimeToolResult> {
       const action = params.delete ? "delete" : "remove";
-      const matches: { scope: "global" | "project"; target: SkillTarget; skill: ListedSkill }[] = [];
+      const matches: { scope: "global" | "project"; skill: ListedSkill }[] = [];
       try {
         for (const scope of params.scope ? [params.scope] : (["global", "project"] as const)) {
           const target = await targetOf(scope);
@@ -221,7 +196,7 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
               skill.name === params.name &&
               (action === "delete" ? skill.deletable : !skill.removed && !skill.shadowedBy)
             )
-              matches.push({ scope, target, skill });
+              matches.push({ scope, skill });
         }
       } catch (error) {
         return result({ changed: false, error: errorMessage(error) }, true);
@@ -238,17 +213,19 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
           },
           true
         );
-      const [{ scope, target, skill }] = matches;
+      const [{ scope, skill }] = matches;
       const confirm = action === "delete" ? "确认删除" : "确认移除";
       const proposal: SkillRemovalProposal = {
         kind: "skill_removal",
+        directory: skill.directory,
+        revision: await skillRevision(skill.directory),
         action,
         scope,
         name: skill.name,
         description: skill.description,
         displayPath: skill.displayPath
       };
-      const { settled } = await askHumanAndWait(
+      return publishQuestion(
         context,
         {
           question: `${action === "delete" ? "删除技能" : "从索引移除技能"}：${skill.name}`,
@@ -258,29 +235,6 @@ export function registerSkillTools(pi: ExtensionAPI, context: FormicandToolConte
         signal,
         ctx
       );
-      const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
-      if (!answer.startsWith(confirm))
-        return result({
-          changed: false,
-          status: settled.status,
-          ...(answer ? { answer } : {}),
-          instruction: "用户没有确认，什么也没改。"
-        });
-      try {
-        await backend(`/api/skills/${action}`, { target, directory: skill.directory }, signal);
-      } catch (error) {
-        return result({ changed: false, error: errorMessage(error) }, true);
-      }
-      await requestMainPromptRefresh(context.workspaceRoot, context.taskId);
-      return result({
-        changed: true,
-        action,
-        name: skill.name,
-        note:
-          action === "delete"
-            ? "文件夹已删除，下一轮起不在技能清单里。"
-            : "下一轮起不在技能清单里；文件还在，用户可以在设置里恢复。"
-      });
     }
   });
   return ["install_skill", "remove_skill"];

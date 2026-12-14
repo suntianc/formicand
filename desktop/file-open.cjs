@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("node:path");
+const { stat, realpath, access, constants } = require("node:fs/promises");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 
@@ -140,7 +141,42 @@ function createFileOpener({ shell, nativeImage, platform = process.platform, exe
     return icon(FINDER_APP);
   }
 
-  return { list, open, defaultIcon };
+  // Only the backend's current directory may reach the OS. The displayed
+  // path is a precondition so a retry cannot follow a changed binding.
+  async function openProjectDirectory(id, expected, { base, token, stillCurrent, fetchImpl = fetch }) {
+    if (typeof id !== "string" || !/^project_[a-f0-9-]+$/.test(id)) throw new Error("invalid project id");
+    const url = new URL(`/api/projects/${encodeURIComponent(id)}/directory`, base);
+    let directory;
+    try {
+      const response = await fetchImpl(url, {
+        headers: { "x-formicand-token": token },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000)
+      });
+      if (response.status === 404) return "missing";
+      if (!response.ok) return "offline";
+      directory = (await response.json()).projectDirectory;
+    } catch (error) {
+      if (error instanceof TypeError || error.name === "TimeoutError") return "offline";
+      throw error;
+    }
+    if (typeof directory !== "string" || !path.isAbsolute(directory) || directory !== expected)
+      return "changed";
+    try {
+      const resolved = await realpath(directory);
+      if (!(await stat(resolved)).isDirectory()) return "missing";
+      await access(resolved, constants.R_OK | constants.X_OK);
+      // macOS launches an app bundle when asked to open it as a directory.
+      if (platform === "darwin" && /\.(?:app|workflow|pkg|bundle)$/i.test(resolved)) return "unavailable";
+      if (!stillCurrent()) return "offline";
+      return (await shell.openPath(resolved)) ? "unavailable" : "opened";
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR", "ENODEV"].includes(error.code)) return "missing";
+      if (["EPERM", "EACCES"].includes(error.code)) return "denied";
+      throw error;
+    }
+  }
+  return { list, open, defaultIcon, openProjectDirectory };
 }
 
 module.exports = { createFileOpener, EDITORS, TERMINALS, FINDER_ID, FINDER_APP };

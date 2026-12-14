@@ -46,6 +46,39 @@ async function setup(t) {
 const global = { scope: "global" };
 const project = { scope: "project", projectId: "p1" };
 
+test("a delayed batch approval cannot overwrite a new install or introduce an unreviewed script", async (t) => {
+  const { paths, service } = await setup(t);
+  const source = join(paths.root, "download");
+  await skill(join(source, "first"), "first");
+  await skill(join(source, "other"), "other");
+  const first = await skill(join(paths.home, "skills", "first"), "first", { keep: "unchanged" });
+  const preview = await service.previewFolder(source, global);
+  const other = await skill(join(paths.home, "skills", "other"), "other", { keep: "new" });
+  await assert.rejects(service.install(preview.stagingId, ["first", "other"], global, true), /请重新预览/);
+  assert.equal(await readFile(join(first, "keep"), "utf8"), "unchanged");
+  assert.equal(await readFile(join(other, "keep"), "utf8"), "new");
+  await skill(join(source, "first"), "first", { "scripts/added.sh": "echo" });
+  await assert.rejects(service.install(preview.stagingId, ["first"], global, true), /请重新预览/);
+  const second = await service.previewFolder(source, global);
+  await writeFile(join(source, "first", "scripts", "added.sh"), "echo changed");
+  await assert.rejects(service.install(second.stagingId, ["first"], global, true), /请重新预览/);
+  const third = await service.previewFolder(source, global);
+  await skill(first, "first", { "scripts/local.sh": "echo local" });
+  await assert.rejects(service.install(third.stagingId, ["first"], global, true), /请重新预览/);
+  assert.equal(await readFile(join(first, "keep"), "utf8"), "unchanged");
+});
+
+test("two Markdown skills in a shared directory keep independent preview identities", async (t) => {
+  const { paths, service } = await setup(t);
+  const source = join(paths.root, "download");
+  await mkdir(source);
+  for (const name of ["a", "b"])
+    await writeFile(join(source, name + ".md"), `---\nname: ${name}\ndescription: Use ${name}\n---\nBody\n`);
+  const preview = await service.previewFolder(source, global);
+  const installed = await service.install(preview.stagingId, ["a", "b"], global, false);
+  assert.deepEqual(installed.installed.sort(), ["a", "b"]);
+});
+
 test("the global list shows installed, shared and bundled skills with their source", async (t) => {
   const { paths, service } = await setup(t);
   await skill(join(paths.harnessRoot, ".pi", "skills", "cua"), "cua");

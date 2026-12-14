@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -42,6 +42,7 @@ export interface McpLogin {
 /** A server as the settings screen shows it. */
 export interface McpServerView {
   name: string;
+  revision: string;
   kind: "stdio" | "http";
   config?: McpServerConfig;
   enabled: boolean;
@@ -118,6 +119,14 @@ export function createMcpService(options: McpServiceOptions) {
   const probeRoot = join(options.home, "runtime", "mcp-probe");
   const statuses = new Map<string, { signature: string; status: McpStatus }>();
   const logins = new Map<string, McpLogin>();
+  // A proposal can wait while the same named connection is edited. Use a
+  // backend-local key so the receipt never contains credential material or
+  // a reusable hash of it. A restarted backend requires a fresh preview.
+  const revisionKey = randomBytes(32);
+  const revisionOf = (record: McpServerRecord) =>
+    createHmac("sha256", revisionKey)
+      .update(JSON.stringify([record.name, record.config ?? record.raw]))
+      .digest("hex");
   let writes: Promise<unknown> = Promise.resolve();
 
   /** Config writes are serialized so two quick edits cannot drop each other. */
@@ -150,6 +159,7 @@ export function createMcpService(options: McpServiceOptions) {
 
   const view = (record: McpServerRecord): McpServerView => ({
     name: record.name,
+    revision: revisionOf(record),
     kind: record.config && isHttpServer(record.config) ? "http" : "stdio",
     ...(record.config ? { config: record.config } : {}),
     enabled: record.config?.enabled !== false,
@@ -397,9 +407,11 @@ export function createMcpService(options: McpServiceOptions) {
       return { imported: entries.map((entry) => entry.name), ...(await this.list()) };
     },
 
-    async remove(name: string) {
+    async remove(name: string, revision?: string) {
       await update(async (records) => {
-        find(records, name);
+        const record = find(records, name);
+        if (revision !== undefined && revisionOf(record) !== revision)
+          throw new HttpError(409, "MCP 服务已变化，请让 Main 重新提出", "proposal_changed");
         await save(records.filter((record) => record.name !== name));
       });
       statuses.delete(name);

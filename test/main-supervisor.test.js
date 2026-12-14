@@ -110,6 +110,20 @@ test("a task parked on a human question stays parked", async (t) => {
   assert.deepEqual(launches, [], "resuming past a question would answer it on the user's behalf");
 });
 
+test("the guardian leaves a queued decision alone during and after a pause", async (t) => {
+  const { root, taskId, store } = await workspace(t);
+  const human = new HumanRequestStore(root);
+  const question = await human.create({ taskId, runId: RUN, question: "确认格式", delivery: "inbox" });
+  await store.updateTask(taskId, { pause: { requestedAt: now(), requestedBy: "user" } });
+  await human.submitAnswer(taskId, question.requestId, "JSON");
+  const { supervisor, launches } = supervisorFor(root);
+  assert.equal((await supervisor.runCycle()).decisions[0].reason, "paused");
+  await store.transitionTask(taskId, "paused", { runId: RUN });
+  assert.equal((await supervisor.runCycle()).decisions[0].reason, "paused");
+  assert.deepEqual(launches, []);
+  assert.equal((await inboxFor(root, taskId).list("main"))[0].state, "ready");
+});
+
 test("a task with nothing addressed to it is not resumed", async (t) => {
   const { root, taskId } = await workspace(t);
   const { supervisor, launches } = supervisorFor(root);

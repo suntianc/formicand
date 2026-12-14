@@ -18,7 +18,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { FormicandToolContext } from "../extension.ts";
 import type { RuntimeToolResult } from "../helpers.ts";
-import { askHumanAndWait } from "./coordination.ts";
+import { askHumanAndWait, publishQuestion } from "./coordination.ts";
+import { backendRequest } from "./backend-request.ts";
 
 const CONFIRM: Record<AgentProposal["action"], string> = {
   create: "确认创建",
@@ -110,6 +111,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
       proposal: {
         kind: "agent",
         action: params.action,
+        ...(params.action === "create" ? {} : { previous: existing(definition.name)?.definition }),
         scope,
         path: join(root, `${definition.name}.md`),
         displayPath: displayPath(join(root, `${definition.name}.md`), {
@@ -214,18 +216,15 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
       if ("error" in planned) return result({ saved: false, error: planned.error }, true);
       const { proposal } = planned;
       const confirm = CONFIRM[proposal.action];
-      const { settled } = await askHumanAndWait(
-        context,
-        {
-          question: `${QUESTION[proposal.action]}：${proposal.definition.name}`,
-          options: [confirm, "拒绝"],
-          proposal
-        },
-        signal,
-        ctx
-      );
+      const input = {
+        question: `${QUESTION[proposal.action]}：${proposal.definition.name}`,
+        options: [confirm, "拒绝"],
+        proposal
+      };
+      if (backendRequest()) return publishQuestion(context, input, signal, ctx);
+      const { settled } = await askHumanAndWait(context, input, signal, ctx);
       const answer = settled.status === "answered" ? (settled.request.answer ?? "").trim() : "";
-      if (!answer.startsWith(confirm))
+      if (answer !== confirm)
         return result({
           saved: false,
           status: settled.status,

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { startLocalProvider } from "./fixtures/pi-process-fixture.mjs";
-import { withoutMainState } from "./fixtures/main-state.mjs";
+import { humanDecision, withoutMainState } from "./fixtures/main-state.mjs";
 
 /**
  * Main adding an MCP server the user asked for. A real Main launched by the
@@ -69,7 +69,7 @@ async function turn(dashboard, prompt, answer) {
       questions.push(request);
       await answer(request, `/api/tasks/${TASK_ID}/human/${request.requestId}/answer`);
     }
-    if (!pending.length && !detail.runtime.active && detail.task.status !== "running") return questions;
+    if (!pending.length && !detail.runtime.active && detail.task.status === "completed") return questions;
   }
 }
 
@@ -132,7 +132,14 @@ async function addTurn(t, args, answer, { remove = false } = {}) {
   const saved = async () =>
     JSON.parse(await readFile(join(dashboard.root, "home", "mcp.json"), "utf8").catch(() => "{}"))
       .mcpServers?.["fixture-echo"];
-  return { dashboard, provider, results, questions, saved, entry };
+  let decision;
+  if (questions.length) {
+    const receipt = JSON.parse(results[1]);
+    assert.equal(receipt.status, "pending");
+    assert.equal(receipt.requestId, questions[0].requestId);
+    decision = humanDecision(provider.requests, receipt.requestId);
+  }
+  return { dashboard, provider, results, decision, questions, saved, entry };
 }
 
 /** Every file under a folder, as text, to look for a secret in. */
@@ -147,7 +154,7 @@ test(
   "a confirmed server gets the secret typed on its card, which Main and the record never see",
   { timeout: 180_000 },
   async (t) => {
-    const { dashboard, provider, results, questions, saved, entry } = await addTurn(
+    const { dashboard, provider, decision, questions, saved, entry } = await addTurn(
       t,
       {},
       async (dashboard, request, path) => {
@@ -172,10 +179,10 @@ test(
       secrets: ["ECHO_TOKEN"],
       onTestFailure: "discard"
     });
-    const outcome = JSON.parse(results[1]);
-    assert.equal(outcome.added, true, results[1]);
+    const outcome = decision.mcpOutcome;
+    assert.equal(outcome.saved, true);
     assert.equal(outcome.enabled, true);
-    assert.equal(outcome.test, "connected");
+    assert.equal(outcome.state, "connected");
     assert.deepEqual(outcome.tools, ["echo", "erase"]);
     assert.equal((await saved()).env.ECHO_TOKEN, SECRET, "the saved entry has the secret");
     // The next turn has the server's tools without a reload.
@@ -194,17 +201,17 @@ test(
   "a server whose test fails is saved switched off when Main chose so",
   { timeout: 180_000 },
   async (t) => {
-    const { results, saved } = await addTurn(
+    const { decision, saved } = await addTurn(
       t,
       { onTestFailure: "save_disabled" },
       (dashboard, request, path) =>
         api(dashboard, path, { answer: request.options[0], secrets: { ECHO_TOKEN: WRONG } })
     );
-    const outcome = JSON.parse(results[1]);
-    assert.equal(outcome.added, true, results[1]);
+    const outcome = decision.mcpOutcome;
+    assert.equal(outcome.saved, true);
     assert.equal(outcome.enabled, false);
-    assert.equal(outcome.test, "failed");
-    assert.doesNotMatch(results[1], new RegExp(WRONG));
+    assert.equal(outcome.state, "failed");
+    assert.doesNotMatch(JSON.stringify(decision), new RegExp(WRONG));
     assert.equal((await saved()).enabled, false);
   }
 );
@@ -213,15 +220,16 @@ test("a server whose test fails is not saved by default", { timeout: 180_000 }, 
   const failed = await addTurn(t, {}, (dashboard, request, path) =>
     api(dashboard, path, { answer: request.options[0], secrets: { ECHO_TOKEN: WRONG } })
   );
-  assert.equal(JSON.parse(failed.results[1]).added, false, failed.results[1]);
+  assert.equal(failed.decision.mcpOutcome.saved, false);
   assert.equal(await failed.saved(), undefined);
 });
 
 test("a rejected server is not added", { timeout: 180_000 }, async (t) => {
-  const { results, saved } = await addTurn(t, {}, (dashboard, request, path) =>
+  const { decision, saved } = await addTurn(t, {}, (dashboard, request, path) =>
     api(dashboard, path, { answer: request.options[1] })
   );
-  assert.equal(JSON.parse(results[1]).added, false);
+  assert.equal(decision.answer, "拒绝");
+  assert.equal(decision.mcpOutcome, undefined);
   assert.equal(await saved(), undefined);
 });
 
@@ -229,7 +237,7 @@ test(
   "a confirmed delete removes the server and its secret, showing neither arguments nor secrets",
   { timeout: 180_000 },
   async (t) => {
-    const { dashboard, provider, results, questions, saved } = await addTurn(
+    const { dashboard, provider, decision, questions, saved } = await addTurn(
       t,
       {},
       (dashboard, request, path) => api(dashboard, path, { answer: request.options[0] }),
@@ -238,14 +246,16 @@ test(
     assert.equal(questions.length, 1);
     assert.equal(questions[0].question, "删除 MCP 服务：fixture-echo");
     assert.deepEqual(questions[0].options, ["确认删除", "拒绝"]);
+    assert.match(questions[0].proposal.revision, /^[a-f0-9]{64}$/);
     assert.equal(questions[0].recommended, undefined, "nothing is pre-chosen for the person");
     assert.deepEqual(questions[0].proposal, {
       kind: "mcp_removal",
+      revision: questions[0].proposal.revision,
       name: "fixture-echo",
       target: process.execPath,
       enabled: true
     });
-    assert.equal(JSON.parse(results[1]).removed, true, results[1]);
+    assert.equal(decision.proposalOutcome.applied, true);
     assert.equal(await saved(), undefined);
     assert.match(JSON.stringify(provider.requests[0]), /fixture[-_]echo/, "it was there before");
     const before = provider.requests.length;
@@ -261,12 +271,12 @@ test(
 );
 
 test("a rejected delete keeps the server", { timeout: 180_000 }, async (t) => {
-  const { results, saved } = await addTurn(
+  const { decision, saved } = await addTurn(
     t,
     {},
     (dashboard, request, path) => api(dashboard, path, { answer: request.options[1] }),
     { remove: true }
   );
-  assert.equal(JSON.parse(results[1]).removed, false);
+  assert.equal(decision.proposalOutcome.applied, false);
   assert.equal((await saved()).env.ECHO_TOKEN, SECRET);
 });

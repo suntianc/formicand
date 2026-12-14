@@ -185,7 +185,25 @@ test("the settings service saves, renames, switches off and deletes, and names b
     mcp: ["postgres", "off", "missing"],
     prompt: "先演练。"
   };
-  await service.save(global, definition);
+  const created = await service.save(global, definition);
+  await assert.rejects(
+    service.save(global, definition, definition.name, {
+      path: created.path,
+      previous: { ...created.definition, prompt: "旧版本" }
+    }),
+    /定义或位置已变化/
+  );
+  await assert.rejects(
+    service.save(global, definition, definition.name, {
+      path: join(project, "db-migrator.md"),
+      previous: created.definition
+    }),
+    /定义或位置已变化/
+  );
+  await service.save(global, definition, definition.name, {
+    path: created.path,
+    previous: created.definition
+  });
   await assert.rejects(service.save(global, definition), /已有同名 Agent/);
   await assert.rejects(service.save(global, { ...definition, name: "executor" }), /内置 Agent/);
   await assert.rejects(service.save(global, { ...definition, name: "main" }), /内置 Agent/);

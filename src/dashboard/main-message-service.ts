@@ -102,7 +102,10 @@ export function createMainMessageService({
         // possible now that the process outlives its turns.
         if (
           (await taskTurnActive(taskId)) &&
-          (await new HumanRequestStore(location.workspaceRoot).list(taskId, "pending")).length === 0
+          !(await new HumanRequestStore(location.workspaceRoot).hasBlockingRequest(
+            taskId,
+            location.task.activeRunId
+          ))
         )
           throw new MainMessageEditConflict("当前回合仍在运行，请先停止或等待它结束后再修改重发。");
         if (location.task.activeRunId !== request.runId)

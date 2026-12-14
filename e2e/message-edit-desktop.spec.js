@@ -1,6 +1,7 @@
 import { test, expect, _electron as electron } from "@playwright/test";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { openSettings, closeSettings } from "./settings-helper.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dashboardWindow, developmentExecutable } from "./desktop-runtime-helper.js";
@@ -14,8 +15,16 @@ test("native edit restores an attachment-only message and survives relaunch with
   let calls = 0;
   const provider = await modelProtocolFixture("openai-completions", (body) => {
     const context = JSON.stringify(body.messages);
-    if (context.includes("NATIVE_STOP_QUESTION"))
-      return { name: "askhuman", arguments: { questions: [{ question: "要查哪个城市？" }] } };
+    if (context.includes("NATIVE_STOP_QUESTION") && !context.includes("要查哪个城市？"))
+      return {
+        name: "askhuman",
+        arguments: {
+          questions: [
+            { question: "要查哪个城市？", label: "城市", options: ["北京", "上海"] },
+            { question: "希望列出哪些信息？", label: "内容", options: ["气温", "湿度"], multiple: true }
+          ]
+        }
+      };
     if (context.includes("NATIVE_AFTER_STOP")) return { text: "NATIVE_AFTER_STOP_ANSWER" };
     return { text: ++calls === 1 ? "NATIVE_OLD_ANSWER" : "NATIVE_NEW_ANSWER" };
   });
@@ -55,6 +64,24 @@ test("native edit restores an attachment-only message and survives relaunch with
     await page.locator("#add-project-submit").click();
     await expect(page.locator("#add-project-modal")).toBeHidden();
     await expect(page.locator(".project-group.is-selected .project-name")).toContainText("修改重发验收");
+    // Cross the real preload, IPC and authenticated local backend. Stub only
+    // the final OS handoff, so the test does not leave a Finder window open.
+    await native.evaluate(({ shell }) => {
+      const open = shell.openPath;
+      shell.openPath = async (path) => {
+        shell.openPath = open;
+        globalThis.openedProjectForTest = path;
+        return "";
+      };
+    });
+    await page.locator(".project-group.is-selected .project-row").click({ button: "right" });
+    await page.locator(".project-menu .project-directory-open").click();
+    await expect(page.locator(".project-menu")).toBeHidden();
+    expect(await native.evaluate(() => globalThis.openedProjectForTest)).toBe(await realpath(root));
+    await openSettings(page);
+    await page.locator("#font-size-up").click();
+    await expect(page.locator("#font-size-value")).toHaveText("110%");
+    await closeSettings(page);
     await page.locator("#composer-input").fill("UPLOAD_READINESS");
     await page.locator("#composer-input").fill("");
     const attachmentPath = join(root, "native.txt");
@@ -87,6 +114,7 @@ test("native edit restores an attachment-only message and survives relaunch with
     expect(saved.version).toBe(4);
     expect(JSON.stringify(saved)).toContain("NATIVE_UNSENT_DRAFT");
     page = await launch();
+    await expect(page.locator("#font-size-value")).toHaveText("110%");
     await expect(page.locator("[data-inline-message-edit]")).toBeVisible();
     await expect(page.locator("[data-inline-message-edit]")).toHaveValue("NATIVE_EDITED_MESSAGE\nNEW_LINE");
     await expect(page.locator(".inline-edit-attachments")).toContainText("native.txt");
@@ -117,6 +145,20 @@ test("native edit restores an attachment-only message and survives relaunch with
     await page.locator("#send-button").click();
     await expect(page.locator("#human-questions")).toContainText("要查哪个城市？", { timeout: 30000 });
     const stoppedTask = await page.locator(".conversation-item.active").getAttribute("data-task");
+    await page.locator("#composer-input").fill("NATIVE_DRAFT_WITH_QUESTION");
+    await page.locator("[data-human-expand]").click();
+    await page.locator("[data-human-skip]").click();
+    await page.locator("#human-questions").getByRole("checkbox", { name: /气温/ }).check();
+    await page.locator("#human-answer-text").fill("NATIVE_REPLY_DRAFT");
+    await native.close();
+    native = undefined;
+    page = await launch();
+    await expect(page.locator("#composer-input")).toHaveValue("NATIVE_DRAFT_WITH_QUESTION");
+    await page.locator("[data-human-expand]").click();
+    await expect(page.locator("[data-human-step='0'] [data-skipped]")).toHaveText("已跳过");
+    await expect(page.locator("#human-questions").getByRole("checkbox", { name: /气温/ })).toBeChecked();
+    await expect(page.locator("#human-answer-text")).toHaveValue("NATIVE_REPLY_DRAFT");
+    await page.screenshot({ path: testInfo.outputPath("native-question-draft.png") });
     await page.locator(".conversation-item.active").click({ button: "right" });
     await page.locator('[data-session-action="stop"]').click();
     await expect(page.locator("#human-questions")).toBeHidden();

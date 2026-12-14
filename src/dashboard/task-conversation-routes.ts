@@ -5,8 +5,7 @@ import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { type LocalPrincipal } from "./local-access.js";
 import { commandContent, runCommand, sendCommandOutcome } from "./management-commands.js";
 import { id } from "../domain/types.js";
-import { HumanRequestStore } from "../runtime/human.js";
-import { requestMainPromptRefresh } from "../runtime/main-prompt-snapshot.js";
+import { HumanRequestClosed, HumanRequestStore, type HumanRequest } from "../runtime/human.js";
 import { WatcherRuntime } from "../runtime/watcher.js";
 import { streamRunEvents } from "./event-stream.js";
 import { inputPrompt } from "../workspace/input-store.js";
@@ -22,7 +21,43 @@ import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 
 import type { DashboardRoutePorts } from "./routes.js";
 import { applyMcpAnswer, undoMcpAnswer } from "./mcp-answer.js";
+import { applyProposalAnswer } from "./proposal-answer.js";
 import { publishTask } from "./catalog-publication.js";
+
+// An explicit null skips exactly one preference. Free-form strings remain
+// valid for existing clients. No change proposal accepts the skip protocol.
+function readHumanReply(request: HumanRequest, answer: unknown, parts: unknown) {
+  if (parts === undefined) {
+    if (typeof answer !== "string" || !answer.trim()) throw new RequestInputError("请先选择选项或填写回答");
+    return { answer, skipped: [] };
+  }
+  const questions = request.questions ?? [request];
+  if (
+    request.proposal ||
+    request.delivery !== "inbox" ||
+    answer !== undefined ||
+    !Array.isArray(parts) ||
+    parts.length !== questions.length
+  )
+    throw new RequestInputError("回答与问题不匹配");
+  const skipped: number[] = [];
+  const replies = questions.map((question, index) => {
+    const part: unknown = parts[index];
+    if (part === null && !question.required) {
+      skipped.push(index);
+      return "已跳过（未选择，不代表同意）";
+    }
+    if (typeof part !== "string" || !part.trim()) throw new RequestInputError("请先回答必答问题");
+    return part.trim();
+  });
+  return {
+    answer:
+      replies.length === 1
+        ? replies[0]
+        : replies.map((reply, index) => `${index + 1}. ${questions[index].question}\n${reply}`).join("\n\n"),
+    skipped
+  };
+}
 
 /** A message with what its `/` and `@` references resolve to in front of it. */
 async function referencedPrompt(
@@ -45,6 +80,8 @@ export async function handleTaskConversationRequest(
   url: URL,
   ports: Pick<
     DashboardRoutePorts,
+    | "access"
+    | "withTaskProjectLock"
     | "developments"
     | "locateTask"
     | "resolveWorkspacePath"
@@ -72,6 +109,8 @@ export async function handleTaskConversationRequest(
     | "taskLifecycle"
     | "taskListItem"
     | "mcp"
+    | "skills"
+    | "agents"
   >,
   principal: LocalPrincipal
 ): Promise<boolean> {
@@ -373,39 +412,62 @@ export async function handleTaskConversationRequest(
   }
   const humanAnswerMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)\/human\/([^/]+)\/answer$/);
   if (request.method === "POST" && humanAnswerMatch) {
+    if (ports.access.isRunRequest(request))
+      throw new HttpError(403, "请在客户端回答问题", "human_session_required");
     const taskId = decodeURIComponent(humanAnswerMatch[1]);
     const requestId = decodeURIComponent(humanAnswerMatch[2]);
     const location = await locateTask(taskId);
     const human = new HumanRequestStore(location.workspaceRoot);
     const question = await human.read(taskId, requestId);
-    if (question.runId !== location.task.activeRunId || location.task.status === "cancelled") {
+    if (
+      question.status === "cancelled" ||
+      question.runId !== location.task.activeRunId ||
+      location.task.status === "cancelled"
+    ) {
       sendJson(response, 409, { error: "该问题所属运行已变更或取消，请刷新任务。" });
       return true;
     }
     const body = await readJsonBody(request);
-    if (typeof body.answer !== "string" || !body.answer.trim())
-      throw new RequestInputError("请先选择选项或填写回答");
+    const { answer, skipped } = readHumanReply(question, body.answer, body.parts);
     // A confirmed MCP server is tested and saved first, with the secrets typed on its card.
-    const applied = await applyMcpAnswer(ports.mcp, question, body.answer, body.secrets);
-    const submitted = human.submitAnswer(taskId, requestId, body.answer, async () => {
-      if (applied) return { mcpOutcome: applied.outcome };
-    });
-    let result: Awaited<typeof submitted>;
+    const change: { accepted: boolean; mcp?: Awaited<ReturnType<typeof applyMcpAnswer>> } = {
+      accepted: false
+    };
+    const record = () =>
+      human.submitAnswer(taskId, requestId, answer, async (current, text) => {
+        const latest = await locateTask(taskId);
+        if (
+          latest.task.activeRunId !== current.runId ||
+          latest.task.status === "cancelled" ||
+          latest.projectId !== location.projectId ||
+          latest.workspaceRoot !== location.workspaceRoot
+        )
+          throw new HumanRequestClosed("question scope changed");
+        change.mcp = await applyMcpAnswer(ports.mcp, current, text, body.secrets);
+        const proposalOutcome = await applyProposalAnswer(ports, location.projectId, current, text);
+        change.accepted = true;
+        return { skipped, proposalOutcome, ...(change.mcp ? { mcpOutcome: change.mcp.outcome } : {}) };
+      });
+    let result: Awaited<ReturnType<typeof record>>;
     try {
-      result = await submitted;
+      const projectProposal =
+        question.proposal && "scope" in question.proposal && question.proposal.scope === "project";
+      result = projectProposal ? await ports.withTaskProjectLock(taskId, record) : await record();
     } catch (error) {
+      if (error instanceof HumanRequestClosed)
+        throw new HttpError(409, "该问题已关闭，请刷新任务。", "human_request_closed");
       await undoMcpAnswer(
         ports.mcp,
-        applied,
+        change.mcp,
         async () => (await human.read(taskId, requestId)).status === "answered"
       );
       throw error;
     }
-    // Main may have stopped waiting while the server was tested: its next turn still gets the server.
-    if (applied?.outcome.saved) await requestMainPromptRefresh(location.workspaceRoot, taskId);
-    await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
-      requestId
-    });
+    if (change.accepted) {
+      await appendRunEvent(location.workspaceRoot, taskId, question.runId, "human.answer_submitted", {
+        requestId
+      });
+    }
     // The answer is stored: the conversation leaves the archive even if resuming fails.
     await unarchiveOnMessage(taskId);
     const resume = await resumeHumanAnswers(taskId);

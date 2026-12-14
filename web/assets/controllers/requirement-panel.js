@@ -1,3 +1,4 @@
+import { waitingForReply } from "../run-phase.js";
 import { createRequirementHandoff, hasHandoff } from "./requirement-handoff.js";
 import { agentAvatar, agentDisplayName } from "../agent-names.js";
 import { artifactRequestUrls, artifactVersion } from "../artifacts.js";
@@ -215,7 +216,7 @@ export function createRequirementPanel({
       delivery: view?.delivery,
       roles: view?.roles,
       agents: state.detail?.progress?.agents,
-      waitingForReply: (state.detail?.humanRequests || []).some((request) => request.status === "pending")
+      waitingForReply: waitingForReply(state.detail)
     });
   }
 

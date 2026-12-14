@@ -1,9 +1,33 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat, readdir, readlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { formicandHome } from "../../scripts/data-home.cjs";
 import { projectAgentsSkillRoots, projectTrustDecision } from "./project-trust.js";
 import { removedSkillDirectories } from "./skill-index.js";
 import { scanSkillRoot, type SkillMetadata } from "../kit/skills/skill-catalog.js";
+
+// Delayed approvals must still refer to the same instructions and scripts,
+// even when a file was edited in place without changing its name.
+export async function skillRevision(directory: string) {
+  const hash = createHash("sha256");
+  async function add(name: string): Promise<void> {
+    const path = join(directory, name);
+    const file = await lstat(path);
+    hash.update(JSON.stringify([name, file.mode]));
+    if (file.isSymbolicLink()) hash.update(JSON.stringify(await readlink(path)));
+    if (file.isDirectory()) {
+      for (const child of (await readdir(path)).sort()) await add(join(name, child));
+    } else if (file.isFile()) {
+      const content = createHash("sha256");
+      for await (const chunk of createReadStream(path)) content.update(chunk);
+      hash.update(content.digest());
+    }
+  }
+  await add(".");
+  return hash.digest("hex");
+}
 
 /** The skill catalog bundled with this install. */
 export function bundledSkillRoot(harnessRoot: string): string {

@@ -152,6 +152,13 @@ export function registerMainLifecycle(
     // request is resent as it was, not mixed with what arrived since. The
     // resume command is what starts that replay, so it is still read.
     const replaying = isReplaying();
+    const managedIdle =
+      process.env.FORMICAND_MAIN_CAPACITY_MANAGED === "1" && (sessionContext?.isIdle() ?? true);
+    // A turn parked on a question keeps its Run's admission, just like one
+    // waiting for a Subagent. Once released, only the backend may wake it.
+    const managedTask = managedIdle
+      ? await new LocalWorkspaceStore(workspaceRoot).readTask(taskId)
+      : undefined;
     await inboxDelivery.deliver(
       async (message, options) => {
         requestedVisibleAnswer = false;
@@ -197,7 +204,8 @@ export function registerMainLifecycle(
         // backend, which first admits the turn it opens to that budget; a Run
         // outside the budget still opens the turn here as it always did.
         holdAnswers:
-          process.env.FORMICAND_MAIN_CAPACITY_MANAGED === "1" && (sessionContext?.isIdle() ?? true),
+          managedTask !== undefined &&
+          (managedTask.activeRunId !== mainRunId || !["running", "waiting"].includes(managedTask.status)),
         // An idle wake can already contain both the opening prompt and steering.
         batchStart: (sessionContext?.isIdle() ?? true) && (firstTurnStarted ? "userTurn" : true),
         onControl: (type, message) => handleMainControl(type, message.messageId)
@@ -284,9 +292,9 @@ export function registerMainLifecycle(
       return true;
     }
     if (type === "main.interrupt") {
-      // Interrupting stops the turn in flight and nothing else: the process,
-      // the Task and the Subagents already running stay as they are.
       sessionContext?.abort();
+      // Includes any question published between the backend's stop and this boundary.
+      await humanStore.cancelPending(taskId, mainRunId);
       return true;
     }
     // Resume is a turn in the same session without a new message from the
@@ -387,7 +395,7 @@ export function registerMainLifecycle(
       pendingCalls: pending.pending.length,
       pendingJobs: await pollJobs(),
       pendingCallbacks: Math.max(inboxDelivery.queuedCount, pending.callbackPending.length),
-      pendingHumanRequests: (await humanStore.list(taskId, "pending")).length,
+      pendingHumanRequests: (await humanStore.list(taskId, "pending", mainRunId)).length,
       pendingSubagentQuestions: (await questionStore.list(taskId, "pending")).length,
       // eslint-disable-next-line no-restricted-syntax -- 没有 sleep 记录或记录损坏时按未 park 处理，完成判定走正常路径
       parkedForWake: Boolean(await readSleep(workspaceRoot, taskId).catch(() => undefined)),
@@ -605,7 +613,7 @@ export function registerMainLifecycle(
         if (
           ["cancelled", "failed", "paused"].includes(task.status) ||
           task.pause ||
-          (await humanStore.list(taskId, "pending")).length
+          (await humanStore.hasBlockingRequest(taskId, mainRunId))
         )
           return;
         // Before delivery, so a job that just exited wakes Main on this pass

@@ -16,6 +16,7 @@ import {
   ProjectDataUnavailableError
 } from "../domain/project-ledger.js";
 import { createMainCapacityLedger } from "../runtime/main-capacity.js";
+import { MAIN_CONTINUATION_COMMAND } from "../runtime/main-continuation.js";
 import type { MainSessionRecord } from "../workspace/project-data-service.js";
 import type { MainCapacityStore } from "../storage/main-capacity-store.js";
 import { withFileLock } from "../storage/file-lock.js";
@@ -93,6 +94,12 @@ export interface MainCapacityView {
    */
   projectsComplete: boolean;
   projectsError?: string;
+}
+
+// The queue persists a non-empty prompt. An Inbox answer already has its own
+// durable payload, so queue the existing continuation command, never its text.
+function isHumanResume(request: MainCapacityRequest | MainCapacityQueueEntry) {
+  return request.origin === "internal" && request.resume && request.submission?.source === "human";
 }
 
 /** A reservation whose launch has not produced a process yet still owns its slot. */
@@ -347,7 +354,11 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
           const next = await ledger.reserveNext();
           if (!next) break;
           try {
-            await starter(next);
+            await starter(
+              isHumanResume(next) && next.prompt === MAIN_CONTINUATION_COMMAND
+                ? { ...next, prompt: "" }
+                : next
+            );
             await ledger.completeStart(next.requestId);
           } catch (error) {
             log(error);
@@ -542,7 +553,11 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     },
 
     admit(request: MainCapacityRequest): Promise<MainCapacityDecision> {
-      return ledger.admit(request);
+      return ledger.admit(
+        isHumanResume(request) && request.prompt === ""
+          ? { ...request, prompt: MAIN_CONTINUATION_COMMAND }
+          : request
+      );
     },
 
     /**

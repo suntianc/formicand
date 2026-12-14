@@ -108,6 +108,24 @@ async function fixture(t, api, handle, env = {}) {
     call("/messages/edit", { ...value.editableMessage, body, attachmentIds: ids, editId });
   return { dashboard, requests, call, detail, settle, edit };
 }
+test("editing a follow-up retires an earlier pending decision from the old Run", async (t) => {
+  const f = await fixture(t, "openai-completions", async (requests) =>
+    requests.length === 1
+      ? { name: "askhuman", arguments: { questions: [{ question: "导出格式？" }] } }
+      : { text: "已完成独立检查。" }
+  );
+  await f.call("/run", { prompt: "FIRST", body: "FIRST" });
+  const original = await f.settle("waiting");
+  const question = original.humanRequests[0];
+  await f.call("/run", { prompt: "FOLLOWUP", body: "FOLLOWUP" });
+  const next = await f.settle("waiting");
+  assert.equal(next.humanRequests[0].status, "pending");
+  assert.equal((await f.edit(next, "REVISED")).status, 202);
+  const done = await f.settle("completed");
+  assert.equal(done.humanRequests.find((q) => q.requestId === question.requestId).status, "cancelled");
+  assert.equal((await f.call(`/human/${question.requestId}/answer`, { answer: "STALE" })).status, 409);
+});
+
 for (const api of ["openai-completions", "openai-responses"]) {
   for (const pause of ["restart", "stop"]) {
     test(`real Pi ${api}: editing a human question after ${pause} retires it with the old branch`, async (t) => {
@@ -120,36 +138,25 @@ for (const api of ["openai-completions", "openai-responses"]) {
         (await f.call("/run", { prompt: "OLD_WEATHER_INPUT", body: "OLD_WEATHER_INPUT" })).status,
         202
       );
-      let original;
-      for (let attempt = 0; attempt < 500; attempt++) {
-        original = await f.detail();
-        if (original.humanRequests.some((question) => question.status === "pending")) break;
-        await delay(50);
-      }
-      assert.equal(original.runtime.active, true);
+      let original = await f.settle("waiting");
       assert.equal(original.humanRequests[0]?.status, "pending");
       const question = original.humanRequests[0];
-      // A restart leaves the resident Main alive: it survives the backend and
-      // is still blocked on the durable question the new backend adopts.
       if (pause === "restart") {
         await f.dashboard.restart();
         original = await f.detail();
-        assert.equal(original.runtime.active, true, "the adopted Main is still waiting on the answer");
-        assert.equal(original.runtime.mainRunning, true);
+        assert.equal(original.runtime.active, false, "no turn runs until an answer or follow-up arrives");
       } else {
         assert.equal((await f.call("/action", { action: "cancel" })).status, 200);
         original = await f.settle("cancelled");
       }
-      assert.equal(original.humanRequests[0].status, "pending");
-      const continuation = await f.call("/run", { prompt: "ORDINARY_CONTINUATION" });
-      assert.equal(continuation.status, 400);
-      assert.match(continuation.payload.error, /请先回答/);
+      const previousStatus = pause === "stop" ? "cancelled" : "pending";
+      assert.equal(original.humanRequests[0].status, previousStatus);
       const stale = await f.edit(
         { ...original, editableMessage: { ...original.editableMessage, scopeToken: "0".repeat(64) } },
         "STALE_EDIT"
       );
       assert.equal(stale.status, 409);
-      assert.equal((await f.detail()).humanRequests[0].status, "pending");
+      assert.equal((await f.detail()).humanRequests[0].status, previousStatus);
       const editId = randomUUID();
       const accepted = await f.edit(original, "NEW_WEATHER_INPUT_BEIJING", [], editId);
       assert.equal(accepted.status, 202, JSON.stringify(accepted));
@@ -164,8 +171,8 @@ for (const api of ["openai-completions", "openai-responses"]) {
       const edited = await f.settle("completed").finally(() => reader.close());
       assert.equal(edited.humanRequests[0].status, "cancelled");
       assert.equal(edited.humanResumePending, false);
-      assert.equal(f.requests.length, 2);
-      const context = JSON.stringify(f.requests[1].body.input ?? f.requests[1].body.messages);
+      assert.equal(f.requests.length, 3);
+      const context = JSON.stringify(f.requests.at(-1).body.input ?? f.requests.at(-1).body.messages);
       assert.match(context, /NEW_WEATHER_INPUT_BEIJING/);
       assert.doesNotMatch(context, /OLD_WEATHER_INPUT|OLD_CITY_QUESTION/);
       assert.equal(
@@ -173,7 +180,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
         409
       );
       assert.equal((await f.edit(original, "NEW_WEATHER_INPUT_BEIJING", [], editId)).status, 202);
-      assert.equal(f.requests.length, 2);
+      assert.equal(f.requests.length, 3);
       const archive = await (
         await fixtureFetch(
           `${f.dashboard.base}/api/tasks/edit-task/message-versions/${edited.conversationVersions[0].versionId}`
@@ -187,9 +194,9 @@ for (const api of ["openai-completions", "openai-responses"]) {
         202
       );
       await f.settle("completed");
-      assert.equal(f.requests.length, 3);
+      assert.equal(f.requests.length, 4);
       assert.doesNotMatch(
-        JSON.stringify(f.requests[2].body.input ?? f.requests[2].body.messages),
+        JSON.stringify(f.requests.at(-1).body.input ?? f.requests.at(-1).body.messages),
         /OLD_WEATHER_INPUT|OLD_CITY_QUESTION|STALE_CITY_ANSWER/
       );
     });
@@ -308,7 +315,7 @@ for (const api of ["openai-completions", "openai-responses"]) {
 }
 
 test(
-  "real Pi: editing the instant askhuman publishes a pending question preserves flushed tool context and v1 request archive",
+  "real Pi: askhuman publishes flushed tool context before returning and a later edit preserves the v1 request archive",
   { timeout: 60_000 },
   async (t) => {
     const f = await fixture(t, "openai-completions", async (requests) => {
@@ -343,7 +350,7 @@ test(
     await assert.rejects(readFile(mainRequestStatePath(f.dashboard.workspaceRoot, "edit-task")), {
       code: "ENOENT"
     });
-    const immediateDetail = await f.detail();
+    const immediateDetail = await f.settle("waiting");
     assert.ok(immediateDetail.editableMessage, JSON.stringify(immediateDetail));
     const edited = await f.edit(immediateDetail, "IMMEDIATELY_EDITED_INPUT");
     assert.equal(edited.status, 202, JSON.stringify(edited));

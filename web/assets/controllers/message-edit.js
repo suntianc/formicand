@@ -16,7 +16,9 @@ const turnBusy = (detail) => Boolean(detail?.runtime?.active || detail?.runtime?
  */
 const awaitingAnswer = (detail) =>
   Boolean(detail?.runtime?.active) &&
-  (detail?.humanRequests ?? []).some((request) => request.status === "pending");
+  (detail?.humanRequests ?? []).some(
+    (request) => request.status === "pending" && request.delivery !== "inbox"
+  );
 
 /** Whether the turn still owns the transcript, so an edit has to wait. */
 const editBlocked = (detail) =>

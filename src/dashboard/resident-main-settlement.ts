@@ -18,7 +18,7 @@ import {
   type InterjectionTarget,
   type ResumeHumanAnswers
 } from "./run-service-contracts.js";
-import { mainTurnState, type ResidentMain } from "./resident-main.js";
+import { hasQueuedTurn, mainTurnState, type ResidentMain } from "./resident-main.js";
 
 export function createResidentMainSettlement({
   onRunFinalized,
@@ -284,7 +284,8 @@ export function createResidentMainSettlement({
         ).filter((job) => job.state === "running").length,
         pendingCalls: coordination.pending.length,
         pendingCallbacks: coordination.callbackPending.length,
-        pendingHumanRequests: (await new HumanRequestStore(taskWorkspace).list(taskId, "pending")).length,
+        pendingHumanRequests: (await new HumanRequestStore(taskWorkspace).list(taskId, "pending", runId))
+          .length,
         pendingSubagentQuestions: (await new SubagentQuestionStore(taskWorkspace).list(taskId, "pending"))
           .length,
         // eslint-disable-next-line no-restricted-syntax -- 睡眠标记读不到时按未挂起处理，完成评估继续走正常判定
@@ -384,17 +385,36 @@ export function createResidentMainSettlement({
    */
   async function settleResidentTurn(
     resident: ResidentMain,
-    boundaryRequestId: string | undefined
+    boundaryRequestId: string | undefined,
+    cause: "boundary" | "idle_stop" = "boundary"
   ): Promise<void> {
     // eslint-disable-next-line no-restricted-syntax -- 回合结束的记账失败只影响这一个回合；进程退出与下一次回合边界仍会结算
     const task = await resident.location.store.readTask(resident.taskId).catch(() => undefined);
     if (!task || task.activeRunId !== resident.runId) return;
-    onTurnSettled({ ...resident.location, task });
-    if (task.status === "completed" || task.status === "failed")
-      await finalizeSessionRun({ ...resident.location, task }, resident.runId, task.status);
-    // A waiting Task still has delegated work to run; a running one has not
-    // written its own boundary yet. Every resting state is between turns.
-    if (!["completed", "paused", "failed", "cancelled"].includes(task.status)) return;
+    if (cause === "boundary") {
+      onTurnSettled({ ...resident.location, task });
+      if (task.status === "completed" || task.status === "failed")
+        await finalizeSessionRun({ ...resident.location, task }, resident.runId, task.status);
+    }
+    // Stopping an idle question does not produce a new Pi boundary or a final
+    // answer. Release its resources here, but only if nothing else needs them.
+    if (task.status === "waiting" && (cause === "idle_stop" || task.completion?.signal === "interrupted")) {
+      const {
+        taskId,
+        runId,
+        location: { workspaceRoot }
+      } = resident;
+      const directory = join(workspaceRoot, taskId, "runs", runId, "agents", "main");
+      if (
+        task.pause ||
+        (await readSleep(workspaceRoot, taskId)) ||
+        (await new HumanRequestStore(workspaceRoot).list(taskId, "pending", runId)).length ||
+        (await new SubagentQuestionStore(workspaceRoot).list(taskId, "pending")).length ||
+        (await listJobs({ directory: join(directory, "jobs") })).some((job) => job.state === "running") ||
+        (await hasQueuedTurn(new InboxStore(join(directory, "inbox-store.json"))))
+      )
+        return;
+    } else if (!["completed", "paused", "failed", "cancelled"].includes(task.status)) return;
     // Delegated work keeps whatever the Run's work holds: a Subagent still
     // running or a callback that has not reached Main means the work has not
     // ended, whatever the turn records.

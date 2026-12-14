@@ -32,12 +32,25 @@ function provider() {
         if (mainStep === 1) return { name: "manage_agent", arguments: { action: "create", definition } };
         const last = body.messages.findLast((message) => message.role === "tool");
         const result = typeof last?.content === "string" ? last.content : JSON.stringify(last?.content ?? "");
-        if (mainStep === 2 && result.includes('"saved":true'))
+        const context = body.messages
+          .flatMap((message) =>
+            typeof message.content === "string"
+              ? [message.content]
+              : (message.content || []).map((part) => part.text)
+          )
+          .join("\n");
+        if (context.includes('"applied":true') && !result.includes("SUBAGENT_DONE"))
           return {
             name: "call_subagent",
             arguments: { task: "加一个索引", wait: true, agent: "db-migrator" }
           };
-        return { text: result.includes("SUBAGENT_DONE") ? "AGENT_USED" : "NOT_SAVED" };
+        return {
+          text: result.includes("SUBAGENT_DONE")
+            ? "AGENT_USED"
+            : context.includes('"applied":false')
+              ? "NOT_SAVED"
+              : "已检查迁移规范，等你确认。"
+        };
       },
       (body) => !isSubagent(body)
     )
@@ -53,7 +66,9 @@ test("Main drafts an Agent, the user confirms it on the card, and Main delegates
     await page.locator("#send-button").click();
 
     const card = page.locator("#human-questions .agent-proposal");
-    await expect(card).toBeVisible({ timeout: 30_000 });
+    await page.locator("[data-human-expand]").click({ timeout: 30_000 });
+    await expect(card).toBeVisible();
+    await expect(page.locator("#conversation")).toContainText("已检查迁移规范");
     await expect(card.locator("h3")).toHaveText("db-migrator");
     await expect(card).toContainText("创建 Agent");
     await expect(card).toContainText(join(dashboard.env.FORMICAND_HOME, "agents", "db-migrator.md"));
@@ -64,9 +79,12 @@ test("Main drafts an Agent, the user confirms it on the card, and Main delegates
     const file = join(dashboard.env.FORMICAND_HOME, "agents", "db-migrator.md");
     expect(existsSync(file), "nothing is written before the user confirms").toBe(false);
 
-    // The card takes focus from the hidden composer, so Enter alone confirms it.
-    await expect(card.getByRole("button", { name: "确认创建" })).toBeFocused();
-    await page.keyboard.press("Enter");
+    const confirm = card.getByRole("button", { name: "确认创建" });
+    await expect(confirm).not.toBeFocused();
+    await expect(page.locator("#composer-input")).toBeVisible();
+    await expect(card.locator("[data-human-skip]")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("agent-review.png") });
+    await confirm.click();
     await expect(page.locator(".chat-message.main").last()).toContainText("AGENT_USED", { timeout: 60_000 });
     expect(await readFile(file, "utf8")).toContain("name: db-migrator");
   } finally {
@@ -83,7 +101,8 @@ test("'Edit in settings' writes nothing and opens the definition on the Agent pa
     await page.locator("#composer-input").fill("帮我建一个 Agent");
     await page.locator("#send-button").click();
     const card = page.locator("#human-questions .agent-proposal");
-    await expect(card).toBeVisible({ timeout: 30_000 });
+    await page.locator("[data-human-expand]").click({ timeout: 30_000 });
+    await expect(card).toBeVisible();
     await card.getByRole("button", { name: "在设置里修改" }).click();
 
     const settings = page.locator('[data-settings-panel="agents"]');
@@ -121,3 +140,33 @@ test("'Ask Main to write it' starts a conversation with the request ready to fin
     await dashboard.stop();
   }
 });
+
+for (const action of ["reject", "feedback"])
+  test(action + " on a proposal never approves a write", async ({ page }) => {
+    const model = await provider();
+    const dashboard = await startDashboard({ modelEndpoint: model.baseUrl });
+    try {
+      await page.goto(dashboard.base);
+      await page.locator("#composer-input").fill("帮我创建一个数据库迁移 Agent");
+      await page.locator("#send-button").click();
+      await page.locator("[data-human-expand]").click({ timeout: 30000 });
+      const card = page.locator(".agent-proposal");
+      const receipt = page.locator(".question-receipt");
+      await expect(receipt).toContainText("待确认");
+      if (action === "reject") await card.getByRole("button", { name: "拒绝" }).click();
+      else {
+        const note = card.locator("textarea");
+        await note.fill("确认创建");
+        await note.press("Enter");
+      }
+      await expect(card).toBeHidden();
+      await expect(page.locator(".chat-message.main").last()).toContainText("NOT_SAVED", { timeout: 30000 });
+      const history = page.locator(".execution-history:not([open]) > summary");
+      if (await history.isVisible()) await history.click();
+      await expect(receipt).toContainText(action === "reject" ? "已拒绝" : "已反馈");
+      expect(existsSync(join(dashboard.env.FORMICAND_HOME, "agents", "db-migrator.md"))).toBe(false);
+    } finally {
+      await dashboard.stop();
+      await model.close();
+    }
+  });

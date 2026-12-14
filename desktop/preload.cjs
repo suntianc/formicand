@@ -311,6 +311,8 @@ contextBridge.exposeInMainWorld("formicandDesktop", {
   version: capabilities?.version,
   pathForFile: (file) => webUtils.getPathForFile(file),
   chooseProject: () => ipcRenderer.invoke("formicand:choose-project"),
+  openProjectDirectory: (id, expected) =>
+    ipcRenderer.invoke("formicand:open-project-directory", id, expected),
   // A previewed file is named by session, source and path; the host resolves it.
   files: {
     defaultIcon: () => ipcRenderer.invoke("formicand:file-default-icon"),

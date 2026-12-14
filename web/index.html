@@ -1112,7 +1112,7 @@
                       title="暂停"
                       aria-label="暂停"
                     >
-                      暂停
+                      <svg class="ui-icon" aria-hidden="true"><use href="#i-pause" /></svg><span>暂停</span>
                     </button>
                     <button
                       class="run-control-button"
@@ -1122,20 +1122,21 @@
                       aria-label="停止"
                       aria-keyshortcuts="Escape"
                     >
-                      <kbd data-run-stop-key>Esc</kbd><span>停止</span>
+                      <kbd data-run-stop-key>Esc</kbd
+                      ><svg class="ui-icon" aria-hidden="true"><use href="#i-stop" /></svg><span>停止</span>
                     </button>
                     <button class="run-control-button is-primary" type="button" data-run-continue hidden>
                       <svg class="ui-icon" aria-hidden="true"><use href="#i-play" /></svg><span>继续</span>
                     </button>
                   </section>
-                  <section
-                    id="human-questions"
-                    class="human-questions"
-                    aria-label="需要你的回复"
-                    hidden
-                  ></section>
                   <div id="queued-messages" class="queued-messages" aria-label="排队消息" hidden></div>
                 </div>
+                <section
+                  id="human-questions"
+                  class="human-questions"
+                  aria-label="需要你的回复"
+                  hidden
+                ></section>
                 <div class="composer">
                   <!-- Attachments sit above the draft, as they do above a sent message. -->
                   <div id="upload-status" class="upload-status" role="status" hidden></div>
@@ -1453,6 +1454,25 @@
                   </button>
                 </div>
                 <span id="appearance-status" role="status"></span>
+                <div class="font-size-setting">
+                  <div class="font-size-head">
+                    <label class="settings-group-title" for="font-size">字体大小</label>
+                    <button type="button" id="font-size-reset" hidden>恢复默认</button>
+                    <div class="font-size-controls">
+                      <button type="button" id="font-size-down" aria-label="缩小字体">A</button>
+                      <input type="range" id="font-size" min="90" max="150" step="10" value="100" />
+                      <button type="button" id="font-size-up" aria-label="放大字体">A</button>
+                      <output id="font-size-value" for="font-size">100%</output>
+                    </div>
+                  </div>
+                  <div id="font-size-preview" aria-label="字体预览">
+                    <img src="/assets/brand/overview.webp" alt="" width="38" height="38" />
+                    <div>
+                      <strong>Main</strong> <time>14:32</time>
+                      <p>已将 10 万行数据写入 <code>report.csv</code> <span>·　峰值内存 84 MiB</span></p>
+                    </div>
+                  </div>
+                </div>
               </div>
               <div class="settings-group general-preferences">
                 <div class="settings-group-head"><h2 class="settings-group-title">偏好设置</h2></div>

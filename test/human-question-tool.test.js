@@ -74,64 +74,60 @@ test("aborting askhuman releases its wait promptly and clears the pending questi
   assert.deepEqual(await f.human.list("task", "pending"), []);
 });
 
-/** Answer the one pending request once it appears; askhuman blocks until then. */
-async function answerWhenAsked(human, answer, afterMs = 0) {
-  for (;;) {
-    const [request] = await human.list("task", "pending");
-    if (request) {
-      await new Promise((resolve) => setTimeout(resolve, afterMs));
-      return human.answer("task", request.requestId, answer);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
-
-test("askhuman waits with no deadline and never proceeds on the recommendation", async (t) => {
-  const f = await fixture(t);
-  const [result] = await Promise.all([
-    f.tool.execute(
+test(
+  "askhuman returns a pending id before the reply; the Inbox delivers it once without choosing a default",
+  { timeout: 10000 },
+  async (t) => {
+    const f = await fixture(t);
+    const result = await f.tool.execute(
       "ask",
       { questions: [{ question: "格式？", options: [" ", "Markdown", "PDF"], recommended: [1] }] },
       undefined,
       undefined,
       f.ctx
-    ),
-    // Well past the old one-minute-scaled test deadlines, the question is still open.
-    answerWhenAsked(f.human, "PDF", 600)
-  ]);
-  const [question] = await f.human.list("task");
-  assert.equal(question.options[question.recommended[0]], "Markdown");
-  assert.equal(question.expiresAt, undefined);
-  assert.equal(result.details.status, "answered");
-  assert.equal(result.details.answer, "PDF");
-});
+    );
+    const [question] = await f.human.list("task", "pending");
+    assert.equal(question.options[question.recommended[0]], "Markdown");
+    assert.equal(question.expiresAt, undefined);
+    assert.equal(question.answer, undefined);
+    assert.equal(result.details.status, "pending");
+    assert.equal(result.details.requestId, question.requestId);
+    assert.equal(await f.human.hasBlockingRequest("task"), false);
+    const messages = [];
+    await f.human.submitAnswer("task", question.requestId, "PDF");
+    await f.human.submitAnswer("task", question.requestId, "Other");
+    await f.inbox.deliver((message) => messages.push(message));
+    await f.inbox.deliver((message) => messages.push(message));
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].details.answer, "PDF");
+    assert.equal(messages[0].details.requestId, question.requestId);
+  }
+);
 
 test("several questions are one request with one answer", async (t) => {
   const f = await fixture(t);
-  const [result] = await Promise.all([
-    f.tool.execute(
-      "ask",
-      {
-        questions: [
-          {
-            question: "改哪些页面？",
-            label: "页面",
-            options: ["登录", "注册", "设置"],
-            multiple: true,
-            recommended: [0, 1]
-          },
-          { question: "什么时候上线？", options: ["本周", "下周"] }
-        ]
-      },
-      undefined,
-      undefined,
-      f.ctx
-    ),
-    answerWhenAsked(f.human, "1. 登录\n2. 下周")
-  ]);
+  const result = await f.tool.execute(
+    "ask",
+    {
+      questions: [
+        {
+          question: "改哪些页面？",
+          label: "页面",
+          options: ["登录", "注册", "设置"],
+          multiple: true,
+          recommended: [0, 1]
+        },
+        { question: "什么时候上线？", required: true, options: ["本周", "下周"] }
+      ]
+    },
+    undefined,
+    undefined,
+    f.ctx
+  );
   const [request] = await f.human.list("task");
   assert.equal(request.question, "改哪些页面？");
   assert.equal(request.questions.length, 2);
+  assert.equal(request.questions[1].required, true);
   assert.deepEqual(request.questions[0].recommended, [0, 1]);
   assert.equal(request.questions[0].multiple, true);
   assert.deepEqual(result.details.questions, ["改哪些页面？", "什么时候上线？"]);

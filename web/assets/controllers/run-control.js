@@ -110,7 +110,7 @@ export function createRunControl({
         : current.parked
           ? ui("等待唤醒")
           : ui("Main 在等子助手"),
-    asking: () => ui("Main 在问你"),
+    asking: () => ui("Main 等你回答"),
     retrying: () => ui("模型重连中"),
     // Main paused its Subagents before itself; the line says so by name.
     paused: (current) =>
@@ -157,9 +157,14 @@ export function createRunControl({
     // button here; while Main works the composer's own key stops it (Esc).
     const waiting = current.kind === "waiting";
     const resting = current.parked && !state.detail.runtime.active && !current.agents;
-    stopButton.hidden = current.kind === "asking" || resting;
-    stopButton.classList.toggle("is-hint", !waiting);
-    stopButton.querySelector("[data-run-stop-key]").hidden = waiting;
+    const question = state.detail?.humanRequests?.some((item) => item.status === "pending");
+    const stopLabel = question ? ui("停止本轮") : ui("停止");
+    stopButton.hidden = Boolean(resting && !question);
+    stopButton.classList.toggle("is-hint", !waiting && !question);
+    stopButton.querySelector("[data-run-stop-key]").hidden = waiting || question;
+    stopButton.querySelector("span").textContent = stopLabel;
+    stopButton.setAttribute("aria-label", stopLabel);
+    stopButton.title = stopLabel;
     pauseButton.hidden = current.kind === "asking" || (resting && !state.detail.runtime.mainRunning);
     const pausing = current.kind === "pausing";
     const busy = pausingTasks.has(state.selected);
@@ -190,6 +195,7 @@ export function createRunControl({
       focus.classList?.contains("composer-rich");
     const kind = phase()?.kind;
     if (
+      document.querySelector("#human-questions.is-expanded") ||
       !fromComposer ||
       !root ||
       !root.closest('[data-entry="work"]') ||

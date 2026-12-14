@@ -168,14 +168,17 @@ export function createTaskConversationService({
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- damagedRetry 在上面的 catch 回调里赋值，TS 在读取处看不到这次写入
       (damagedRetry || lastFailure?.failure?.kind === "model_request");
     const statistics = await readRunStatistics({ workspaceRoot: taskWorkspace, task, active, ledgerRead });
-    const humanRequests = await new HumanRequestStore(taskWorkspace).list(taskId);
+    const humanRequests = (await new HumanRequestStore(taskWorkspace).list(taskId)).filter(
+      (request) => request.status !== "pending" || !runId || request.runId === runId
+    );
     // eslint-disable-next-line no-restricted-syntax -- 停泊记录缺失或损坏按未停泊展示，任务详情仍要返回其余字段
     const parked = await readSleep(taskWorkspace, taskId).catch(() => undefined);
     const humanResumePending =
       !active &&
-      task.status !== "cancelled" &&
-      !humanRequests.some((request) => request.status === "pending") &&
-      (await pendingHumanAnswers(taskWorkspace, taskId, runId)).length > 0;
+      !task.pause &&
+      !["cancelled", "paused"].includes(task.status) &&
+      !humanRequests.some((request) => request.status === "pending" && request.delivery !== "inbox") &&
+      (await pendingHumanAnswers(taskWorkspace, taskId, runId, humanRequests)).length > 0;
     let editableMessage;
     let editableMessageError;
     try {

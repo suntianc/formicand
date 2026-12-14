@@ -344,6 +344,21 @@ ipcMain.handle("formicand:choose-project", async (event) => {
 /** Open one already-published artifact in the system's default application. */
 const fileOpener = createFileOpener({ shell, nativeImage });
 void fileOpener.defaultIcon();
+ipcMain.handle("formicand:open-project-directory", async (event, id, expected) => {
+  trust(event);
+  const selected = selectedBackend;
+  const token = selected && backendAuthorization?.requestToken(selected);
+  if (!token) return "offline";
+  return fileOpener.openProjectDirectory(id, expected, {
+    base: selected.url,
+    token,
+    stillCurrent: () => {
+      if (selected !== selectedBackend) return false;
+      trust(event);
+      return true;
+    }
+  });
+});
 /**
  * The local file behind one previewed file. The renderer names only the
  * session, the source and the path inside it; the backend resolves and

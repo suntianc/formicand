@@ -49,6 +49,18 @@ test("entries are validated the way Pi reads them", async () => {
   assert.throws(() => parseMcpImport(JSON.stringify({ h: { url: "ftp://x" } })), /http/);
 });
 
+test("a delayed removal cannot delete a different MCP configuration under the same name", async (t) => {
+  const { service } = await setup(t);
+  await service.save("echoes", echo);
+  const { revision } = (await service.list()).servers[0];
+  await service.save("echoes", { ...echo, args: ["other"] }, "echoes");
+  await assert.rejects(service.remove("echoes", revision), /服务已变化/);
+  const [current] = (await service.list()).servers;
+  assert.notEqual(current.revision, revision);
+  await service.remove("echoes", current.revision);
+  assert.equal((await service.list()).servers.length, 0);
+});
+
 test("a server is saved, checked through Pi, renamed, switched off and removed", async (t) => {
   const { home, piAgentDir, service } = await setup(t);
   const draft = await service.test("echoes", echo);

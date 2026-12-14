@@ -20,6 +20,7 @@ import { HumanRequestStore } from "../dist/src/runtime/human.js";
 import { SubagentQuestionStore } from "../dist/src/runtime/subagent-questions.js";
 import { InboxStore } from "../dist/src/runtime/scheduler.js";
 import { endAgentProcesses } from "./dashboard-fixture.mjs";
+import { humanDecision } from "./fixtures/main-state.mjs";
 
 /**
  * Poll until the condition holds.
@@ -175,118 +176,110 @@ async function fixture(t, handle, env = {}) {
   };
 }
 
-test("askhuman waits for the answer and continues the same turn with it", { timeout: 60_000 }, async (t) => {
-  // askhuman is an ordinary asynchronous tool: it blocks, and the answer comes
-  // back as its tool result. Before this it returned immediately and ended the
-  // turn, so the answer had to re-enter as a fabricated user turn — which the
-  // transcript showed as something the person had typed, and which dragged the
-  // supervisor's own "Resume this task…" prompt in behind it.
-  const requests = [];
-  const f = await fixture(t, (body, reply) => {
-    requests.push(body);
-    if (requests.length === 1) {
-      return reply({
-        calls: [
-          [
-            "askhuman",
-            {
-              questions: [
-                {
-                  question: "报告使用哪种语言？",
-                  context: "这会决定报告的写作语言。",
-                  options: ["中文", "英文"],
-                  recommended: [0]
-                }
-              ]
-            }
-          ]
-        ]
-      });
-    }
-    reply({ text: "已按你的选择完成中文报告。" });
-  });
-  const run = await f.start();
-
-  // The question appears while the run is still going: the tool is waiting, not
-  // the process having exited.
-  let detail = await until(
-    f.detail,
-    (value) => value.humanRequests?.some((question) => question.status === "pending"),
-    "pending human question"
-  );
-  const question = detail.humanRequests[0];
-  assert.deepEqual(question.options, ["中文", "英文"]);
-  assert.deepEqual(
-    question.recommended,
-    [0],
-    "the recommended option is recorded for the UI and the timeout path"
-  );
-  assert.equal(detail.runtime.active, true, "the run stays alive while the tool waits");
-  assert.equal(
-    (await f.detail()).humanRequests[0].requestId,
-    question.requestId,
-    "reload retains the same question"
-  );
-  assert.equal(requests.length, 1, "waiting for a human must not keep querying the model");
-
-  const path = `/api/tasks/task/human/${question.requestId}/answer`;
-  const empty = await fixtureFetch(f.base + path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ answer: " " })
-  });
-  assert.equal(empty.status, 400);
-
-  // A duplicate submission must not produce a second run or a second delivery.
-  const answers = await Promise.all([
-    f.api(path, { answer: "中文\n\n补充说明：保留英文术语" }),
-    f.api(path, { answer: "中文\n\n补充说明：保留英文术语" })
-  ]);
-  assert.ok(answers.every((answer) => answer.request.status === "answered"));
-
-  detail = await until(
-    f.detail,
-    (value) => !value.runtime.active && value.task.status === "completed",
-    "completion after human reply"
-  );
-  assert.equal(detail.task.activeRunId, run.runId, "the same run continued; nothing was resumed");
-  assert.equal(requests.length, 2, "one more model turn, carrying the tool result");
-
-  // The answer reached the model as this tool's result, not as a user turn and
-  // not as an Inbox instruction replayed on top of it.
-  const second = JSON.stringify(requests[1].messages);
-  assert.match(second, /保留英文术语/, "the answer reached the model");
-  assert.doesNotMatch(
-    second,
-    /Formicand human answer received from Inbox/,
-    "a delivered answer must not also arrive as an unprompted Inbox instruction"
-  );
-  assert.doesNotMatch(
-    second,
-    /Resume this task from its durable state/,
-    "no supervisor wake-up prompt: the turn never ended"
-  );
-  assert.doesNotMatch(second, /我的回答是/, "no fabricated user turn");
-
-  assert.equal(detail.humanResumePending, false);
-  assert.equal(detail.humanRequests[0].answer, "中文\n\n补充说明：保留英文术语");
-  await f.api(path, { answer: "英文" });
-  await delay(100);
-  assert.equal(
-    requests.length,
-    2,
-    "a retry after completion must not reopen the task or replace the accepted answer"
-  );
-  assert.equal((await f.detail()).humanRequests[0].answer, "中文\n\n补充说明：保留英文术语");
-});
-
 test(
-  "two questions in one turn each wait, and a reply for another run is refused",
+  "askhuman lets Main keep working and steers the answer once into that Run",
   { timeout: 60_000 },
   async (t) => {
-    // Two askhuman calls in one turn: each blocks on its own answer, and the turn
-    // continues once both are in. Previously the turn ended at the first question
-    // and both answers had to be replayed as user turns to get back.
+    const ongoing = Promise.withResolvers();
+    t.after(() => ongoing.resolve());
+    const requests = [];
+    const f = await fixture(t, async (body, reply) => {
+      requests.push(body);
+      if (requests.length === 1) {
+        return reply({
+          calls: [
+            [
+              "askhuman",
+              {
+                questions: [
+                  {
+                    question: "报告使用哪种语言？",
+                    context: "这会决定报告的写作语言。",
+                    options: ["中文", "英文"],
+                    recommended: [0]
+                  }
+                ]
+              }
+            ]
+          ]
+        });
+      }
+      if (requests.length === 2) {
+        await ongoing.promise;
+        return reply({ calls: [["bash", { command: "printf independent_work" }]] });
+      }
+      reply({ text: "已按你的选择完成中文报告。" });
+    });
+    const run = await f.start();
+
+    let detail = await until(
+      f.detail,
+      (value) => value.humanRequests?.[0]?.status === "pending" && requests.length === 2,
+      "independent work started"
+    );
+    assert.equal(detail.task.status, "running");
+    const question = detail.humanRequests[0];
+    assert.deepEqual(question.options, ["中文", "英文"]);
+    assert.deepEqual(question.recommended, [0], "the recommendation is a hint only");
+    assert.equal(detail.runtime.active, true, "Main is still working");
+    assert.equal(
+      (await f.detail()).humanRequests[0].requestId,
+      question.requestId,
+      "reload retains the same question"
+    );
+    assert.equal(requests.length, 2);
+    assert.match(JSON.stringify(requests[1].messages), new RegExp(question.requestId));
+
+    const path = `/api/tasks/task/human/${question.requestId}/answer`;
+    const empty = await fixtureFetch(f.base + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ answer: " " })
+    });
+    assert.equal(empty.status, 400);
+
+    // A duplicate submission must not produce a second run or a second delivery.
+    const answers = await Promise.all([
+      f.api(path, { answer: "中文\n\n补充说明：保留英文术语" }),
+      f.api(path, { answer: "中文\n\n补充说明：保留英文术语" })
+    ]);
+    assert.ok(answers.every((answer) => answer.request.status === "answered"));
+    ongoing.resolve();
+
+    detail = await until(
+      f.detail,
+      (value) => !value.runtime.active && value.task.status === "completed",
+      "completion after human reply"
+    );
+    assert.equal(detail.task.activeRunId, run.runId, "the same run continued; nothing was resumed");
+    assert.equal(requests.length, 3, "one more model call after the answer");
+    const second = JSON.stringify(requests[2].messages);
+    assert.equal(second.split("保留英文术语").length - 1, 1, "the answer reached the model once");
+    assert.match(second, /independent_work/);
+    assert.doesNotMatch(
+      second,
+      /Resume this task from its durable state/,
+      "no supervisor wake-up prompt: the turn never ended"
+    );
+    assert.doesNotMatch(second, /我的回答是/, "no fabricated user turn");
+
+    assert.equal(detail.humanResumePending, false);
+    assert.equal(detail.humanRequests[0].answer, "中文\n\n补充说明：保留英文术语");
+    await f.api(path, { answer: "英文" });
+    await delay(100);
+    assert.equal(
+      requests.length,
+      3,
+      "a retry after completion must not reopen the task or replace the accepted answer"
+    );
+    assert.equal((await f.detail()).humanRequests[0].answer, "中文\n\n补充说明：保留英文术语");
+  }
+);
+
+test(
+  "answers wake an idle question independently and a reply for another run is refused",
+  { timeout: 60_000 },
+  async (t) => {
     let requests = 0;
     const f = await fixture(t, (_body, reply) => {
       requests += 1;
@@ -304,19 +297,28 @@ test(
       reply({ text: "已按两项回答完成报告。" });
     });
     await f.start();
-    let detail = await until(f.detail, (value) => value.humanRequests?.length === 2, "two pending questions");
-    assert.equal(detail.runtime.active, true, "the run stays alive while both tools wait");
+    let detail = await until(
+      f.detail,
+      (value) =>
+        value.humanRequests?.length === 2 && !value.runtime.active && value.task.status === "waiting",
+      "two pending questions"
+    );
     const [first, second] = detail.humanRequests;
-    assert.equal(requests, 1, "waiting for answers must not keep querying the model");
+    assert.equal(requests, 2, "no polling after independent work");
 
     await f.api(`/api/tasks/task/human/${first.requestId}/answer`, { answer: "Markdown" });
+    await until(
+      f.detail,
+      (value) => requests === 3 && !value.runtime.active && value.task.status === "waiting",
+      "first answer only"
+    );
     await f.api(`/api/tasks/task/human/${second.requestId}/answer`, { answer: "项目开发者" });
     detail = await until(
       f.detail,
       (value) => !value.runtime.active && value.task.status === "completed",
       "completion after both questions"
     );
-    assert.equal(requests, 2, "one further model turn, carrying both tool results");
+    assert.equal(requests, 4, "each distinct reply was delivered once");
     assert.ok(detail.humanRequests.every((request) => request.status === "answered"));
     const second_turn = JSON.stringify((await f.detail()).messages ?? []);
     assert.doesNotMatch(
@@ -336,65 +338,232 @@ test(
   }
 );
 
-test("an answer given after the process stopped still resumes the run", { timeout: 120_000 }, async (t) => {
-  // The durable path, which askhuman blocking does not replace: a person may
-  // answer after the waiting process is gone — it crashed, the machine
-  // restarted. The answer then arrives through the Inbox and resumes the run,
-  // which is what `humanResumePending` reports.
-  let requests = 0;
-  const f = await fixture(t, (_body, reply) => {
-    requests += 1;
-    if (requests === 1)
-      return reply({
-        calls: [
-          [
-            "askhuman",
-            { questions: [{ question: "继续撰写？", options: ["继续", "暂停"], recommended: [0] }] }
+test(
+  "a message can continue Main without answering a question, and skipping one item preserves the required answer",
+  { timeout: 60_000 },
+  async (t) => {
+    const requests = [];
+    const f = await fixture(t, (body, reply) => {
+      requests.push(body);
+      if (requests.length === 1)
+        return reply({
+          calls: [
+            [
+              "askhuman",
+              {
+                questions: [
+                  { question: "使用哪个目录？", required: true },
+                  { question: "导出格式？", options: ["CSV", "JSON"], recommended: [0] }
+                ]
+              }
+            ]
           ]
-        ]
+        });
+      reply({ text: "独立检查已完成。" });
+    });
+    const run = await f.start();
+    const idle = (detail) => !detail.runtime.active && detail.task.status === "waiting";
+    const first = await until(f.detail, idle, "independent work settled");
+    const question = first.humanRequests[0];
+    const path = `/api/tasks/task/human/${question.requestId}/answer`;
+    assert.equal(question.questions[0].required, true);
+    for (const parts of [[null, "CSV"], ["本项目"], ["本项目", " "]]) {
+      const rejected = await fixtureFetch(f.base + path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ parts })
       });
-    reply({ text: "已根据回答继续并完成。" });
+      assert.equal(rejected.status, 400);
+    }
+    await f.api("/api/tasks/task/run", { prompt: "另外检查换行符", body: "另外检查换行符" });
+    const after = await until(
+      f.detail,
+      (detail) => requests.length === 3 && idle(detail),
+      "ordinary follow-up"
+    );
+    assert.equal(after.task.activeRunId, run.runId);
+    assert.equal(after.humanRequests[0].status, "pending");
+    assert.match(JSON.stringify(requests[2].messages), /另外检查换行符/);
+    const result = await f.api(path, { parts: ["项目根目录", null] });
+    assert.deepEqual(result.request.skipped, [1]);
+    assert.match(result.request.answer, /项目根目录/);
+    assert.match(result.request.answer, /已跳过/);
+    assert.doesNotMatch(result.request.answer, /CSV/);
+    await until(
+      f.detail,
+      (detail) => !detail.runtime.active && detail.task.status === "completed",
+      "partial answer delivered"
+    );
+    assert.equal(requests.length, 4);
+    assert.match(JSON.stringify(requests[3].messages), /未选择，不代表同意/);
+  }
+);
+
+test("answering while paused keeps the decision until explicit continue", { timeout: 60_000 }, async (t) => {
+  const requests = [];
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const f = await fixture(t, async (body, reply) => {
+    requests.push(body);
+    if (requests.length === 1)
+      return reply({
+        calls: [["askhuman", { questions: [{ question: "导出格式？", options: ["CSV", "PDF"] }] }]]
+      });
+    if (requests.length === 2) {
+      await release.promise;
+      return reply({ calls: [["bash", { command: "printf independent_check" }]] });
+    }
+    reply({ text: "已完成。" });
   });
-  const run = await f.start();
-
-  // The question waits with no deadline; end the waiting process, so from here
-  // on nobody is reading the Inbox, exactly as after a crash or a restart.
-  let detail = await until(
+  const { runId } = await f.start();
+  const detail = await until(
     f.detail,
-    (value) => value.humanRequests?.[0]?.status === "pending",
-    "the question to be asked"
+    (value) => value.humanRequests?.[0]?.status === "pending" && requests.length === 2,
+    "the second step"
   );
-  const record = JSON.parse(
-    await readFile(join(f.workspaceRoot, "task", "runs", run.runId, "agents", "main", "process.json"), "utf8")
-  );
-  // The whole group at once, as a crash or a reboot does: a graceful stop
-  // aborts the wait and cancels the question, like stopping the task.
-  process.kill(-record.pid, "SIGKILL");
-  await until(f.detail, (value) => !value.runtime.mainRunning, "the waiting Main to be gone");
-  detail = await f.detail();
-  assert.equal(detail.humanRequests[0].status, "pending", "nothing decided in the person's place");
-  assert.equal(requests, 1, "the turn did not go on without an answer");
-
-  // Now the person answers. Nothing is waiting for it, so it travels durably.
-  const human = new HumanRequestStore(f.workspaceRoot);
-  await human.submitAnswer("task", detail.humanRequests[0].requestId, "继续");
-  const inbox = new InboxStore(
-    join(f.workspaceRoot, "task", "runs", run.runId, "agents", "main", "inbox-store.json")
-  );
-  // A lease abandoned by a process that exited must not strand the answer.
-  await inbox.lease("main", 60_000, "exited-process");
-  assert.equal((await f.detail()).humanResumePending, true);
-
-  await f.api("/api/tasks/task/human/resume", {});
-  detail = await until(
+  const { requestId } = detail.humanRequests[0];
+  await f.api("/api/tasks/task/action", { action: "pause" });
+  release.resolve();
+  await until(
     f.detail,
-    (value) => !value.runtime.active && value.task.status === "completed",
-    "restored answer completion"
+    (value) => value.task.status === "paused" && !value.runtime.active,
+    "pause at a step boundary"
   );
-  assert.equal(detail.humanResumePending, false);
-  assert.ok((await inbox.list("main")).every((message) => message.state === "consumed"));
-  assert.equal((await f.detail()).humanRequests[0].answer, "继续", "a late answer is still recorded");
+  const answer = await f.api(`/api/tasks/task/human/${requestId}/answer`, { answer: "PDF" });
+  assert.equal(answer.resume.status, "paused");
+  const paused = await f.detail();
+  assert.equal(paused.task.status, "paused");
+  assert.equal(paused.humanResumePending, false);
+  assert.equal(requests.length, 2);
+  await f.api("/api/tasks/task/run", { resume: true });
+  const done = await until(
+    f.detail,
+    (value) => value.task.status === "completed" && !value.runtime.active,
+    "the continued decision"
+  );
+  assert.equal(done.task.activeRunId, runId);
+  assert.equal(requests.length, 3);
+  assert.equal(humanDecision([requests[2]], requestId).answer, "PDF");
 });
+
+test(
+  "stopping an idle question closes it, rejects a late answer and keeps the conversation usable",
+  { timeout: 60_000 },
+  async (t) => {
+    const requests = [];
+    const f = await fixture(t, (body, reply) => {
+      requests.push(body);
+      if (requests.length === 1)
+        return reply({ calls: [["askhuman", { questions: [{ question: "是否保留？" }] }]] });
+      reply({ text: "已检查。" });
+    });
+    await f.start();
+    const idle = await until(
+      f.detail,
+      (detail) => !detail.runtime.active && detail.task.status === "waiting",
+      "waiting on one decision"
+    );
+    const { requestId } = idle.humanRequests[0];
+    await f.api("/api/tasks/task/action", { action: "stop" });
+    const stopped = await f.detail();
+    assert.equal(stopped.humanRequests[0].status, "cancelled");
+    assert.equal(stopped.humanResumePending, false);
+    const late = await fixtureFetch(f.base + `/api/tasks/task/human/${requestId}/answer`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ answer: "LATE_APPROVAL" })
+    });
+    assert.equal(late.status, 409);
+    assert.equal(requests.length, 2);
+    await f.api("/api/tasks/task/run", { prompt: "NEW_ROUND", body: "NEW_ROUND" });
+    await until(
+      f.detail,
+      (detail) => !detail.runtime.active && detail.task.status === "completed",
+      "new round"
+    );
+    assert.equal(requests.length, 3);
+    assert.match(JSON.stringify(requests.at(-1).messages), /NEW_ROUND/);
+    assert.doesNotMatch(JSON.stringify(requests.at(-1).messages), /LATE_APPROVAL/);
+  }
+);
+
+for (const state of ["missing", "leased"])
+  test(
+    "an answer after the process stopped resumes with its " + state + " receipt",
+    { timeout: 120_000 },
+    async (t) => {
+      // A person may
+      // answer after the waiting process is gone — it crashed, the machine
+      // restarted. The answer then arrives through the Inbox and resumes the run,
+      // which is what `humanResumePending` reports.
+      const requests = [];
+      const f = await fixture(t, (body, reply) => {
+        requests.push(body);
+        if (requests.length === 1)
+          return reply({
+            calls: [
+              [
+                "askhuman",
+                { questions: [{ question: "继续撰写？", options: ["继续", "暂停"], recommended: [0] }] }
+              ]
+            ]
+          });
+        reply({ text: "已根据回答继续并完成。" });
+      });
+      const run = await f.start();
+
+      // The question waits with no deadline; end the waiting process, so from here
+      // on nobody is reading the Inbox, exactly as after a crash or a restart.
+      let detail = await until(
+        f.detail,
+        (value) =>
+          value.humanRequests?.[0]?.status === "pending" &&
+          !value.runtime.active &&
+          value.task.status === "waiting",
+        "the question to be asked"
+      );
+      const record = JSON.parse(
+        await readFile(
+          join(f.workspaceRoot, "task", "runs", run.runId, "agents", "main", "process.json"),
+          "utf8"
+        )
+      );
+      // The whole group at once, as a crash or a reboot does: a graceful stop
+      // aborts the wait and cancels the question, like stopping the task.
+      process.kill(-record.pid, "SIGKILL");
+      await until(f.detail, (value) => !value.runtime.mainRunning, "the waiting Main to be gone");
+      detail = await f.detail();
+      assert.equal(detail.humanRequests[0].status, "pending", "nothing decided in the person's place");
+      assert.equal(requests.length, 2, "independent work finished before the crash");
+
+      // Now the person answers. Nothing is waiting for it, so it travels durably.
+      const human = new HumanRequestStore(f.workspaceRoot);
+      if (state === "missing") await human.answer("task", detail.humanRequests[0].requestId, "继续");
+      else await human.submitAnswer("task", detail.humanRequests[0].requestId, "继续");
+      const inbox = new InboxStore(
+        join(f.workspaceRoot, "task", "runs", run.runId, "agents", "main", "inbox-store.json")
+      );
+      // A lease abandoned by a process that exited must not strand the answer.
+      await inbox.lease("main", 60_000, "exited-process");
+      assert.equal((await f.detail()).humanResumePending, true);
+
+      await f.api("/api/tasks/task/human/resume", {});
+      detail = await until(
+        f.detail,
+        (value) => !value.runtime.active && value.task.status === "completed",
+        "restored answer completion"
+      );
+      assert.equal(detail.humanResumePending, false);
+      assert.equal(requests.length, 3);
+      assert.equal(humanDecision([requests.at(-1)], detail.humanRequests[0].requestId).answer, "继续");
+      assert.equal(
+        (await inbox.list("main")).filter((message) => message.payload.type === "human.answer").length,
+        1
+      );
+      assert.ok((await inbox.list("main")).every((message) => message.state === "consumed"));
+      assert.equal((await f.detail()).humanRequests[0].answer, "继续", "a late answer is still recorded");
+    }
+  );
 
 for (const mode of ["wait tool", "premature answer"]) {
   test(

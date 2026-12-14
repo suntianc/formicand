@@ -263,6 +263,15 @@ export function presentToolCall(call = {}, options = {}) {
   const parsed = parse(arguments_);
   const args = record(parsed) ? parsed : {};
   const result = unpackToolResult(call.rawResult ?? call.result, { includeTechnical: includeDetails });
+  const question =
+    result.data.requestId && result.data.status === "pending"
+      ? options.detail?.humanRequests?.find(
+          (entry) =>
+            entry.requestId === result.data.requestId &&
+            entry.delivery === "inbox" &&
+            (name === "askhuman" || entry.proposal)
+        )
+      : undefined;
   const command = commands.has(name);
   const completed = call.completed === true || options.completed === true;
   const failed = call.failed === true || toolExecutionFailed({ isError: call.isError, result: result.raw });
@@ -348,6 +357,7 @@ export function presentToolCall(call = {}, options = {}) {
       : []);
   return {
     title,
+    ...(question ? { question } : {}),
     ...(criteriaRecord ? { criteriaRecord } : {}),
     ...(preview ? { directPreview: true } : {}),
     subject: concise(preview?.subject ?? subject),
