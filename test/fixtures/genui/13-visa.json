@@ -1,0 +1,39 @@
+{
+  "body": [
+    {
+      "type": "card",
+      "title": "日本签证办理",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            { "type": "badge", "text": "使馆审核中", "tone": "info" },
+            { "type": "badge", "text": "预计 12/20 出签" }
+          ]
+        },
+        {
+          "type": "steps",
+          "current": 3,
+          "items": [
+            { "label": "填写申请表", "detail": "12/02 已提交" },
+            { "label": "预约递签", "detail": "12/05 · 代办旅行社" },
+            { "label": "递交材料", "detail": "12/09 · 护照已寄出" },
+            { "label": "使馆审核", "detail": "通常 5–7 个工作日" },
+            { "label": "领取护照", "detail": "可以快递到家" }
+          ]
+        },
+        { "type": "notice", "tone": "info", "text": "使馆 12/24–12/26 休息，审核晚于 12/23 时出签会顺延。" },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "出签时提醒我",
+              "send": "签证出签时提醒我，并帮我预约快递送回护照。"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

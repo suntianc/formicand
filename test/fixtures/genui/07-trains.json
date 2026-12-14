@@ -1,0 +1,59 @@
+{
+  "state": { "train": "G7", "count": 1 },
+  "computed": {
+    "price": "train == 'G1' ? 667 : train == 'G7' ? 553 : 626",
+    "total": "price * count"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "周五 · 北京南 → 上海虹桥",
+      "children": [
+        {
+          "type": "select",
+          "bind": "train",
+          "label": "车次",
+          "style": "cards",
+          "options": [
+            {
+              "label": "G1  07:00 → 11:29",
+              "value": "G1",
+              "meta": "¥667",
+              "detail": "4 小时 29 分 · 二等座余 12 张"
+            },
+            {
+              "label": "G7  08:00 → 12:28",
+              "value": "G7",
+              "meta": "¥553",
+              "detail": "4 小时 28 分 · 二等座充足"
+            },
+            {
+              "label": "G13  10:00 → 14:48",
+              "value": "G13",
+              "meta": "¥626",
+              "detail": "4 小时 48 分 · 二等座余 5 张"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            { "type": "number", "bind": "count", "label": "乘客", "min": 1, "max": 5, "step": 1 },
+            { "type": "metric", "label": "合计", "value": "total", "format": ",d", "unit": "元" }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "订 {{train}}",
+              "send": "帮我订周五的 {{train}}，{{count}} 位乘客，二等座。"
+            },
+            { "type": "button", "label": "看看下午的车", "send": "周五下午还有哪些车次？" }
+          ]
+        }
+      ]
+    }
+  ]
+}

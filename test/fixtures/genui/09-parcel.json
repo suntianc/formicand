@@ -1,0 +1,45 @@
+{
+  "body": [
+    {
+      "type": "card",
+      "title": "降噪耳机 · 顺丰",
+      "children": [
+        {
+          "type": "steps",
+          "style": "horizontal",
+          "current": 3,
+          "items": [
+            { "label": "已下单", "detail": "12/11" },
+            { "label": "已发货", "detail": "12/12" },
+            { "label": "运输中", "detail": "12/13" },
+            { "label": "派送中", "detail": "今天" },
+            { "label": "已签收" }
+          ]
+        },
+        {
+          "type": "fields",
+          "items": [
+            { "label": "运单号", "value": "SF 1428 0067 3391" },
+            { "label": "预计送达", "value": "今天 18:00 前" },
+            { "label": "派送员", "value": "刘师傅 · 138****2046" }
+          ]
+        },
+        {
+          "type": "list",
+          "items": [
+            { "title": "到达望京营业点", "detail": "派送员已领件，正在派送", "meta": "09:12" },
+            { "title": "到达北京顺义集散中心", "meta": "昨天 23:40" },
+            { "title": "从上海青浦集散中心发出", "meta": "12/12 20:05" }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            { "type": "button", "label": "放到快递柜", "send": "联系派送员，帮我放到小区快递柜。" },
+            { "type": "button", "label": "签收后提醒我", "send": "签收后提醒我。" }
+          ]
+        }
+      ]
+    }
+  ]
+}

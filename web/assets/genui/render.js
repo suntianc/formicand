@@ -6,9 +6,10 @@ import { View, expressionFunction, parse } from "vega";
 import { compile } from "vega-lite";
 import { expressionInterpreter } from "vega-interpreter";
 import { Handler } from "vega-tooltip";
+import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { reducedMotion } from "../ui/motion.js";
-import { ICON_CHECK, element, fallback } from "./fallback.js";
+import { element, fallback } from "./fallback.js";
 import {
   COLOR_NAMES,
   FORBIDDEN,
@@ -59,8 +60,17 @@ function readable(value) {
   );
 }
 
-const ICON_SEND =
-  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25"/></svg>';
+const ICON_CHECK = icon("check");
+const ICON_SEND = icon("arrow-up");
+// What a notice shows beside its text, by tone.
+const NOTICE_ICONS = {
+  info: "info",
+  ok: "circle-check",
+  warn: "triangle-alert",
+  danger: "circle-alert",
+  muted: "info"
+};
+const STEP_STATES = ["done", "current", "todo", "error"];
 const EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
 const EASE_EXIT = "cubic-bezier(0.4, 0, 1, 1)";
 
@@ -263,6 +273,21 @@ export async function renderUi(
     owned.push({ def: { name, update: rw(templateExpression(expr)) }, rec: current });
     return name;
   };
+  // A value only the view itself holds (which tab is open). It is kept across
+  // redraws under its part's path, beside the state the model declared.
+  const local = new Map();
+  const localSignal = (path, initial) => {
+    const name = `__l${counter++}`;
+    const key = `@${path}`;
+    owned.push({ def: { name, value: Object.hasOwn(values, key) ? values[key] : initial }, rec: current });
+    local.set(key, { name, rec: current });
+    return name;
+  };
+  // A bare tone name is a constant; anything else is an expression giving one.
+  const toneSignal = (tone, path) =>
+    tone === undefined
+      ? undefined
+      : exprSignal(COLOR_NAMES.includes(tone) ? JSON.stringify(tone) : tone, path);
   const watch = (fn) => watchers.push({ fn, rec: current });
   const template = (text, path) => {
     if (text === undefined) return () => "";
@@ -286,14 +311,16 @@ export async function renderUi(
   // Dragging and typing: values and charts follow at most once a frame, no transition.
   const pending = new Map();
   let frame = 0;
+  const apply = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    for (const [n, v] of pending) view.signal(n, v);
+    pending.clear();
+    return refresh(false);
+  };
   const setLater = (name, value) => {
     pending.set(name, value);
-    frame ||= requestAnimationFrame(() => {
-      frame = 0;
-      for (const [n, v] of pending) view.signal(n, v);
-      pending.clear();
-      void refresh(false);
-    });
+    frame ||= requestAnimationFrame(() => void apply());
   };
   cleanup.push(() => cancelAnimationFrame(frame));
   // Clicks: charts cross-fade from the old frame.
@@ -374,19 +401,94 @@ export async function renderUi(
       watch((v) => (span.textContent = render(v)));
       return span;
     };
+    // Items of a list-like part may each be hidden by their own `visible`.
+    const itemVisible = (item, at, row) => {
+      if (item?.visible === undefined) return;
+      const signal = exprSignal(item.visible, `${at}.visible`);
+      watch((v) => (row.hidden = !v.signal(signal)));
+    };
+    const items = () => {
+      if (!Array.isArray(node.items)) fail(`${path}.items`, "必须是数组");
+      return node.items;
+    };
+    const toned = (target, tone) => watch((v) => (target.dataset.tone = tone ? String(v.signal(tone)) : ""));
+    const textOf = (text, at, className, tag = "span") => {
+      const span = element(tag, className);
+      const render = template(text, at);
+      watch((v) => (span.textContent = render(v)));
+      return span;
+    };
     switch (node.type) {
       case "stack":
       case "row":
         children();
         break;
-      case "card": {
-        if (node.title) {
-          const title = element("div", "gu-card-title");
-          const text = template(node.title, `${path}.title`);
-          watch((v) => (title.textContent = text(v)));
-          el.append(title);
-        }
+      case "grid": {
+        const columns = Math.max(1, Math.min(4, Math.round(Number(node.columns ?? 2)) || 2));
+        el.dataset.columns = String(columns);
         children();
+        break;
+      }
+      case "tabs": {
+        if (!Array.isArray(node.tabs) || node.tabs.length === 0) fail(`${path}.tabs`, "必须是非空数组");
+        // Bound to state, a tab is chosen by its value; otherwise the view keeps the index.
+        const name = node.bind === undefined ? localSignal(path, 0) : bound();
+        const valueOf = (tab, i) => (node.bind === undefined ? i : (tab?.value ?? i));
+        const bar = element("div", "gu-tabs-bar");
+        bar.setAttribute("role", "tablist");
+        const panels = element("div", "gu-tabs-panels");
+        const tabs = node.tabs.map((tab, i) => {
+          const at = `${path}.tabs[${i}]`;
+          if (!tab || typeof tab !== "object" || !Array.isArray(tab.children))
+            fail(`${at}.children`, "必须是数组");
+          const button = element("button", "gu-tab");
+          button.type = "button";
+          button.setAttribute("role", "tab");
+          button.append(textOf(tab.label, `${at}.label`));
+          button.addEventListener("click", () => void setNow(name, valueOf(tab, i)));
+          const panel = element("div", "gu-tab-panel");
+          panel.setAttribute("role", "tabpanel");
+          buildList(tab.children, `${at}.children`, panel);
+          bar.append(button);
+          panels.append(panel);
+          return { button, panel };
+        });
+        bar.addEventListener("keydown", (event) => {
+          const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+          const at = tabs.findIndex((t) => t.button === document.activeElement);
+          if (!step || at < 0) return;
+          event.preventDefault();
+          const next = (at + step + tabs.length) % tabs.length;
+          tabs[next].button.focus();
+          void setNow(name, valueOf(node.tabs[next], next));
+        });
+        el.append(bar, panels);
+        watch((v) => {
+          const chosen = v.signal(name);
+          const open = Math.max(
+            0,
+            node.tabs.findIndex((tab, i) => valueOf(tab, i) === chosen)
+          );
+          tabs.forEach(({ button, panel }, i) => {
+            button.setAttribute("aria-selected", String(i === open));
+            button.tabIndex = i === open ? 0 : -1;
+            panel.hidden = i !== open;
+          });
+        });
+        break;
+      }
+      case "card": {
+        const title = node.title ? textOf(node.title, `${path}.title`, "gu-card-title", "div") : undefined;
+        if (title) el.append(title);
+        children();
+        // A short segmented choice first in the card sits beside its title.
+        const first = title?.nextElementSibling;
+        const options = node.children[0]?.options;
+        if (first?.matches(".gu-select:has(> .gu-segmented)") && options.length <= 4) {
+          const head = element("div", "gu-card-head");
+          title.replaceWith(head);
+          head.append(title, first);
+        }
         break;
       }
       case "text": {
@@ -395,18 +497,117 @@ export async function renderUi(
         watch((v) => (el.textContent = text(v)));
         break;
       }
+      case "badge": {
+        el.append(element("span", "gu-badge-dot"), textOf(node.text ?? node.label, `${path}.text`));
+        toned(el, toneSignal(node.tone, `${path}.tone`));
+        break;
+      }
+      case "notice": {
+        const tone = toneSignal(node.tone, `${path}.tone`);
+        el.setAttribute("role", "note");
+        const mark = element("span", "gu-notice-mark");
+        const copy = element("div", "gu-notice-copy");
+        if (node.title !== undefined)
+          copy.append(textOf(node.title, `${path}.title`, "gu-notice-title", "div"));
+        if (node.text !== undefined) copy.append(textOf(node.text, `${path}.text`, "gu-notice-text", "div"));
+        el.append(mark, copy);
+        let shown;
+        watch((v) => {
+          const name = tone ? String(v.signal(tone)) : "";
+          el.dataset.tone = name;
+          const glyph = NOTICE_ICONS[name] ?? "info";
+          if (glyph !== shown) mark.innerHTML = icon((shown = glyph));
+        });
+        break;
+      }
+      case "fields": {
+        const list = element("dl");
+        items().forEach((item, i) => {
+          const at = `${path}.items[${i}]`;
+          const row = element("div", "gu-field");
+          const value = textOf(item?.value, `${at}.value`, "", "dd");
+          row.append(textOf(item?.label, `${at}.label`, "", "dt"), value);
+          watch(() => value.classList.toggle("num", isNumericCell(value.textContent)));
+          itemVisible(item, at, row);
+          list.append(row);
+        });
+        el.append(list);
+        break;
+      }
+      case "list": {
+        el.setAttribute("role", "list");
+        items().forEach((item, i) => {
+          const at = `${path}.items[${i}]`;
+          const row = element("div", "gu-list-item");
+          row.setAttribute("role", "listitem");
+          const main = element("div", "gu-list-main");
+          main.append(textOf(item?.title ?? item?.label, `${at}.title`, "gu-list-title"));
+          if (item?.detail !== undefined) main.append(textOf(item.detail, `${at}.detail`, "gu-list-detail"));
+          row.append(main);
+          if (item?.meta !== undefined || item?.badge !== undefined) {
+            const side = element("div", "gu-list-side");
+            if (item.meta !== undefined) side.append(textOf(item.meta, `${at}.meta`, "gu-list-meta"));
+            if (item.badge !== undefined) {
+              const badge = element("span", "gu-badge");
+              badge.append(element("span", "gu-badge-dot"), textOf(item.badge, `${at}.badge`));
+              toned(badge, toneSignal(item.tone, `${at}.tone`));
+              side.append(badge);
+            }
+            row.append(side);
+          }
+          itemVisible(item, at, row);
+          el.append(row);
+        });
+        break;
+      }
+      case "steps": {
+        el.dataset.style = node.style === "horizontal" ? "horizontal" : "vertical";
+        el.setAttribute("role", "list");
+        const current = node.current === undefined ? undefined : exprSignal(node.current, `${path}.current`);
+        const steps = items().map((item, i) => {
+          const at = `${path}.items[${i}]`;
+          const row = element("div", "gu-step");
+          row.setAttribute("role", "listitem");
+          const mark = element("span", "gu-step-mark");
+          mark.innerHTML = ICON_CHECK;
+          const copy = element("div", "gu-step-copy");
+          copy.append(textOf(item?.label, `${at}.label`, "gu-step-label"));
+          if (item?.detail !== undefined) copy.append(textOf(item.detail, `${at}.detail`, "gu-step-detail"));
+          row.append(mark, copy);
+          el.append(row);
+          const own =
+            item?.state === undefined
+              ? undefined
+              : exprSignal(
+                  STEP_STATES.includes(item.state) ? JSON.stringify(item.state) : item.state,
+                  `${at}.state`
+                );
+          return { row, own };
+        });
+        watch((v) => {
+          const at = current === undefined ? -1 : Number(v.signal(current));
+          steps.forEach(({ row, own }, i) => {
+            const named = own ? String(v.signal(own)) : "";
+            const state = STEP_STATES.includes(named)
+              ? named
+              : i < at
+                ? "done"
+                : i === at
+                  ? "current"
+                  : "todo";
+            row.dataset.state = state;
+            if (state === "current") row.setAttribute("aria-current", "step");
+            else row.removeAttribute("aria-current");
+          });
+        });
+        break;
+      }
       case "metric": {
         const value = exprSignal(
           node.format ? `format(${node.value}, ${JSON.stringify(node.format)})` : node.value,
           `${path}.value`
         );
-        // A bare tone name is accepted as a constant; anything else is an expression.
-        const tone =
-          node.tone === undefined
-            ? undefined
-            : COLOR_NAMES.includes(node.tone)
-              ? exprSignal(JSON.stringify(node.tone), `${path}.tone`)
-              : exprSignal(node.tone, `${path}.tone`);
+        const tone = toneSignal(node.tone, `${path}.tone`);
         const unitText = template(node.unit, `${path}.unit`);
         const number = element("div", "gu-metric-value");
         const digits = element("span");
@@ -418,6 +619,24 @@ export async function renderUi(
           unit.textContent = node.unit ? unitText(v) : "";
           el.dataset.tone = tone ? String(v.signal(tone)) : "";
         });
+        if (node.delta !== undefined) {
+          // A change written with its sign (+12%, -3 ms) reads as an arrow and the amount.
+          const delta = element("span", "gu-metric-delta");
+          const arrow = element("span", "gu-metric-arrow");
+          arrow.innerHTML = icon("arrow-up");
+          const amount = element("span");
+          delta.append(arrow, amount);
+          el.append(delta);
+          const text = template(node.delta, `${path}.delta`);
+          const deltaTone = toneSignal(node.deltaTone, `${path}.deltaTone`);
+          watch((v) => {
+            const written = text(v).trim();
+            const sign = /^[+↑]/.test(written) ? "up" : /^[-−↓]/.test(written) ? "down" : "";
+            delta.dataset.direction = sign;
+            amount.textContent = sign ? written.slice(1).trim() : written;
+            delta.dataset.tone = deltaTone ? String(v.signal(deltaTone)) : "";
+          });
+        }
         break;
       }
       case "progress": {
@@ -436,6 +655,7 @@ export async function renderUi(
         } else {
           el.append(label(node.label), track);
         }
+        toned(el, toneSignal(node.tone, `${path}.tone`));
         watch((v) => {
           fill.style.transform = `scaleX(${Math.max(0, Math.min(1, Number(v.signal(value)) || 0))})`;
         });
@@ -456,7 +676,29 @@ export async function renderUi(
         input.addEventListener("input", () => {
           if (input.value !== "") setLater(name, Number(input.value));
         });
-        el.append(head, input);
+        if (node.type === "slider") el.append(head, input);
+        else {
+          // The field steps by its own step, held inside min and max.
+          const field = element("div", "gu-number-field");
+          const stepper = (glyph, sign, caption) => {
+            const button = element("button", "gu-number-step");
+            button.type = "button";
+            button.tabIndex = -1;
+            button.setAttribute("aria-label", caption);
+            button.innerHTML = icon(glyph);
+            button.addEventListener("click", () => {
+              const step = Number(node.step ?? 1) || 1;
+              const decimals = (String(step).split(".")[1] ?? "").length;
+              let next = Number((Number(view.signal(name)) + sign * step).toFixed(decimals));
+              if (node.min !== undefined) next = Math.max(Number(node.min), next);
+              if (node.max !== undefined) next = Math.min(Number(node.max), next);
+              void setNow(name, next);
+            });
+            return button;
+          };
+          field.append(stepper("minus", -1, ui("减少")), input, stepper("plus", 1, ui("增加")));
+          el.append(head, field);
+        }
         const formatted = node.format
           ? exprSignal(`format(${name}, ${JSON.stringify(node.format)})`, `${path}.format`)
           : undefined;
@@ -467,7 +709,7 @@ export async function renderUi(
           shown.textContent = display(formatted ? v.signal(formatted) : value);
           const span = Number(node.max) - Number(node.min);
           const ratio = span > 0 ? (Number(input.value) - Number(node.min)) / span : 0;
-          input.style.setProperty("--fill", `${Math.max(0, Math.min(1, ratio)) * 100}%`);
+          input.style.setProperty("--ratio", String(Math.max(0, Math.min(1, ratio))));
         });
         break;
       }
@@ -480,8 +722,8 @@ export async function renderUi(
           const choices = element("div", "gu-segmented");
           choices.setAttribute("role", "radiogroup");
           choices.setAttribute("aria-label", accessible);
+          choices.style.setProperty("--count", String(Math.max(1, node.options.length)));
           const thumb = element("span", "gu-segmented-thumb");
-          thumb.style.width = `calc((100% - 4px) / ${node.options.length})`;
           choices.append(thumb);
           const buttons = node.options.map((option) => {
             const button = element("button");
@@ -498,6 +740,46 @@ export async function renderUi(
             buttons.forEach((b, i) => b.setAttribute("aria-checked", String(i === index)));
             thumb.style.opacity = index < 0 ? "0" : "1";
             thumb.style.transform = `translateX(${Math.max(0, index) * 100}%)`;
+          });
+        } else if (node.style === "cards") {
+          // One choice among options that each need a line of detail.
+          const choices = element("div", "gu-choices");
+          choices.setAttribute("role", "radiogroup");
+          choices.setAttribute("aria-label", accessible);
+          const cards = node.options.map((option, i) => {
+            const at = `${path}.options[${i}]`;
+            const card = element("button", "gu-choice");
+            card.type = "button";
+            card.setAttribute("role", "radio");
+            const head = element("span", "gu-choice-head");
+            head.append(
+              element("span", "gu-choice-mark"),
+              textOf(option?.label, `${at}.label`, "gu-choice-label")
+            );
+            if (option?.meta !== undefined) head.append(textOf(option.meta, `${at}.meta`, "gu-choice-meta"));
+            card.append(head);
+            if (option?.detail !== undefined)
+              card.append(textOf(option.detail, `${at}.detail`, "gu-choice-detail"));
+            card.addEventListener("click", () => void setNow(name, option?.value));
+            choices.append(card);
+            return card;
+          });
+          choices.addEventListener("keydown", (event) => {
+            const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+            const at = cards.indexOf(document.activeElement);
+            if (!step || at < 0) return;
+            event.preventDefault();
+            const next = (at + step + cards.length) % cards.length;
+            cards[next].focus();
+            void setNow(name, node.options[next]?.value);
+          });
+          el.append(choices);
+          watch((v) => {
+            const index = node.options.findIndex((o) => o?.value === v.signal(name));
+            cards.forEach((card, i) => {
+              card.setAttribute("aria-checked", String(i === index));
+              card.tabIndex = i === index || (index < 0 && i === 0) ? 0 : -1;
+            });
           });
         } else {
           el.append(
@@ -522,6 +804,21 @@ export async function renderUi(
         box.append(input, element("span", "gu-switch"), label(node.label));
         el.append(box);
         watch((v) => (input.checked = Boolean(v.signal(name))));
+        break;
+      }
+      case "input": {
+        const name = bound();
+        const field = element(node.multiline ? "textarea" : "input", "gu-input-field");
+        if (node.multiline) field.rows = Math.max(2, Math.min(8, Number(node.rows) || 3));
+        else field.type = "text";
+        if (node.placeholder !== undefined) field.placeholder = String(node.placeholder);
+        field.setAttribute("aria-label", typeof node.label === "string" ? node.label : node.bind);
+        field.addEventListener("input", () => setLater(name, field.value));
+        if (node.label !== undefined) el.append(label(node.label));
+        el.append(field);
+        watch((v) => {
+          if (document.activeElement !== field) field.value = display(v.signal(name));
+        });
         break;
       }
       case "checklist": {
@@ -599,7 +896,11 @@ export async function renderUi(
         break;
       }
       case "button": {
-        const style = node.style ?? (primary ? "primary" : "secondary");
+        const style = ["primary", "secondary", "danger"].includes(node.style)
+          ? node.style
+          : primary
+            ? "primary"
+            : "secondary";
         el.dataset.style = style;
         const button = element("button");
         button.type = "button";
@@ -613,6 +914,8 @@ export async function renderUi(
           return [inner(name), exprSignal(expr, `${path}.set.${name}`)];
         });
         button.addEventListener("click", async () => {
+          // What was typed or dragged this frame goes out with the click.
+          if (pending.size) await apply();
           for (const [name, signal] of sets) view.signal(name, view.signal(signal));
           if (sets.length) await refresh(true);
           if (!send || button.disabled) return;
@@ -784,7 +1087,11 @@ export async function renderUi(
   return {
     errors,
     /** The reader's current state values, under the names the model wrote. */
-    values: () => Object.fromEntries(Object.keys(state).map((name) => [name, view.signal(inner(name))])),
+    values: () =>
+      Object.fromEntries([
+        ...Object.keys(state).map((name) => [name, view.signal(inner(name))]),
+        ...[...local].filter(([, l]) => !dead(l.rec)).map(([key, l]) => [key, view.signal(l.name)])
+      ]),
     dispose() {
       disposed = true;
       for (const fn of cleanup) fn();

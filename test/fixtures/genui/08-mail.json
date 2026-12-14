@@ -1,0 +1,38 @@
+{
+  "state": { "subject": "周报 · 12 月第 2 周", "cc": true },
+  "body": [
+    {
+      "type": "card",
+      "title": "发送周报",
+      "children": [
+        {
+          "type": "notice",
+          "tone": "warn",
+          "title": "发出后无法撤回",
+          "text": "邮件会立刻发给 3 位收件人。"
+        },
+        {
+          "type": "fields",
+          "items": [
+            { "label": "收件人", "value": "王敏、李想、陈一" },
+            { "label": "附件", "value": "周报-12月第2周.pdf · 1.2 MB" },
+            { "label": "发件邮箱", "value": "me@example.com" }
+          ]
+        },
+        { "type": "input", "bind": "subject", "label": "主题" },
+        { "type": "toggle", "bind": "cc", "label": "抄送给我自己" },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "发送",
+              "send": "确认发送，主题用「{{subject}}」{{cc ? '，抄送给我' : ''}}。"
+            },
+            { "type": "button", "label": "先不发", "send": "先不发了，草稿留着。" }
+          ]
+        }
+      ]
+    }
+  ]
+}
