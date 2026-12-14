@@ -60,6 +60,9 @@ async function fixture(t, { notes, stable = false } = {}) {
       { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
     ).trim();
   await writeFile(join(root, ".gitignore"), "/scratch/\n/release/\n");
+  await mkdir(join(root, "web/assets/brand"), { recursive: true });
+  for (const brand of ["formicand", "queen"])
+    await writeFile(join(root, "web/assets/brand", brand + "-icon.png"), brand + " artwork");
   await writeFile(join(root, "package.json"), JSON.stringify({ version: release, repository }));
   await writeFile(
     join(root, "package-lock.json"),
@@ -269,6 +272,17 @@ const signature = (identifier) => ({
 });
 
 async function addSigningReport(f, changes = {}) {
+  const agent = "formicand-agent-" + version + "-mac-arm64.zip";
+  const bytes = Buffer.from("Queen update");
+  await writeFile(join(f.root, "release", agent), bytes);
+  await f.checksum(agent);
+  await f.pack({
+    agentUpdate: { name: agent, size: bytes.length, sha256: hash(bytes) },
+    icons: {
+      formicand: { sourceSha256: hash("formicand artwork"), icnsSha256: hash("Formicand icon") },
+      queen: { sourceSha256: hash("queen artwork"), icnsSha256: hash("Queen icon") }
+    }
+  });
   const report = {
     version,
     mode: "adhoc",
@@ -371,14 +385,49 @@ test("actual signing reports and their generated checksum are included in distri
   assert.ok(manifest.artifacts.some((artifact) => artifact.name === name));
   assert.ok(manifest.artifacts.some((artifact) => artifact.name === name + ".sha256"));
   const github = githubFixture();
-  const result = await uploadReleaseDraft({ ...f.options, ...github, requireSigningReport: true });
-  assert.equal(result.uploaded, 9);
+  const result = await uploadReleaseDraft({ ...f.options, ...github });
+  assert.equal(result.uploaded, 11);
   assert.ok(github.calls.at(-1).some((arg) => arg.endsWith(name)));
   const notes = await readFile(manifest.notesPath, "utf8");
   assert.match(notes, /ad-hoc.*Developer ID.*未公证/);
   assert.ok(notes.includes(`/releases/download/${tag}/${name})`));
   await writeFile(join(f.root, "release", name + ".sha256"), "0".repeat(64) + "  " + name + "\n");
   await assert.rejects(verifyReleaseArtifacts(f.options), /checksum/);
+});
+
+test("unsigned preview metadata alone cannot authorize a draft upload", async (t) => {
+  const f = await fixture(t);
+  await writeReleaseArtifacts(f.options);
+  const github = githubFixture();
+  await assert.rejects(uploadReleaseDraft({ ...f.options, ...github }), /requires.*signing report/);
+  assert.deepEqual(github.calls, []);
+});
+
+test("a Mac distribution requires both current brand icons before any draft request", async (t) => {
+  const f = await fixture(t);
+  const options = { ...f.options, requireSigningReport: true };
+  await addSigningReport(f);
+  await writeReleaseArtifacts(options);
+  const receipt = join(f.root, "release", f.dmg + ".build.json");
+  const original = await readFile(receipt, "utf8");
+  for (const change of [
+    (build) => delete build.icons,
+    (build) => delete build.icons.queen,
+    (build) => (build.icons.queen.sourceSha256 = hash("old crown")),
+    (build) => (build.icons.formicand.sourceSha256 = hash("old dark tile")),
+    (build) => (build.icons.queen.icnsSha256 = "invalid"),
+    (build) => (build.icons.queen.icnsSha256 = [hash("Queen icon")]),
+    (build) => (build.icons.queen.icnsSha256 = build.icons.formicand.icnsSha256),
+    (build) => delete build.agentUpdate
+  ]) {
+    const build = JSON.parse(original);
+    change(build);
+    await writeFile(receipt, JSON.stringify(build));
+    const github = githubFixture();
+    await assert.rejects(writeReleaseArtifacts(options), /brand icon|Queen update/);
+    await assert.rejects(uploadReleaseDraft({ ...f.options, ...github }), /brand icon|Queen update/);
+    assert.deepEqual(github.calls, []);
+  }
 });
 
 test("invalid signing evidence cannot enter a release", async (t) => {
@@ -492,13 +541,19 @@ function githubFixture({ initial, publishBeforeUpload = false, readError } = {})
   return { calls, commandRunner };
 }
 
-test("new beta upload creates only a prerelease draft with reviewed notes and all verified assets", async (t) => {
+async function draftFixture(t) {
   const f = await fixture(t);
+  await addSigningReport(f);
   await writeReleaseArtifacts(f.options);
+  return f;
+}
+
+test("new beta upload creates only a prerelease draft with reviewed notes and all verified assets", async (t) => {
+  const f = await draftFixture(t);
   const github = githubFixture();
   const result = await uploadReleaseDraft({ ...f.options, ...github });
   assert.equal(result.draft, true);
-  assert.equal(result.uploaded, 7);
+  assert.equal(result.uploaded, 11);
   assert.deepEqual(
     github.calls.map((args) => args[1]),
     ["view", "create", "view", "upload"]
@@ -515,8 +570,7 @@ for (const replaceNotes of [false, true]) {
   test(
     "draft retries " + (replaceNotes ? "explicitly replace" : "preserve") + " maintainer notes",
     async (t) => {
-      const f = await fixture(t);
-      await writeReleaseArtifacts(f.options);
+      const f = await draftFixture(t);
       const github = githubFixture({ initial: { tagName: tag, isDraft: true, isPrerelease: true } });
       await uploadReleaseDraft({ ...f.options, ...github, replaceNotes });
       const edit = github.calls.find((args) => args[1] === "edit");
@@ -528,8 +582,7 @@ for (const replaceNotes of [false, true]) {
 }
 
 test("Mac-only retries preserve a draft that already contains another native installer", async (t) => {
-  const f = await fixture(t);
-  await writeReleaseArtifacts(f.options);
+  const f = await draftFixture(t);
   const github = githubFixture({
     initial: {
       tagName: tag,
@@ -549,8 +602,7 @@ test("Mac-only retries preserve a draft that already contains another native ins
 });
 
 test("an existing beta draft with the wrong channel is corrected without replacing its reviewed notes", async (t) => {
-  const f = await fixture(t);
-  await writeReleaseArtifacts(f.options);
+  const f = await draftFixture(t);
   const github = githubFixture({ initial: { tagName: tag, isDraft: true, isPrerelease: false } });
   await uploadReleaseDraft({ ...f.options, ...github });
   const edit = github.calls.find((args) => args[1] === "edit");
@@ -562,8 +614,7 @@ for (const late of [false, true]) {
   test(
     "published releases cannot be overwritten " + (late ? "after preparation" : "before preparation"),
     async (t) => {
-      const f = await fixture(t);
-      await writeReleaseArtifacts(f.options);
+      const f = await draftFixture(t);
       const github = githubFixture({
         initial: { tagName: tag, isDraft: late, isPrerelease: true },
         publishBeforeUpload: late

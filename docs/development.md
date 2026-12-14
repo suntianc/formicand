@@ -50,7 +50,10 @@ desktop/windows-release-state.cjs  激活版本，确认渲染器和后端就绪
 scripts/package-dependencies.mjs   Mac、Windows 主应用共用的按包 ASAR 归档与模块入口
 scripts/mac-package-dependencies.mjs  Mac 主应用和 Queen 的依赖裁剪规则，主应用签名前归档
 scripts/windows-package-dependencies.mjs  Windows 目录包校验、归档及代码更新包入口
+scripts/mac-package-identity.mjs   Mac 主应用与 Queen 的测试包和正式包标识、显示名称
 scripts/mac-application.mjs        Mac 主应用目录打包、签名和版本验证
+scripts/mac-release-icons.mjs      按品牌母版核对 DMG 和两个更新 ZIP 的图标
+scripts/desktop-release-icons.mjs  读取 Windows 安装程序和 Linux AppImage 中的实际图标
 scripts/release-artifacts.mjs      根据产物清单和 .github/RELEASE_TEMPLATE.md 生成发布说明
 scripts/release-draft.mjs          校验 GitHub 草稿并上传已核对的附件
 scripts/install-mac.mjs            本机安装主应用，同卷暂存、替换和回滚
@@ -396,7 +399,9 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 | `npm run desktop:install` | Apple Silicon Mac 上安装并启动独立的 `/Applications/Formicand.app`         |
 | `npm run desktop:dist`    | `release/Formicand-<版本>-mac-arm64.dmg`、更新用的 `.zip` 及各自的 SHA-256 |
 
-本地只装主应用时用 `npm run desktop:install`。`desktop:prepare-app` 通过 `build:desktop` 构建主应用所需的运行时、Web 资源和原生工具，跳过 Queen 的原生宿主。安装命令从当前源码构建，默认使用钥匙串中与仓库指纹匹配的证书。也可以用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定身份，已有应用要求签名匹配。用 `-- --destination "$HOME/Applications/Formicand.app"` 指定其他安装位置，父目录须已存在。测试副本还要用 `FORMICAND_DESKTOP_DATA` 指定独立的数据目录。
+Mac 上，`desktop:pack`、未设置 `RELEASE_TAG` 的 `desktop:dist` 和单独运行的 `agent:package:mac` 使用测试标识。主应用为 `io.github.suntianc.formicand.test`，Queen 为 `io.github.suntianc.formicand.agent.test`，避免 macOS 权限页引用工作区里的旧图标。测试 DMG 中的两个应用分别叫 `Formicand Test.app` 和 `Formicand Queen Test.app`。测试标识只区分应用注册，手动测试时用 `FORMICAND_DESKTOP_DATA` 和 `FORMICAND_AGENT_HOME` 分别指定独立数据目录。
+
+通过标签校验的发布包沿用正式标识。本地只装主应用时用 `npm run desktop:install`，同样保留正式标识。`desktop:prepare-app` 通过 `build:desktop` 构建主应用所需的运行时、Web 资源和原生工具，跳过 Queen 的原生宿主。安装命令从当前源码构建，默认使用钥匙串中与仓库指纹匹配的证书。也可以用 `FORMICAND_MAC_SIGNING_IDENTITY` 指定身份，已有应用要求签名匹配。用 `-- --destination "$HOME/Applications/Formicand.app"` 指定其他安装位置，父目录须已存在。测试副本还要用 `FORMICAND_DESKTOP_DATA` 指定独立的数据目录。
 
 安装时旧应用可以继续工作。新包在目标目录旁克隆或复制，严格验签、核对版本并预热。安装器核对数据目录、窗口和后端归属，确认任务空闲后请旧窗口正常保存并退出，再检查一次任务并停止驻留后端。重命名换入新包后，等新窗口确认连接、草稿初始化完成且本地后端运行正常才删除旧包。启动失败时尝试恢复旧包，无法安全恢复时按终端提示保留备份。此命令不生成 Queen、更新 ZIP 或 DMG。
 
@@ -404,7 +409,7 @@ Mac 主应用与 Windows 共用按包归档的 JS 依赖清单，Pi、原生库�
 
 桌面打包使用两张透明背景的 1024 × 1024 PNG 母版，图案来自[官网三维场景](../site/kinetic.js)。[Formicand 白底金属环](../web/assets/brand/formicand-icon.png)用于 Mac 主应用、Windows 主应用与组合安装程序、Linux AppImage。[Queen 橙色玻璃球](../web/assets/brand/queen-icon.png)用于 Mac Queen 应用、Windows 托盘程序、独立安装程序和 Queen 卸载程序。Mac 打包时给两张图加上透明留白再生成 ICNS，Windows 打包时分别生成多尺寸 ICO。Linux 的 Queen 作为服务安装。
 
-Mac 的 DMG 里同时放 `Formicand.app` 和 `Formicand Queen.app`，拖哪个装哪个。personal Agent 在 Mac 上的 App 叫 Formicand Queen，各种语言的系统里都显示这个名字；应用标识、里面的程序名、formicand-agent 命令和数据目录沿用原名，所以系统授权、钥匙串和配对不受影响。`node scripts/package-agent-mac.mjs` 单独打出 `.tmp/release/mac-arm64/Formicand Queen.app`：主程序是菜单栏图标 formicand-agent-menu，Resources 下是 `scripts/stage-agent.mjs` 备好的 `node/`（按版本和 SHA-256 从 nodejs.org 下载，缓存在 `.tmp/agent-node`）和 `app/`（编好的服务、能力包、窗口小程序和服务导入到的 npm 包），签名方式跟 Formicand 一致。App 首次打开时登记为登录项，之后登录时只放图标、拉起服务；服务停了按 1 秒起翻倍、最多 1 分钟的间隔重启，退出 App 时一起停掉，日志写在数据目录的 `logs/service.log`。`npm run desktop:dist` 同时生成 Agent 更新用的 `release/formicand-agent-<版本>-mac-arm64.zip` 和它的 SHA-256。
+Mac 的发布 DMG 里同时放 `Formicand.app` 和 `Formicand Queen.app`，拖哪个装哪个。personal Agent 在 Mac 上的正式版 App 叫 Formicand Queen，各种语言的系统里都显示这个名字；应用标识、里面的程序名、formicand-agent 命令和数据目录沿用原名，所以系统授权、钥匙串和配对不受影响。`node scripts/package-agent-mac.mjs` 单独打出 `.tmp/release/mac-arm64/Formicand Queen.app`：主程序是菜单栏图标 formicand-agent-menu，Resources 下是 `scripts/stage-agent.mjs` 备好的 `node/`（按版本和 SHA-256 从 nodejs.org 下载，缓存在 `.tmp/agent-node`）和 `app/`（编好的服务、能力包、窗口小程序和服务导入到的 npm 包），签名方式跟 Formicand 一致。App 首次打开时登记为登录项，之后登录时只放图标、拉起服务；服务停了按 1 秒起翻倍、最多 1 分钟的间隔重启，退出 App 时一起停掉，日志写在数据目录的 `logs/service.log`。`npm run desktop:dist` 同时生成 Agent 更新用的 `release/formicand-agent-<版本>-mac-arm64.zip` 和它的 SHA-256。
 
 Windows 上 `npm run desktop:dist` 之后运行 `npm run agent:package:windows`，在 `.tmp/release` 生成两个安装程序和各自的 SHA-256。`Formicand-<版本>-win-x64-setup.exe` 是带勾选页的安装程序（`scripts/windows-setup/setup.nsi`，用 electron-builder 下载的 makensis 编译），勾 Formicand 就静默运行里面带的 Formicand 安装包（它仍是 Formicand 自动更新下载的那个文件），勾 Formicand Agent 就把 `node\`、`app\` 装到 `%LOCALAPPDATA%\Programs\Formicand Agent`，带自己的卸载程序、开始菜单快捷方式和登录启动项（覆盖安装时沿用主人对登录启动的选择），没有可用的浏览器扩展本机通信程序时用 `app\browser-handoff\install.ps1` 登记。`formicand-agent-<版本>-win-x64-setup.exe` 是同一个脚本不带 Formicand 编出的只装 Agent 的版本，供 Agent 自动更新时静默运行。托盘程序在安装版里同样拉起和看管服务（退出时直接结束服务进程），右键可关登录启动。
 
@@ -430,12 +435,22 @@ Windows 桌面独立包也供组合安装器调用。构建时，安装器把 el
 
 Windows 桌面开发和打包通过 node-gyp 编译随包的动效模块。构建机需要 Python、Visual Studio C++ 桌面工具链以及包含 C++/WinRT 的 Windows SDK，安装包用户使用随包二进制。宿主通过 `nativeMotionKinds` 公布可原生播放的类型，模块不可用时页面沿用 Web 动效。
 
-发版步骤：
+### 品牌图标校验
+
+Mac 打包时，[图标校验脚本](../scripts/mac-release-icons.mjs)在临时目录里分别从 `web/assets/brand/formicand-icon.png` 和 `web/assets/brand/queen-icon.png` 重新生成全尺寸 ICNS。脚本只读挂载最终 DMG，并读取主应用和 Queen 各自的更新 ZIP，逐个核对应用标识、`Info.plist` 指向的图标和完整 ICNS 内容。任何一项不符都会中止打包。
+
+发布构建把两份母版和对应 ICNS 的 SHA-256 写入 DMG 的 `.build.json`。生成发布清单和上传草稿前，脚本会对照发布 tag 中的母版、构建记录和三个产物的校验值复核。缺失或过期时，从干净的 tag 检出重新构建。
+
+同一流程还会[直接读取其他平台的发布附件](../scripts/desktop-release-icons.mjs)。Windows 主应用和组合安装程序使用 Formicand 图标，Queen 独立安装程序使用 Queen 图标，逐一校验默认图标组中的全部尺寸。Linux AppImage 核对桌面入口、图标链接和最终 PNG。Linux 的 Queen 是后台服务，没有单独的桌面图标。
+
+### 发版步骤
+
+遵守[公开版本不可覆盖的约定](../CONTRIBUTING.md#pr审阅与发布)。[主应用](../desktop/release-updates.cjs)和 [Queen](../agent/update.ts) 只接受更高的版本号。以下以从 `0.1.0-beta.2` 升到 `0.1.0-beta.3` 为例。
 
 1. 本地完成全部验收，见 [测试](testing.md#发版验收)。
-2. 改版本号并提交：`npm version 0.1.4 --no-git-tag-version`，连同本次要发布的源码和文档一起提交。
-3. 打 tag 并推送：`git tag v0.1.0-beta.1`，推送提交和 tag。
-4. 在干净的 tag 检出上运行 `FORMICAND_MAC_SIGNING_IDENTITY="Formicand Release" npm run release:local -- v0.1.0-beta.1`。它会校验 tag 和版本，构建 DMG，生成 SHA-256 和绑定源码提交的构建记录，并上传到 GitHub Release 草稿。
+2. 运行 `npm version 0.1.0-beta.3 --no-git-tag-version`，把 `package.json`、`package-lock.json` 和本次源码、文档一起提交。
+3. 运行 `git tag v0.1.0-beta.3`，推送提交和新 tag。
+4. 通过下方的桌面发版工作流构建，或在干净的 tag 检出上运行 `FORMICAND_MAC_SIGNING_IDENTITY="Formicand Release" npm run release:local -- v0.1.0-beta.3`。三端发布工作流和 Mac 本地发版都会在打包前检查同名 Release，上传前再次确认目标仍是草稿。
 5. 核对草稿里的文件、版本和说明，手动点 Publish。测试版标成 Pre-release，并在说明里写明未用 Developer ID 签名、未公证。
 
 已安装的 App 读取 GitHub 上最新发布的版本（含 Pre-release），高于当前版本才提示，见 [发版更新](../desktop/release-updates.cjs)。默认在后台下载并校验，下载好后右下角询问“立即重启”或“稍后”，“稍后”在退出 App 时安装，有任务在运行就留到下次；关掉“自动下载更新”后只提醒，“跳过此版本”的版本不再提醒也不下载。这几项设置存在用户数据目录的 `updates/preferences.json`，见 [更新设置](../desktop/update-preferences.cjs)。“关于”里列出的本版变化取自发布说明“本版变化”一节的前三条。Windows 和 Linux 的打包配置写入 GitHub 发布源，构建时生成 `latest.yml`、`latest-linux.yml` 和 Windows 的 `.blockmap`。暂存脚本核对更新文件里的 SHA-512 与安装包一致，并随安装包一起上传。三端文件都进了草稿再点 Publish，否则已安装的 App 会读到缺文件的版本。

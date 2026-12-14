@@ -89,6 +89,24 @@ test("ad-hoc packaging disables certificate discovery/import and notarization wi
   ]);
 });
 
+test("macOS test identities are independent of how the bundle is signed", async (t) => {
+  const identifier = "io.github.suntianc.formicand.test";
+  for (const mode of ["adhoc", "self-signed", "developer-id"]) {
+    const args = macPackagingArguments("/fixture/root", mode, { testBuild: true });
+    assert.ok(args.includes(`--config.appId=${identifier}`));
+    assert.ok(args.includes("--config.mac.extendInfo.CFBundleDisplayName=Formicand Test"));
+    assert.ok(!macPackagingArguments("/fixture/root", mode).some((arg) => arg.includes("--config.appId=")));
+  }
+  const local = await fixture(t, { identifier, info: { CFBundleIdentifier: identifier } });
+  const report = await verifyMacApplication({ ...local, testBuild: true });
+  assert.equal(report.parent.identifier, identifier);
+  await assert.rejects(verifyMacApplication(local), /signature identifier/);
+  await assert.rejects(
+    verifyMacApplication({ ...(await fixture(t)), testBuild: true }),
+    /signature identifier/
+  );
+});
+
 test("an explicit Developer ID name preserves its configured credentials and adds no ad-hoc override", () => {
   const source = { CSC_NAME: "Fixture Team", CSC_LINK: "fixture certificate", APPLE_ID: "fixture account" };
   const { mode, env } = macPackagingEnvironment(source);

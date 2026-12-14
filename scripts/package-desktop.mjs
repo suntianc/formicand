@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { macTestBuildArgs } from "./mac-package-identity.mjs";
 
 export function desktopPackagingArgs(mode, platform, arch) {
   if (!["pack", "dist"].includes(mode)) throw new Error("Choose pack or dist");
@@ -15,6 +16,7 @@ export function desktopPackagingArgs(mode, platform, arch) {
     `electron-builder.${os}.cjs`,
     `--${os}`,
     `--${arch}`,
+    ...(os === "mac" ? macTestBuildArgs : []),
     ...(mode === "pack" ? ["--dir"] : []),
     "--publish",
     "never"

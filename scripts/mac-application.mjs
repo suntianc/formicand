@@ -11,7 +11,8 @@ import {
 
 const exec = promisify(execFile);
 
-export async function buildMacApplication({ output, version, packaging, release = false }) {
+export async function buildMacApplication({ output, version, packaging, purpose = "install" }) {
+  const testBuild = purpose === "test";
   const appPath = join(output, "mac-arm64/Formicand.app");
   console.log(
     {
@@ -22,7 +23,10 @@ export async function buildMacApplication({ output, version, packaging, release 
   );
   const { stdout } = await exec(
     process.execPath,
-    [...macPackagingArguments(process.cwd(), packaging.mode), `--config.directories.output=${output}`],
+    [
+      ...macPackagingArguments(process.cwd(), packaging.mode, { testBuild }),
+      `--config.directories.output=${output}`
+    ],
     {
       maxBuffer: 4 * 1024 * 1024,
       env: packaging.env
@@ -35,8 +39,8 @@ export async function buildMacApplication({ output, version, packaging, release 
       keychain: packaging.keychain,
       entitlements: resolve("desktop/entitlements.mac.plist")
     });
-  const signature = await verifyMacApplication({ appPath, version, mode: packaging.mode });
-  if (release && packaging.mode === "self-signed") {
+  const signature = await verifyMacApplication({ appPath, version, mode: packaging.mode, testBuild });
+  if (purpose === "release" && packaging.mode === "self-signed") {
     const pinned = await pinnedReleaseCertificate();
     if (!pinned || signature.parent.certificate !== pinned)
       throw new Error(

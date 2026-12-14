@@ -69,10 +69,9 @@ export async function uploadReleaseDraft({
   tag = process.env.RELEASE_TAG,
   repository = process.env.GITHUB_REPOSITORY,
   replaceNotes = false,
-  requireSigningReport = false,
   commandRunner = execute
 } = {}) {
-  const manifest = await verifyReleaseArtifacts({ root, tag, repository, requireSigningReport });
+  const manifest = await verifyReleaseArtifacts({ root, tag, repository, requireSigningReport: true });
   repository = manifest.source.repository;
   let draft = await readReleaseDraft({ repository, tag, commandRunner });
   if (draft) checkExistingPlatformAssets(draft, manifest);
@@ -145,10 +144,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
           : "No existing release; a draft may be prepared."
       );
     } else {
-      const result = await uploadReleaseDraft({
-        replaceNotes: args.includes("--replace-notes"),
-        requireSigningReport: true
-      });
+      const result = await uploadReleaseDraft({ replaceNotes: args.includes("--replace-notes") });
       console.log(
         "Draft " + result.tag + " prepared with " + result.uploaded + " assets; review before publishing."
       );

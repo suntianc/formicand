@@ -6,7 +6,9 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { releaseMetadata, validateRelease, releaseRepository } from "./release-metadata.mjs";
-import { AGENT_APP_NAME, packageAgentMac } from "./package-agent-mac.mjs";
+import { packageAgentMac } from "./package-agent-mac.mjs";
+import { macPackageIdentity } from "./mac-package-identity.mjs";
+import { verifyMacReleaseIcons } from "./mac-release-icons.mjs";
 import { macPackagingEnvironment } from "./mac-signing.mjs";
 import { buildMacApplication } from "./mac-application.mjs";
 
@@ -21,6 +23,8 @@ releaseMetadata(version, lock.version, tag);
 if (lock.packages?.[""]?.version !== version)
   throw new Error("package-lock.json root version differs from package.json");
 const source = process.env.RELEASE_TAG ? await validateRelease(process.cwd(), tag) : undefined;
+const testBuild = !source;
+const { appName, agentName } = macPackageIdentity({ testBuild });
 const packaging = macPackagingEnvironment();
 // An ad-hoc release would sign under a different identity and stop every installed App from updating in place.
 if (source && packaging.mode === "adhoc")
@@ -29,12 +33,14 @@ if (source && packaging.mode === "adhoc")
   );
 const signingConfigured = packaging.mode === "developer-id";
 const signingReport = resolve(`release/Formicand-${version}-mac-arm64.signing.json`);
+const output = resolve(`release/Formicand-${version}-mac-arm64.dmg`);
+await rm(`${output}.build.json`, { force: true });
 await rm(signingReport, { force: true });
 const { appPath, signature } = await buildMacApplication({
   output: resolve(".tmp/release"),
   version,
   packaging,
-  release: Boolean(source)
+  purpose: testBuild ? "test" : "release"
 });
 await mkdir(resolve("release"), { recursive: true });
 await writeFile(signingReport, `${JSON.stringify(signature, null, 2)}\n`);
@@ -54,8 +60,8 @@ const update = {
 };
 await writeFile(`${archive}.sha256`, `${update.sha256}  ${update.name}\n`);
 // One DMG carries both Apps; the owner drags whichever they want to Applications.
-console.log(`Building ${AGENT_APP_NAME}.app`);
-const agent = await packageAgentMac();
+console.log(`Building ${agentName}.app`);
+const agent = await packageAgentMac(process.cwd(), { testBuild });
 // An installed personal Agent App updates from this archive, checked the same way as Formicand's.
 const agentArchive = resolve(`release/formicand-agent-${version}-mac-arm64.zip`);
 await rm(agentArchive, { force: true });
@@ -67,15 +73,13 @@ const agentUpdate = {
 };
 await writeFile(`${agentArchive}.sha256`, `${agentUpdate.sha256}  ${agentUpdate.name}\n`);
 const staging = await mkdtemp(join(tmpdir(), "formicand-dmg-staging-"));
-const output = resolve(`release/Formicand-${version}-mac-arm64.dmg`);
-await mkdir(resolve("release"), { recursive: true });
 try {
   // Preserve framework symlinks when relocating a native app bundle.
-  await cp(appPath, join(staging, "Formicand.app"), {
+  await cp(appPath, join(staging, `${appName}.app`), {
     recursive: true,
     verbatimSymlinks: true
   });
-  await cp(agent.appPath, join(staging, `${AGENT_APP_NAME}.app`), {
+  await cp(agent.appPath, join(staging, `${agentName}.app`), {
     recursive: true,
     verbatimSymlinks: true
   });
@@ -86,7 +90,7 @@ try {
     [
       "create",
       "-volname",
-      signingConfigured ? "Formicand" : "Formicand Beta",
+      testBuild ? appName : signingConfigured ? "Formicand" : "Formicand Beta",
       "-srcfolder",
       staging,
       "-format",
@@ -99,6 +103,8 @@ try {
     { maxBuffer: 1024 * 1024 }
   );
   await exec("/usr/bin/hdiutil", ["verify", output]);
+  console.log("Checking Formicand and Queen icons in the DMG and both update archives");
+  const icons = await verifyMacReleaseIcons({ dmg: output, archive, agentArchive, testBuild });
   const sha256 = await sha256Of(output);
   const name = output.split("/").at(-1);
   await writeFile(`${output}.sha256`, `${sha256}  ${name}\n`);
@@ -115,6 +121,7 @@ try {
           repository: releaseRepository(pkg.repository),
           name,
           sha256,
+          icons,
           update,
           agentUpdate
         },
@@ -122,7 +129,7 @@ try {
         2
       ) + "\n"
     );
-  } else await rm(`${output}.build.json`, { force: true });
+  }
   console.log(`Mac package ready: ${output}`);
 } finally {
   await rm(staging, { recursive: true, force: true });

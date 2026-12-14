@@ -11,14 +11,18 @@ import { doMergeConfigs } from "app-builder-lib/out/util/config/config.js";
 import { join, resolve } from "node:path";
 import { extractFile, listPackage } from "@electron/asar";
 import { desktopPackagingArgs } from "../scripts/package-desktop.mjs";
+import { macPackageIdentity } from "../scripts/mac-package-identity.mjs";
 import { windowsIcon } from "../scripts/windows-icon.mjs";
 import { archivePackage, archivedPackages } from "../scripts/package-dependencies.mjs";
 import packageMacDependencies from "../scripts/mac-package-dependencies.mjs";
 
 const require = createRequire(import.meta.url);
-const { APPLICATION_ID } = require("../desktop/product-name.cjs");
+const { APPLICATION_ID, PRODUCT_NAME } = require("../desktop/product-name.cjs");
 
 test("native desktop builds select their target architecture and artifact format", () => {
+  const release = macPackageIdentity();
+  assert.equal(release.appId, APPLICATION_ID);
+  assert.equal(release.appName, PRODUCT_NAME);
   for (const [platform, os, arch, format] of [
     ["darwin", "mac", "arm64", "dmg"],
     ["win32", "win", "x64", "nsis"],
@@ -75,6 +79,11 @@ test("native desktop builds select their target architecture and artifact format
     const args = desktopPackagingArgs("pack", platform, arch);
     assert.ok(args.includes(`electron-builder.${os}.cjs`));
     assert.ok(args.includes("--dir"));
+    assert.deepEqual(
+      args.filter((arg) => arg.startsWith("--config.appId=")),
+      os === "mac" ? [`--config.appId=${APPLICATION_ID}.test`] : []
+    );
+    assert.equal(args.includes("--config.mac.extendInfo.CFBundleDisplayName=Formicand Test"), os === "mac");
     assert.ok(!desktopPackagingArgs("dist", platform, arch).includes("--dir"));
     assert.throws(() => desktopPackagingArgs("dist", platform, arch === "arm64" ? "x64" : "arm64"));
   }

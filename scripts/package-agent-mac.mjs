@@ -4,34 +4,30 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { buildMacIcon } from "./mac-icon.mjs";
+import { macPackageIdentity } from "./mac-package-identity.mjs";
 import { macPackagingEnvironment, signWithReleaseCertificate } from "./mac-signing.mjs";
 import { stageAgent } from "./stage-agent.mjs";
 
 const exec = promisify(execFile);
 
-/** The App's bundle ID; the window blocklist keeps the brain off everything under Formicand's prefix. */
-export const AGENT_BUNDLE_ID = "io.github.suntianc.formicand.agent";
-/**
- * The personal Agent's App on the Mac is named Formicand Queen in every
- * language. The bundle ID, the program inside, the formicand-agent command and the data home
- * keep their names, so its permissions, keychain items and pairings stay.
- */
-export const AGENT_APP_NAME = "Formicand Queen";
+// Keep the release app's identity and executable stable across updates.
+export const { agentId: AGENT_BUNDLE_ID, agentName: AGENT_APP_NAME } = macPackageIdentity();
 const AGENT_EXECUTABLE = "Formicand Agent";
 
 const escapeXml = (value) =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /** Info.plist of a menu bar App (no Dock icon) that opens at login through SMAppService (macOS 13+). */
-export function agentInfoPlist(version) {
+export function agentInfoPlist(version, { testBuild = false } = {}) {
+  const { agentName, agentId } = macPackageIdentity({ testBuild });
   const entries = {
     CFBundleDevelopmentRegion: "zh_CN",
-    CFBundleDisplayName: AGENT_APP_NAME,
+    CFBundleDisplayName: agentName,
     CFBundleExecutable: AGENT_EXECUTABLE,
     CFBundleIconFile: "formicand-agent.icns",
-    CFBundleIdentifier: AGENT_BUNDLE_ID,
+    CFBundleIdentifier: agentId,
     CFBundleInfoDictionaryVersion: "6.0",
-    CFBundleName: AGENT_APP_NAME,
+    CFBundleName: agentName,
     CFBundlePackageType: "APPL",
     // Finder shows the full version; the numeric one must be dot-separated integers.
     CFBundleShortVersionString: version.replace(/-.*$/, ""),
@@ -62,7 +58,7 @@ ${lines.join("\n")}
  * Resources, signed inside out the same way as Formicand's App (ad hoc, the
  * fixed release certificate, or a Developer ID).
  */
-export async function packageAgentMac(root = process.cwd()) {
+export async function packageAgentMac(root = process.cwd(), { testBuild = true } = {}) {
   if (process.platform !== "darwin" || process.arch !== "arm64")
     throw new Error(`${AGENT_APP_NAME}.app 目前只能在 Apple 芯片的 Mac 上打包`);
   const stage = await stageAgent({ output: resolve(root, ".tmp/agent-stage/darwin-arm64"), root });
@@ -86,7 +82,7 @@ export async function packageAgentMac(root = process.cwd()) {
     icns: join(contents, "Resources/formicand-agent.icns"),
     work: icons
   });
-  await writeFile(join(contents, "Info.plist"), agentInfoPlist(stage.version));
+  await writeFile(join(contents, "Info.plist"), agentInfoPlist(stage.version, { testBuild }));
   await writeFile(join(contents, "PkgInfo"), "APPL????");
 
   const packaging = macPackagingEnvironment();

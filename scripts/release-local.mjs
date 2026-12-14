@@ -36,6 +36,7 @@ export async function runLocalRelease({
   };
 
   await run("node", ["scripts/release-metadata.mjs"]);
+  if (platform === "darwin") await run("node", ["scripts/release-draft.mjs", "check"]);
   await run("npm", ["run", "desktop:dist"]);
   if (platform !== "darwin") {
     await run("node", ["scripts/release-artifacts.mjs", "--stage-desktop"]);

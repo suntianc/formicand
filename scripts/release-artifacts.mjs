@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { releaseAssetUrl, releaseRepository, validateRelease } from "./release-metadata.mjs";
 import { pinnedReleaseCertificate } from "./mac-signing.mjs";
+import { checkMacIconReceipt } from "./mac-release-icons.mjs";
 
 const execute = promisify(execFile);
 export const releaseFiles = (version) => ({
@@ -425,9 +426,21 @@ export async function inspectReleaseArtifacts({
       name,
       await sha512(join(directory, name))
     );
-    artifacts.push(
-      ...(await agentArtifacts(directory, record, platform, metadata.version, metadata.prerelease))
-    );
+    const extras = await agentArtifacts(directory, record, platform, metadata.version, metadata.prerelease);
+    artifacts.push(...extras);
+    if (hasSigning) {
+      // The draft preflight runs before npm ci. Load the native file readers only for a distribution.
+      const { verifyInstallerIcons } = await import("./desktop-release-icons.mjs");
+      await verifyInstallerIcons({
+        root,
+        platform,
+        installer: join(directory, name),
+        setups:
+          platform === "win32" && extras.length
+            ? agentPackages.win32(metadata.version).map((file) => join(directory, file))
+            : []
+      });
+    }
   }
 
   if (hasSigning) {
@@ -461,6 +474,10 @@ export async function inspectReleaseArtifacts({
     build.update.size !== lookup(archive).size
   )
     throw new Error("DMG provenance differs from the clean release tag or artifact");
+  if (hasSigning || build.icons !== undefined) {
+    if (!build.agentUpdate) throw new Error("Missing Queen update archive in the Mac build receipt");
+    await checkMacIconReceipt(root, build.icons);
+  }
   // The personal Agent App, also in the DMG, updates from its own archive.
   if (build.agentUpdate !== undefined) {
     const name = "formicand-agent-" + metadata.version + "-mac-arm64.zip";

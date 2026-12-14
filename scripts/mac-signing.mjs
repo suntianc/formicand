@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { join, sep } from "node:path";
 import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { macPackageIdentity, macTestBuildArgs } from "./mac-package-identity.mjs";
 
 const execute = promisify(execFile);
 
@@ -96,7 +97,7 @@ export async function signWithReleaseCertificate({
   });
 }
 
-export function macPackagingArguments(root, mode) {
+export function macPackagingArguments(root, mode, { testBuild = false } = {}) {
   if (!modes.includes(mode)) throw new Error("Unknown Mac signing mode");
   return [
     join(root, "node_modules/electron-builder/cli.js"),
@@ -107,6 +108,7 @@ export function macPackagingArguments(root, mode) {
     "--dir",
     "--publish",
     "never",
+    ...(testBuild ? macTestBuildArgs : []),
     ...(mode === "adhoc" ? ["--config.mac.identity=-"] : []),
     ...(mode === "developer-id" ? [] : ["--config.mac.notarize=false"])
   ];
@@ -122,7 +124,13 @@ function hasAudioInput(output) {
 }
 
 /** Inspect the actual packaged signatures, never infer them from environment settings. */
-export async function verifyMacApplication({ appPath, version, mode, commandRunner = execute }) {
+export async function verifyMacApplication({
+  appPath,
+  version,
+  mode,
+  testBuild = false,
+  commandRunner = execute
+}) {
   if (!modes.includes(mode)) throw new Error("Unknown Mac signing mode");
   await commandRunner("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
   const inspect = async (target, identifier) => {
@@ -163,7 +171,7 @@ export async function verifyMacApplication({ appPath, version, mode, commandRunn
       audioInput: false
     };
   };
-  const parent = await inspect(appPath, "io.github.suntianc.formicand");
+  const parent = await inspect(appPath, macPackageIdentity({ testBuild }).appId);
   if (mode === "developer-id" && (!parent.teamIdentifier || parent.teamIdentifier === "not set"))
     throw new Error("Mac App must have a Developer ID team");
   const info = JSON.parse(

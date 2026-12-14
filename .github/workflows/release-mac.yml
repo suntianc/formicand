@@ -49,6 +49,10 @@ jobs:
           node-version: "24"
           cache: npm
       - run: node scripts/release-metadata.mjs
+      - name: Stop before building installers for a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-draft.mjs check
       - run: npm ci
       - name: Build native installer
         run: npm run desktop:dist

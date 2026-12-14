@@ -53,7 +53,7 @@ test("the packages the service imports are real dependencies and resolve in this
 
 test("the Mac App, Formicand Queen, is a menu bar App under Formicand's bundle prefix with a numeric short version", async () => {
   const plist = agentInfoPlist("0.1.0-beta.2");
-  assert.ok(AGENT_BUNDLE_ID.startsWith("io.github.suntianc.formicand."));
+  assert.equal(AGENT_BUNDLE_ID, "io.github.suntianc.formicand.agent");
   assert.match(plist, new RegExp(`<key>CFBundleIdentifier</key>\\s*<string>${AGENT_BUNDLE_ID}</string>`));
   assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>0\.1\.0<\/string>/);
   assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>0\.1\.0-beta\.2<\/string>/);
@@ -66,6 +66,17 @@ test("the Mac App, Formicand Queen, is a menu bar App under Formicand's bundle p
   // An installed App updates from an archive holding the App by this name.
   const { MAC_APP } = await import("../dist/agent/update.js");
   assert.equal(MAC_APP, `${AGENT_APP_NAME}.app`);
+});
+
+test("Queen test builds use a separate macOS identity but keep the executable and icon", () => {
+  const plist = agentInfoPlist("0.1.0-beta.2", { testBuild: true });
+  assert.match(
+    plist,
+    /<key>CFBundleIdentifier<\/key>\s*<string>io\.github\.suntianc\.formicand\.agent\.test<\/string>/
+  );
+  assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>Formicand Queen Test<\/string>/);
+  assert.match(plist, /<key>CFBundleExecutable<\/key>\s*<string>Formicand Agent<\/string>/);
+  assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>formicand-agent\.icns<\/string>/);
 });
 
 test("each platform's Agent package is named as the installed service looks for it", async () => {

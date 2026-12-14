@@ -22,13 +22,36 @@ test("local release builds once and uploads candidate archives without publishin
     calls.map(({ command, args }) => `${command} ${args.join(" ")}`),
     [
       "node scripts/release-metadata.mjs",
+      "node scripts/release-draft.mjs check",
       "npm run desktop:dist",
       "node scripts/release-artifacts.mjs",
       "node scripts/release-draft.mjs upload"
     ]
   );
-  assert.equal(calls[3].options.env.RELEASE_TAG, tag);
-  assert.equal(calls[3].options.env.GITHUB_REPOSITORY, repo);
+  for (const call of calls) {
+    assert.equal(call.options.env.RELEASE_TAG, tag);
+    assert.equal(call.options.env.GITHUB_REPOSITORY, repo);
+  }
+});
+
+test("the local Mac release stops before packaging an already published version", async () => {
+  const calls = [];
+  await assert.rejects(
+    runLocalRelease({
+      tag,
+      platform: "darwin",
+      arch: "arm64",
+      commandRunner(command, args) {
+        calls.push([command, ...args]);
+        if (args[1] === "check") throw new Error("Release is already published");
+      }
+    }),
+    /already published/
+  );
+  assert.deepEqual(calls, [
+    ["node", "scripts/release-metadata.mjs"],
+    ["node", "scripts/release-draft.mjs", "check"]
+  ]);
 });
 
 test("local release rejects unsupported architectures before invoking commands", async () => {
