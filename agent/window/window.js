@@ -11,8 +11,16 @@ const native = mac ?? window.chrome?.webview;
 if (window.chrome?.webview) {
   document.documentElement.dataset.theme = "system";
   document.documentElement.dataset.desktopPlatform = "win32";
-  window.formicandScrollbars.revealScrollbarsWhileScrolling();
+  window.formicandControls.revealScrollbarsWhileScrolling();
 }
+
+window.formicandControls.installSelectionGlide({
+  injectStyles: false,
+  groups: [
+    { name: "tabs", host: ".tabs", item: 'button[aria-selected="true"]' },
+    { name: "models", host: "#models", item: '.model-option[aria-selected="true"]', clip: true }
+  ]
+});
 
 // The window follows the system theme. Once `data-scheme` is set the colours
 // follow it, so a system change spreads from the top-left corner over a
@@ -167,7 +175,9 @@ function showTailscale({ host, address }) {
   }
 }
 
+let copyTimer;
 function resetCopy() {
+  clearTimeout(copyTimer);
   $("copy").className = "copy";
   $("copy").disabled = false;
   show($("copy"), "copy", "复制配对码");
@@ -289,8 +299,6 @@ function paintProvider() {
 
 /** The models the last check read, until the address or format changes. */
 let listed;
-let modelPage = 0;
-const MODEL_PAGE_SIZE = 8;
 
 const formatTokens = (value) =>
   value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : `${Math.round(value / 1000)}K`;
@@ -306,24 +314,18 @@ function paintModels() {
   const list = $("models");
   const note = $("models-note");
   const search = $("model-search");
-  $("model-filter").hidden = !(listed?.length > MODEL_PAGE_SIZE);
+  $("model-filter").hidden = !(listed?.length > 8);
   const term = search.value.trim().toLowerCase();
   const matches = (listed ?? []).filter(
     (model) => !term || [model.id, model.name].some((name) => name?.toLowerCase().includes(term))
   );
-  const pages = Math.max(1, Math.ceil(matches.length / MODEL_PAGE_SIZE));
-  modelPage = Math.max(0, Math.min(modelPage, pages - 1));
-  $("model-prev").disabled = modelPage === 0;
-  $("model-next").disabled = modelPage + 1 >= pages;
-  $("model-page").textContent = `${modelPage + 1} / ${pages}`;
   list.hidden = !matches.length;
   note.hidden = listed === undefined || matches.length > 0;
   note.textContent = listed?.length ? "没有匹配的模型" : "没有读到模型列表，直接填写模型名称即可";
   if (!matches.length) return list.replaceChildren();
   const chosen = $("model-name").value.trim();
-  const start = modelPage * MODEL_PAGE_SIZE;
   list.replaceChildren(
-    ...matches.slice(start, start + MODEL_PAGE_SIZE).map((model) => {
+    ...matches.map((model) => {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "model-option";
@@ -356,13 +358,25 @@ function paintModels() {
   );
 }
 
+function selectModelOption(option) {
+  const previous = $("models").querySelector('[aria-selected="true"]');
+  if (previous === option) return;
+  if (previous) {
+    previous.setAttribute("aria-selected", "false");
+    previous.querySelector(".model-check").replaceChildren();
+  }
+  if (option) {
+    option.setAttribute("aria-selected", "true");
+    option.querySelector(".model-check").append(icon("check"));
+  }
+}
+
 function listModels() {
   return modelAction($("list"), "读取中…", async () => {
     // The name is not part of the listing; a key left out stays out of the JSON.
     const { api, baseUrl, apiKey } = formValues();
     listed = (await request("/api/model/list", "POST", { api, baseUrl, apiKey })).models;
     $("model-search").value = "";
-    modelPage = 0;
     $("models").scrollTop = 0;
     paintModels();
   });
@@ -726,7 +740,8 @@ $("copy").addEventListener("click", () => {
   native?.postMessage({ action: "copy", text: $("code").dataset.code });
   $("copy").className = "copy done";
   show($("copy"), "check", "已复制");
-  setTimeout(() => {
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => {
     if (!$("copy").disabled) resetCopy();
   }, 1500);
 });
@@ -745,7 +760,10 @@ $("base-url").addEventListener("input", () => {
   paintProvider();
   paintModels();
 });
-$("model-name").addEventListener("input", paintModels);
+$("model-name").addEventListener("input", () => {
+  const chosen = $("model-name").value.trim();
+  selectModelOption($("models").querySelector(`[data-model="${CSS.escape(chosen)}"]`));
+});
 $("preset").addEventListener("change", () => {
   const preset = PRESETS.find((item) => item.id === $("preset").value);
   if (!preset) return;
@@ -757,20 +775,16 @@ $("preset").addEventListener("change", () => {
   edited();
 });
 $("list").addEventListener("click", listModels);
-function changeModelPage(page) {
-  modelPage = page;
+$("model-search").addEventListener("input", () => {
   paintModels();
   $("models").scrollTop = 0;
-}
-$("model-search").addEventListener("input", () => changeModelPage(0));
-$("model-prev").addEventListener("click", () => changeModelPage(modelPage - 1));
-$("model-next").addEventListener("click", () => changeModelPage(modelPage + 1));
+});
 $("models").addEventListener("click", (event) => {
   const option = event.target.closest("[data-model]");
   if (!option) return;
   $("model-name").value = option.dataset.model;
-  paintModels();
-  $("models").querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+  selectModelOption(option);
+  option.focus({ preventScroll: true });
   edited();
 });
 $("reveal").addEventListener("click", () => {

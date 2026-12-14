@@ -245,7 +245,7 @@
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
   outline: 0;
-  background: var(--color-surface-2);
+  background: light-dark(var(--control-fill), var(--color-surface-2));
   color: var(--color-text);
   font: 400 13px/1.5 var(--ui-font);
 }
@@ -777,7 +777,7 @@
   min-height: 88px;
   padding: 20px;
   border-radius: 14px;
-  background: var(--color-card);
+  background: var(--control-fill);
   color: var(--color-text-2);
   font: 400 14px/22px var(--ui-font);
 }

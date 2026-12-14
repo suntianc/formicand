@@ -21,6 +21,7 @@ test("点击产物只读预览并可下载，不可预览的直接下载，且�
     await seedArtifact(page, dashboard, taskId, "方案.md", "# 方案\n\n只读预览。\n");
     await seedArtifact(page, dashboard, taskId, "数据.bin", Buffer.from([0, 1, 2, 255]));
 
+    await page.context().grantPermissions(["clipboard-write", "clipboard-read"]);
     await page.goto(`${dashboard.base}/?task=${encodeURIComponent(taskId)}`);
     await page.locator("#output-pane-toggle").click();
     const panel = page.locator("[data-requirement-panel]");
@@ -38,6 +39,10 @@ test("点击产物只读预览并可下载，不可预览的直接下载，且�
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".artifact-markdown")).toContainText("只读预览。");
     await expect(drawer.locator("[data-open-main]")).toHaveCount(0);
+    const copy = drawer.locator("[data-copy-drawer]");
+    await copy.click();
+    await expect(copy.locator("use")).toHaveAttribute("href", "#i-check");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("只读预览。");
     const preview = page.waitForEvent("download");
     await drawer.getByRole("link", { name: "下载", exact: true }).click();
     expect((await preview).suggestedFilename()).toBe("方案.md");
@@ -51,7 +56,25 @@ test("点击产物只读预览并可下载，不可预览的直接下载，且�
     await expect(drawer).toBeHidden();
 
     // The diff view and attachment preview still live in the same drawer.
-    await panel.getByRole("button", { name: "查看 diff" }).click();
+    // Copy the whole diff while its first file is still loading. Finishing
+    // that file should leave the header and its transient checkmark alone.
+    const pending = Promise.withResolvers();
+    await page.route("**/deliveries", async (route) => {
+      const request = route.request();
+      if (request.method() === "POST" && request.postDataJSON().path) await pending.promise;
+      await route.continue();
+    });
+    try {
+      await panel.getByRole("button", { name: "查看 diff" }).click();
+      await expect(drawer.locator(".drawer-change-main .drawer-state")).toBeVisible();
+      await copy.click();
+      await expect(copy.locator("use")).toHaveAttribute("href", "#i-check");
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("diff --git");
+    } finally {
+      pending.resolve();
+    }
+    await expect(drawer.locator(".drawer-change-main .drawer-lines")).toBeVisible();
+    await expect(copy.locator("use")).toHaveAttribute("href", "#i-check");
     await expect(drawer).toBeVisible();
     await expect(drawer.locator('[data-drawer-tab="diff"]')).toHaveAttribute("aria-selected", "true");
     await expect(drawer.locator(".drawer-change-file")).toHaveCount(2);

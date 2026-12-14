@@ -75,6 +75,16 @@ test("two buttons grant each OS permission independently and then window access 
     const screen = page.locator('[data-computer-permission="screenRecording"]');
     const accessibility = page.locator('[data-computer-permission="accessibility"]');
     await expect(page.locator(".computer-setting button:visible")).toHaveCount(2);
+    const tools = page.locator("#profile-settings-tools");
+    const row = tools.locator(":scope > .profile-setting");
+    const access = tools.locator(".computer-setting summary");
+    for (const selector of [".settings-row-icon", "strong", ".app-button"]) {
+      const first = await row.locator(selector).boundingBox();
+      const second = await access.locator(selector).boundingBox();
+      expect(second.x).toBeCloseTo(first.x, 0);
+      expect(second.height).toBeCloseTo(first.height, 0);
+    }
+    expect((await screen.boundingBox()).x).toBeCloseTo((await access.locator("strong").boundingBox()).x, 0);
     await expect(state).toHaveText("请先开启屏幕录制和辅助功能");
     await screen.click();
     await expect.poll(() => requests).toEqual(["screenRecording"]);

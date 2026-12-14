@@ -81,7 +81,10 @@ test("a server is saved, checked through Pi, renamed, switched off and removed",
     ["echo_box"]
   );
 
-  await service.setExposure("echo_box", { exposure: "direct", tools: { erase: "hidden" } });
+  const connected = (await service.check()).servers[0].status;
+  list = await service.setExposure("echo_box", { exposure: "direct", tools: { erase: "hidden" } });
+  assert.deepEqual(list.servers[0].status, connected);
+  assert.deepEqual((await service.check()).servers[0].status.tools, ["echo", "erase"]);
   let stored = (await readMcpServers(home))[0].config;
   assert.equal(stored.exposure, "direct");
   assert.deepEqual(stored.toolExposure, { erase: "hidden" });

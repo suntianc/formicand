@@ -70,7 +70,7 @@
   display: none;
 }
 .catalog-search {
-  background: var(--panel-fill);
+  background: light-dark(var(--control-fill), var(--panel-fill));
   border: 1px solid var(--color-line-strong);
   height: 40px;
   padding: 0 10px;

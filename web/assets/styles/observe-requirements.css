@@ -40,7 +40,7 @@ html[data-theme] .observe-search {
   max-width: 220px;
   padding: 6px 10px;
   border: 1px solid var(--color-line-strong);
-  background: var(--color-card);
+  background: var(--control-fill);
   color: var(--color-text-3);
 }
 html[data-theme] .observe-search .ui-icon {

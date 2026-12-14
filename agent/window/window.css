@@ -98,7 +98,7 @@ input:focus-visible {
   padding: 0 12px;
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-control);
-  background: var(--color-surface);
+  background: var(--control-fill);
   font-size: var(--type-nav);
   font-weight: var(--ui-weight-medium);
 }
@@ -178,6 +178,28 @@ input:focus-visible {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/* The pairing view loads styles only from its bundled CSS. */
+.tabs,
+.models {
+  position: relative;
+  isolation: isolate;
+}
+
+.selection-glide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform-origin: top left;
+  will-change: transform;
+}
+
+[data-gliding] > button[aria-selected="true"] {
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .tabs {
@@ -958,7 +980,7 @@ h3 {
   font: 500 var(--type-row)/1.4 var(--ui-font);
   border-radius: 9px;
   border: 1px solid var(--color-line-strong);
-  background: var(--panel-fill) var(--select-chevron) no-repeat right 14px center / 14px 14px;
+  background: var(--control-fill) var(--select-chevron) no-repeat right 14px center / 14px 14px;
 }
 .input {
   display: flex;
@@ -968,7 +990,7 @@ h3 {
   padding: 0 12px;
   border: 1px solid var(--color-line-strong);
   border-radius: 9px;
-  background: var(--panel-fill);
+  background: var(--control-fill);
   color: var(--color-text);
   font-size: var(--type-caption);
 }
@@ -1102,30 +1124,12 @@ input::placeholder {
 
 /* Models the check read, as rows of Formicand's model list */
 
-.model-filter {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--color-text-2);
-  font-size: var(--type-caption);
-}
 .model-filter .input {
-  min-width: 0;
-  flex: 1;
   border-radius: var(--radius-search);
 }
 .model-filter .input:focus-within {
   border-color: var(--field-focus-edge);
   box-shadow: var(--search-focus-shadow);
-}
-.model-filter button {
-  width: 26px;
-  height: 28px;
-  border-radius: 6px;
-  font-size: var(--type-panel-title);
-}
-.model-filter button:enabled:hover {
-  background: var(--color-surface-2);
 }
 .models {
   display: flex;
@@ -1137,22 +1141,24 @@ input::placeholder {
   border-radius: var(--radius-control);
 }
 
-.models > * + * {
-  border-top: 1px solid var(--color-line);
-}
-
-.model-option {
+.model-option + .model-option {
+  flex: none;
   justify-content: flex-start;
   gap: 8px;
   min-height: 36px;
   padding: 6px 10px;
   text-align: left;
-  transition: background-color var(--motion-hover) var(--ease-standard);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 0px;
 }
-
-.model-option:hover,
+.model-option:has(.model-id) {
+  min-height: 50px;
+}
+.model-option:hover {
+  background: var(--hover-fill);
+}
 .model-option[aria-selected="true"] {
-  background: var(--color-surface-2);
+  background: var(--selected-fill);
 }
 
 .model-text {
@@ -1407,7 +1413,7 @@ input::placeholder {
   }
 }
 :root[data-scheme="light"] .tabs button[aria-selected="true"] {
-  background: var(--panel-fill);
+  background: var(--control-fill);
 }
 @media (min-width: 401px) and (min-height: 680px) {
   .request {

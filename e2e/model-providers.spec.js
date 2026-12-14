@@ -607,7 +607,7 @@ test("a delayed provider model list cannot replace a second provider's choices",
   }
 });
 
-test("large provider and model directories keep keyboard selection across pages and search", async ({
+test("large provider and model directories scroll and keep keyboard selections through search", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -633,29 +633,38 @@ test("large provider and model directories keep keyboard selection across pages 
     await page.route("**/api/model-settings/models/list", (route) => route.fulfill({ json: { models } }));
     await page.goto(dashboard.base);
     await openModelSettings(page);
-    await expect(page.locator("[data-provider-id]")).toHaveCount(10);
+    await page.setViewportSize({ width: 1270, height: 770 });
+    await expect(page.locator("[data-provider-id]")).toHaveCount(14);
+    const overflows = (node) => node.scrollHeight > node.clientHeight;
+    expect(await page.locator("[data-provider-items]").evaluate(overflows)).toBe(true);
     await page.locator("[data-provider-search]").fill("Aurora");
     await page.locator('[data-provider-id="service-13"]').click();
     const configured = page.locator("[data-configured-models] [data-model-id]");
-    await expect(configured).toHaveCount(6);
+    await expect(configured).toHaveCount(80);
+    const scroll = page.locator("[data-configured-models] .provider-model-rows");
+    expect(await scroll.evaluate(overflows)).toBe(true);
+    await configured.last().scrollIntoViewIfNeeded();
+    expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await page.locator("[data-configured-search] [data-list-search]").fill("aurora");
     await expect(configured).toHaveCount(1);
     await expect(configured).toHaveAttribute("data-model-id", "model-79");
     await page.locator("[data-models-fetch]").click();
     const choices = page.locator("[data-fetch-list] input");
-    await expect(choices).toHaveCount(20);
+    await expect(choices).toHaveCount(123);
+    expect(await page.locator("[data-fetch-list]").evaluate(overflows)).toBe(true);
     await choices.first().press("Space");
     await expect(choices.first()).toBeFocused();
-    await page.locator('[data-fetch-pages] [data-list-page="1"]').click();
-    await expect(choices.first()).toHaveValue("remote-20");
-    await expect(choices.first()).toBeFocused();
-    await choices.first().press("Space");
+    await choices.nth(100).press("Space");
+    await expect(choices.nth(100)).toBeFocused();
+    await expect(choices.nth(100)).toBeInViewport();
     await page.locator("[data-fetch-filter]").fill("last choice");
     await expect(choices).toHaveCount(1);
     await choices.check();
     await expect(page.locator("[data-fetch-count]")).toContainText("3");
     await page.locator("[data-fetch-filter]").clear();
     await expect(choices.first()).toBeChecked();
+    await expect(choices.nth(100)).toBeChecked();
+    expect(await page.locator("[data-fetch-list]").evaluate((node) => node.scrollTop)).toBe(0);
   } finally {
     await dashboard.stop();
   }

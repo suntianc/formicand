@@ -65,6 +65,36 @@ test("global skills list every source, remove one from the index and restore it"
     }
     await expect(detail.locator(".skill-mark.is-script")).toBeVisible();
 
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          async writeText(text) {
+            window.copiedPath = text;
+          }
+        }
+      });
+    });
+    const copy = detail.locator('[data-skill-action="copy"]');
+    const glyph = copy.locator("use");
+    await copy.click();
+    await expect(glyph).toHaveAttribute("href", "#i-check");
+    expect(await page.evaluate(() => window.copiedPath)).toBe(
+      join(fixture.home, "skills", "notes", "SKILL.md")
+    );
+    await copy.click();
+    await expect(glyph).toHaveAttribute("href", "#i-check");
+    await expect(page.locator("#toast")).toBeEmpty();
+    await expect(glyph).toHaveAttribute("href", "#i-copy");
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => {
+        throw new DOMException("denied", "NotAllowedError");
+      };
+    });
+    await copy.click();
+    await expect(glyph).toHaveAttribute("href", "#i-triangle-alert");
+    await expect(copy).toHaveAccessibleDescription(/复制失败/);
+    await expect(page.locator("#toast")).toBeEmpty();
+
     await filter("global-agents");
     await list.getByRole("button", { name: /docx/ }).click();
     await expect(detail.getByRole("button", { name: "删除" })).toHaveCount(0);

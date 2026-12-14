@@ -496,6 +496,7 @@ html[data-theme] .add-project-backdrop {
 }
 .add-project-sources {
   display: flex;
+  overflow: clip;
   gap: 4px;
   padding: 4px;
   border-radius: 10px;
@@ -571,7 +572,7 @@ html[data-theme] .add-project-backdrop {
   border: 1px solid var(--color-line);
   border-radius: 9px;
   color: var(--color-text);
-  background: var(--color-surface);
+  background: var(--control-fill);
   font: inherit;
   font-size: 13px;
 }

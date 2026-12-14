@@ -501,7 +501,7 @@ html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) {
   padding: 2px 8px 10px;
   border: 1px solid var(--color-line-strong);
   border-radius: 18px;
-  background-color: var(--color-card);
+  background-color: var(--composer-fill);
   box-shadow: none;
 }
 html[data-theme] .composer-tray:has(> #human-questions:not([hidden])) .run-control {

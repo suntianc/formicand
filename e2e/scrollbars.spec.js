@@ -2,8 +2,11 @@ import { test, expect } from "./renderer-test.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import { join } from "node:path";
 
-test("Queen on Windows scrolls the checked models independently of the model page", async ({ page }) => {
+test("Queen on Windows scrolls the entire model list independently and keeps the selection", async ({
+  page
+}) => {
   await page.setViewportSize({ width: 420, height: 560 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.addInitScript(() => {
     window.chrome ??= {};
     window.chrome.webview = {};
@@ -26,7 +29,9 @@ test("Queen on Windows scrolls the checked models independently of the model pag
   await page.locator("#list").click();
   const models = page.locator("#models");
   const form = page.locator("#model");
-  await expect(models.getByRole("option")).toHaveCount(8);
+  const options = models.getByRole("option");
+  await expect(options).toHaveCount(40);
+  await expect(page.getByRole("button", { name: "下一页" })).toHaveCount(0);
   for (const area of [form, models]) {
     expect(await area.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     expect(await area.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar-button").display)).toBe(
@@ -43,16 +48,27 @@ test("Queen on Windows scrolls the checked models independently of the model pag
   expect(await visible(form)).toBe(0);
   expect(await models.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
   await expect.poll(() => visible(models)).toBe(0);
-  await models.getByRole("option").nth(6).click();
-  await expect(page.locator("#model-name")).toHaveValue("m6");
-  await page.locator("#model-next").click();
-  await expect(models.getByRole("option").first()).toHaveAttribute("data-model", "m8");
-  await expect.poll(() => models.evaluate((node) => node.scrollTop)).toBe(0);
+  const atEnd = await models.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  await options.nth(38).click();
+  await expect(page.locator("#model-name")).toHaveValue("m38");
+  await options.last().click();
+  await expect(models.locator(".selection-glide")).toHaveCount(1);
+  await expect(models.locator(".selection-glide")).toHaveCount(0);
+  await expect(page.locator("#model-name")).toHaveValue("m39");
+  await expect(options.last()).toBeFocused();
+  expect(await models.evaluate((node) => node.scrollTop)).toBe(atEnd);
   await page.locator("#model-search").fill("model 39");
-  await expect(models.getByRole("option")).toHaveCount(1);
+  await expect(options).toHaveCount(1);
+  expect(await models.evaluate((node) => node.scrollTop)).toBe(0);
   await expect(models.getByRole("option")).toHaveAttribute("data-model", "m39");
   await page.locator("#model-search").clear();
-  await expect(models.getByRole("option", { selected: true })).toHaveAttribute("data-model", "m6");
+  await expect(options).toHaveCount(40);
+  await expect(models.getByRole("option", { selected: true })).toHaveAttribute("data-model", "m39");
+  await page.locator("#model-name").fill("m7");
+  await expect(models.getByRole("option", { selected: true })).toHaveAttribute("data-model", "m7");
 });
 
 const reveal = (page) =>

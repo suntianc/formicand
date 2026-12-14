@@ -221,7 +221,7 @@ function motionDuration(name, fallback, style = getComputedStyle(document.docume
  * `key` tells options apart across re-renders; `layer` is the stable ancestor
  * the moving surface is drawn in (the host unless its children are replaced
  * wholesale); `clip` skips the glide when either end is scrolled out of the
- * host.
+ * host. A control rebuilt along with its contents specifies a stable `parent`.
  */
 export const SELECTION_GROUPS = [
   {
@@ -231,10 +231,108 @@ export const SELECTION_GROUPS = [
   },
   {
     name: "segmented",
-    host: ".ui-segmented, .settings-segmented",
+    host: ".ui-segmented, .settings-segmented:not([data-agent-skill-mode], [data-agent-mcp-mode])",
     item: ':is(.ui-segmented, .settings-segmented) > :is([aria-selected="true"], [aria-checked="true"], [aria-pressed="true"])'
   },
   { name: "settings-nav", host: ".settings-nav-items", item: '.settings-nav-item[aria-current="page"]' },
+  {
+    name: "directory",
+    host: ".skill-list, .provider-items",
+    item: ':is(.skill-row, .provider-item)[aria-current="true"]',
+    clip: true
+  },
+  {
+    name: "filters",
+    host: ".skill-filters",
+    item: '.skill-filter:is([aria-checked="true"], [aria-pressed="true"])',
+    key: (node) => node.textContent
+  },
+  {
+    name: "question-choice",
+    host: '.human-options[role="radiogroup"]',
+    item: ".human-option.is-checked"
+  },
+  {
+    name: "agent-permission",
+    host: ".agent-permissions",
+    parent: "[data-agent-detail]",
+    item: ".agent-permission:has(input:checked)",
+    key: (node) => node.querySelector("input").value
+  },
+  ...["skill", "mcp"].map((kind) => ({
+    name: `agent-${kind}`,
+    host: `[data-agent-${kind}-mode]`,
+    parent: "[data-agent-detail]",
+    item: '[aria-checked="true"]',
+    key: (node) => node.textContent
+  })),
+  {
+    name: "queen-menu",
+    host: "[data-pa-menu]",
+    item: '.pa-menu-row[aria-current="true"]',
+    key: (node) => node.dataset.paSection,
+    clip: true
+  },
+  {
+    name: "queen-memory",
+    host: ".pa-memory-list",
+    item: '.pa-memory-row[aria-current="true"]',
+    key: (node) => node.dataset.paMemory,
+    clip: true
+  },
+  {
+    name: "queen-model",
+    host: ".pa-model-list",
+    item: '.pa-model-option[aria-selected="true"]',
+    clip: true
+  },
+  { name: "avatar", host: ".pa-avatar-grid", item: '.pa-avatar-tile[aria-checked="true"]' },
+  { name: "project-source", host: ".add-project-sources", item: ".add-project-source.is-selected" },
+  { name: "time-window", host: ".runs-window", item: 'button[aria-pressed="true"]' },
+  { name: "diff", host: ".diff-views", item: 'button[aria-pressed="true"]' },
+  { name: "sheets", host: ".office-sheet-tabs", item: 'button[aria-selected="true"]', clip: true },
+  {
+    name: "preview-tabs",
+    host: ".drawer-tabs",
+    parent: "#artifact-drawer",
+    item: ".drawer-tab.active",
+    key: (node) => node.querySelector("[data-drawer-tab]").dataset.drawerTab,
+    clip: true
+  },
+  {
+    name: "change-view",
+    host: ".drawer-view-toggle",
+    parent: "#artifact-drawer",
+    item: '[data-change-view][aria-pressed="true"]',
+    key: (node) => node.dataset.changeView
+  },
+  {
+    name: "change-files",
+    host: ".drawer-change-files",
+    parent: "#artifact-drawer",
+    item: '.drawer-change-file[aria-current="true"]',
+    key: (node) => node.dataset.changeSelect,
+    clip: true
+  },
+  {
+    name: "search",
+    host: "#task-search-results",
+    item: '.search-result[aria-selected="true"]',
+    clip: true
+  },
+  {
+    name: "suggestions",
+    host: ".composer-menu-list",
+    item: ".composer-menu-item.is-active",
+    clip: true
+  },
+  {
+    name: "requirements",
+    host: ".or-table",
+    item: ".or-row.is-current",
+    key: (node) => node.dataset.viewKey,
+    clip: true
+  },
   { name: "observe-views", host: ".observe-views", item: '.nav-item[aria-current="page"]' },
   {
     name: "observe-filter",
@@ -252,9 +350,8 @@ export const SELECTION_GROUPS = [
   },
   {
     name: "conversations",
-    host: "#project-list",
-    item: ".conversation-row:has(> .conversation-item.active)",
-    layer: (host) => host.parentElement,
+    host: "[data-sidebar-scroll]",
+    item: ".conversation-row:has(> .conversation-item.active), .pa-group .project-heading:has(.pa-heading[aria-current])",
     key: (node) => node.querySelector(".conversation-item")?.dataset.task,
     clip: true
   }
@@ -319,7 +416,11 @@ const inside = (rect, bounds) =>
  * The real option keeps its own selected style; it is hidden only while the
  * moving copy is in flight, so a re-render in the middle never loses it.
  */
-export function installSelectionGlide({ root = document, groups = SELECTION_GROUPS } = {}) {
+export function installSelectionGlide({
+  root = document,
+  groups = SELECTION_GROUPS,
+  injectStyles = true
+} = {}) {
   const style = document.createElement("style");
   style.dataset.selectionGlide = "";
   style.textContent = groups
@@ -328,7 +429,8 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
         `[data-gliding~="${group.name}"] :is(${group.item}) { background: transparent !important; box-shadow: none !important; border-color: transparent !important; outline-color: transparent !important; transition: none !important; }`
     )
     .join("\n");
-  document.head.append(style);
+  // The native pairing window ships its rules in window.css under a self-only style policy.
+  if (injectStyles) document.head.append(style);
   const flights = new Map();
   const pending = new Map();
   const keyOf = (group, node) => (group.key ? group.key(node) : node);
@@ -386,17 +488,21 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
     const from = flight ? flight.ghost.getBoundingClientRect() : current?.getBoundingClientRect();
     if (!from || !current) return;
     const before = keyOf(group, current);
+    const parent = group.parent ? host.closest(group.parent) : host;
+    if (!parent) return;
     // Watch only the active group while waiting for its selection to change.
     const observer = new MutationObserver(() => {
-      if (!host.isConnected || document.hidden || reducedMotion()) return stop();
-      const next = selected(group, host);
+      if (!parent.isConnected || document.hidden || reducedMotion()) return stop();
+      const list = host.isConnected ? host : parent.querySelector(group.host);
+      if (!list) return;
+      const next = selected(group, list);
       if (!next || keyOf(group, next) === before) return;
       stop();
       if (flights.has(host)) {
         flights.get(host).animation.cancel();
         settle(host, group);
       }
-      glide(group, host, from, next);
+      glide(group, list, from, next);
     });
     const stop = () => {
       observer.disconnect();
@@ -405,7 +511,7 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
     };
     const timeout = setTimeout(stop, WATCH_MS);
     pending.set(host, stop);
-    observer.observe(host, {
+    observer.observe(parent, {
       subtree: true,
       childList: true,
       attributes: true,
@@ -414,11 +520,23 @@ export function installSelectionGlide({ root = document, groups = SELECTION_GROU
   }
 
   const start = (event) => {
-    if (event.type === "keydown" && !TRIGGER_KEYS.has(event.key)) return;
+    // Number keys choose a row in Main's question even when focus is on its footer.
+    const question =
+      event.type === "keydown" &&
+      /^[1-9]$/.test(event.key) &&
+      event.target.tagName !== "TEXTAREA" &&
+      event.target.closest?.(".human-ask")?.querySelector('.human-options[role="radiogroup"]');
+    if (event.type === "keydown" && !TRIGGER_KEYS.has(event.key) && !question) return;
     if (event.type === "pointerdown" && event.button !== 0) return;
     if (reducedMotion() || !event.target?.closest) return;
+    // Comboboxes retain keyboard focus while the highlighted option moves.
+    const controls = event.type === "keydown" && event.target.getAttribute("aria-controls");
+    const source =
+      controls === "task-search-results" || controls === "composer-menu"
+        ? (document.getElementById(controls)?.querySelector('[aria-selected="true"]') ?? event.target)
+        : question || event.target;
     for (const group of groups) {
-      const host = event.target.closest(group.host);
+      const host = source.closest(group.host);
       if (host) watch(group, host);
     }
   };

@@ -4,7 +4,12 @@
   overflow: hidden;
   border: 1px solid var(--ui-border);
   border-radius: 9px;
-  background: var(--ui-raised);
+  background: var(--reply-block-fill);
+}
+.markdown-body :not(pre) > code,
+.block-zoom .table-scroll code {
+  background: var(--reply-code-fill);
+  color: inherit;
 }
 .markdown-body .code-block-head {
   display: flex;
@@ -52,15 +57,20 @@
   outline: 2px solid var(--ui-accent);
   outline-offset: 1px;
 }
+button.is-copied .ui-icon,
 :is(.code-block-action, .reply-action).is-copied,
 :is(.code-block-action, .reply-action).is-copied:hover {
   color: var(--ui-accent);
+}
+button.is-copy-error .ui-icon {
+  color: var(--ui-danger);
 }
 .markdown-body .code-block pre,
 .chat-pane .markdown-body .code-block pre {
   margin: 0;
   border: 0;
   border-radius: 0;
+  color: var(--reply-ink);
   background: transparent;
 }
 .markdown-body .code-block.is-prose pre,
@@ -170,7 +180,6 @@
   }
   & :is(.table-block, .code-block) {
     border-radius: 14px;
-    background: var(--color-card);
   }
   & > :is(p, ul:not(.reference-list, .task-list), ol):not(:last-child) {
     margin-bottom: var(--reply-paragraph-gap);
@@ -191,15 +200,13 @@
   & > p {
     text-wrap: pretty;
   }
-  & :is(p:not(.standalone-reference), li:not(.reference-list > li)) {
+  & :is(p:not(.standalone-reference), li:not(.reference-list > li), th, td) {
     & code:not(pre > code) {
       /* Cloning the side padding can push a wrapped line past the column. */
       -webkit-box-decoration-break: slice;
       box-decoration-break: slice;
       padding: 1px 3px;
       border-radius: 4px;
-      background: var(--reply-code-fill);
-      color: inherit;
       font-family: var(--ui-text-font);
       font-size-adjust: none;
       line-height: 1.25;
@@ -332,6 +339,7 @@
 
 /* Tables */
 .markdown-body .table-block {
+  background: var(--reply-block-fill);
   overflow: hidden;
   border: 1px solid var(--ui-border);
   border-radius: 9px;
@@ -523,7 +531,7 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
 }
 .diff-views .code-block-action[aria-pressed="true"] {
   color: var(--ui-text);
-  background: var(--ui-raised);
+  background: var(--control-fill);
 }
 .markdown-body .diff-body pre {
   padding: 8px 0;
@@ -662,7 +670,7 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   border: 1px solid var(--popover-edge, var(--ui-border));
   border-radius: 12px;
   color: var(--ui-text);
-  background: var(--popover-fill, var(--ui-raised));
+  background: var(--reply-block-fill);
   box-shadow: var(--popover-shadow, 0 24px 64px rgb(0 0 0 / 0.35));
 }
 .block-zoom::backdrop {
@@ -709,7 +717,7 @@ html[data-theme="light"] :is(.ansi-cyan, .ansi-bright-cyan) {
   border: 1px solid var(--ui-border);
   border-radius: 6px;
   color: var(--ui-text);
-  background: var(--ui-raised);
+  background: var(--control-fill);
   font-family: var(--ui-text-font);
   font-size: 0.86em;
   line-height: 20px;
@@ -907,17 +915,23 @@ html[data-theme="dark"] .link-chip-favicon {
 }
 .markdown-body .table-block :is(th, td),
 .chat-pane .markdown-body .table-block :is(th, td) {
-  padding: 9px 12px;
+  padding: 9px clamp(8px, 1.65cqw, 12px);
+  overflow-wrap: anywhere;
   border: 0;
   border-bottom: 1px solid var(--ui-border);
-  color: var(--ui-text);
+  color: var(--reply-ink);
   background: transparent;
 }
 .markdown-body .table-block th,
-.chat-pane .markdown-body .table-block th {
-  color: var(--ui-secondary);
-  background: color-mix(in srgb, var(--ui-text) 4%, transparent);
+.chat-pane .markdown-body .table-block th,
+.block-zoom-body th {
+  color: var(--reply-emphasis);
+  background: var(--color-raised);
   font-weight: 500;
+}
+.table-scroll .table-value {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .markdown-body .table-block tbody tr:last-child td {
   border-bottom: 0;
@@ -1111,7 +1125,7 @@ html[data-theme="dark"] .link-chip-favicon {
   border: 1px solid var(--color-line-strong);
   border-radius: 17px;
   padding: 0 13px 24px;
-  background: var(--color-card);
+  background: var(--reply-block-fill);
 }
 .criteria-receipt header {
   display: flex;

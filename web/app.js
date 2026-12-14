@@ -373,13 +373,11 @@ const conversationView = createConversationView({
         runId ? `&runId=${encodeURIComponent(runId)}` : ""
       }`
     ),
-  hydrateImages: (roots) => backendFiles.hydrateImages(roots),
-  showToast
+  hydrateImages: (roots) => backendFiles.hydrateImages(roots)
 });
 installMotion();
 installSelectionGlide();
 installCodeBlockActions(document, {
-  showToast,
   openFile: (path, line, options) => {
     if (!openFileReference(path, line, options)) showToast(ui("项目里找不到这个文件"));
   }

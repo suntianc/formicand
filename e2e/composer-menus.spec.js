@@ -264,10 +264,12 @@ test("skill and file suggestion menus show a visible active highlight for ArrowD
     const activeHighlightState = async () =>
       menu.evaluate((panel) => {
         const active = panel.querySelector(".composer-menu-item.is-active");
+        // While the highlight slides, the moving surface paints the fill.
+        const highlight = panel.querySelector(".selection-glide") ?? active;
         const inactive = [...panel.querySelectorAll(".composer-menu-item")].find((row) => row !== active);
         return {
           menuBg: getComputedStyle(panel).backgroundColor,
-          activeBg: active ? getComputedStyle(active).backgroundColor : null,
+          activeBg: highlight ? getComputedStyle(highlight).backgroundColor : null,
           inactiveBg: inactive ? getComputedStyle(inactive).backgroundColor : null,
           activeLabel: active?.querySelector(".composer-menu-label")?.textContent ?? null
         };
@@ -303,6 +305,10 @@ test("skill and file suggestion menus show a visible active highlight for ArrowD
       const movedSlash = await activeHighlightState();
       expect(movedSlash.activeLabel).not.toBe(initialSlash.activeLabel);
       expect(movedSlash.activeBg).toBe(initialSlash.activeBg);
+      await expect(menu.locator(".composer-menu-item.is-active")).toHaveCSS(
+        "background-color",
+        initialSlash.activeBg
+      );
 
       await input.press("ArrowUp");
       const backSlash = await activeHighlightState();
@@ -327,6 +333,10 @@ test("skill and file suggestion menus show a visible active highlight for ArrowD
       const movedFile = await activeHighlightState();
       expect(movedFile.activeLabel).not.toBe(initialFile.activeLabel);
       expect(movedFile.activeBg).toBe(initialFile.activeBg);
+      await expect(menu.locator(".composer-menu-item.is-active")).toHaveCSS(
+        "background-color",
+        initialFile.activeBg
+      );
 
       await rich.press("Enter");
       await expect(input).toHaveValue(

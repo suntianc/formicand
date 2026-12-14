@@ -55,7 +55,7 @@ test("a local server is tested, saved, tuned, switched off and deleted", async (
     await expect.poll(async () => (await stored(home)).echoes.toolExposure).toEqual({ erase: "hidden" });
     await detail.locator('[data-mcp-exposure="direct"]').click();
     await expect(detail.locator('[data-mcp-exposure="direct"]')).toHaveAttribute("aria-checked", "true");
-    expect((await stored(home)).echoes.exposure).toBe("direct");
+    await expect.poll(async () => (await stored(home)).echoes.exposure).toBe("direct");
 
     // Editing keeps what the form does not show.
     await detail.getByRole("button", { name: "编辑" }).click();
@@ -149,24 +149,69 @@ test("a long tool list scrolls inside the server's details, not the whole settin
     await page.goto(dashboard.base);
     const settings = await openSettings(page, "mcp");
     const detail = settings.locator("[data-mcp-detail]");
-    // Past four tools the list folds behind one row.
-    await expect(detail.locator(".mcp-tool")).toHaveCount(4);
-    const fold = detail.locator("[data-mcp-tools-fold]");
-    await expect(fold).toHaveText("其余 38 个");
-    await fold.click();
-    await expect(detail.locator(".mcp-tool")).toHaveCount(12);
-    await expect(detail.locator("[data-mcp-tools-fold]")).toBeFocused();
+    const list = detail.locator(".mcp-tool-list");
+    await expect(list.locator(".mcp-tool")).toHaveCount(42);
+    await expect(detail.getByRole("button", { name: "下一页" })).toHaveCount(0);
     const overflow = (node) => node.scrollHeight - node.clientHeight;
-    expect(await detail.evaluate(overflow)).toBeGreaterThan(0);
-    await detail.getByRole("button", { name: "下一页" }).click();
-    await expect(detail.locator(".list-page")).toContainText("2 / 4");
-    const name = await detail.locator("[data-mcp-tool]").first().getAttribute("data-mcp-tool");
+    expect(await list.evaluate(overflow)).toBeGreaterThan(0);
+    const last = list.locator("[data-mcp-tool]").last();
+    await last.scrollIntoViewIfNeeded();
+    const name = await last.getAttribute("data-mcp-tool");
+    const offset = await list.evaluate((node) => node.scrollTop);
+    expect(offset).toBeGreaterThan(0);
+    const checks = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/mcp/check")) checks.push(request);
+    });
+    await last.selectOption("hidden");
+    await expect(last).toHaveAttribute("data-exposure", "hidden");
+    await expect(last).toBeInViewport();
+    expect(await list.evaluate((node) => node.scrollTop)).toBeCloseTo(offset, 0);
     const search = detail.getByRole("searchbox");
+    await search.fill("extra_");
+    const filtered = await list.locator(".mcp-tool-name").allTextContents();
+    expect(filtered).toHaveLength(40);
+    await last.scrollIntoViewIfNeeded();
+    const filteredOffset = await list.evaluate((node) => node.scrollTop);
+    for (const mode of ["direct", "hidden", "deferred"]) {
+      const button = detail.locator(`[data-mcp-exposure="${mode}"]`);
+      await button.click();
+      await expect(button).toHaveAttribute("aria-checked", "true");
+      await expect
+        .poll(async () => (await stored(dashboard.env.FORMICAND_HOME)).many.exposure ?? "deferred")
+        .toBe(mode);
+      await expect(detail.locator("[data-mcp-state]")).toContainText("已连接 · 42 个工具");
+      await expect(search).toHaveValue("extra_");
+      expect(await list.locator(".mcp-tool-name").allTextContents()).toEqual(filtered);
+      await expect(last).toHaveAttribute("data-exposure", "hidden");
+      expect(await list.evaluate((node) => node.scrollTop)).toBeCloseTo(filteredOffset, 0);
+    }
+    // Return to the initial mode before the first save responds.
+    const pending = Promise.withResolvers();
+    const modes = [];
+    await page.route("**/api/mcp/exposure", async (route) => {
+      modes.push(route.request().postDataJSON().exposure);
+      const response = await route.fetch();
+      await pending.promise;
+      await route.fulfill({ response });
+    });
+    try {
+      await detail.locator('[data-mcp-exposure="direct"]').click();
+      await detail.locator('[data-mcp-exposure="deferred"]').click();
+    } finally {
+      pending.resolve();
+    }
+    await expect.poll(() => modes).toEqual(["direct", "deferred"]);
+    await expect.poll(async () => (await stored(dashboard.env.FORMICAND_HOME)).many.exposure).toBeUndefined();
+    await expect(detail.locator('[data-mcp-exposure="deferred"]')).toHaveAttribute("aria-checked", "true");
+    await expect(last).toHaveAttribute("data-exposure", "hidden");
+    expect(checks).toHaveLength(0);
     await search.fill("unmatched-tool");
     await expect(detail.getByText("没有匹配的工具")).toBeVisible();
     await search.fill(name);
     await expect(detail.locator("[data-mcp-tool]").first()).toHaveAttribute("data-mcp-tool", name);
     await expect(search).toBeFocused();
+    expect(await list.evaluate((node) => node.scrollTop)).toBe(0);
     expect(await page.locator(".settings-content").evaluate(overflow)).toBeLessThanOrEqual(0);
   } finally {
     await dashboard.stop();

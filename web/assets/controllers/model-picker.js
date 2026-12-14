@@ -38,8 +38,6 @@ export function nearestLevel(level, levels) {
 export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
   let page = "effort";
   let query = "";
-  let catalogPage = null;
-  const pageSize = 32;
 
   // "Off" is not offered on the rail: a run either reasons at some level or
   // follows the connection's own setting.
@@ -88,33 +86,19 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
     const matches = term
       ? all.filter(({ group, entry }) => `${group.name ?? ""} ${entry.id}`.toLowerCase().includes(term))
       : all;
-    const pages = Math.max(1, Math.ceil(matches.length / pageSize));
-    catalogPage = Math.min(
-      pages - 1,
-      catalogPage ?? Math.max(0, Math.floor(matches.findIndex(({ entry }) => entry.active) / pageSize))
-    );
-    const batch = matches.slice(catalogPage * pageSize, (catalogPage + 1) * pageSize);
     const option = (group, entry) =>
       `<button type="button" class="model-option${entry.active ? " active" : ""}" data-model="${esc(entry.id)}"${entry.profileId ? ` data-profile="${esc(entry.profileId)}"` : ""} role="option" aria-selected="${entry.active}">${entry.mark ?? group.mark ?? ""}<span class="model-option-name">${esc(entry.id)}</span>${entry.isDefault ? `<small>${esc(ui("默认"))}</small>` : ""}<span class="model-option-check">${entry.active ? icon("check") : ""}</span></button>`;
-    const rows = batch
+    const rows = matches
       .map(({ group, entry }, i) => {
         const heading =
-          group.name && batch[i - 1]?.group !== group
+          group.name && matches[i - 1]?.group !== group
             ? `<div class="picker-group" role="presentation">${esc(group.name)}</div>`
             : "";
         return heading + option(group, entry);
       })
       .join("");
-    const pager =
-      pages > 1
-        ? `<div class="picker-pager">
-      <button type="button" data-catalog-step="-1" aria-label="${esc(ui("上一页"))}" ${catalogPage === 0 ? "disabled" : ""}>${icon("chevron-left")}</button>
-      <span aria-live="polite">${catalogPage + 1} / ${pages}</span>
-      <button type="button" data-catalog-step="1" aria-label="${esc(ui("下一页"))}" ${catalogPage + 1 === pages ? "disabled" : ""}>${icon("chevron-right")}</button>
-    </div>`
-        : "";
     const results = `<div class="picker-models" role="listbox" aria-label="${esc(ui("选择模型"))}">${rows}</div>
-      ${!rows && term ? `<p class="picker-note" role="status">${esc(ui("没有匹配的模型"))}</p>` : ""}${pager}`;
+      ${!rows && term ? `<p class="picker-note" role="status">${esc(ui("没有匹配的模型"))}</p>` : ""}`;
     const search =
       all.length > 7 || query
         ? `<label class="picker-search">${icon("search")}<input type="search" aria-label="${esc(ui("搜索模型"))}" placeholder="${esc(ui("搜索模型或供应商"))}" value="${esc(query)}" /></label>`
@@ -138,7 +122,6 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
     panel.dataset.page = page;
     if (page === "effort") {
       query = "";
-      catalogPage = null;
       panel.innerHTML = effortPage();
     } else {
       const searchFocused = panel.querySelector(".picker-search input:focus");
@@ -148,6 +131,7 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
         return;
       }
       panel.innerHTML = catalog.markup;
+      panel.querySelector(".model-option.active")?.scrollIntoView({ block: "nearest" });
     }
     const rail = panel.querySelector(".effort-rail");
     const goal = rail?.style.getPropertyValue("--at");
@@ -193,18 +177,13 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
   panel.addEventListener("input", (event) => {
     if (!event.target.matches(".picker-search input")) return;
     query = event.target.value;
-    catalogPage = 0;
     // Keep the input node alive for IME composition.
     panel.querySelector(".picker-results").innerHTML = modelsPage().results;
   });
   panel.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target || !panel.contains(target)) return;
-    if (target.dataset.catalogStep) {
-      catalogPage += Number(target.dataset.catalogStep);
-      panel.querySelector(".picker-results").innerHTML = modelsPage().results;
-      panel.querySelector(".model-option")?.focus();
-    } else if (target.dataset.pickerPage) {
+    if (target.dataset.pickerPage) {
       page = target.dataset.pickerPage;
       render({ focus: true });
     } else if (target.dataset.model) {
@@ -286,7 +265,6 @@ export function createModelPicker({ panel, view, chooseModel, chooseLevel }) {
     render,
     open(start = "effort") {
       query = "";
-      catalogPage = null;
       page = start;
       render({ focus: true });
     },

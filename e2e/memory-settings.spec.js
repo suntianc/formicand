@@ -72,7 +72,10 @@ test("memories are added, edited, renamed and deleted, and a project's memory sw
     await expect(list.getByRole("button", { name: /ticket-split/ })).toContainText("项目情况");
     const enabled = settings.locator("[data-memory-enabled]");
     await expect(enabled).toBeChecked();
+    // The checkbox changes before the server writes the project setting.
+    const saved = page.waitForResponse(`${dashboard.base}/api/memory/enabled`);
     await enabled.uncheck();
+    expect((await saved).ok()).toBe(true);
     await expect(enabled).not.toBeChecked();
     const view = await fixtureRequest(
       page,

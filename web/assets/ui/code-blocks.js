@@ -1,47 +1,7 @@
 import { ui } from "./language.js";
 import { icon } from "./icons.js";
-import { playMotion } from "./motion.js";
+import { copyFromButton } from "./copy.js";
 import { renderDiffSplit } from "../rich-blocks.js";
-
-/** Writes text to the clipboard; false when the browser refuses. */
-export async function copyText(text) {
-  try {
-    if (!navigator.clipboard?.writeText) return false;
-    await navigator.clipboard.writeText(text);
-    return true;
-    // eslint-disable-next-line no-restricted-syntax -- the browser refuses clipboard writes outside a secure context or without permission; the caller reports that copy is unavailable
-  } catch {
-    return false;
-  }
-}
-
-/**
- * A copy button says 已复制 for a moment, then returns to its label. Its copy
- * icon turns into a check that pops in, so a button without a label still
- * answers the click.
- */
-export function confirmCopied(button, label) {
-  const target = label || button;
-  const previous = button.dataset.copyLabel ?? target.textContent;
-  const glyph = button.querySelector('svg.ui-icon use[href="#i-copy"], svg.ui-icon use[href="#i-check"]');
-  button.dataset.copyLabel = previous;
-  button.classList.add("is-copied");
-  if (label) target.textContent = ui("已复制");
-  if (glyph) {
-    glyph.setAttribute("href", "#i-check");
-    playMotion(glyph.parentElement, "copied");
-  }
-  clearTimeout(Number(button.dataset.copyTimer));
-  button.dataset.copyTimer = String(
-    setTimeout(() => {
-      button.classList.remove("is-copied");
-      if (label) target.textContent = previous;
-      glyph?.setAttribute("href", "#i-copy");
-      delete button.dataset.copyLabel;
-      delete button.dataset.copyTimer;
-    }, 1500)
-  );
-}
 
 /** A rendered table back to Markdown, cell text only. */
 function tableMarkdown(table) {
@@ -108,18 +68,18 @@ async function drawDiagram(canvas) {
         themeVariables: {
           darkMode: theme === "dark",
           fontSize: "13px",
-          background: token("--ui-raised"),
-          primaryColor: token("--ui-panel"),
+          background: token("--reply-block-fill"),
+          primaryColor: token("--color-raised"),
           primaryTextColor: token("--ui-text"),
           primaryBorderColor: token("--ui-border-hover"),
-          secondaryColor: token("--ui-raised"),
-          tertiaryColor: token("--ui-raised"),
+          secondaryColor: token("--reply-block-fill"),
+          tertiaryColor: token("--reply-block-fill"),
           lineColor: token("--ui-muted"),
           textColor: token("--ui-text"),
-          mainBkg: token("--ui-panel"),
+          mainBkg: token("--color-raised"),
           nodeBorder: token("--ui-border-hover"),
-          clusterBkg: token("--ui-raised"),
-          edgeLabelBackground: token("--ui-raised")
+          clusterBkg: token("--reply-block-fill"),
+          edgeLabelBackground: token("--reply-block-fill")
         },
         flowchart: { curve: "basis", padding: 12 }
       });
@@ -179,7 +139,7 @@ function zoom(block) {
  * showing a diagram's source, zooming, and drawing diagrams once they appear.
  * One listener serves every block wherever Markdown was rendered.
  */
-export function installCodeBlockActions(root, { showToast, openFile } = {}) {
+export function installCodeBlockActions(root, { openFile } = {}) {
   root.addEventListener("click", async (event) => {
     const file = event.target.closest?.("[data-file-ref]");
     if (file) {
@@ -222,9 +182,7 @@ export function installCodeBlockActions(root, { showToast, openFile } = {}) {
       button.setAttribute("aria-pressed", String(block.classList.toggle("shows-source")));
     } else if (button.hasAttribute("data-block-zoom")) {
       zoom(block);
-    } else if (await copyText(blockText(block))) {
-      confirmCopied(button, button.querySelector("[data-code-copy-label]"));
-    } else showToast?.(ui("当前环境不支持复制"));
+    } else await copyFromButton(button, blockText(block));
   });
   // Diagrams are drawn after their block lands in the page, wherever that is.
   let scheduled = false;

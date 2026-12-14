@@ -127,6 +127,19 @@ test("search focus follows the rounded field including its icon", async ({ page 
   }
 });
 
+async function pauseNextGlide(host) {
+  await host.evaluate((node) => {
+    const watcher = new MutationObserver(() => {
+      const flight = node.querySelector(".selection-glide")?.getAnimations()[0];
+      if (!flight) return;
+      watcher.disconnect();
+      flight.pause();
+      flight.currentTime = flight.effect.getTiming().duration / 2;
+    });
+    watcher.observe(node, { childList: true, subtree: true });
+  });
+}
+
 test("the selected skill scope stays painted while its background slides", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
@@ -134,16 +147,7 @@ test("the selected skill scope stays painted while its background slides", async
     await page.goto(dashboard.base);
     const entry = await openSettings(page, "skills");
     const host = entry.locator("[data-skill-scope]");
-    await host.evaluate((node) => {
-      const watcher = new MutationObserver(() => {
-        const flight = node.querySelector(".selection-glide")?.getAnimations()[0];
-        if (!flight) return;
-        watcher.disconnect();
-        flight.pause();
-        flight.currentTime = flight.effect.getTiming().duration / 2;
-      });
-      watcher.observe(node, { childList: true });
-    });
+    await pauseNextGlide(host);
     await host.locator('[data-skill-scope-value="project"]').click();
     const moving = host.locator(".selection-glide");
     await expect(moving).toBeAttached();
@@ -159,6 +163,103 @@ test("the selected skill scope stays painted while its background slides", async
     await moving.evaluate((node) => node.getAnimations()[0].finish());
     await expect(moving).toHaveCount(0);
     await expect(host.locator('[data-skill-scope-value="project"]')).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("list selection glides, follows a second choice and respects reduced motion", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(dashboard.base);
+    const entry = await openSettings(page, "agents");
+    await entry.locator("[data-agent-directory]").click();
+    const host = entry.locator("[data-agent-list]");
+    const rows = host.locator("[data-agent-select]");
+    await expect(rows.first()).toHaveAttribute("aria-current", "true");
+    await pauseNextGlide(host);
+    const from = await rows.first().boundingBox();
+    await rows.nth(1).click();
+    const moving = host.locator(".selection-glide");
+    await expect(moving).toBeAttached();
+    const to = await rows.nth(1).boundingBox();
+    const current = await moving.boundingBox();
+    expect(current.y).toBeGreaterThan(from.y);
+    expect(current.y).toBeLessThan(to.y);
+    await expect(rows.nth(1)).toBeFocused();
+    const sample = PNG.sync.read(
+      await page.screenshot({
+        clip: {
+          x: Math.floor(current.x + current.width - 12),
+          y: Math.floor(current.y + current.height / 2),
+          width: 1,
+          height: 1
+        }
+      })
+    );
+    const fill = await moving.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(Array.from(sample.data.slice(0, 3))).toEqual(fill.match(/\d+/g).slice(0, 3).map(Number));
+
+    await rows.nth(2).press("Enter");
+    await expect(moving).toHaveCount(0);
+    await expect(rows.nth(2)).toBeFocused();
+    await expect(rows.nth(2)).toHaveAttribute("aria-current", "true");
+    await expect(host.locator('[aria-current="true"]')).toHaveCount(1);
+
+    // Changing permission replaces the entire editor, including the selected surface.
+    const detail = entry.locator("[data-agent-detail]");
+    await detail.getByRole("button", { name: "复制", exact: true }).click();
+    await pauseNextGlide(detail);
+    const permissions = detail.locator(".agent-permissions");
+    await permissions.locator("label:has(input:not(:checked))").click();
+    const permissionFlight = permissions.locator(".selection-glide");
+    await expect(permissionFlight).toBeAttached();
+    await permissionFlight.evaluate((node) => node.getAnimations()[0].finish());
+    await expect(permissionFlight).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await pauseNextGlide(host);
+    await rows.first().click();
+    await expect(rows.first()).toHaveAttribute("aria-current", "true");
+    await expect(moving).toHaveCount(0);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("system preview outline follows the sample edge, and controls share a soft fill", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(dashboard.base);
+    const entry = await openSettings(page);
+    const sample = entry.locator('[data-appearance-value="system"][aria-checked="true"] .theme-preview');
+    await expect(sample).toBeVisible();
+    await expect(entry.locator(".settings-signature svg use")).toBeVisible();
+    for (const width of [1440, 973, 724]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await sample.locator(".theme-outline").boundingBox()).toEqual(await sample.boundingBox());
+    }
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await openSettings(page, "agents");
+    const prompt = entry.locator("#agent-prompt");
+    const fill = await prompt.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(fill).not.toBe("rgb(255, 255, 255)");
+    expect(fill).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(entry.locator(".agent-form-foot .is-secondary")).toHaveCSS("background-color", fill);
+    await openSettings(page, "skills");
+    const search = entry.locator("[data-skill-search]").locator("..");
+    await expect(search).toBeVisible();
+    await expect(search).toHaveCSS("background-color", fill);
+    await openSettings(page, "mcp");
+    await entry.locator("[data-mcp-add]").click();
+    await expect(page.getByRole("dialog").getByLabel("名称", { exact: true })).toHaveCSS(
+      "background-color",
+      fill
+    );
   } finally {
     await dashboard.stop();
   }

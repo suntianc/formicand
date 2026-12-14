@@ -66,7 +66,6 @@
 }
 .role-menu .provider-search {
   margin-bottom: 4px;
-  background: transparent;
 }
 .role-menu-items {
   overflow-y: auto;
@@ -176,7 +175,7 @@
   list-style: none;
   padding: 9px 12px;
   min-height: 44px;
-  background: var(--color-surface);
+  background: var(--control-fill);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
   cursor: pointer;
@@ -206,7 +205,7 @@
 }
 .provider-dialog.is-add .provider-input {
   min-height: 44px;
-  background: var(--color-surface);
+  background: var(--control-fill);
 }
 .provider-dialog.is-add .provider-dialog-fields {
   gap: 19px;
@@ -330,7 +329,9 @@
   cursor: pointer;
 }
 .fetch-item {
-  min-height: 54px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 0px;
+  min-height: 56px;
   border-radius: 11px;
 }
 .fetch-item .provider-model-id {
@@ -421,7 +422,7 @@
   height: 44px;
   padding: 0 8px 0 12px;
   border-radius: 8px;
-  background: var(--color-surface);
+  background: var(--control-fill);
 }
 .model-input input {
   font-size: 14px;
@@ -668,7 +669,7 @@ html[data-theme] body .provider-input input:not([type="checkbox"]):focus-visible
 }
 .fetch-toolbar .provider-search {
   min-height: 40px;
-  background: var(--color-surface);
+  background: var(--control-fill);
 }
 @media (min-width: 620px) and (min-height: 624px) {
   .provider-dialog.is-add {

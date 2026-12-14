@@ -1,7 +1,8 @@
+import { selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { skillDescription, ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { copyText } from "../ui/code-blocks.js";
+import { copyFromButton } from "../ui/copy.js";
 import { createModal } from "../ui/modal.js";
 
 /**
@@ -343,13 +344,11 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     ok.focus();
   }
 
-  async function act(action) {
+  async function act(button) {
+    const action = button.dataset.skillAction;
     const skill = view.data.skills.find((entry) => entry.directory === view.selected);
     if (!skill) return;
-    if (action === "copy") {
-      showToast((await copyText(skill.path)) ? ui("已复制") : ui("复制失败，请检查浏览器的剪贴板权限"));
-      return;
-    }
+    if (action === "copy") return copyFromButton(button, skill.path);
     confirmPanel.querySelector("[data-skill-confirm-name]").textContent = skill.name;
     confirmPanel.querySelector("[data-skill-confirm-scope]").textContent = ui(SCOPE_LABEL[view.scope]);
     const run = async () => {
@@ -621,7 +620,9 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     if (!button) return;
     view.filter = button.dataset.skillFilter;
     view.page = 1;
-    render();
+    selectListRow(event.currentTarget, button, "aria-checked");
+    renderList();
+    renderDetail();
   });
   $("[data-skill-search]").addEventListener("input", (event) => {
     view.query = event.target.value;
@@ -632,7 +633,8 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
     const row = event.target.closest("[data-skill-select]");
     if (!row) return;
     view.selected = row.dataset.skillSelect;
-    render();
+    selectListRow(event.currentTarget, row);
+    renderDetail();
   });
   $("[data-skill-removed-toggle]").addEventListener("click", () => {
     view.showRemoved = !view.showRemoved;
@@ -648,7 +650,7 @@ export function createSkillSettings({ panel, api, projects = () => [], onSection
   });
   $("[data-skill-detail]").addEventListener("click", (event) => {
     const button = event.target.closest("[data-skill-action]");
-    if (button) void act(button.dataset.skillAction);
+    if (button) void act(button);
   });
   $("[data-skill-add]").addEventListener("click", openAdd);
 

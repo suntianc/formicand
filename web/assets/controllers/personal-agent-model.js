@@ -1,4 +1,4 @@
-import { listSearch, listPage, modelMatches } from "../ui/list-page.js";
+import { listSearch, modelMatches } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -36,26 +36,22 @@ export function presetFor(baseUrl) {
   return address ? PROVIDER_PRESETS.find((preset) => trimmed(preset.baseUrl) === address) : undefined;
 }
 
-function listMarkup(listed, chosen, cursor, preset) {
+function listMarkup(listed, chosen, query, preset) {
   if (!listed) return "";
   if (listed.loading)
     return `<p class="provider-check-result" role="status">${esc(ui("正在读取模型列表…"))}</p>`;
   if (listed.error) return `<p class="provider-check-result" role="alert">${esc(listed.error)}</p>`;
   if (!listed.models.length)
     return `<p class="provider-check-result" role="status">${esc(ui("没有读到模型列表，直接填写模型名称即可"))}</p>`;
-  const term = cursor.term.trim().toLowerCase();
-  const { rows, pager } = listPage(
-    listed.models.filter((model) => modelMatches(model, term)),
-    cursor,
-    8
-  );
+  const term = query.trim().toLowerCase();
+  const rows = listed.models.filter((model) => modelMatches(model, term));
   if (!rows.length) return `<p role="status" class="provider-empty-list">${ui("没有匹配的模型")}</p>`;
   return `<div class="settings-rows provider-model-rows pa-model-list" role="listbox" aria-label="${esc(ui("模型列表"))}">${rows
     .map((model) => {
       const selected = model.id === chosen;
       return `<button type="button" class="provider-model-row pa-model-option" role="option" aria-selected="${selected}" data-pa-pick="${esc(model.id)}">${providerLogo({ preset }, 18, model.id)}<span class="provider-model-text"><span class="provider-model-name">${esc(model.name || model.id)}</span>${model.name ? `<span class="provider-model-id">${esc(model.id)}</span>` : ""}</span><span class="model-tags">${capabilityTags(model)}</span><span class="settings-row-spacer"></span><span class="pa-model-check" aria-hidden="true">${selected ? icon("check") : icon("chevron-right")}</span></button>`;
     })
-    .join("")}</div>${pager}`;
+    .join("")}</div>`;
 }
 
 /**
@@ -124,7 +120,7 @@ export function modelGroupMarkup(model, { canList = false, head }) {
  */
 export function installModelForm(panel, { client, onSaved, showToast }) {
   let listed = null;
-  const cursor = { page: 0, term: "" };
+  let query = "";
   /** Each reading of the list; an older one's answer is dropped. */
   let reading = 0;
   const form = () => panel.querySelector("[data-pa-model]");
@@ -163,7 +159,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     current.querySelector("[data-pa-model-listed]").innerHTML = listMarkup(
       listed,
       values(current).model,
-      cursor,
+      query,
       presetFor(values(current).baseUrl)?.id
     );
   }
@@ -216,8 +212,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
   /** Read the provider's models, when the Agent can and a key is saved or typed. */
   async function readList(current, saved = false) {
     const mine = ++reading;
-    cursor.page = 0;
-    cursor.term = "";
+    query = "";
     current.querySelector("[data-list-search]").value = "";
     const { model: _model, ...endpoint } = values(current);
     if (
@@ -257,8 +252,7 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
     const current = event.target.closest("[data-pa-model]");
     if (!current) return;
     if (event.target.matches("[data-list-search]")) {
-      cursor.term = event.target.value;
-      cursor.page = 0;
+      query = event.target.value;
       return paintList(current);
     }
     if (event.target.name === "baseUrl" || event.target.name === "model") paintHead(current);
@@ -310,22 +304,21 @@ export function installModelForm(panel, { client, onSaved, showToast }) {
       reveal.innerHTML = icon(input.type === "password" ? "eye" : "eye-off");
       return;
     }
-    const next = event.target.closest("[data-list-page]");
-    if (next) {
-      cursor.page = Number(next.dataset.listPage);
-      paintList(current);
-      current.querySelector("[data-pa-pick]")?.focus();
-      return;
-    }
     const pick = event.target.closest("[data-pa-pick]");
     if (pick) {
       const closed = current.querySelector(".pa-model-card").hidden;
       editConnection(current, true);
       current.elements.model.value = pick.dataset.paPick;
       paintHead(current);
-      paintList(current);
+      const previous = current.querySelector('[data-pa-pick][aria-selected="true"]');
+      if (previous && previous !== pick) {
+        previous.setAttribute("aria-selected", "false");
+        previous.querySelector(".pa-model-check").innerHTML = icon("chevron-right");
+      }
+      pick.setAttribute("aria-selected", "true");
+      pick.querySelector(".pa-model-check").innerHTML = icon("check");
       if (closed) current.elements.model.focus();
-      else current.querySelector('[data-pa-pick][aria-selected="true"]')?.focus({ preventScroll: true });
+      else pick.focus({ preventScroll: true });
       return;
     }
     if (event.target.closest("[data-pa-model-test]")) void act(current, "test");

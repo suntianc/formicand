@@ -114,7 +114,7 @@ test("the reasoning rail follows each model's levels, keys move it, and a model 
   }
 });
 
-test("a long model catalog searches across pages without changing the active model until selection", async ({
+test("a long model catalog scrolls to the selected model and searches without committing early", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -134,9 +134,10 @@ test("a long model catalog searches across pages without changing the active mod
     await menu.locator(".effort-model").click();
     const search = menu.getByRole("searchbox");
     await expect(search).toBeFocused();
-    await expect(menu.getByRole("option")).toHaveCount(32);
-    await menu.getByRole("button", { name: "下一页" }).click();
-    await expect(menu.locator(".picker-pager span")).toHaveText("2 / 4");
+    const list = menu.getByRole("listbox");
+    await expect(list.getByRole("option")).toHaveCount(97);
+    await list.getByRole("option").last().scrollIntoViewIfNeeded();
+    expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     await search.fill("missing");
     await expect(menu.getByText("没有匹配的模型")).toBeVisible();
     await search.fill("MODEL-96");
@@ -146,6 +147,10 @@ test("a long model catalog searches across pages without changing the active mod
     await expect(page.locator("#model-select .model-name")).toHaveText(models[0]);
     await search.press("Enter");
     await expect(menu.locator(".effort-model")).toContainText(models[96]);
+    await menu.locator(".effort-model").click();
+    await expect(search).toBeFocused();
+    await expect(list.getByRole("option", { selected: true })).toBeInViewport();
+    expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
   } finally {
     await dashboard.stop();
   }

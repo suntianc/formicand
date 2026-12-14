@@ -89,7 +89,9 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 
 Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 [会话装配](../.pi/runtime/main-extension.ts) 连接 [提示词来源](../.pi/runtime/main-prompt-sources.ts)、[分支持久化](../.pi/runtime/main-session-persistence.ts)、[逐轮模型选择](../.pi/runtime/main-turn-model.ts) 与 [工具注册](../.pi/runtime/main-domain-tools.ts)。
 
-[Agent 头像](../web/assets/agent-names.js)在对话、设置、需求进度、交接和观测页一致。Main 使用银色环形核心，子 Agent 根据任务和代理标识从九个陶瓷角色中分配头像。[Queen 头像](../web/assets/controllers/personal-agent-avatar.js)保留默认橙色核心、上传图片和同一组陶瓷角色，旧版编号只在显示时映射。[收起栏](../web/assets/controllers/sidebar-rail.js) 保留入口排序和高度偏移。指针靠近上下端时显示可拖动的蚂蚁，键盘方向键调整位置，Home 归位。设置页的[列表分页](../web/assets/ui/list-page.js)把页码和选择结果分开，模型选择可跨页保留。Queen 的[交互回复](../web/assets/genui/render.js)从 Markdown 的 `ui` 代码块读取组件，六种布局的[交互测试](../e2e/genui-presets.spec.js)覆盖改值、换主题和窄窗口。
+[界面主题](../web/assets/formicand.css)用 `--control-fill` 统一输入框和次级按钮，用 `--reply-block-fill` 与 `--reply-code-fill` 区分 [Markdown 回复](../web/assets/styles/reply.css)里的块和行内代码。主应用和 [Queen 独立窗口](../agent/window/window.js)都在 [motion](../web/assets/ui/motion.js) 注册选中背景滑动，模型与 MCP 工具列表可搜索并连续滚动。[复制按钮](../web/assets/ui/copy.js)在原位显示复制结果。
+
+[Agent 头像](../web/assets/agent-names.js)在对话、设置、需求进度、交接和观测页一致。Main 使用银色环形核心，子 Agent 根据任务和代理标识从九个陶瓷角色中分配头像。[Queen 头像](../web/assets/controllers/personal-agent-avatar.js)保留默认橙色核心、上传图片和同一组陶瓷角色，旧版编号只在显示时映射。[收起栏](../web/assets/controllers/sidebar-rail.js) 保留入口排序和高度偏移。指针靠近上下端时显示可拖动的蚂蚁，键盘方向键调整位置，Home 归位。供应商、模型、MCP 服务和工具列表在各自区域连续滚动，复用[列表搜索与选择](../web/assets/ui/list-view.js)。筛选远程模型时保留已勾选项。MCP [连接检查](../src/dashboard/mcp-service.ts)只按连接配置缓存工具清单。切换默认或单个工具的可见方式时，保留连接状态与列表位置。Queen 的[交互回复](../web/assets/genui/render.js)从 Markdown 的 `ui` 代码块读取组件，六种布局的[交互测试](../e2e/genui-presets.spec.js)覆盖改值、换主题和窄窗口。
 
 工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用，[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送期间为下一条消息单独保存文字和附件。请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 

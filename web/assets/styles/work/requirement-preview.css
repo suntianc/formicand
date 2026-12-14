@@ -439,6 +439,7 @@ html[data-theme="dark"] .office-doc {
   color: var(--color-text-3);
 }
 .drawer-change-file[aria-current="true"] {
+  background: var(--selected-fill);
   font-weight: 600;
   min-height: 49px;
   border-bottom: 1px solid var(--color-line);

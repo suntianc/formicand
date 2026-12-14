@@ -6,7 +6,7 @@ import { atConversationEnd } from "./conversation-layout.js";
 import { hydrateLinkPreviews } from "../link-previews.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
 import { language, ui } from "../ui/language.js";
-import { confirmCopied, copyText } from "../ui/code-blocks.js";
+import { copyFromButton } from "../ui/copy.js";
 import { welcomeMarkup } from "./new-session.js";
 import { replyTime } from "../ui/time-format.js";
 import { createConversationProjection } from "./conversation-projection.js";
@@ -56,8 +56,7 @@ export function createConversationView({
   fork,
   resolveFile,
   loadToolDetail,
-  hydrateImages = () => {},
-  showToast = () => {}
+  hydrateImages = () => {}
 }) {
   const streamReveal = createStreamReveal();
   const activityStates = new Map();
@@ -324,8 +323,7 @@ export function createConversationView({
     const userCopy = event.target.closest?.("[data-user-copy]");
     if (userCopy) {
       const typed = userCopy.closest(".chat-message.user")?.querySelector(".user-text")?.textContent ?? "";
-      if (await copyText(typed)) confirmCopied(userCopy);
-      else showToast(ui("当前环境不支持复制"));
+      await copyFromButton(userCopy, typed);
       return;
     }
     const button = event.target.closest?.("[data-reply-copy], [data-reply-fork]");
@@ -346,8 +344,7 @@ export function createConversationView({
     const source = message
       ? visibleText(assistantDisplayContent(message.content, { includeRaw: true })).trim()
       : article.querySelector(".markdown-body")?.innerText || "";
-    if (await copyText(source)) confirmCopied(button);
-    else showToast(ui("当前环境不支持复制"));
+    await copyFromButton(button, source);
   });
 
   function renderFailure(task, failure) {

@@ -96,7 +96,7 @@ html[data-theme] {
   .modal-field input,
   .modal-secondary {
     color: var(--ui-text);
-    background: var(--ui-raised);
+    background: var(--control-fill);
     border-color: var(--ui-border);
   }
   .conversation-item:hover,
@@ -115,7 +115,7 @@ html[data-theme] {
   }
   .search-dialog-head button {
     color: var(--ui-secondary);
-    background: var(--ui-raised);
+    background: var(--control-fill);
     border-color: var(--ui-border);
   }
   .profile-setting {
@@ -220,7 +220,7 @@ html[data-theme] {
   .starter-prompts button,
   .welcome-empty .starter-prompts button {
     color: var(--ui-secondary);
-    background: var(--ui-raised);
+    background: var(--control-fill);
     border-color: transparent;
   }
   .starter-prompts button:hover,
@@ -250,7 +250,7 @@ html[data-theme] {
     color: var(--ui-secondary);
   }
   .prompt-icon {
-    background: var(--ui-raised);
+    background: var(--control-fill);
   }
   .chat-pane .chat-message.user {
     background: transparent;
@@ -275,36 +275,20 @@ html[data-theme] {
     background: color-mix(in srgb, var(--ui-danger), var(--ui-panel) 94%);
     color: var(--ui-danger);
   }
-  .chat-pane .markdown-body th,
-  .chat-pane .markdown-body code {
-    background: var(--ui-raised);
-    color: var(--ui-text);
-    border-color: var(--ui-border);
-  }
   .chat-pane .markdown-body :is(h1, h2, h3, h4, h5, h6) {
     color: var(--ui-text);
   }
   .chat-pane .markdown-body blockquote {
     color: var(--ui-secondary);
-    background: var(--ui-raised);
+    background: var(--control-fill);
     border-color: var(--ui-border-hover);
     border-radius: 0 6px 6px 0;
   }
-  .chat-pane .markdown-body td,
-  .chat-pane .markdown-body pre,
   .tool-call-body pre,
   .tool-result pre {
-    background: var(--ui-panel);
+    background: var(--control-fill);
     color: var(--ui-text);
     border-color: var(--ui-border);
-  }
-  .chat-pane .markdown-body pre,
-  .tool-call-body pre,
-  .tool-result pre {
-    background: var(--ui-raised);
-  }
-  .chat-pane .markdown-body pre code {
-    background: transparent;
   }
   .chat-pane .markdown-body a {
     color: var(--ui-accent);

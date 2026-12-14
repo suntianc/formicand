@@ -7,7 +7,7 @@ import { renderMarkdown } from "../markdown.js";
 import { modelErrorDiagnostic, modelPolicyRejection, requestErrorMessage } from "../request-error.js";
 import { projectLiveActivity } from "../activity.js";
 import { reconcileMarkup } from "../ui/reconcile.js";
-import { confirmCopied, copyText } from "../ui/code-blocks.js";
+import { copyFromButton } from "../ui/copy.js";
 import { createVisiblePoll } from "../ui/visible-poll.js";
 import { replyTime } from "../ui/time-format.js";
 import { createConversationActivityView } from "./conversation-activity-view.js";
@@ -664,8 +664,7 @@ export function createPersonalAgentView({
     const id = button.closest(".chat-message.main")?.dataset.viewKey?.split(":")[1];
     const turn = id && turns.turns.get(id);
     const text = turn ? (projectLiveActivity(turn.events).turns.at(-1)?.answer?.trim() ?? "") : "";
-    if (await copyText(text)) confirmCopied(button);
-    else showToast(ui("当前环境不支持复制"));
+    await copyFromButton(button, text);
   });
   const schedulePaint = () => {
     // Closed, the conversation is only kept; opening it paints it whole.

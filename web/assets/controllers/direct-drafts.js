@@ -1,20 +1,21 @@
+import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createModal } from "../ui/modal.js";
-import { copyText } from "../ui/code-blocks.js";
+import { copyFromButton } from "../ui/copy.js";
 import { createSettingsBackend } from "./settings-backend.js";
 
 const endpoint = "/api/direct-drafts";
 const label = (text) => esc(ui(text));
 
-function draftRow(draft, backend, showToast, removed) {
+function draftRow(draft, backend, removed) {
   const row = document.createElement("details");
   const path = endpoint + "/" + encodeURIComponent(draft.id);
   row.innerHTML = `<summary><strong>${esc(draft.name)}</strong><time>${esc(new Date(draft.modifiedAt).toLocaleString())}</time></summary>
     <code class="dialog-help">${esc(draft.directory)}</code>
     <pre aria-live="polite">${label("加载中…")}</pre>
     <div class="dialog-actions" data-actions>
-      <button type="button" data-copy>${label("复制路径")}</button>
+      <button type="button" data-copy>${icon("copy")}<span data-copy-label>${label("复制路径")}</span></button>
       <button type="button" data-delete>${label("删除草稿")}</button>
     </div>
     <div hidden data-confirm>
@@ -43,9 +44,8 @@ function draftRow(draft, backend, showToast, removed) {
       loading = false;
     }
   });
-  find("[data-copy]").onclick = async () => {
-    showToast((await copyText(draft.directory)) ? ui("已复制") : ui("复制失败，请检查浏览器的剪贴板权限"));
-  };
+  const copy = find("[data-copy]");
+  copy.onclick = () => copyFromButton(copy, draft.directory);
   const confirm = (visible) => {
     find("[data-actions]").hidden = visible;
     find("[data-confirm]").hidden = !visible;
@@ -72,7 +72,7 @@ function draftRow(draft, backend, showToast, removed) {
 }
 
 /** Opening general settings alone never scans the worktrees. */
-export function installDirectDrafts({ identity, api, showToast }) {
+export function installDirectDrafts({ identity, api }) {
   document.querySelector("#manage-direct-drafts")?.addEventListener("click", async () => {
     const backend = createSettingsBackend({ identity, api });
     const panel = document.createElement("div");
@@ -98,7 +98,7 @@ export function installDirectDrafts({ identity, api, showToast }) {
       if (!panel.isConnected) return;
       for (const draft of drafts)
         list.append(
-          draftRow(draft, backend, showToast, () => {
+          draftRow(draft, backend, () => {
             update();
             close.focus();
           })

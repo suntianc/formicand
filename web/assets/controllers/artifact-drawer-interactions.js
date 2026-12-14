@@ -19,8 +19,8 @@ export function createDrawerInteractions(actions) {
     "download-diff": (_node, { tab, change }) => actions.downloadDiff(tab, change),
     "close-drawer": () => actions.close(),
     "retry-artifact": (_node, { file }) => actions.retryFile(file),
-    "copy-drawer": (_node, { file, tab }) =>
-      tab.kind === "diff" ? actions.copyChange() : actions.copyFile(file)
+    "copy-drawer": (node, { file, tab }) =>
+      tab.kind === "diff" ? actions.copyChange(node) : actions.copyFile(node, file)
   };
   const selectors = Object.keys(clicks)
     .map((name) => `[data-${name}]`)

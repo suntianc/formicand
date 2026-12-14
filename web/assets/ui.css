@@ -174,7 +174,7 @@ html[data-theme-sweep] .app-button {
 }
 .app-button.is-secondary {
   border-color: var(--ui-border);
-  background: var(--ui-raised);
+  background: var(--control-fill);
 }
 .app-button.is-icon {
   width: 32px;
@@ -184,7 +184,7 @@ html[data-theme-sweep] .app-button {
   color: var(--ui-danger);
 }
 .app-button.is-danger:hover:not(:disabled) {
-  background: light-dark(var(--ui-raised), #3a292c);
+  background: light-dark(var(--control-fill), #3a292c);
 }
 .app-button[aria-pressed="true"] {
   color: var(--ui-accent);
@@ -206,7 +206,7 @@ html[data-theme-sweep] .app-button {
   flex: 0 0 32px;
   border: 1px solid var(--ui-border);
   border-radius: 9px;
-  background: var(--ui-raised);
+  background: var(--control-fill);
   color: var(--ui-accent);
 }
 .app-icon-badge .ui-icon {
@@ -543,7 +543,7 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: 8px;
-  background: var(--ui-surface);
+  background: var(--control-fill);
   color: var(--ui-text);
   font: inherit;
 }

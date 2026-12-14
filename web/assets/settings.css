@@ -88,7 +88,7 @@
   width: 34px;
   height: 34px;
   color: var(--ui-secondary);
-  background: var(--ui-raised);
+  background: var(--control-fill);
   border: 1px solid var(--ui-border);
   border-radius: 11px;
 }
@@ -97,8 +97,8 @@
   height: 18px;
 }
 .settings-row-icon {
-  width: 30px;
-  height: 30px;
+  width: var(--row-icon-size);
+  height: var(--row-icon-size);
   border-radius: 9px;
 }
 .settings-card .settings-scroll {
@@ -359,6 +359,8 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   color: color-mix(in srgb, var(--color-accent), var(--color-text) 24%);
 }
 .settings-rows {
+  --row-icon-size: 30px;
+  --row-copy-gap: 12px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -391,7 +393,8 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   display: none;
 }
 .settings-rows > .computer-setting > .computer-setting-content {
-  padding: 0 16px 14px;
+  padding: 0 2px 14px;
+  margin-inline-start: calc(var(--row-icon-size) + var(--row-copy-gap));
 }
 .settings-row-label,
 .settings-row-name {
@@ -447,7 +450,7 @@ html:where([data-title-bar="inset"], [data-title-bar="overlay"]):not([data-deskt
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: 12px;
+  gap: var(--row-copy-gap);
   min-width: 0;
 }
 .settings-rows .settings-row-copy > span:last-child {

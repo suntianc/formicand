@@ -45,7 +45,7 @@ const reply = [
   "",
   "```mermaid",
   "graph LR",
-  "  A[需求记录] --> B[开发] --> C[审查] --> D[合入]",
+  "  A[需求记录] -->|确认| B[开发] --> C[审查] --> D[合入]",
   "```",
   "",
   "```terminal npm test exit=1",
@@ -62,7 +62,7 @@ function complete(response, text) {
   response.end("data: [DONE]\n\n");
 }
 
-async function setup() {
+async function setup(answer = reply) {
   const provider = createServer(async (request, response) => {
     await readFixtureRequestBody(request);
     if (request.method !== "POST") {
@@ -70,7 +70,7 @@ async function setup() {
       response.end(JSON.stringify({ data: [{ id: "fixture-model" }] }));
       return;
     }
-    complete(response, reply);
+    complete(response, answer);
   });
   provider.listen(0, "127.0.0.1");
   await once(provider, "listening");
@@ -117,6 +117,7 @@ for (const scheme of ["dark", "light"])
       await expect(table.locator(".code-block-language")).toHaveText("2 行 × 3 列");
       await table.hover();
       await table.getByRole("button", { name: "复制" }).click();
+      await expect(table.locator("[data-code-copy] use")).toHaveAttribute("href", "#i-check");
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
         [
           "| 阶段 | 旧来源 | 新来源 |",
@@ -195,6 +196,11 @@ for (const scheme of ["dark", "light"])
       const diagram = answer.locator(".diagram-block");
       await expect(diagram.locator("[data-diagram-canvas] svg")).toBeVisible({ timeout: 20_000 });
       await expect(diagram.locator("[data-diagram-canvas] svg")).toContainText("审查");
+      const label = diagram.locator(".edgeLabel p").filter({ hasText: "确认" });
+      await expect(label).toHaveCSS(
+        "background-color",
+        await diagram.evaluate((node) => getComputedStyle(node).backgroundColor)
+      );
       await diagram.getByRole("button", { name: "源码" }).click();
       await expect(diagram.locator(".diagram-source")).toBeVisible();
       await diagram.getByRole("button", { name: "源码" }).click();
@@ -221,3 +227,55 @@ for (const scheme of ["dark", "light"])
       await local.stop();
     }
   });
+
+test("reply tables keep short values intact and share the reply palette at both widths", async ({ page }) => {
+  const dashboard = await setup(
+    [
+      "| 时间 | 提交 | 说明 |",
+      "| --- | --- | --- |",
+      "| **2026-09-13** | `450c5eb8` | `README.md` 记录了变更，继续核对 `app/widgets/rendering/content_panel` 的行为与显示效果。 |",
+      "",
+      "> 运行 `npm test` 核对结果",
+      "",
+      "```js",
+      "const ready = true;",
+      "```"
+    ].join("\n")
+  );
+  try {
+    const taskId = "reply-table-theme";
+    await page.addInitScript(() => localStorage.setItem("formicand.appearance", "system"));
+    await page.emulateMedia({ colorScheme: "light" });
+    await createTask(page, dashboard, { taskId, goal: "查看变更", projectId: dashboard.projectId });
+    await page.goto(dashboard.base);
+    await page.locator(`.conversation-item[data-task="${taskId}"]`).click();
+    await page.locator("#composer-input").fill("查看变更");
+    await page.locator("#send-button").click();
+    const answer = page.locator('.chat-message.main[data-answer-kind="final"] .markdown-body');
+    await expect(answer.locator(".table-block td")).toHaveCount(3, { timeout: 30_000 });
+    await expect(answer.locator("td .file-chip")).toHaveCount(1);
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      for (const width of [1392, 460]) {
+        await page.setViewportSize({ width, height: 920 });
+        const result = await answer.evaluate(async (node) => {
+          await document.fonts.ready;
+          const table = node.querySelector(".table-scroll");
+          const lines = [...table.querySelectorAll("td strong, td:nth-child(2) code")].map((element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getClientRects().length;
+          });
+          const white = [...node.querySelectorAll("*")]
+            .filter((element) => getComputedStyle(element).backgroundColor === "rgb(255, 255, 255)")
+            .map((element) => element.className || element.tagName);
+          return { lines, white, overflow: table.scrollWidth - table.clientWidth };
+        });
+        expect(result).toEqual({ lines: [1, 1], white: [], overflow: 0 });
+      }
+    }
+  } finally {
+    await dashboard.stop();
+  }
+});

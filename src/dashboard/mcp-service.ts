@@ -133,7 +133,13 @@ export function createMcpService(options: McpServiceOptions) {
       records.map((record) => ({ name: record.name, config: record.config ?? record.raw }))
     );
 
-  const signature = (config: McpServerConfig) => JSON.stringify(piMcpServerConfig(config));
+  // Exposure changes how Pi presents tools, not the connection or the server's inventory.
+  const signature = ({
+    enabled: _enabled,
+    exposure: _exposure,
+    toolExposure: _tools,
+    ...connection
+  }: McpServerConfig) => JSON.stringify(connection);
 
   const statusOf = (record: McpServerRecord): McpStatus => {
     if (!record.config) return { state: "invalid", tools: [], error: record.error };

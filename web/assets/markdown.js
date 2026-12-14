@@ -158,7 +158,7 @@ function renderBlocks(source, options) {
       lineIndex -= 1;
       output.push(
         tableBlock(
-          `<table><thead><tr>${header.map((cell) => `<th>${inlineMarkdown(cell, options)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${header.map((_cell, index) => `<td>${inlineMarkdown(row[index] || "", options)}</td>`).join("")}</tr>`).join("")}</tbody></table>`,
+          `<table><thead><tr>${header.map((cell) => `<th>${inlineMarkdown(cell, options)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${header.map((_cell, index) => tableCell(row[index] || "", options)).join("")}</tr>`).join("")}</tbody></table>`,
           rows.length,
           header.length
         )
@@ -234,6 +234,13 @@ function renderBlocks(source, options) {
     );
   }
   return blocks.join("");
+}
+
+// Let a short date, version or identifier set its own minimum column width.
+// Long text still wraps, and wide tables scroll inside their own frame.
+function tableCell(value, options) {
+  const compact = /^(?:\*\*|__|`)?[\w./:+-]{1,16}(?:\*\*|__|`)?$/.test(value);
+  return `<td${compact ? ' class="table-value"' : ""}>${inlineMarkdown(value, options)}</td>`;
 }
 
 function splitTableRow(line) {

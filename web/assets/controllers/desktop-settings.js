@@ -29,7 +29,7 @@ export function installDesktopSettings({ showToast, onSaved, host, api, identity
       throw new Error(typeof result?.error === "string" ? result.error : ui("模型设置无法读取"));
     return result;
   };
-  installDirectDrafts({ identity, api: transport, showToast });
+  installDirectDrafts({ identity, api: transport });
   // Each form keeps the backend that supplied its own values, including while sibling forms refresh.
   function modelSettingsRequests() {
     const backend = createSettingsBackend({ identity, api: transport });

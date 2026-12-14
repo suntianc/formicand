@@ -167,6 +167,10 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     return `${toggle}${view === "diff" ? renderFileDiff(entry) : renderFileContent(entry)}`;
   }
 
+  function renderSelectedDiff(entry, path) {
+    return changeFileState(entry, fileBaseName(path)) ?? renderFileDiff(entry);
+  }
+
   /** The whole change: its files on the left, the chosen file's diff beside them. */
   function renderWholeChange(files, entry, additions, deletions) {
     const selected = selectedFile();
@@ -175,7 +179,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     const list = files
       .map((file) => {
         const active = file.path === selected;
-        const main = active ? (changeFileState(entry, fileBaseName(selected)) ?? renderFileDiff(entry)) : "";
+        const main = active ? renderSelectedDiff(entry, selected) : "";
         const expanded = isImagePath(file.path) ? "" : ` aria-expanded="${active}"`;
         return `<section class="drawer-change-row"><button type="button" class="drawer-change-file" data-change-select="${esc(file.path)}" aria-current="${active}"${expanded} title="${esc(file.path)}">${icon(active ? "chevron-down" : "chevron-right")}<span class="drawer-change-name">${esc(file.path)}</span>${counts(file.additions, file.deletions)}</button>${active ? `<div class="drawer-change-main">${main}</div>` : ""}</section>`;
       })
@@ -230,5 +234,5 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     );
     return `<div class="code-editor" data-language="${esc(fileLanguage(path))}">${lineMarkup}</div>`;
   }
-  return { changeView, renderWholeChange, renderChangeTab, renderArtifactDocument };
+  return { changeView, renderWholeChange, renderSelectedDiff, renderChangeTab, renderArtifactDocument };
 }

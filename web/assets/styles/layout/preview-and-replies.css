@@ -395,7 +395,7 @@
 .human-answer-details > summary:hover,
 .human-answer-details[open] > summary {
   border-color: var(--ui-border-hover);
-  background: var(--ui-raised);
+  background: var(--control-fill);
 }
 .human-answer-details > summary:focus-visible {
   outline: 2px solid var(--ui-border-hover);
@@ -451,7 +451,7 @@
  */
 .human-option.is-recommended {
   border-color: var(--ui-border-hover);
-  background: var(--ui-raised);
+  background: var(--control-fill);
 }
 .human-option-mark {
   flex: 0 0 auto;

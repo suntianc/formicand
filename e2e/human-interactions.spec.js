@@ -230,6 +230,32 @@ async function questionFixture(page, base) {
   });
 }
 
+test("replacing an answer moves the radio selection with the mouse or number keys", async ({ page }) => {
+  const dashboard = await startConfiguredDashboard();
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await questionFixture(page, dashboard.base);
+    await page.evaluate(async () => {
+      const { installSelectionGlide } = await import("/assets/ui/motion.js");
+      installSelectionGlide();
+    });
+    const markdown = page.getByRole("radio", { name: /Markdown/ });
+    const pdf = page.getByRole("radio", { name: "PDF", exact: true });
+    const moving = page.locator(".human-options .selection-glide");
+    await markdown.check();
+    await pdf.check();
+    await expect(moving).toBeAttached();
+    await expect(moving).toHaveCount(0);
+    await pdf.press("1");
+    await expect(markdown).toBeChecked();
+    await expect(moving).toBeAttached();
+    await expect(moving).toHaveCount(0);
+    await expect(markdown).toBeFocused();
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("human drafts keep focus through a refresh and failed submission without replaying an answer", async ({
   page
 }) => {

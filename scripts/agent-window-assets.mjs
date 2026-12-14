@@ -105,11 +105,15 @@ export async function writeWindowAssets(target) {
   await copyFile("web/assets/styles/scrollbars.css", join(target, "scrollbars.css"));
   await copyFile("web/assets/styles/theme-sweep.css", join(target, "theme-sweep.css"));
   await build({
-    entryPoints: ["web/assets/ui/scrollbars.js"],
+    stdin: {
+      contents: `export { revealScrollbarsWhileScrolling } from "./web/assets/ui/scrollbars.js";
+        export { installSelectionGlide } from "./web/assets/ui/motion.js";`,
+      resolveDir: process.cwd()
+    },
     bundle: true,
     format: "iife",
-    globalName: "formicandScrollbars",
-    outfile: join(target, "scrollbars.js")
+    globalName: "formicandControls",
+    outfile: join(target, "controls.js")
   });
   await cp("web/assets/fonts", join(target, "fonts"), { recursive: true });
   const presets = await windowPresets();

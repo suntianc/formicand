@@ -49,20 +49,6 @@
 #profile-settings-tools > .computer-setting {
   order: 2;
 }
-.settings-rows .computer-setting > summary .settings-row-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  color: var(--color-text-2);
-  font: 400 12px/1.4 var(--ui-font);
-}
-.settings-rows .computer-setting > summary .settings-row-action .ui-icon {
-  width: 13px;
-  height: 13px;
-  color: var(--color-text-3);
-}
-
 .settings-row #appearance-status,
 .settings-row #language-status {
   flex-basis: auto;
@@ -432,26 +418,8 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
-.settings-row-action {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 3px;
-  padding-left: 8px;
-  color: var(--ui-secondary);
-  font-size: 13px;
-}
-.settings-row-action .ui-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--ui-faint);
-}
 .computer-setting[open] .settings-row-action .ui-icon {
   transform: rotate(90deg);
-}
-.computer-setting-content {
-  margin-left: 32px;
-  padding-bottom: 12px;
 }
 .computer-setting-content > p {
   margin: 12px 0 0;

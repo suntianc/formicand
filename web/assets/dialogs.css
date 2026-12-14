@@ -14,7 +14,7 @@ html[data-theme] body :is(.modal-backdrop:not(.settings-backdrop), .search-overl
   backdrop-filter: none;
 }
 .app-dialog.modal-card {
-  --dialog-field-bg: var(--color-surface);
+  --dialog-field-bg: var(--control-fill);
   box-sizing: border-box;
   width: min(var(--dialog-width, 420px), calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
@@ -118,7 +118,7 @@ html[data-theme] body :is(.modal-backdrop:not(.settings-backdrop), .search-overl
 }
 .app-dialog :is(input, textarea, select):disabled {
   color: var(--ui-muted);
-  background: var(--ui-raised);
+  background: var(--control-fill);
   cursor: default;
 }
 .app-dialog [aria-invalid="true"] {
@@ -347,6 +347,15 @@ html[data-theme="dark"] {
 }
 .direct-drafts details .dialog-actions {
   margin-top: 8px;
+}
+.direct-drafts [data-copy] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.direct-drafts [data-copy] .ui-icon {
+  width: 15px;
+  height: 15px;
 }
 .direct-drafts [data-delete] {
   color: var(--ui-danger);

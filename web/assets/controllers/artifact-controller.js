@@ -8,7 +8,7 @@ import {
   downloadText,
   linesPerPage
 } from "./artifact-preview-content.js";
-import { copyText } from "../ui/code-blocks.js";
+import { copyFromButton, showCopyError } from "../ui/copy.js";
 import { agentName } from "../agent-names.js";
 import {
   artifactRequestUrls,
@@ -125,32 +125,18 @@ export function createArtifactController({
       file.cache.delete(file.key);
       renderArtifactDrawer();
     },
-    async copyChange() {
+    async copyChange(button) {
       try {
         const { diff } = await changeRequest();
-        const copied = await copyText(diff.patch);
-        showToast(
-          copied
-            ? diff.truncated
-              ? ui("已复制当前预览内容")
-              : ui("文件内容已复制")
-            : ui("当前环境不支持复制")
-        );
+        return copyFromButton(button, diff.patch, diff.truncated);
       } catch (error) {
-        showToast(error.message);
+        showCopyError(button, error.message);
       }
     },
-    async copyFile(file) {
+    copyFile(button, file) {
       const preview = file.cache.get(file.key);
       if (!["text", "office"].includes(preview?.previewKind)) return;
-      const copied = await copyText(preview.content);
-      showToast(
-        copied
-          ? preview.truncated
-            ? ui("已复制当前预览内容")
-            : ui("文件内容已复制")
-          : ui("当前环境不支持复制")
-      );
+      return copyFromButton(button, preview.content, preview.truncated);
     }
   });
 
@@ -508,7 +494,7 @@ export function createArtifactController({
   const changeFiles = new Map();
   /** Whether each opened file of the change shows its content or its diff. */
   const changeViews = new Map();
-  const { changeView, renderWholeChange, renderChangeTab, renderArtifactDocument } =
+  const { changeView, renderWholeChange, renderSelectedDiff, renderChangeTab, renderArtifactDocument } =
     createArtifactPreviewContent({ getLinePage: () => linePage, projectKey, selectedFile, changeViews });
   function changeRequest(path) {
     const developmentId = getDelivery()?.view?.development?.developmentId;
@@ -647,6 +633,14 @@ export function createArtifactController({
       .join("")}</div>`;
   }
 
+  function previewNotice(diff) {
+    return `<div class="artifact-preview-note" role="status">${
+      diff
+        ? ui("改动较大，仅显示前部分内容。下载可查看完整改动。")
+        : ui("文件较大，仅显示前部分内容。下载可查看完整文件。")
+    }</div>`;
+  }
+
   function renderArtifactDrawer() {
     const drawer = $("#artifact-drawer");
     if (!drawer) return;
@@ -690,7 +684,7 @@ export function createArtifactController({
       changePath,
       isChange ? getDelivery()?.view?.diff?.candidateCommit : undefined,
       change?.key,
-      change?.status,
+      tab.kind === "diff" ? undefined : change?.status,
       view,
       cached?.status,
       cached?.version,
@@ -702,8 +696,20 @@ export function createArtifactController({
       openWith.signature(state.selected, target)
     ]);
     // Polling task status must not reload a PDF or reset the reader every 3.5 s.
-    if (drawer.dataset.signature === signature) {
+    const samePreview = drawer.dataset.signature === signature;
+    const diffState = tab.kind === "diff" ? (change?.status ?? "") : "";
+    if (samePreview && drawer.dataset.diffState === diffState) {
       if (view === "content" || isFile) revealLine();
+      return;
+    }
+    drawer.dataset.diffState = diffState;
+    // The selected file finished loading. Keep the whole-change toolbar,
+    // copy feedback, focus and the moving selection in the file list.
+    if (samePreview) {
+      const content = drawer.querySelector(".drawer-content");
+      content.querySelector(":scope > .artifact-preview-note")?.remove();
+      if (change.truncated) content.insertAdjacentHTML("afterbegin", previewNotice(true));
+      content.querySelector(".drawer-change-main").innerHTML = renderSelectedDiff(change, changePath);
       return;
     }
     const sameTab = drawer.dataset.tab === tab.id;
@@ -788,13 +794,7 @@ export function createArtifactController({
         ? change?.content?.truncated
         : change?.status === "ready" && change.truncated
       : cached?.truncated && !drawOffice;
-    const previewNote = partial
-      ? `<div class="artifact-preview-note" role="status">${
-          view === "content" || !isChange
-            ? ui("文件较大，仅显示前部分内容。下载可查看完整文件。")
-            : ui("改动较大，仅显示前部分内容。下载可查看完整改动。")
-        }</div>`
-      : "";
+    const previewNote = partial ? previewNotice(isChange && view !== "content") : "";
     drawer.hidden = false;
     drawer.innerHTML = `<header class="artifact-drawer-head">${icon(
       isChange ? "git-branch" : "file"

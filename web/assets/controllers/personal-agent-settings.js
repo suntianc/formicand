@@ -1,3 +1,4 @@
+import { selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -559,7 +560,7 @@ export function installPersonalAgentSettings({
     if (page) {
       section = page.dataset.paSection;
       if (section === "model") void loadModel({ repaint: true });
-      paintMenu();
+      selectListRow(page.closest("[data-pa-menu]"), page);
       paintDetail();
       return;
     }

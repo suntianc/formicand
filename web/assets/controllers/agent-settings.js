@@ -1,3 +1,4 @@
+import { selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -590,7 +591,8 @@ export function createAgentSettings({
     if (!row) return;
     view.selected = row.dataset.agentSelect;
     view.draft = undefined;
-    render();
+    selectListRow(event.currentTarget, row);
+    renderDetail();
   });
   $("[data-agent-pager]").addEventListener("click", (event) => {
     const button = event.target.closest("[data-agent-page]");

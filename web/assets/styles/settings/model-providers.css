@@ -75,6 +75,7 @@
 }
 .provider-item {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   padding: 8px 9px;
@@ -274,7 +275,7 @@
   padding: 0 10px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-control);
-  background: var(--color-surface);
+  background: var(--control-fill);
 }
 .provider-input:focus-within {
   border-color: var(--color-action);
@@ -601,11 +602,16 @@
   flex: none;
 }
 .provider-models .provider-model-rows {
+  max-height: clamp(160px, 38dvh, 414px);
+  overflow-y: auto;
+  padding-inline-end: 10px;
   background: transparent;
   border: 0;
   border-radius: 0;
 }
 .provider-models .provider-model-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 0px;
   gap: 12px;
   min-height: 49px;
   padding: 8px 1px;

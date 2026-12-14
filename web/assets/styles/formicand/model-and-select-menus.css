@@ -191,7 +191,7 @@ html[data-theme] .composer .model-picker {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: var(--side-fill-solid);
+  background: light-dark(var(--control-fill), var(--side-fill-solid));
   border: 1px solid var(--color-line);
   padding: 0 9px;
   min-height: 34px;
@@ -207,30 +207,6 @@ html[data-theme] .composer .model-picker {
   color: var(--color-text);
   font: 13px var(--ui-font);
 }
-.picker-pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  color: var(--color-text-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-line);
-}
-.picker-pager button {
-  display: grid;
-  place-items: center;
-  border-radius: 6px;
-  padding: 5px;
-}
-.picker-pager button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.picker-pager button:hover:enabled {
-  background: var(--hover-fill);
-}
 .picker-models .model-option + .picker-group {
   margin-top: 5px;
   border-top: 1px solid var(--color-line);
@@ -244,6 +220,8 @@ html[data-theme] .composer .model-picker {
   overflow-y: auto;
 }
 html[data-theme] .model-picker .model-option {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 0px;
   display: flex;
   align-items: center;
   gap: 8px;

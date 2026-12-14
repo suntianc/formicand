@@ -2,8 +2,39 @@
 
 /* A selection's background on its way to the next option (ui/motion.js). It
    takes the selected option's own look and sits under the options' text in
-   the panel's stacking context; the layer is not isolated, so menus and
-   flyouts inside the sidebar keep their own stacking. */
+   the list’s stacking context. The sidebar shares its panel’s stacking
+   context so that fixed flyouts can still open over the work pane. */
+:where([data-sidebar-scroll]) {
+  position: relative;
+}
+:where(
+  .human-options[role="radiogroup"],
+  .agent-permissions,
+  .skill-list,
+  .provider-items,
+  .skill-filters,
+  [data-pa-menu],
+  .pa-memory-list,
+  .pa-model-list,
+  .pa-avatar-grid,
+  .add-project-sources,
+  .runs-window,
+  .diff-views,
+  .office-sheet-tabs,
+  .drawer-tabs,
+  .drawer-view-toggle,
+  .drawer-change-files,
+  #task-search-results,
+  .composer-menu-list,
+  .or-table
+) {
+  position: relative;
+  isolation: isolate;
+}
+/* The opaque choice rows sit above the moving fill while it crosses the list. */
+.human-options[data-gliding] > .human-option:not(.human-option-other) {
+  background: transparent;
+}
 .selection-glide {
   position: absolute;
   top: 0;

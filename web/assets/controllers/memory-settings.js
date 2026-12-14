@@ -1,3 +1,4 @@
+import { selectListRow } from "../ui/list-view.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -122,7 +123,7 @@ export function createMemorySettings({
     const owner = identity();
     view.selected = name;
     view.editing = undefined;
-    render();
+    renderDetail();
     try {
       const { memory } = await api(`/api/memory/read?${targetQuery()}&name=${encodeURIComponent(name)}`);
       if (!owns(seq, owner)) return;
@@ -132,7 +133,7 @@ export function createMemorySettings({
       view.editing = undefined;
       showToast(error?.message || ui("记忆读取失败"));
     }
-    render();
+    renderDetail();
   }
 
   /* ---------------------------------------------------------------- render */
@@ -349,7 +350,9 @@ export function createMemorySettings({
   });
   $("[data-memory-list]").addEventListener("click", (event) => {
     const row = event.target.closest("[data-memory-select]");
-    if (row) void open(row.dataset.memorySelect);
+    if (!row) return;
+    selectListRow(event.currentTarget, row);
+    void open(row.dataset.memorySelect);
   });
   $("[data-memory-add]").addEventListener("click", () => {
     view.selected = "";

@@ -6,7 +6,7 @@ import { createModal } from "../ui/modal.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { PRESET_REGIONS, PROVIDER_PRESETS, presetById } from "../model-provider-presets.js";
 import { API_LABELS, providerLogo, requestPreview } from "./model-provider-display.js";
-import { LIST_PAGE_SIZE, listPage, listSearch, modelMatches } from "../ui/list-page.js";
+import { listSearch, modelMatches, selectListRow } from "../ui/list-view.js";
 import {
   capabilityTags,
   modelRowsMarkup,
@@ -38,8 +38,7 @@ export function installModelProviders({
   let selectedId = "";
   let query = "";
   let availability = "all";
-  const directory = { page: 0 };
-  let configured = { page: 0, query: "", provider: null };
+  let configured = { query: "", provider: null };
   let busy = false;
   /** Unsaved account fields per provider id, kept per backend so a switch never mixes them. */
   const backendDrafts = new Map();
@@ -72,7 +71,6 @@ export function installModelProviders({
             .join("")}
         </div>
         <div class="provider-items" data-provider-items></div>
-        <div data-directory-pages></div>
       </aside>
       <div class="provider-detail" data-provider-detail></div>
     </div>`;
@@ -108,10 +106,8 @@ export function installModelProviders({
           `${provider.name} ${provider.baseUrl}`.toLowerCase().includes(term) ||
           provider.models.some((model) => modelMatches(model, term)))
     );
-    const { rows, pager } = listPage(items, directory);
-    $("[data-directory-pages]").innerHTML = pager;
-    list.innerHTML = rows.length
-      ? rows
+    list.innerHTML = items.length
+      ? items
           .map((provider) => {
             const state = providerState(provider);
             const meta = !provider.enabled
@@ -188,13 +184,21 @@ export function installModelProviders({
     if (!provider) return;
     const term = configured.query.trim().toLowerCase();
     const items = term ? provider.models.filter((model) => modelMatches(model, term)) : provider.models;
-    const { rows, pager } = listPage(items, configured, 6);
-    detail.querySelector("[data-configured-models]").innerHTML =
-      modelRowsMarkup(provider, rows, managed() || busy) + pager;
+    detail.querySelector("[data-configured-models]").innerHTML = modelRowsMarkup(
+      provider,
+      items,
+      managed() || busy
+    );
   };
   const renderDetail = () => {
     const provider = selected();
     const empty = !provider;
+    const sameProvider = configured.provider === checkKey();
+    const scroll = sameProvider ? detail.querySelector(".provider-model-rows")?.scrollTop : 0;
+    if (!sameProvider) {
+      configured = { provider: checkKey(), query: "" };
+      detail.scrollTop = 0;
+    }
     panel.classList.toggle("is-empty", empty);
     panel.querySelector(".provider-list").hidden = empty;
     panel.querySelector(".model-settings-head [data-provider-add]").hidden = empty;
@@ -208,10 +212,10 @@ export function installModelProviders({
       Boolean(editing)
     );
     if (provider) {
-      if (configured.provider !== checkKey()) configured = { provider: checkKey(), page: 0, query: "" };
       if (provider.models.length || configured.query)
         detail.querySelector("[data-configured-search]").innerHTML = listSearch("搜索模型", configured.query);
       renderModels();
+      if (scroll) detail.querySelector(".provider-model-rows").scrollTop = scroll;
     }
     if (checking.has(checkKey())) {
       const button = detail.querySelector("[data-provider-check]");
@@ -441,8 +445,8 @@ export function installModelProviders({
       query = "";
       availability = "all";
       $("[data-provider-search]").value = "";
-      directory.page = Math.floor(providers().findIndex((p) => p.id === selectedId) / LIST_PAGE_SIZE);
       render();
+      list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
       addDialog.close();
       onSaved?.();
       void openFetch();
@@ -475,23 +479,22 @@ export function installModelProviders({
     submit.textContent = picked.size ? ui`加入 ${picked.size} 个模型` : ui("加入模型");
   };
   const renderFetch = () => {
+    const term = filter.text.trim().toLowerCase();
     const shown = listing.filter(
       (model) =>
-        modelMatches(model, filter.text.trim().toLowerCase()) &&
+        modelMatches(model, term) &&
         (filter.kind === "all" ||
           (filter.kind === "reasoning" && model.reasoning) ||
           (filter.kind === "images" && model.images))
     );
-    const { rows, pager } = listPage(shown, filter, 20);
     const total = fetchDialog.body.querySelector("[data-fetch-total]");
     total.hidden = listingLoading || !shown.length;
     total.textContent = ui`共 ${shown.length} 个`;
-    fetchDialog.body.querySelector("[data-fetch-pages]").innerHTML = pager;
     fetchDialog.body.querySelector("[data-fetch-list]").scrollTop = 0;
     fetchDialog.body.querySelector("[data-fetch-list]").innerHTML = listingLoading
       ? `<div class="fetch-loading" role="status"><formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner><span>${ui("正在读取模型列表…")}</span></div>`
       : shown.length
-        ? rows
+        ? shown
             .map(
               (model) => `<label class="fetch-item${model.added ? " is-added" : ""}">
               <input type="checkbox" value="${esc(model.id)}"${model.added || picked.has(model.id) ? " checked" : ""}${model.added ? " disabled" : ""}>
@@ -526,7 +529,7 @@ export function installModelProviders({
         )
         .join("")}</div></div>
       <div class="fetch-summary"><span>${ui("模型")}</span><small data-fetch-total></small></div>
-      <div class="fetch-list" data-fetch-list></div><div data-fetch-pages></div>`;
+      <div class="fetch-list" data-fetch-list></div>`;
     fetchDialog.foot.innerHTML = `<small data-fetch-count></small><span class="settings-row-spacer"></span>
       <button type="button" class="app-button is-secondary" data-fetch-cancel>${ui("取消")}</button>
       <button type="button" class="app-button is-primary" data-fetch-submit disabled>${ui("加入模型")}</button>`;
@@ -548,7 +551,6 @@ export function installModelProviders({
   };
   fetchDialog.backdrop.addEventListener("input", (event) => {
     if (event.target.matches("[data-fetch-filter]")) {
-      filter.page = 0;
       filter.text = event.target.value;
       renderFetch();
     }
@@ -560,17 +562,8 @@ export function installModelProviders({
     paintPicked();
   });
   fetchDialog.backdrop.addEventListener("click", async (event) => {
-    const next = event.target.closest("[data-list-page]");
-    if (next) {
-      filter.page = Number(next.dataset.listPage);
-      renderFetch();
-      const list = fetchDialog.body.querySelector("[data-fetch-list]");
-      list.querySelector("input:enabled")?.focus({ preventScroll: true });
-      return;
-    }
     const kind = event.target.closest("[data-fetch-kind]");
     if (kind) {
-      filter.page = 0;
       filter.kind = kind.dataset.fetchKind;
       for (const button of fetchDialog.body.querySelectorAll("[data-fetch-kind]"))
         button.setAttribute("aria-checked", String(button === kind));
@@ -867,27 +860,13 @@ export function installModelProviders({
     const filterButton = target.closest("[data-availability]");
     if (filterButton) {
       availability = filterButton.dataset.availability;
-      directory.page = 0;
+      list.scrollTop = 0;
       return renderList();
-    }
-    const next = target.closest("[data-list-page]");
-    if (next) {
-      if (detail.contains(next)) {
-        configured.page = Number(next.dataset.listPage);
-        renderModels();
-        detail.querySelector("[data-model-settings]")?.focus();
-      } else {
-        directory.page = Number(next.dataset.listPage);
-        renderList();
-        list.scrollTop = 0;
-        list.querySelector("button")?.focus();
-      }
-      return;
     }
     const item = target.closest("[data-provider-id]");
     if (item) {
       selectedId = item.dataset.providerId;
-      renderList();
+      selectListRow(list, item);
       return renderDetail();
     }
     const quick = target.closest("[data-preset]");
@@ -1008,13 +987,12 @@ export function installModelProviders({
   });
   panel.addEventListener("input", (event) => {
     if (event.target.matches("[data-provider-search]")) {
-      directory.page = 0;
+      list.scrollTop = 0;
       query = event.target.value;
       return renderList();
     }
     if (event.target.matches("[data-list-search]")) {
       configured.query = event.target.value;
-      configured.page = 0;
       return renderModels();
     }
     const field = event.target.dataset?.field;
