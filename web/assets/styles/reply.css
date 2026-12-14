@@ -211,7 +211,13 @@ button.is-copy-error .ui-icon {
       font-size-adjust: none;
       line-height: 1.25;
     }
-
+    & .file-chip .file-icon {
+      display: none;
+    }
+  }
+}
+:is(.chat-message.main .reply-author + .markdown-body, .live-answer > .markdown-body, .artifact-markdown) {
+  & :is(p:not(.standalone-reference), li:not(.reference-list > li), th, td) {
     /* Inline citations share a baseline with prose. Standalone references
        retain the full file or site details below. */
     & .inline-citation {
@@ -233,7 +239,7 @@ button.is-copy-error .ui-icon {
       text-decoration: none;
     }
     & .file-chip .file-icon {
-      display: none;
+      margin-inline-end: 4px;
     }
     & .file-chip-line {
       flex: none;

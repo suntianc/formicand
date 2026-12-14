@@ -52,15 +52,31 @@ function apply(chip, preview) {
   }
 }
 
+// A server may label a broken file as an image. Keep the globe in place
+// until we know the browser can display the icon, including on cached renders.
+async function readPreview(url) {
+  const preview = await reader(url);
+  const title = preview?.title || "";
+  const icon = preview?.icon;
+  if (!icon?.startsWith("data:image/")) return { title, icon: "" };
+  const image = new Image();
+  image.src = icon;
+  try {
+    await image.decode();
+  } catch (error) {
+    if (error.name !== "EncodingError") throw error;
+    return { title, icon: "" };
+  }
+  return { title, icon };
+}
+
 function pump() {
   while (active < CONCURRENCY && waiting.length) {
     const url = waiting.shift();
     active += 1;
-    reader(url)
+    readPreview(url)
       .then(
-        (preview) => {
-          previews.set(url, { title: preview?.title || "", icon: preview?.icon || "" });
-        },
+        (preview) => previews.set(url, preview),
         // An address that cannot be read keeps its globe and address.
         () => previews.set(url, { title: "", icon: "" })
       )
@@ -75,23 +91,40 @@ function pump() {
   }
 }
 
-/** Fills the chips under `roots` from what is known and reads what is not. */
-export function hydrateLinkPreviews(roots) {
+function queueChip(chip) {
+  const url = chip.dataset.linkPreview;
+  const known = previews.get(url);
+  if (known) return apply(chip, known);
+  chip.dataset.previewState = "loading";
+  if (queued.has(url)) return;
+  queued.add(url);
+  waiting.push(url);
+}
+
+/** Long files defer uncached links until they approach the reader viewport. */
+export function hydrateLinkPreviews(roots, viewport) {
   if (!reader) return;
+  let observer;
+  if (viewport) {
+    observer = new IntersectionObserver(
+      (entries, watch) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting || !target.isConnected) continue;
+          watch.unobserve(target);
+          queueChip(target);
+        }
+        pump();
+      },
+      { root: viewport, rootMargin: "160px 0px" }
+    );
+  }
   for (const root of roots) {
     if (!root?.querySelectorAll) continue;
     for (const chip of root.querySelectorAll("a.link-chip[data-link-preview]:not([data-preview-state])")) {
-      const url = chip.dataset.linkPreview;
-      const known = previews.get(url);
-      if (known) {
-        apply(chip, known);
-        continue;
-      }
-      chip.dataset.previewState = "loading";
-      if (queued.has(url)) continue;
-      queued.add(url);
-      waiting.push(url);
+      if (observer && !previews.has(chip.dataset.linkPreview)) observer.observe(chip);
+      else queueChip(chip);
     }
   }
   pump();
+  return observer;
 }

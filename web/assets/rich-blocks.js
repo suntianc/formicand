@@ -434,7 +434,7 @@ export function fileChip({ path, line }, { openable = false, label, link, title:
  * address until the page's own title has been read. What was read is kept
  * in `link-previews.js`, so a re-render shows it at once.
  */
-export function linkChip(url, labelHtml) {
+export function linkChip(url, labelHtml, { siteOnly = false } = {}) {
   let parsed;
   try {
     parsed = new URL(url);
@@ -443,14 +443,17 @@ export function linkChip(url, labelHtml) {
     return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${labelHtml ?? esc(url)}</a>`;
   }
   const host = parsed.hostname.replace(/^www\./, "");
-  const preview = linkPreview(url);
+  // A file can contain private paths and query strings. Use only the site's
+  // root for its icon and never substitute the home page title for a link.
+  const previewUrl = siteOnly ? parsed.origin + "/" : url;
+  const preview = linkPreview(previewUrl);
   const address = `${host}${parsed.pathname === "/" ? "" : parsed.pathname}${parsed.search}`;
-  const title = labelHtml ?? (preview?.title ? esc(preview.title) : undefined);
+  const title = labelHtml ?? (!siteOnly && preview?.title ? esc(preview.title) : undefined);
   const mark = preview?.icon
     ? `<img class="link-chip-favicon" src="${esc(preview.icon)}" alt="" width="14" height="14" decoding="async" />`
     : icon("globe", "link-chip-globe");
-  return `<a class="link-chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-link-preview="${esc(url)}"${
-    labelHtml === undefined ? " data-link-bare" : ""
+  return `<a class="link-chip" href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-link-preview="${esc(previewUrl)}"${
+    labelHtml === undefined && !siteOnly ? " data-link-bare" : ""
   } title="${esc(url)}"><span class="link-chip-mark">${mark}</span><span class="link-chip-title">${
     title ?? esc(address)
   }</span>${title ? `<span class="link-chip-host">${esc(host)}</span>` : ""}${icon("arrow-up-right", "link-chip-out")}</a>`;

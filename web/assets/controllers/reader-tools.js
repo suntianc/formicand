@@ -3,6 +3,7 @@ import { historyScrollAnchor } from "./conversation-pages.js";
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { fileIcon } from "../ui/file-icons.js";
+import { hydrateLinkPreviews } from "../link-previews.js";
 import { fileLanguage, previewLabel } from "./artifact-preview-content.js";
 import { previewTable } from "./preview-table.js";
 import { mountStaticPage } from "./preview-html.js";
@@ -28,6 +29,7 @@ export function createReaderTools({
   const layout = $(".app-layout");
   let current,
     diagramObserver,
+    linkObserver,
     full = false;
   const search = createReaderSearch((page) => {
     if (!current) return;
@@ -210,6 +212,8 @@ export function createReaderTools({
   }
 
   function leave(changing = false) {
+    linkObserver?.disconnect();
+    linkObserver = undefined;
     diagramObserver?.disconnect();
     diagramObserver = undefined;
     positions.leave();
@@ -227,6 +231,8 @@ export function createReaderTools({
     const content = drawer.querySelector(".drawer-content");
     const button = drawer.querySelector("[data-reader-full]");
     button.setAttribute("aria-pressed", String(full));
+    const article = content.querySelector(".artifact-markdown");
+    if (article) linkObserver = hydrateLinkPreviews([article], content);
     const frame = content.querySelector(".reader-html");
     const image = content.querySelector(".artifact-image img");
     if (image) {

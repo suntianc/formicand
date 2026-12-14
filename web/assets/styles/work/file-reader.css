@@ -282,6 +282,24 @@ html[data-theme] #artifact-drawer .artifact-drawer-head {
   > :not(.reader-html, .drawer-pdf-pager, .artifact-preview-note, .artifact-image, .drawer-pdf-page) {
   zoom: var(--read-scale, 1);
 }
+/* Keep source line numbers and indentation when a paragraph wraps. */
+.artifact-code-wrap.is-prose,
+.artifact-code-wrap.is-prose .code-editor {
+  min-width: 0;
+}
+.artifact-code-wrap.is-prose .code-line,
+.drawer-lines.is-prose .drawer-file-line {
+  align-items: baseline;
+}
+.artifact-code-wrap.is-prose .code-line code,
+.drawer-lines.is-prose .drawer-file-line code {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font: var(--ui-font-size)/1.72 var(--ui-text-font);
+  font-size-adjust: none;
+}
 #artifact-drawer .drawer-content:has(> .reader-html) {
   display: flex;
   flex-direction: column;

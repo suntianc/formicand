@@ -47,7 +47,9 @@ const BARE_DRIVE_PATH =
 /**
  * Options: `resolveLocalLink(path)` maps an absolute link to a registered
  * artifact; `resolveFile(path)` says whether a file reference can open a
- * preview, which makes its chip a button.
+ * preview, which makes its chip a button. With `linkify: "sites"`, file
+ * previews recognize bare web URLs and only look up each site's icon.
+ * `linkify: true` also recognizes local paths and looks up page titles.
  */
 export function renderMarkdown(source, options = {}) {
   // Input cannot forge the internal fragment sentinels.
@@ -265,6 +267,7 @@ const REFERENCE_CHIP = /^<(?:a|span|button)(?: type="button")? class="(?:link|fi
 
 function inlineMarkdown(value, options, onReference) {
   const fragments = [];
+  const webLink = (url, label) => linkChip(url, label, { siteOnly: options.linkify === "sites" });
   const protect = (html) => {
     const token = `\u0000${fragments.length}\u0000`;
     fragments.push(html);
@@ -301,7 +304,7 @@ function inlineMarkdown(value, options, onReference) {
       // eslint-disable-next-line no-control-regex -- 链接目标含控制字符时按普通文本显示。
       if (/[\x00-\x1f\x7f]/.test(url)) return protect(esc(match));
       if (/^https?:\/\//i.test(url) && !match.startsWith("!"))
-        return protect(linkChip(url, inlineMarkdown(label, { ...options, linkify: false })));
+        return protect(webLink(url, inlineMarkdown(label, { ...options, linkify: false })));
       if (/^https?:\/\//i.test(url))
         return protect(
           `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${inlineMarkdown(label, { ...options, linkify: false })}</a>`
@@ -363,8 +366,10 @@ function inlineMarkdown(value, options, onReference) {
       } catch {
         return match;
       }
-      return protect(linkChip(url)) + match.slice(url.length);
+      return protect(webLink(url)) + match.slice(url.length);
     });
+  }
+  if (options.linkify === true) {
     // A long path in prose reads as its file name; hovering shows the whole path.
     const bareFile = (match, lead, fileScheme, rawPath, hashLine, colonLine) => {
       const localPath = localFilePath(rawPath);

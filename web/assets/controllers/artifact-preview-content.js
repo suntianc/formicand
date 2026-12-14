@@ -139,7 +139,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
     if (content?.kind !== "text") return drawerState(ui("读不到这个文件"));
     // A final newline ends the last line; it does not start another.
     const lines = content.content.replace(/\n$/, "").split("\n");
-    return `<div class="drawer-lines">${renderLinePage(
+    return `<div class="drawer-lines${fileLanguage(content.path) === "Plain text" ? " is-prose" : ""}">${renderLinePage(
       lines,
       (line, index) =>
         `<div class="drawer-file-line" data-preview-line="${index + 1}"><span class="drawer-line-number">${index + 1}</span><code>${esc(line) || " "}</code></div>`
@@ -222,7 +222,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
       return `<div class="artifact-preview-note">${ui("表格格式有误，已显示源码")}</div><div class="artifact-code-wrap">${renderCodeEditor(text, path)}</div>`;
     }
     if (language === "Markdown")
-      return `<article class="artifact-markdown markdown-body">${renderMarkdown(text)}</article>`;
+      return `<article class="artifact-markdown markdown-body">${renderMarkdown(text, { linkify: "sites" })}</article>`;
     let normalized = text;
     if (language === "JSON") {
       try {
@@ -232,7 +232,7 @@ export function createArtifactPreviewContent({ getLinePage, projectKey, selected
         /* keep malformed JSON readable */
       }
     }
-    return `<div class="artifact-code-wrap">${renderCodeEditor(normalized, path)}</div>`;
+    return `<div class="artifact-code-wrap${language === "Plain text" ? " is-prose" : ""}">${renderCodeEditor(normalized, path)}</div>`;
   }
 
   function renderCodeEditor(content, path) {

@@ -1,6 +1,7 @@
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fixtureRequest, test, expect } from "./renderer-test.js";
+import { renderedFonts } from "./font-helper.js";
 import { startConfiguredDashboard } from "../test/dashboard-fixture.mjs";
 import {
   configureMerge,
@@ -32,6 +33,118 @@ async function withReader(page, run) {
     await dashboard.stop();
   }
 }
+
+test("TXT 正文使用阅读字体并按栏宽折行，日志和代码保持等宽", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    const text = "Formicand 正文  ".repeat(24);
+    await seed("说明.TXT", text + "\n\n  保留缩进");
+    await seed("运行.log", text);
+    await seed("示例.js", "// " + text);
+    await start();
+    await page.locator("#files-pane-toggle").click();
+    const line = "#artifact-drawer .code-line code";
+    await drawer.locator('[data-artifact="说明.TXT"]').click();
+    expect(await renderedFonts(page, line)).toEqual(
+      expect.arrayContaining(["FormicandText-Regular", "FormicandHanSC-Regular"])
+    );
+    await expect(drawer.locator(".code-line")).toHaveCount(3);
+    expect(await page.locator(line).first().textContent()).toBe(text);
+    expect(await page.locator(line).last().textContent()).toBe("  保留缩进");
+    await drawer.locator('[data-read-zoom="10"]').click();
+    const column = drawer.locator(".drawer-content");
+    expect(await column.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    for (const file of ["运行.log", "示例.js"]) {
+      await drawer.locator("[data-reader-files]").click();
+      await drawer.locator(`[data-artifact="${file}"]`).click();
+      expect(await renderedFonts(page, line)).toContain("FormicandMono-Regular");
+    }
+  });
+});
+
+test("HTML 默认加载本地阅读字体，保留网页定义的字体和源码等宽字体", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    await seed("报告.html", "<p>Formicand 正文</p><b>Bold 强调</b><p style='font-family:serif'>原样式</p>");
+    await seed("指定.htm", "<style>html{font-family:monospace}</style><p>保留根样式</p>");
+    await seed("繁體.htm", "<html lang='zh-Hant'><body><p>Reader 繁體中文</p></body></html>");
+    await start();
+    await page.locator("#files-pane-toggle").click();
+    await drawer.locator('[data-artifact="报告.html"]').click();
+    const frame = "#artifact-drawer iframe.reader-html";
+    expect(await renderedFonts(page, "p", frame)).toEqual(
+      expect.arrayContaining(["FormicandText-Regular", "FormicandHanSC-Regular"])
+    );
+    expect(await renderedFonts(page, "b", frame)).toEqual(
+      expect.arrayContaining(["FormicandText-SemiBold", "FormicandHanSC-SemiBold"])
+    );
+    const doc = page.frameLocator(frame);
+    await expect(doc.locator("p").last()).toHaveCSS("font-family", "serif");
+    await drawer.locator('[data-read-mode="source"]').click();
+    expect(await renderedFonts(page, "#artifact-drawer .code-line code")).toContain("FormicandMono-Regular");
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-artifact="指定.htm"]').click();
+    await expect(doc.locator("p")).toHaveCSS("font-family", "monospace");
+    await drawer.locator("[data-reader-files]").click();
+    await drawer.locator('[data-artifact="繁體.htm"]').click();
+    expect(await renderedFonts(page, "p", frame)).toContain("FormicandHanTC-Regular");
+  });
+});
+
+test("Markdown 行内链接按站点加载图标，保留原链接和标题，失败时显示地球", async ({ page }) => {
+  await withReader(page, async ({ seed, start, drawer }) => {
+    const requests = [];
+    const release = Promise.withResolvers();
+    const site = "https://source.example";
+    const first = site + "/guide?edition=1#part";
+    const logo =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"><circle cx="7" cy="7" r="6"/></svg>';
+    await page.route("**/api/link-preview**", async (route) => {
+      const url = new URL(route.request().url()).searchParams.get("url");
+      requests.push(url);
+      await release.promise;
+      if (url.includes("missing.example")) return route.fulfill({ status: 404, json: {} });
+      if (url.includes("broken.example"))
+        return route.fulfill({ json: { url, icon: "data:image/png;base64,YWJj" } });
+      await route.fulfill({
+        json: { url, icon: "data:image/svg+xml," + encodeURIComponent(logo), title: "站点首页" }
+      });
+    });
+    await seed(
+      "参考.md",
+      `- 见 [使用说明](${first}) 和 [示例](${site}/sample)。\n\n[备用](https://missing.example/a)\n\n访问 ${site}/plain 。\n\n` +
+        "段落\n\n".repeat(80) +
+        "[末尾](https://broken.example/file)"
+    );
+    await start();
+    await page.locator("#files-pane-toggle").click();
+    await drawer.locator('[data-artifact="参考.md"]').click();
+    const article = drawer.locator(".artifact-markdown");
+    const link = article.locator("li a").first();
+    const host = link.locator(".link-chip-host");
+    await expect(link).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await link.boundingBox();
+    release.resolve();
+    await expect(article.locator(".link-chip-favicon")).toHaveCount(3, { timeout: 3500 });
+    await expect.poll(() => link.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(link).toHaveAttribute("href", first);
+    await expect(link.locator(".link-chip-title")).toHaveText("使用说明");
+    await expect(article.getByText("source.example/plain")).toBeVisible();
+    await expect(article.getByRole("link", { name: /备用/ }).locator(".link-chip-globe")).toBeVisible();
+    await expect(host).toBeHidden();
+    await link.hover();
+    await expect(host).toBeInViewport();
+    expect(await link.boundingBox()).toEqual(before);
+    await drawer.locator('[data-read-mode="source"]').click();
+    await drawer.locator('[data-read-mode="preview"]').click();
+    await expect(article.locator(".link-chip-favicon")).toHaveCount(3);
+    expect(requests.sort()).toEqual(["https://missing.example/", site + "/"]);
+    const last = article.getByRole("link", { name: /末尾/ });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toHaveAttribute("data-preview-state", "done");
+    await expect(last.locator(".link-chip-globe")).toBeVisible();
+    expect(requests.at(-1)).toBe("https://broken.example/");
+  });
+});
 
 test("静态网页与对话并排，源码和放大阅读可往返", async ({ page }) => {
   await withReader(page, async ({ seed, start, drawer }) => {
