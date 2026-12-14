@@ -1,0 +1,56 @@
+{
+  "state": { "picked": ["屏幕录制 11-03.mov", "Docker.dmg"] },
+  "computed": {
+    "freed": "(indexof(picked, '屏幕录制 11-03.mov') >= 0 ? 4.2 : 0) + (indexof(picked, 'Docker.dmg') >= 0 ? 2.8 : 0) + (indexof(picked, '照片备份-旧.zip') >= 0 ? 1.6 : 0) + (indexof(picked, 'ubuntu-24.04.iso') >= 0 ? 5.1 : 0)",
+    "count": "length(picked)"
+  },
+  "body": [
+    {
+      "type": "card",
+      "title": "清理下载文件夹",
+      "children": [
+        {
+          "type": "row",
+          "children": [
+            { "type": "metric", "label": "可释放", "value": "freed", "format": ".1f", "unit": "GB" },
+            { "type": "metric", "label": "已选", "value": "count", "unit": "个文件" }
+          ]
+        },
+        {
+          "type": "checklist",
+          "bind": "picked",
+          "items": [
+            { "label": "屏幕录制 11-03.mov · 4.2 GB", "value": "屏幕录制 11-03.mov" },
+            { "label": "Docker.dmg · 2.8 GB", "value": "Docker.dmg" },
+            { "label": "照片备份-旧.zip · 1.6 GB", "value": "照片备份-旧.zip" },
+            { "label": "ubuntu-24.04.iso · 5.1 GB", "value": "ubuntu-24.04.iso" }
+          ]
+        },
+        {
+          "type": "notice",
+          "tone": "danger",
+          "title": "会移到废纸篓",
+          "text": "30 天内可以从废纸篓恢复，之后自动删除。"
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "移到废纸篓",
+              "style": "danger",
+              "send": "把选中的 {{count}} 个文件移到废纸篓：{{join(picked, '、')}}。"
+            },
+            {
+              "type": "button",
+              "label": "全选",
+              "set": {
+                "picked": "['屏幕录制 11-03.mov', 'Docker.dmg', '照片备份-旧.zip', 'ubuntu-24.04.iso']"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

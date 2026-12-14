@@ -170,8 +170,8 @@ export function chartConfig(palette) {
       gridColor: palette.grid,
       labelColor: palette.muted,
       titleColor: palette.muted,
-      labelFontSize: 11,
-      titleFontSize: 11,
+      labelFontSize: 12,
+      titleFontSize: 12,
       titleFontWeight: 400,
       labelPadding: 6,
       titlePadding: 8,
@@ -187,7 +187,7 @@ export function chartConfig(palette) {
       direction: "horizontal",
       title: null,
       labelColor: palette.muted,
-      labelFontSize: 11,
+      labelFontSize: 12,
       symbolType: "circle",
       symbolSize: 60,
       columnPadding: 14,
@@ -195,7 +195,7 @@ export function chartConfig(palette) {
       offset: 10
     },
     header: { labelColor: palette.muted, titleColor: palette.muted },
-    title: { color: palette.text, fontSize: 13, fontWeight: 500, anchor: "start", offset: 10 },
+    title: { color: palette.text, fontSize: 14, fontWeight: 600, anchor: "start", offset: 10 },
     range: { category: palette.series, ramp: { scheme: "blues" }, heatmap: { scheme: "blues" } },
     mark: { color: palette.series[0], tooltip: { content: "data" } },
     line: { strokeWidth: 2, strokeCap: "round", strokeJoin: "round", interpolate: "monotone" },
@@ -204,7 +204,7 @@ export function chartConfig(palette) {
     bar: { cornerRadiusEnd: 4, discreteBandSize: { band: 0.6 } },
     arc: { stroke: palette.block, strokeWidth: 2 },
     rect: { cornerRadius: 3 },
-    text: { color: palette.text, fontSize: 11 },
+    text: { color: palette.text, fontSize: 12 },
     rule: { color: palette.rule, strokeDash: [4, 4] }
   };
 }

@@ -1,0 +1,92 @@
+{
+  "state": { "show": "steps" },
+  "body": [
+    {
+      "type": "card",
+      "title": "本周身体数据",
+      "children": [
+        {
+          "type": "grid",
+          "columns": 4,
+          "children": [
+            {
+              "type": "metric",
+              "label": "日均步数",
+              "value": "8642",
+              "format": ",d",
+              "delta": "+12%",
+              "deltaTone": "ok"
+            },
+            {
+              "type": "metric",
+              "label": "平均睡眠",
+              "value": "6.8",
+              "unit": "小时",
+              "delta": "-0.4",
+              "deltaTone": "warn"
+            },
+            {
+              "type": "metric",
+              "label": "静息心率",
+              "value": "62",
+              "unit": "bpm",
+              "delta": "-2",
+              "deltaTone": "ok"
+            },
+            {
+              "type": "metric",
+              "label": "运动",
+              "value": "148",
+              "unit": "分钟",
+              "delta": "+35",
+              "deltaTone": "ok"
+            }
+          ]
+        },
+        {
+          "type": "select",
+          "bind": "show",
+          "label": "图表",
+          "style": "segmented",
+          "options": [
+            { "label": "步数", "value": "steps" },
+            { "label": "睡眠", "value": "sleep" }
+          ]
+        },
+        {
+          "type": "chart",
+          "height": 200,
+          "spec": {
+            "data": {
+              "values": [
+                { "day": "周一", "steps": 7420, "sleep": 7.1 },
+                { "day": "周二", "steps": 9105, "sleep": 6.4 },
+                { "day": "周三", "steps": 6230, "sleep": 6.9 },
+                { "day": "周四", "steps": 10480, "sleep": 6.2 },
+                { "day": "周五", "steps": 8890, "sleep": 7.4 },
+                { "day": "周六", "steps": 12360, "sleep": 7.8 },
+                { "day": "周日", "steps": 6010, "sleep": 5.9 }
+              ]
+            },
+            "transform": [{ "calculate": "show == 'steps' ? datum.steps : datum.sleep", "as": "数值" }],
+            "layer": [
+              {
+                "mark": "bar",
+                "encoding": {
+                  "x": { "field": "day", "type": "ordinal", "sort": null, "title": null },
+                  "y": { "field": "数值", "type": "quantitative", "title": null }
+                }
+              },
+              {
+                "mark": { "type": "rule", "color": "muted" },
+                "encoding": {
+                  "y": { "datum": { "expr": "show == 'steps' ? 8000 : 7" }, "type": "quantitative" }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

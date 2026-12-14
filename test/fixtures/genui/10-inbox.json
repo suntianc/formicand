@@ -1,0 +1,95 @@
+{
+  "body": [
+    {
+      "type": "card",
+      "title": "今天的邮件",
+      "children": [
+        {
+          "type": "grid",
+          "columns": 3,
+          "children": [
+            { "type": "metric", "label": "未读", "value": "12" },
+            { "type": "metric", "label": "等你回复", "value": "3", "tone": "warn" },
+            { "type": "metric", "label": "已自动归档", "value": "28", "tone": "muted" }
+          ]
+        },
+        {
+          "type": "tabs",
+          "tabs": [
+            {
+              "label": "等你回复",
+              "children": [
+                {
+                  "type": "list",
+                  "items": [
+                    {
+                      "title": "王敏",
+                      "detail": "Q1 预算表第 3 页的差旅项需要你确认",
+                      "meta": "10:24",
+                      "badge": "今天截止",
+                      "tone": "danger"
+                    },
+                    {
+                      "title": "陈一",
+                      "detail": "周四的评审改到下午 3 点，可以吗？",
+                      "meta": "09:02",
+                      "badge": "待确认",
+                      "tone": "warn"
+                    },
+                    {
+                      "title": "物业服务中心",
+                      "detail": "12 月水电费账单已生成，共 ¥286.40",
+                      "meta": "昨天",
+                      "badge": "账单",
+                      "tone": "info"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "订阅",
+              "children": [
+                {
+                  "type": "list",
+                  "items": [
+                    { "title": "少数派周刊", "detail": "年度效率工具盘点", "meta": "08:30" },
+                    { "title": "GitHub", "detail": "你关注的 3 个仓库有新版本", "meta": "07:15" }
+                  ]
+                }
+              ]
+            },
+            {
+              "label": "通知",
+              "children": [
+                {
+                  "type": "list",
+                  "items": [
+                    {
+                      "title": "招商银行",
+                      "detail": "信用卡本期账单 ¥3,420.00，12/20 到期",
+                      "meta": "昨天",
+                      "badge": "已记入日程",
+                      "tone": "ok"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "children": [
+            {
+              "type": "button",
+              "label": "起草 3 封回复",
+              "send": "帮我给等我回复的 3 封邮件起草回复，先给我看。"
+            },
+            { "type": "button", "label": "订阅和通知标为已读", "send": "把订阅和通知都标为已读。" }
+          ]
+        }
+      ]
+    }
+  ]
+}

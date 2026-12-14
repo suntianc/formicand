@@ -1,8 +1,5 @@
 import { ui } from "../ui/language.js";
 
-export const ICON_CHECK =
-  '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-4.9"/></svg>';
-
 export function element(tag, className) {
   const el = document.createElement(tag);
   if (className) el.className = className;
