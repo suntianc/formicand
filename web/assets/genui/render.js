@@ -87,6 +87,7 @@ function paletteOf(block) {
     rule: token("--genui-rule"),
     block: token("--genui-block"),
     series: [1, 2, 3, 4, 5, 6, 7].map((n) => token(`--genui-series-${n}`)),
+    ramp: [1, 2, 3].map((n) => token(`--genui-ramp-${n}`)),
     named: Object.fromEntries(
       ["ok", "warn", "danger", "info", "muted"].map((name) => [name, token(`--genui-${name}`)])
     )

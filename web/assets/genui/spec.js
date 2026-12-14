@@ -196,7 +196,7 @@ export function chartConfig(palette) {
     },
     header: { labelColor: palette.muted, titleColor: palette.muted },
     title: { color: palette.text, fontSize: 14, fontWeight: 600, anchor: "start", offset: 10 },
-    range: { category: palette.series, ramp: { scheme: "blues" }, heatmap: { scheme: "blues" } },
+    range: { category: palette.series, ramp: palette.ramp, heatmap: palette.ramp },
     mark: { color: palette.series[0], tooltip: { content: "data" } },
     line: { strokeWidth: 2, strokeCap: "round", strokeJoin: "round", interpolate: "monotone" },
     area: { opacity: 0.25, line: { strokeWidth: 2 }, interpolate: "monotone" },
