@@ -75,6 +75,7 @@ export default {
   在访达中显示: "Reveal in Finder",
   在文件夹中显示: "Show in Folder",
   项目里找不到这个文件: "This file is not in the project",
+  找不到这个文件: "File not found",
   "PDF 翻页": "PDF pages",
   "无法预览这个 PDF。": "This PDF can’t be previewed.",
   " 个同名文件": " matching files",

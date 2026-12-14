@@ -3,6 +3,7 @@ import { resolveTaskArtifact } from "../workspace/artifact-store.js";
 import { pathParts, UnsafePath } from "../workspace/contained-path.js";
 import type { ProjectFileIndex } from "../workspace/project-file-index.js";
 import {
+  localAbsolutePath,
   ProjectFileMissing,
   projectFileVersion,
   projectReference,
@@ -42,17 +43,19 @@ async function projectFile(location: TaskLocation, path: string) {
   try {
     return await resolveProjectFile(location.projectDirectory, path);
   } catch (error) {
-    if (error instanceof UnsafePath) throw new HttpError(400, "项目文件路径无效");
+    if (error instanceof UnsafePath) throw new HttpError(400, "文件路径无效");
     if (error instanceof ProjectFileMissing) throw new HttpError(404, error.message, "file_missing");
+    if (["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? ""))
+      throw new HttpError(403, `没有权限读取这个文件：${path}`, "file_forbidden");
     throw error;
   }
 }
 
 /**
- * The files one session can preview: its published artifacts and the files
- * of its project folder (a session without a project reads its own temporary
- * folder). Every path is resolved and contained by its source; the request
- * never names a file on the machine.
+ * The files one session can preview: its published artifacts, the files of
+ * its project folder (a session without a project reads its own temporary
+ * folder), and any regular file on this machine named by its absolute path.
+ * Artifact and project paths are resolved and contained by their source.
  */
 export async function handleTaskFileRequest(
   request: IncomingMessage,
@@ -117,8 +120,13 @@ export async function handleTaskFileRequest(
       sendJson(response, 200, { matches: [reference] });
       return true;
     } catch (error) {
-      // A shortened path or a bare name is looked up in the project's listing.
+      // A shortened path or a bare name is looked up in the project's listing;
+      // a missing absolute path names no other file.
       if (!(error instanceof HttpError) || error.status !== 404) throw error;
+      if (localAbsolutePath(reference)) {
+        sendJson(response, 200, { matches: [] });
+        return true;
+      }
     }
     sendJson(response, 200, {
       matches: await ports.projectFiles.candidates(location.projectDirectory, reference, REFERENCE_MATCHES)

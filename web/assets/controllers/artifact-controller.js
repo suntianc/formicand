@@ -17,7 +17,7 @@ import {
   projectFileUrls
 } from "../artifacts.js";
 import { parseUnifiedDiff } from "../diff-view.js";
-import { isDrivePath, normalizeDrivePath } from "../ui/file-path.js";
+import { isDrivePath, isWindowsHost } from "../ui/file-path.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -292,15 +292,12 @@ export function createArtifactController({
     if (changed) return { kind: "file", path: changed.path };
   }
 
-  /** Registered artifacts already have their own link; other drive paths must name this project. */
+  /**
+   * A file a reply names previews from the project folder, or from anywhere on
+   * this machine by its full path; a drive path names a file only on Windows.
+   */
   function canOpenReference(path) {
-    if (!state.selected) return false;
-    const project = state.detail?.workspaceRoot;
-    if (!isDrivePath(path) || !project) return true;
-    const root = normalizeDrivePath(project).toLowerCase().replace(/\/+$/, "");
-    return normalizeDrivePath(path)
-      .toLowerCase()
-      .startsWith(root + "/");
+    return Boolean(state.selected) && (!isDrivePath(path) || isWindowsHost());
   }
 
   /**
@@ -332,7 +329,10 @@ export function createArtifactController({
     )
       .then(({ matches }) => {
         if (state.selected !== taskId || ticket !== navigation) return;
-        if (!matches?.length) return showToast(ui("项目里找不到这个文件"));
+        if (!matches?.length)
+          return showToast(
+            ui(/^\//.test(reference) || isDrivePath(reference) ? "找不到这个文件" : "项目里找不到这个文件")
+          );
         if (matches.length === 1) {
           if (!inApp || !openWith.openDefault(taskId, { source: "project", path: matches[0] }))
             openProjectFile(matches[0], line);

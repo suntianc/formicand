@@ -154,7 +154,15 @@ test(
       assert.match(source.rawUrl, /project-file\?path=src%2Fhazard%2FHazardQuery\.kt&raw=1$/);
       assert.equal((await (await fixtureFetch(projectUrl("blob.bin"))).json()).previewKind, "download");
       assert.equal((await fixtureFetch(projectUrl("missing.kt"))).status, 404);
-      for (const path of [".git/config", "linked.txt", "../secret.txt", "/etc/passwd"])
+      for (const path of [".git/config", "linked.txt", "../secret.txt"])
+        assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
+      // A full path previews any regular file on this machine, never a folder or a network share.
+      const outside = join(root, "secret.txt");
+      const outsidePreview = await (await fixtureFetch(projectUrl(outside))).json();
+      assert.equal(outsidePreview.content, "outside");
+      assert.equal(await (await fixtureFetch(projectUrl(outside, "&raw=1"))).text(), "outside");
+      assert.equal((await fixtureFetch(projectUrl(join(root, "missing.txt")))).status, 404);
+      for (const path of [root, `//127.0.0.1${outside}`, "\\\\127.0.0.1\\share\\a.txt"])
         assert.equal((await fixtureFetch(projectUrl(path))).status, 400, path);
       const list = `${base}/api/tasks/task/project-files`;
       const rootPage = await (await fixtureFetch(list)).json();
@@ -199,14 +207,20 @@ test(
         await resolved(`file://other-host${pathToFileURL(join(projectDirectory, "src/Other.kt")).pathname}`),
         []
       );
-      assert.deepEqual(await resolved("file:///etc/passwd"), []);
+      assert.deepEqual(await resolved(pathToFileURL(outside).href), [outside]);
       assert.deepEqual(await resolved("hazard/HazardQuery.kt"), ["src/hazard/HazardQuery.kt"]);
       assert.deepEqual(await resolved("HazardQuery.kt"), ["src/hazard/HazardQuery.kt"]);
-      assert.deepEqual(await resolved("/etc/passwd"), []);
+      assert.deepEqual(await resolved(outside), [outside]);
+      // A missing full path is not answered with a same-named project file.
+      assert.deepEqual(await resolved(join(root, "elsewhere", "Other.kt")), []);
       const located = await (
         await fixtureFetch(`${base}/api/tasks/task/file-location?source=project&path=src%2FOther.kt`)
       ).json();
       assert.equal(located.absolutePath, join(await realpath(projectDirectory), "src", "Other.kt"));
+      const outsideLocation = await fixtureFetch(
+        `${base}/api/tasks/task/file-location?source=project&path=${encodeURIComponent(outside)}`
+      );
+      assert.equal((await outsideLocation.json()).absolutePath, outside);
       const artifactLocation = await fixtureFetch(
         `${base}/api/tasks/task/file-location?source=artifact&path=${encodeURIComponent("报告 说明.md")}`
       );

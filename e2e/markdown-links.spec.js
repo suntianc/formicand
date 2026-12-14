@@ -462,9 +462,10 @@ test("file:// project links render as file chips and open the project preview at
     await expect(chip.locator(".file-chip-line")).toHaveText(":2");
     await expect(final.locator("a")).toHaveCount(0);
     await expect(final).toContainText(`[remote](file://other-host${url.pathname})`);
-    await expect(final.locator("span.file-chip").filter({ hasText: "main.cjs" })).toHaveAttribute(
-      "title",
-      wrongDrivePath
+    // A full path outside the project opens too, but a drive path names a file only on Windows.
+    await expect(final.locator(`.file-chip[title="${wrongDrivePath}"]`)).toHaveJSProperty(
+      "tagName",
+      process.platform === "win32" ? "BUTTON" : "SPAN"
     );
 
     await chip.click();
