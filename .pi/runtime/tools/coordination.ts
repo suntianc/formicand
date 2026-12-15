@@ -146,19 +146,18 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "call_subagent",
     label: "Call Subagent",
     description:
-      "Delegate one independently checkable result. Give the goal, scope, inputs and what to return. Avoid duplicate work and edits to the same file. Check the evidence even when the collaborator succeeds. Answer questions promptly with send_subagent_message using callId and questionId. call_subagent returns a callId at once; the item runs in the background and its result arrives later as a callback message.",
+      "Assign one independently checkable result. Returns a callId immediately. The result arrives as a callback.",
     promptSnippet: "Delegate a concrete task",
     promptGuidelines: [
-      "Send independent items together in one turn; use dependsOn only when an item needs an earlier one's result.",
-      "Keep working on what does not depend on the result. When nothing else is left, end your turn: the callback wakes you. Use wait_for_subagents only when you need the result inside this turn.",
-      "Candidate outputFiles stay in the collaborator's directory until you copy what you accept into artifacts/.",
-      "role=reviewer starts its own session for an independent check: hand it the candidate and the evidence to examine, not the Executor's summary."
+      "Delegate independent work together. Avoid duplicate work or concurrent edits to the same file. Use dependsOn only for real dependencies.",
+      "Keep working independently. When only callbacks remain, end the turn so they can wake you. Use wait_for_subagents only if this turn needs the result.",
+      "Answer questions promptly with send_subagent_message using callId and questionId. Check the evidence and copy accepted outputFiles to artifacts/.",
+      "For frozen reviews supply reviewId. The program provides the baseline, candidate, criteria and prior findings. Add only missing context and relevant checks."
     ],
     parameters: Type.Object(
       {
         task: Type.String({
-          description:
-            "A concrete objective for one Subagent with relevant context, scope, constraints and acceptance evidence. A substantial independent end-to-end attempt is valid. The summary returns conclusions, candidate output paths and validation evidence."
+          description: "State the goal, scope, relevant context and how to verify the result."
         }),
         attachments: Type.Optional(
           Type.Array(Type.String(), {
@@ -175,7 +174,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
         role: Type.Optional(
           Type.Union([Type.Literal("executor"), Type.Literal("reviewer")], {
             description:
-              "Which role this work item runs as. executor implements and verifies; reviewer runs an independent session over the result. Omit for executor. The role's connection is read on this host when the item starts."
+              "Use executor (default) to investigate, implement or verify. Use reviewer for independent review of a candidate."
           })
         ),
         dependsOn: Type.Optional(
@@ -288,7 +287,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "send_subagent_message",
     label: "Send Subagent Message",
     description:
-      "Queue a message from Main to a running Subagent, or answer a question a Subagent asked. The message is durable and delivered at a safe turn boundary; it does not interrupt an in-flight model request. Pass questionId to answer a pending question — that Subagent is blocked waiting for it.",
+      "Queue a message from Maestro to a running Subagent, or answer a question a Subagent asked. The message is durable and delivered at a safe turn boundary; it does not interrupt an in-flight model request. Pass questionId to answer a pending question — that Subagent is blocked waiting for it.",
     promptSnippet: "Answer a Subagent's question or send it guidance",
     promptGuidelines: [
       "Use the callId returned by call_subagent.",
@@ -436,7 +435,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "get_subagent_status",
     label: "Get Subagent Status",
     description:
-      "Return a compact structured snapshot of every Subagent in the current Task: task, mode, status, elapsed time, model turns, message count, last tool, last assistant text, pending Main messages, latest lifecycle event, last trace activity, published artifacts and pending callbacks. Use this instead of reading many workspace files when checking progress.",
+      "Return a compact structured snapshot of every Subagent in the current Task: task, mode, status, elapsed time, model turns, message count, last tool, last assistant text, pending Maestro messages, latest lifecycle event, last trace activity, published artifacts and pending callbacks. Use this instead of reading many workspace files when checking progress.",
     promptSnippet: "Check structured progress for all Subagents",
     promptGuidelines: [
       "Use get_subagent_status to check delegated work before deciding whether to wait, send guidance, cancel, retry or summarize.",
@@ -463,7 +462,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
     name: "wait_for_subagents",
     label: "Wait for Subagents",
     description:
-      "Wait for selected or all currently active Subagent calls to reach a terminal state and for their Main callbacks to be durably queued. Use this when the final answer or task completion depends on async work; it prevents Main from finishing while required Subagents are still running.",
+      "Wait for selected or all currently active Subagent calls to reach a terminal state and for their Maestro callbacks to be durably queued. Use this when the final answer or task completion depends on async work; it prevents Maestro from finishing while required Subagents are still running.",
     promptSnippet: "Wait for async Subagent work before finishing",
     promptGuidelines: [
       "Use this only when the result is needed for the current task or before calling finish_task.",
@@ -602,7 +601,7 @@ export function registerCoordinationTools(pi: ExtensionAPI, context: FormicandTo
       if (parked) await clearSleep(context.workspaceRoot, context.taskId).catch(() => {});
       const taskStore = new LocalWorkspaceStore(context.workspaceRoot);
       const summary = String(
-        (params as { summary?: unknown }).summary ?? "Main verified the requested result"
+        (params as { summary?: unknown }).summary ?? "Maestro verified the requested result"
       );
       const task = await taskStore.transitionTask(context.taskId, "completed", {
         runId: context.mainRunId,

@@ -33,7 +33,7 @@ export function mainCapacityCount(value: unknown, label: string, minimum: number
 export function mainCapacitySettings(value: unknown): MainCapacitySettings | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "object" || Array.isArray(value))
-    throw new ProjectDataInvalidError("外部 Main 容量配置须为对象");
+    throw new ProjectDataInvalidError("外部 Maestro 容量配置须为对象");
   const input = value as Record<string, unknown>;
   return {
     resident: mainCapacityCount(input.resident, "常驻配额 resident", 1),

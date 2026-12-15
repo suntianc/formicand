@@ -632,7 +632,7 @@ async function readReviewSiteMarker(path: string): Promise<ReviewSite | undefine
 
 function delegatedPrompt(task: string, pitfalls?: string): string {
   return [
-    `Task from Main: ${task}`,
+    `Task from Maestro: ${task}`,
     ...(pitfalls ? [pitfalls] : []),
     "When done, return the complete conclusion and list the paths of any files you created under deliverables/. Put the evidence in the summary itself; do not narrate progress such as 'working on it', and do not claim actions you did not run."
   ].join("\n");

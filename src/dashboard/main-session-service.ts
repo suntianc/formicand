@@ -227,7 +227,7 @@ export function createMainSessionService(ports: MainSessionServicePorts) {
           const settings = ports.capacity?.settings();
           if (!settings)
             throw new ProjectDataConflictError(
-              "外部 Main 尚未启用：请先在外部服务配置 resident 与 continuation",
+              "外部 Maestro 尚未启用：请先在外部服务配置 resident 与 continuation",
               undefined,
               "main_capacity_unconfigured"
             );

@@ -123,8 +123,8 @@ export function createSettingsNodes({ root, api, nodes, visible }) {
       return `<details data-capacity="${kind}"><summary class="node-capacity-line">${row}${icon("chevron-right")}</summary>${running.map((entry) => `<div class="node-slot-detail"><strong>${esc(entry.projectName || entry.projectId)}</strong><span>${esc(entry.taskId)}</span></div>`).join("")}</details>`;
     };
     return (
-      slot(ui("常驻 Main"), "regular", capacity?.settings?.resident) +
-      slot(ui("接续 Main"), "continuation", capacity?.settings?.continuation)
+      slot(ui("常驻 Maestro"), "regular", capacity?.settings?.resident) +
+      slot(ui("接续 Maestro"), "continuation", capacity?.settings?.continuation)
     );
   }
 

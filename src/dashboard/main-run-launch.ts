@@ -53,7 +53,7 @@ export function createMainRunLauncher({ locateTask, mainSessions, startMainRun }
       location &&
       !location.projectId
     )
-      throw new HttpError(400, "临时会话不属于项目，不能选择 Main 会话");
+      throw new HttpError(400, "临时会话不属于项目，不能选择 Maestro 会话");
     // A session is a continuing conversation: resume its Pi transcript whenever
     // one exists, even if the Task snapshot lost its Run id.
     const resumeSession =

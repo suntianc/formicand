@@ -91,7 +91,7 @@ test(
     const sent = requests();
     assert.equal(sent.length, 2);
     const prompt = system(sent[0]);
-    assert.match(prompt, /^# Formicand Main Agent\n/);
+    assert.match(prompt, /^# Formicand Maestro\n/);
     assert.deepEqual(
       sectionTags(prompt).filter((name) => name !== "available_skills"),
       [...ORDER.slice(0, 2), "project_context", ...ORDER.slice(2)]

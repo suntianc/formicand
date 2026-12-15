@@ -108,7 +108,7 @@ test("'Edit in settings' writes nothing and opens the definition on the Agent pa
     const settings = page.locator('[data-settings-panel="agents"]');
     await expect(settings).toBeVisible();
     await expect(settings.getByLabel("名称")).toHaveValue("db-migrator");
-    await expect(settings.getByLabel("给 Main 的使用说明")).toHaveValue("涉及表结构变更时派给它");
+    await expect(settings.getByLabel("给 Maestro 的使用说明")).toHaveValue("涉及表结构变更时派给它");
     await expect(settings.getByLabel("附加提示词")).toHaveValue("先在临时库演练。");
     await settings.getByRole("button", { name: "保存" }).click();
     await expect(settings.locator("[data-agent-list]")).toContainText("db-migrator");
@@ -131,7 +131,7 @@ test("'Ask Main to write it' starts a conversation with the request ready to fin
     await page.locator("#user-menu-button").click();
     await page.locator('[data-settings-section="agents"]').click();
     await page.locator("[data-agent-directory]").click();
-    await page.getByRole("button", { name: "让 Main 帮我写" }).click();
+    await page.getByRole("button", { name: "让 Maestro 帮我写" }).click();
     await expect(page.locator("#settings-entry")).toBeHidden();
     const input = page.locator("#composer-input");
     await expect(input).toHaveValue("帮我创建一个 Agent：");

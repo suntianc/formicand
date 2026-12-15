@@ -207,7 +207,7 @@ export function createTaskRunControl({
           return { queued: true };
         }
         if (activeRuns.has(taskId) || mainIsAlive(await readHeartbeat(workspaceRoot, taskId)))
-          return { error: "会话由另一个 Main 进程持有，请在该进程中换窗口。" };
+          return { error: "会话由另一个 Maestro 进程持有，请在该进程中换窗口。" };
         const { session } = await currentMainSession(workspaceRoot, taskId);
         if (!session) return { error: "发送第一条消息后可换窗口。" };
         const usage = await readJsonFile<SessionContextUsage | null>(

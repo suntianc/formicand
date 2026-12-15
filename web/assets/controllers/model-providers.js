@@ -151,7 +151,7 @@ export function installModelProviders({
   const roleMenu = createAgentModelMenu({
     currentDraft: () => (roleChoice?.backend === identity() && !panel.hidden ? roleChoice : undefined),
     models: usableModels,
-    modelFallback: () => (roleChoice?.role === "main" ? ui("第一个可用模型") : ui("沿用 Main 的模型")),
+    modelFallback: () => (roleChoice?.role === "main" ? ui("第一个可用模型") : ui("沿用 Maestro 的模型")),
     focusTrigger: () =>
       detail.querySelector(`[data-role-model="${roleChoice?.role}"]`)?.focus({ preventScroll: true }),
     onPick(profileId) {
@@ -675,7 +675,7 @@ export function installModelProviders({
         <h3 class="model-section-title">${ui("上下文与输出")}${info(ui("标「自动」的值来自服务商接口或内置目录；手动修改后以填写的为准。"))}</h3>
         ${numberField("contextWindow", ui("上下文窗口"), model.contextWindow, "contextWindow", "tokens")}
         <div class="model-field-pair">
-          ${numberField("mainMaxTokens", ui("Main 每次输出上限"), model.mainMaxTokens, "maxTokens")}
+          ${numberField("mainMaxTokens", ui("Maestro 每次输出上限"), model.mainMaxTokens, "maxTokens")}
           ${numberField("subagentMaxTokens", ui("子 Agent 每次输出上限"), model.subagentMaxTokens, "maxTokens")}
         </div>
       </section>

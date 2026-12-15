@@ -379,7 +379,7 @@ export function createDevelopmentWorkspaceService({
 
   async function requireCall(taskId: string | undefined, callIdValue: unknown): Promise<WorkItemCallFact> {
     const callId = developmentIdentifier(callIdValue, "工作项 callId");
-    if (!taskId) throw conflict("审查操作须来自一个 Main 会话", "review_task_required");
+    if (!taskId) throw conflict("审查操作须来自一个 Maestro 会话", "review_task_required");
     if (!ports.call) throw conflict("当前服务无法读取工作项身份", "review_call_source_missing");
     const fact = await ports.call(taskId, callId);
     if (!fact) throw conflict(`当前运行没有工作项 ${callId}`, "review_call_unknown");

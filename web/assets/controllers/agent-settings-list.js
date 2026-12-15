@@ -1,7 +1,7 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { agentMark } from "./agent-settings-editor.js";
+import { agentLabel, agentMark } from "./agent-settings-editor.js";
 
 export function renderAgentProjectBar($, { scope, projects: list, projectId, project }) {
   const bar = $("[data-agent-project]");
@@ -61,7 +61,7 @@ export function agentListMarkup(shown, { scope, agents, selected, keyOf, summary
                     : "";
           return `${header}<li><button type="button" class="skill-row${off ? " is-muted" : ""}" data-agent-select="${esc(keyOf(agent))}" aria-current="${keyOf(agent) === selected}">
             ${agentMark(agent)}
-            <span class="skill-row-text"><span class="skill-row-name">${esc(agent.name)}</span><span class="skill-row-desc">${esc(summary(agent))}</span></span>
+            <span class="skill-row-text"><span class="skill-row-name">${esc(agentLabel(agent))}</span><span class="skill-row-desc">${esc(summary(agent))}</span></span>
             ${tag}
           </button></li>`;
         })

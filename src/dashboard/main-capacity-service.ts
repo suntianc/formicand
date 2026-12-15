@@ -392,13 +392,13 @@ export function createMainCapacityService(ports: MainCapacityServicePorts) {
     const running = (kind: string) => state.slots.filter((slot) => slot.kind === kind).length;
     if (next.resident < running("regular"))
       throw new ProjectDataConflictError(
-        `正在运行 ${running("regular")} 个外部常规 Main，不能把 resident 降到 ${next.resident}`,
+        `正在运行 ${running("regular")} 个外部常规 Maestro，不能把 resident 降到 ${next.resident}`,
         undefined,
         "main_capacity_in_use"
       );
     if (next.continuation < running("continuation"))
       throw new ProjectDataConflictError(
-        `正在运行 ${running("continuation")} 个外部接续 Main，不能把 continuation 降到 ${next.continuation}`,
+        `正在运行 ${running("continuation")} 个外部接续 Maestro，不能把 continuation 降到 ${next.continuation}`,
         undefined,
         "main_capacity_in_use"
       );

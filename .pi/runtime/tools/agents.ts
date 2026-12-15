@@ -93,7 +93,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
       const missing = (definition.mcp ?? []).filter((name) => !configured.has(name));
       if (missing.length)
         return {
-          error: `MCP 服务 ${missing.join("、")} 没有配置。只能引用设置 · MCP 里已有的服务，Main 不能新增服务；可请用户先添加。`
+          error: `MCP 服务 ${missing.join("、")} 没有配置。只能引用设置 · MCP 里已有的服务，Maestro 不能新增服务；可请用户先添加。`
         };
     } else {
       const found = params.name ? existing(params.name) : undefined;
@@ -131,7 +131,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
     promptSnippet: "List or propose changes to the user's custom Agents",
     promptGuidelines: [
       "Use manage_agent when the user asks for a reusable Agent or a change to one. Call action=list first to see what exists.",
-      "Draft the whole definition: a short name, a description that tells Main when to delegate to it, permission (write changes code in its own checkout, read examines a copy and answers in text), the tools it needs, skills (omit for all), MCP servers it needs (only configured ones) and extra instructions.",
+      "Draft the whole definition: a short name, a description that tells Maestro when to delegate to it, permission (write changes code in its own checkout, read examines a copy and answers in text), the tools it needs, skills (omit for all), MCP servers it needs (only configured ones) and extra instructions.",
       "If the user answers with changes instead of confirming, revise the definition and call manage_agent again. Nothing was saved."
     ],
     parameters: Type.Object(
@@ -154,7 +154,7 @@ export function registerAgentTools(pi: ExtensionAPI, context: FormicandToolConte
           Type.Object(
             {
               name: Type.String({ description: "Letters, digits and hyphens." }),
-              description: Type.String({ description: "When Main should delegate to this Agent." }),
+              description: Type.String({ description: "When Maestro should delegate to this Agent." }),
               permission: Type.Union([Type.Literal("write"), Type.Literal("read")]),
               model: Type.Optional(Type.String({ description: "Omit to use the role's model." })),
               thinking: Type.Optional(

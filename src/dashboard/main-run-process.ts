@@ -183,7 +183,7 @@ export function createMainRunProcess({
       task.activeRunId !== runId &&
       !submission?.edit
     )
-      throw new RequestInputError("Task already has a running Main session");
+      throw new RequestInputError("Task already has a running Maestro session");
     if (submission?.edit && task.activeRunId !== submission.edit.runId)
       throw new MainMessageEditConflict("原运行已变化，编辑内容仍保留，请刷新后重试。");
     const messageId = readQueuedUserTurn(prompt)?.messageId ?? randomUUID();

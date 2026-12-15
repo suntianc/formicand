@@ -16,6 +16,19 @@ const errors = (value, scope) => {
   return parsed.errors.join("\n");
 };
 
+test("new reviews omit suggestions while earlier and remote records stay readable", () => {
+  const scope = { criteria: ["AC1"] };
+  const suggestion = finding({ blocking: false, basis: undefined });
+  const old = { verdict: "pass", findings: [suggestion] };
+  assert.equal(parseReviewConclusion(old, scope).ok, true);
+  for (const value of [old, { verdict: "changes_requested", findings: [finding(), suggestion] }]) {
+    const submission = parseReviewConclusion(value, scope, "submission");
+    assert.equal(submission.ok, false);
+    assert.match(submission.errors.join(" "), /omit non-blocking/i);
+  }
+  assert.equal(parseReviewConclusion({ verdict: "pass", findings: [] }, scope, "submission").ok, true);
+});
+
 test("a blocking finding cites a criterion of this review or a floor class", () => {
   const scope = { criteria: ["AC1", "AC2"] };
   assert.match(

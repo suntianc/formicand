@@ -3,7 +3,7 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createModal } from "../ui/modal.js";
-import { agentDetailHeader, agentEditorMarkup } from "./agent-settings-editor.js";
+import { agentDetailHeader, agentEditorMarkup, agentLabel } from "./agent-settings-editor.js";
 import { agentListMarkup, renderAgentProjectBar } from "./agent-settings-list.js";
 import { LEVEL_LABELS } from "./model-picker.js";
 import { providerLogo } from "./model-provider-display.js";
@@ -25,6 +25,13 @@ import { createAgentModelMenu } from "./agent-model-menu.js";
 const PAGE_SIZE = 10;
 const NEW = "\0new";
 const LEVELS = ["off", "low", "medium", "high", "xhigh", "max"];
+const ROLE_SUMMARY = { main: "统筹与交付", executor: "执行与验证", reviewer: "独立审查" };
+
+function agentDescription(agent) {
+  const description = agent.definition?.description ?? "";
+  return agent.builtin ? ui(description) : description;
+}
+
 /** What each built-in setting is called in "本项目单独设置了…". */
 const FIELD_LABEL = {
   profileId: "模型",
@@ -77,7 +84,7 @@ export function createAgentSettings({
         <button type="button" role="radio" data-agent-scope-value="project" aria-checked="false">项目</button>
       </div>
       <span class="settings-group-spacer"></span>
-      ${askMain ? `<button class="app-button is-secondary" type="button" data-agent-ask>${icon("sparkles")}<span>${ui("让 Main 帮我写")}</span></button>` : ""}
+      ${askMain ? `<button class="app-button is-secondary" type="button" data-agent-ask>${icon("sparkles")}<span>${ui("让 Maestro 帮我写")}</span></button>` : ""}
       <button class="app-button is-primary skill-add" type="button" data-agent-new>${icon("plus")}<span>新建</span></button>
     </div>
     <p class="agent-intro">定义子助手的权限与可访问范围</p>
@@ -218,8 +225,10 @@ export function createAgentSettings({
           (agent) =>
             agent.source === source &&
             (!query ||
+              agentLabel(agent).toLowerCase().includes(query) ||
               agent.name.toLowerCase().includes(query) ||
-              (agent.definition?.description ?? "").toLowerCase().includes(query))
+              (agent.builtin && summary(agent).toLowerCase().includes(query)) ||
+              agentDescription(agent).toLowerCase().includes(query))
         )
         .map((agent) => ({ agent, group: { source, title } }))
     );
@@ -237,8 +246,7 @@ export function createAgentSettings({
         ? ui`本项目单独设置了${fields.map((field) => ui(FIELD_LABEL[field])).join(ui("、"))}`
         : ui("跟随全局");
     }
-    // A built-in's description is the product's own text, so it follows the interface language.
-    return agent.builtin ? ui(definition.description ?? "") : (definition.description ?? "");
+    return agent.builtin ? ui(ROLE_SUMMARY[agent.name]) : agentDescription(agent);
   }
 
   /* ---------------------------------------------------------------- render */
@@ -326,7 +334,7 @@ export function createAgentSettings({
   function modelFallback(draft) {
     if (draft.builtin) {
       if (view.scope === "project") return ui("跟随全局");
-      return draft.name === "main" ? ui("第一个可用模型") : ui("沿用 Main 的模型");
+      return draft.name === "main" ? ui("第一个可用模型") : ui("沿用 Maestro 的模型");
     }
     const role = draft.permission === "read" ? "reviewer" : "executor";
     const name = modelEntry(builtinOf(role)?.builtin?.effective.profileId)?.name;
@@ -405,7 +413,8 @@ export function createAgentSettings({
   function readForm() {
     const form = $("[data-agent-form]");
     if (!form || !view.draft) return;
-    for (const field of form.querySelectorAll("[data-agent-field]"))
+    // Disabled identity fields show localized labels, not the role keys in the draft.
+    for (const field of form.querySelectorAll("[data-agent-field]:enabled"))
       view.draft[field.dataset.agentField] = field.value;
     const permission = form.querySelector("[data-agent-permission]:checked");
     if (permission) view.draft.permission = permission.value;
@@ -617,6 +626,7 @@ export function createAgentSettings({
       view.draft.name = `${agent.name}-copy`;
       delete view.draft.enabled;
       if (agent.builtin) {
+        view.draft.description = agentDescription(agent);
         delete view.draft.builtin;
         view.draft.tools = undefined;
         if (view.draft.mcp === "all") view.draft.mcp = [];

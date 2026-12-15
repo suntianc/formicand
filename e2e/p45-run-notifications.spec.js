@@ -37,7 +37,7 @@ test("switching conversations stays quiet; a Main question and a node reconnect 
       runId: "run-report",
       question: "合入前需要保留旧接口吗？"
     });
-    const question = toast(page, "Main 有问题等你回答");
+    const question = toast(page, "Maestro 有问题等你回答");
     await expect(question).toBeVisible({ timeout: 15_000 });
     await expect(question).toContainText("评分汇总验收");
 

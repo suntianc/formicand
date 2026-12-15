@@ -411,7 +411,7 @@ export function createMcpService(options: McpServiceOptions) {
       await update(async (records) => {
         const record = find(records, name);
         if (revision !== undefined && revisionOf(record) !== revision)
-          throw new HttpError(409, "MCP 服务已变化，请让 Main 重新提出", "proposal_changed");
+          throw new HttpError(409, "MCP 服务已变化，请让 Maestro 重新提出", "proposal_changed");
         await save(records.filter((record) => record.name !== name));
       });
       statuses.delete(name);

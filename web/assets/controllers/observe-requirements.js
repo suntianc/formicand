@@ -272,7 +272,7 @@ export function createObserveRequirements({
     if (!assignment) return requirement?.source?.kind === "internal" ? ui("我") : "";
     if (assignment.kind !== "main") return ui("我");
     const actor = assignment.actorId ?? "";
-    return actor && !actor.startsWith("session:") ? agentDisplayName(actor) : ui("Main");
+    return actor && !actor.startsWith("session:") ? agentDisplayName(actor) : ui("Maestro");
   }
 
   function rows() {

@@ -12,12 +12,12 @@ export function hasHandoff(progress) {
 
 function stepName(step) {
   if (!step.agentIds) return step.meta;
-  return step.agentIds.map((id) => (id === "main" ? "Main" : agentDisplayName(id))).join("、");
+  return step.agentIds.map(agentDisplayName).join("、");
 }
 
 function member(step, taskId) {
   const role = step?.id === "development" ? "Executor" : step?.id === "review" ? "Reviewer" : ui("交付");
-  const name = step ? stepName(step) || role : "Main";
+  const name = step ? stepName(step) || role : agentDisplayName("main");
   const avatar = step ? stepPortraits(step, taskId) : agentAvatar("main", taskId);
   return `<span class="handoff-member">${avatar}<span><strong title="${esc(name)}">${esc(name)}</strong><small>${name === role ? "" : esc(role)}</small></span></span>`;
 }

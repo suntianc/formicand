@@ -20,7 +20,7 @@ const CASES = [
     stage: "development",
     steps: ["done", "current", "pending", "pending", "pending"],
     checks: ["false", "false"],
-    meta: { development: "Main" }
+    meta: { development: "Maestro" }
   },
   {
     phase: "review",

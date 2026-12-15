@@ -61,10 +61,10 @@ test("attention names replies, failed reviews and stale claims without claiming"
     // The Main session and external capacity dialogs and their entries are gone.
     await expect(page.locator("#main-sessions-nav")).toHaveCount(0);
     await expect(page.locator("#main-capacity-nav")).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "Main 会话", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Maestro 会话", exact: true })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "外部容量", exact: true })).toHaveCount(0);
     await expect(page.getByText("外部容量", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Main 会话", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Maestro 会话", exact: true })).toHaveCount(0);
     await attention.getByRole("button", { name: "去回答" }).click();
     await expect(page.locator("#work-entry")).toBeVisible();
   } finally {

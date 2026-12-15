@@ -69,7 +69,7 @@ export function requestErrorMessage(error) {
   if (/\b(408|504|524)\b|timed?\s*out|ETIMEDOUT/i.test(raw))
     return ui("模型服务响应超时，已有内容已保留，可以重试。");
   if (/\b50[023]\b/.test(raw)) return ui("模型服务暂时不可用，请稍后重试。");
-  if (/must be a string without null bytes|Received |Main process exited/.test(raw))
+  if (/must be a string without null bytes|Received |(?:Main|Maestro) process exited/.test(raw))
     return ui("本次运行未能完成，内容已保留，可以重试。");
   return raw.length > 300 ? ui("请求未能完成，原因尚未确定。") : raw;
 }

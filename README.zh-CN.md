@@ -23,7 +23,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-zh-dark.webp">
-    <img src="docs/assets/screenshots/workspace-zh.png" width="100%" alt="Atlas 示例项目中，Main 解释离线搜索的实现，右侧显示独立审查进度、完成标准和文件差异入口">
+    <img src="docs/assets/screenshots/workspace-zh.png" width="100%" alt="Atlas 示例项目中，Maestro 解释离线搜索的实现，右侧显示独立审查进度、完成标准和文件差异入口">
   </picture>
 </p>
 
@@ -56,15 +56,15 @@
 
 ### 第一个任务
 
-只想聊天，连好模型就可以开始。要让 Main 处理文件，在侧栏「项目」旁点 `+`，选「本地目录」添加文件夹，或选「Git 地址」克隆仓库。项目自带的 Agent 和技能可能运行脚本，了解来源后再选择信任。
+只想聊天，连好模型就可以开始。要让 Maestro 处理文件，在侧栏「项目」旁点 `+`，选「本地目录」添加文件夹，或选「Git 地址」克隆仓库。项目自带的 Agent 和技能可能运行脚本，了解来源后再选择信任。
 
-右键项目名，从菜单在访达、文件资源管理器或系统文件管理器中打开项目目录。点项目名旁的 `+` 新建会话。可以先请 Main 帮你熟悉项目。
+右键项目名，从菜单在访达、文件资源管理器或系统文件管理器中打开项目目录。点项目名旁的 `+` 新建会话。可以先请 Maestro 帮你熟悉项目。
 
 > 看看这个项目的根目录，列出入口文件和启动命令，告诉我判断依据。只读，不要修改文件。
 
-点回答中的文件链接就能[边读边聊](#文件预览)。遇到不熟悉的操作，也可以直接问 Main “在 Formicand 里怎么查看改动？”
+点回答中的文件链接就能[边读边聊](#文件预览)。遇到不熟悉的操作，也可以直接问 Maestro “在 Formicand 里怎么查看改动？”
 
-Main 有问题时，点输入框上方的「回答」。你可以先收起选项，照常发消息。Main 会继续做不依赖回答的工作。普通回答发送后有 3 秒可以撤销，选填题可以跳过。创建 Agent 等提案需单独确认，也可以直接拒绝。
+Maestro 有问题时，点输入框上方的「回答」。你可以先收起选项，照常发消息。Maestro 会继续做不依赖回答的工作。普通回答发送后有 3 秒可以撤销，选填题可以跳过。创建 Agent 等提案需单独确认，也可以直接拒绝。
 
 ## 从试改到交付
 
@@ -76,15 +76,15 @@ Main 有问题时，点输入框上方的「回答」。你可以先收起选项
 | 继续调整 | “再支持按城市搜索，比较改动前后的耗时，生成一份 HTML 报告。”     |
 | 确认交付 | “就用这一版。做独立审查，验证通过后合入本地目标分支，先别推送。” |
 
-试改（Direct）默认在独立的 Git 工作树里进行。后续调整沿用这份副本，对话里可以查看从第一次试改开始的累计差异。满意后，Main 会带着现有改动转入正式开发。目标明确时，也可以一开始就要求交付。
+试改（Direct）默认在独立的 Git 工作树里进行。后续调整沿用这份副本，对话里可以查看从第一次试改开始的累计差异。满意后，Maestro 会带着现有改动转入正式开发。目标明确时，也可以一开始就要求交付。
 
 ### 需求进度
 
 打开项目会话右侧的「需求进度」，可以看到 **需求记录 → 开发 → 审查 → 合入 → 交付**。试改期间的变化留在对话里，进入正式开发后再看这五个阶段。
 
-- **开发**时，Main 根据完成标准实现和验证，也可以把工作分给 Executor。
-- **审查**针对完整改动。普通改动可由 Main 自检。触及项目 `AGENTS.md` 指定的路径，或你明确要求独立审查时，由只读的 Reviewer 核对。返修后以最新改动的审查结果为准。
-- **合入**前会结合目标分支再次验证。合入后同步交付记录。要追溯某个文件，可以问 Main “`search.ts` 上次是为哪个需求改的？”
+- **开发**时，Maestro 根据完成标准实现和验证，也可以把工作分给 Executor。
+- **审查**针对完整改动。普通改动可由 Maestro 自检。触及项目 `AGENTS.md` 指定的路径，或你明确要求独立审查时，由只读的 Reviewer 核对。返修后以最新改动的审查结果为准。
+- **合入**前会结合目标分支再次验证。合入后同步交付记录。要追溯某个文件，可以问 Maestro “`search.ts` 上次是为哪个需求改的？”
 
 切到「观测」可以跨项目查看进度、等待回复的问题和运行中的任务。点「需求」查看历次开发与合入记录。
 
@@ -102,11 +102,11 @@ Main 有问题时，点输入框上方的「回答」。你可以先收起选项
 - **阅读和查找**。拖动分隔线调整宽度，双击复位。在阅读区按 `⌘F` 或 `Ctrl+F` 查找文字。切换文件再回来，会恢复阅读位置。窄窗口按 `Esc` 回到对话。
 - **预览和源码**。Markdown、静态 HTML、CSV、TSV 和 Mermaid 可以切换源码。HTML 保留文件内的样式，禁用脚本和外部资源。Markdown 链接显示站点图标。
 - **文档和图片**。可预览图片、PDF、文本、代码、单栏 Word 文档（`.docx`）和只读 Excel 工作表（`.xlsx`）。PowerPoint（`.pptx`）预览提取的文字。Word 和 Excel 文件超过 20 MiB 或无法排版时，可查看提取的文字或下载原件。按住 `⌘` 或 `Ctrl` 点击文件链接可用系统默认应用打开。
-- **附件**。普通拖放、选择或粘贴文件会保存副本。要读取本机原件，在 `+` 菜单选择引用，或按住 `Option` / `Alt` 拖入文件。拖入文件夹仅引用目录清单。Main 每条最多 10 个附件，单个 25 MiB，合计 100 MiB。支持[补丁、笔记本、压缩包、音视频等格式](.pi/skills/formicand-docs/references/workspace-ui.md#可以读哪些附件)。部分格式需在执行端[安装本地解析工具](docs/development.md#附件读取)。
+- **附件**。普通拖放、选择或粘贴文件会保存副本。要读取本机原件，在 `+` 菜单选择引用，或按住 `Option` / `Alt` 拖入文件。拖入文件夹仅引用目录清单。Maestro 每条最多 10 个附件，单个 25 MiB，合计 100 MiB。支持[补丁、笔记本、压缩包、音视频等格式](.pi/skills/formicand-docs/references/workspace-ui.md#可以读哪些附件)。部分格式需在执行端[安装本地解析工具](docs/development.md#附件读取)。
 
 ## Formicand Queen
 
-把 Queen 留在一台常开的电脑上，就能从其他电脑继续同一段对话，沿用它的记忆、模型和工具。比如，让 Queen 根据一份日志绘制延迟曲线，再拖动滑块比较不同预警阈值。
+Queen 是你的常驻个人助手。让它在一台常开的电脑上运行，就能从其他电脑继续同一段对话，沿用它的记忆、模型和工具。比如，让 Queen 根据一份日志绘制延迟曲线，再拖动滑块比较不同预警阈值。
 
 <p align="center">
   <picture>
@@ -158,11 +158,11 @@ curl -fsSL https://raw.githubusercontent.com/suntianc/formicand/main/scripts/age
 <details>
 <summary>角色默认值、技能和 MCP</summary>
 
-未指定模型时，Main 使用首个已启用供应商的首个模型，Executor 和 Reviewer 跟随 Main。新会话会优先沿用最近一次仍可用的手动选择。
+未指定模型时，Maestro 使用首个已启用供应商的首个模型，Executor 和 Reviewer 跟随 Maestro。新会话会优先沿用最近一次仍可用的手动选择。
 
-Main 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默认配有 `domain-modeling`、`codebase-design` 和 `computer-use` 技能，默认不连接 MCP。桌面和浏览器操作工具由 Main 使用。
+Maestro 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默认配有 `domain-modeling`、`codebase-design` 和 `computer-use` 技能，默认不连接 MCP。桌面和浏览器操作工具由 Maestro 使用。
 
-可以直接告诉 Main 或 Queen 要添加或移除的技能和 MCP 服务。在审批卡片里核对来源和操作，密钥填入专用字段。改了技能、MCP、记忆或项目的 AGENTS.md 后，要让工作区当前会话读到新内容，单独发送 `/reload`，从下一轮生效。
+可以直接告诉 Maestro 或 Queen 要添加或移除的技能和 MCP 服务。在审批卡片里核对来源和操作，密钥填入专用字段。改了技能、MCP、记忆或项目的 AGENTS.md 后，要让工作区当前会话读到新内容，单独发送 `/reload`，从下一轮生效。
 
 </details>
 
@@ -183,7 +183,7 @@ Main 默认使用全部技能和已启用的 MCP 服务。内置子 Agent 默认
 
 联网搜索同时问开着的几家搜索服务并合并结果：默认开启不用密钥的 [Exa](https://exa.ai)、[Tavily](https://tavily.com)、[Firecrawl](https://www.firecrawl.dev) 和 [AnySearch](https://www.anysearch.com)，[DeepSeek](https://api-docs.deepseek.com) 填了密钥（或沿用 DeepSeek 模型连接的密钥）才能开。某家当天免费次数用完会休息到世界时零点；填了自己密钥的账户额度用完，一小时后再试。读网页先在本机读，读不到再交给 Firecrawl 等服务。密钥用环境变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY` 指定，`FORMICAND_WEB_SEARCH_SERVICES=exa,tavily` 指定只用哪几家，设 `webSearch.enabled` 为 `false` 或 `FORMICAND_WEB_TOOLS=0` 可关闭。代理配置 `httpProxy`、`httpsProxy`、`noProxy` 分别由 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先覆盖。本机回环地址绕过代理。
 
-外部 Main 名额默认关闭。配置示例 `"mainCapacity": { "resident": 2, "continuation": 1 }` 分别设置常驻和接续名额，每项最多 32，超出后排队。
+外部 Maestro 名额默认关闭。配置示例 `"mainCapacity": { "resident": 2, "continuation": 1 }` 分别设置常驻和接续名额，每项最多 32，超出后排队。
 
 </details>
 
@@ -252,7 +252,7 @@ npm run data -- restore --from ~/backups/project-data.json
 
 ## 内置能力
 
-Main 可以读写文件、执行命令、查看和裁剪图片、检索历史会话、使用用户与项目记忆，并按需加载扩展工具。工作区内的子 Agent 在独立进程中执行任务，可向 Main 提问或与同伴沟通。
+Maestro 可以读写文件、执行命令、查看和裁剪图片、检索历史会话、使用用户与项目记忆，并按需加载扩展工具。工作区内的子 Agent 在独立进程中执行任务，可向 Maestro 提问或与同伴沟通。
 
 ### 浏览器
 
@@ -284,7 +284,7 @@ npm run desktop
 
 ### 架构与工作流
 
-桌面端通过 HTTP 和 SSE 连接本机后端。后端管理会话、队列和任务恢复，Main 协调 Executor 和 Reviewer。Queen 有独立进程和数据目录，与工作区共用模型、工具和会话能力。详见[架构](docs/development.md#架构)和[需求交付流程](docs/development.md#需求交付流程)。
+桌面端通过 HTTP 和 SSE 连接本机后端。后端管理会话、队列和任务恢复，Maestro 协调 Executor 和 Reviewer。Queen 有独立进程和数据目录，与工作区共用模型、工具和会话能力。详见[架构](docs/development.md#架构)和[需求交付流程](docs/development.md#需求交付流程)。
 
 [开发入口](AGENTS.md) · [代码地图](docs/development.md#代码地图) · [测试](docs/testing.md) · [打包和发布](docs/development.md#打包和发布) · [参与贡献](CONTRIBUTING.md)
 

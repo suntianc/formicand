@@ -9,7 +9,7 @@ export default {
   权限与资源: "Permissions and resources",
   "选择服务商，设置不同角色的默认模型": "Choose a provider and set a default model for each role",
   连接第一个模型: "Connect your first model",
-  "配置服务商后，主助手和子助手即可开始工作。": "Connect a provider to use Main and subagents.",
+  "配置服务商后，主助手和子助手即可开始工作。": "Connect a provider to use Maestro and subagents.",
   连接模型服务: "Connect to a model provider",
   默认模型: "Default models",
   内存: "Memory",
@@ -30,8 +30,8 @@ export default {
   没有匹配的供应商: "No matching providers",
   还没有供应商: "No providers yet",
   还没有模型供应商: "No model providers yet",
-  "添加一个供应商并填入 API Key，Main 和子 Agent 才能开始工作。":
-    "Add a provider and its API key so Main and sub-agents can start working.",
+  "添加一个供应商并填入 API Key，Maestro 和子 Agent 才能开始工作。":
+    "Add a provider and its API key so Maestro and sub-agents can start working.",
   其他供应商或自定义地址: "Other providers or a custom address",
   已配置: "Configured",
   "已配置，尚未添加模型": "Configured, no models added yet",
@@ -59,7 +59,7 @@ export default {
   "还没有模型，点「获取模型列表」从服务商读取，或手动添加。":
     "No models yet. Use Fetch models to read them from the provider, or add one manually.",
   "填写 API Key 并保存后即可获取模型列表。": "Enter and save an API key to fetch the model list.",
-  "沿用 Main 的模型": "Same as Main",
+  "沿用 Maestro 的模型": "Same as Maestro",
   " 的模型": " model",
   供应商已保存: "Provider saved",
   "预置供应商会自动填好 API 地址和接口格式，只需填写 API Key；其他兼容 OpenAI 或 Anthropic 接口的服务选「自定义」。":
@@ -134,8 +134,8 @@ export default {
   自带: "Bundled",
   技能: "Skills",
   全局: "Global",
-  "Main 与所有 Agent 共用；同名时项目覆盖全局；从索引移除不改动文件":
-    "Shared by Main and every Agent; a project skill overrides a global one with the same name; removing from the index leaves files untouched",
+  "Maestro 与所有 Agent 共用；同名时项目覆盖全局；从索引移除不改动文件":
+    "Shared by Maestro and every Agent; a project skill overrides a global one with the same name; removing from the index leaves files untouched",
   添加技能: "Add skill",
   搜索技能: "Search skills",
   来源: "Source",
@@ -173,8 +173,8 @@ export default {
   已恢复到索引: "Restored to index",
   已删除: "Deleted",
   操作未完成: "The action did not finish",
-  "Main 和所有 Agent 将查不到它，设置里也不再列出。文件":
-    "Main and every Agent will no longer find it, and settings stop listing it. The files at",
+  "Maestro 和所有 Agent 将查不到它，设置里也不再列出。文件":
+    "Maestro and every Agent will no longer find it, and settings stop listing it. The files at",
   "保持不动，其他工具照常使用；可在「已从索引移除」里恢复。":
     "stay as they are and other tools keep using them; restore it from “Removed from index”.",
   将删除文件夹: "This deletes the folder",
@@ -262,18 +262,21 @@ export default {
   方式: "Type",
   已退出登录: "Signed out",
   将从: "This removes the server from",
-  "中删除这个服务，Main 下一轮起不再连接它；已选用它的 Agent 也将失去它的工具。":
-    "; Main stops connecting to it from its next turn, and Agents that use it lose its tools.",
+  "中删除这个服务，Maestro 下一轮起不再连接它；已选用它的 Agent 也将失去它的工具。":
+    "; Maestro stops connecting to it from its next turn, and Agents that use it lose its tools.",
   "添加 MCP 服务": "Add MCP server",
   没有可添加的了: "Nothing left to add",
   "新建 MCP 服务": "New MCP server",
   指定: "Chosen",
-  "理解需求、拆分与委派，并给出最终结论。":
-    "Understands the request, splits and delegates it, and gives the final answer.",
-  "实现与验证：在隔离现场修改代码、运行检查并交回证据。":
-    "Builds and verifies: changes code in an isolated workspace, runs checks and hands back evidence.",
-  "独立审查：在候选的独立副本里检查，用 submit_review 交回结论与发现。":
-    "Reviews independently: checks a separate copy of the candidate and returns findings with submit_review.",
+  统筹与交付: "Plan and deliver",
+  执行与验证: "Build and verify",
+  独立审查: "Independent review",
+  "理解你的目标，制定方案，协调执行并完成交付。":
+    "Plans the work around your goal, coordinates the team and delivers the result.",
+  "深入调查问题，完成具体工作，验证执行结果。":
+    "Investigates problems, carries out the work and checks the results.",
+  "独立检查改动，找出影响交付的具体问题。":
+    "Reviews changes independently and flags problems that should block delivery.",
   "粘贴 JSON": "Paste JSON",
   "工具名为 mcp__名称__工具": "Tools are named mcp__name__tool",
   一个可执行文件: "One executable",
@@ -313,8 +316,8 @@ export default {
     "Project Agents live in .formicand/agents/ and travel with the project; they replace global ones of the same name",
   "项目技能存在 .formicand/skills/ 和 .agents/skills/，跟着项目走；同名时覆盖全局":
     "Project skills live in .formicand/skills/ and .agents/skills/ and travel with the project; they replace global ones of the same name",
-  "Main 按「使用说明」决定派给谁；同名时项目覆盖全局":
-    "Main picks an Agent by its usage note; a project Agent replaces a global one of the same name",
+  "Maestro 按「使用说明」决定派给谁；同名时项目覆盖全局":
+    "Maestro picks an Agent by its usage note; a project Agent replaces a global one of the same name",
   "新建 Agent": "New Agent",
   "搜索 Agent": "Search Agents",
   "Agent 列表": "Agent list",
@@ -335,7 +338,7 @@ export default {
   引用失效: "Broken reference",
   覆盖全局: "Replaces global",
   "字母、数字和连字符": "Letters, digits and hyphens",
-  "给 Main 的使用说明": "Usage note for Main",
+  "给 Maestro 的使用说明": "Usage note for Maestro",
   权限: "Permission",
   附加提示词: "Extra prompt",
   在隔离现场修改代码: "Changes code in its own checkout",
@@ -351,8 +354,8 @@ export default {
   "，无法撤销。正在运行的工作项不受影响，之后再派给它会报错。":
     " and cannot be undone. Running work is not affected; later delegations to it will fail.",
   可写: "Writable",
-  "信任后，项目自带的 Agent 和技能会交给 Main 和子 Agent 使用，技能里的脚本也可能运行。不信任则全部忽略。":
-    "Once trusted, the project's own Agents and skills go to Main and Subagents, and scripts in the skills may run. If not, all of it is ignored.",
+  "信任后，项目自带的 Agent 和技能会交给 Maestro 和子 Agent 使用，技能里的脚本也可能运行。不信任则全部忽略。":
+    "Once trusted, the project's own Agents and skills go to Maestro and Subagents, and scripts in the skills may run. If not, all of it is ignored.",
   不信任: "Don't trust",
   信任: "Trust",
   "个 Agent": "Agents",
@@ -363,7 +366,7 @@ export default {
   信任项目: "Trust project",
   "已信任此项目，下一轮起生效": "Project trusted; applies from the next turn",
   "帮我创建一个 Agent：": "Create an Agent for me: ",
-  "让 Main 帮我写": "Ask Main to write it",
+  "让 Maestro 帮我写": "Ask Maestro to write it",
   使用说明: "Usage note",
   按权限的默认工具: "Default tools for the permission",
   确认: "Confirm",
@@ -395,8 +398,8 @@ export default {
     'Or write the changes you want, such as "check criterion 2 on Windows too"',
   "确认后验收标准不再改动，要改须再经你确认": "Once confirmed, the criteria change only with your approval",
   "我会在设置里自己修改，这次不要保存": "I'll edit it in settings myself; don't save it this time",
-  "配置供应商并获取模型；Main 和各 Agent 用哪个模型，在「Agent」页里选":
-    "Add providers and fetch their models; choose the model Main and each Agent use on the Agent page",
+  "配置供应商并获取模型；Maestro 和各 Agent 用哪个模型，在「Agent」页里选":
+    "Add providers and fetch their models; choose the model Maestro and each Agent use on the Agent page",
   本项目单独设置了: "Set for this project: ",
   跟随全局: "Follows global",
   MCP: "MCP",
@@ -422,23 +425,23 @@ export default {
   记忆: "Memory",
   用户: "User",
   新建记忆: "New memory",
-  "Main 使用这个项目的记忆": "Main uses this project's memory",
+  "Maestro 使用这个项目的记忆": "Maestro uses this project's memory",
   记忆列表: "Memories",
   记忆读取失败: "Could not read memory",
   还没有记忆: "No memories yet",
   "小写字母、数字和连字符": "Lowercase letters, digits and hyphens",
   类型: "Type",
   一句话说明: "One-line summary",
-  "出现在 Main 每次看到的索引里": "Shown in the index Main reads every turn",
+  "出现在 Maestro 每次看到的索引里": "Shown in the index Maestro reads every turn",
   正文: "Body",
-  "Main 用到时才读": "Main reads it when needed",
+  "Maestro 用到时才读": "Maestro reads it when needed",
   新记忆: "New memory",
-  "只在这个项目里用；关闭后 Main 看不到也写不了":
-    "Used in this project only; when off, Main can neither see nor write it",
-  "跟着你走，所有项目的 Main 都会用到": "Follows you; Main uses it in every project",
-  "删除后 Main 不再记得这一条，无法撤销。": "Main will no longer remember this. This cannot be undone.",
-  "Main 会使用这个项目的记忆": "Main will use this project's memory",
-  "Main 不再使用这个项目的记忆": "Main will no longer use this project's memory",
+  "只在这个项目里用；关闭后 Maestro 看不到也写不了":
+    "Used in this project only; when off, Maestro can neither see nor write it",
+  "跟着你走，所有项目的 Maestro 都会用到": "Follows you; Maestro uses it in every project",
+  "删除后 Maestro 不再记得这一条，无法撤销。": "Maestro will no longer remember this. This cannot be undone.",
+  "Maestro 会使用这个项目的记忆": "Maestro will use this project's memory",
+  "Maestro 不再使用这个项目的记忆": "Maestro will no longer use this project's memory",
   纠正与认可: "Corrections and confirmations",
   项目情况: "Project facts",
   外部资料: "References",

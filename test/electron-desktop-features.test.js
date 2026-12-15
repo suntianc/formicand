@@ -76,7 +76,7 @@ test("failures and new questions are noticed once, like completions", async () =
   assert.deepEqual(
     sent.map(({ title, taskId, completionId }) => [title, taskId, completionId]),
     [
-      ["Main 有问题等你回答", "task-one", "question:t1"],
+      ["Maestro 有问题等你回答", "task-one", "question:t1"],
       ["任务失败", "task-one", "failed:t2"]
     ]
   );

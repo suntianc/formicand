@@ -316,12 +316,8 @@ test(
       /docs\/pitfalls\/README\.md, indexed by trigger/,
       "the Executor's task tells it to read the checkout's pitfalls"
     );
-    assert.match(
-      system,
-      /You run this work item as the Executor/,
-      "the role line is the in-process role line"
-    );
-    assert.match(system, /You can reach Main with ask_main/, "the ask_main guidance reaches the model");
+    assert.match(system, /You are the Executor/, "the role line is the in-process role line");
+    assert.match(system, /Use ask_main.*Ask Maestro/, "the ask_main guidance reaches the model");
     assert.match(system, /send_peer_message/, "the peer-message guidance reaches the model");
     assert.doesNotMatch(system, /submit_review/, "review submission belongs to the Reviewer");
     assert.doesNotMatch(system, /<docs>/, "the harness documentation pointer is not delegated work");
@@ -414,10 +410,10 @@ test(
     );
     assert.match(
       system,
-      /files you create never reach the candidate/,
+      /Files created there do not reach the project or candidate/,
       "the Reviewer is told its changes stay out of the candidate"
     );
-    assert.doesNotMatch(system, /You run this work item as the Executor/);
+    assert.doesNotMatch(system, /You are the Executor/);
   }
 );
 
@@ -474,12 +470,6 @@ test(
             "The new branch returns the old value; the added test passes only because it asserts the old value.",
           blocking: true,
           basis: "AC1"
-        },
-        {
-          title: "README does not mention the flag",
-          location: "README.md",
-          evidence: "The documented flag is not mentioned in the change.",
-          blocking: false
         }
       ]
     };
@@ -507,6 +497,37 @@ test(
       { ...conclusion, report: "Review complete" },
       "Main receives the structured verdict"
     );
+  }
+);
+
+test(
+  "a Reviewer omits a suggestion and submits a clean pass after the tool refuses it",
+  { timeout: 120_000 },
+  async (t) => {
+    const pass = { verdict: "pass", findings: [] };
+    const suggestion = { title: "Alternative name", location: "a.ts:1", evidence: "Style", blocking: false };
+    const { provider, result, callback } = await delegatedCall(t, {
+      role: "reviewer",
+      agentId: "subagent_3",
+      callId: "call-role-suggestion",
+      handle: (_body, requests) => {
+        if (requests.length === 1)
+          return { name: "submit_review", arguments: { verdict: "pass", findings: [suggestion] } };
+        if (requests.length === 2) return { name: "submit_review", arguments: pass };
+        return { text: "Checks passed." };
+      }
+    });
+    const response = (index) =>
+      String(
+        provider.requests[index].messages.findLast((m) => m.role === "tool" || m.role === "toolResult")
+          .content
+      );
+    assert.match(response(1), /blocking|basis|omit non-blocking/i);
+    assert.doesNotMatch(response(1), /"submitted":true/);
+    assert.match(response(2), /"submitted":true/);
+    assert.deepEqual(result.review, pass);
+    assert.equal(callback.payload.status, "succeeded");
+    assert.deepEqual(callback.payload.review.findings, []);
   }
 );
 

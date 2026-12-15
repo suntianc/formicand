@@ -183,11 +183,11 @@ test("all six settings sections and their dialogs read English", async ({ page }
     // The search status and its help text render after the dialog loads.
     await page.locator("[data-search-open]").click();
     const search = page.getByRole("dialog", { name: "Web search", exact: true });
-    await expect(search.locator("[data-search-state]")).toHaveText("Enabled · Exa · Anonymous limits");
-    await search.getByText("Advanced · Optional authentication", { exact: true }).click();
-    await expect(search.locator(".settings-advanced-content")).toContainText(
-      "Exa manages your key's usage and billing."
-    );
+    await expect(page.locator("[data-search-status]")).toHaveText("Exa, Tavily +2");
+    await expect(search.getByRole("switch", { name: "Turn on Exa" })).toBeChecked();
+    await search.getByRole("button", { name: "Set Exa key" }).click();
+    await expect(search.getByLabel("Exa API key")).toBeVisible();
+    await expect(search.getByRole("link", { name: "Get a key" }).first()).toBeVisible();
     await expectEnglish(page, "the web search settings dialog");
     await search.getByRole("button", { name: "Close settings", exact: true }).click();
     await expect(search).toBeHidden();
@@ -271,7 +271,7 @@ test("run controls, the requirement panel and the preview drawer read English", 
 
     await openEnglish(page, dashboard.base, `?task=${encodeURIComponent(records.session.taskId)}`);
     const bar = page.locator("#run-control");
-    await expect(bar.locator("[data-run-label]")).toContainText("Main is");
+    await expect(bar.locator("[data-run-label]")).toContainText("Maestro is");
     await expect(bar.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
     await expect(page.locator("#stop-button")).toHaveAccessibleName("Stop");
     await expectEnglish(page, "a running conversation");

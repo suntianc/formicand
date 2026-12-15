@@ -59,7 +59,8 @@ export default {
   "旧的配对记录改名留作备份，这台设备会生成新的密钥。Queen 上的旧设备需要在那边移除。":
     "The old pairing is kept as a renamed backup and this device makes a new key. Remove the old device on Queen.",
   重置: "Reset",
-  "还没有接入 Queen。": "Queen is not connected.",
+  "Queen 是你的常驻个人助手，换台设备也能接着聊。":
+    "Queen is your personal assistant. Pick up the same conversation on another device.",
   "端到端加密 · 已连接": "End-to-end encrypted · Connected",
   主机地址: "Host address",
   配对时间: "Paired",
@@ -104,7 +105,7 @@ export default {
   连接详情: "Connection details",
   配置模型: "Configure model",
   "Queen 的对话": "Queen conversations",
-  主会话: "Main conversation",
+  主会话: "Primary conversation",
   "连不上 Queen": "Cannot reach Queen",
   "Queen 还没有设置模型": "Queen has no model yet",
   去设置: "Set up",

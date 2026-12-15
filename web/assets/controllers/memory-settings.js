@@ -64,7 +64,7 @@ export function createMemorySettings({
             ${icon("chevrons-up-down")}
             <select data-memory-project-select aria-label="项目"></select>
           </label>
-          <label class="settings-project-trust memory-enabled"><input type="checkbox" data-memory-enabled><span>Main 使用这个项目的记忆</span></label>
+          <label class="settings-project-trust memory-enabled"><input type="checkbox" data-memory-enabled><span>Maestro 使用这个项目的记忆</span></label>
         </div>
         <ul class="skill-list" data-memory-list aria-label="记忆列表"></ul>
       </div>
@@ -216,11 +216,11 @@ export function createMemorySettings({
             .join("")}</select>
         </div>
         <div class="mcp-field">
-          <label for="memory-description">一句话说明</label><small>出现在 Main 每次看到的索引里</small>
+          <label for="memory-description">一句话说明</label><small>出现在 Maestro 每次看到的索引里</small>
           <input id="memory-description" data-memory-field="description" value="${esc(draft.description)}" autocomplete="off" maxlength="150">
         </div>
         <div class="mcp-field">
-          <label for="memory-body">正文</label><small>Main 用到时才读</small>
+          <label for="memory-body">正文</label><small>Maestro 用到时才读</small>
           <textarea id="memory-body" data-memory-field="body" rows="10" maxlength="4000">${esc(draft.body)}</textarea>
         </div>
       </form>`;
@@ -242,7 +242,7 @@ export function createMemorySettings({
   confirmPanel.hidden = true;
   confirmPanel.innerHTML = ui`<section class="modal-card app-dialog" role="dialog" aria-modal="true" aria-labelledby="memory-confirm-title">
       <h2 id="memory-confirm-title" data-memory-confirm-title></h2>
-      <p class="skill-confirm-copy">删除后 Main 不再记得这一条，无法撤销。</p>
+      <p class="skill-confirm-copy">删除后 Maestro 不再记得这一条，无法撤销。</p>
       <div class="modal-actions dialog-actions">
         <button class="app-button is-secondary" type="button" data-memory-confirm-cancel>取消</button>
         <button class="app-button is-danger" type="button" data-memory-confirm-ok>删除</button>
@@ -341,7 +341,9 @@ export function createMemorySettings({
   $("[data-memory-enabled]").addEventListener("change", async (event) => {
     try {
       await post("/api/memory/enabled", { projectId: view.projectId, enabled: event.target.checked });
-      showToast(event.target.checked ? ui("Main 会使用这个项目的记忆") : ui("Main 不再使用这个项目的记忆"));
+      showToast(
+        event.target.checked ? ui("Maestro 会使用这个项目的记忆") : ui("Maestro 不再使用这个项目的记忆")
+      );
       await load();
     } catch (error) {
       showToast(error?.message || ui("操作未完成"));

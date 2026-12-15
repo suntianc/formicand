@@ -1,9 +1,11 @@
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
-import { agentAvatar } from "../agent-names.js";
+import { agentAvatar, ROLE_NAMES } from "../agent-names.js";
 
 const PERMISSION_LABEL = { write: "可写", read: "只读" };
+
+export const agentLabel = (agent) => (agent.builtin ? ROLE_NAMES[agent.name] : agent.name);
 
 export const agentMark = (agent, size = "") => {
   const name = agent?.name || "?";
@@ -113,11 +115,11 @@ export function agentEditorMarkup({
         <div class="agent-definition">
         <div class="mcp-field">
           <label for="agent-name">名称</label><span></span>
-          <input id="agent-name" data-agent-field="name" value="${esc(draft.name)}" autocomplete="off" spellcheck="false"${fixedAttr}>
+          <input id="agent-name" data-agent-field="name" value="${esc(agentLabel(draft))}" autocomplete="off" spellcheck="false"${fixedAttr}>
         </div>
         <div class="mcp-field">
-          <label for="agent-description">${main ? ui("职责") : ui("给 Main 的使用说明")}</label><span></span>
-          <textarea id="agent-description" data-agent-field="description" rows="3"${fixedAttr}>${esc(draft.description)}</textarea>
+          <label for="agent-description">${draft.builtin ? ui("职责") : ui("给 Maestro 的使用说明")}</label><span></span>
+          <textarea id="agent-description" data-agent-field="description" rows="3"${fixedAttr}>${esc(draft.builtin ? ui(draft.description) : draft.description)}</textarea>
         </div>
         ${
           main
@@ -185,7 +187,7 @@ export function agentDetailHeader({ agent, draft, scope, project, locked }) {
   const description = draft?.builtin ? ui(draft.description || "") : draft?.description;
   const head = ui`<div class="skill-detail-head">
         ${agentMark(agent ? { ...agent, definition: draft } : { source: scope, name: draft.name || "?" }, "is-large")}
-        <span class="skill-detail-title"><h2>${esc(agent?.name ?? ui("新建 Agent"))}</h2>${agent && description ? `<span class="agent-summary" title="${esc(description)}">${esc(description)}</span>` : ""}${agent?.displayPath ? `<span class="agent-path" title="${esc(agent.path)}">${esc(agent.displayPath)}</span>` : `<span class="skill-tag has-icon">${icon(sourceIcon)}${esc(sourceLabel)}</span>`}</span>
+        <span class="skill-detail-title"><h2>${esc(agent ? agentLabel(agent) : ui("新建 Agent"))}</h2>${agent && description ? `<span class="agent-summary" title="${esc(description)}">${esc(description)}</span>` : ""}${agent?.displayPath ? `<span class="agent-path" title="${esc(agent.path)}">${esc(agent.displayPath)}</span>` : `<span class="skill-tag has-icon">${icon(sourceIcon)}${esc(sourceLabel)}</span>`}</span>
         <span class="settings-group-spacer"></span>
         ${canToggle ? `<button type="button" class="ui-switch" role="switch" data-agent-enabled aria-checked="${agent.definition.enabled !== false}" aria-label="${esc(ui("启用"))}"></button>` : ""}
         ${agent?.builtin && scope === "project" ? `<button class="app-button is-secondary" type="button" data-agent-reset${overrides.length ? "" : " disabled"}>${icon("rotate-ccw")}<span>${ui("全部跟随全局")}</span></button>` : ""}

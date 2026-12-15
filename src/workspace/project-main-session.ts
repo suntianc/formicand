@@ -412,7 +412,7 @@ export class ProjectMainSessionRepository {
         WHERE s.project_id = ? AND s.session_id = ?`,
       [projectId, sessionId]
     );
-    if (!rows.length) throw new ProjectDataNotFoundError("找不到该 Main 会话");
+    if (!rows.length) throw new ProjectDataNotFoundError("找不到该 Maestro 会话");
     return rows[0];
   }
 }

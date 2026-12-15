@@ -112,7 +112,7 @@ test("a self-check fills the review milestone without assigning an independent R
     progress.steps.map((step) => step.state),
     ["done", "done", "done", "current", "pending"]
   );
-  assert.equal(progress.steps[2].meta, "Main 自检");
+  assert.equal(progress.steps[2].meta, "Maestro 自检");
   assert.deepEqual(
     progress.criteria.map((item) => item.checked),
     [false, false]
@@ -446,7 +446,7 @@ test("development names only its live Executors", () => {
     development: development()
   };
   const label = () => requirementSteps(input)[1].meta;
-  assert.equal(label(), "Main");
+  assert.equal(label(), "Maestro");
   assert.deepEqual(requirementSteps(input)[1].agentIds, ["main"]);
   input.roles = [
     { role: "executor", state: "completed", agentId: "subagent_3" },

@@ -74,7 +74,7 @@ export interface BuiltinView {
 /** Main in the same shape as the delegated built-ins; it is never delegated to. */
 const MAIN_DEFINITION: AgentDefinition = {
   name: "main",
-  description: "理解需求、拆分与委派，并给出最终结论。",
+  description: "理解你的目标，制定方案，协调执行并完成交付。",
   permission: "write",
   prompt: ""
 };
@@ -320,7 +320,7 @@ export function createAgentService(options: AgentServiceOptions) {
           (current &&
             (current.path !== reviewed.path || !isDeepStrictEqual(current.definition, reviewed.previous)))
         )
-          throw new HttpError(409, "Agent 定义或位置已变化，请让 Main 重新提出", "proposal_changed");
+          throw new HttpError(409, "Agent 定义或位置已变化，请让 Maestro 重新提出", "proposal_changed");
       }
       const names = await definitionNames(folder);
       const renamed = previousName !== undefined && previousName !== definition.name;

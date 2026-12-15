@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentAvatar, agentDisplayName } from "../web/assets/agent-names.js";
+import { agentAvatar, agentDisplayName, agentName } from "../web/assets/agent-names.js";
 import {
   AVATAR_PRESETS,
   avatarSources,
   selectedAvatar
 } from "../web/assets/controllers/personal-agent-avatar.js";
+
+test("Maestro keeps the main identity across old snapshots without renaming other agents", () => {
+  assert.equal(agentDisplayName("main"), "Maestro");
+  for (const name of ["Main", "Formicand", "main"])
+    assert.equal(agentName({ agentId: "main", name }), "Maestro");
+  assert.equal(agentName({ __main: true, name: "Main" }), "Maestro");
+  assert.equal(agentName({ agentId: "custom", name: "Main" }), "Main");
+});
 
 test("a genus keeps its portrait within the task and Main keeps the silver core", () => {
   const file = (agentId) => /agents\/(\d+-[a-z]+)\.webp/.exec(agentAvatar(agentId))?.[1];

@@ -74,7 +74,7 @@ export function registerJobsTools(pi: ExtensionAPI, context: FormicandToolContex
     name: "start_job",
     label: "Start Job",
     description:
-      "Run a long command in the background and return immediately. The job gets its own process group and its output is written to a log file, so it survives this turn, a context reset and a Main restart. Use this for work measured in minutes or hours — long builds, test suites, data processing — instead of waiting on bash.",
+      "Run a long command in the background and return immediately. The job gets its own process group and its output is written to a log file, so it survives this turn, a context reset and a Maestro restart. Use this for work measured in minutes or hours — long builds, test suites, data processing — instead of waiting on bash.",
     promptSnippet: "Start a long command in the background",
     promptGuidelines: [
       "Use bash for short commands. Use this when waiting for the command would stop you from reading Subagent results or callbacks.",

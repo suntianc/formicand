@@ -105,7 +105,7 @@ export function mainRunFailure(
     };
   }
   return {
-    error: spawnError?.message ?? `Main process exited with code=${code ?? ""} signal=${signal ?? ""}`,
+    error: spawnError?.message ?? `Maestro process exited with code=${code ?? ""} signal=${signal ?? ""}`,
     failure: { kind: "main_process" }
   };
 }

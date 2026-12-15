@@ -87,12 +87,15 @@ function nameIndex(agentId) {
   return number && Number.isSafeInteger(Number(number)) ? Math.max(0, Number(number) - 1) : hashId(agentId);
 }
 
+/** The API uses stable role IDs. Custom agent names pass through unchanged. */
+export const ROLE_NAMES = { main: "Maestro", executor: "Executor", reviewer: "Reviewer" };
+
 /** A durable ID always has the same name, including in older task snapshots.
  * @param {string} agentId
  * @returns {string}
  */
 export function agentDisplayName(agentId) {
-  if (agentId === "main") return "Formicand";
+  if (agentId === "main") return ROLE_NAMES.main;
   const index = nameIndex(agentId);
   // Letter designations keep names unique once every genus is used.
   let generation = Math.floor(index / genera.length);
@@ -136,7 +139,7 @@ export function agentAvatar(agentId, taskId = "") {
  * @returns {string}
  */
 export function agentName(agent = {}) {
-  if (agent.__main || agent.agentId === "main") return "Formicand";
+  if (agent.__main || agent.agentId === "main") return ROLE_NAMES.main;
   if (/^subagent[_-]\d+$/.test(agent.agentId || "")) return agentDisplayName(agent.agentId);
   return agent.name || (agent.agentId ? agentDisplayName(agent.agentId) : "");
 }

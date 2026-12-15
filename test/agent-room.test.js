@@ -25,7 +25,7 @@ test("agent names remain unique through concurrent delegation, follow-ups and re
       agents.toReversed().map(agentName),
       agents.toReversed().map((agent) => agent.name)
     );
-    assert.equal(agentName({ agentId: "main" }), "Formicand");
+    assert.equal(agentName({ agentId: "main" }), "Maestro");
     assert.equal(agentName({ agentId: "my-monitor", name: "Paper Watcher" }), "Paper Watcher");
   } finally {
     await rm(root, { recursive: true, force: true });

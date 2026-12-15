@@ -1,4 +1,4 @@
-import { agentAvatar, agentDisplayName } from "../agent-names.js";
+import { agentAvatar, agentDisplayName, ROLE_NAMES } from "../agent-names.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
@@ -345,7 +345,7 @@ export function createObserveRunMarkup(subsShown) {
       ) || lanes.find((entry) => entry.endedAt === undefined);
     if (!lane) return "";
     const agent = lane.subs.find((entry) => entry.state === "running");
-    const name = agent ? agent.name || agentDisplayName(agent.agentId) : "Main";
+    const name = agent ? agent.name || agentDisplayName(agent.agentId) : ROLE_NAMES.main;
     const role = agent ? WORK_ROLE_LABEL[agent.workRole] || "Subagent" : ui(lane.stage.label);
     return `<footer class="runs-handoff">
       ${agentAvatar(agent?.agentId ?? "main", lane.task.taskId)}
@@ -372,7 +372,7 @@ export function createObserveRunMarkup(subsShown) {
 </div>${axisMarkup(minutes)}<div class="runs-nodes" style="--tick-count:${minutes === 30 ? 6 : minutes === 120 ? 4 : 5}">${plan.cards
       .map((card) => nodeMarkup(card, plan))
       .join("")}${plan.offline.map((node) => offlineMarkup(node, plan.at)).join("")}${
-      empty ? `<p class="runs-empty">${esc(ui("没有运行中的 Main"))}</p>` : ""
+      empty ? `<p class="runs-empty">${esc(ui("没有运行中的 Maestro"))}</p>` : ""
     }</div>${handoff(plan)}`;
   };
 }

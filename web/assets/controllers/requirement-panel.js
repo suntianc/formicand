@@ -341,7 +341,12 @@ export function createRequirementPanel({
     const executor = roleAgent("executor");
     const reviewer = roleAgent("reviewer");
     const roles = [
-      { id: "main", name: ui("Main"), agent: modelName(), usage: main?.usage?.totalTokens ?? null },
+      {
+        id: "main",
+        name: agentDisplayName("main"),
+        agent: modelName(),
+        usage: main?.usage?.totalTokens ?? null
+      },
       {
         id: "executor",
         agentId: executor.entry?.agentId,

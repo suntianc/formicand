@@ -37,7 +37,7 @@ export type DelegatedModelRole = (typeof DELEGATED_MODEL_ROLES)[number];
 export const DEFAULT_MODEL = "glm-5.3";
 
 const ROLE_LABELS: Record<ModelRoleKey, string> = {
-  main: "Main",
+  main: "Maestro",
   executor: "Executor",
   reviewer: "Reviewer",
   router: "Router"

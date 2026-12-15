@@ -89,8 +89,12 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** Validate one submission or one stored record; every error names the field. */
-export function parseReviewConclusion(value: unknown, scope?: ReviewScope): ReviewValidation {
+/** Only new tool calls require blockers throughout. Old and remote first reviews can carry suggestions. */
+export function parseReviewConclusion(
+  value: unknown,
+  scope?: ReviewScope,
+  source: "record" | "submission" = "record"
+): ReviewValidation {
   const errors: string[] = [];
   if (!value || typeof value !== "object" || Array.isArray(value))
     return { ok: false, errors: ["conclusion must be an object with verdict and findings"] };
@@ -144,7 +148,7 @@ export function parseReviewConclusion(value: unknown, scope?: ReviewScope): Revi
           errors.push(
             `${label}.basis ${basis} is not a criterion of this review${
               scope.criteria.length ? ` (${scope.criteria.join(", ")})` : ""
-            }; a problem no criterion covers blocks only as ${FLOOR_CLASSES.join(", ")}, otherwise set blocking=false`
+            }; a problem no criterion covers blocks only as ${FLOOR_CLASSES.join(", ")}. Omit unrelated suggestions.`
           );
       } else if (rereview && location && !inChangedPaths(location, scope?.changedPaths ?? []))
         errors.push(
@@ -152,6 +156,8 @@ export function parseReviewConclusion(value: unknown, scope?: ReviewScope): Revi
         );
     } else if (rereview)
       errors.push(`${label}: a re-review carries no suggestions; report only blocking findings with a basis`);
+    else if (source === "submission")
+      errors.push(`${label}: omit non-blocking suggestions and report only confirmed blockers`);
     if (errors.length > before) return;
     findings.push({
       title,

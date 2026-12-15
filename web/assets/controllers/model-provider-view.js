@@ -1,3 +1,4 @@
+import { ROLE_NAMES } from "../agent-names.js";
 import { ui } from "../ui/language.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../ui/html.js";
@@ -41,7 +42,6 @@ function emptyProviderMarkup() {
     </div></div>`;
 }
 
-const ROLE_NAMES = { main: "Main", executor: "Executor", reviewer: "Reviewer" };
 function defaultModelRows(snapshot, locked) {
   if (!snapshot?.providers.some((provider) => provider.models.length)) return "";
   const models = snapshot.providers.flatMap((provider) => provider.models);
@@ -52,7 +52,7 @@ function defaultModelRows(snapshot, locked) {
         const entry = snapshot.modelRoles?.roles?.find((item) => item.role === role);
         const current = entry?.host?.profileId;
         const model = models.find((model) => current && model.profileId === current);
-        const fallback = role === "main" ? ui("第一个可用模型") : ui("沿用 Main 的模型");
+        const fallback = role === "main" ? ui("第一个可用模型") : ui("沿用 Maestro 的模型");
         const name = model?.name || model?.id || current || fallback;
         return `<button type="button" class="provider-default" data-role-model="${role}" aria-haspopup="listbox" ${locked || !entry ? "disabled" : ""}>
        <span>${label}</span><span title="${esc(name)}">${esc(name)}</span>${icon("chevron-down")}</button>`;

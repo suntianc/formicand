@@ -108,15 +108,15 @@ export function createRunControl({
   }
 
   const LABELS = {
-    working: () => ui("Main 工作中"),
+    working: () => ui("Maestro 工作中"),
     pausing: () => ui("正在暂停"),
     waiting: (current) =>
       current.agents
-        ? ui`Main 在等子助手 · ${current.agents} 个在工作`
+        ? ui`Maestro 在等子助手 · ${current.agents} 个在工作`
         : current.parked
           ? ui("等待唤醒")
-          : ui("Main 在等子助手"),
-    asking: () => ui("Main 等你回答"),
+          : ui("Maestro 在等子助手"),
+    asking: () => ui("Maestro 等你回答"),
     retrying: () => ui("模型重连中"),
     compacting: () => ui("正在换窗口"),
     // Main paused its Subagents before itself; the line says so by name.

@@ -23,7 +23,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workspace-en-dark.webp">
-    <img src="docs/assets/screenshots/workspace-en.png" width="100%" alt="Main explains offline search in the Atlas sample project. The panel shows the independent reviewer, completion criteria and changed files.">
+    <img src="docs/assets/screenshots/workspace-en.png" width="100%" alt="Maestro explains offline search in the Atlas sample project. The panel shows the independent reviewer, completion criteria and changed files.">
   </picture>
 </p>
 
@@ -58,13 +58,13 @@ Choose a beta build from [GitHub Releases](https://github.com/suntianc/formicand
 
 You can start chatting as soon as you connect a model. To work with files, select `+` next to **Project** in the sidebar. Choose **Local folder** for an existing directory or **Git address** to clone a repository. Project agents and skills can run scripts, so grant trust only if you know their source.
 
-Right-click a project name to open its folder in Finder, File Explorer or your system file manager. Select `+` next to the project name to start a session. A useful first task is to ask Main to show you around.
+Right-click a project name to open its folder in Finder, File Explorer or your system file manager. Select `+` next to the project name to start a session. A useful first task is to ask Maestro to show you around.
 
 > Look through the project root. Find the entry points and startup commands, and show me how you identified them. Leave the files unchanged.
 
-Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Main how to use Formicand, for example, “Where can I see what changed?”
+Select a file in the answer to [read it alongside the conversation](#file-preview). You can also ask Maestro how to use Formicand, for example, “Where can I see what changed?”
 
-When Main asks a question, select **Answer** above the message box. You can collapse the options and keep chatting while Main works on anything independent of your answer. You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an Agent have separate approval and rejection buttons.
+When Maestro asks a question, select **Answer** above the message box. You can collapse the options and keep chatting while Maestro works on anything independent of your answer. You have three seconds to undo a regular answer. You can skip optional questions. Proposals such as creating an Agent have separate approval and rejection buttons.
 
 ## From a draft to delivery
 
@@ -76,15 +76,15 @@ In a Git project, you can try an idea before deciding to merge it. Here’s how 
 | Refine it   | “Add city search, compare response times and generate an HTML report.”                                                    |
 | Deliver it  | “Use this version. Have it reviewed independently, then merge into the local target branch once checks pass. Don’t push.” |
 
-By default, a trial change (Direct) gets its own Git worktree. Follow-ups in that session reuse it, and the conversation shows the cumulative diff. Main can carry the draft into development when you’re ready. You can also ask for delivery from the start.
+By default, a trial change (Direct) gets its own Git worktree. Follow-ups in that session reuse it, and the conversation shows the cumulative diff. Maestro can carry the draft into development when you’re ready. You can also ask for delivery from the start.
 
 ### Requirement progress
 
 Open **Requirement progress** on the right to follow **Recorded → Develop → Review → Merge → Delivery**. A draft stays in the conversation until you take it into development.
 
-- **Development.** Main works against the completion criteria, runs checks and can delegate parts of the work to an Executor.
-- **Review.** Main can check routine changes. A read-only Reviewer examines the full change if you request independent review or it touches paths your project lists for review in `AGENTS.md`. After revisions, the latest review applies.
-- **Merge and delivery.** Formicand checks the change against the target branch before merging and records delivery afterward. To trace a file, ask Main “Which requirement last changed `search.ts`?”
+- **Development.** Maestro works against the completion criteria, runs checks and can delegate parts of the work to an Executor.
+- **Review.** Maestro can check routine changes. A read-only Reviewer examines the full change if you request independent review or it touches paths your project lists for review in `AGENTS.md`. After revisions, the latest review applies.
+- **Merge and delivery.** Formicand checks the change against the target branch before merging and records delivery afterward. To trace a file, ask Maestro “Which requirement last changed `search.ts`?”
 
 Switch to **Observe** to see active tasks and questions waiting for you across projects. Open a requirement to see previous development and merge records.
 
@@ -102,11 +102,11 @@ Open **Files** at the top of a conversation to find attachments, deliverables, p
 - **Read and search.** Drag the divider to resize the reader, or double-click to reset it. Use `⌘F` or `Ctrl+F` to find text. Returning to a file restores your reading position. In narrow windows, press `Esc` to return to the conversation.
 - **Preview and source.** Switch between the rendered view and source for Markdown, static HTML, CSV, TSV and Mermaid. HTML keeps embedded styles and blocks scripts and external resources. Markdown links show site icons.
 - **Documents and images.** Preview images, PDFs, text, code, single-column Word documents (`.docx`) and read-only Excel sheets (`.xlsx`). PowerPoint (`.pptx`) previews show extracted text. Word and Excel files over 20 MiB or those that fail to render fall back to extracted text or a download. Hold `⌘` or `Ctrl` while clicking a file link to open it in the system default app.
-- **Attachments.** Dropping, choosing or pasting a file stores a copy. To reference a live original on this computer, use the `+` menu or hold `Option` or `Alt` while dropping a file. Dropping a folder references its immediate listing. Main accepts up to 10 attachments per message, 25 MiB each and 100 MiB combined. Patches, notebooks, archives and audio or video are supported. Some formats require [local extraction tools](docs/development.md#附件读取) on the computer doing the work.
+- **Attachments.** Dropping, choosing or pasting a file stores a copy. To reference a live original on this computer, use the `+` menu or hold `Option` or `Alt` while dropping a file. Dropping a folder references its immediate listing. Maestro accepts up to 10 attachments per message, 25 MiB each and 100 MiB combined. Patches, notebooks, archives and audio or video are supported. Some formats require [local extraction tools](docs/development.md#附件读取) on the computer doing the work.
 
 ## Formicand Queen
 
-Run Queen on a computer you leave on. Connect from another computer to continue the same conversation with the same memory, models and tools. For example, ask Queen to plot latency from a log, then drag the slider to compare alert thresholds.
+Queen is your personal assistant. Run it on a computer you leave on. Connect from another computer to continue the same conversation with the same memory, models and tools. For example, ask Queen to plot latency from a log, then drag the slider to compare alert thresholds.
 
 <p align="center">
   <picture>
@@ -158,11 +158,11 @@ The workspace supports Chat Completions, Responses and Anthropic Messages. For a
 <details>
 <summary>Role defaults, skills and MCP</summary>
 
-Without a model assignment, Main uses the first model of the first enabled provider. Executor and Reviewer follow Main. New sessions prefer the most recent manual selection if it is still available.
+Without a model assignment, Maestro uses the first model of the first enabled provider. Executor and Reviewer follow Maestro. New sessions prefer the most recent manual selection if it is still available.
 
-Main starts with all skills and enabled MCP services. The built-in subagents start with the `domain-modeling`, `codebase-design` and `computer-use` skills and no MCP services. In the workspace, only Main can operate the browser and desktop.
+Maestro starts with all skills and enabled MCP services. The built-in subagents start with the `domain-modeling`, `codebase-design` and `computer-use` skills and no MCP services. In the workspace, only Maestro can operate the browser and desktop.
 
-Ask Main or Queen to add or remove skills and MCP services. Check the source and action in the approval card, and enter secrets in the dedicated fields. After changing skills, MCP, memory or the project's AGENTS.md, send `/reload` on its own so the current workspace session reads them again from the next turn.
+Ask Maestro or Queen to add or remove skills and MCP services. Check the source and action in the approval card, and enter secrets in the dedicated fields. After changing skills, MCP, memory or the project's AGENTS.md, send `/reload` on its own so the current workspace session reads them again from the next turn.
 
 </details>
 
@@ -183,7 +183,7 @@ The desktop-managed backend uses `~/.formicand/model-config.json` by default. A 
 
 Web search asks every enabled search service at once and merges the results. [Exa](https://exa.ai), [Tavily](https://tavily.com), [Firecrawl](https://www.firecrawl.dev) and [AnySearch](https://www.anysearch.com) need no key and are on by default; [DeepSeek](https://api-docs.deepseek.com) needs its own key or the key of a DeepSeek model connection. A service whose free allowance for the day is spent rests until midnight UTC; one whose own account runs out of credit is tried again an hour later. Pages are read on this computer first and handed to Firecrawl or another service only when that fails. Supply keys with `FORMICAND_EXA_API_KEY`, `FORMICAND_TAVILY_API_KEY`, `FORMICAND_FIRECRAWL_API_KEY`, `FORMICAND_ANYSEARCH_API_KEY` and `FORMICAND_DEEPSEEK_SEARCH_API_KEY`, choose services with `FORMICAND_WEB_SEARCH_SERVICES=exa,tavily`, and set `webSearch.enabled` to `false` or use `FORMICAND_WEB_TOOLS=0` to disable search. The environment variables `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` override `httpProxy`, `httpsProxy` and `noProxy` respectively. Loopback traffic bypasses the proxy.
 
-External Main sessions are disabled by default. For example, `"mainCapacity": { "resident": 2, "continuation": 1 }` reserves two resident slots and one continuation slot. Each pool accepts up to 32 slots. Additional requests queue.
+External Maestro sessions are disabled by default. For example, `"mainCapacity": { "resident": 2, "continuation": 1 }` reserves two resident slots and one continuation slot. Each pool accepts up to 32 slots. Additional requests queue.
 
 </details>
 
@@ -252,10 +252,10 @@ npm run data -- restore --from ~/backups/project-data.json
 
 ## Built-in capabilities
 
-Main can read and edit files, run commands, inspect and crop images, search conversation history, use personal and project memory, and load tools on demand. Subagents run in separate processes and can ask Main or one another questions.
+Maestro can read and edit files, run commands, inspect and crop images, search conversation history, use personal and project memory, and load tools on demand. Subagents run in separate processes and can ask Maestro or one another questions.
 
 - **Browser.** Use isolated Chromium for a fresh session. To work in a signed-in Chrome or Edge profile on macOS or Windows, install the [Formicand extension](https://chromewebstore.google.com/detail/formicand/ehfbjpbijognohneppdfbplkcmceimif). The working tab uses your account, so actions such as sending a message take effect there.
-- **Desktop.** Main can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-on-linux).
+- **Desktop.** Maestro can operate selected windows on macOS 14+ and Windows 10 (build 19041+) or 11 x64. The Linux desktop app includes isolated browsing. Queen can also operate Linux windows with [additional setup](#install-queen-on-linux).
 
 The [built-in capabilities guide](docs/en/README.md#built-in-capabilities) covers [browsers](docs/en/README.md#browser), [native windows and permissions](docs/en/README.md#native-windows), [QuickJS scripts](docs/en/README.md#cua-scripts) and [recovery after interruption](docs/en/README.md#resuming-after-an-interruption).
 
@@ -274,7 +274,7 @@ Update a source installation with `node scripts/update-source.mjs . desktop`. Lo
 
 ### Architecture & Workflow
 
-The desktop client talks to a local backend over HTTP and SSE. The backend manages sessions, queues and recovery. Main coordinates Executors and Reviewers. Queen runs in its own process with a separate data directory. Both apps share code for models, tools and sessions. See [architecture](docs/development.md#架构) and [delivery](docs/development.md#需求交付流程) (Chinese).
+The desktop client talks to a local backend over HTTP and SSE. The backend manages sessions, queues and recovery. Maestro coordinates Executors and Reviewers. Queen runs in its own process with a separate data directory. Both apps share code for models, tools and sessions. See [architecture](docs/development.md#架构) and [delivery](docs/development.md#需求交付流程) (Chinese).
 
 [Developer guide](AGENTS.en.md) · [Contributing](CONTRIBUTING.en.md) · [Code map](docs/development.md#代码地图) · [Testing](docs/testing.md) · [Packaging and releases](docs/development.md#打包和发布)
 

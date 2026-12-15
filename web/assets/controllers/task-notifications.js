@@ -8,7 +8,7 @@ function noticeFor(previous, task) {
     return { id: task.completedAt || previous.activeRunId, title: "任务已完成" };
   if (active && task.status === "failed") return { id: `failed:${task.updatedAt}`, title: "任务失败" };
   if (task.pendingQuestion && !previous.pendingQuestion)
-    return { id: `question:${task.updatedAt}`, title: "Main 有问题等你回答" };
+    return { id: `question:${task.updatedAt}`, title: "Maestro 有问题等你回答" };
   return undefined;
 }
 

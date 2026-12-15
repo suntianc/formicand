@@ -70,7 +70,7 @@ test("settled replies show the Main portrait and time once, keeping thinking and
     const reply = page.locator('.chat-message.main[data-answer-kind="final"]');
     await expect(reply).toHaveCount(1);
     await expect(reply.locator(".markdown-body")).toHaveText("总分是 270 分。");
-    await expect(reply.locator(".reply-author")).toContainText("Main");
+    await expect(reply.locator(".reply-author")).toContainText("Maestro");
     await expect(reply.locator(".reply-author time")).toHaveText(/\d\d:\d\d/);
     await expect
       .poll(() => reply.locator(".reply-author img").evaluate((img) => img.naturalWidth))

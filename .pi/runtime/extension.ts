@@ -22,6 +22,6 @@ export default async function registerFormicandExtension(piApi: ExtensionAPI) {
     await registerSubagentAgent(pi, role);
     return;
   }
-  process.title = "Formicand Main";
+  process.title = "Formicand Maestro";
   return registerMainExtension(pi);
 }

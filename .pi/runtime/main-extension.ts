@@ -308,7 +308,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
         const runtime = await readMainContextState(persistence.paths);
         messages = withMainRuntimeContext(messages, { runtime });
       } catch (error) {
-        ctx.ui.notify(`Main current context refresh failed: ${errorMessage(error)}`, "warning");
+        ctx.ui.notify(`Maestro current context refresh failed: ${errorMessage(error)}`, "warning");
       }
     }
     return { messages };
@@ -370,7 +370,7 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       // Uploads and desktop grants made during a turn apply to its next request.
       await capabilityTools.refresh();
     } catch (error) {
-      ctx.ui.notify(`Main context snapshot failed: ${errorMessage(error)}`, "warning");
+      ctx.ui.notify(`Maestro context snapshot failed: ${errorMessage(error)}`, "warning");
     }
     return {
       messages: messages.map((message) => {

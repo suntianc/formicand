@@ -26,7 +26,7 @@
 ```text
 scripts/                构建、打包、开发启动、测试和文档检查
 src/cli/                桌面后端命令入口
-src/dashboard/          后端：HTTP/SSE、服务装配、Main 进程生命周期、派单
+src/dashboard/          后端：HTTP/SSE、服务装配、Maestro 进程生命周期、派单
 src/runtime/            Pi 进程、上下文、恢复、收件箱、模型连接、配置
 src/kit/                两个应用共用的能力包，不导入任何应用代码；model/ 是模型设置、连接配置、推理档位和模型目录；session/ 是上下文换窗：交接摘要请求、交接页（各应用传入自己的记录）、清旧工具结果和大结果存档，由各自的 Pi 扩展注册；另有按本机挑选命令工具（shell-tools）、找出工具调用里写到某个目录的路径（path-mentions）和拒绝按进程名杀进程（process-kill），两个应用的工具守卫共用；web/ 是联网搜索和读网页（search-services 列出 Exa、Tavily、Firecrawl、AnySearch、DeepSeek 五家，search-settings 是两个应用共用的规则（保存输入的校验、默认开不用密钥的几家、设置页的服务列表），Exa 走 MCP，其余走 rest-search-providers；web-tools 同时问开着的几家、按轮次交错合并并去重，一家先答后其余最多再等 6 秒；额度用完或限流的服务记进 service-rest 的小文件，到期前不再问（不填密钥的免费次数休息到世界时零点，自有账户额度一小时后再试；文件一时读写失败只在本进程记，下次再试文件）；page-reader 先在本机读网页：优先要 Markdown、像浏览器一样请求、按声明的编码解码、每次跳转和解析出的地址都拒绝内网（每一跳自己定走代理还是直连，直连在连接时查地址），用 Defuddle 留正文（page-text，放在单独的线程 page-text-worker 里跑，超时直接停掉；先去掉脚本和样式，最多处理 2MB；分框架的老网页读各个框架），读不到再按 Firecrawl、Tavily 的顺序交给服务；本机或服务读到的正文太短（验证页、登录页、"载入中"）都换下一家，都不行时给最长的那份；最近读过的网页记 15 分钟；结果去掉密钥用 redact），memory/ 是按目录存的记忆文件和索引（Formicand 分用户级和项目级两个目录，personal Agent 只有一个），skills/ 是在给定目录里找技能、写给模型的技能目录和 load_skill，mcp/ 是 MCP 服务条目的格式校验、读写 mcpServers 文件和 {{secret:LABEL}} 密钥占位，replace-file 是先写旁边的文件再整体替换，skill-frontmatter 读技能和记忆文件开头的设置，tool 是工具的通用接口；computer/ 是窗口观察和操作（窗口会话、Mac 和 Windows 驱动、Linux 驱动 linux-driver 经 agent-sh 的 computer-use-linux（MIT，本机自装，不随包）、通用的常驻 MCP 进程客户端 stdio-tool-client、按平台装配驱动、禁止名单，以及 computer_* 工具和分派请求的 computer-requests，请求怎么送达由各应用传入），browser/ 是浏览器扩展接管的接收端、本机通信宿主和下载保存，visual-feedback 把截图交给模型（Formicand 另存进任务目录）；link/ 是设备和 personal Agent 之间的加密连接：noise.ts 用 node:crypto 实现 Noise_IK_25519_AESGCM_SHA256（Electron 没有 ChaCha20 和 BLAKE2b），用 cacophony 公开测试向量核对；local.ts 是 personal Agent 的数据目录（agentHome）和本机通道：数据目录里的 Unix 套接字或 Windows 命名管道（controlAddress），只有同一个用户能打开，Agent 的命令和桌面端都经它向服务发请求；link.ts 在 TCP 上收发带 2 字节长度的消息，握手后复用多条流，每条流走一次 HTTP，http.ts 是设备一侧发请求（回复边到边转，事件流也能用），pairing-code.ts 是配对码的格式和解析（没有地址就是同一台电脑，连 127.0.0.1），client.ts 是设备一侧的配对（等主人允许）和断线后按需重连
 agent/                  personal Agent：常驻服务和 formicand-agent 命令（node dist/agent/cli.js serve|status|pair|devices|chat|update），数据在 ~/.formicand-agent。pair 向运行中的服务要配对码：本机长期 X25519 公钥、5 分钟内有效的一次性口令、本机 Tailscale IPv4 地址（有的软件解析不了 Tailscale 域名；没有 IPv4 时才用机器名）和连接端口，终端里同时画出二维码；在终端里运行时接着等设备请求，问主人是否允许（--wait 在输入不是终端时也等）。link-server.ts 在 127.0.0.1 和本机 Tailscale 地址上监听 47821 端口（FORMICAND_AGENT_LINK_PORT 可改，测试用 0；Tailscale 地址每 30 秒重看一次，只接受本机和 Tailscale 网段的来源）：已配对设备凭密钥直接进；带有效口令的新设备等主人在配对窗口或终端里允许（2 分钟内，同时只等一台，口令用一次就作废），之后记进 devices.json（只存公钥，devices.ts）；其他一律拒绝。设备的请求按 service.ts 的 DEVICE_ROUTES 放行，生成配对码、答复配对请求和大脑工具用的接口只给本机。GET /status 报出接口版本和功能清单（[src/kit/link/api.ts](../src/kit/link/api.ts) 的 AGENT_API、AGENT_FEATURES）：设备的接口有不兼容的改动时 AGENT_API 加一，网页里的 CLIENT_API 跟着改（测试核对两者相等）；加功能只往清单里加。GET /status 和 /update 各接口在版本之间保持格式不变，旧的一方因此总能被告知并升级。POST /devices 只在本机通道上：同一个用户的桌面端带上设备公钥和名字直接登记，不用配对码、不问主人，答复 Agent 公钥和连接端口，同样内容写进数据目录的 local-join.json（功能清单里的 local-join）；GET /devices 列设备和正在等的请求，DELETE /devices/:指纹 移除并立刻断开它的连接，POST /pairing/answer 答复；devices、devices remove <指纹> 命令走这两个接口。profile.ts 存主人在设置里定的头像和自定义提示词（数据目录的 profile.json；GET /profile、PUT /profile，头像是预设名或上传的小图，提示词改了大脑在当前一轮结束后重启读到，功能清单里的 profile）；GET /memory、GET|PUT|DELETE /memory/:名称 让设备查看和编辑大脑的记忆（功能清单里的 memory，大脑下次启动时读到新索引）。update.ts 是自动更新（GET /update、POST /update/check、POST /update/install、PUT /update 开关自动更新），linux-install.ts 是 Linux 装到用户目录（setup、uninstall 命令）
@@ -75,13 +75,13 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 
 | 要改的                     | 先看                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main 的提示词和上下文      | [extension](../.pi/runtime/extension.ts)、`.pi/runtime/` 下的上下文模块                                                                                                                                                                                                                                                                                        |
-| 新增一个 Main 工具         | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                                                                               |
+| Maestro 的提示词和上下文   | [extension](../.pi/runtime/extension.ts)、`.pi/runtime/` 下的上下文模块                                                                                                                                                                                                                                                                                        |
+| 新增一个 Maestro 工具      | 按领域放进 [.pi/runtime/tools/](../.pi/runtime/tools/)，再登记到 [capabilities](../.pi/runtime/tools/capabilities.ts) 的核心工具或某个工具组；跨 Run 恢复见[会话工具选择](../src/runtime/task-tool-selection.ts)                                                                                                                                               |
 | 文件搜索                   | [搜索工具](../.pi/runtime/tools/file-search.ts)、[FFF 索引](../src/runtime/indexed-file-search.ts)、[磁盘搜索](../scripts/file-search.mjs)、[Pi 搜索命令](../scripts/search-tool-adapter.mjs)（macOS 和 Linux 优先用 PATH 中的原生 rg、fd，缺少时安装 Pi 适配脚本）                                                                                            |
 | 派单、子代理角色和工具     | [coordination](../.pi/runtime/tools/coordination.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程结算](../src/runtime/subagent-processes.ts)                                                                                                                                                                                                     |
 | 需求台账、开发、审查、合入 | [project_ledger](../.pi/runtime/tools/project-ledger.ts)、[project_development](../.pi/runtime/tools/project-development.ts)、[Direct 工作树](../src/dashboard/direct-workspace-service.ts)、[项目数据服务](../src/workspace/project-data-service.ts)                                                                                                          |
 | 模型连接和请求重试         | 连接测试 [connection-test](../src/kit/model/connection-test.ts)、后端直连 [role-completion](../src/runtime/role-completion.ts)、[model-profile](../src/kit/model/model-profile.ts)、[main-request-retry](../src/runtime/main-request-retry.ts)、推理档位 [model-levels](../src/kit/model/model-levels.ts)（[models.dev 资料](../src/kit/model/models-dev.ts)） |
-| 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)、模型部分 [model-settings](../src/kit/model/model-settings.ts)、Main 的回合控制 [main-lifecycle](../.pi/runtime/main-lifecycle.ts)                                                                                                                                  |
+| 配置项                     | [config](../src/runtime/config.ts)、[runtime-settings](../src/runtime/runtime-settings.ts)、模型部分 [model-settings](../src/kit/model/model-settings.ts)、Maestro 的回合控制 [main-lifecycle](../.pi/runtime/main-lifecycle.ts)                                                                                                                               |
 | HTTP 接口                  | [routes](../src/dashboard/routes.ts) 和对应的 `*-routes.ts`、`*-service.ts`                                                                                                                                                                                                                                                                                    |
 | 页面                       | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[ui](../web/assets/ui/)                                                                                                                                                                                                                                                                       |
 | 运行指示与动效             | [motion](../web/assets/ui/motion.js)、[CSS 动效](../web/assets/styles/motion.css)、[主题切换](../web/assets/styles/theme-sweep.css)、[时长与缓动](../web/assets/ui.css)                                                                                                                                                                                        |
@@ -92,13 +92,13 @@ e2e/                    渲染器（Chromium）和 Electron 用户流程测试
 | 看图                       | [read-image](../src/tools/read-image.ts)                                                                                                                                                                                                                                                                                                                       |
 | CUA 脚本                   | [cua-script-guest](../src/tools/cua-script-guest.js)                                                                                                                                                                                                                                                                                                           |
 
-Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 [会话装配](../.pi/runtime/main-extension.ts) 连接 [提示词来源](../.pi/runtime/main-prompt-sources.ts)、[分支持久化](../.pi/runtime/main-session-persistence.ts)、[逐轮模型选择](../.pi/runtime/main-turn-model.ts) 与 [工具注册](../.pi/runtime/main-domain-tools.ts)。系统提示词按会话固定，`/reload` 让下一轮重新读设置和 [项目说明文件](../.pi/runtime/project-instructions.ts)（项目及上层目录的 AGENTS.md 或 CLAUDE.md，Pi 只在进程启动时读一次），说明文件变了才改写系统提示词里的那一段。Main 换上下文窗口的每一步（等这一步做完、开始写交接、写好、失败）记进本 Run 的事件账本（`main.window_*`），手动 `/compact`、到上限自动换、请求超长和 Main 自己要求换都一样；页面据此由 [换窗口进度](../web/assets/context-window-progress.js) 在状态行显示「正在换窗口」，在对话末尾画带流光的分隔线，失败时给原因和重试。
+Maestro 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Maestro 的 [会话装配](../.pi/runtime/main-extension.ts) 连接 [提示词来源](../.pi/runtime/main-prompt-sources.ts)、[分支持久化](../.pi/runtime/main-session-persistence.ts)、[逐轮模型选择](../.pi/runtime/main-turn-model.ts) 与 [工具注册](../.pi/runtime/main-domain-tools.ts)。系统提示词按会话固定，`/reload` 让下一轮重新读设置和 [项目说明文件](../.pi/runtime/project-instructions.ts)（项目及上层目录的 AGENTS.md 或 CLAUDE.md，Pi 只在进程启动时读一次），说明文件变了才改写系统提示词里的那一段。Maestro 换上下文窗口的每一步（等这一步做完、开始写交接、写好、失败）记进本 Run 的事件账本（`main.window_*`），手动 `/compact`、到上限自动换、请求超长和 Maestro 自己要求换都一样；页面据此由 [换窗口进度](../web/assets/context-window-progress.js) 在状态行显示「正在换窗口」，在对话末尾画带流光的分隔线，失败时给原因和重试。
 
-[会话模型选择](../src/dashboard/main-launch-choice.ts)在交给常驻 Main、排队或重启进程前生效。任务用 `model` 记录模型名，用 `mainSelection` 保存所选供应商的模型配置 ID 和推理强度，凭据留在执行主机。回答提问、收到回调和恢复运行沿用会话选择。旧会话缺少该字段时，自动恢复会读取上次启动记录和已接收的输入。[输入框](../web/assets/controllers/composer-model.js)优先保留还没发送的选择，刷新后可从任务恢复。手动切换模型时，[上下文用量](../.pi/runtime/session-context.ts)在换窗前就更新为新模型的容量。
+[会话模型选择](../src/dashboard/main-launch-choice.ts)在交给常驻 Maestro、排队或重启进程前生效。任务用 `model` 记录模型名，用 `mainSelection` 保存所选供应商的模型配置 ID 和推理强度，凭据留在执行主机。回答提问、收到回调和恢复运行沿用会话选择。旧会话缺少该字段时，自动恢复会读取上次启动记录和已接收的输入。[输入框](../web/assets/controllers/composer-model.js)优先保留还没发送的选择，刷新后可从任务恢复。手动切换模型时，[上下文用量](../.pi/runtime/session-context.ts)在换窗前就更新为新模型的容量。
 
 [界面主题](../web/assets/formicand.css)用 `--control-fill` 统一输入框和次级按钮，用 `--reply-block-fill` 与 `--reply-code-fill` 区分 [Markdown 回复](../web/assets/styles/reply.css)里的块和行内代码。主应用和 [Queen 独立窗口](../agent/window/window.js)都在 [motion](../web/assets/ui/motion.js) 注册选中背景滑动，模型与 MCP 工具列表可搜索并连续滚动。[复制按钮](../web/assets/ui/copy.js)在原位显示复制结果。
 
-[Agent 头像](../web/assets/agent-names.js)在对话、设置、需求进度、交接和观测页一致。Main 使用银色环形核心，子 Agent 根据任务和代理标识从九个陶瓷角色中分配头像。[Queen 头像](../web/assets/controllers/personal-agent-avatar.js)保留默认橙色核心、上传图片和同一组陶瓷角色，旧版编号只在显示时映射。[收起栏](../web/assets/controllers/sidebar-rail.js) 保留入口排序和高度偏移。指针靠近上下端时显示可拖动的蚂蚁，键盘方向键调整位置，Home 归位。供应商、模型、MCP 服务和工具列表在各自区域连续滚动，复用[列表搜索与选择](../web/assets/ui/list-view.js)。筛选远程模型时保留已勾选项。MCP [连接检查](../src/dashboard/mcp-service.ts)只按连接配置缓存工具清单。切换默认或单个工具的可见方式时，保留连接状态与列表位置。Queen 的[交互回复](../web/assets/genui/render.js)从 Markdown 的 `ui` 代码块读取组件，分布局、内容、输入和操作四类；[样例](../test/fixtures/genui/)的[交互测试](../e2e/genui-presets.spec.js)覆盖改值、切页、发送、流程图节点详情、换主题和窄窗口，[流程图排版](../test/genui-flow.test.js)另有单元测试。
+[Agent 头像](../web/assets/agent-names.js)在对话、设置、需求进度、交接和观测页一致。Maestro 使用银色环形核心，子 Agent 根据任务和代理标识从九个陶瓷角色中分配头像。[Queen 头像](../web/assets/controllers/personal-agent-avatar.js)保留默认橙色核心、上传图片和同一组陶瓷角色，旧版编号只在显示时映射。[收起栏](../web/assets/controllers/sidebar-rail.js) 保留入口排序和高度偏移。指针靠近上下端时显示可拖动的蚂蚁，键盘方向键调整位置，Home 归位。供应商、模型、MCP 服务和工具列表在各自区域连续滚动，复用[列表搜索与选择](../web/assets/ui/list-view.js)。筛选远程模型时保留已勾选项。MCP [连接检查](../src/dashboard/mcp-service.ts)只按连接配置缓存工具清单。切换默认或单个工具的可见方式时，保留连接状态与列表位置。Queen 的[交互回复](../web/assets/genui/render.js)从 Markdown 的 `ui` 代码块读取组件，分布局、内容、输入和操作四类；[样例](../test/fixtures/genui/)的[交互测试](../e2e/genui-presets.spec.js)覆盖改值、切页、发送、流程图节点详情、换主题和窄窗口，[流程图排版](../test/genui-flow.test.js)另有单元测试。
 
 工作页的 [输入补全](../web/assets/controllers/composer-menu.js) 按当前光标与查询匹配引用，[发送控制器](../web/assets/controllers/conversation-delivery.js) 在发送期间为下一条消息单独保存文字和附件。请求失败时，未发出的内容回到原会话草稿。[会话搜索](../web/assets/controllers/task-search.js) 用方向键选结果，输入框继续接收搜索词。
 
@@ -110,7 +110,7 @@ Main 与子进程在 [Pi 入口](../.pi/runtime/extension.ts) 分派。Main 的 
 
 [格式渲染](../web/assets/controllers/artifact-preview-content.js)复用 Markdown、Mermaid、图片和 PDF 查看器。Markdown 外链接近可视区域时，通过[链接预览](../web/assets/link-previews.js)按站点根地址读取图标，保留原文标题和目标地址。TXT 正文按栏宽折行，日志和源码保留等宽字体。[静态 HTML](../web/assets/controllers/preview-html.js)清洗后放入禁用脚本与外部资源的沙箱，未指定字体时与 TXT 共用应用的正文字体。[CSV 和 TSV](../web/assets/controllers/preview-table.js)第一行作列名，单元格文本原样显示。代码、源码、改动和表格不分页，整份连续滚动：[长预览](../web/assets/controllers/preview-lines.js)随面板先画第一段，其余段接近可视区域时再画，没画的段按行数占住高度；文内查找、跳到指定行和恢复阅读位置都按行进行，先画出目标所在段。语法颜色与回复代码块共用[着色器](../web/assets/ui/highlight.js)，按扩展名认语言，Vue、HTML 里的 script 和 style 按 JS、CSS 着色；整份文件在空闲时逐段着色，超过 5000 字的单行保持原样。
 
-Word 和 Excel 由 [文档绘制](../web/assets/controllers/office-preview.js) 在页面里从原文件画出来（[Word](../web/assets/office/docx.js) 排成单栏阅读、画在独立的影子 DOM 里，[Excel](../web/assets/office/xlsx.js) 画成只读表格），渲染库只在打开这类文件时加载；画不出来或超过 20 MB 时退回后端抽出的文字或下载。文件链接按住 ⌘ 或 Ctrl 点时，桌面版经 [打开方式](../web/assets/controllers/open-with.js) 交给系统默认应用，浏览器里照常预览；[后端文件](../web/assets/controllers/backend-files.js) 不让浏览器为指向后端的链接开新窗口（新窗口不带会话凭据），桌面宿主也不为它们开窗口。[需求进度](../web/assets/controllers/requirement-panel.js)与观测详情共用[五个阶段](../web/assets/requirement-stages.js)，从需求记录到交付始终保留五个位置，未到的阶段置灰。执行和审查时显示当前负责人的头像，Main 自检也保留审查节点。[交接记录](../web/assets/controllers/requirement-handoff.js)读取当前需求的审查、返修和交付事实，长摘要在原位滚动。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 展示当前后端的卡片和资源读数，[观测数据](../web/assets/controllers/observe-data.js) 复用其会话和目录事件。
+Word 和 Excel 由 [文档绘制](../web/assets/controllers/office-preview.js) 在页面里从原文件画出来（[Word](../web/assets/office/docx.js) 排成单栏阅读、画在独立的影子 DOM 里，[Excel](../web/assets/office/xlsx.js) 画成只读表格），渲染库只在打开这类文件时加载；画不出来或超过 20 MB 时退回后端抽出的文字或下载。文件链接按住 ⌘ 或 Ctrl 点时，桌面版经 [打开方式](../web/assets/controllers/open-with.js) 交给系统默认应用，浏览器里照常预览；[后端文件](../web/assets/controllers/backend-files.js) 不让浏览器为指向后端的链接开新窗口（新窗口不带会话凭据），桌面宿主也不为它们开窗口。[需求进度](../web/assets/controllers/requirement-panel.js)与观测详情共用[五个阶段](../web/assets/requirement-stages.js)，从需求记录到交付始终保留五个位置，未到的阶段置灰。执行和审查时显示当前负责人的头像，Maestro 自检也保留审查节点。[交接记录](../web/assets/controllers/requirement-handoff.js)读取当前需求的审查、返修和交付事实，长摘要在原位滚动。[设置导航](../web/assets/controllers/settings-pages.js) 管理页面切换，[节点](../web/assets/controllers/settings-nodes.js) 展示当前后端的卡片和资源读数，[观测数据](../web/assets/controllers/observe-data.js) 复用其会话和目录事件。
 
 personal Agent 在工作页侧栏的置顶会话和项目上方占一组（[视图](../web/assets/controllers/personal-agent-view.js)）：界面上统一叫 Queen。没配对时是「接入 Queen」：本机有同一个用户的 Agent 在运行就先给「接入」一键接上，其他电脑用配对码，配对后显示 Queen 的头像（默认是两套主题共用的 `web/assets/brand/queen.webp`；也可在设置里换成 `web/assets/brand/agents/` 下的九个陶瓷角色或上传的图片，见 [头像](../web/assets/controllers/personal-agent-avatar.js)；角上是连接状态），点这一行就打开主会话：它替换主栏的工作会话（`#app-layout[data-view="personal-agent"]`，右侧任务面板收起），工作会话那一行不再显示选中。[发送区](../web/assets/controllers/personal-agent-composer.js) 和 Formicand 的一样能加文件（点按钮、拖进来或粘贴，选中就分段传给 Agent，传完才能发送）和 Formicand 的[模型与推理强度选择器](../web/assets/controllers/model-picker.js)：第一页是推理强度滑条（`GET|PUT /model/thinking`，从下一次请求起生效，可恢复默认），第二页是 `POST /model/list` 读到的模型（选中后 `PUT /model` 只改模型名，大脑在当前一轮结束后换上），各自在 Agent 提供 `files`、`model`、`thinking` 时才显示。一轮出错时和 Formicand 一样是一张卡片：标题和错误类型按 [请求错误分类](../web/assets/request-error.js) 给出，只说已知的类别，不显示服务商的原始长报错；有「查看详情」，最近一轮还有「重试」（`POST /brain/retry`，同一轮从中断处接着跑）。配对后页面一直跟着 `/brain/events` 事件流，侧栏因此能显示运行中和待审批数：事件流送来第一条状态后再读 `/brain/history` 和 `/proposals`，按事件编号去重，历史已含的流式片段丢掉；每一轮交给 Formicand 自己的[对话过程视图](../web/assets/controllers/conversation-activity-view.js)画：思考时是同一只蚂蚁，步骤折成「运行了 n 条命令」这样的行、点开看每一步，结束后收成「用时 n 秒」，回复下面有复制和时间，这一轮用 visit 读过网页时右边是来源（activity.ts 从工具结果里记下网址和标题；前 5 个首字母圆叠在一起、第 6、7 个渐隐，带个数，点开是浮在会话上的列表，离底部太近时往上开）；断线后按 2 秒起翻倍、最长 30 秒重连。跟事件流之前先读 `/status`：接口版本和本页不同时不跟事件流、不能发消息，提示条只说该升级哪一边（Agent 旧就读 `/update`，能自己升级时给「升级」按钮；本机旧就指向设置里的「关于」），每次状态轮询再看一次。事件流开头和更新状态变化时带 `update` 事件；Agent 不会自己换上新版本（关了自动升级或不能自己升级）时提示条提醒新版本，可关掉。点「升级」（大脑正忙时要再确认一次）调 `POST /update/install`；从这时起，Agent 自己开始换上新版本时也一样，提示条显示正在升级，断线后每 2 秒重连，连上后按版本号是否变了提示成功或失败，10 分钟还没连上就不再等（[升级判断](../web/assets/controllers/personal-agent-update.js)）。大脑提出的申请由 [审批卡片](../web/assets/controllers/personal-agent-proposals.js) 按结构化内容画出（不可见字符显示成转义），MCP 密钥随批准一起发出。[配对对话框](../web/assets/controllers/personal-agent-pairing.js) 贴配对码、等对方允许时并排显示两边指纹和倒计时；[Queen 欢迎页](../web/assets/controllers/personal-agent-welcome.js) 使用 `queen-welcome.webp`，快捷入口在草稿末尾添加文字，顶栏能打开主机连接和配对设备管理。设置里的 [personal Agent 页](../web/assets/controllers/personal-agent-settings.js) 在当前主机上方横排七个标签页，包括搜索（和 Formicand 的联网搜索设置共用 [服务列表](../web/assets/controllers/search-services-view.js)：每家的标志、状态、开关和密钥，开关点了立即保存）、个性化（换头像、上传图片裁成 256 像素方图，自定义提示词）、记忆（搜索、查看和编辑一句话说明与正文、新建、删除，类型不在界面上显示：新建的记作关于主人，编辑保留原类型）、模型（[模型组](../web/assets/controllers/personal-agent-model.js) 先展示可搜索的模型列表，展开「配置模型」可选供应商预设填入地址和格式，下拉按中国、国际、本地与自定义分组，每个供应商带 logo；打开页面时和换供应商、改 Key 或地址后经 `POST /model/list` 用填的或已存的 Key 读服务商模型列表、点选填入；Key 只写不读）、设备（可撤销别的设备）、连接（地址和指纹、取消配对）、版本（当前版本、更新状态、检查更新、升级、自动升级开关），未配对时只有接入或重置；接口版本不同时只留连接和版本。打开 Queen 的模型设置或聊天选择器时会重新读取配对的 Queen 保存的连接和模型列表。列表查询和连接测试都由 Queen 发起，地址中的 `localhost` 指 Queen 所在的电脑。切换连接或重新打开后，旧请求的结果会被丢弃。这些请求都经 [连接封装](../web/assets/controllers/personal-agent-client.js) 发往同源 `/personal-agent/…`，带本窗口凭据，由桌面宿主转发；配对和设备密钥只在宿主。回复里的 ```ui 块是大脑按系统提示词写的交互界面（JSON：共享变量、表达式和零件），只在这里的回复中渲染，Formicand 自己的会话仍显示成代码：[Markdown](../web/assets/markdown.js) 交给 [富块](../web/assets/rich-blocks.js) 生成占位（流式时只画骨架），[界面块绘制](../web/assets/ui/genui-blocks.js) 在块写完（流式中围栏闭合）时就画，按需加载 [渲染器](../web/assets/genui/render.js)（Vega 信号图联动、Vega-Lite 画图，表达式用解释器算、不生成代码，图表不许加载网址；纯函数在 [spec.js](../web/assets/genui/spec.js)），这一轮结束换成正式回复时把画好的界面连同读者设的值搬过去、不重画，切换深浅主题时带着读者设的值重画；JSON 读不通时先补齐、去掉多余的括号和括号前的逗号再读一次，单个零件出错只换成一行可展开原文的提示。发送按钮通过 `genui-send` 事件把选择当作主人的下一条消息发出，发出后按钮组收成「已选」。外观沿用应用的令牌、字号和控件形状（滑条同推理强度，输入框、分段、菜单、按钮同对话框），图表颜色取自 [样式](../web/assets/styles/genui.css) 的 `--genui-*` 变量：单组数据和第一组用品牌橙，其余几组是避开状态色的沉稳色，相邻两组一亮一暗；标出一项时它用品牌橙、其余画成灰色；数量深浅用同一种橙色。流程图零件 `flow` 由 [flow.js](../web/assets/genui/flow.js) 画：节点先在页面里量出大小，[排版](../web/assets/genui/flow-layout.js)按书写顺序走一遍连线，指回走过的步骤的线算回头线，其余按最长路径分层；层内排序减少交叉，主线和判断的第一个出口拉直、旁支让开，回头线从侧面绕到外侧。写的方向放不下就改成往下排，再放不下换成竖排列表：同一层的几步收成一组，判断的分支前写连线标签，回头线写成「↩ 目标」。连线颜色按两端状态算，没写状态时是普通结构图；带 `fields` 或 `actions` 的节点点开是浮层，按钮沿用发送。Queen 画流程图一律用它，不用 mermaid。
 
@@ -132,11 +132,11 @@ macOS 启动桌面端时、Windows 安装或升级桌面端时，注册随包扩
 
 ### 附件读取
 
-Main 和 Queen 共用[文件卡片](../web/assets/ui/attachment-cards.js)、[选择与拖放](../web/assets/controllers/attachment-picker.js)、[分项上传队列](../web/assets/controllers/file-upload.js)以及[分段预览](../web/assets/controllers/attachment-inspector.js)。添加文件默认保存副本。按住 `Option` / `Alt` 拖入文件或显式选择引用时读取原件。目录引用列出第一层，最多 500 项。
+Maestro 和 Queen 共用[文件卡片](../web/assets/ui/attachment-cards.js)、[选择与拖放](../web/assets/controllers/attachment-picker.js)、[分项上传队列](../web/assets/controllers/file-upload.js)以及[分段预览](../web/assets/controllers/attachment-inspector.js)。添加文件默认保存副本。按住 `Option` / `Alt` 拖入文件或显式选择引用时读取原件。目录引用列出第一层，最多 500 项。
 
-- **Main**。[输入存储](../src/workspace/input-store.ts)将副本按上传 ID 和 SHA-256 保存。桌面[预加载桥](../desktop/preload.cjs)只接受用户选择或拖入的本机路径，[宿主授权](../desktop/backend-authorization.cjs)向绑定的后端注册引用。引用的元数据含规范路径和文件类型，读取时重新检查原件。[预览路由](../src/dashboard/upload-routes.ts)区分原件下载和 `display=1` 的图片转换。
+- **Maestro**。[输入存储](../src/workspace/input-store.ts)将副本按上传 ID 和 SHA-256 保存。桌面[预加载桥](../desktop/preload.cjs)只接受用户选择或拖入的本机路径，[宿主授权](../desktop/backend-authorization.cjs)向绑定的后端注册引用。引用的元数据含规范路径和文件类型，读取时重新检查原件。[预览路由](../src/dashboard/upload-routes.ts)区分原件下载和 `display=1` 的图片转换。
 - **Queen**。[桌面连接](../desktop/personal-agent.cjs)比对配对记录、本机控制通道、公钥和端口。只有确认同机并支持 `local-references` 时，才通过本机控制口 `POST /brain/local-reference` 注册原件。配对通道只拿到 `references/<id>`。远端不接收本机路径，普通文件副本经 `/brain/files` 分块上传。[设备草稿](../web/assets/controllers/queen-attachments.js)按指纹分开，切换时取消在途请求。支持 `attachment-reader` 的设备通过 `GET /brain/paths?q=…` 补全 `work/`，通过 `GET /brain/preview?path=…` 预览。[Queen 附件服务](../agent/brain/attachments.ts)负责解析引用和检查边界。
-- **解析**。[格式和文件头](../src/kit/attachments/formats.ts)、[引用校验](../src/kit/attachments/reference.ts)与[读取器](../src/kit/attachments/reader.ts)由两个应用共用。`read_attachment` 在 Main 用 `id`，在 Queen 用 `path`。文本用 `offset` 续读，PDF、幻灯片和笔记本用 `page`。压缩包用 `entryStart` 分页、`entry` 选成员。音视频用秒数 `time` 定位，`render` 抽帧，`transcribe` 逐段转写。外部解析器读取已校验的临时文件，结束后删除。
+- **解析**。[格式和文件头](../src/kit/attachments/formats.ts)、[引用校验](../src/kit/attachments/reference.ts)与[读取器](../src/kit/attachments/reader.ts)由两个应用共用。`read_attachment` 在 Maestro 用 `id`，在 Queen 用 `path`。文本用 `offset` 续读，PDF、幻灯片和笔记本用 `page`。压缩包用 `entryStart` 分页、`entry` 选成员。音视频用秒数 `time` 定位，`render` 抽帧，`transcribe` 逐段转写。外部解析器读取已校验的临时文件，结束后删除。
 
 执行端使用 Python 3.11，设置 `FORMICAND_PYTHON` 指向装有 [document-requirements.txt](../scripts/document-requirements.txt) 依赖的解释器，默认查找 `python3`。旧版 DOC、XLS 和 PPT 需 LibreOffice，音视频需 `ffmpeg` 和 `ffprobe`。离线转写还要把 `FORMICAND_WHISPER_MODEL` 设为本地 Whisper GGML 模型绝对路径。让运行后端或 Queen 的进程继承这些环境变量和工具路径。应用随包提供[解析入口](../scripts/read-attachment.py)和[格式处理模块](../scripts/attachment_formats.py)，不附带解释器、第三方转换工具或语音模型。
 
@@ -162,7 +162,7 @@ Windows Helper 的 `--probe` 只读检查本进程所在会话及输入桌面，
 | Windows | `overlay`，按钮在右侧 | 隐藏，保留快捷键 | Windows 11 22H2 起支持 Acrylic，较早版本使用主题实色 |
 | Linux   | `native`，系统标题栏  | Electron 默认    | 主题实色                                             |
 
-新装后第一次启动时，[外观宿主](../desktop/appearance.cjs)以浅色启动并把它写进外观偏好文件；之前装过、从没选过外观的没有这个文件，继续跟随系统。两者靠数据版本记录区分：外观在启动时写入这份记录之前读取。已有的浅色、深色或跟随系统选择优先。渲染器默认绘制实色背景，在支持材质的平台上可从设置开启透明效果。[首次使用](../web/assets/controllers/first-use.js)提供连接模型与添加项目的入口，[新会话页](../web/assets/controllers/new-session.js)复用对话输入框，展示最近两条未归档会话。[节点与名额](../web/assets/controllers/settings-nodes.js)在页面可见时读取本机资源与 Main 并行名额。
+新装后第一次启动时，[外观宿主](../desktop/appearance.cjs)以浅色启动并把它写进外观偏好文件；之前装过、从没选过外观的没有这个文件，继续跟随系统。两者靠数据版本记录区分：外观在启动时写入这份记录之前读取。已有的浅色、深色或跟随系统选择优先。渲染器默认绘制实色背景，在支持材质的平台上可从设置开启透明效果。[首次使用](../web/assets/controllers/first-use.js)提供连接模型与添加项目的入口，[新会话页](../web/assets/controllers/new-session.js)复用对话输入框，展示最近两条未归档会话。[节点与名额](../web/assets/controllers/settings-nodes.js)在页面可见时读取本机资源与 Maestro 并行名额。
 
 Windows 的窗口策略启用 `closeToTray`。主窗口和[系统托盘](../desktop/tray.cjs)使用[品牌图标](../web/assets/brand/formicand-icon.png)。托盘创建成功后，关窗隐藏主窗口，托盘的「退出」走原有的草稿保存与退出流程。托盘不可用时，关闭最后一个窗口按原流程退出客户端。macOS 菜单栏的两个图标都是 18 pt 的单色模板，由系统按背景明暗着色。Formicand 使用带圆点的[三段环](../web/assets/brand/tray-template.svg)，改图形时一并导出 18×18 的 [PNG](../web/assets/brand/trayTemplate.png) 和 36×36 的 [@2x PNG](../web/assets/brand/trayTemplate@2x.png)。Queen 使用[蚂蚁图标](../agent/native/macos-menu.svg)，由 `scripts/build-agent-host.mjs` 复制到 `dist/agent/native/`，AppKit 直接加载 SVG。
 
@@ -172,7 +172,7 @@ Windows 任务栏也会读取可执行文件的图标。[开发启动器](../scr
 
 窗口宽 640 以上收起侧栏后，侧栏变成浮在主面板左上角的一列图标（[样式](../web/assets/styles/work/sidebar-collapsed-rail.css)、[控制器](../web/assets/controllers/sidebar-rail.js)）：上面一组是新会话、搜索、Queen、置顶（有置顶会话时）、项目、工作/观测和「更多」，下面一组是设置；用的仍是侧栏自己的按钮，只把外层容器移出布局。悬停置顶或项目在旁边弹出对应的列表，选中一行后收起。工作和观测在收起栏里共用一个按钮，显示当前所在的那个，点一下切到另一个；在观测时收起栏换成这个按钮、观测的三个视图和「范围」，悬停范围弹出范围列表。切换工作和观测时，进来的一侧淡入并从切换方向轻移到位（[入口控制器](../web/assets/controllers/entry-controller.js)）。收起时浮动栏立刻出现，主面板在它下面展开。「更多」里拖动或 Alt+↑↓ 调整顺序、点图钉把入口移出或放回；鼠标移到栏的上端或下端（栏外 16 像素到栏内 8 像素）时，那一端从栏下走出一只蚂蚁（那一端离面板顶边或设置按钮不足 30 像素时不出），拖蚂蚁（或用 Tab 聚焦后按 ↑↓，Home 回原位）上下移动整个栏，蚂蚁不越过面板顶边和设置按钮；拖动时蚂蚁迈步，单击只点一下头，指针离开后走回栏下。收起栏里 Queen 不显示选中底色。顺序、移出的入口和位置都存在本机 `formicand.sidebar-rail`。展开或收起时标题栏不再放新会话和搜索。
 
-会话出了结果（完成、失败或 Main 来提问）而你没在看时，[任务通知](../web/assets/controllers/task-notifications.js) 把它标成未读（存在本机 `formicand.conversations.unread.v1`，和右键「标记为未读」是同一份），并请桌面宿主弹系统通知；「在看」指窗口在前台、处在工作页（没开设置页和 Queen）、打开的正是这个会话，这时不标也不弹。回到窗口、切回工作或关掉设置页时，眼前这个自动标上的会话算看过；手动标的不受影响。会话行左边只放一个状态（待回答的黄点优先于运行中的转圈），右端红点表示没看；收起的项目、640–1023 图标栏的项目图标和收起栏旁的列表里，项目显示没看的个数，代替会话数。[会话提示](../web/assets/controllers/session-attention.js) 在收起栏的「置顶」「项目」上按红色个数、黄点（有待回答）、蓝点（有会话在运行）的顺序只显示一个，观测时在回到工作的入口上显示个数，并经 IPC `formicand:attention` 让[宿主](../desktop/attention-badge.cjs)把总数画到应用图标上：macOS 程序坞角标（超过 99 显示 99+）、Windows 任务栏按钮叠加图（页面画好 32×32 PNG 传过去，超过 9 显示 9+）、Linux 启动器计数。主窗口关闭后清掉角标；Windows 上窗口从托盘重新显示时宿主补画一次叠加图。样式见 [session-attention.css](../web/assets/styles/work/session-attention.css)，设计稿在 `design/formicand-p4.5-ui.pen` 的「会话提示与角标」页。
+会话出了结果（完成、失败或 Maestro 来提问）而你没在看时，[任务通知](../web/assets/controllers/task-notifications.js) 把它标成未读（存在本机 `formicand.conversations.unread.v1`，和右键「标记为未读」是同一份），并请桌面宿主弹系统通知；「在看」指窗口在前台、处在工作页（没开设置页和 Queen）、打开的正是这个会话，这时不标也不弹。回到窗口、切回工作或关掉设置页时，眼前这个自动标上的会话算看过；手动标的不受影响。会话行左边只放一个状态（待回答的黄点优先于运行中的转圈），右端红点表示没看；收起的项目、640–1023 图标栏的项目图标和收起栏旁的列表里，项目显示没看的个数，代替会话数。[会话提示](../web/assets/controllers/session-attention.js) 在收起栏的「置顶」「项目」上按红色个数、黄点（有待回答）、蓝点（有会话在运行）的顺序只显示一个，观测时在回到工作的入口上显示个数，并经 IPC `formicand:attention` 让[宿主](../desktop/attention-badge.cjs)把总数画到应用图标上：macOS 程序坞角标（超过 99 显示 99+）、Windows 任务栏按钮叠加图（页面画好 32×32 PNG 传过去，超过 9 显示 9+）、Linux 启动器计数。主窗口关闭后清掉角标；Windows 上窗口从托盘重新显示时宿主补画一次叠加图。样式见 [session-attention.css](../web/assets/styles/work/session-attention.css)，设计稿在 `design/formicand-p4.5-ui.pen` 的「会话提示与角标」页。
 
 宽屏工作区展开或收起右侧面板时，标题栏上的面板开关应保持原位。修改相关布局后，在受影响的系统上保持窗口大小不变，实际点击开关完成一次展开和收起，比较切换前后的按钮坐标，并确认点击区域与系统按钮区互不重叠。见[桌面标题栏回归测试](../e2e/p45-titlebar-desktop.spec.js)。
 
@@ -186,66 +186,68 @@ Agent 的命令工具按[平台命令工具](../src/kit/shell-tools.ts)决定：
 
 ```text
 桌面 App (desktop/ + web/) ── HTTP / SSE ──→ 后端 src/dashboard/ ──→ 运行时 src/runtime/
-                                               │                    ├→ Main 进程（Pi，常驻）
+                                               │                    ├→ Maestro 进程（Pi，常驻）
                                                │                    └→ 子代理进程（Pi，每个工作项一个）
                                                ├→ 窗口操作 src/kit/computer/、权限 src/security/
                                                └→ 任务数据 src/workspace/、存储 src/storage/、类型 src/domain/
 ```
 
-Main 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-agent`）进程。Formicand 通过 Pi 扩展 `.pi/extensions/formicand.ts` 给它们装上自己的工具、上下文和提示词，不修改 Pi 本身。
+Maestro 和子代理都是独立的 Pi coding agent（`@earendil-works/pi-coding-agent`）进程。Formicand 通过 Pi 扩展 `.pi/extensions/formicand.ts` 给它们装上自己的工具、上下文和提示词，不修改 Pi 本身。
+
+主角色对外显示为 Maestro。会话、角色配置和消息路由继续用 `main`，工具名 `ask_main` 和提示词文件 `.pi/prompts/formicand-main.md` 不变。Maestro 按需委派，Executor 在约定范围内完成工作、回报结果和验证证据。内置 Reviewer 通过 `submit_review` 提交 `pass` 或 `changes_requested`，每条问题都要标明位置、证据、影响和阻塞依据。读取旧记录时保留已有的非阻塞建议。普通只读 Agent 仍用文字回复。
 
 依赖方向：可复用的服务不导入 CLI 入口；`src/runtime/` 不导入后端 HTTP 层；`src/gui/` 不导入 HTTP 或 CLI。能力包 `src/kit/` 只导入别的能力包；`agent/` 只导入 `src/kit/`，产品其余代码不导入 `agent/`，类型导入也一样，由 ESLint 规则 `formicand/application-boundary` 检查。ESLint 和 [架构回归](../test/architecture-boundaries.test.js) 检查这些方向。Pi 包的导入边界和允许清单见 [AGENTS 的 Pi 依赖边界](../AGENTS.md#pi-依赖边界)。
 
 ### 各层职责
 
-| 层         | 负责                                           | 主要入口                                                                                                                                                  |
-| ---------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 后端宿主   | 后端启动、进程认领与信号                       | [桌面后端](../src/cli/backend.ts)                                                                                                                         |
-| 页面       | 导航、展示、草稿、SSE 订阅和用户交互           | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[UI](../web/assets/ui/)                                                                  |
-| 后端       | 服务装配、HTTP/SSE 路由、Main 进程的启动和停止 | [application](../src/dashboard/application.ts)、[routes](../src/dashboard/routes.ts)、[Run 服务](../src/dashboard/run-service.ts)                         |
-| 运行时     | Pi 进程、派单、收件箱、恢复、完成判定          | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts)         |
-| 进程宿主   | 子进程组、防重复启动、限时关闭                 | [ProcessHost](../src/runtime/process-host.ts)                                                                                                             |
-| Pi 接入    | Pi hook、工具注册、上下文装配                  | [扩展入口](../.pi/extensions/formicand.ts)、[runtime](../.pi/runtime/extension.ts)、[tools](../.pi/runtime/tools/)                                        |
-| 窗口与权限 | 窗口会话、观察和动作、串行队列、执行权限       | [ComputerUse](../src/kit/computer/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/kit/computer/window-blocklist.ts) |
-| 数据       | 任务数据、附件、产出物、事件、文件锁、项目数据 | [工作区](../src/workspace/)、[存储](../src/storage/)、[领域类型](../src/domain/)                                                                          |
-| 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存       | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                         |
+| 层         | 负责                                              | 主要入口                                                                                                                                                  |
+| ---------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 后端宿主   | 后端启动、进程认领与信号                          | [桌面后端](../src/cli/backend.ts)                                                                                                                         |
+| 页面       | 导航、展示、草稿、SSE 订阅和用户交互              | [app](../web/app.js)、[controllers](../web/assets/controllers/)、[UI](../web/assets/ui/)                                                                  |
+| 后端       | 服务装配、HTTP/SSE 路由、Maestro 进程的启动和停止 | [application](../src/dashboard/application.ts)、[routes](../src/dashboard/routes.ts)、[Run 服务](../src/dashboard/run-service.ts)                         |
+| 运行时     | Pi 进程、派单、收件箱、恢复、完成判定             | [Coordinator](../src/runtime/coordinator-runtime.ts)、[子代理后端](../src/dashboard/subagent-backend.ts)、[进程](../src/runtime/agent-process.ts)         |
+| 进程宿主   | 子进程组、防重复启动、限时关闭                    | [ProcessHost](../src/runtime/process-host.ts)                                                                                                             |
+| Pi 接入    | Pi hook、工具注册、上下文装配                     | [扩展入口](../.pi/extensions/formicand.ts)、[runtime](../.pi/runtime/extension.ts)、[tools](../.pi/runtime/tools/)                                        |
+| 窗口与权限 | 窗口会话、观察和动作、串行队列、执行权限          | [ComputerUse](../src/kit/computer/computer-use.ts)、[权限](../src/security/execution-permissions.ts)、[禁止名单](../src/kit/computer/window-blocklist.ts) |
+| 数据       | 任务数据、附件、产出物、事件、文件锁、项目数据    | [工作区](../src/workspace/)、[存储](../src/storage/)、[领域类型](../src/domain/)                                                                          |
+| 桌面       | 原生窗口、可信 IPC、加密凭据、退出前保存          | [main](../desktop/main.cjs)、[preload](../desktop/preload.cjs)、[backend](../desktop/backend.cjs)                                                         |
 
 ## 进程与生命周期
 
-在 macOS 上运行 `pgrep -ifl formicand` 可以一起查看桌面端、后端和 Pi。新启动的主代理显示为 `Formicand Main`，执行和审查子代理都显示为 `Formicand Sub`。
+在 macOS 上运行 `pgrep -ifl formicand` 可以一起查看桌面端、后端和 Pi。新启动的主代理显示为 `Formicand Maestro`，执行和审查子代理都显示为 `Formicand Sub`。
 
 **后端独立于客户端。** 后端可以单独运行（`node dist/src/cli/backend.js start|status|stop`）。关掉 App 只关窗口，后端和正在跑的任务继续，下次打开连回同一个后端。
 
-**Main 常驻。** 一次 Run 由同一个 Pi 进程服务，一轮结束后进程不退出，后续消息和回调由它接着处理。Main 和子代理都不限制模型调用轮数。关闭会话、空闲超时或模型请求无法继续时，Main 进程退出。空闲退出会保留会话，下一条消息重新拉起。后端重启后，会重新接管仍在运行的 Main。
+**Maestro 常驻。** 一次 Run 由同一个 Pi 进程服务，一轮结束后进程不退出，后续消息和回调由它接着处理。Maestro 和子代理都不限制模型调用轮数。关闭会话、空闲超时或模型请求无法继续时，Maestro 进程退出。空闲退出会保留会话，下一条消息重新拉起。后端重启后，会重新接管仍在运行的 Maestro。
 
-如果模型以 `stop` 结束这一步却只返回思考或空白，且当前没有待办或唤醒条件，Main 会在同一轮里带上已有工具结果继续请求一次。再次收到不完整回复时，会话显示原因，等待下一条消息。
+如果模型以 `stop` 结束这一步却只返回思考或空白，且当前没有待办或唤醒条件，Maestro 会在同一轮里带上已有工具结果继续请求一次。再次收到不完整回复时，会话显示原因，等待下一条消息。
 
-**派单经过后端。** Main 调 `call_subagent` 只是向后端登记一个工作项。后端把它写进这次 Run 的持久队列，按依赖启动一个独立的子代理 Pi 进程，结束后把结论写回队列并回调 Main。派单只有异步一种；本轮必须等结果时用 `wait_for_subagents`。每个数据目录只有一个后端负责启动和结算子代理，后端重启后从持久记录接管。
+**派单经过后端。** Maestro 调 `call_subagent` 只是向后端登记一个工作项。后端把它写进这次 Run 的持久队列，按依赖启动一个独立的子代理 Pi 进程，结束后把结论写回队列并回调 Maestro。派单只有异步一种；本轮必须等结果时用 `wait_for_subagents`。每个数据目录只有一个后端负责启动和结算子代理，后端重启后从持久记录接管。
 
-**收件箱送达消息。** 发给 Main 或子代理的回调、追加消息、提问的回答和同伴消息，都先写进目标进程自己的持久收件箱。进程在每个回合边界重读收件箱；空闲时由写入方发一次通知唤醒。消息进入会话上下文后才记为已读，所以后端重启前后都能送达，而且每条只读一次。
+**收件箱送达消息。** 发给 Maestro 或子代理的回调、追加消息、提问的回答和同伴消息，都先写进目标进程自己的持久收件箱。进程在每个回合边界重读收件箱；空闲时由写入方发一次通知唤醒。消息进入会话上下文后才记为已读，所以后端重启前后都能送达，而且每条只读一次。
 
 **完成判定由程序做。** 状态和输出落盘后才算完成，不能拿最后一条回复代替。完成判定会检查有没有没结束的派单、后台任务、待回答的提问和未读消息。
 
 **会话与上下文。** Pi 自己保存追加式会话记录。上下文快满时由 Formicand 换窗：模型写总结，程序带上必要的记录，接着在同一会话里继续。总结和新会话的标题由主机设置的辅助模型写（`src/runtime/utility-model.ts`，标题在 `src/dashboard/session-titles.ts`），没设置或请求失败时用会话自己的模型。会话笔记和历史查询按会话隔离。
 
-**异步回答。** 新提问带 `delivery: "inbox"`。Main 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题仍走原有恢复路径。
+**异步回答。** 新提问带 `delivery: "inbox"`。Maestro 可继续独立工作，仍有待答问题时不能完成任务。回答按 `requestId` 写入对应 Run 的 `human.answer`，附带明确跳过的题号和提案执行结果。暂停期间保留回答，继续时一起送达。停止本轮会取消本轮待答问题。早期由工具原地等候的问题仍走原有恢复路径。
 
 ## 需求交付流程
 
-Main 根据用户想拿到的结果选流程。问答、排查和只读审查直接处理。Git 项目中的改动默认在隔离的工作树里完成。用户对提交、合入和发布的限制在后续调整和流程切换时继续生效。
+Maestro 根据用户想拿到的结果选流程。问答、排查和只读审查直接处理。Git 项目中的改动默认在隔离的工作树里完成。用户对提交、合入和发布的限制在后续调整和流程切换时继续生效。
 
-| 用户目标              | 工作方式                                                  | 结果在哪里看                               |
-| --------------------- | --------------------------------------------------------- | ------------------------------------------ |
-| Direct 试改或连续微调 | 同一会话复用独立工作树，按影响范围验证                    | 对话中的文件、差异和自查结果               |
-| 交付功能或修复        | Main 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
+| 用户目标              | 工作方式                                                     | 结果在哪里看                               |
+| --------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| Direct 试改或连续微调 | 同一会话复用独立工作树，按影响范围验证                       | 对话中的文件、差异和自查结果               |
+| 交付功能或修复        | Maestro 实现和自查，按开发基线的项目规则决定是否需要独立审查 | 需求面板的需求记录、开发、审查、合入和交付 |
 
-Main 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前会话切换目录。打开或接续开发、恢复开发、开始 Direct 和移交草稿后，相对路径指向对应的工作树。此时 `edit` 和 `write` 拒绝写回原项目，仍可读取。合入完成、暂停或撤回后回到项目目录。
+Maestro 的[文件和命令工具](../.pi/runtime/tools/main-files.ts)随当前会话切换目录。打开或接续开发、恢复开发、开始 Direct 和移交草稿后，相对路径指向对应的工作树。此时 `edit` 和 `write` 拒绝写回原项目，仍可读取。合入完成、暂停或撤回后回到项目目录。
 
 ### Direct 连续调整
 
-Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的工作树，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。新分支把会话和目标的哈希各缩短至 24 位，已有长分支可继续使用。允许在起始提交之上继续提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
+Maestro 用 `project_development` 的 `direct` 打开当前项目和会话专用的工作树，目录在 `runtime/development-workspaces/direct/` 下。只有本机的会话入口 `POST /api/tasks/:taskId/developments` 接受 Direct 操作。后端核对 Git 工作树登记、所属分支和起始提交。新分支把会话和目标的哈希各缩短至 24 位，已有长分支可继续使用。允许在起始提交之上继续提交。恢复时先核对已有差异。原始项目目录里的未提交修改留在原处。
 
-`preview_direct` 以起始提交为基准，用独立的临时索引收集已提交、工作区和未忽略的新文件差异，保留实际暂存区。折叠后显示最近一次成功的预览。对话预览最多列出 100 个文件和 24,000 个字符，审查规则检查完整路径列表。自查结果由 Main 提供。Direct 无需登记需求，也不会生成交付进度。
+`preview_direct` 以起始提交为基准，用独立的临时索引收集已提交、工作区和未忽略的新文件差异，保留实际暂存区。折叠后显示最近一次成功的预览。对话预览最多列出 100 个文件和 24,000 个字符，审查规则检查完整路径列表。自查结果由 Maestro 提供。Direct 无需登记需求，也不会生成交付进度。
 
 删除会话或项目时清理干净的工作树。有未交付修改时，两个删除接口会返回 `direct_changes`。用户可取消、保留完整工作树（`?direct=save`）或明确放弃（`?direct=discard`）。原仓库失联或选择保留移交中断的草稿时，后端把工作树移到 `direct/saved-*/`，以免丢失唯一副本。已改名的正式分支随草稿归档到 `formicand/saved/`，供同一开发重新接入时复用原分支名。响应中的 `savedDirect` 列出保留路径。明确选择放弃时，即使原仓库失联也移除对应的本地副本。
 
@@ -255,17 +257,17 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 
 ### 正式交付
 
-1. Main 先按用户原话查询台账，再只读调查。确定改动文件后，用 `project_ledger lookup` 的 `paths` 按仓库相对路径精确查找。按命中的合入次数降序排列，一次合入只计一次。选定功能后读 `context`，最近十条历史各列出前 20 个文件和总数。别名是功能的其他叫法，仅由台账创建或更新时显式填写。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。Main 的文件和命令工具自动使用当前开发或 Direct 工作树，暂停、撤回或合入后回到项目目录。
-2. Main 在提交后自查。程序按实际差异检查基线 `AGENTS.md` 的独立审查表，命中时要求独立 Reviewer。已经送审的候选不能降为自查。候选改变后重新验收。
-3. `freeze_candidate` 冻结提交。程序从基线读取受保护路径和原因，列入 Reviewer 的任务说明。采用文档登记表的项目在冻结前检查登记。Reviewer 用 `submit_review` 提交结论、发现和报告。Main 修正后用 `previousReviewId` 送复审，合入以最新审查通过的候选为准。仅自定义 Reviewer 用文字答复时，Main 用 `complete_review` 记录结论。
-4. 合入服务在临时工作树组合候选和目标。本机的可重复检查可用 `request_merge`、`selfCheck: true` 和 `mergeChecks` 一次执行。目标仍在基线、组合内容等于候选、命令一致时，同一进程直接发布这次验证过的合并提交。目标推进时重跑组合检查，配置变更时停止。跨后端、依赖外部状态或需单独安装验收时，Main 提交 `checks`，合入服务另跑 `mergeChecks` 或已记录的验收命令。验收命令可生成未跟踪文件。保持 HEAD、暂存区和已跟踪文件不变，安装依赖时用锁定版本的命令，格式化工具使用检查模式。环境失败可修正命令后重试原候选。发布前再次核对目标，目标推进时重新组合。
+1. Maestro 先按用户原话查询台账，再只读调查。确定改动文件后，用 `project_ledger lookup` 的 `paths` 按仓库相对路径精确查找。按命中的合入次数降序排列，一次合入只计一次。选定功能后读 `context`，最近十条历史各列出前 20 个文件和总数。别名是功能的其他叫法，仅由台账创建或更新时显式填写。开发记录使用 `runtime/development-workspaces/` 下的独立工作树。Maestro 的文件和命令工具自动使用当前开发或 Direct 工作树，暂停、撤回或合入后回到项目目录。
+2. Maestro 在提交后自查。程序按实际差异检查基线 `AGENTS.md` 的独立审查表，命中时要求独立 Reviewer。已经送审的候选不能降为自查。候选改变后重新验收。
+3. `freeze_candidate` 冻结提交。程序从基线读取受保护路径和原因，列入 Reviewer 的任务说明。采用文档登记表的项目在冻结前检查登记。Reviewer 用 `submit_review` 提交结论、发现和报告。Maestro 修正后用 `previousReviewId` 送复审，合入以最新审查通过的候选为准。仅自定义 Reviewer 用文字答复时，Maestro 用 `complete_review` 记录结论。
+4. 合入服务在临时工作树组合候选和目标。本机的可重复检查可用 `request_merge`、`selfCheck: true` 和 `mergeChecks` 一次执行。目标仍在基线、组合内容等于候选、命令一致时，同一进程直接发布这次验证过的合并提交。目标推进时重跑组合检查，配置变更时停止。跨后端、依赖外部状态或需单独安装验收时，Maestro 提交 `checks`，合入服务另跑 `mergeChecks` 或已记录的验收命令。验收命令可生成未跟踪文件。保持 HEAD、暂存区和已跟踪文件不变，安装依赖时用锁定版本的命令，格式化工具使用检查模式。环境失败可修正命令后重试原候选。发布前再次核对目标，目标推进时重新组合。
 5. 普通历史取自需求标题。业务规则或范围变化时用 `ledger.summary` 或 `ledger.description` 更新。合入成功后后台同步交付记录。
 
-会话内 自查在返回 `pending` 前先校验输入并在 `development-workspaces/merges/` 落盘通知记录。后端重启时，[恢复服务](../src/dashboard/check-recovery.ts) 通知 Main 核对中断的操作，清理遗留的独立验收工作树。Main 先查询合入状态，再决定是否重新执行。合入请求和执行操作拒绝只读标记、跨会话身份及子资源路径。
+会话内 自查在返回 `pending` 前先校验输入并在 `development-workspaces/merges/` 落盘通知记录。后端重启时，[恢复服务](../src/dashboard/check-recovery.ts) 通知 Maestro 核对中断的操作，清理遗留的独立验收工作树。Maestro 先查询合入状态，再决定是否重新执行。合入请求和执行操作拒绝只读标记、跨会话身份及子资源路径。
 
-同一需求已有进行中的开发时，`create` 接续当前开发，在本机准备现场。升级前未并入的工作树保留在原处，`get` 的 `unintegratedWorkspaces` 列出路径。`get` 带 `full: true` 返回完整记录及审查、合入和交付。合入结果由程序唤醒 Main。各动作的参数见 `requirement-delivery` 技能。
+同一需求已有进行中的开发时，`create` 接续当前开发，在本机准备现场。升级前未并入的工作树保留在原处，`get` 的 `unintegratedWorkspaces` 列出路径。`get` 带 `full: true` 返回完整记录及审查、合入和交付。合入结果由程序唤醒 Maestro。各动作的参数见 `requirement-delivery` 技能。
 
-用户叫停时，Main 按用户的意思暂停（`pause`）或撤回（`withdraw`），都要写原因。暂停的开发仍占着这条需求，保留现场，用 `resume` 继续。撤回会取消需求的看板卡片；如果这个功能从没有开发合入过，台账里的需求随之停用。台账查找仍能找到停用的功能，并带上撤回原因。用户要把它拿回来时，Main 新建开发并用 `continues` 指明接续哪次撤回，停用的需求随之恢复，从目标分支重新开始。
+用户叫停时，Maestro 按用户的意思暂停（`pause`）或撤回（`withdraw`），都要写原因。暂停的开发仍占着这条需求，保留现场，用 `resume` 继续。撤回会取消需求的看板卡片；如果这个功能从没有开发合入过，台账里的需求随之停用。台账查找仍能找到停用的功能，并带上撤回原因。用户要把它拿回来时，Maestro 新建开发并用 `continues` 指明接续哪次撤回，停用的需求随之恢复，从目标分支重新开始。
 
 合入或撤回的开发，等它的工作项都结束后，后端删除它的需求现场、票的 worktree 和对应分支，记录里的现场状态改为 `removed`；暂停的开发全部保留。后端启动时也按同样规则清理一遍，并删掉没有 worktree、也不属于进行中或暂停开发的 `formicand/` 分支。交付面板的 diff 和打开文件此后从项目仓库读。需求面板把暂停的放在「进行中」并整体置灰，撤回的放进「已撤回」。
 
@@ -281,10 +283,10 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 ├── runtime/
 │   ├── project-data.sqlite        项目数据库（默认引擎）
 │   ├── development-workspaces/    需求开发现场和 direct/ 下的会话工作树
-│   ├── main-capacity/state.json   外部 Main 名额
+│   ├── main-capacity/state.json   外部 Maestro 名额
 │   └── web-search-rests.json      额度用完或限流、暂时不问的搜索服务
 ├── pi/                            Pi 的状态目录
-├── memory/                        Main 的记忆：user/ 和 projects/<projectId>/
+├── memory/                        Maestro 的记忆：user/ 和 projects/<projectId>/
 ├── client-sessions.json           App 连接后端的加密凭据
 ├── composer-drafts.json           输入框草稿
 ├── ui-preferences.json            界面上记住的选择
@@ -299,21 +301,21 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 ├── inputs/<uploadId>/             附件副本和元数据，引用只保存元数据
 ├── artifacts/                     最终交付的文件
 ├── visual/images/、downloads/     截图和读过的图片、浏览器下载
-├── agents/main/work/              Main 的草稿和中间材料
+├── agents/main/work/              Maestro 的草稿和中间材料
 ├── agents/subagents/<id>/         子代理的工作目录和待验收文件
-├── sessions/main/pi/              Main 的 Pi 会话
+├── sessions/main/pi/              Maestro 的 Pi 会话
 ├── sessions/<agentId>/pi/<callId> 每个子代理的 Pi 会话
 └── runs/<runId>/                  Run 的事件、派单队列、收件箱和结果
 ```
 
-- 中间材料放 `work/`，子代理的候选文件放 `deliverables/`，Main 验收后用 `publish_artifact` 发布到 `artifacts/`。界面的产出物面板只显示 `artifacts/`。
+- 中间材料放 `work/`，子代理的候选文件放 `deliverables/`，Maestro 验收后用 `publish_artifact` 发布到 `artifacts/`。界面的产出物面板只显示 `artifacts/`。
 - `sessions/main/tool-capabilities.json` 记录本会话选过的工具组。恢复后的首个模型请求按当前安装的工具、模型能力和有效授权装配工具表。
-- `sessions/main/request-retry.json` 保存最近一次 Main 模型请求的原文，用于请求失败后原样重发。它含未脱敏的用户内容，权限 0600。
+- `sessions/main/request-retry.json` 保存最近一次 Maestro 模型请求的原文，用于请求失败后原样重发。它含未脱敏的用户内容，权限 0600。
 - 开发版和正式版也共用，所以不能同时打开两个默认的桌面实例。测试时用 `FORMICAND_HOME` 或 `FORMICAND_DESKTOP_DATA` 换一个目录。
 
 ## 项目数据
 
-项目、需求台账、看板、Main 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和各会话的状态、标题、所属项目记在存储目录的 `index.sqlite`（[本机索引](../src/storage/local-index.ts)），不进共享数据，共享数据连不上时仍能列出本机项目和会话；会话只记项目 ID，文件夹从项目清单读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
+项目、需求台账、看板、Maestro 会话、开发记录、审查和合入记录由 [项目数据服务](../src/workspace/project-data-service.ts) 统一持有。后端启动时按配置打开 SQLite 或 PostgreSQL 并执行版本化迁移，SQL 差异封装在 [存储适配器](../src/storage/project-data/) 里，业务代码不按数据库分叉。其他后端可以经 [远程客户端](../src/workspace/project-data-remote.ts) 共用同一份数据，只登记自己的本机目录。任务、Pi 会话和现场目录始终留在执行它们的后端上。本机的项目清单和各会话的状态、标题、所属项目记在存储目录的 `index.sqlite`（[本机索引](../src/storage/local-index.ts)），不进共享数据，共享数据连不上时仍能列出本机项目和会话；会话只记项目 ID，文件夹从项目清单读。配置方式见 [配置](../README.zh-CN.md#项目数据)。
 
 合入服务按合入提交与第一父提交的差异记录文件路径。第 18 版项目库用 `NULL` 标记未补录的合入，后端首次打开本机项目时由[补录服务](../src/workspace/merge-path-backfill.ts)读取 Git。缺少仓库或提交时保留空值，后续打开仍可补录。已记录的空差异保存为 `[]`。
 
@@ -328,16 +330,16 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 | `/api/tasks`                                     | 任务、消息、Run、派单、产出物、窗口操作                                                                                                                                                                                                                                                                                      |
 | `/api/tasks/:id/project-files`                   | GET，`folder` 浏览项目相对目录，`q` 在整个索引中搜索文件名或路径，`offset` 从 0 起每页最多 30 项，超出范围时返回空页。已删除的文件、符号链接等返回 `unavailable` 标记。读取单个文件通过 `project-file`：相对路径和指向项目内的完整路径按项目规则读取，其他完整路径可预览本机任意可读的普通文件（不读目录、设备和网络共享）。 |
 | `/api/events`                                    | SSE 事件流，断线后按序号补齐                                                                                                                                                                                                                                                                                                 |
-| `/api/projects`、`/api/tasks`                    | 项目、台账、看板、Main 会话、开发与合入记录；台账动作（`lookup`、`context`、`tidy` 等）是发到 `/api/projects/:id/ledger`（或 `/api/tasks/:id/ledger`）的 POST                                                                                                                                                                |
+| `/api/projects`、`/api/tasks`                    | 项目、台账、看板、Maestro 会话、开发与合入记录；台账动作（`lookup`、`context`、`tidy` 等）是发到 `/api/projects/:id/ledger`（或 `/api/tasks/:id/ledger`）的 POST                                                                                                                                                             |
 | `/api/project-clones`                            | Git 克隆：开始、列表、进度、取消、重试（`POST /:id/retry`）和移除（`DELETE /:id`）                                                                                                                                                                                                                                           |
 | `/api/project-data`                              | 项目数据服务的描述、项目列表和目录绑定（`DELETE` 解除本后端的绑定，最后一个后端解除时删除该项目的共享记录）                                                                                                                                                                                                                  |
 | `/api/composer`、`/api/uploads`                  | 草稿、附件上传、预览与下载                                                                                                                                                                                                                                                                                                   |
 | `POST /api/host/attachment-reference`            | 桌面宿主向选定的本机后端注册文件或文件夹引用                                                                                                                                                                                                                                                                                 |
 | `/api/model-settings`、`/api/models`             | 模型供应商和模型                                                                                                                                                                                                                                                                                                             |
 | `/api/agents`、`/api/skills`、`/api/mcp`         | 自定义 Agent、技能、MCP 服务                                                                                                                                                                                                                                                                                                 |
-| `/api/memory`                                    | 记忆；Main 经 `/api/tasks/:id/memory` 读写，经 `/api/tasks/:id/history` 搜、读本项目的其他会话                                                                                                                                                                                                                               |
+| `/api/memory`                                    | 记忆；Maestro 经 `/api/tasks/:id/memory` 读写，经 `/api/tasks/:id/history` 搜、读本项目的其他会话                                                                                                                                                                                                                            |
 | `/api/computer`                                  | 窗口访问状态                                                                                                                                                                                                                                                                                                                 |
-| `/api/web-search-settings`、`/api/main-capacity` | 联网搜索、外部 Main 名额                                                                                                                                                                                                                                                                                                     |
+| `/api/web-search-settings`、`/api/main-capacity` | 联网搜索、外部 Maestro 名额                                                                                                                                                                                                                                                                                                  |
 | `/api/backend`、`/api/host`                      | 后端实例身份、桌面宿主专用接口                                                                                                                                                                                                                                                                                               |
 
 在源码目录使用 `npm run data -- paths` 查看路径，使用 `npm run data -- backup --to PATH`、`npm run data -- restore --from PATH` 备份和恢复项目台账。
@@ -350,7 +352,7 @@ Main 用 `project_development` 的 `direct` 打开当前项目和会话专用的
 
 ## Pi 命令执行适配
 
-Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出写入 `formicand-bash-*.log`。
+Maestro 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出写入 `formicand-bash-*.log`。
 
 [Shell 策略](../scripts/cli-shell-policy.json) 固定 Pi 版本、文件哈希与替换位置。构建检查替换后的 JavaScript 语法，启动时核对锁定的源码。升级或回滚 Pi 时同步核对这份策略，并运行运行时构建和 [shell 身份回归](../test/cli-shell-identity.test.js)。
 
@@ -358,7 +360,7 @@ Main 和子代理执行 shell 命令时使用 `AI_AGENT=formicand`，长输出�
 
 ## 信任边界
 
-- 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。常驻 Main 的窗口工具在发现和执行时读取所属后端发布的当前端口，沿用业务凭据。后端重启换端口后，同一个 Main 照常使用窗口工具。
+- 后端只监听本机。桌面用随机端口，主窗口经可信 preload 通信，渲染进程没有 Node 权限。常驻 Maestro 的窗口工具在发现和执行时读取所属后端发布的当前端口，沿用业务凭据。后端重启换端口后，同一个 Maestro 照常使用窗口工具。
 - 密钥不进页面状态、源码、日志和安装包。
 - 窗口访问在桌面版连接执行后端时开放，macOS 另需屏幕录制和辅助功能两项系统权限；系统权限只能由桌面宿主申请，Agent 不能自己开启，见 [内置能力](../README.zh-CN.md#操作本机窗口)。
 - 窗口访问只管窗口操作，不是整个产品的系统沙箱：Agent 执行的命令不受操作系统隔离。

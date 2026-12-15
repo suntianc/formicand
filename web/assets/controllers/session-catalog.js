@@ -95,7 +95,7 @@ export function createSessionCatalog({
       if (!task.pendingQuestion) continue;
       current.add(task.taskId);
       if (catalogQuestionsSeen && task.taskId !== state.selected && !pendingQuestionIds.has(task.taskId))
-        showToast(ui("Main 有问题等你回答"), {
+        showToast(ui("Maestro 有问题等你回答"), {
           detail: conversationTitle(task),
           tone: "warn"
         });

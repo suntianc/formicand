@@ -81,14 +81,14 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
 
   pi.registerTool({
     name: "ask_main",
-    label: "Ask Main",
+    label: "Ask Maestro",
     description: ASK_MAIN_TOOL_DESCRIPTION,
-    promptSnippet: "Ask Main a blocking question with a declared fallback",
+    promptSnippet: "Ask Maestro a blocking question with a declared fallback",
     parameters: Type.Object(
       {
         question: Type.String({
           description:
-            "One concrete decision for Main, with enough context to answer it without reading your transcript."
+            "One concrete decision for Maestro, with enough context to answer it without reading your transcript."
         }),
         assumption: Type.String({
           description:
@@ -154,7 +154,7 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
       if (outcome.status === "cancelled") {
         // A tool error otherwise becomes input to another model turn while the host stops the process.
         ctx.abort();
-        throw new Error("Subagent was cancelled while waiting for Main");
+        throw new Error("Subagent was cancelled while waiting for Maestro");
       }
       const payload = {
         status: "timeout",
@@ -162,7 +162,7 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
         question: outcome.question.question,
         assumption: outcome.question.assumption,
         instruction:
-          "Main did not answer in time. Continue under the assumption you declared and say so in your final summary."
+          "Maestro did not answer in time. Continue under the assumption you declared and say so in your final summary."
       };
       return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
     }
@@ -175,7 +175,7 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
     promptSnippet: "Send a non-blocking message to another Subagent",
     parameters: Type.Object(
       {
-        targetCallId: Type.String({ description: "The peer callId supplied by Main." }),
+        targetCallId: Type.String({ description: "The peer callId supplied by Maestro." }),
         message: Type.String({
           description: "A short question, correction or finding. Include a file or artifact path when useful."
         }),
@@ -227,14 +227,12 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
     name: "submit_review",
     label: "Submit Review",
     description:
-      "Submit the review conclusion Main acts on. Call it once the examination is complete: verdict is pass or changes_requested; a blocking finding names its basis, the acceptance criterion it violates or a floor class; anything else is a non-blocking suggestion. A re-review answers every finding of the previous round in previousFindings. A work item that ends without a submitted conclusion is recorded as a failure. A malformed submission is reported as an error and can be retried.",
-    promptSnippet: "Submit the review verdict and findings",
+      "Submit the independent verdict to Maestro. A review without a submitted verdict fails. Correct any validation error and resubmit.",
+    promptSnippet: "Submit the review verdict and confirmed blockers",
     promptGuidelines: [
-      "Call submit_review once the examination is complete: it is how Main receives your verdict.",
-      `A finding blocks only with a basis: the id of the acceptance criterion it violates, or a floor class — ${FLOOR_CLASSES.join(", ")} (breaking the project's own stated rules, such as its AGENTS.md). Anything else is blocking=false: a suggestion that blocks nothing.`,
-      "changes_requested needs a blocking finding or a previous finding that is not fixed; pass carries neither.",
-      "On a re-review, previousFindings answers every finding listed in the brief by its id, fixed or not with evidence; new findings must block, citing a criterion or a floor problem in a file this round changed.",
-      "Location is a file path or path:line, evidence names what you actually observed (command output, code, test result), and findings must be checkable by the Executor."
+      "Pass with an empty findings array after verifying the candidate. Request changes only for a confirmed blocker or an unresolved previous finding.",
+      `For each blocker give its impact, file and line, observed evidence, and basis. Cite a criterion from the brief or one of ${FLOOR_CLASSES.join(", ")}. Exclude suggestions.`,
+      "On re-review answer each previous blocker by ID in previousFindings with evidence. A new blocker outside the criteria must be in a file changed this round."
     ],
     parameters: Type.Object({
       verdict: Type.Union([Type.Literal("pass"), Type.Literal("changes_requested")]),
@@ -248,14 +246,10 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
               description:
                 "What you observed and what supports the finding: code, command output or test result."
             }),
-            blocking: Type.Boolean({
-              description: "Whether this finding must be resolved before the result is accepted."
-            }),
-            basis: Type.Optional(
-              Type.String({
-                description: `Required when blocking: the criterion id it violates (as the brief lists it), or one of ${FLOOR_CLASSES.join(", ")}.`
-              })
-            )
+            blocking: Type.Literal(true, { description: "Only issues that must stop the merge." }),
+            basis: Type.String({
+              description: `Criterion ID from the brief or one of ${FLOOR_CLASSES.join(", ")}.`
+            })
           },
           { additionalProperties: false }
         ),
@@ -276,7 +270,7 @@ export function registerSubagentTools(pi: ExtensionAPI, context: SubagentToolCon
       )
     }),
     async execute(_toolCallId, params): Promise<RuntimeToolResult> {
-      const parsed = parseReviewConclusion(params, context.reviewScope);
+      const parsed = parseReviewConclusion(params, context.reviewScope, "submission");
       if (!parsed.ok) {
         const payload = { submitted: false, errors: parsed.errors };
         return {

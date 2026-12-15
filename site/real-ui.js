@@ -32,7 +32,7 @@
       "hero.manifesto":
         "从编码出发，走向设计、写作与更多本地工作空间。桌面端直连本地后端，数据与密钥留在本机，模型自由接入。",
       "hero.windowTitle": "Formicand — formicand-core · 实现 CSV 批量流式导出",
-      "hero.windowLive": "Main + 2 子代理活跃",
+      "hero.windowLive": "Maestro + 2 子代理活跃",
       "platforms.0.status": "· 公开 Beta",
       "platforms.0.detail": "DMG 安装包 · 浏览器与桌面 Computer Use",
       "platforms.1.status": "· 源码 / NSIS",
@@ -46,13 +46,11 @@
       "lightUi.projects": "项目",
       "lightUi.reqTitle": "实现 CSV 批量流式导出",
       "lightUi.userMsg":
-        "为导出模块新增 CSV 批量流式导出功能：10 万行内存峰值控制在 128 MiB 以内，支持中途取消并清理临时文件，拆票独立审查并验收。",
-      "lightUi.mainReply": "已在需求台账登记并创建独立 git worktree 现场，将需求拆分为 3 张票推进：",
-      "lightUi.bullet1":
-        "1. Ticket 01 · 分块流式 CSV 序列化器 — 独立 Reviewer 已审查通过并并入需求现场，10 万行压测峰值 RSS 为 84 MiB。",
-      "lightUi.bullet2":
-        "2. Ticket 02 · 进度事件与取消清理 — Executor 已提交候选改动，正在由 Reviewer Lasius 独立核验取消路径。",
-      "lightUi.waiting": "Main 在等子助手 · 1 个在工作 · 26:00",
+        "新增流式 CSV 导出。10 万行内存峰值控制在 128 MiB 以内，中途取消要清理临时文件。请独立审查后交付。",
+      "lightUi.mainReply": "需求已记录，我在独立工作树里验证了流式导出。",
+      "lightUi.bullet1": "1. Executor 改成分块写入。导出 10 万行时内存峰值为 84 MiB，低于 128 MiB 的上限。",
+      "lightUi.bullet2": "2. Reviewer Lasius 正在独立检查取消导出后，临时文件是否删除、文件句柄是否释放。",
+      "lightUi.waiting": "Maestro 在等子助手 · 1 个在工作 · 26:00",
       "lightUi.placeholder": "描述任务，或添加后续要求...",
       "lightUi.panelTitle": "需求进度",
       "lightUi.stage.0": "记录",
@@ -64,7 +62,7 @@
       "lightUi.criteria.0": "✓ 10 万行导出内存峰值低于 128 MiB",
       "lightUi.criteria.1": "✓ 取消后自动清理临时文件句柄",
       "lightUi.criteria.2": "✓ 核验通过后发布到产出物列表",
-      "lightUi.ticketsTitle": "票 1/3 已并入",
+      "lightUi.ticketsTitle": "核查进度 · 1/3",
       "lightUi.t0": "分块流式 CSV 序列化器",
       "lightUi.t1": "进度事件与取消清理",
       "lightUi.t2": "回归测试与产出物发布",
@@ -95,31 +93,31 @@
       "delivery.h2": "不是一次对话碰运气，\n而是可审查的交付闭环",
       "delivery.s0.t": "需求记录",
       "delivery.s0.d": "台账归属与完成标准写入右侧面板",
-      "delivery.s1.t": "确认切票",
-      "delivery.s1.d": "在确认卡片里展开核对并点「确认这些票」",
+      "delivery.s1.t": "规划分工",
+      "delivery.s1.d": "Maestro 明确范围，按需分工",
       "delivery.s2.t": "开发与脉冲",
-      "delivery.s2.d": "在运行泳道实时观察 Main 与子代理",
+      "delivery.s2.d": "在运行泳道实时观察 Maestro 与子代理",
       "delivery.s3.t": "独立审查",
       "delivery.s3.d": "右侧需求进度推进至审查并核验候选 diff",
       "delivery.s4.t": "合入与交付",
-      "delivery.s4.d": "全票并入 main，发布附件并刷新观测总览",
+      "delivery.s4.d": "合入 main，交付附件并更新台账",
       "delivery.pulseTitle": "桌面端真实界面演进",
       "delivery.overviewCaption": "观测总览 · 跨项目阶段、节点名额与待办",
       "theatre.autoplay": "自动演示",
       "theatre.pause": "暂停演示",
       "theatre.hint": "桌面端真实组件 · 可直接点击卡片与标签交互",
       "delivery.g0.t": "可回退的隔离现场",
-      "delivery.g0.d": "每张票在独立 git worktree 跑测，返修或失败不污染主干工作区。",
+      "delivery.g0.d": "在独立的 Git 工作树中开发和验证，保留原工作目录中的改动。",
       "delivery.g1.t": "高风险路径强制独立审查",
-      "delivery.g1.d": "涉及存储、接口、桌面宿主或安全边界的改动，禁止 Main 自审合入。",
+      "delivery.g1.d": "改动涉及项目指定的路径时，Maestro 会交给 Reviewer 独立审查。",
       "delivery.g2.t": "断电与重启无损续跑",
       "delivery.g2.d": "队列、动作与回执持续落盘，进程恢复后沿原会话接着推进。",
       "lightPulse.ovHost": "本机 · 2 运行中 · 1 等待你 · 2 本周合入",
       "lightPulse.ovRunner": "runner-01 · 1/3 常驻 · 1/2 接续",
       "blueprint.h2": "本地多智能体底座",
-      "blueprint.r1t": "常驻 Main + 独立进程子代理",
-      "blueprint.r1d": "子代理以独立操作系统进程并行运行，支持向 Main 反向提问与同伴直接通信。",
-      "blueprint.topoMain": "Main · 常驻主会话",
+      "blueprint.r1t": "常驻 Maestro + 独立进程子代理",
+      "blueprint.r1d": "子代理以独立操作系统进程并行运行，支持向 Maestro 反向提问与同伴直接通信。",
+      "blueprint.topoMain": "Maestro · 常驻主会话",
       "blueprint.topoRevMeta": "独立只读审查 · submit_review",
       "blueprint.r2t": "Computer Use 与 QuickJS 沙箱",
       "blueprint.r2d": "按需启用隔离 Chromium、已登录浏览器扩展、原生窗口控制与确定性批量脚本。",
@@ -127,9 +125,9 @@
       "blueprint.cuaSafe": "硬安全边界：本机终端、钥匙串、密码管理器与系统授权弹窗永久禁访。",
       "blueprint.r3t": "按角色与项目独立配模",
       "blueprint.r3d": "全局或单项目粒度，为每个角色分别指定模型与推理档位。",
-      "blueprint.role0": "拆票 · 编排 · 全部技能与 MCP",
-      "blueprint.role1": "编码 · TDD · 独立 worktree",
-      "blueprint.role2": "独立 diff 核验 · 边界审查",
+      "blueprint.role0": "明确目标 · 协调执行 · 交付",
+      "blueprint.role1": "调查 · 实现 · 验证结果",
+      "blueprint.role2": "独立核查 · 报告阻塞问题",
       "blueprint.role3": "换窗摘要 · 会话标题",
       "blueprint.r4t": "本地主权、长期记忆与零遥测",
       "blueprint.sp0k": "项目台账",
@@ -170,7 +168,7 @@
       "hero.manifesto":
         "Starting with code — built to grow into design, writing, and local-first work. Desktop client paired with a local backend; your data, keys, and models stay yours.",
       "hero.windowTitle": "Formicand — formicand-core · Streaming CSV batch export",
-      "hero.windowLive": "Main + 2 Subagents live",
+      "hero.windowLive": "Maestro + 2 Subagents live",
       "platforms.0.status": "· Public Beta",
       "platforms.0.detail": "DMG installer · Browser & native desktop Computer Use",
       "platforms.1.status": "· Source / NSIS",
@@ -184,14 +182,13 @@
       "lightUi.projects": "Projects",
       "lightUi.reqTitle": "Streaming CSV batch export",
       "lightUi.userMsg":
-        "Add streaming CSV batch export: keep 100k-row peak RSS under 128 MiB, support mid-flight cancel with temp cleanup, split tickets and run independent review.",
-      "lightUi.mainReply":
-        "Registered in the ledger with an isolated git worktree. Split into 3 scoped delivery tickets:",
+        "Stream CSV exports. Keep peak memory below 128 MiB for 100k rows, clean up on cancellation and run an independent review.",
+      "lightUi.mainReply": "I recorded the requirement and tested the export in a separate Git worktree.",
       "lightUi.bullet1":
-        "1. Ticket 01 · Chunked CSV serializer — Approved by independent Reviewer & merged. 100k-row peak RSS measured at 84 MiB.",
+        "1. Executor switched to chunked writes. Peak memory reached 84 MiB for 100k rows, below the 128 MiB limit.",
       "lightUi.bullet2":
-        "2. Ticket 02 · Progress events & cancel cleanup — Candidate diff submitted, now under audit by Reviewer Lasius.",
-      "lightUi.waiting": "Main waiting on subagents · 1 active · 26:00",
+        "2. Reviewer Lasius is checking that cancellation removes temporary files and releases open handles.",
+      "lightUi.waiting": "Maestro waiting on subagents · 1 active · 26:00",
       "lightUi.placeholder": "Describe a task, or add follow-up requirements...",
       "lightUi.panelTitle": "Delivery",
       "lightUi.stage.0": "Log",
@@ -203,7 +200,7 @@
       "lightUi.criteria.0": "✓ 100k-row export peak RSS under 128 MiB",
       "lightUi.criteria.1": "✓ Auto-clean temp handles on cancellation",
       "lightUi.criteria.2": "✓ Publish verified report to artifacts",
-      "lightUi.ticketsTitle": "Tickets · 1/3 merged",
+      "lightUi.ticketsTitle": "Checks · 1/3",
       "lightUi.t0": "Chunked CSV serializer",
       "lightUi.t1": "Progress & cancel cleanup",
       "lightUi.t2": "Regression tests & release",
@@ -236,10 +233,10 @@
       "delivery.h2": "Not a lucky chat turn.\nAn auditable delivery loop.",
       "delivery.s0.t": "Requirement Log",
       "delivery.s0.d": "Ledger record & criteria appear in the right panel",
-      "delivery.s1.t": "Confirm Tickets",
-      "delivery.s1.d": "Inspect ticket scope & click Confirm on the card",
+      "delivery.s1.t": "Plan the work",
+      "delivery.s1.d": "See how Maestro scopes the work and checks",
       "delivery.s2.t": "Build & Pulse",
-      "delivery.s2.d": "Track Main and subagents on the live pulse lane",
+      "delivery.s2.d": "Track Maestro and subagents on the live pulse lane",
       "delivery.s3.t": "Peer Review",
       "delivery.s3.d": "Delivery panel enters Review with candidate diff",
       "delivery.s4.t": "Merge & Deliver",
@@ -250,18 +247,18 @@
       "theatre.pause": "Pause",
       "theatre.hint": "Real desktop components · click cards & diff tabs directly",
       "delivery.g0.t": "Rollback-safe worktrees",
-      "delivery.g0.d": "Each ticket tests inside its own git worktree; retries never dirty main.",
+      "delivery.g0.d": "Build and test in a separate Git worktree, preserving local changes.",
       "delivery.g1.t": "Mandatory peer audit on sensitive paths",
-      "delivery.g1.d": "Changes touching storage, routes, desktop host, or security cannot self-merge.",
+      "delivery.g1.d": "Maestro requests an independent review for paths listed by the project.",
       "delivery.g2.t": "Crash-proof durable resume",
       "delivery.g2.d":
         "Queues, actions, and receipts persist to disk so restarts resume on the exact session.",
       "lightPulse.ovHost": "Local · 2 active · 1 waiting · 2 merged this week",
       "lightPulse.ovRunner": "runner-01 · 1/3 resident · 1/2 continuation",
       "blueprint.h2": "Local Multi-Agent Runtime",
-      "blueprint.r1t": "Resident Main + Isolated Subagents",
+      "blueprint.r1t": "Resident Maestro + Isolated Subagents",
       "blueprint.r1d": "Subagents run in isolated OS processes with two-way Q&A and direct peer messaging.",
-      "blueprint.topoMain": "Main · Resident Session",
+      "blueprint.topoMain": "Maestro · Resident Session",
       "blueprint.topoRevMeta": "Independent audit · submit_review",
       "blueprint.r2t": "Computer Use & QuickJS Sandbox",
       "blueprint.r2d":
@@ -271,9 +268,9 @@
         "Hard boundary: terminals, keychains, password managers, and OS auth dialogs are permanently blocked.",
       "blueprint.r3t": "Per-Role & Per-Project Model Routing",
       "blueprint.r3d": "Assign distinct models and reasoning effort to each role globally or per repository.",
-      "blueprint.role0": "Planning · Orchestration · All skills & MCP",
-      "blueprint.role1": "Implementation · TDD · Isolated worktree",
-      "blueprint.role2": "Independent diff audit · Boundary checks",
+      "blueprint.role0": "Plan · Coordinate · Deliver",
+      "blueprint.role1": "Investigate · Implement · Test",
+      "blueprint.role2": "Verify changes · Report blockers",
       "blueprint.role3": "Context summaries · Session titles",
       "blueprint.r4t": "Local Sovereignty, Memory & Zero Telemetry",
       "blueprint.sp0k": "Ledger Engine",
@@ -363,7 +360,9 @@
               : `<span class="real-stepper__node is-current${ring ? " is-segmented" : ""}">${ring}<span class="rp-pulse"></span></span>`;
         const titleParts = [labels[i]];
         if (seg)
-          titleParts.push(lang === "zh" ? `票 ${seg.done}/${seg.total}` : `Tickets ${seg.done}/${seg.total}`);
+          titleParts.push(
+            lang === "zh" ? `核查 ${seg.done}/${seg.total}` : `Checks ${seg.done}/${seg.total}`
+          );
         return `<li class="real-stepper__step" data-step="${id}" data-state="${state}" title="${titleParts.join(" · ")}">${node}<span class="real-stepper__label">${labels[i]}</span></li>`;
       })
       .join("");
@@ -420,14 +419,14 @@
           <div class="real-split">
             <div class="real-pane">
               <div style="display:flex;flex-direction:column;gap:12px;">
-                <div class="real-user-msg">为导出模块新增 CSV 批量流式导出功能：10 万行内存峰值控制在 128 MiB 以内，支持中途取消并清理临时文件，拆票独立审查并验收。</div>
+                <div class="real-user-msg">新增流式 CSV 导出。10 万行内存峰值控制在 128 MiB 以内，中途取消要清理临时文件。请独立审查后交付。</div>
                 <div class="real-tool-pill">⚙ 执行了 2 项操作 · <span class="mono">project_ledger</span> · <span class="mono">project_development</span></div>
                 <div class="real-assistant-msg">
-                  <strong>已在需求台账查到既有导出模块规则</strong>，并基于 <span class="mono">main</span> 创建了隔离开发副本（不改动你当前工作目录）。已按 <strong>Full</strong> 路线写入 3 条完成标准，接下来准备拆票方案供你确认。
+                  <strong>已在需求台账查到既有导出模块规则</strong>，并基于 <span class="mono">main</span> 创建了隔离开发副本（不改动你当前工作目录）。我已记录 3 条完成标准，接下来按范围分工。
                 </div>
               </div>
               <div class="wb-composer" style="padding:9px 12px;font-size:12px;">
-                <span>运行中发出的消息会交给正在工作的 Main</span>
+                <span>运行中发出的消息会交给正在工作的 Maestro</span>
                 <span class="mono" style="color:var(--ink-3);">claude-opus-4 · 高</span>
               </div>
             </div>
@@ -454,8 +453,8 @@
         </div>`
       },
       {
-        windowPath: "工作 · 确认卡片「确认需求的票」",
-        title: "真实桌面端 · 对话内「确认 · 切票」交互卡片（可点击展开与确认）",
+        windowPath: "工作 · 开发分工",
+        title: "示例 · 展开查看各项工作的范围和验收条件",
         guarantee: 2,
         render: () => {
           const tickets = [
@@ -492,11 +491,11 @@
           <div class="confirm-card">
             <div class="confirm-card__head">
               <div>
-                <div class="rp-eyebrow">待你确认 · 拆票方案</div>
-                <div class="confirm-card__title">确认需求的票：实现 CSV 批量流式导出</div>
+                <div class="rp-eyebrow">Maestro · 开发分工</div>
+                <div class="confirm-card__title">实现 CSV 批量流式导出</div>
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;">
-                <span class="badge" style="background:var(--warn-soft);color:var(--warn);">等待确认 · 3 张票</span>
+                <span class="badge" style="background:var(--warn-soft);color:var(--warn);">3 项工作</span>
                 <div class="confirm-card__chain"><span>01</span>→<span>02</span>→<span>03</span></div>
               </div>
             </div>
@@ -519,7 +518,7 @@
                   <div class="ticket-acc__body">
                     <div><strong style="color:var(--ink);">完成标准：</strong>${t.criteria.join("；")}</div>
                     <div><strong style="color:var(--ink);">不要改动：</strong>${t.preserve}</div>
-                    <div><strong style="color:var(--ink);">不在此票内：</strong>${t.outOfScope}</div>
+                    <div><strong style="color:var(--ink);">不在范围内：</strong>${t.outOfScope}</div>
                   </div>
                 </div>`
                 )
@@ -527,9 +526,9 @@
             </div>
 
             <div class="confirm-card__foot">
-              <div class="confirm-card__input">输入修改意见，或直接确认开始按票开发…</div>
-              <button type="button" class="confirm-card__reject" data-jump-stage="0">拒绝</button>
-              <button type="button" class="confirm-card__ok" data-jump-stage="2">✓ 确认这些票</button>
+              <div class="confirm-card__input">查看开发范围与验收条件…</div>
+              <button type="button" class="confirm-card__reject" data-jump-stage="0">查看需求</button>
+              <button type="button" class="confirm-card__ok" data-jump-stage="2">查看开发进度</button>
             </div>
           </div>
         </div>`;
@@ -537,7 +536,7 @@
       },
       {
         windowPath: "观测 · 运行（实时脉冲泳道）",
-        title: "真实桌面端 · 「观测 → 运行」实时脉冲泳道（Main 与子代理并行轨迹）",
+        title: "真实桌面端 · 「观测 → 运行」实时脉冲泳道（Maestro 与子代理并行轨迹）",
         guarantee: 0,
         render: (theme) => `
         <div class="real-scene">
@@ -666,14 +665,14 @@
                   <div class="rp-eyebrow">需求进度</div>
                   <div class="rp-title">实现 CSV 批量流式导出</div>
                 </div>
-                <div class="rp-status"><span class="dot dot--review"></span><strong>开发中</strong><span style="color:var(--ink-3);">票 02 审查中 · Reviewer Lasius</span></div>
+                <div class="rp-status"><span class="dot dot--review"></span><strong>开发中</strong><span style="color:var(--ink-3);">取消清理核查中 · Reviewer Lasius</span></div>
                 ${renderRealStepper({
                   lang: "zh",
                   activeIndex: 1,
                   segments: { development: { done: 2, total: 3 }, review: { done: 1, total: 3 } }
                 })}
                 <div class="rp-section">
-                  <div class="rp-section__head"><span>票</span><span class="mono">1/3 已并入</span></div>
+                  <div class="rp-section__head"><span>核查进度</span><span class="mono">1/3</span></div>
                   <div class="rp-ticket"><span><span class="mono" style="color:var(--ink-3);">01</span> 分块流式 CSV 序列化器</span><span style="color:var(--ok);">已并入</span></div>
                   <div class="rp-ticket"><span><span class="mono" style="color:var(--ink-3);">02</span> 进度事件与取消清理</span><span style="color:var(--review);">审查中</span></div>
                   <div class="rp-ticket"><span><span class="mono" style="color:var(--ink-3);">03</span> 回归测试与文档核对</span><span style="color:var(--ink-3);">已确认</span></div>
@@ -783,14 +782,14 @@
           <div class="real-split">
             <div class="real-pane">
               <div style="display:flex;flex-direction:column;gap:12px;">
-                <div class="real-user-msg">Add streaming CSV batch export: keep 100k-row peak RSS under 128 MiB, support mid-flight cancel with temp cleanup, split tickets and run independent review.</div>
+                <div class="real-user-msg">Stream CSV exports. Keep peak memory below 128 MiB for 100k rows, clean up on cancellation and run an independent review.</div>
                 <div class="real-tool-pill">⚙ Ran 2 tool calls · <span class="mono">project_ledger</span> · <span class="mono">project_development</span></div>
                 <div class="real-assistant-msg">
-                  <strong>Located the existing export feature in the ledger</strong> and created an isolated checkout off <span class="mono">main</span> without touching your working tree. Logged 3 completion criteria on the <strong>Full</strong> route and preparing tickets for your confirmation.
+                  <strong>Located the existing export feature in the ledger</strong> and created an isolated checkout off <span class="mono">main</span> without touching your working tree. I recorded three completion criteria and will assign work as needed.
                 </div>
               </div>
               <div class="wb-composer" style="padding:9px 12px;font-size:12px;">
-                <span>Messages sent while running go straight to Main</span>
+                <span>Messages sent while running go straight to Maestro</span>
                 <span class="mono" style="color:var(--ink-3);">claude-opus-4 · high</span>
               </div>
             </div>
@@ -817,8 +816,8 @@
         </div>`
       },
       {
-        windowPath: "Work · Inline Confirmation Card (Confirm Tickets)",
-        title: "Real Desktop UI · Inline Ticket Confirmation Card (Interactive)",
+        windowPath: "Work · Development plan",
+        title: "Example · Inspect the scope and checks for each task",
         guarantee: 2,
         render: () => {
           const tickets = [
@@ -828,7 +827,7 @@
               files: ["src/export/csv-stream.ts", "test/csv-stream.test.js"],
               criteria: ["100k-row peak RSS < 128 MiB (npm run test:unit)", "Emit UTF-8 BOM + column header"],
               preserve: "Keep existing JSON export API unchanged",
-              outOfScope: "No Excel (.xlsx) export in this ticket"
+              outOfScope: "Excel (.xlsx) export"
             },
             {
               id: "02",
@@ -855,11 +854,11 @@
           <div class="confirm-card">
             <div class="confirm-card__head">
               <div>
-                <div class="rp-eyebrow">Awaiting your confirmation</div>
-                <div class="confirm-card__title">Confirm tickets: Streaming CSV batch export</div>
+                <div class="rp-eyebrow">Maestro · Development plan</div>
+                <div class="confirm-card__title">Streaming CSV batch export</div>
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;">
-                <span class="badge" style="background:var(--warn-soft);color:var(--warn);">Pending · 3 tickets</span>
+                <span class="badge" style="background:var(--warn-soft);color:var(--warn);">3 tasks</span>
                 <div class="confirm-card__chain"><span>01</span>→<span>02</span>→<span>03</span></div>
               </div>
             </div>
@@ -890,9 +889,9 @@
             </div>
 
             <div class="confirm-card__foot">
-              <div class="confirm-card__input">Add feedback, or confirm to begin worktree development…</div>
-              <button type="button" class="confirm-card__reject" data-jump-stage="0">Reject</button>
-              <button type="button" class="confirm-card__ok" data-jump-stage="2">✓ Confirm tickets</button>
+              <div class="confirm-card__input">Explore the scope and acceptance checks…</div>
+              <button type="button" class="confirm-card__reject" data-jump-stage="0">Requirement</button>
+              <button type="button" class="confirm-card__ok" data-jump-stage="2">View progress</button>
             </div>
           </div>
         </div>`;
@@ -1018,14 +1017,14 @@
                   <div class="rp-eyebrow">Delivery</div>
                   <div class="rp-title">Streaming CSV batch export</div>
                 </div>
-                <div class="rp-status"><span class="dot dot--review"></span><strong>In development</strong><span style="color:var(--ink-3);">Ticket 02 · Reviewer Lasius</span></div>
+                <div class="rp-status"><span class="dot dot--review"></span><strong>In development</strong><span style="color:var(--ink-3);">Cancellation · Reviewer Lasius</span></div>
                 ${renderRealStepper({
                   lang: "en",
                   activeIndex: 1,
                   segments: { development: { done: 2, total: 3 }, review: { done: 1, total: 3 } }
                 })}
                 <div class="rp-section">
-                  <div class="rp-section__head"><span>Tickets</span><span class="mono">1/3 merged</span></div>
+                  <div class="rp-section__head"><span>Checks</span><span class="mono">1/3</span></div>
                   <div class="rp-ticket"><span><span class="mono" style="color:var(--ink-3);">01</span> Chunked CSV serializer</span><span style="color:var(--ok);">Merged</span></div>
                   <div class="rp-ticket"><span><span class="mono" style="color:var(--ink-3);">02</span> Progress & cancel</span><span style="color:var(--review);">Reviewing</span></div>
                   <div class="rp-ticket"><span><span class="mono" style="color:var(--ink-3);">03</span> Tests & docs</span><span style="color:var(--ink-3);">Confirmed</span></div>
@@ -1131,7 +1130,7 @@
   let currentTheme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
   let currentLang = params.get("lang") || readStore("formicand-site-lang") || "zh";
   if (currentLang !== "zh" && currentLang !== "en") currentLang = "zh";
-  let currentStage = 1; // Start on the iconic real Ticket Confirmation Card or Stage 03? Start on Stage 02 (确认 · 切票) or 03! Let's start on Stage 02 (index 1) so user immediately sees the real interactive confirmation card!
+  let currentStage = 1; // Open the development plan first.
   let autoplayTimer = null;
 
   function updateAutoplayButton() {

@@ -48,7 +48,7 @@ export function createMainCapacityLedger({
     const value = settings();
     if (!value)
       throw new ProjectDataConflictError(
-        "外部 Main 尚未启用：请先在外部服务配置 resident 与 continuation",
+        "外部 Maestro 尚未启用：请先在外部服务配置 resident 与 continuation",
         undefined,
         "main_capacity_unconfigured"
       );
@@ -68,11 +68,11 @@ export function createMainCapacityLedger({
     identifier(request.runId, "Run ID");
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- request 来自 HTTP/CLI 外部载荷，kind 声明为两值联合但运行时可能带别的值
     if (request.kind !== "regular" && request.kind !== "continuation")
-      throw new ProjectDataInvalidError("外部 Main 类型须为 regular 或 continuation");
+      throw new ProjectDataInvalidError("外部 Maestro 类型须为 regular 或 continuation");
     if (typeof request.prompt !== "string" || !request.prompt.trim() || request.prompt.includes("\0"))
-      throw new ProjectDataInvalidError("外部 Main 请求缺少有效输入");
+      throw new ProjectDataInvalidError("外部 Maestro 请求缺少有效输入");
     if (Buffer.byteLength(request.prompt, "utf8") > 512 * 1024)
-      throw new ProjectDataInvalidError("外部 Main 输入不能超过 512 KB");
+      throw new ProjectDataInvalidError("外部 Maestro 输入不能超过 512 KB");
     return requestId;
   }
 
@@ -173,7 +173,7 @@ export function createMainCapacityLedger({
     if (slot) {
       if (slot.inputHash !== requestHash)
         throw new ProjectDataConflictError(
-          "该任务已有运行中的 Main 消息；请使用补充消息，或等待本次运行结束后再发送",
+          "该任务已有运行中的 Maestro 消息；请使用补充消息，或等待本次运行结束后再发送",
           undefined,
           "main_capacity_conflict"
         );
@@ -244,7 +244,7 @@ export function createMainCapacityLedger({
         }
         if (!request.queueWhenFull)
           throw new ProjectDataConflictError(
-            `外部 Main ${request.kind === "regular" ? "常规" : "接续"}名额已满（${
+            `外部 Maestro ${request.kind === "regular" ? "常规" : "接续"}名额已满（${
               request.kind === "regular" ? "resident" : "continuation"
             }=${limitOf(current, request.kind)}），请稍后重试`,
             undefined,
@@ -252,7 +252,7 @@ export function createMainCapacityLedger({
           );
         if (state.queue.length >= MAIN_CAPACITY_QUEUE_LIMIT)
           throw new ProjectDataConflictError(
-            "外部 Main 排队已满，请等待现有需求运行",
+            "外部 Maestro 排队已满，请等待现有需求运行",
             undefined,
             "main_capacity_queue_full"
           );

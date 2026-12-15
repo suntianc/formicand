@@ -231,7 +231,7 @@ async function runMainSearch(t) {
   );
   assert.ok(searchRequests.length >= 10, `Main made the scripted search requests (${searchRequests.length})`);
   assertSearchTools(searchRequests[0], "Main");
-  assert.match(systemText(searchRequests[0]), /Formicand Main Agent/, "Main's production prompt reached it");
+  assert.match(systemText(searchRequests[0]), /Formicand Maestro/, "Main's production prompt reached it");
   return { searchRequests };
 }
 

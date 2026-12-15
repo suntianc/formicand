@@ -51,7 +51,7 @@ export async function handleReviewRequest(
       : await service.queryReviews(scope.projectId, developmentId)
   });
   const requireTask = () => {
-    if (!task) throw new HttpError(400, "该审查操作须来自 Main 会话", "review_task_required");
+    if (!task) throw new HttpError(400, "该审查操作须来自 Maestro 会话", "review_task_required");
     return task;
   };
 

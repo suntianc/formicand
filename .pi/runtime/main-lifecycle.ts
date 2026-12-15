@@ -476,7 +476,7 @@ export function registerMainLifecycle(
               runtimePendingDelegations: 0,
               runtimeLastEvent: {
                 type: "task_completed",
-                summary: completed.completion?.summary ?? "Main turn completed"
+                summary: completed.completion?.summary ?? "Maestro turn completed"
               }
             });
           }
@@ -548,7 +548,7 @@ export function registerMainLifecycle(
       mainTimeoutTimer = setTimeout(() => {
         ctx.abort();
         ctx.ui.notify(
-          `Main reached the ${mainTimeoutMs}ms wall-clock deadline; checkpoint and artifacts are resumable`,
+          `Maestro reached the ${mainTimeoutMs}ms wall-clock deadline; checkpoint and artifacts are resumable`,
           "warning"
         );
       }, mainTimeoutMs);
@@ -578,7 +578,7 @@ export function registerMainLifecycle(
       await resumeSubagents(workspaceRoot, taskId, mainRunId);
     await updateRuntime({
       runtimePhase: "active",
-      runtimeRouting: { strategy: "undecided", reason: "Main turn started" },
+      runtimeRouting: { strategy: "undecided", reason: "Maestro turn started" },
       runtimeLastEvent: { type: "main_turn_started" }
     });
   });
@@ -749,7 +749,7 @@ export function registerMainLifecycle(
     // The channel is bound once per process; each session only re-subscribes,
     // because a second listener on one endpoint would unlink the first.
     await startAgentWake().catch((error: unknown) =>
-      ctx.ui.notify(`Main Inbox wake channel failed: ${errorMessage(error)}`, "warning")
+      ctx.ui.notify(`Maestro Inbox wake channel failed: ${errorMessage(error)}`, "warning")
     );
     for (const unsubscribe of wakeSubscriptions.splice(0)) unsubscribe();
     wakeSubscriptions.push(
@@ -788,7 +788,7 @@ export function registerMainLifecycle(
     }).catch((error: unknown) => {
       // A watch that cannot attach leaves the durable Inbox for the next
       // process; turn boundaries still deliver what is already queued.
-      ctx.ui.notify(`Main Inbox watch failed: ${errorMessage(error)}`, "warning");
+      ctx.ui.notify(`Maestro Inbox watch failed: ${errorMessage(error)}`, "warning");
       return undefined;
     });
     // Tell any supervisor that this Task already has a Main. Without this a

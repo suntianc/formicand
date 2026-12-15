@@ -11,7 +11,7 @@ export async function openMainCapacityGate({ cwd = process.cwd(), env = process.
   try {
     config = readFormicandConfig(cwd, env);
   } catch (error) {
-    throw new Error(`外部 Main 配置无法读取：${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`外部 Maestro 配置无法读取：${error instanceof Error ? error.message : String(error)}`);
   }
   if (!config.mainCapacity) return undefined;
   const { MainCapacityStore, mainCapacityStatePath } = await dist("storage/main-capacity-store.js");

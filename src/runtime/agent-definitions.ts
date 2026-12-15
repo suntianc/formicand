@@ -59,9 +59,9 @@ export const agentDefinitionSchema = z
       .string({ error: "请写 Agent 名称" })
       .regex(AGENT_NAME, "名称只能用字母、数字和连字符，最长 64 个字符"),
     description: z
-      .string({ error: "请写给 Main 的使用说明" })
+      .string({ error: "请写给 Maestro 的使用说明" })
       .trim()
-      .min(1, "请写给 Main 的使用说明")
+      .min(1, "请写给 Maestro 的使用说明")
       .max(1000),
     permission: z.enum(AGENT_PERMISSIONS, { error: "权限只能是 write 或 read" }),
     /** A model on the connection the role resolves to; omitted means the role's model. */
@@ -113,13 +113,13 @@ export interface AgentEntry {
 export const BUILTIN_AGENTS: AgentDefinition[] = [
   {
     name: "executor",
-    description: "实现与验证：在隔离现场修改代码、运行检查并交回证据。",
+    description: "深入调查问题，完成具体工作，验证执行结果。",
     permission: "write",
     prompt: ""
   },
   {
     name: "reviewer",
-    description: "独立审查：在候选的独立副本里检查，用 submit_review 交回结论与发现。",
+    description: "独立检查改动，找出影响交付的具体问题。",
     permission: "read",
     prompt: ""
   }

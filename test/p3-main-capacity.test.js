@@ -253,7 +253,7 @@ for (const engine of PROJECT_DATA_ENGINES) {
       // A reduction below real use is refused with its reason, not applied.
       const reducedRunning = await setCapacity(request, { resident: 1 });
       assert.equal(reducedRunning.status, 409, JSON.stringify(reducedRunning.body));
-      assert.match(reducedRunning.body.error, /正在运行 2 个外部常规 Main/);
+      assert.match(reducedRunning.body.error, /正在运行 2 个外部常规 Maestro/);
       assert.deepEqual((await capacity(request)).body.settings, { resident: 2, continuation: 1 });
 
       // Hold all four in-flight model calls. Cancelling the other project's

@@ -359,5 +359,5 @@ test("the delivered text names its sender and keeps the advice distinct from the
   const peerText = formatAgentInboxMessage(peer);
   assert.match(peerText, /\[Message from .+ \(call-peer\)\]\nThe column is nullable\./);
   assert.match(peerText, /Continue the assigned task/);
-  assert.match(formatAgentInboxMessage(main), /\[Message from Main\]\nShift scope\./);
+  assert.match(formatAgentInboxMessage(main), /\[Message from Maestro\]\nShift scope\./);
 });

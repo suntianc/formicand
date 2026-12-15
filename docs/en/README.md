@@ -8,7 +8,7 @@
 
 ## Built-in capabilities
 
-`browser`, `computer` and `cua` are tool groups that start unloaded; Main opens them with `enable_tools` and Subagents do not inherit them. When a conversation resumes, selected groups are restored subject to its current permissions, installed tools and model capabilities. The `browser` group drives Formicand's own Chromium when the model takes images and Chromium is installed; `computer` operates this machine's application windows when the desktop app is connected (on macOS, with Screen Recording and Accessibility on); `cua` chains either group's steps in JavaScript. For browser and window observations, `visualFeedback.imageIncluded` records whether the tool response includes a screenshot. Read `dispatchStatus` for input dispatch and use the expected URL, page content or control state to check the effect. Every action builds on the latest observation, an observation or control ID expires after use, and a `not_sent` result may be corrected and retried while `sent` and `unknown` are never repeated before the target's real state is observed. A `condition_met` wait only proves the interface condition, not the result the user wanted.
+`browser`, `computer` and `cua` are tool groups that start unloaded; Maestro opens them with `enable_tools` and Subagents do not inherit them. When a conversation resumes, selected groups are restored subject to its current permissions, installed tools and model capabilities. The `browser` group drives Formicand's own Chromium when the model takes images and Chromium is installed; `computer` operates this machine's application windows when the desktop app is connected (on macOS, with Screen Recording and Accessibility on); `cua` chains either group's steps in JavaScript. For browser and window observations, `visualFeedback.imageIncluded` records whether the tool response includes a screenshot. Read `dispatchStatus` for input dispatch and use the expected URL, page content or control state to check the effect. Every action builds on the latest observation, an observation or control ID expires after use, and a `not_sent` result may be corrected and retried while `sent` and `unknown` are never repeated before the target's real state is observed. A `condition_met` wait only proves the interface condition, not the result the user wanted.
 
 ### Browser
 
@@ -84,7 +84,7 @@ await state.tab.getByLabel("File name").fill("report");
 await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownload: true });
 ```
 
-| Object         | Main methods                                                                                                     |
+| Object         | Maestro methods                                                                                                  |
 | -------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `cua.browser`  | `open(url)`, `use(pageId)`                                                                                       |
 | Page Tab       | `observe()`, `goto(url)`, `act(action)`, `wait(condition)`, `close()`, `clickAt`, `drag`, `scroll`, `frame(id)`  |
@@ -103,7 +103,7 @@ await state.tab.getByRole("button", { name: "Export CSV" }).click({ expectDownlo
 
 ### Resuming after an interruption
 
-After a pause, a backend restart or a killed process, Main carries on in the same session with the actions and results already recorded. Before continuing, check whether the last state-changing action's result was verified. When the session shows something sent but unverified, look at the actual state read-only first (a status page, a saved file, a receipt) and then decide. A missing screenshot does not mean failure; when the outcome cannot be determined, say so instead of guessing.
+After a pause, a backend restart or a killed process, Maestro carries on in the same session with the actions and results already recorded. Before continuing, check whether the last state-changing action's result was verified. When the session shows something sent but unverified, look at the actual state read-only first (a status page, a saved file, a receipt) and then decide. A missing screenshot does not mean failure; when the outcome cannot be determined, say so instead of guessing.
 
 ## Records
 

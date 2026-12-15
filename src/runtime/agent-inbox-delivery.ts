@@ -270,7 +270,7 @@ export function formatAgentInboxMessage(message: InboxMessage): string | undefin
   if (!text) return undefined;
   const peer = message.kind === "peer_message";
   const senderName =
-    peer && typeof payload.senderAgentId === "string" ? agentDisplayName(payload.senderAgentId) : "Main";
+    peer && typeof payload.senderAgentId === "string" ? agentDisplayName(payload.senderAgentId) : "Maestro";
   const senderLabel =
     peer && typeof payload.senderCallId === "string" ? `${senderName} (${payload.senderCallId})` : senderName;
   return `[Message from ${senderLabel}]\n${text}\n\nContinue the assigned task with this guidance. Acknowledge or incorporate it in your next response when relevant.`;

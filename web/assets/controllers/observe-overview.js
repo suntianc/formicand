@@ -76,7 +76,7 @@ const RUNNING_COLUMNS = [
   { id: "requirement", label: "需求" },
   { id: "project", label: "项目" },
   { id: "node", label: "节点" },
-  { id: "session", label: "Main 会话" },
+  { id: "session", label: "Maestro 会话" },
   { id: "stage", label: "阶段" },
   { id: "duration", label: "时长" }
 ];
@@ -591,7 +591,7 @@ export function createObserveOverview({ root, data, onOpenView = () => {}, now =
                   </div>`;
                 })
                 .join("")
-            : `<p class="oo-empty">${esc(ui("没有运行中的 Main"))}</p>`
+            : `<p class="oo-empty">${esc(ui("没有运行中的 Maestro"))}</p>`
         }
       </div>
     </section>`;

@@ -225,7 +225,7 @@ export function createDashboardRunService({
     const { replaceResident } = resident;
     const existing = activeRuns.get(taskId);
     if (existing && !existing.killed && !replaceResident)
-      throw new RequestInputError("Task already has an active Main run");
+      throw new RequestInputError("Task already has an active Maestro run");
     const prepared = await prepareMainRun(location, options);
     const { runId, roleRequest } = prepared;
     // External capacity is decided here, with the Run id fixed and every other

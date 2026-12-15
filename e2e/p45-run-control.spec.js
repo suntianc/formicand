@@ -111,7 +111,7 @@ test("the run bar pauses at the step boundary and continues from that point", as
     const bar = page.locator("#run-control");
     await expect(bar).toBeVisible();
     // Only the coarse state and the time; what Main does is the transcript's.
-    await expect(bar.locator("[data-run-label]")).toHaveText("Main 工作中");
+    await expect(bar.locator("[data-run-label]")).toHaveText("Maestro 工作中");
     await expect(bar.locator("[data-run-time]")).toHaveText(/· \d\d:\d\d/);
     await expect(bar.getByRole("button", { name: "暂停" })).toBeVisible();
     await expect(bar.getByRole("button", { name: "停止" })).toContainText("Esc");
@@ -328,7 +328,7 @@ test("while Main waits for Subagents the composer stays a send box, and the mode
     const bar = page.locator("#run-control");
     await expect(bar).toBeVisible();
     await expect(bar).toHaveAttribute("data-state", "waiting");
-    await expect(bar.locator("[data-run-label]")).toHaveText("Main 在等子助手 · 1 个在工作");
+    await expect(bar.locator("[data-run-label]")).toHaveText("Maestro 在等子助手 · 1 个在工作");
     // Waiting is not working: a send key in the composer, pause and stop here.
     await expect(page.locator("#send-button")).toBeVisible();
     await expect(page.locator("#stop-button")).toBeHidden();
@@ -389,7 +389,7 @@ test("a confirmed timed wait survives reload and the next user turn resumes thin
     await input.fill("继续处理");
     await input.press("Enter");
     await expect.poll(() => local.requests.length).toBe(2);
-    await expect(label).toHaveText("Main 工作中");
+    await expect(label).toHaveText("Maestro 工作中");
     await expect(thinking).toContainText("思考中");
     resume.resolve();
     await expect(page.locator("#conversation")).toContainText("已收到新进展。");

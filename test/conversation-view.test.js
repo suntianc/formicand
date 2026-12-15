@@ -1884,7 +1884,7 @@ test("running process stays collapsed with coarse live action, expands L1 -> L2 
   );
   assert.equal(blocks[0].querySelector("summary .process-segment-label").textContent, "读取了 1 个文件");
   const [, author, speech, live] = blocks;
-  assert.equal(author.textContent.trim(), "Main");
+  assert.equal(author.textContent.trim(), "Maestro");
   assert.equal(speech.textContent.trim(), "我已经看完入口文件，接下来修改渲染逻辑。");
   assert.equal(live.querySelector("summary .process-live-state").textContent, "编辑文件中");
   assert.equal(blocks[0].querySelector(".live-workflow"), null);

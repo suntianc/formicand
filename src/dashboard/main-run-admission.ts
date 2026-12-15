@@ -127,7 +127,7 @@ export function createMainRunAdmission({
     // Task is the same duplicate the launch check always refused: the Run
     // it names has already started.
     if (retryRequestId || (requestedRunId !== undefined && requestedRunId !== resident.runId))
-      throw new RequestInputError("Task already has an active Main run");
+      throw new RequestInputError("Task already has an active Maestro run");
     const settled = !["running", "waiting", "paused"].includes(task.status);
     // A Session holds one Run at a time. Its next requirement opens a new Run,
     // and this process wrote the records of the Run it started with. A plain
@@ -161,7 +161,7 @@ export function createMainRunAdmission({
         // eslint-disable-next-line no-restricted-syntax -- 读不到协作队列时按“没有待办工作”处理：拒绝请求比让它插进一个无法确认的回合更安全
         .catch(() => undefined);
       if (!coordination?.pending.length && !coordination?.callbackPending.length)
-        throw new RequestInputError("Task already has an active Main run");
+        throw new RequestInputError("Task already has an active Maestro run");
     }
     const continuationTurn = resume === true && !prompt.trim();
     if (!submission?.edit) {

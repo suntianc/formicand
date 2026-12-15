@@ -87,7 +87,7 @@ export function registerMainContinuation(
   prepare: (ctx: ExtensionCommandContext) => Promise<void>
 ): void {
   pi.registerCommand(MAIN_CONTINUATION_COMMAND.slice(1), {
-    description: "Continue the saved Main turn without submitting a new user message",
+    description: "Continue the saved Maestro turn without submitting a new user message",
     handler: async (_args, ctx) => {
       if (
         !ctx.sessionManager

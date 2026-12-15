@@ -105,7 +105,7 @@ for (const [api, compact] of [
             const system = messages.filter((message) => ["system", "developer"].includes(message.role));
             assert.equal(system.length, 1);
             assert.equal(text(system[0].content), saved.payload.systemPrompt);
-            assert.match(saved.payload.systemPrompt, /You are the Main Agent of Formicand/);
+            assert.match(saved.payload.systemPrompt, /You are Maestro/);
             assert.doesNotMatch(
               saved.payload.systemPrompt,
               /coding assistant running inside pi|Pi documentation \(read only/

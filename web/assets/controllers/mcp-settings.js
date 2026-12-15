@@ -432,7 +432,7 @@ export function createMcpSettings({ panel, api, onSection, showToast = () => {} 
     if (action === "logout") return change("/api/mcp/logout", { name: server.name }, ui("已退出登录"));
     confirmPanel.querySelector("[data-mcp-confirm-title]").textContent = ui`删除 ${server.name}？`;
     confirmPanel.querySelector("[data-mcp-confirm-copy]").textContent =
-      ui`将从 ${view.data.path} 中删除这个服务，Main 下一轮起不再连接它；已选用它的 Agent 也将失去它的工具。`;
+      ui`将从 ${view.data.path} 中删除这个服务，Maestro 下一轮起不再连接它；已选用它的 Agent 也将失去它的工具。`;
     confirmAction = () => change("/api/mcp/remove", { name: server.name }, ui("已删除"));
     confirmModal.open();
     confirmPanel.querySelector("[data-mcp-confirm-ok]").focus();

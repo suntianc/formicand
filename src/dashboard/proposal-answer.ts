@@ -7,7 +7,7 @@ import { HttpError } from "./http.js";
 type Services = Pick<DashboardRoutePorts, "skills" | "agents" | "mcp">;
 
 function changed(): never {
-  throw new HttpError(409, "提案内容已变化，请让 Main 重新提出", "proposal_changed");
+  throw new HttpError(409, "提案内容已变化，请让 Maestro 重新提出", "proposal_changed");
 }
 
 /**

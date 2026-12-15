@@ -8,7 +8,7 @@ A skill is a folder holding `SKILL.md`, plus any files it points at. Formicand r
 
 ## Frontmatter and invocation
 
-Every skill in Formicand is **model-invoked**: its `name` and `description` sit in the catalog every Agent sees, and the user reaches any skill by typing `/name` in the composer, which asks Main to load it. A skill without a `description`, or with `disable-model-invocation: true`, is left out of Formicand entirely, so give every skill a description and leave that flag out.
+Every skill in Formicand is **model-invoked**: its `name` and `description` sit in the catalog every Agent sees, and the user reaches any skill by typing `/name` in the composer, which asks Maestro to load it. A skill without a `description`, or with `disable-model-invocation: true`, is left out of Formicand entirely, so give every skill a description and leave that flag out.
 
 The description is the skill's top-level context pointer, forced to stay loaded at all times: permanent context load in exchange for discoverability. Write it model-facing, carrying the trigger branches (the pointer-writing rules in `SKILL.md` apply in full). A skill whose content is all reference is also one home for shared reference: another skill loads it by name, so reference needed by several skills lives in one place.
 

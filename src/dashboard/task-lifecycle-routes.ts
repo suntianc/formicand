@@ -197,7 +197,7 @@ export async function handleTaskLifecycleRequest(
     if (action === "pause") {
       const paused = await pauseTask(taskId);
       if (paused.refused) {
-        sendJson(response, 409, { error: "当前没有运行中的 Main" });
+        sendJson(response, 409, { error: "当前没有运行中的 Maestro" });
         return;
       }
       sendJson(

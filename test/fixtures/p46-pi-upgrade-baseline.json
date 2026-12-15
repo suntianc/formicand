@@ -418,7 +418,7 @@
         "properties": {
           "task": {
             "type": "string",
-            "description": "A concrete objective for one Subagent with relevant context, scope, constraints and acceptance evidence. A substantial independent end-to-end attempt is valid. The summary returns conclusions, candidate output paths and validation evidence."
+            "description": "State the goal, scope, relevant context and how to verify the result."
           },
           "attachments": {
             "type": "array",
@@ -443,7 +443,7 @@
                 "const": "reviewer"
               }
             ],
-            "description": "Which role this work item runs as. executor implements and verifies; reviewer runs an independent session over the result. Omit for executor. The role's connection is read on this host when the item starts."
+            "description": "Use executor (default) to investigate, implement or verify. Use reviewer for independent review of a candidate."
           },
           "dependsOn": {
             "type": "array",
@@ -634,7 +634,7 @@
               },
               "description": {
                 "type": "string",
-                "description": "When Main should delegate to this Agent."
+                "description": "When Maestro should delegate to this Agent."
               },
               "permission": {
                 "anyOf": [
@@ -1381,7 +1381,7 @@
   ],
   "systemPrompt": {
     "structure": [
-      "# Formicand Main Agent",
+      "# Formicand Maestro",
       "## Doing the work",
       "## Starting a task",
       "## Tools",

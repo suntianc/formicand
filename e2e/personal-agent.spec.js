@@ -983,7 +983,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       .getByRole("dialog", { name: "取消和 Queen 的配对？" })
       .getByRole("button", { name: "取消配对" })
       .click();
-    await expect(settings).toContainText("还没有接入 Queen。");
+    await expect(settings).toContainText("Queen 是你的常驻个人助手，换台设备也能接着聊。");
     expect((await control(home, "/devices")).devices).toEqual([]);
 
     // The Agent on this machine joins with one click: no code, no question on its side.
@@ -993,7 +993,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await expect(dialog).toContainText("已接入 本机");
     expect((await control(home, "/devices")).devices.map((device) => device.name)).toEqual(["Test Mac"]);
     await dialog.getByRole("button", { name: "完成" }).click();
-    await expect(settings).not.toContainText("还没有接入 Queen。");
+    await expect(settings).not.toContainText("Queen 是你的常驻个人助手，换台设备也能接着聊。");
   } finally {
     host.close();
     bridge.close();

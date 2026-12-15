@@ -62,7 +62,7 @@ test("usage stays folded until asked, and diff and attachments preview inside th
     await expect(panel.locator(".rp-role")).toHaveCount(2);
     await expect(panel.locator('[data-role="executor"]')).toHaveCount(0);
     const roles = panel.locator(".rp-role");
-    await expect(roles.nth(0)).toContainText("Main");
+    await expect(roles.nth(0)).toContainText("Maestro");
     await expect(roles.nth(0).locator(".rp-role-agent")).toHaveText("deepseek-v4.1-flash");
     await expect(roles.nth(0).locator(".rp-role-value")).toHaveText("1.21M");
     await expect(roles.nth(1)).toContainText("Reviewer");

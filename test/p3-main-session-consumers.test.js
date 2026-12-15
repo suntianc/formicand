@@ -500,7 +500,7 @@ test(
       prompt: "运行中再发一条。"
     });
     assert.equal(second.status, 400, JSON.stringify(second.body));
-    assert.match(second.body.error, /active Main run/);
+    assert.match(second.body.error, /active Maestro run/);
     const after = await sessionView(request, project.projectId);
     assert.equal(local.requests.length, 1, "the refused request reached no model");
     assert.equal(after.runs.length, 1, "the refused request appended no Run");

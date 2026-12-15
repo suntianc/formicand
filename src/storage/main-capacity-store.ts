@@ -171,16 +171,16 @@ export class MainCapacityStore {
     try {
       value = JSON.parse(raw);
     } catch {
-      throw new MainCapacityStateError(`外部 Main 容量记录不是合法 JSON：${this.path}（原文件已保留）`);
+      throw new MainCapacityStateError(`外部 Maestro 容量记录不是合法 JSON：${this.path}（原文件已保留）`);
     }
     if (!value || typeof value !== "object" || Array.isArray(value))
-      throw new MainCapacityStateError(`外部 Main 容量记录格式无效：${this.path}（原文件已保留）`);
+      throw new MainCapacityStateError(`外部 Maestro 容量记录格式无效：${this.path}（原文件已保留）`);
     const record = value as Record<string, unknown>;
     if (record.version !== 1 || !Array.isArray(record.slots) || !Array.isArray(record.queue))
-      throw new MainCapacityStateError(`外部 Main 容量记录版本无效：${this.path}（原文件已保留）`);
+      throw new MainCapacityStateError(`外部 Maestro 容量记录版本无效：${this.path}（原文件已保留）`);
     const queue = record.queue.map(queuedOf);
     if (queue.length > MAIN_CAPACITY_QUEUE_LIMIT)
-      throw new MainCapacityStateError(`外部 Main 排队记录超出上限：${this.path}（原文件已保留）`);
+      throw new MainCapacityStateError(`外部 Maestro 排队记录超出上限：${this.path}（原文件已保留）`);
     return {
       version: 1,
       externalTasks: Array.isArray(record.externalTasks) ? record.externalTasks.map(externalTaskOf) : [],

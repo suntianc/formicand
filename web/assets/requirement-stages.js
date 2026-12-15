@@ -180,13 +180,13 @@ function executorIds(input) {
 
 function executorLabel(ids) {
   if (!ids.length) return "";
-  if (ids[0] === "main") return "Main";
+  if (ids[0] === "main") return agentDisplayName(ids[0]);
   return `Executor ${ids.map(agentDisplayName).join("、")}`;
 }
 
 function reviewerLabel(input, agentId) {
   if (agentId) return `Reviewer ${agentDisplayName(agentId)}`;
-  return input.plan?.channel === "self" ? "Main 自检" : "";
+  return input.plan?.channel === "self" ? "Maestro 自检" : "";
 }
 
 /**

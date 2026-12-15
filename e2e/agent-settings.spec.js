@@ -44,9 +44,17 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
     await expect(list.locator(".skill-row")).toHaveCount(3);
 
     // A built-in keeps its name, description, permission and tools; it is never deleted.
-    await list.getByRole("button", { name: /reviewer/ }).click();
+    await expect(list.locator(".skill-row-name")).toHaveText(["Maestro", "Executor", "Reviewer"]);
+    await expect(list.locator(".skill-row-desc")).toHaveText(["统筹与交付", "执行与验证", "独立审查"]);
+    await settings.locator("[data-agent-search]").fill("影响交付");
+    await expect(list.locator(".skill-row-name")).toHaveText(["Reviewer"]);
+    await settings.locator("[data-agent-search]").fill("maes");
+    await expect(list.locator(".skill-row-name")).toHaveText(["Maestro"]);
+    await settings.locator("[data-agent-search]").clear();
+    await list.getByRole("button", { name: /Reviewer/ }).click();
     await expect(detail.getByLabel("名称")).toBeDisabled();
-    await expect(detail.getByLabel("给 Main 的使用说明")).toBeDisabled();
+    await expect(detail.getByLabel("职责")).toBeDisabled();
+    await expect(detail.getByLabel("职责")).toHaveValue("独立检查改动，找出影响交付的具体问题。");
     await expect(detail.locator("[data-agent-permission]").first()).toBeDisabled();
     await expect(detail.locator('[data-agent-tool][value="read"]')).toBeDisabled();
     await expect(detail.getByLabel("附加提示词")).toBeEnabled();
@@ -57,7 +65,7 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
     // Read permission cannot hold write tools.
     await expect(detail.locator('[data-agent-tool][value="edit"]')).toBeDisabled();
     await detail.getByLabel("名称").fill("db-migrator");
-    await detail.getByLabel("给 Main 的使用说明").fill("涉及表结构变更时派给它");
+    await detail.getByLabel("给 Maestro 的使用说明").fill("涉及表结构变更时派给它");
     await detail.getByText("可写", { exact: true }).click();
     await expect(detail.locator('[data-agent-tool][value="edit"]')).toBeEnabled();
     await detail.locator('[data-agent-tool][value="edit"]').check();
@@ -111,7 +119,7 @@ test("global Agents: a built-in's fixed fields stay locked, a copy is edited, sa
   }
 });
 
-test("built-in Agents: Main, Executor and Reviewer keep their settings, and a project overrides single fields", async ({
+test("built-in Agents: Maestro, Executor and Reviewer keep their settings, and a project overrides single fields", async ({
   page
 }) => {
   const dashboard = await startConfiguredDashboard();
@@ -128,14 +136,17 @@ test("built-in Agents: Main, Executor and Reviewer keep their settings, and a pr
         .roles;
     const host = async (role) => (await roles()).find((entry) => entry.role === role).host;
 
-    // Main: its duty is shown, it has no permission field and its tools are a fixed line.
+    // Maestro: its duty is shown, it has no permission field and its tools are a fixed line.
     await list.locator('[data-agent-select="builtin:main"]').click();
+    await expect(detail.getByLabel("名称")).toHaveValue("Maestro");
+    await expect(detail.locator("h2")).toHaveText("Maestro");
     await expect(detail.getByLabel("职责")).toBeDisabled();
     await expect(detail.locator("[data-agent-permission]")).toHaveCount(0);
     await expect(detail.locator(".agent-tools-text")).toBeVisible();
     await expect(detail.locator('[data-agent-mcp-mode-value="all"]')).toHaveAttribute("aria-checked", "true");
     await detail.locator('[data-agent-skill-mode-value="some"]').click();
     await detail.getByLabel("添加技能").selectOption("pg-migration");
+    await expect(detail.getByLabel("名称")).toHaveValue("Maestro");
     await detail.locator('[data-agent-mcp-mode-value="some"]').click();
     await detail.getByLabel("附加提示词").fill("回答用中文。");
     await detail.getByRole("button", { name: "保存" }).click();
@@ -204,7 +215,7 @@ test("a project with its own Agents is asked about once; trusted, its Agents are
     );
     await page.goto(dashboard.base);
 
-    // The work view asks before anything in the project reaches Main.
+    // The work view asks before anything in the project reaches Maestro.
     const ask = page.getByRole("dialog", { name: /信任项目/ });
     await expect(ask).toBeVisible();
     await expect(ask).toContainText("2 个 Agent");

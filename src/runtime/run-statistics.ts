@@ -430,7 +430,7 @@ export async function readRunStatistics(input: {
       mergeUsage(combined, summary, agent.agentId);
       return {
         ...agent,
-        name: agent.agentId === "main" ? "Formicand" : agentDisplayName(agent.agentId),
+        name: agentDisplayName(agent.agentId),
         usage: snapshot(summary, scanning)
       };
     })

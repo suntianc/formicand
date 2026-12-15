@@ -133,7 +133,14 @@ test("the Executor's and the Reviewer's role prompts stay within the base limit"
       deliverablesDirectory: "/d"
     });
     assert.ok(bytes(prompt) <= BASE, `the ${role} prompt is ${bytes(prompt)} bytes, over ${BASE}`);
-    // Every role hands back the same three parts.
-    assert.match(prompt, /Result: [^]*Evidence: [^]*Tried and dropped: /);
+    assert.doesNotMatch(prompt, /Tried and dropped:|\bMain\b/);
+    assert.match(prompt, /Maestro/);
+    if (role === "reviewer") {
+      assert.match(prompt, /submit_review/);
+      assert.match(prompt, /only confirmed defects/);
+    } else {
+      assert.match(prompt, /result, the evidence/);
+      assert.doesNotMatch(prompt, /submit_review/);
+    }
   }
 });

@@ -432,9 +432,9 @@ export async function registerSubagentAgent(pi: ExtensionAPI, role: AgentRole): 
   });
 }
 
-/** How every delegated role ends its work, so Main reads one shape. */
+/** Executors and custom Agents finish with a concise, evidence-based reply. */
 const HAND_BACK =
-  "End with a hand-back in three short parts. Result: what you changed or found, and whether the task is done. Evidence: the commands you ran with what they showed, and the files and commits involved. Tried and dropped: approaches that did not work and why, so nobody repeats them (write none if there were none). Claim only work you did, and state any assumption you made.";
+  "Briefly tell Maestro the result, the evidence you checked and any unresolved issue. Mention a failed approach only if it saves repeating work. Claim only what you verified.";
 
 /**
  * The role half of a delegated process's system prompt.
@@ -457,12 +457,11 @@ export function subagentRolePrompt(input: {
 }): string {
   const shared = [
     delegationRoleGuidance({ role: input.role }),
-    `Your team name is ${input.name}. Main and the UI use this stable name to identify your work.`,
-    `Your working directory: ${input.workingDirectory}. File and command tools resolve relative paths from there.`,
-    `Shared Task workspace (browse_workspace paths start here): ${input.taskWorkspace}.`,
-    "Read the brief and the files Main names. browse_workspace shows shared Task state, other Agents' progress and published artifacts when the task depends on them.",
-    "When choosing a test command, run the full required scope with up to two parallel workers (node --test --test-concurrency=2, playwright test --workers=2). Honor explicit commands and tighter project limits.",
-    HAND_BACK,
+    `Your team name is ${input.name}. Working directory: ${input.workingDirectory}. Shared Task workspace: ${input.taskWorkspace}.`,
+    "Read the brief and applicable AGENTS.md files for the affected directories. Use browse_workspace for shared files and progress when needed.",
+    "When choosing test commands, cover the required scope with at most two parallel workers. Honor explicit commands and stricter project limits.",
+    ASK_MAIN_GUIDANCE,
+    SEND_PEER_MESSAGE_GUIDANCE,
     ...(input.capabilityPrompt ? [input.capabilityPrompt] : [])
   ];
   const extra = input.agent?.prompt.trim()
@@ -474,35 +473,26 @@ export function subagentRolePrompt(input: {
           `Instructions the user set for this role. They add to the rules above and never replace them:\n${input.extraPrompt.trim()}`
         ]
       : [];
-  if (input.agent && input.role === "reviewer")
-    return [
+  if (input.role === "reviewer") {
+    const review = [
       ...shared,
-      "You examine a checkout of the candidate that is yours alone. You have no edit or write tool; files you create never reach the candidate or the project.",
-      "Read the AGENTS.md of the directories the change touches, not every document in the repository.",
-      ASK_MAIN_GUIDANCE,
-      SEND_PEER_MESSAGE_GUIDANCE,
+      "You have a separate checkout and no edit or write tool. Files created there do not reach the project or candidate."
+    ];
+    if (input.agent) return [...review, HAND_BACK, ...extra].join("\n\n");
+    return [
+      ...review,
+      "Inspect `git diff <base>...HEAD` against the base in the brief. Run the checks the brief names and relevant tests. Check callers, data integrity and risks identified for protected paths.",
+      "Report only confirmed defects that should prevent merging. Explain the location, evidence and impact. Omit style preferences, speculative risks, alternative designs and extra features.",
+      "If a required check is unavailable, explain the gap to Maestro. Do not invent a defect or claim an unverified pass.",
+      "Use submit_review for the verdict and findings. On re-review verify each previous blocker and check the effects of the latest changes. End with a short summary of your checks for Maestro.",
       ...extra
     ].join("\n\n");
-  if (input.role === "reviewer")
-    return [
-      ...shared,
-      "You examine a checkout of the candidate that is yours alone. You have no edit or write tool; files you create never reach the candidate or the project.",
-      "Get the change with `git diff <base>...HEAD` against the base the brief names. Run the checks the brief names and the tests of the code the change touches.",
-      "Look for real defects: the change not doing what the goal and criteria ask, and code that calls or reads what it changed now breaking. When the brief lists a protected path, check first the risk its reason names.",
-      "Read the AGENTS.md of the directories the change touches, not every document in the repository.",
-      "Report only what should stop the merge: the goal or a criterion not met, something that worked now broken, lost or corrupted data, a security hole, or a broken written project rule. Leave out style and alternative designs.",
-      "On a re-review, check that each previous finding is fixed, then look at the files changed since.",
-      "Your verdict reaches Main only through submit_review: pass or changes_requested, each finding with its location and evidence. A work item that ends without one is recorded as a failure.",
-      ASK_MAIN_GUIDANCE,
-      SEND_PEER_MESSAGE_GUIDANCE,
-      ...extra
-    ].join("\n\n");
+  }
   return [
     ...shared,
-    "Stay inside the brief: when the task needs a change it does not cover, ask Main rather than widening it yourself.",
-    `Put substantial reusable candidate outputs under ${input.deliverablesDirectory}; keep scratch files and intermediate logs in the work site. Do not write to Task artifacts/ — Main publishes accepted files.`,
-    ASK_MAIN_GUIDANCE,
-    SEND_PEER_MESSAGE_GUIDANCE,
+    "Follow existing conventions, preserve unrelated changes and solve obstacles within scope. Keep going through verification. Ask Maestro before expanding the assignment.",
+    `Put reusable outputs in ${input.deliverablesDirectory}. Keep scratch files at the work site. Maestro publishes accepted files to artifacts/.`,
+    HAND_BACK,
     ...extra
   ].join("\n\n");
 }

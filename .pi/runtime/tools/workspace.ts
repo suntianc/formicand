@@ -131,7 +131,7 @@ export function registerWorkspaceTools(pi: ExtensionAPI, context: FormicandToolC
     name: "browse_workspace",
     label: "Browse Workspace",
     description:
-      "Read-only browser for the entire current Task workspace, not just Main's directory. It can show the workspace structure and inspect other Agents' progress, working files, artifacts, sessions, run events, queue and manifests. It never modifies files or runs commands.",
+      "Read-only browser for the entire current Task workspace, not just Maestro's directory. It can show the workspace structure and inspect other Agents' progress, working files, artifacts, sessions, run events, queue and manifests. It never modifies files or runs commands.",
     promptSnippet: "Inspect all Agents, artifacts and run state in the shared workspace (read-only)",
     promptGuidelines: [
       "Use browse_workspace with mode=tree to understand the Task layout and Agent progress.",

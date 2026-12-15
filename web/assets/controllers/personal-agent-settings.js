@@ -408,7 +408,7 @@ export function installPersonalAgentSettings({
   function unpaired() {
     if (status.problem)
       return ui`<div class="settings-group"><div class="pa-settings-problem" role="alert">${icon("triangle-alert")}<span>${esc(status.problem)}</span></div><div class="settings-rows"><div class="settings-row pa-danger-row"><span class="settings-row-copy"><span><strong>重置这台设备的配对</strong><small>旧的配对记录改名留作备份，这台设备会生成新的密钥。Queen 上的旧设备需要在那边移除。</small></span></span><button type="button" class="app-button is-danger" data-pa-reset>重置</button></div></div></div>`;
-    return ui`<div class="settings-group pa-settings-empty"><p>还没有接入 Queen。</p><button type="button" class="app-button is-primary" data-pa-pair>${icon("plus")}接入 Queen</button></div>`;
+    return ui`<div class="settings-group pa-settings-empty"><p>Queen 是你的常驻个人助手，换台设备也能接着聊。</p><button type="button" class="app-button is-primary" data-pa-pair>${icon("plus")}接入 Queen</button></div>`;
   }
 
   /* ---------------------------------------------------------------- data */

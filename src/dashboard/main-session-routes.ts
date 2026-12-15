@@ -26,7 +26,7 @@ export async function handleMainSessionRequest(
   if (request.method === "GET") {
     if (sessionId !== undefined) {
       const session = (await service.list(projectId)).find((entry) => entry.sessionId === sessionId);
-      if (!session) throw new HttpError(404, "找不到该 Main 会话");
+      if (!session) throw new HttpError(404, "找不到该 Maestro 会话");
       sendJson(response, 200, { projectId, session });
       return true;
     }
@@ -55,5 +55,5 @@ export async function handleMainSessionRequest(
     });
     return true;
   }
-  throw new HttpError(400, "未知的 Main 会话操作");
+  throw new HttpError(400, "未知的 Maestro 会话操作");
 }

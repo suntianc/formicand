@@ -222,7 +222,7 @@ export async function handleProjectDataRequest(
         });
       case "find_by_task": {
         const record = await service.findMainSessionByTask(project.projectId, backendId, body.taskId);
-        if (!record) throw new HttpError(404, "找不到该 Main 会话", "not_found");
+        if (!record) throw new HttpError(404, "找不到该 Maestro 会话", "not_found");
         return reply(response, 200, { record });
       }
       case "set_requirement": {
@@ -261,7 +261,7 @@ export async function handleProjectDataRequest(
         });
       }
       default:
-        throw new HttpError(400, "未知的 Main 会话操作");
+        throw new HttpError(400, "未知的 Maestro 会话操作");
     }
   }
 

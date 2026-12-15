@@ -210,7 +210,7 @@ export function createProjectDevelopmentTool(options: ProjectDevelopmentToolOpti
           action: "plan",
           developmentId: input.developmentId,
           channel: "self",
-          basis: input.basis ?? "Main ran these checks on the committed candidate.",
+          basis: input.basis ?? "Maestro ran these checks on the committed candidate.",
           checks: input.checks
         });
       return merges({
