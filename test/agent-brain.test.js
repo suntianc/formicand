@@ -592,6 +592,86 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
   }
 });
 
+test("a long page reaches the brain in parts it reads to the end, none of them kept out of its sight", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const page = Array.from(
+    { length: 400 },
+    (_, index) =>
+      `Paragraph ${String(index).padStart(3, "0")} ${"of a page the brain reads to its end. ".repeat(4)}`
+  ).join("\n\n");
+  const fetches = [];
+  const exa = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req.setEncoding("utf8")) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    if (req.method !== "POST" || body.method?.startsWith("notifications/")) {
+      res.writeHead(req.method === "POST" ? 202 : 405);
+      return res.end();
+    }
+    if (body.params?.name === "web_fetch_exa") fetches.push(body.params.arguments.urls[0]);
+    const result =
+      body.method === "initialize"
+        ? {
+            protocolVersion: "2025-11-25",
+            capabilities: { tools: {} },
+            serverInfo: { name: "local-exa", version: "1" }
+          }
+        : body.method === "tools/list"
+          ? { tools: [] }
+          : {
+              structuredContent: { results: [{ title: "Long", url: "https://example.org/long", text: page }] }
+            };
+    res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": "brain-fixture" });
+    res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: body.id, result })}\n\n`);
+  });
+  const port = await listenOnFixtureHttpPort(exa);
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: "",
+    FORMICAND_AGENT_WEB_SEARCH_SERVICES: "exa",
+    FORMICAND_AGENT_EXA_MCP_ENDPOINT: `http://127.0.0.1:${port}/mcp`,
+    FORMICAND_AGENT_WEB_LOCAL_READ: "0"
+  };
+  const model = await modelProtocolFixture("openai-completions", (body) => {
+    const last = toolResults(body).at(-1);
+    if (last === undefined) return { name: "visit", arguments: { url: "https://example.org/long" } };
+    const next = / with start (\d+) for the next part\./.exec(last)?.[1];
+    return next
+      ? { name: "visit", arguments: { url: "https://example.org/long", start: Number(next) } }
+      : { text: "读完了" };
+  });
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-brain"
+    });
+    const { stdout } = await chat(env, ["读一下"]);
+    assert.equal(stdout, "读完了\n");
+    const parts = toolResults(model.requests.at(-1).body);
+    assert.ok(parts.length >= 3, `${parts.length} parts`);
+    for (const part of parts) assert.doesNotMatch(part, /Output too large/);
+    // Every paragraph reached the model once, in order.
+    assert.deepEqual(
+      parts.join("").match(/Paragraph \d{3}/g),
+      Array.from({ length: 400 }, (_, index) => `Paragraph ${String(index).padStart(3, "0")}`)
+    );
+    assert.deepEqual(fetches, ["https://example.org/long"]);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
+    exa.closeAllConnections();
+    await new Promise((done) => exa.close(done));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("stopping a turn ends its command and lets the next message run", async () => {
   const root = await shortRoot();
   const home = join(root, "home");

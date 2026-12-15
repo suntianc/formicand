@@ -443,3 +443,20 @@ test("a sign-in wall from one service sends the page on, and the fullest short p
   assert.match(denied.message, /^没有读到这个网页：Firecrawl HTTP 403.*；Tavily HTTP 500.*。$/);
   assert.doesNotMatch(denied.message, /。；/);
 });
+
+test("twenty results with long excerpts stay small enough to stay in the conversation", async (t) => {
+  const fixture = await services(t, {
+    tavily: () =>
+      tavilyResults(
+        Array.from({ length: 20 }, (_, index) => ({
+          url: `https://example.org/${index}/${"path".repeat(20)}`,
+          title: `Result ${index} ${"with a long title ".repeat(6)}`,
+          content: `Excerpt ${index} ${"and a long excerpt that goes on ".repeat(100)}`
+        }))
+      )
+  });
+  const result = await fixture.tools(["tavily"]).get("search").execute({ query: "long", numResults: 20 });
+  assert.equal(result.details.sources.length, 20);
+  assert.ok(result.text.length < 20_000, `${result.text.length} characters`);
+  assert.match(result.text, /Excerpt 19 and a long excerpt/);
+});
