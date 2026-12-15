@@ -237,7 +237,13 @@ test(
       assert.equal(requests().length, script.length, prompt);
       return requests().at(-1);
     };
-    await ask("这个搜索框为什么丢焦点？仅分析", load("read"), read);
+    const sessionNote = (action, text) => tool("session_notes", { action, scope: "session", text });
+    await ask(
+      "这个搜索框为什么丢焦点？仅分析",
+      load("read"),
+      read,
+      tool("session_notes", { action: "append", text: "BEFORE-DRAFT-517" })
+    );
     const preview = await ask(
       "调小圆角看看",
       load("preview"),
@@ -249,12 +255,19 @@ test(
     const { directory } = await records("context_handoff", { directoryOnly: true });
     assert.ok(directory && directory !== projectDirectory, JSON.stringify(preview.messages.at(-1)));
     assert.equal(await readFile(join(directory, "radius.txt"), "utf8"), "8");
-    await ask(
+    const shared = await ask(
       "再小一点",
       load("preview"),
       tool("project_preview", { action: "direct" }),
-      tool("write", { path: "radius.txt", content: "6" })
+      tool("write", { path: "radius.txt", content: "6" }),
+      tool("session_notes", { action: "rewrite", text: "DRAFT-ONLY-482" }),
+      sessionNote("append", "SESSION-ADDITION-254"),
+      sessionNote("read")
     );
+    const sharedText = JSON.stringify(shared.messages.at(-1));
+    assert.match(sharedText, /BEFORE-DRAFT-517/);
+    assert.match(sharedText, /SESSION-ADDITION-254/);
+    assert.doesNotMatch(sharedText, /DRAFT-ONLY-482/);
     assert.equal(await readFile(join(directory, "radius.txt"), "utf8"), "6");
     const paused = await ask("先停一下，只解释");
     assert.ok(
@@ -313,7 +326,12 @@ test(
       tool("project_development", { action: "create", ...goal }),
       tool("session_notes", { action: "read" })
     );
-    assert.ok(JSON.stringify(reopened.messages.at(-1)).includes("RADIUS-NOTE-824"));
+    const workText = JSON.stringify(reopened.messages.at(-1));
+    assert.match(workText, /RADIUS-NOTE-824/);
+    assert.match(workText, /DRAFT-ONLY-482/);
+    assert.doesNotMatch(workText, /SESSION-ADDITION-254/);
+    const duringDevelopment = await ask("核对会话笔记", sessionNote("read"));
+    assert.match(JSON.stringify(duringDevelopment.messages.at(-1)), /BEFORE-DRAFT-517/);
     assert.deepEqual(
       (await records("query")).developments.map((item) => item.developmentId),
       [opened.developmentId]

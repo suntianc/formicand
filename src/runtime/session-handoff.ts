@@ -1,6 +1,10 @@
 import type { CompactionEntryDraft, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
-import { sessionHandoff as kitSessionHandoff, type WindowDetails } from "../kit/session/context-handoff.js";
+import {
+  sessionHandoff as kitSessionHandoff,
+  userMessages,
+  type WindowDetails
+} from "../kit/session/context-handoff.js";
 import { summaryInstructions } from "../kit/session/handoff-summary.js";
 import { workHistory, workSourceText } from "./session-work.js";
 import { historyUserText } from "./session-history.js";
@@ -26,8 +30,19 @@ export const HANDOFF_INTRO =
 
 /** The summary request for Main and delegated sessions, naming the records shown beside it. */
 export const SUMMARY_INSTRUCTIONS = summaryInstructions(
-  "the user's messages verbatim, the development record, outstanding delegated work and questions, and its own session notes"
+  "recent user messages for this session and work, references to other work, the development record, outstanding delegated work and questions, and its notes"
 );
+
+function otherWorkIndex(items: ReturnType<typeof workHistory>["otherWork"], budget: number) {
+  const lines: string[] = [];
+  for (const { name, count, latest } of items) {
+    const line = `${JSON.stringify(name.slice(0, 120))} · ${count} ${count === 1 ? "message" : "messages"} · latest ${latest}`;
+    if (line.length > budget) break;
+    lines.push(line);
+    budget -= line.length + 1;
+  }
+  return lines.join("\n");
+}
 
 export interface WindowDevelopment {
   developmentId: string;
@@ -100,11 +115,14 @@ export async function sessionHandoff(input: {
     );
   };
   const history = scope.callId ? undefined : workHistory(input.entries, scope.taskId);
-  const [notes, work, development] = await Promise.all([
-    readSessionNotes(sessionNotesPath(session, history?.key)).catch((error: unknown) => {
-      unavailable("session notes", error);
-      return "Session notes unavailable.";
-    }),
+  const readNotes = (workId?: string) =>
+    readSessionNotes(sessionNotesPath(session, workId)).catch((error: unknown) => {
+      unavailable(workId ? "work notes" : "session notes", error);
+      return "Notes unavailable.";
+    });
+  const [notes, workNotes, work, development] = await Promise.all([
+    readNotes(),
+    history?.key ? readNotes(history.key) : "",
     pendingWork(scope, history).catch((error: unknown) => {
       unavailable("pending work", error);
       return ["Pending work records unavailable."];
@@ -127,6 +145,7 @@ export async function sessionHandoff(input: {
           `Next: ${development.next}`
         ].join("\n")
       : "";
+  const noteShare = notes && workNotes ? SHARES.notes / 2 : SHARES.notes;
   return kitSessionHandoff({
     entries: input.entries,
     intro: HANDOFF_INTRO,
@@ -140,7 +159,20 @@ export async function sessionHandoff(input: {
       { heading: "Last observed checkout", text: history?.evidence ?? "", share: 0.06, maxChars: 950 },
       { heading: "Development progress", text: progress, share: SHARES.development },
       { heading: "In progress", text: work.join("\n"), share: SHARES.work },
-      { heading: "Session notes", text: notes, share: SHARES.notes, maxChars: MAX_NOTES_CHARS }
+      { heading: "Session notes", text: notes, share: noteShare, maxChars: MAX_NOTES_CHARS },
+      { heading: "Current work notes", text: workNotes, share: noteShare, maxChars: MAX_NOTES_CHARS },
+      {
+        heading: "Session messages outside work",
+        text: history ? (limit) => userMessages(history.unscoped, limit, "entry") : "",
+        share: 0.16,
+        expand: true
+      },
+      {
+        heading: "Other work (history only)",
+        text: history ? (limit) => otherWorkIndex(history.otherWork, limit) : "",
+        share: 0.08,
+        expand: true
+      }
     ],
     userText: (entry) =>
       history && history.owners.get(entry.id) !== history.key ? undefined : historyUserText(entry),

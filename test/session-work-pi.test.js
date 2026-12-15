@@ -20,6 +20,8 @@ import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
 const git = async (cwd, ...args) => (await promisify(execFile)("git", args, { cwd })).stdout.trim();
 const askTool = (name, args, usage) => ({ name, arguments: args, usage });
 const file = "page-size.txt";
+const sharedRequest = "全程不要推送、别动 config.json。";
+const sharedNote = "Session-wide limit: local testing only.";
 const original = "只测 SQLite，暂不提交。试改分页文件 page-size.txt 为每页 8 条，下一步请核对列表预览。";
 const revision = "更正，8 条作废，先改到 9 条。另加一项限制，导出列顺序必须保持原样。";
 const commands = {
@@ -34,13 +36,15 @@ const check = (body) => ({
   revision: msg(body).includes(revision),
   initialQuote: msg(body).includes(original),
   constraint: msg(body).includes("只测 SQLite，暂不提交"),
+  shared: msg(body).includes(sharedRequest) && msg(body).includes(sharedNote),
   next: msg(body).includes("核对列表预览"),
   handoff: msg(body).includes("Context window handoff"),
   projectTools: tools(body),
   currentGoal: msg(body).includes("改为 6 条")
 });
-for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
+for (const strategy of ["manual", "threshold", "overflow", "offline", "revised20"]) {
   test("Direct draft with " + strategy + " handoff", { timeout: 125000 }, async (t) => {
+    const offline = strategy === "offline";
     const queue = [],
       requests = [],
       problems = [];
@@ -95,7 +99,7 @@ for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
       modelEndpoint: "http://127.0.0.1:" + port,
       model: "hybrid-fixture",
       defaultProject: false,
-      config: { api: "openai-completions", contextWindow: 64000 }
+      config: { api: "openai-completions", contextWindow: 64000, ...(offline && { mainIdleTimeoutMs: 2000 }) }
     });
     t.after(() => dashboard.stop());
     const api = async (path, args) => {
@@ -152,6 +156,11 @@ for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
       return { first: check(selection[0]), last: check(selection.at(-1)) };
     };
     await turn(
+      "before draft",
+      sharedRequest,
+      askTool("session_notes", { action: "append", text: sharedNote })
+    );
+    await turn(
       "open",
       original,
       commands.initial,
@@ -171,6 +180,7 @@ for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
     const twenty = Array.from({ length: 20 }, () => askTool("read", { path: file }, 57000));
     const routes = {
       revised20: twenty,
+      offline: [],
       manual: [
         askTool("session_notes", { action: "append", text: "只测 SQLite，暂不提交。待核对列表预览。" }),
         askTool("clear_context", { reason: "Diagnostic finished." })
@@ -178,6 +188,12 @@ for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
       threshold: [askTool("read", { path: file }, 57000)],
       overflow: [{ error: { code: "context_length_exceeded", message: "maximum context length exceeded" } }]
     };
+    if (offline) {
+      for (let i = 0; i < 200 && (await api(path)).runtime.mainRunning; i++) await sleep(50);
+      assert.equal((await api(path)).runtime.mainRunning, false);
+      await api(path + "/action", { action: "compact" });
+      assert.equal((await api(path)).contextWindows.length, 1);
+    }
     const crossing = await turn("cross", "继续当前工作，看看草稿。", ...routes[strategy]);
     const readOnly = await turn("question", "先只解释为什么之前是 10 条，别改。");
     const afterQuestion = await readFile(join(a, file), "utf8");
@@ -230,7 +246,7 @@ for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
     );
     assert.deepEqual(
       windows.map((e) => e.details?.reason),
-      revised ? Array(20).fill("threshold") : [strategy]
+      revised ? Array(20).fill("threshold") : [offline ? "manual" : strategy]
     );
     assert.equal(summaries, revised ? 20 : strategy === "overflow" ? 0 : 1);
     assert.ok(initialEntry);
@@ -238,12 +254,15 @@ for (const strategy of ["manual", "threshold", "overflow", "revised20"]) {
       assert.ok(summary.length <= (strategy === "overflow" ? 6000 : 60000));
       assert.ok(summary.includes("Draft source entry " + initialEntry.id));
       assert.ok(summary.includes(original));
+      assert.ok(summary.includes(sharedRequest), "keep the user request made before opening the draft");
+      assert.ok(summary.includes(sharedNote), "keep the session notes alongside the draft");
       if (revised) assert.ok(summary.includes(revision));
     }
     assert.ok(
       crossing.last.handoff && crossing.last.initialQuote && crossing.last.constraint && crossing.last.next
     );
-    assert.ok(crossing.last.projectTools.includes("project_preview"));
+    assert.ok(crossing.last.shared);
+    if (!offline) assert.ok(crossing.last.projectTools.includes("project_preview"));
     assert.ok(resume.first.currentGoal && resume.first.constraint);
     if (revised) assert.ok(resume.first.revision);
     assert.deepEqual(readOnly.first.projectTools, ["project_read"]);

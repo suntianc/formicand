@@ -37,7 +37,7 @@ export function registerSessionHistoryTools(
     description:
       "Read, append to, or rewrite notes for the current work. They survive window changes and restart." +
       (work
-        ? " For unrelated topics outside checkouts, use focus with topic=new and text as title, list, an existing topic ID, or session for unscoped notes."
+        ? " Use scope=session to read or write shared notes without switching work. Outside checkouts, focus accepts topic=new with text as title, list, an existing topic ID, or session."
         : ""),
     parameters: Type.Object({
       action: work
@@ -48,7 +48,7 @@ export function registerSessionHistoryTools(
             Type.Literal("focus")
           ])
         : Type.Union([Type.Literal("read"), Type.Literal("append"), Type.Literal("rewrite")]),
-      ...(work ? { topic: Type.Optional(Type.String()) } : {}),
+      ...(work ? { topic: Type.Optional(Type.String()), scope: Type.Optional(Type.Literal("session")) } : {}),
       text: Type.Optional(
         Type.String({ description: "Text to append or rewrite; an empty rewrite clears the notes." })
       ),
@@ -61,7 +61,10 @@ export function registerSessionHistoryTools(
         const result = work.focus(params.topic, params.text);
         return { content: [text(JSON.stringify(result))], details: result };
       }
-      const path = sessionNotesPath(ctx.sessionManager, work?.workId());
+      const path = sessionNotesPath(
+        ctx.sessionManager,
+        params.scope === "session" ? undefined : work?.workId()
+      );
       if (params.action === "read")
         return { content: pageContent(await readSessionNotes(path), params.start, params.end), details: {} };
       if (!path) throw new Error("Session notes require a saved session.");

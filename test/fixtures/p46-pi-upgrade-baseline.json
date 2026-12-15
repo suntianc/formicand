@@ -135,6 +135,10 @@
           "topic": {
             "type": "string"
           },
+          "scope": {
+            "type": "string",
+            "const": "session"
+          },
           "text": {
             "type": "string",
             "description": "Text to append or rewrite; an empty rewrite clears the notes."
