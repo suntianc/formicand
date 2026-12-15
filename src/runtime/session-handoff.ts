@@ -163,7 +163,7 @@ export async function sessionHandoff(input: {
       { heading: "Current work notes", text: workNotes, share: noteShare, maxChars: MAX_NOTES_CHARS },
       {
         heading: "Session messages outside work",
-        text: history ? (limit) => userMessages(history.unscoped, limit) : "",
+        text: history ? (limit) => userMessages(history.unscoped, limit, "entry") : "",
         share: 0.16,
         expand: true
       },

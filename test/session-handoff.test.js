@@ -29,6 +29,13 @@ async function page(entries, options = {}) {
   return result.summary;
 }
 
+test("outside-work entries and current user messages have distinct labels", async () => {
+  const text = await page([user("before", "No push"), user("now", "Edit README"), select({ draftId: "a" })]);
+  assert.match(text, /## Session messages outside work\nEntry before\nNo push/);
+  assert.match(text, /## User messages\nUser #1\nEdit README/);
+  assert.equal(text.match(/User #1\n/g)?.length, 1);
+});
+
 test("handoff keeps whole recent unscoped messages and one reference per other work", async () => {
   const text = await page([
     user("first-id", "OLD-SESSION-MESSAGE"),

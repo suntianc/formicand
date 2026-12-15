@@ -85,10 +85,15 @@ export function plainUserText(entry: SessionEntry): string | undefined {
 }
 
 /** Pick a contiguous suffix of whole messages, keeping their original reading order. */
-export function userMessages(users: readonly { id: string; text: string }[], budget: number): string {
+export function userMessages(
+  users: readonly { id: string; text: string }[],
+  budget: number,
+  label: "number" | "entry" = "number"
+): string {
   const lines: string[] = [];
   for (let i = users.length - 1; i >= 0; i--) {
-    const line = `User #${i + 1}\n${users[i].text}`;
+    const heading = label === "entry" ? `Entry ${users[i].id}` : `User #${i + 1}`;
+    const line = `${heading}\n${users[i].text}`;
     const size = line.length + (lines.length ? 2 : 0);
     if (size > budget) break;
     lines.push(line);
