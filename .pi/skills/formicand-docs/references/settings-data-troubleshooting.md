@@ -34,7 +34,7 @@
 | 记忆       | 管理用户和项目记忆，切换单个项目的记忆开关                                                                                             |
 | 已归档会话 | 查看、取消归档或删除会话                                                                                                               |
 | 成员与通道 | 查看成员。通知通道（飞书、企业微信、Telegram）和回访当前未开放，不能在这里完成接入                                                     |
-| 工具       | 管理内置工具，包括 macOS 窗口访问和 Exa 联网搜索，查看已配置的 MCP 服务                                                                |
+| 工具       | 管理内置工具，包括 macOS 窗口访问和联网搜索（多家搜索服务），查看已配置的 MCP 服务                                                     |
 
 ## 归档、删除与恢复项目
 
@@ -67,15 +67,15 @@
 
 ### 常用配置项
 
-| 目的                             | 键名或变量                                                                                                                  |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| 指定数据、配置、工作目录         | `FORMICAND_HOME`、`FORMICAND_CONFIG`、`FORMICAND_WORKSPACE`                                                                 |
-| 覆盖模型地址、ID、密钥和接口格式 | `FORMICAND_API_BASE`、`FORMICAND_MODEL`、`FORMICAND_API_KEY`、`FORMICAND_MODEL_API`。界面提示由启动环境管理时，在启动端核对 |
-| 设置本地后端端口                 | `FORMICAND_UI_PORT`                                                                                                         |
-| 调整上下文和输出限制             | `contextWindow`、`mainMaxTokens`、`subagentMaxTokens`。先看模型详情的「上下文与输出」                                       |
-| 调整空闲退出和命令超时           | `mainIdleTimeoutMs` 默认 300000 毫秒，`commandTimeoutMs` 默认 1800000 毫秒                                                  |
-| 代理                             | `httpProxy`、`httpsProxy`、`noProxy`。对应的 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先，本机回环地址绕过代理     |
-| 联网搜索                         | `webSearch.provider`、`webSearch.exaApiKey`、`FORMICAND_WEB_TOOLS`、`FORMICAND_EXA_API_KEY`                                 |
+| 目的                             | 键名或变量                                                                                                                                                                    |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 指定数据、配置、工作目录         | `FORMICAND_HOME`、`FORMICAND_CONFIG`、`FORMICAND_WORKSPACE`                                                                                                                   |
+| 覆盖模型地址、ID、密钥和接口格式 | `FORMICAND_API_BASE`、`FORMICAND_MODEL`、`FORMICAND_API_KEY`、`FORMICAND_MODEL_API`。界面提示由启动环境管理时，在启动端核对                                                   |
+| 设置本地后端端口                 | `FORMICAND_UI_PORT`                                                                                                                                                           |
+| 调整上下文和输出限制             | `contextWindow`、`mainMaxTokens`、`subagentMaxTokens`。先看模型详情的「上下文与输出」                                                                                         |
+| 调整空闲退出和命令超时           | `mainIdleTimeoutMs` 默认 300000 毫秒，`commandTimeoutMs` 默认 1800000 毫秒                                                                                                    |
+| 代理                             | `httpProxy`、`httpsProxy`、`noProxy`。对应的 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY` 环境变量优先，本机回环地址绕过代理                                                       |
+| 联网搜索                         | `webSearch.enabled`、`webSearch.services`、`FORMICAND_WEB_TOOLS`、`FORMICAND_WEB_SEARCH_SERVICES`、各家 `FORMICAND_*_API_KEY`。详见 [联网搜索](skills-mcp-memory.md#联网搜索) |
 
 ## 项目台账备份与恢复
 

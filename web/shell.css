@@ -20,6 +20,7 @@
 @import "./assets/settings.css";
 @import "./assets/styles/settings/controls-and-connections.css";
 @import "./assets/styles/settings/model-providers.css";
+@import "./assets/styles/settings/web-search.css";
 @import "./assets/styles/settings/model-picker-and-dialogs.css";
 @import "./assets/styles/settings/skills-and-mcp.css";
 @import "./assets/styles/settings/project-settings.css";

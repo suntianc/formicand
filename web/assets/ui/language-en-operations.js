@@ -138,7 +138,6 @@ export default {
   等待你的答复: "Waiting for your answer",
   " 个步骤": " steps",
   任务已完成: "Task completed",
-  "密钥保存在执行主机的私有配置中。": "The key is stored in the execution host's private configuration.",
   桌面能力: "Desktop capabilities",
   支持: "Supported",
   不可用: "Unavailable",

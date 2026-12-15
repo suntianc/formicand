@@ -83,12 +83,10 @@ test("returning from search settings preserves unsaved fields and secret drafts"
     const overview = await openOverview(page, "tools");
     await overview.locator("[data-search-open]").click();
     const search = page.getByRole("dialog", { name: "联网搜索", exact: true });
-    await search.locator('[name="provider"]').selectOption("off");
-    await search.locator("summary").click();
+    await search.getByRole("button", { name: "设置 Exa 的密钥", exact: true }).click();
     await search.locator('[name="exaApiKey"]').fill("synthetic-search-navigation-key");
     await search.getByRole("button", { name: "返回设置", exact: true }).click();
     await overview.locator("[data-search-open]").click();
-    await expect(search.locator('[name="provider"]')).toHaveValue("off");
     await expect(search.locator('[name="exaApiKey"]')).toHaveValue("synthetic-search-navigation-key");
     await search.getByRole("button", { name: "关闭设置", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -125,13 +123,13 @@ test("direct model setup opens the model page and exits to its original control"
   }
 });
 
-for (const { section, entry, title, endpoint, field } of [
+for (const { section, entry, title, endpoint, control } of [
   {
     section: "tools",
     entry: "[data-search-open]",
     title: "联网搜索",
     endpoint: "web-search-settings",
-    field: "provider"
+    control: "[data-search-enabled]"
   }
 ]) {
   test(`closing ${title} while its status loads cannot reopen settings after the response`, async ({
@@ -165,7 +163,7 @@ for (const { section, entry, title, endpoint, field } of [
       await started;
       const dialog = page.getByRole("dialog", { name: title, exact: true });
       await expect(dialog).toBeVisible();
-      await expect(dialog.locator(`[name="${field}"]`)).toBeDisabled();
+      await expect(dialog.locator(control)).toBeDisabled();
       await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
       await expect(dialog).toBeHidden();
       release();
@@ -196,16 +194,16 @@ for (const { section, entry, title, endpoint, field } of [
       const overview = await openOverview(page, section);
       await overview.locator(entry).click();
       const dialog = page.getByRole("dialog", { name: title, exact: true });
-      const input = dialog.locator(`[name="${field}"]`);
+      const input = dialog.locator(control);
       await expect(input).toBeEnabled();
-      await input.selectOption("off");
       await page.route(`**/api/${endpoint}*`, async (route) => {
         if (route.request().method() !== "POST") return route.continue();
         requested();
         await pending;
         await route.continue();
       });
-      await dialog.getByRole("button", { name: "保存设置", exact: true }).click();
+      // A switch saves as soon as it is turned.
+      await input.click();
       await started;
       await expect(input).toBeDisabled();
       await dialog.getByRole("button", { name: "返回设置", exact: true }).click();
@@ -215,7 +213,7 @@ for (const { section, entry, title, endpoint, field } of [
       );
       release();
       await response;
-      await expect(page.locator(`[aria-labelledby="web-search-title"] [name="${field}"]`)).toBeEnabled();
+      await expect(page.locator(`[aria-labelledby="web-search-title"] ${control}`)).toBeEnabled();
       await expect(overview).toBeVisible();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(overview.locator(entry)).toBeFocused();

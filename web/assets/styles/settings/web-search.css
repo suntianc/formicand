@@ -1,0 +1,86 @@
+/* Web search settings: one row per search service, a key area under it on request. */
+.search-settings-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.settings-card [data-search-state]:empty {
+  display: none;
+}
+.search-service-list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  list-style: none;
+}
+.search-service + .search-service {
+  border-top: 1px solid var(--color-line);
+}
+.search-service-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.search-service-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.search-service-copy strong {
+  color: var(--color-text);
+  font: 500 13px/1.4 var(--ui-font);
+}
+.search-service-copy small {
+  color: var(--color-text-3);
+  font: 400 12px/1.5 var(--ui-font);
+}
+.search-service-copy small.is-warn {
+  color: var(--color-warn);
+}
+/* With search off, every service reads as paused; the switches still show each choice. */
+.search-service.is-off :is(.provider-logo, .search-service-copy) {
+  opacity: 0.5;
+}
+.search-service-key {
+  display: grid;
+  gap: 8px;
+  padding: 0 14px 14px 48px;
+}
+.search-service-key .provider-input-row input {
+  flex: 1 1 auto;
+}
+.search-service-key[hidden] {
+  display: none;
+}
+.search-service-links {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  font: 400 12px/1.5 var(--ui-font);
+}
+.search-service-links :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-action);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.search-service-links [data-service-clear] {
+  margin-right: auto;
+  color: var(--color-text-3);
+}
+.search-service-links [hidden] {
+  display: none;
+}
+.search-service-links .ui-icon {
+  width: 12px;
+  height: 12px;
+}
