@@ -51,7 +51,7 @@ test("the general page picks the utility model from the configured models and sa
     });
     expect(main.status).toBe(200);
     expect(cheap.status).toBe(200);
-    expect((await request("/api/model-settings/context-trim", { enabled: false })).status).toBe(200);
+    expect((await request("/api/model-settings")).body).not.toHaveProperty("contextTrim");
     const openGeneral = async () => {
       await page.locator("#user-menu-button").click();
       await page.locator('[data-settings-section="general"]').click();
