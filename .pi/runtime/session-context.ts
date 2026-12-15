@@ -44,6 +44,9 @@ export function registerSessionContext(
       await atomicWrite(usagePath, JSON.stringify(snapshot), { mode: 0o600 });
     };
     pi.on("context", saveUsage);
+    // Pi can compact on restart before the first request's context hook.
+    // The title bar must already use the incoming model's capacity during the handoff.
+    pi.on("session_before_compact", saveUsage);
     pi.on("session_compact", saveUsage);
     pi.on("agent_settled", saveUsage);
   }

@@ -155,7 +155,8 @@ export function createMainMessageService({
             await location.store.updateTask(taskId, {
               activeRunId: task.activeRunId,
               goal: task.goal,
-              model: task.model
+              model: task.model,
+              mainSelection: task.mainSelection
             });
             const current = await location.store.readTask(taskId);
             if (current.status !== task.status)

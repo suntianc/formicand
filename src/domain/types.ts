@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 
 export type AgentRole = "main" | "coordinator" | "subagent";
 export type TaskStatus = "created" | "running" | "paused" | "waiting" | "completed" | "failed" | "cancelled";
@@ -162,6 +163,8 @@ export interface TaskRecord {
   archived?: boolean;
   /** Model id selected for the task's Main runs. */
   model?: string;
+  /** The accepted conversation choice. Credentials and endpoint settings stay on the host. */
+  mainSelection?: { profileId?: string; thinkingLevel: PiThinkingLevel };
   /** User-selected project directory; task history remains in its original storage root. */
   projectDirectory?: string;
   /** Product-managed durable work directory; absent preserves legacy project adoption. */

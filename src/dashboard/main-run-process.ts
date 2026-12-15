@@ -228,7 +228,16 @@ export function createMainRunProcess({
   async function acceptMainRun(
     location: TaskLocation,
     { prompt, submission }: MainLaunchOptions,
-    { runId, continuation, continueSession, requestStore, retryRequest, messageId, edit }: PreparedMainRun,
+    {
+      runId,
+      continuation,
+      continueSession,
+      requestStore,
+      retryRequest,
+      messageId,
+      edit,
+      roleRequest
+    }: PreparedMainRun,
     selection: ResolvedModelRole
   ) {
     const { task, workspaceRoot: taskWorkspace } = location;
@@ -278,6 +287,9 @@ export function createMainRunProcess({
     await location.store.updateTask(taskId, {
       goal: edit?.goalForTask ?? (task.goal || stripReferencesBlock(prompt).slice(0, 4_000)),
       model,
+      ...(!retryRequest && (roleRequest.model || roleRequest.profileId)
+        ? { mainSelection: { profileId: selection.profileId, thinkingLevel: selection.thinkingLevel } }
+        : {}),
       activeRunId: runId,
       ...(task.pause ? { pause: undefined } : {})
     });
@@ -384,9 +396,9 @@ export function createMainRunProcess({
         projectRoot,
         selection,
         ...(roleRequest.model ? { chosenModel: roleRequest.model } : {}),
-        ...(input.thinkingLevel
-          ? { thinkingLevel: normalizeReasoningEffort(input.thinkingLevel, "thinkingLevel") }
-          : {})
+        thinkingLevel:
+          roleRequest.thinkingLevel ??
+          (input.thinkingLevel ? normalizeReasoningEffort(input.thinkingLevel, "thinkingLevel") : undefined)
       }),
       // A continuation restores the accepted input this Run inherits, and an
       // edit restores its rewritten input, into the selected session before
@@ -471,8 +483,7 @@ export function createMainRunProcess({
       observed: true,
       replacing: false,
       settled: false,
-      ...(admission.requestId ? { requestId: admission.requestId } : {}),
-      ...(roleRequest.profileId ? { pinnedConnection: selection.connectionId ?? roleRequest.profileId } : {})
+      ...(admission.requestId ? { requestId: admission.requestId } : {})
     };
     residentMains.set(taskId, entry);
     let record: AgentProcessRecord;

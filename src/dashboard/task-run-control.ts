@@ -17,6 +17,7 @@ import { withFallbackModel, type SummaryModel } from "../kit/session/handoff-sum
 import { stripReferencesBlock } from "../runtime/composer-references.js";
 import { now, type TaskRecord } from "../domain/types.js";
 import { type RunServicePorts, type SerializeTask } from "./run-service-contracts.js";
+import { conversationModelRequest } from "./main-launch-choice.js";
 import type { ResidentMain } from "./resident-main.js";
 import type { createResidentMainRegistry } from "./resident-main-registry.js";
 import type { createResidentMainSettlement } from "./resident-main-settlement.js";
@@ -214,10 +215,7 @@ export function createTaskRunControl({
           null
         );
         const file = session.getSessionFile();
-        const selection = resolveMainModel({
-          ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {}),
-          taskModel: task.model
-        });
+        const selection = resolveMainModel(conversationModelRequest(task));
         const { roleCompletion } = await import("../runtime/role-completion.js");
         const compacted = await compactStoredMainSession(
           session,

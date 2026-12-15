@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { deferCleanup } from "./fixtures/cleanup.mjs";
 import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -25,7 +26,8 @@ import { withFileLock } from "../dist/src/storage/file-lock.js";
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "formicand-main-inbox-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Session shutdown flushes context and receipts before the workspace can go away.
+  deferCleanup(t, () => rm(root, { recursive: true, force: true }));
   await new LocalWorkspaceStore(root).createRun("task", "run");
   const path = join(root, "task", "runs", "run", "agents", "main", "inbox-store.json");
   const inbox = new InboxStore(path);
@@ -65,7 +67,7 @@ async function isolateMainExtension(t, root) {
   const saved = Object.entries(process.env).filter(([key]) => runtimeVariable.test(key));
   for (const [key] of saved) delete process.env[key];
   Object.assign(process.env, env);
-  t.after(() => {
+  deferCleanup(t, () => {
     for (const key of Object.keys(env)) delete process.env[key];
     Object.assign(process.env, Object.fromEntries(saved));
   });
@@ -1115,7 +1117,7 @@ test("real extension context handler refuses to consume a receipt that exists on
     }
   };
   for (const fn of handlers.get("session_start") ?? []) await fn({ reason: "startup" }, fakeCtx);
-  t.after(async () => {
+  deferCleanup(t, async () => {
     for (const fn of handlers.get("session_shutdown") ?? []) await fn({}, fakeCtx);
   });
   const messagesPath = join(root, "task/agents/main/context/messages.json");
@@ -1200,7 +1202,7 @@ test("real extension replaces persistedReceiptKeys on branch switch (A -> B) in 
     sessionManager: session
   };
   for (const fn of handlers.get("session_start") ?? []) await fn({ reason: "startup" }, fakeCtx);
-  t.after(async () => {
+  deferCleanup(t, async () => {
     for (const fn of handlers.get("session_shutdown") ?? []) await fn({}, fakeCtx);
   });
 

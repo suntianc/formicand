@@ -187,6 +187,8 @@ export function createTaskConversationService({
     } catch {
       editableMessageError = "原消息或附件记录无法校验，历史已保留，请重新添加有效附件并主动发送新消息。";
     }
+    const defaultModel =
+      !active && runtimeConfig.modelProviders ? idleMainModel(task.projectDirectory) : undefined;
     const metadata = {
       task: await taskListItem(location),
       workspaceRoot: location.projectDirectory,
@@ -227,10 +229,8 @@ export function createTaskConversationService({
         /** A resident Main process exists for this Task, idle or working. */
         mainRunning,
         stopping: runs.cancellations.has(taskId),
-        model:
-          active || !runtimeConfig.modelProviders
-            ? task.model || runtimeValue()
-            : idleMainModel(task.projectDirectory)
+        model: task.mainSelection || !defaultModel ? task.model || runtimeValue() : defaultModel,
+        ...(defaultModel && task.mainSelection ? { defaultModel } : {})
       }
     };
     return {

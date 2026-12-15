@@ -1,7 +1,7 @@
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 import type { PiThinkingLevel } from "../kit/model/model-settings.js";
 import { roleConnectionEnv, type ResolvedModelRole } from "../runtime/role-models.js";
-import { MAIN_MODEL_FROM_CONFIG, MAIN_TURN_MODEL } from "../runtime/main-turn-model.js";
+import { MAIN_MODEL_FROM_CONFIG, MAIN_TURN_MODEL, MAIN_TURN_PROFILE } from "../runtime/main-turn-model.js";
 
 /**
  * The environment a Main run is spawned with.
@@ -40,6 +40,8 @@ export interface MainRunEnvInput {
 }
 
 export function mainRunEnv(input: MainRunEnvInput): Record<string, string> {
+  const choice = input.selection?.source === "explicit" ? input.model : input.chosenModel;
+  const profileId = choice && input.selection?.source !== "retry" ? input.selection?.profileId : undefined;
   return {
     FORMICAND_API_BASE: input.baseUrl,
     FORMICAND_API_KEY: input.apiKey,
@@ -49,14 +51,13 @@ export function mainRunEnv(input: MainRunEnvInput): Record<string, string> {
       : input.thinkingLevel
         ? { FORMICAND_REASONING_EFFORT: input.thinkingLevel }
         : {}),
-    // The connection came from this host's saved configuration, so a resident
-    // Main may adopt a newer one at its next turn. An environment-pinned or
-    // one-off (explicit/retry) connection is fixed by definition and stays for
-    // the process's life.
-    ...(input.selection && ["active", "host", "project"].includes(input.selection.source)
+    // A named profile refreshes only itself. An unbound launch follows the
+    // host settings. Environment and replay launches keep their original values.
+    ...(profileId || (input.selection && ["active", "host", "project"].includes(input.selection.source))
       ? {
           [MAIN_MODEL_FROM_CONFIG]: "1",
-          ...(input.chosenModel ? { [MAIN_TURN_MODEL]: input.chosenModel } : {})
+          ...(profileId ? { [MAIN_TURN_PROFILE]: profileId } : {}),
+          ...(choice ? { [MAIN_TURN_MODEL]: choice } : {})
         }
       : {}),
     FORMICAND_WORKSPACE: input.taskWorkspace,

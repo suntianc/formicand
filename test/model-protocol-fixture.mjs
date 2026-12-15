@@ -146,7 +146,7 @@ export function protocolStream(api, reply) {
         status: reply.finishReason === "length" ? "incomplete" : "completed",
         ...(reply.finishReason === "length" ? { incomplete_details: { reason: "max_output_tokens" } } : {}),
         output: [item],
-        usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20 }
+        usage: reply.usage ?? { input_tokens: 10, output_tokens: 10, total_tokens: 20 }
       }
     })
   );

@@ -131,8 +131,8 @@ async function fetchFollowing(
  * network is trusted as far as it is configured.
  */
 async function pageTransport(allowPrivate: boolean) {
-  const { Agent, fetch } = await import("undici");
-  const direct = new Agent(allowPrivate ? {} : { connect: { lookup: publicLookup } });
+  const { Agent: HttpAgent, fetch } = await import("undici");
+  const direct = new HttpAgent(allowPrivate ? {} : { connect: { lookup: publicLookup } });
   const proxies = new Map<string, Promise<Dispatcher>>();
   const through = (proxy: string) => {
     let agent = proxies.get(proxy);

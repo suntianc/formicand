@@ -40,11 +40,6 @@ export interface ResidentMain {
   /** The exit was already handled; a late spawn must not re-register it. */
   settled: boolean;
   requestId?: string;
-  /**
-   * The connection a launch pinned with an explicit profile. A pinned process
-   * keeps it for its life; an unpinned one follows the host file each turn.
-   */
-  pinnedConnection?: string;
 }
 
 /**

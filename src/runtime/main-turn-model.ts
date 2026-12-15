@@ -20,6 +20,8 @@ export const MAIN_MODEL_FROM_CONFIG = "FORMICAND_MAIN_MODEL_FROM_CONFIG";
  * is not the person's choice.
  */
 export const MAIN_TURN_MODEL = "FORMICAND_MAIN_TURN_MODEL";
+/** Keep the saved provider and model together even if Main's default changes between turns. */
+export const MAIN_TURN_PROFILE = "FORMICAND_MAIN_TURN_PROFILE";
 
 /**
  * Model values a launch already fixed.
@@ -47,12 +49,9 @@ const LAUNCH_MODEL_ENV = [
 /**
  * The connection one resident turn should use, from the host file saved now.
  *
- * Returns `undefined` when this launch's connection is pinned rather than read
- * from the host file (environment, a one-off profile or an archived retry),
- * and when the saved configuration names no usable connection: the process
- * keeps the connection it was started with rather than failing a turn over a
- * file it cannot use. The explicit level is the one the message that opens the
- * turn chose; the connection's own level is the default for every other turn.
+ * A conversation with a selected profile refreshes that profile only. A
+ * missing profile is an error, so another provider cannot take over. An
+ * environment launch or exact retry keeps the values from its launch.
  */
 export function resolveMainTurnModel(
   config: FormicandConfig,
@@ -67,8 +66,15 @@ export function resolveMainTurnModel(
     ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
     ...(input.projectDirectory ? { projectDirectory: input.projectDirectory } : {})
   };
-  let selection = resolveModelRole(config, request, launchFree);
   const chosen = env[MAIN_TURN_MODEL]?.trim();
+  const profileId = env[MAIN_TURN_PROFILE];
+  if (profileId)
+    return resolveModelRole(
+      config,
+      { ...request, profileId, ...(chosen ? { model: chosen } : {}) },
+      launchFree
+    );
+  let selection = resolveModelRole(config, request, launchFree);
   // A picked model names a model of the launch's connection; another
   // connection saved since then starts from its own default.
   if (chosen && selection.connectionId === env.FORMICAND_CONNECTION_ID)

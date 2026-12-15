@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   MAIN_MODEL_FROM_CONFIG,
   MAIN_TURN_MODEL,
+  MAIN_TURN_PROFILE,
   resolveMainTurnModel
 } from "../dist/src/runtime/main-turn-model.js";
 import { profileId, providerConfig } from "./model-provider-fixture.mjs";
@@ -95,4 +96,35 @@ test("the model a message picked outlasts the turn boundary on the same connecti
   // Another connection saved since the launch starts from its own default.
   const moved = resolveMainTurnModel(config, {}, { ...picked, FORMICAND_CONNECTION_ID: "ctx-a" });
   assert.equal(moved.model, "model-b");
+});
+
+test("a chosen model uses its own configured limits and stays on its provider after a role switch", () => {
+  const provider = {
+    ...a,
+    extraModels: [
+      {
+        id: "long",
+        supportsImages: true,
+        contextWindow: 1_000_000,
+        mainMaxTokens: 16384,
+        reasoningEffort: "high",
+        supportsReasoningEffort: true
+      }
+    ]
+  };
+  const saved = providerConfig([provider, b]);
+  const picked = { ...launch, FORMICAND_CONNECTION_ID: a.id, [MAIN_TURN_MODEL]: "long" };
+  const turn = resolveMainTurnModel(saved, {}, picked);
+  assert.equal(turn.profileId, a.id + "#long");
+  assert.equal(turn.profile.contextWindow, 1_000_000);
+  assert.equal(turn.profile.mainMaxTokens, 16384);
+  assert.equal(turn.thinkingLevel, "high");
+  assert.equal(turn.supportsImages, true);
+  const pinned = { ...picked, [MAIN_TURN_PROFILE]: turn.profileId };
+  const changed = providerConfig([{ ...provider, apiKey: "refreshed-local-key" }, b], { main: b });
+  const next = resolveMainTurnModel(changed, {}, pinned);
+  assert.equal(next.apiKey, "refreshed-local-key");
+  assert.equal(next.profileId, turn.profileId);
+  assert.equal(next.model, "long");
+  assert.throws(() => resolveMainTurnModel(config, {}, pinned), /指定的模型连接不存在/);
 });

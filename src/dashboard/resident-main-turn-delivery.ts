@@ -68,12 +68,26 @@ export function createResidentMainTurnDelivery({
       return undefined;
     }
     if (input.requestedModel && normalizeModel(input.requestedModel) !== (task.model || "")) return undefined;
-    // Another provider, or back to the host's own connection, needs a process
-    // started on that connection.
-    const wanted = submission?.profileId
-      ? (resolveMainModel({ profileId: submission.profileId }).connectionId ?? submission.profileId)
-      : undefined;
-    if (wanted !== resident.pinnedConnection) return undefined;
+    // The Task also carries the binding when this backend adopted an existing
+    // process. A different profile can use the same model id on another account.
+    let choice = task.mainSelection;
+    if (submission?.profileId || input.requestedModel) {
+      const selected = resolveMainModel({
+        projectDirectory: task.projectDirectory,
+        profileId: submission?.profileId,
+        model: input.requestedModel,
+        thinkingLevel: submission?.thinkingLevel
+      });
+      if (selected.model !== task.model || selected.profileId !== choice?.profileId) return undefined;
+      // Only a new user message on a configurable process can carry a level change.
+      if (
+        (continuation || selected.source === "environment") &&
+        choice &&
+        choice.thinkingLevel !== selected.thinkingLevel
+      )
+        return undefined;
+      choice = { profileId: selected.profileId, thinkingLevel: selected.thinkingLevel };
+    }
     if (prompt.includes("\0")) throw new RequestInputError("消息包含不支持的二进制字符，请移除附件后重试");
     if (Buffer.byteLength(prompt, "utf8") > 512 * 1024)
       throw new RequestInputError("消息及附件合计不能超过 512 KB");
@@ -100,6 +114,7 @@ export function createResidentMainTurnDelivery({
     await location.store.updateTask(resident.taskId, {
       ...(!continuation ? { goal: task.goal || stripReferencesBlock(prompt).slice(0, 4_000) } : {}),
       model,
+      ...(choice ? { mainSelection: choice } : {}),
       activeRunId: resident.runId,
       ...(task.pause && !staysPaused ? { pause: undefined } : {})
     });
@@ -138,8 +153,11 @@ export function createResidentMainTurnDelivery({
         runId: resident.runId,
         attachmentIds: submission?.attachmentIds,
         textAttachments: submission?.textAttachments,
-        ...(submission?.thinkingLevel
-          ? { thinkingLevel: normalizeReasoningEffort(submission.thinkingLevel, "thinkingLevel") }
+        ...(choice || submission?.thinkingLevel
+          ? {
+              thinkingLevel:
+                choice?.thinkingLevel ?? normalizeReasoningEffort(submission?.thinkingLevel, "thinkingLevel")
+            }
           : {}),
         messageId,
         source:

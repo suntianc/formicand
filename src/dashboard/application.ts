@@ -51,6 +51,7 @@ import { createMainSessionService } from "./main-session-service.js";
 import { createMainCapacityService } from "./main-capacity-service.js";
 import { hasUnfinishedSubagentWork } from "../runtime/subagent-work.js";
 import { createMainRunLauncher } from "./main-run-launch.js";
+import { conversationModelRequest } from "./main-launch-choice.js";
 import { MainCapacityStore, mainCapacityStatePath } from "../storage/main-capacity-store.js";
 import { withFileLock } from "../storage/file-lock.js";
 import { ProjectDataRuntime } from "../workspace/project-data-service.js";
@@ -417,11 +418,7 @@ export function createDashboardApplication(options: {
   });
   const sessionTitles = createSessionTitles({
     utilityModel: () => resolveUtilityModel(runtimeConfig),
-    mainModel: ({ task }) =>
-      resolveModelRole(runtimeConfig, {
-        ...(task.projectDirectory ? { projectDirectory: task.projectDirectory } : {}),
-        taskModel: task.model
-      }),
+    mainModel: ({ task }) => resolveModelRole(runtimeConfig, conversationModelRequest(task)),
     saveTitle: async (taskId, title) => {
       // A title the user gave while the request ran is theirs to keep.
       if ((await locateTask(taskId)).task.title) return;

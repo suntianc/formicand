@@ -8,6 +8,7 @@ import { createResidentMainSettlement } from "./resident-main-settlement.js";
 import { createResidentMainRegistry } from "./resident-main-registry.js";
 import { createResidentMainTurnDelivery } from "./resident-main-turn-delivery.js";
 import { createMainRunAdmission } from "./main-run-admission.js";
+import { withConversationChoice } from "./main-launch-choice.js";
 import { createMainRunProcess } from "./main-run-process.js";
 import { createMainRunGuardian } from "./main-run-guardian.js";
 import { createMainMessageService } from "./main-message-service.js";
@@ -211,7 +212,14 @@ export function createDashboardRunService({
       (submission?.origin === "internal" || submission?.source === "human")
     )
       throw new RequestInputError("任务已暂停，请先继续运行。");
-    const options = { prompt, requestedRunId, resume, requestedModel, retryRequestId, submission };
+    const options = await withConversationChoice(location, {
+      prompt,
+      requestedRunId,
+      resume,
+      requestedModel,
+      retryRequestId,
+      submission
+    });
     const resident = await reuseResidentMain(location, options, admission);
     if ("status" in resident) return resident;
     const { replaceResident } = resident;
@@ -228,8 +236,8 @@ export function createDashboardRunService({
       runId,
       prompt,
       resume: prepared.continueSession,
-      ...(submission ? { submission } : {}),
-      ...(requestedModel ? { requestedModel } : {}),
+      ...(options.submission ? { submission: options.submission } : {}),
+      ...(options.requestedModel ? { requestedModel: options.requestedModel } : {}),
       ...(retryRequestId ? { retryRequestId } : {})
     });
     if (capacity) {
@@ -246,7 +254,7 @@ export function createDashboardRunService({
     // The connection, model and reasoning profile are fixed here, at the moment
     // this demand owns a slot: a host/project default changed while it waited
     // applies now, while an explicit profile/model/thinking choice above stays
-    // the user's. The snapshot lives only in this process and on the Run record.
+    // the user's. The Task keeps only the selected profile id, model and level.
     // A field the connection leaves to the endpoint takes this model's own value.
     const resolved = resolveMainModel(roleRequest);
     const selection = applyEndpointLimits(resolved, await endpointLimits(resolved));
@@ -258,7 +266,14 @@ export function createDashboardRunService({
     // demand that never runs.
     if (replaceResident) await stopResidentMain(taskId, { replacing: true });
     const accepted = await acceptMainRun(location, options, prepared, selection);
-    const result = await spawnResidentMain(location, submission, prepared, accepted, selection, admission);
+    const result = await spawnResidentMain(
+      location,
+      options.submission,
+      prepared,
+      accepted,
+      selection,
+      admission
+    );
     return capacity ? { ...result, sessionId: capacity.sessionId } : result;
   }
 

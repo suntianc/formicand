@@ -1,4 +1,5 @@
 import { readTemporaryWorkspace } from "./temporary-workspaces.js";
+import { normalizeReasoningEffort } from "../kit/model/model-settings.js";
 import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import type { SqlTransaction } from "../storage/project-data/database.js";
@@ -37,6 +38,7 @@ export type TaskPatch = Partial<
     | "pinned"
     | "archived"
     | "model"
+    | "mainSelection"
     | "temporaryWorkspaceRoot"
     | "projectDirectory"
     | "projectId"
@@ -425,6 +427,17 @@ async function taskRecord(row: TaskRow): Promise<TaskRecord> {
     pinned: value.pinned === true,
     archived: value.archived === true,
     model: value.model,
+    ...(value.mainSelection
+      ? {
+          mainSelection: {
+            profileId: value.mainSelection.profileId,
+            thinkingLevel: normalizeReasoningEffort(
+              value.mainSelection.thinkingLevel,
+              "mainSelection.thinkingLevel"
+            )
+          }
+        }
+      : {}),
     temporaryWorkspaceRoot: value.temporaryWorkspaceRoot,
     projectId,
     projectDirectory: projectId

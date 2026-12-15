@@ -3,14 +3,16 @@ import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { readAcceptedMainMessage } from "../../dist/src/runtime/main-message-edit.js";
 import { createFormicandModel } from "../../dist/src/kit/model/model-profile.js";
 import { withEndpointLimits } from "../../dist/src/kit/model/model-catalog.js";
-import { resolveMainTurnModel } from "../../dist/src/runtime/main-turn-model.js";
+import { MAIN_TURN_MODEL, resolveMainTurnModel } from "../../dist/src/runtime/main-turn-model.js";
+import type { PiThinkingLevel } from "../../dist/src/kit/model/model-settings.js";
 import { errorMessage, loadConfig } from "./helpers.ts";
 type TurnModel = ReturnType<typeof createFormicandModel>;
 export async function savedTurnModel(
   event: BeforeAgentStartEvent,
   workspaceRoot: string,
   taskId: string,
-  projectDirectory: string
+  projectDirectory: string,
+  currentLevel: PiThinkingLevel
 ) {
   const saved = loadConfig();
   const identity = event.messageType === "user" ? readQueuedUserTurn(event.prompt) : undefined;
@@ -25,7 +27,10 @@ export async function savedTurnModel(
         return undefined;
       })
     : undefined;
-  const explicitLevel = accepted?.thinkingLevel;
+  // An answer or callback has no composer message of its own. Keep the
+  // level of the turn being continued instead of reapplying Main's default.
+  const explicitLevel =
+    accepted?.thinkingLevel ?? (!identity || process.env[MAIN_TURN_MODEL] ? currentLevel : undefined);
   const selection = resolveMainTurnModel(saved, {
     ...(explicitLevel ? { thinkingLevel: explicitLevel } : {}),
     projectDirectory

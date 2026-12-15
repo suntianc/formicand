@@ -115,6 +115,8 @@ export interface ResolvedModelRole {
   role: ModelRoleKey;
   source: RoleModelSource;
   connectionId?: string;
+  /** Which configured model supplied the limits, including a non-default model on this provider. */
+  profileId?: string;
   connectionName?: string;
   baseUrl: string;
   apiKey: string;
@@ -343,7 +345,15 @@ export function resolveModelRole(
     )
   });
 
-  const fromConnection = (source: RoleModelSource, connection: ModelConnection): ResolvedModelRole => {
+  const fromConnection = (source: RoleModelSource, base: ModelConnection): ResolvedModelRole => {
+    // A model override within Main's provider owns its own context, output and reasoning limits.
+    // Unlisted relay models still use the selected connection's profile.
+    const connection =
+      role === "main" && explicitModel && !retryModel && explicitModel !== base.model
+        ? (registry.profiles.find(
+            (entry) => entry.providerId === base.providerId && entry.model === explicitModel
+          ) ?? base)
+        : base;
     const profile = normalizedProfile(connection);
     const active = connection.id === registry.activeId;
     // An environment key belongs to the forced endpoint, so only the active
@@ -358,7 +368,7 @@ export function resolveModelRole(
     return withLevel({
       role,
       source: sourceName(source),
-      ...(providers ? { connectionId: connection.contextId } : {}),
+      ...(providers ? { connectionId: connection.contextId, profileId: connection.id } : {}),
       connectionName: connection.name,
       baseUrl: connection.baseUrl,
       apiKey,

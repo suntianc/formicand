@@ -491,6 +491,93 @@ test("the composer switches one conversation to another provider's model and bac
   }
 });
 
+test("a conversation restores its model and level, then shows the new capacity during an explicit switch", async ({
+  page
+}) => {
+  test.setTimeout(90_000);
+  const handoff = Promise.withResolvers();
+  const provider = await modelProtocolFixture(
+    "openai-responses",
+    async (body) => {
+      if (body.model === "short-model" && !body.tools?.length) await handoff.promise;
+      return body.model === "long-model"
+        ? { text: "长窗口已就绪", usage: { input_tokens: 470_600, output_tokens: 42, total_tokens: 470_642 } }
+        : { text: "已切换到短窗口" };
+    },
+    {
+      models: [
+        { id: "short-model", context_window: 272_000 },
+        { id: "long-model", context_window: 1_000_000 }
+      ]
+    }
+  );
+  const dashboard = await startDashboard();
+  const request = pageRequest(page, dashboard.base);
+  const usage = page.locator("#context-usage");
+  const pick = async (id) => {
+    await page.locator("#model-select").click();
+    await page.locator('#model-menu [data-picker-page="models"]').click();
+    await page.locator(`#model-menu .model-option[data-model="${id}"]`).click();
+  };
+  try {
+    const short = await saveTestConnection(request, {
+      baseUrl: provider.baseUrl,
+      api: "openai-responses",
+      model: "short-model",
+      apiKey: "local-switch-key",
+      reasoningEffort: "low",
+      supportsReasoningEffort: true
+    });
+    const added = await request("/api/model-settings/models", {
+      providerId: short.profileId.split("#")[0],
+      models: [{ id: "long-model", reasoningEffort: "low", supportsReasoningEffort: true }]
+    });
+    expect(added.status).toBe(200);
+    await page.goto(dashboard.base);
+    await expect(page.locator("#model-select .model-name")).toHaveText("short-model");
+    await pick("long-model");
+    await page.locator('#model-menu [data-thinking-level="high"]').click();
+    await page.keyboard.press("Escape");
+    await page.locator("#composer-input").fill("使用长窗口");
+    await page.locator("#send-button").click();
+    await expect(page.locator("#conversation")).toContainText("长窗口已就绪", { timeout: 30_000 });
+    await expect(page.locator("#stop-button")).toBeHidden();
+    await expect(usage).toHaveText("上下文 47%");
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("formicand.model.")) localStorage.removeItem(key);
+    });
+    await page.reload();
+    await expect(usage).toHaveText("上下文 47%");
+    await expect(page.locator("#model-select .model-name")).toHaveText("long-model");
+    await expect(page.locator("#model-select .reasoning-name")).toHaveText("高");
+    await page.locator("#model-select").click();
+    await page.locator("#model-menu [data-effort-reset]").click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#model-select .reasoning-name")).toHaveText("低");
+    await page.locator("#composer-input").fill("恢复默认档位");
+    await page.locator("#send-button").click();
+    await expect(page.locator("#conversation").getByText("长窗口已就绪", { exact: true })).toHaveCount(2);
+    await expect(page.locator("#stop-button")).toBeHidden();
+    expect(provider.requests.at(-1).body.reasoning.effort).toBe("low");
+    await expect(usage).toHaveText("上下文 47%");
+    await pick("short-model");
+    await page.keyboard.press("Escape");
+    await page.locator("#composer-input").fill("切换模型");
+    await page.locator("#send-button").click();
+    await expect(page.locator(".context-window-divider.is-pending")).toBeVisible({ timeout: 30_000 });
+    await expect(usage).toHaveAttribute("title", /470,642 \/ 272,000 tokens/);
+    handoff.resolve();
+    await expect(usage).toHaveAttribute("title", /上下文窗口 2 .*\/ 272,000 tokens/, { timeout: 30_000 });
+    await expect(page.locator("#conversation")).toContainText("已切换到短窗口");
+    expect(provider.requests.at(-1).body.model).toBe("short-model");
+  } finally {
+    handoff.resolve();
+    await dashboard.stop();
+    await provider.close();
+  }
+});
+
 test("composer reasoning level is sent with the selected Main request", async ({ page }) => {
   const provider = await modelProtocolFixture("openai-completions", () => ({ text: "推理档位已生效" }));
   const dashboard = await startDashboard({

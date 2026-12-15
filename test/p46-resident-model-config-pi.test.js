@@ -8,6 +8,7 @@ import { deferCleanup } from "./fixtures/cleanup.mjs";
 import { startDashboard } from "./dashboard-fixture.mjs";
 import { modelProtocolFixture } from "./model-protocol-fixture.mjs";
 import { saveTestConnection } from "./model-provider-fixture.mjs";
+import { LocalWorkspaceStore } from "../dist/src/workspace/workspace-store.js";
 
 /**
  * A resident Main adopts the model configuration saved for its next turn.
@@ -70,6 +71,173 @@ async function settle(request, taskId, provider, expectedRequests) {
     return detail.runtime.active ? undefined : detail;
   }, `Main ${taskId} to settle its turn`);
 }
+
+for (const mode of ["resident", "restart", "legacy restart"]) {
+  test(
+    `a human answer keeps the selected model, effort and context (${mode})`,
+    { timeout: 90_000 },
+    async (t) => {
+      const calls = [];
+      const summaries = [];
+      const provider = await modelProtocolFixture(
+        "openai-responses",
+        (body) => {
+          if (!body.tools?.length) {
+            summaries.push(body.model);
+            return { text: "Window handoff" };
+          }
+          calls.push([body.model, body.reasoning?.effort]);
+          if (calls.length === 1) {
+            return {
+              name: "askhuman",
+              arguments: { questions: [{ question: "选择输出格式", options: ["PDF", "HTML"] }] }
+            };
+          }
+          return {
+            text: calls.length === 2 ? "等待确认。" : "已收到。",
+            usage: { input_tokens: 470_600, output_tokens: 42, total_tokens: 470_642 }
+          };
+        },
+        {
+          signal: t.signal,
+          models: [
+            { id: "short-model", context_window: 272_000 },
+            { id: "long-model", context_window: 1_000_000 }
+          ]
+        }
+      );
+      deferCleanup(t, () => provider.close());
+      const dashboard = await startDashboard({
+        config: { mainIdleTimeoutMs: mode === "resident" ? 60_000 : 1000 }
+      });
+      deferCleanup(t, () => dashboard.stop());
+      const request = client(dashboard);
+      const short = await saveConnection(request, {
+        profileName: "窗口测试",
+        baseUrl: provider.baseUrl,
+        api: "openai-responses",
+        model: "short-model",
+        apiKey: "fixture-key",
+        reasoningEffort: "low",
+        supportsReasoningEffort: true
+      });
+      await request("/api/model-settings/models", {
+        providerId: short.profileId.split("#")[0],
+        models: [{ id: "long-model", reasoningEffort: "low", supportsReasoningEffort: true }]
+      });
+      const id = "question-model";
+      const path = "/api/tasks/" + id;
+      await request("/api/tasks", { taskId: id, goal: "回答后保留会话模型" });
+      await request(path + "/run", { prompt: "导出", model: "long-model", thinkingLevel: "high" });
+      await settle(request, id, provider, 2);
+      const waiting = await request(path);
+      assert.equal(waiting.humanRequests[0].status, "pending");
+      assert.equal(waiting.contextUsage.contextWindow, 1_000_000);
+      assert.equal(Math.round(waiting.contextUsage.tokens / 10_000), 47);
+      const choice = {
+        profileId: short.profileId.replace("#short-model", "#long-model"),
+        thinkingLevel: "high"
+      };
+      assert.deepEqual(waiting.task.mainSelection, choice);
+      if (mode !== "resident") {
+        await waitFor(async () => !(await request(path)).runtime.mainRunning, "idle process exit");
+        if (mode === "legacy restart") {
+          // Pre-upgrade conversations have only task.model, the launch record and the last input.
+          const store = new LocalWorkspaceStore(dashboard.workspaceRoot);
+          await store.updateTask(id, { mainSelection: undefined });
+          assert.equal((await store.readTask(id)).mainSelection, undefined);
+        }
+        await dashboard.restart({ newPort: true });
+      }
+      await request(path + "/human/" + waiting.humanRequests[0].requestId + "/answer", { answer: "PDF" });
+      await waitFor(() => calls.length >= 3, "Main to receive the decision");
+      await waitFor(async () => !(await request(path)).runtime.active, "answer to settle");
+      const done = await request(path);
+      assert.deepEqual(
+        calls,
+        Array.from({ length: 3 }, () => ["long-model", "high"])
+      );
+      assert.deepEqual(summaries, []);
+      assert.deepEqual(done.task.mainSelection, choice);
+      assert.equal(done.runtime.model, "long-model");
+      assert.equal(done.contextUsage.contextWindow, 1_000_000);
+      assert.equal(done.contextUsage.window, 1);
+      assert.equal(done.humanRequests[0].status, "answered");
+    }
+  );
+}
+
+test(
+  "pause and resume retain the selected account even when Main has a namesake model",
+  {
+    timeout: 90_000
+  },
+  async (t) => {
+    const release = Promise.withResolvers();
+    const first = await modelProtocolFixture(
+      "openai-responses",
+      async (_body, requests) => {
+        if (requests.length === 1) {
+          await release.promise;
+          return { name: "bash", arguments: { command: "echo ready" } };
+        }
+        return { text: "已继续" };
+      },
+      { signal: t.signal }
+    );
+    deferCleanup(t, () => first.close());
+    const second = await modelProtocolFixture("openai-responses", () => ({ text: "已切换" }), {
+      signal: t.signal
+    });
+    deferCleanup(t, () => second.close());
+    const dashboard = await startDashboard();
+    deferCleanup(t, () => dashboard.stop());
+    const request = client(dashboard);
+    const shared = {
+      model: "same-model",
+      api: "openai-responses",
+      apiKey: "fixture-key",
+      supportsReasoningEffort: true,
+      reasoningEffort: "low"
+    };
+    const a = await saveConnection(request, { ...shared, profileName: "甲", baseUrl: first.baseUrl });
+    const b = await saveConnection(request, { ...shared, profileName: "乙", baseUrl: second.baseUrl });
+    const taskId = "same-model";
+    const path = "/api/tasks/" + taskId;
+    await request("/api/tasks", { taskId, goal: "继续原供应商" });
+    try {
+      await request(path + "/run", {
+        prompt: "开始",
+        profileId: a.profileId,
+        model: shared.model,
+        thinkingLevel: "high"
+      });
+      await first.waitForCount(1);
+      await request(path + "/action", { action: "pause" });
+    } finally {
+      release.resolve();
+    }
+    await waitFor(async () => (await request(path)).task.status === "paused", "pause after first step");
+    await request(path + "/run", { resume: true });
+    await settle(request, taskId, first, 2);
+    assert.deepEqual(
+      first.requests.map(({ body }) => body.reasoning.effort),
+      ["high", "high"]
+    );
+    assert.equal(second.requests.length, 0);
+    await request(path + "/run", { prompt: "调低思考等级", thinkingLevel: "medium" });
+    await settle(request, taskId, first, 3);
+    assert.equal(first.requests.at(-1).body.reasoning.effort, "medium");
+    assert.deepEqual((await request(path)).task.mainSelection, {
+      profileId: a.profileId,
+      thinkingLevel: "medium"
+    });
+    await request(path + "/run", { prompt: "切到乙", profileId: b.profileId, model: shared.model });
+    await settle(request, taskId, second, 1);
+    assert.equal(second.requests.at(-1).body.reasoning.effort, "low");
+    assert.equal((await request(path)).task.mainSelection.profileId, b.profileId);
+  }
+);
 
 test(
   "AC: the same resident Main sends the next turn with the saved protocol, model and reasoning level",

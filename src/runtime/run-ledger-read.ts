@@ -4,7 +4,10 @@ type LedgerEvent = Record<string, unknown> & {
   type: string;
   occurredAt?: string;
   callId?: string;
-  payload?: { queuedWhilePaused?: boolean };
+  payload?: {
+    queuedWhilePaused?: boolean;
+    modelSelection?: { model?: unknown; connectionId?: unknown; thinkingLevel?: unknown };
+  };
 };
 
 export async function readRunLedger(path: string): Promise<LedgerEvent[]> {

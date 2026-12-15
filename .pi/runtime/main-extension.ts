@@ -466,7 +466,13 @@ export async function registerMainExtension(pi: ExtensionAPI) {
       // An exact retry resends the archived connection; changing it would
       // change the request the retry exists to prove.
       if (retry.isReplaying) return;
-      const saved = await savedTurnModel(event, workspaceRoot, taskId, projectDirectory);
+      const saved = await savedTurnModel(
+        event,
+        workspaceRoot,
+        taskId,
+        projectDirectory,
+        currentThinkingLevel()
+      );
       if (!saved) return;
       const { turn, model: next } = saved;
       const cacheKey = turn.profile.supportsPromptCacheKey;

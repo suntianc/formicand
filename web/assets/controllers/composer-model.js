@@ -20,11 +20,10 @@ export function createComposerModel({
     // The model picked for each conversation, remembered across restarts like
     // its level and provider; a conversation without one shows the default.
     modelByTask: rememberedTaskMap(() => storage, "formicand.model.model-by-task"),
-    /**
-     * A model picked from another provider: its profile id, sent with each run so
-     * that run uses that provider. Null follows the Main connection.
-     */
+    /** The model's exact provider profile, including picks on Main's own provider. */
     profileId: null,
+    /** The last accepted choice, available even in a new browser or after a port change. */
+    accepted: null,
     // Remembered per conversation across restarts (`remembered-choices.js`).
     profileByTask: rememberedTaskMap(() => storage, "formicand.model.profile-by-task"),
     /** Usable providers and their models, from /api/models. */
@@ -124,7 +123,7 @@ export function createComposerModel({
   }
 
   const THINKING_LEVEL_LABELS = LEVEL_LABELS;
-  /** The model entry of a profile picked from another provider, with its provider. */
+  /** The model entry of a picked profile, with its provider. */
   function pickedProfile(profileId = modelState.profileId) {
     if (!profileId) return null;
     for (const provider of modelState.modelProviders) {
@@ -141,6 +140,7 @@ export function createComposerModel({
   }
   /** The level the connection this run uses applies when nothing is picked. */
   function baseThinkingLevel() {
+    if (modelState.profileId === modelState.connectionProfileId) return modelState.mainThinkingLevel;
     return pickedProfile()?.model.reasoningEffort || modelState.mainThinkingLevel || null;
   }
   /**
@@ -150,11 +150,12 @@ export function createComposerModel({
   function fallbackThinkingLevel() {
     return nearestLevel(baseThinkingLevel(), modelLevelsFor());
   }
-  /** What a run sends: the pick, or the fallback only when it had to move. */
+  /** A reset must explicitly replace the level the server remembers. */
   function sentThinkingLevel() {
     if (modelState.thinkingLevel) return modelState.thinkingLevel;
     const fallback = fallbackThinkingLevel();
-    return fallback && fallback !== baseThinkingLevel() ? fallback : undefined;
+    const reset = modelState.thinkingLevelByTask.get(selectedTask()) === "";
+    return fallback && (reset || fallback !== baseThinkingLevel()) ? fallback : undefined;
   }
   function setThinkingLabel(value) {
     // An unpicked level is not a choice: the label names what this Run will
@@ -176,28 +177,50 @@ export function createComposerModel({
     return modelState.defaultModel;
   }
 
+  function restoreChoices(taskId, fallbackModel) {
+    const accepted = modelState.accepted?.taskId === taskId ? modelState.accepted : null;
+    const profile = modelState.profileByTask.get(taskId);
+    const model = modelState.modelByTask.get(taskId) || accepted?.model || fallbackModel;
+    const matching =
+      accepted && accepted.model === model && (!profile || profile === accepted.profileId) ? accepted : null;
+    modelState.model = model;
+    modelState.profileId = profile ?? matching?.profileId ?? null;
+    const level = modelState.thinkingLevelByTask.get(taskId) ?? matching?.thinkingLevel;
+    modelState.thinkingLevel = level || null;
+  }
+
+  function followChangedDefault(taskId, model) {
+    if (
+      !model ||
+      model === modelState.defaultModel ||
+      (modelState.accepted?.taskId === taskId && modelState.accepted.status !== "completed") ||
+      modelState.modelByTask.get(taskId) !== modelState.defaultModel ||
+      modelState.profileByTask.has(taskId) ||
+      modelState.thinkingLevelByTask.has(taskId)
+    )
+      return false;
+    modelState.modelByTask.set(taskId, model);
+    return true;
+  }
+
   function syncModelConnection(model, profileId, mainEffort, scope = modelState.modelScope ?? "") {
     // Only the model list reports the Main connection's level; a catalog refresh
     // omits it and must not erase what the composer is showing.
     if (mainEffort !== undefined) modelState.mainThinkingLevel = mainEffort;
-    // The first read after start, or of another project, is not a switch: each
-    // conversation keeps the level and provider remembered for it. A real switch
-    // of a project's Main connection starts every conversation's choices over.
+    // A change to Main's default can move the current, unpicked draft. Never
+    // erase another conversation's choices or a model picked on this provider.
     const main = `${profileId}\n${model}`;
     const before = modelState.mainByScope.get(scope);
     modelState.mainByScope.set(scope, main);
-    if (before !== undefined && before !== main) {
-      modelState.modelByTask.clear();
-      modelState.profileByTask.clear();
-      modelState.thinkingLevelByTask.clear();
-    }
     if (modelState.connectionProfileId !== profileId || modelState.defaultModel !== model) {
       const taskId = selectedTask();
       modelState.connectionProfileId = profileId;
-      modelState.profileId = taskId ? (modelState.profileByTask.get(taskId) ?? null) : null;
-      // A remembered model of another provider is that provider's, not the default.
-      modelState.model = pickedProfile()?.model.id ?? (taskId && modelState.modelByTask.get(taskId)) ?? model;
-      modelState.thinkingLevel = taskId ? (modelState.thinkingLevelByTask.get(taskId) ?? null) : null;
+      if (taskId) {
+        if (before && before !== main) followChangedDefault(taskId, model);
+        restoreChoices(taskId, model);
+      } else if (!modelState.profileId) {
+        modelState.model = model;
+      }
     }
     modelState.defaultModel = model;
     modelState.model ||= model;
@@ -233,7 +256,6 @@ export function createComposerModel({
       modelState.mainProviderId = typeof data.mainProviderId === "string" ? data.mainProviderId : "";
       modelState.modelProvider = data.provider ?? null;
       syncModelConnection(defaultModel, data.connectionProfileId, data.reasoningEffort ?? null, scope);
-      if (modelState.profileId && !pickedProfile()) modelState.profileId = null;
       // eslint-disable-next-line no-restricted-syntax -- /api/models is unavailable while the backend restarts or is offline; the picker keeps a usable model instead of an empty list
     } catch {
       if (sequence !== modelReadSequence) return;
@@ -340,9 +362,7 @@ export function createComposerModel({
     const selected = String(model || "").trim();
     if (!selected) return;
     modelState.model = selected;
-    // A model of the Main connection's own provider follows that connection.
-    const mainProvider = modelState.mainProviderId;
-    modelState.profileId = profileId && !profileId.startsWith(`${mainProvider}#`) ? profileId : null;
+    modelState.profileId = profileId;
     const taskId = selectedTask();
     if (taskId) {
       modelState.modelByTask.set(taskId, selected);
@@ -370,7 +390,8 @@ export function createComposerModel({
     if (selected && !modelLevelsFor().includes(selected)) return;
     modelState.thinkingLevel = selected;
     const taskId = selectedTask();
-    if (taskId) modelState.thinkingLevelByTask.set(taskId, selected);
+    // An explicit reset must override the previous turn's level on a refresh.
+    if (taskId) modelState.thinkingLevelByTask.set(taskId, selected ?? "");
     modelNotice = "";
     setThinkingLabel(selected);
     if (!$("#model-menu").hidden) modelPicker.render({ focus: true });
@@ -402,19 +423,23 @@ export function createComposerModel({
     }
   }
   function showTaskChoices(taskId, task, detail) {
+    modelState.accepted = task?.mainSelection
+      ? { taskId, model: task.model, status: task.status, ...task.mainSelection }
+      : null;
+    // Role settings can change outside this tab. A completed, unpicked
+    // conversation follows the new default on its next user message.
+    if (task?.status === "completed" && followChangedDefault(taskId, detail?.runtime?.defaultModel))
+      void loadModels();
     const taskModel = modelState.connectionProfileId ? modelState.defaultModel : task?.model;
-    modelState.model =
-      modelState.modelByTask.get(taskId) ||
-      detail?.runtime?.model ||
-      taskModel ||
-      modelState.defaultModel ||
-      modelState.model;
-    modelState.profileId = modelState.profileByTask.get(taskId) ?? null;
+    restoreChoices(
+      taskId,
+      detail?.runtime?.model || taskModel || modelState.defaultModel || modelState.model
+    );
     setModelLabel(modelState.model);
-    modelState.thinkingLevel = modelState.thinkingLevelByTask.get(taskId) ?? null;
     setThinkingLabel(modelState.thinkingLevel);
   }
   function beginNew() {
+    modelState.accepted = null;
     modelState.model = defaultModelForNewConversation();
     const profile = readPreferredProfile();
     modelState.profileId = pickedProfile(profile)?.model.id === modelState.model ? profile : null;
@@ -447,6 +472,8 @@ export function createComposerModel({
   function resetBackend() {
     // Conversation ids remain distinct when a backend is switched or recovered.
     modelState.mainThinkingLevel = null;
+    modelState.accepted = null;
+    modelState.profileId = null;
     modelState.models = [];
     modelState.model = null;
     modelState.defaultModel = null;
