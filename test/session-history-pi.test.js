@@ -35,7 +35,7 @@ test(
         if (step < 12) return call("read", { path: `receipt-${step}.txt` }, step === 11 ? 16000 : 1000);
         if (step === 12) {
           assert.doesNotMatch(providerText(body), /CLEARED_RECEIPT_MARKER/);
-          assert.match(providerText(body), /\[Old tool result content cleared\]/);
+          assert.match(providerText(body), /\[Old tool result content cleared; read_history id [0-9a-f]+\]/);
           await fixture.store.updateTask(fixture.taskId, {
             pause: { requestedAt: new Date().toISOString(), requestedBy: "user" }
           });

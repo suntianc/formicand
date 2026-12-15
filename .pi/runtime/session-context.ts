@@ -16,6 +16,7 @@ export function registerSessionContext(
 ): void {
   registerToolResultTrim(pi, {
     enabled,
+    refetchable: ["browse_workspace", "get_task_status", "get_subagent_status", "read_attachment"],
     keep: (results) => {
       const development = results.findLast((message) => message.toolName === "project_development");
       return new Set(

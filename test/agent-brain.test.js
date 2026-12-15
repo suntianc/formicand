@@ -113,6 +113,8 @@ test("the brain keeps one session for the owner's messages and continues it afte
           "remove_skill",
           "add_mcp_server",
           "remove_mcp_server",
+          "search_history",
+          "read_history",
           "computer_status",
           "computer_discover",
           "computer_open_app",
@@ -668,6 +670,79 @@ test("a long page reaches the brain in parts it reads to the end, none of them k
     await model.close();
     exa.closeAllConnections();
     await new Promise((done) => exa.close(done));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the brain reads back a result its context archived, by search or by the path it was shown", async () => {
+  const root = await shortRoot();
+  const home = join(root, "home");
+  const env = {
+    ...process.env,
+    FORMICAND_AGENT_HOME: home,
+    FORMICAND_AGENT_SECRET_STORE: "file",
+    FORMICAND_AGENT_MODEL_CATALOG_URL: ""
+  };
+  let archive, match;
+  const model = await modelProtocolFixture("openai-completions", (body, requests) => {
+    const results = toolResults(body);
+    // A failed step ends the turn with its reason, rather than an error the brain retries.
+    try {
+      return step(results, requests.length);
+    } catch (error) {
+      return { text: `fixture failed: ${error.message}` };
+    }
+  });
+  const step = (results, count) => {
+    switch (count) {
+      case 1:
+        return {
+          name: "bash",
+          arguments: {
+            command: `node -e "process.stdout.write('QUEEN_HEAD ' + 'z'.repeat(15000) + ' QUEEN_MIDDLE ' + 'z'.repeat(15000))"`
+          }
+        };
+      case 2:
+        // Too large for the context: a preview of its ends and where the whole of it went.
+        archive = /Full output saved to: (tool-results\/\S+\.json)/.exec(results.at(-1))?.[1];
+        return {
+          name: "search_history",
+          arguments: { query: "QUEEN_MIDDLE", role: "toolResult", tool: "bash" }
+        };
+      case 3:
+        [match] = JSON.parse(results.at(-1));
+        return {
+          name: "read_history",
+          arguments: { id: match.id, start: match.offset, end: match.offset + "QUEEN_MIDDLE".length }
+        };
+      case 4:
+        return {
+          name: "read_history",
+          arguments: { id: archive, start: match.offset, end: match.offset + "QUEEN_MIDDLE".length }
+        };
+      default:
+        return { text: "找回来了" };
+    }
+  };
+  const { child, exited } = await startService(env);
+  try {
+    await controlRequest(controlAddress(home), "/model", "PUT", {
+      api: "openai-completions",
+      baseUrl: model.baseUrl,
+      model: "protocol-fixture",
+      apiKey: "sk-brain"
+    });
+    const { stdout } = await chat(env, ["把刚才的输出找回来"]);
+    assert.equal(stdout, "找回来了\n");
+    assert.ok(archive, "the archive path was shown");
+    assert.doesNotMatch(toolResults(model.requests[1].body).at(-1), /QUEEN_MIDDLE/);
+    assert.equal(match.offset, "QUEEN_HEAD ".length + 15_000 + 1);
+    const [byEntry, byPath] = toolResults(model.requests.at(-1).body).slice(-2);
+    for (const read of [byEntry, byPath]) assert.equal(read.split("\n").at(-1), "QUEEN_MIDDLE");
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+    await model.close();
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -16,6 +16,7 @@ test(
   { timeout: 60_000 },
   async (t) => {
     const { big, chunks } = evidence();
+    let cleared = [];
     const fixture = await sessionContextFixture(t, (body, step) => {
       assert.ok(body.tools.length);
       const visible = body.messages.filter((message) => message.role === "tool");
@@ -34,8 +35,10 @@ test(
       }
       // Without the state Main's runtime adds to the newest result.
       const text = withoutMainState(providerText({ messages: visible }));
-      assert.match(text, /\[Old tool result content cleared\]/);
-      assert.doesNotMatch(text, /read_history/, "the placeholder does not explain the tools");
+      // The call stays visible; the placeholder adds only the entry read_history restores it from.
+      cleared = [...text.matchAll(/\[Old tool result content cleared; read_history id ([0-9a-f]+)\]/g)].map(
+        (match) => match[1]
+      );
       for (const index of [0, 1, 2, 3]) assert.ok(!text.includes(`CHUNK_${index}_MARKER`));
       for (const index of [4, 5, 6, 7, 8]) assert.ok(text.includes(`CHUNK_${index}_MARKER`));
       assert.ok(body.messages.some((message) => message.tool_calls?.some((call) => call.id === "call_2")));
@@ -50,6 +53,10 @@ test(
     const edits = entries.filter((entry) => entry.type === "context_edit");
     assert.deepEqual(
       edits.map((entry) => entry.targetId),
+      results.slice(0, 5).map((entry) => entry.id)
+    );
+    assert.deepEqual(
+      cleared,
       results.slice(0, 5).map((entry) => entry.id)
     );
     assert.match(results[1].message.content[0].text, /CHUNK_0_MARKER/);
@@ -111,5 +118,58 @@ test(
     await fixture.launch("Inspect all the wide files in order.");
     const edits = (await fixture.history()).filter((entry) => entry.type === "context_edit").length;
     assert.ok(edits >= 10 && edits <= 12, `one batch of about 50K tokens, not ${edits} results`);
+  }
+);
+
+test(
+  "clearing takes what is shown again or can be fetched again first, and a placeholder's entry restores the rest",
+  { timeout: 60_000 },
+  async (t) => {
+    const { chunks } = evidence();
+    const bash = (command, usage) => ({ name: "bash", arguments: { command }, usage });
+    const steps = [
+      bash("cat chunk-0.txt"),
+      read("chunk-1.txt"),
+      bash("cat chunk-2.txt"),
+      read("chunk-3.txt"),
+      bash("cat chunk-4.txt"),
+      // The same command again: the result before it is shown again.
+      bash("cat chunk-4.txt"),
+      read("chunk-5.txt"),
+      read("chunk-6.txt"),
+      read("chunk-7.txt"),
+      read("chunk-8.txt", 36000)
+    ];
+    let restoreFrom;
+    const fixture = await sessionContextFixture(t, (body, step) => {
+      if (step <= steps.length) return steps[step - 1];
+      const visible = body.messages.filter((message) => message.role === "tool");
+      const text = withoutMainState(providerText({ messages: visible }));
+      if (step === steps.length + 1) {
+        // A command's output, gone once cleared, outlasts the newer file reads.
+        assert.ok(text.includes("CHUNK_2_MARKER"));
+        for (const index of [0, 1, 3]) assert.ok(!text.includes(`CHUNK_${index}_MARKER`), `chunk ${index}`);
+        assert.equal(text.split("CHUNK_4_MARKER").length - 1, 1, "only the newer copy of the same command");
+        const placeholders = [
+          ...text.matchAll(/\[Old tool result content cleared; read_history id ([0-9a-f]+)\]/g)
+        ];
+        assert.equal(placeholders.length, 4);
+        // The oldest command output, first in the conversation, cannot be had by running anything again.
+        restoreFrom = placeholders[0][1];
+        return { name: "read_history", arguments: { id: restoreFrom } };
+      }
+      assert.match(providerText({ messages: visible.slice(-1) }), /CHUNK_0_MARKER/);
+      return { text: "Restored the command output." };
+    });
+    for (const [index, chunk] of chunks.entries())
+      await writeFile(join(fixture.project, `chunk-${index}.txt`), chunk);
+    await fixture.launch("Inspect the evidence files.");
+    const entries = await fixture.history();
+    const results = entries.filter((entry) => entry.message?.role === "toolResult");
+    assert.deepEqual(
+      new Set(entries.filter((entry) => entry.type === "context_edit").map((entry) => entry.targetId)),
+      new Set([4, 1, 3, 0].map((index) => results[index].id))
+    );
+    assert.equal(restoreFrom, results[0].id);
   }
 );
