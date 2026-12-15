@@ -2481,7 +2481,7 @@ html[data-theme="dark"] .only-light {
   transition: color 150ms ease;
 }
 
-/* Five-node sequential signal pulse (ported from docs/hero/Mark.jsx, enhanced for legibility) */
+/* Five-node sequential signal pulse */
 .mark-ring {
   transform-box: fill-box;
   transform-origin: center;
