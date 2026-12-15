@@ -279,6 +279,10 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
   const dashboard = await startConfiguredDashboard();
   try {
     await changeProvider(model, "protocol-fixture");
+    // Only the local Exa answers here; the other services would search the internet.
+    await control(home, "/search", "PUT", {
+      services: { tavily: { enabled: false }, firecrawl: { enabled: false }, anysearch: { enabled: false } }
+    });
     await page.exposeFunction("__personalAgent", (action, input) => {
       if (action === "pair")
         return host.pair(input, (notice) => page.evaluate((value) => window.__paPairing?.(value), notice));
@@ -750,6 +754,37 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
       "style",
       /agents\/03-ember\.webp/
     );
+
+    // Search: the services Queen asks, a switch that saves at once and a key kept by Queen alone.
+    await expect(menu.getByRole("button").nth(1)).toHaveAccessibleName(/^搜索/);
+    await menu.getByRole("button", { name: /^搜索/ }).click();
+    await expect(detail.locator(".pa-detail-head h2")).toHaveText("联网搜索");
+    await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 1 家");
+    const searchRow = (id) => detail.locator(`[data-service="${id}"]`);
+    await expect(searchRow("exa").locator("[data-service-state]")).toHaveText("免注册");
+    await expect(searchRow("exa").getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    await expect(searchRow("deepseek").locator("[data-service-state]")).toHaveText("需要密钥");
+    await expect(searchRow("deepseek").getByRole("switch")).toBeDisabled();
+    await expect(searchRow("deepseek").getByRole("checkbox")).toBeDisabled();
+    await searchRow("tavily").getByRole("switch").click();
+    await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 2 家");
+    await searchRow("tavily").getByRole("button", { name: "设置 Tavily 的密钥" }).click();
+    await searchRow("tavily").getByLabel("Tavily API 密钥").fill("tv-queen-secret");
+    await searchRow("tavily").getByRole("button", { name: "保存" }).click();
+    await expect(searchRow("tavily").locator("[data-service-state]")).toHaveText("已填密钥");
+    await expect(searchRow("tavily").getByLabel("Tavily API 密钥")).toHaveValue("");
+    const saved = await control(home, "/search");
+    expect(saved.services.find((entry) => entry.id === "tavily")).toMatchObject({
+      enabled: true,
+      hasKey: true
+    });
+    expect(JSON.stringify(saved)).not.toContain("tv-queen-secret");
+    await searchRow("tavily").getByRole("button", { name: "设置 Tavily 的密钥" }).click();
+    await searchRow("tavily").getByRole("button", { name: "清除密钥" }).click();
+    await expect(searchRow("tavily").locator("[data-service-state]")).toHaveText("免注册");
+    await searchRow("tavily").getByRole("switch").click();
+    await expect(detail.locator(".pa-detail-head small")).toHaveText("搜索服务 · 开启 1 家");
+    await expect(menu.getByRole("button", { name: /^搜索/ })).toHaveAccessibleName(/Exa/);
 
     // Memories: one is written here, read back by the Agent, and deleted again.
     await menu.getByRole("button", { name: /^记忆/ }).click();

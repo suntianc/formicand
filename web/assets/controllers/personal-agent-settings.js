@@ -8,6 +8,15 @@ import { agentOffers } from "./personal-agent-client.js";
 import { canUpgrade, updateNote } from "./personal-agent-update.js";
 import { installModelForm, modelGroupMarkup, presetFor } from "./personal-agent-model.js";
 import {
+  bindServiceList,
+  expandWaiting,
+  restoreKeys,
+  searchSummary,
+  serviceListMarkup,
+  servicesHeading,
+  showServices
+} from "./search-services-view.js";
+import {
   AVATAR_PRESETS,
   avatarMarkup,
   avatarSources,
@@ -21,6 +30,7 @@ const row = (label, value) =>
 /** The pages of the menu, top to bottom; a page needs its feature on the Agent, when it names one. */
 const SECTIONS = [
   { id: "model", feature: "model", icon: "cpu", name: "模型" },
+  { id: "search", feature: "search", icon: "search", name: "搜索" },
   { id: "devices", feature: "devices", icon: "monitor-smartphone", name: "设备" },
   { id: "connection", icon: "shield-check", name: "连接" },
   { id: "version", icon: "package", name: "版本" },
@@ -95,6 +105,13 @@ export function installPersonalAgentSettings({
   let memory = null;
   /** The avatar and instructions as edited and not yet saved. */
   let profileDraft = null;
+  /** Undefined while reading, null if unavailable. */
+  let search;
+  /** Keys typed on the search page and not yet saved, by service; a repaint puts them back. */
+  let searchTyped = {};
+  let searchSaving = false;
+  /** The search page has opened the rows of services waiting for a key once since it was read. */
+  let searchOpened = false;
   /** The memory page: the search, the memory open in the editor and what is typed into it. */
   const memoryView = { query: "", editing: null };
 
@@ -142,6 +159,7 @@ export function installPersonalAgentSettings({
     if (id === "profile") return { sub: ui("头像 · 自定义提示词") };
     if (id === "memory") return { sub: memory ? ui`${memory.memories.length} 条` : "" };
     if (id === "devices") return { sub: devices ? ui`${devices.devices.length} 台设备` : "" };
+    if (id === "search") return { sub: search ? searchSummary(search) : "" };
     if (id === "model") {
       const saved = model?.model;
       if (!model) return { sub: "" };
@@ -174,7 +192,7 @@ export function installPersonalAgentSettings({
   function detailHead(id, sub, actions = "", { live = false } = {}) {
     const item = SECTIONS.find((entry) => entry.id === id);
     const line = sub || live ? `<small${live ? ' role="status"' : ""}>${esc(sub ?? "")}</small>` : "";
-    return `<div class="pa-detail-head"><span class="pa-detail-title"><h2>${esc(ui({ devices: "已配对设备", connection: "连接详情", version: "当前版本", profile: "显示", model: "可用模型" }[id] ?? item.name))}</h2>${line}</span><span class="settings-row-spacer"></span>${actions}</div>`;
+    return `<div class="pa-detail-head"><span class="pa-detail-title"><h2>${esc(ui({ devices: "已配对设备", connection: "连接详情", version: "当前版本", profile: "显示", model: "可用模型", search: "联网搜索" }[id] ?? item.name))}</h2>${line}</span><span class="settings-row-spacer"></span>${actions}</div>`;
   }
 
   const muted = (text) => `<p class="pa-settings-muted">${esc(text)}</p>`;
@@ -223,6 +241,32 @@ export function installPersonalAgentSettings({
       canList: offers("model-list"),
       head: (actions) => detailHead("model", summary("model").sub, actions)
     });
+  }
+
+  function searchMarkup() {
+    if (search === undefined)
+      return `${detailHead("search", "")}<div class="fetch-loading" role="status"><formicand-spinner class="ui-spinner" aria-hidden="true"></formicand-spinner>${esc(ui("正在读取搜索设置…"))}</div>`;
+    if (!search) return `${detailHead("search")}${muted(ui("没能读取 Queen 的搜索设置。"))}`;
+    const hint = ui(
+      "搜索词会同时发给开着的服务。读网页先在本机读，读不到再交给它们。改动在当前一轮结束后生效。"
+    );
+    const master = `<span class="model-info" role="img" aria-label="${esc(hint)}" title="${esc(hint)}">${icon("info")}</span><button type="button" class="ui-switch" role="switch" data-pa-search-enabled aria-checked="${search.enabled}" aria-label="${esc(ui("联网搜索"))}"${search.managedByEnvironment ? " disabled" : ""}></button>`;
+    const note = search.managedByEnvironment
+      ? muted(ui("搜索服务由 Queen 的启动环境指定，请在那里修改。"))
+      : "";
+    return `${detailHead("search", servicesHeading(search), master)}${note}<div class="pa-search" data-pa-search>${serviceListMarkup(search.services, "pa-search")}</div>`;
+  }
+
+  /** Put the saved state and the typed keys into a freshly drawn search page. */
+  function showSearch() {
+    const list = panel.querySelector("[data-pa-search]");
+    if (!list || !search) return;
+    showServices(list, search, { locked: searchSaving || search.managedByEnvironment });
+    restoreKeys(list, searchTyped);
+    if (!searchOpened) {
+      searchOpened = true;
+      expandWaiting(list, search);
+    }
   }
 
   function profileMarkup() {
@@ -300,6 +344,7 @@ export function installPersonalAgentSettings({
     profile: profileMarkup,
     memory: memoryMarkup,
     model: modelMarkup,
+    search: searchMarkup,
     devices: devicesMarkup,
     connection: connectionMarkup,
     version: versionMarkup
@@ -320,6 +365,7 @@ export function installPersonalAgentSettings({
   function paint() {
     panel.innerHTML = `${head()}<div class="pa-settings-body"><nav aria-label="${esc(ui("Queen 设置"))}"><ul data-pa-menu>${menuMarkup()}</ul></nav>${connection()}<div class="pa-detail" data-pa-detail>${DETAILS[current().id]()}</div></div>`;
     if (current().id === "model") modelForm.shown();
+    if (current().id === "search") showSearch();
   }
 
   function paintMenu() {
@@ -336,6 +382,7 @@ export function installPersonalAgentSettings({
     detail.innerHTML = DETAILS[current().id]();
     panel.querySelector(".pa-identity").outerHTML = connection();
     if (current().id === "model") modelForm.shown();
+    if (current().id === "search") showSearch();
   }
 
   function paintMemory({ list = true, editor = true } = {}) {
@@ -381,10 +428,49 @@ export function installPersonalAgentSettings({
     }
   }
 
+  async function loadSearch() {
+    search = undefined;
+    searchOpened = false;
+    try {
+      search = await client.request("/search");
+    } catch (error) {
+      search = null;
+      throw error;
+    }
+  }
+
+  /** One change from the search page; it lands when the brain starts its next turn. */
+  async function saveSearch(input, done) {
+    if (searchSaving || !search || search.managedByEnvironment) return;
+    searchSaving = true;
+    const mine = generation;
+    showSearch();
+    try {
+      const saved = await client.request("/search", { method: "PUT", body: input });
+      if (mine !== generation) return;
+      search = saved;
+      // A saved or cleared key leaves its field.
+      for (const [id, change] of Object.entries(input.services ?? {}))
+        if (change.apiKey !== undefined || change.clearApiKey) delete searchTyped[id];
+      done?.();
+    } catch (error) {
+      if (mine !== generation) return;
+      showToast(error.message);
+    } finally {
+      if (mine === generation) {
+        searchSaving = false;
+        paintMenu();
+        if (current().id === "search") paintDetail();
+      }
+    }
+  }
+
   function showUnpaired() {
     devices = null;
     profile = null;
     memory = null;
+    search = undefined;
+    searchTyped = {};
     profileDraft = null;
     memoryView.editing = null;
     panel.innerHTML = `${head()}<div class="pa-settings-plain">${unpaired()}</div>`;
@@ -412,6 +498,7 @@ export function installPersonalAgentSettings({
     const results = await Promise.allSettled([
       offers("devices") ? client.request("/devices").then((value) => (devices = value)) : null,
       offers("model") ? loadModel() : null,
+      offers("search") ? loadSearch() : null,
       offers("profile") ? client.request("/profile").then((value) => (profile = value)) : null,
       offers("memory") ? loadMemory() : null
     ]);
@@ -517,6 +604,14 @@ export function installPersonalAgentSettings({
 
   /* ---------------------------------------------------------------- events */
 
+  bindServiceList(panel, {
+    save: (input, done) => void saveSearch(input, done),
+    status: () => search,
+    onKeySaved: (label) => {
+      showToast(ui`${label} 的密钥已保存，当前一轮结束后生效`, { tone: "success" });
+    }
+  });
+
   panel.addEventListener("input", (event) => {
     const target = event.target;
     if (target.matches("[data-pa-instructions]")) {
@@ -525,6 +620,8 @@ export function installPersonalAgentSettings({
     } else if (target.matches("[data-pa-memory-search]")) {
       memoryView.query = target.value;
       paintMemory({ editor: false });
+    } else if (target.matches("[data-pa-search] [data-service-key]")) {
+      searchTyped[target.closest("[data-service]").dataset.service] = target.value;
     } else if (memoryView.editing && target.closest("[data-pa-memory-form]")) {
       if (target.matches("[data-pa-memory-name]")) memoryView.editing.name = target.value;
       if (target.matches("[data-pa-memory-description]")) memoryView.editing.description = target.value;
@@ -556,6 +653,13 @@ export function installPersonalAgentSettings({
   });
 
   panel.addEventListener("click", (event) => {
+    const searchSwitch = event.target.closest("[data-pa-search-enabled]");
+    if (searchSwitch) {
+      const on = searchSwitch.getAttribute("aria-checked") !== "true";
+      searchSwitch.setAttribute("aria-checked", String(on));
+      void saveSearch({ enabled: on });
+      return;
+    }
     const page = event.target.closest("[data-pa-section]");
     if (page) {
       section = page.dataset.paSection;

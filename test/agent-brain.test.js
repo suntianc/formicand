@@ -544,7 +544,7 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
       name: "bash",
       arguments: {
         command:
-          'pwd && printf 你好 > note.txt && echo "key=${FORMICAND_AGENT_BRAIN_KEY-none} home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none} mcp=${FORMICAND_AGENT_BRAIN_MCP_SECRETS-none}"'
+          'pwd && printf 你好 > note.txt && echo "key=${FORMICAND_AGENT_BRAIN_KEY-none} home=${FORMICAND_AGENT_BRAIN_HOME-none}/${FORMICAND_AGENT_HOME-none} model=${FORMICAND_AGENT_BRAIN_MODEL-none} mcp=${FORMICAND_AGENT_BRAIN_MCP_SECRETS-none} search=${FORMICAND_AGENT_BRAIN_SEARCH-none}"'
       }
     },
     { name: "read", arguments: { path: "../../model.json" } },
@@ -564,6 +564,12 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
       model: "protocol-fixture",
       apiKey: "sk-brain-secret"
     });
+    // A search key reaches the brain's tools only; the commands it runs never see it.
+    const search = await controlRequest(controlAddress(home), "/search", "PUT", {
+      services: { tavily: { apiKey: "tv-brain-secret" } }
+    });
+    assert.equal(search.services.find((service) => service.id === "tavily").hasKey, true);
+    assert.doesNotMatch(JSON.stringify(search), /tv-brain-secret/);
     const { stdout, stderr } = await chat(env, ["记一下"]);
     assert.equal(stdout, "做完了\n");
     assert.match(stderr, /› bash：pwd && printf 你好 > note\.txt && echo/);
@@ -573,7 +579,7 @@ test("the brain works in its own folder with Pi's tools, which stay out of its d
     assert.equal(results.length, 4);
     // Commands start in the working folder, and their environment carries neither the key nor the home.
     assert.match(results[0], /\/home\/brain\/work\n/);
-    assert.match(results[0], /key=none home=none\/none model=none mcp=none/);
+    assert.match(results[0], /key=none home=none\/none model=none mcp=none search=none/);
     assert.equal(await readFile(join(home, "brain", "work", "note.txt"), "utf8"), "你好");
     assert.match(results[1], /\.\.\/\.\.\/model\.json is the personal Agent's own data/);
     assert.match(results[2], /secrets is the personal Agent's own data/);

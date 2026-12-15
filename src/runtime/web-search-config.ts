@@ -1,23 +1,28 @@
 import { join } from "node:path";
 import { RequestInputError } from "../kit/request-input-error.js";
-import {
-  isSearchServiceId,
-  SEARCH_SERVICES,
-  type SearchServiceId,
-  type SearchServiceSetting
-} from "../kit/web/search-services.js";
+import { isSearchServiceId, SEARCH_SERVICES, type SearchServiceId } from "../kit/web/search-services.js";
 import { restBook } from "../kit/web/service-rest.js";
+import {
+  chosenServiceIds,
+  freshTryServices,
+  isDeepSeekApi,
+  listedServiceIds,
+  parseServiceChanges,
+  savedKey,
+  serviceStatusList,
+  usableServices,
+  validateServiceChoices,
+  withServiceChanges,
+  type SearchServiceChange,
+  type SearchServiceChoice
+} from "../kit/web/search-settings.js";
 import type { WebToolOptions } from "../kit/web/web-tools.js";
 import { formicandDataPaths } from "../../scripts/data-home.cjs";
 
 export type WebSearchKeyField = `${SearchServiceId}ApiKey`;
 
 /** What the settings choose for one service; an absent choice turns on the services that need no key. */
-export interface WebSearchServiceChoice {
-  enabled?: boolean;
-  /** DeepSeek only: search with the key of the DeepSeek model connection. */
-  reuseModelKey?: boolean;
-}
+export type WebSearchServiceChoice = SearchServiceChoice;
 
 /**
  * Search settings. Keys live in the host's credential store and are laid over
@@ -76,21 +81,7 @@ export function validateWebSearchConfig(config: WebSearchConfig): void {
     if (key !== undefined && (typeof key !== "string" || key.length > 4096 || /[\r\n\0]/.test(key)))
       throw new Error(`webSearch.${keyField(id)} must be a single-line string`);
   }
-  const services: unknown = search.services;
-  if (services === undefined) return;
-  if (!services || typeof services !== "object" || Array.isArray(services))
-    throw new Error("webSearch.services must be an object");
-  for (const [id, choice] of Object.entries(services)) {
-    // A later version may know more services; this one leaves their choices alone.
-    if (!isSearchServiceId(id)) continue;
-    if (!choice || typeof choice !== "object" || Array.isArray(choice))
-      throw new Error(`webSearch.services.${id} must be an object`);
-    for (const field of ["enabled", "reuseModelKey"] as const) {
-      const value = (choice as Record<string, unknown>)[field];
-      if (value !== undefined && typeof value !== "boolean")
-        throw new Error(`webSearch.services.${id}.${field} must be a boolean`);
-    }
-  }
+  validateServiceChoices(search.services, "webSearch.services");
 }
 
 /** Search is on unless an explicit choice turned it off. */
@@ -101,21 +92,8 @@ function searchEnabled(config: WebSearchConfig): boolean {
 /** The services the settings turn on; absent choices turn on those that need no key. */
 function chosenServices(config: WebSearchConfig, env: NodeJS.ProcessEnv): Set<SearchServiceId> {
   const listed = env.FORMICAND_WEB_SEARCH_SERVICES;
-  if (listed !== undefined) {
-    const ids = listed
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    for (const id of ids)
-      if (!isSearchServiceId(id))
-        throw new Error(`FORMICAND_WEB_SEARCH_SERVICES names an unknown service: ${id}`);
-    return new Set(ids as SearchServiceId[]);
-  }
-  return new Set(
-    SEARCH_SERVICES.filter(
-      (service) => config.webSearch?.services?.[service.id]?.enabled ?? service.keyless
-    ).map((service) => service.id)
-  );
+  if (listed !== undefined) return listedServiceIds(listed, "FORMICAND_WEB_SEARCH_SERVICES");
+  return chosenServiceIds(config.webSearch?.services);
 }
 
 /** The key of a DeepSeek model connection, for DeepSeek search when the settings say to reuse it. */
@@ -125,13 +103,11 @@ export function deepseekModelKey(config: {
   apiBase?: string;
   apiKey?: string;
 }): string | undefined {
-  const isDeepSeek = (url: string | undefined) =>
-    Boolean(url && URL.canParse(url) && new URL(url).hostname === "api.deepseek.com");
   const provider = config.modelProviders?.providers.find(
-    (entry) => isDeepSeek(entry.baseUrl) && entry.apiKey
+    (entry) => isDeepSeekApi(entry.baseUrl) && entry.apiKey
   );
   if (provider) return provider.apiKey;
-  return isDeepSeek(config.baseUrl ?? config.apiBase) ? config.apiKey : undefined;
+  return isDeepSeekApi(config.baseUrl ?? config.apiBase) ? config.apiKey : undefined;
 }
 
 function serviceKey(
@@ -164,15 +140,11 @@ export function configuredWebTools(
   if (env.FORMICAND_WEB_LOCAL_READ !== undefined && !["0", "1"].includes(env.FORMICAND_WEB_LOCAL_READ))
     throw new Error("FORMICAND_WEB_LOCAL_READ must be 0 or 1");
   if (env.FORMICAND_WEB_TOOLS === "0" || !searchEnabled(config)) return undefined;
-  const chosen = chosenServices(config, env);
-  const services: SearchServiceSetting[] = [];
-  for (const service of SEARCH_SERVICES) {
-    if (!chosen.has(service.id)) continue;
-    const apiKey = serviceKey(config, service.id, env);
-    if (!service.keyless && !apiKey) continue;
-    const endpoint = env[ENV_ENDPOINTS[service.id]];
-    services.push({ id: service.id, ...(apiKey ? { apiKey } : {}), ...(endpoint ? { endpoint } : {}) });
-  }
+  const services = usableServices(
+    chosenServices(config, env),
+    (id) => serviceKey(config, id, env),
+    (id) => env[ENV_ENDPOINTS[id]] || undefined
+  );
   if (!services.length) return undefined;
   return {
     services,
@@ -197,26 +169,16 @@ export function publicWebSearchStatus(
 ) {
   const web = configuredWebTools(config, env);
   const chosen = chosenServices(config, env);
-  const rests = restBook(webSearchRestFile(env)).read();
-  const modelKey = Boolean(deepseekModelKey(config));
   return {
     enabled: searchEnabled(config) && env.FORMICAND_WEB_TOOLS !== "0",
     managedByEnvironment: MANAGING_ENV.some((key) => env[key] !== undefined),
-    services: SEARCH_SERVICES.map((service) => {
-      const reuse = service.id === "deepseek" && config.webSearch?.services?.deepseek?.reuseModelKey === true;
-      return {
-        id: service.id,
-        label: service.label,
-        keyless: service.keyless,
-        keyUrl: service.keyUrl,
-        enabled: chosen.has(service.id),
-        hasKey: Boolean(
-          config.webSearch?.[keyField(service.id)] ?? ENV_KEYS[service.id].some((name) => env[name])
-        ),
-        ...(service.id === "deepseek" ? { reuseModelKey: reuse, modelKeyAvailable: modelKey } : {}),
-        active: Boolean(web?.services.some((entry) => entry.id === service.id)),
-        ...(rests[service.id] ? { resting: rests[service.id] } : {})
-      };
+    services: serviceStatusList({
+      chosen,
+      hasKey: (id) => Boolean(config.webSearch?.[keyField(id)] ?? ENV_KEYS[id].some((name) => env[name])),
+      reuseModelKey: config.webSearch?.services?.deepseek?.reuseModelKey === true,
+      modelKeyAvailable: Boolean(deepseekModelKey(config)),
+      active: web?.services ?? [],
+      rests: restBook(webSearchRestFile(env)).read()
     }),
     /** Version 1 fields, read by a settings page from before the service list. */
     provider: web ? ("exa" as const) : ("off" as const),
@@ -238,9 +200,7 @@ export function saveWebSearchConfig(
   const input = fromVersionOne(rawInput);
   if (input.enabled !== undefined && typeof input.enabled !== "boolean")
     throw new RequestInputError("enabled 必须为布尔值");
-  const changes: unknown = input.services ?? {};
-  if (!changes || typeof changes !== "object" || Array.isArray(changes))
-    throw new RequestInputError("services 必须为对象");
+  const changes = parseServiceChanges(input.services);
   const previous = config.webSearch ?? {};
   const enabled = input.enabled ?? searchEnabled(config);
   const next: NonNullable<WebSearchConfig["webSearch"]> = {
@@ -248,27 +208,12 @@ export function saveWebSearchConfig(
     enabled,
     // Versions before the service list read only this, and refuse a file without it.
     provider: enabled ? "exa" : "off",
-    services: { ...previous.services }
+    services: withServiceChanges(previous.services, changes)
   };
-  for (const [id, rawChange] of Object.entries(changes)) {
-    if (!isSearchServiceId(id)) throw new RequestInputError(`没有这个搜索服务：${id}`);
-    if (!rawChange || typeof rawChange !== "object" || Array.isArray(rawChange))
-      throw new RequestInputError(`${id} 的设置必须为对象`);
-    const change = rawChange as Record<string, unknown>;
-    for (const field of ["enabled", "clearApiKey", "reuseModelKey"])
-      if (change[field] !== undefined && typeof change[field] !== "boolean")
-        throw new RequestInputError(`${id}.${field} 必须为布尔值`);
-    if (change.reuseModelKey !== undefined && id !== "deepseek")
-      throw new RequestInputError("只有 DeepSeek 可以沿用模型的密钥");
-    const key = change.apiKey;
-    if (key !== undefined && (typeof key !== "string" || key.length > 4096 || /[\r\n\0]/.test(key)))
-      throw new RequestInputError(`${id} 的密钥必须为单行字符串`);
-    const choice: WebSearchServiceChoice = { ...next.services![id] };
-    if (typeof change.enabled === "boolean") choice.enabled = change.enabled;
-    if (typeof change.reuseModelKey === "boolean") choice.reuseModelKey = change.reuseModelKey;
-    if (Object.keys(choice).length) next.services![id] = choice;
+  for (const [id, change] of Object.entries(changes) as [SearchServiceId, SearchServiceChange][]) {
+    const key = savedKey(change);
     if (change.clearApiKey === true) delete next[keyField(id)];
-    else if (typeof key === "string" && key.trim()) next[keyField(id)] = key.trim();
+    else if (key) next[keyField(id)] = key;
   }
   return { ...config, webSearch: next };
 }
@@ -304,16 +249,5 @@ export function clearedKeyFields(input: Record<string, unknown>): WebSearchKeyFi
 
 /** The services whose key changed in a save; a resting one gets a fresh try. */
 export function changedKeyServices(input: Record<string, unknown>): SearchServiceId[] {
-  const normalized = fromVersionOne(input);
-  const changes = (normalized.services ?? {}) as Record<string, Record<string, unknown> | undefined>;
-  return Object.entries(changes)
-    .filter(
-      ([id, change]) =>
-        isSearchServiceId(id) &&
-        ((typeof change?.apiKey === "string" && change.apiKey.trim() !== "") ||
-          change?.clearApiKey === true ||
-          change?.enabled === true ||
-          change?.reuseModelKey !== undefined)
-    )
-    .map(([id]) => id as SearchServiceId);
+  return freshTryServices(parseServiceChanges(fromVersionOne(input).services));
 }

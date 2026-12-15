@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RequestInputError } from "../../src/kit/request-input-error.js";
 import { MODEL_KEY, readAgentModel } from "../model.js";
+import { brainSearch } from "../search.js";
 import type { SecretStore } from "../secrets.js";
 import { envelope, type MessageSource } from "./incoming.js";
 import { withoutMcpSecrets } from "../../src/kit/mcp/mcp-secrets.js";
@@ -146,7 +147,8 @@ export class Brain extends EventEmitter<{ event: [BrainEvent] }> {
       return;
     }
     const declared = brainModel(model);
-    const launch = brainLaunch(this.home, declared, key, mcpSecrets);
+    const search = await brainSearch(this.home, this.store, model, key);
+    const launch = brainLaunch(this.home, declared, key, mcpSecrets, search);
     await Promise.all(
       Object.values(launch.paths).map((path) => mkdir(path, { recursive: true, mode: 0o700 }))
     );

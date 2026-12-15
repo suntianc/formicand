@@ -79,6 +79,7 @@
 - **某家显示「今日免费次数已用完」**：它休息到世界时零点，其他服务照常搜索。点钥匙图标填自己的密钥（「获取密钥」链接到该服务的注册页）保存后会立刻重试。
 - **读网页**先在本机读，读不到（要运行脚本的页面、PDF 等）再交给 Firecrawl 等开着的服务。网页本身返回 404 时不会再交给服务。
 - **清除密钥**：点钥匙图标展开，点「清除密钥」，该服务恢复不填密钥的方式（DeepSeek 会停用）。
+- **Queen 的搜索**另在「设置 → Queen → 搜索」里设，选项相同；密钥存在 Queen 所在电脑的钥匙串里，DeepSeek 可沿用 Queen 的模型是 DeepSeek 时的 Key。改动在 Queen 当前一轮结束后生效。
 
 使用启动配置时，可检查 `webSearch.enabled`、`webSearch.services`、`FORMICAND_WEB_TOOLS=0`、`FORMICAND_WEB_SEARCH_SERVICES`（如 `exa,tavily`，设置后页面改由启动环境管理）和各家密钥变量 `FORMICAND_EXA_API_KEY`、`FORMICAND_TAVILY_API_KEY`、`FORMICAND_FIRECRAWL_API_KEY`、`FORMICAND_ANYSEARCH_API_KEY`、`FORMICAND_DEEPSEEK_SEARCH_API_KEY`。想访问已登录的网页时，见 [浏览器扩展](computer-and-browser.md)。
 

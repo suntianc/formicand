@@ -374,6 +374,12 @@ export default {
   " 的密钥已保存": " key saved",
   "搜索设置暂时不可用，请稍后重试": "Search settings are unavailable. Try again later.",
   暂时读不到状态: "Status unavailable",
+  "搜索词会同时发给开着的服务。读网页先在本机读，读不到再交给它们。改动在当前一轮结束后生效。":
+    "Search terms go to every service that is on. Pages are read on this computer first and handed to a service only when that fails. Changes apply after the current turn.",
+  "没能读取 Queen 的搜索设置。": "Could not read Queen's search settings.",
+  "搜索服务由 Queen 的启动环境指定，请在那里修改。":
+    "Queen's launch environment chooses the search services; change them there.",
+  " 的密钥已保存，当前一轮结束后生效": " key saved; it applies after the current turn",
   "这台主机的版本较旧，请先更新它再设置联网搜索":
     "This host runs an older version. Update it before changing web search.",
   已关闭: "Off",
