@@ -5,7 +5,8 @@ import dns from "node:dns";
 import { syncBuiltinESMExports } from "node:module";
 import { listenOnFixtureHttpPort } from "./fixtures/http-server.mjs";
 import { createWebTools } from "../dist/src/kit/web/web-tools.js";
-import { charsetOf, readableAddress, withoutTrailingLinks } from "../dist/src/kit/web/page-reader.js";
+import { charsetOf, readableAddress, readPageLocally } from "../dist/src/kit/web/page-reader.js";
+import { withoutTrailingLinks } from "../dist/src/kit/web/page-text.js";
 import { isPrivateHost } from "../dist/src/kit/web/public-url.js";
 import { proxyFor } from "../dist/src/kit/model/http-transport.js";
 
@@ -326,4 +327,75 @@ test("a slow page leaves half the visit for a service, and a short visit asks no
     /没有读到这个网页：本机读取超时。/
   );
   assert.equal(web.scrapes.length, 1);
+});
+
+test("a huge page is cut at its limit, worked through apart from this process, and a deadline stops it", async (t) => {
+  const paragraph = `<p>${"A long specification paragraph that keeps going for a while. ".repeat(20)}</p>\n`;
+  const huge = `<html><head><title>Huge</title></head><body><article>${paragraph.repeat(
+    Math.ceil(3_000_000 / paragraph.length)
+  )}</article></body></html>`;
+  // Definition lists of a specification: slow for the extractor, seconds for a megabyte.
+  const entry =
+    '<dl><dt><dfn id="d">term</dfn></dt><dd><p>See <a href="#t">this</a> and <code>that</code>.</p></dd></dl>\n';
+  const dense = `<html><head><title>Dense</title></head><body><main>${entry.repeat(
+    Math.ceil(1_200_000 / entry.length)
+  )}</main></body></html>`;
+  const web = await site(t, { "/huge": () => ({ body: huge }), "/dense": () => ({ body: dense }) });
+  const page = await web
+    .tools()
+    .get("visit")
+    .execute({ url: `${web.base}/huge` });
+  assert.equal(page.details.reader, "local");
+  assert.equal(page.details.truncated, true);
+  assert.match(page.text, /Note: the page was cut short\./);
+  let ticks = 0;
+  const timer = setInterval(() => ticks++, 20);
+  t.after(() => clearInterval(timer));
+  const started = Date.now();
+  await assert.rejects(
+    readPageLocally(`${web.base}/dense`, AbortSignal.timeout(600), {
+      maxPageBytes: 8_000_000,
+      allowPrivateAddresses: true
+    }),
+    (error) => /TimeoutError|AbortError/.test(error.name)
+  );
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 1_500, `stopped after ${elapsed}ms`);
+  // This process kept its pace meanwhile.
+  assert.ok(ticks >= elapsed / 60, `${ticks} ticks in ${elapsed}ms`);
+});
+
+test("a page that is mostly script is read whole, its article after the script", async (t) => {
+  const script = `<script>var state = ${JSON.stringify("x".repeat(3_000_000))};</script>`;
+  const web = await site(t, {
+    "/scripted": () => ({
+      body: `<html><head><title>Scripted</title>${script}</head><body><article>${ARTICLE}</article></body></html>`
+    })
+  });
+  const page = await web
+    .tools()
+    .get("visit")
+    .execute({ url: `${web.base}/scripted` });
+  assert.equal(page.details.reader, "local");
+  assert.equal(page.details.truncated, false);
+  assert.match(page.text, /Formicand reads the main text/);
+});
+
+test("a frameset page is read through its frames", async (t) => {
+  const web = await site(t, {
+    "/framed": () => ({
+      body: '<html><head><title>阿部的主页</title></head><frameset cols="18%,82%"><frame src="menu.html" name="menu"><frame src="/main.html" name="main"></frameset></html>'
+    }),
+    "/menu.html": () => ({ body: "<html><body><p>プロフィール · 日記 · 写真</p></body></html>" }),
+    "/main.html": () => ({ body: `<html><body><article>${ARTICLE}</article></body></html>` })
+  });
+  const page = await web
+    .tools()
+    .get("visit")
+    .execute({ url: `${web.base}/framed` });
+  assert.equal(page.details.reader, "local");
+  assert.equal(page.details.title, "阿部的主页");
+  assert.match(page.text, /プロフィール/);
+  assert.match(page.text, /Formicand reads the main text/);
+  assert.equal(web.scrapes.length, 0);
 });

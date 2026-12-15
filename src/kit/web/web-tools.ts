@@ -2,6 +2,7 @@ import type { RuntimeTool } from "../tool.js";
 import { sanitizeRecording } from "../redact.js";
 import { createExaSearchProvider } from "./exa-search-provider.js";
 import { PageAnswerError, PageFormatError, readableAddress, readPageLocally } from "./page-reader.js";
+import { readableLength } from "./page-text.js";
 import { RefusedAddressError, validatePublicUrl } from "./public-url.js";
 import { createRestSearchProvider } from "./rest-search-providers.js";
 import type { SearchProvider, WebPage, WebSource } from "./search-provider.js";
@@ -180,12 +181,7 @@ async function searchWeb(config: WebConfig, rawInput: unknown, signal: AbortSign
     entry.ok ? [{ id: entry.provider.id, sources: entry.value.sources }] : []
   );
   if (!answered.length)
-    throw new Error(
-      safe(
-        config,
-        `搜索服务都没有成功：${failures.map((failure) => failure.message).join("；")} 未获得搜索结果。`
-      )
-    );
+    throw new Error(safe(config, `搜索服务都没有成功：${reasons(failures)}。未获得搜索结果。`));
   const sources = merged(answered, num);
   const details = {
     query,
@@ -271,7 +267,12 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
   const cached = config.pages.get(target);
   if (cached && Date.now() - cached.at < CACHE_MS) return visitResult(config, cached.page, cached.reader);
   const failures: { service: SearchServiceId | "local"; message: string }[] = [];
-  let short: WebPage | undefined;
+  // A page with next to no readable text, such as a sign-in wall or a "loading" shell, is kept
+  // only in case no reader does better; the longest one is then the answer.
+  let short: { page: WebPage; reader: SearchServiceId | "local" } | undefined;
+  const keepShort = (page: WebPage, reader: SearchServiceId | "local") => {
+    if (!short || readableLength(page.content) > readableLength(short.page.content)) short = { page, reader };
+  };
   const rests = config.rests.read();
   const readers = PAGE_READERS.flatMap((id) => {
     const provider = config.providers.find((candidate) => candidate.id === id);
@@ -287,9 +288,8 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
           allowPrivateAddresses: config.options.allowPrivateAddresses
         })
       );
-      if (page.content.replace(/\s+/g, "").length >= SHORT_PAGE_CHARS)
-        return remember(config, target, page, "local");
-      short = page;
+      if (readableLength(page.content) >= SHORT_PAGE_CHARS) return remember(config, target, page, "local");
+      keepShort(page, "local");
       failures.push({ service: "local", message: "本机读到的正文很短，网页可能要运行脚本才显示内容。" });
     } catch (error) {
       signal.throwIfAborted();
@@ -314,20 +314,28 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
     const left = Math.max(SERVICE_READ_MIN_MS, Math.floor(remaining / (readers.length - index)));
     try {
       const page = await withWebDeadline(left, signal, (active) => provider.fetch(target, active));
-      return remember(config, target, page, provider.id, failures);
+      // This computer's failure is no news once a service has read the page.
+      if (readableLength(page.content) >= SHORT_PAGE_CHARS)
+        return remember(
+          config,
+          target,
+          page,
+          provider.id,
+          failures.filter((failure) => failure.service !== "local")
+        );
+      keepShort(page, provider.id);
+      failures.push({
+        service: provider.id,
+        message: `${searchServiceLabel(provider.id)} 读到的正文很短，可能是验证页、登录页或要运行脚本的网页。`
+      });
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof PageAnswerError) throw new Error(`${error.message}未读到正文。`);
       failures.push(failureOf(config, provider.id, error));
     }
   }
-  if (short) return visitResult(config, short, "local", failures);
-  throw new Error(
-    safe(
-      config,
-      `没有读到这个网页：${failures.map((failure) => failure.message).join("；") || "没有可用的读取方式。"}`
-    )
-  );
+  if (short) return remember(config, target, short.page, short.reader, failures);
+  throw new Error(safe(config, `没有读到这个网页：${reasons(failures) || "没有可用的读取方式"}。`));
 }
 
 function remember(
@@ -335,7 +343,7 @@ function remember(
   key: string,
   page: WebPage,
   reader: string,
-  failures: { service: string; message: string }[] = []
+  notes: { service: string; message: string }[] = []
 ): WebToolResult {
   // Keep only what a reader is shown; a long page would otherwise hold its whole text here.
   const kept =
@@ -345,12 +353,7 @@ function remember(
   config.pages.delete(key);
   config.pages.set(key, { page: kept, reader, at: Date.now() });
   while (config.pages.size > CACHE_PAGES) config.pages.delete(config.pages.keys().next().value!);
-  return visitResult(
-    config,
-    kept,
-    reader,
-    failures.filter((failure) => failure.service !== "local")
-  );
+  return visitResult(config, kept, reader, notes);
 }
 
 function visitResult(
@@ -448,6 +451,11 @@ function safe(config: WebConfig, message: string): string {
 function restLine(config: WebConfig, rest: { service: SearchServiceId } & ServiceRest): string {
   const keyed = Boolean(config.options.services.find((service) => service.id === rest.service)?.apiKey);
   return restWords(rest.reason, keyed);
+}
+
+/** Several reasons in one sentence, each without its own full stop. */
+function reasons(failures: readonly { message: string }[]): string {
+  return failures.map((failure) => failure.message.replace(/[。.\s]+$/, "")).join("；");
 }
 
 function oneLine(value: string): string {

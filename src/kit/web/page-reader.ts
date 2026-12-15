@@ -1,7 +1,9 @@
 import { lookup, type LookupAddress, type LookupOptions } from "node:dns";
+import { Worker } from "node:worker_threads";
 import type { Dispatcher } from "undici";
 import { createProxyDispatcher, proxyFor } from "../model/http-transport.js";
 import type { WebPage } from "./search-provider.js";
+import { readableLength, type PageText } from "./page-text.js";
 import { isPrivateHost, PRIVATE_ADDRESS, RefusedAddressError, validatePublicUrl } from "./public-url.js";
 
 /**
@@ -11,7 +13,9 @@ import { isPrivateHost, PRIVATE_ADDRESS, RefusedAddressError, validatePublicUrl 
  * (sites behind Cloudflare's Markdown for Agents answer with it), look like a
  * browser, decode the charset the page declares (GBK is common), check every
  * redirect and every resolved address against private networks, and let
- * Defuddle keep the article, then drop the link lists it leaves at the end.
+ * Defuddle keep the article (page-text.ts), in a worker thread so a huge page
+ * neither stalls this process nor outlasts its deadline. A frameset page is
+ * read through its frames.
  */
 export interface PageReadOptions {
   maxPageBytes: number;
@@ -40,6 +44,16 @@ const HEADERS = {
   "user-agent": BROWSER_AGENT
 };
 const MAX_REDIRECTS = 5;
+/**
+ * Markup past this, once its scripts and styles are gone, is not worked
+ * through: its text is already more than a reader is shown, and extracting
+ * it costs a worker seconds per megabyte.
+ */
+const HTML_CHARS = 2_000_000;
+/** A frameset page has its first few frames read in its place. */
+const MAX_FRAMES = 4;
+/** A page with less readable text than this, made of frames, is read through them. */
+const FRAMED_PAGE_CHARS = 200;
 /** Statuses that say the page itself is gone or wrong, not that this computer was turned away. */
 export const FINAL_STATUSES = new Set([400, 404, 405, 410, 414, 451]);
 const TEXT_TYPES = /^(?:text\/|application\/(?:json|xml|[\w.+-]+\+(?:json|xml))$)/;
@@ -47,7 +61,9 @@ const TEXT_TYPES = /^(?:text\/|application\/(?:json|xml|[\w.+-]+\+(?:json|xml))$
 export async function readPageLocally(
   url: string,
   signal: AbortSignal,
-  options: PageReadOptions
+  options: PageReadOptions,
+  /** A frame is read as a page of its own, but not through frames of its own. */
+  inFrame = false
 ): Promise<WebPage> {
   const transport = await pageTransport(options.allowPrivateAddresses === true);
   try {
@@ -68,14 +84,16 @@ export async function readPageLocally(
     const text = new TextDecoder(charsetOf(response.headers.get("content-type"), bytes, markup)).decode(
       bytes
     );
-    const page = markup ? await mainText(text, finalUrl) : plainText(text, contentType);
+    const page = markup
+      ? await htmlText(text, finalUrl, signal, options, inFrame)
+      : plainText(text, contentType);
     return {
       url: finalUrl,
       ...(page.title ? { title: page.title } : {}),
       content: page.content,
       status: response.status,
       contentType: contentType || "text/html",
-      truncated: cut,
+      truncated: cut || page.cut === true,
       bytes: Buffer.byteLength(page.content)
     };
   } finally {
@@ -246,74 +264,73 @@ function knownCharset(label: string): boolean {
   }
 }
 
-/** Defuddle keeps the article; these repairs cover what it leaves on Chinese and lazily loaded pages. */
-async function mainText(html: string, url: string): Promise<{ title?: string; content: string }> {
-  const [{ parseHTML }, { Defuddle }] = await Promise.all([import("linkedom"), import("defuddle/node")]);
-  const { document } = parseHTML(html);
-  // Lazily loaded images keep a placeholder in src and the picture under a name
-  // such as data-src, data-original or #src.
-  for (const image of Array.from(document.querySelectorAll("img"))) {
-    const real = Array.from(image.attributes).find(
-      (attribute) =>
-        attribute.name !== "src" &&
-        !/srcset/i.test(attribute.name) &&
-        /src|original|lazy/i.test(attribute.name) &&
-        /^(?:https?:)?\/\//i.test(attribute.value.trim())
-    );
-    if (real) image.setAttribute("src", real.value.trim());
+async function htmlText(
+  html: string,
+  url: string,
+  signal: AbortSignal,
+  options: PageReadOptions,
+  inFrame: boolean
+): Promise<PageText> {
+  const page = await mainTextApart(html, url, signal);
+  const frames = inFrame || readableLength(page.content) >= FRAMED_PAGE_CHARS ? [] : frameSources(html, url);
+  if (!frames.length) return page;
+  const parts: string[] = [];
+  for (const frame of frames)
+    try {
+      const read = await readPageLocally(frame, signal, options, true);
+      if (read.content.trim()) parts.push(read.content);
+    } catch (error) {
+      signal.throwIfAborted();
+      // A frame that cannot be read leaves the others; one on a private address is not named.
+      if (!(error instanceof RefusedAddressError))
+        parts.push(`（框架 ${frame} 没读到：${error instanceof Error ? error.message : String(error)}）`);
+    }
+  return { ...page, content: parts.join("\n\n---\n\n") };
+}
+
+/** The pages a frameset shows, in its order. */
+function frameSources(html: string, base: string): string[] {
+  if (!/<frameset\b/i.test(html)) return [];
+  const sources = new Set<string>();
+  for (const match of html.matchAll(/<frame\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+    // Only one of the three quoting forms matched; join leaves the others out.
+    const src = match.slice(1).join("").trim();
+    if (!src) continue;
+    const address = new URL(src, base);
+    if (address.protocol === "http:" || address.protocol === "https:") sources.add(address.href);
   }
-  const fallbackTitle = document.title.trim();
-  // useAsync off: some site extractors would otherwise ask third-party services for the page.
-  const result = await Defuddle(document, url, { markdown: true, useAsync: false });
-  let content = withoutTrailingLinks(result.content.trim());
-  const article = articleBody(result.schemaOrgData);
-  if (article && visibleLength(content) < 500 && article.length > visibleLength(content)) content = article;
-  const title = result.title.trim() || fallbackTitle;
-  return { ...(title ? { title } : {}), content };
+  return [...sources].slice(0, MAX_FRAMES);
+}
+
+/** The page's main text, from a worker thread the signal stops at once. */
+async function mainTextApart(html: string, url: string, signal: AbortSignal): Promise<PageText> {
+  signal.throwIfAborted();
+  const worker = new Worker(new URL("./page-text-worker.js", import.meta.url));
+  let stop: (() => void) | undefined;
+  try {
+    return await new Promise<PageText>((resolve, reject) => {
+      stop = () => reject(signal.reason as Error);
+      signal.addEventListener("abort", stop, { once: true });
+      worker.once("message", (answer: { page: PageText } | { error: string }) => {
+        if ("page" in answer) resolve(answer.page);
+        else reject(new Error(`提取网页正文失败：${answer.error}`));
+      });
+      worker.once("error", reject);
+      worker.once("exit", (code) => reject(new Error(`提取网页正文的线程退出了（${String(code)}）。`)));
+      worker.postMessage({ html, url, maxChars: HTML_CHARS });
+    });
+  } finally {
+    if (stop) signal.removeEventListener("abort", stop);
+    await worker.terminate();
+  }
 }
 
 /** Markdown names its title in front matter or a first heading. */
-function plainText(text: string, contentType: string): { title?: string; content: string } {
+function plainText(text: string, contentType: string): PageText {
   const content = text.trim();
   if (contentType !== "text/markdown") return { content };
   const front = /^---\n([\s\S]*?)\n---/.exec(content)?.[1];
   const title =
     (front && /^title:\s*["']?(.+?)["']?\s*$/m.exec(front)?.[1]) ?? /^#\s+(.+)$/m.exec(content)?.[1]?.trim();
   return { ...(title ? { title } : {}), content };
-}
-
-const LINK = /!?\[[^\]]*\]\([^)]*\)/g;
-
-/** Related-article and footer link lists Defuddle keeps after the article; a block of only links goes. */
-export function withoutTrailingLinks(markdown: string): string {
-  const blocks = markdown.split(/\n{2,}/);
-  const total = markdown.length;
-  let dropped = 0;
-  while (blocks.length > 1) {
-    const last = blocks[blocks.length - 1];
-    const links = last.match(LINK)?.length ?? 0;
-    const rest = last.replace(LINK, "").replace(/[\s|·•,，、/*+>#\d.():：（）\-–—]+/g, "");
-    if (links < 2 || rest.length > links * 2 || dropped + last.length > total / 2) break;
-    dropped += last.length;
-    blocks.pop();
-  }
-  return blocks.join("\n\n");
-}
-
-function articleBody(data: unknown): string | undefined {
-  const stack = [data];
-  while (stack.length) {
-    const value = stack.pop();
-    if (Array.isArray(value)) stack.push(...(value as unknown[]));
-    else if (value && typeof value === "object") {
-      const body = (value as { articleBody?: unknown }).articleBody;
-      if (typeof body === "string" && body.trim()) return body.trim();
-      stack.push(...Object.values(value));
-    }
-  }
-  return undefined;
-}
-
-function visibleLength(markdown: string): number {
-  return markdown.replace(LINK, "").replace(/\s+/g, "").length;
 }
