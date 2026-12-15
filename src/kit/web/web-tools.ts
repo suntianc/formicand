@@ -42,14 +42,17 @@ export const WEB_TOOL_DESCRIPTIONS = {
   search:
     "Search the public web. Several search services are asked at once and their results merged; each result names the services that found it. Returns titles, URLs, excerpts and available dates. Read a source with visit and cite its URL. Tool failure means evidence is unavailable, never zero results or verified facts.",
   visit:
-    "Read a public HTTP(S) web page and return its main text as Markdown, with its title, final URL and whether it was cut short. The page is read on this computer first; a search service reads the ones this computer cannot."
+    "Read a public HTTP(S) web page and return its main text as Markdown, with its title, final URL and whether it was cut short. A long page comes in parts: each part says where the next one starts, and visiting the same URL with that start reads on. The page is read on this computer first; a search service reads the ones this computer cannot."
 } as const;
+
+/** A reader that did not answer, or answered with next to nothing, and why. */
+type Failure = { service: SearchServiceId | "local"; message: string };
 
 interface WebConfig {
   providers: readonly SearchProvider[];
   rests: RestBook;
   /** Pages read in the last few minutes, by the address asked for. */
-  pages: Map<string, { page: WebPage; reader: string; at: number }>;
+  pages: Map<string, { page: WebPage; reader: string; notes: Failure[]; at: number }>;
   options: WebToolOptions;
   secrets: readonly string[];
   searchMs: number;
@@ -70,8 +73,19 @@ const SERVICE_READ_MIN_MS = 2_000;
 const SHORT_PAGE_CHARS = 200;
 /** Services asked for one page after this computer could not read it; each request may cost the account. */
 const SERVICE_READS = 2;
-/** Each result keeps this much of its excerpt; the page itself is for visit. */
+/**
+ * A tool result stays under this many characters. Past 20,000 the session
+ * archives it and the model gets a short preview (context-windows), and the
+ * personal Agent cannot open that archive; a long page comes in parts instead,
+ * the later ones from the pages kept below.
+ */
+const RESULT_CHARS = 18_000;
+/** Room a part keeps for its text however long its header is, and room for the lines that place it. */
+const PART_MIN_CHARS = 2_000;
+const PART_LINES_CHARS = 200;
+/** Each result keeps this much of its excerpt at most, and all of them this much together; the page itself is for visit. */
 const EXCERPT_CHARS = 800;
+const EXCERPTS_CHARS = 10_000;
 const CACHE_MS = 15 * 60_000;
 const CACHE_PAGES = 64;
 
@@ -137,7 +151,12 @@ export function createWebTools(options: WebToolOptions): ReadonlyMap<string, Run
         parameters: {
           type: "object",
           properties: {
-            url: { type: "string", description: "The public HTTP(S) URL to read." }
+            url: { type: "string", description: "The public HTTP(S) URL to read." },
+            start: {
+              type: "integer",
+              minimum: 0,
+              description: "Where to read on in a long page, as the previous part gave it."
+            }
           },
           required: ["url"],
           additionalProperties: false
@@ -247,12 +266,16 @@ function searchText(
   for (const rest of resting)
     lines.push(`Not asked: ${searchServiceLabel(rest.service)}${restLine(config, rest)}。`);
   if (!details.sources.length) lines.push("", "No results.");
+  const excerptChars = Math.min(
+    EXCERPT_CHARS,
+    Math.floor(EXCERPTS_CHARS / Math.max(1, details.sources.length))
+  );
   details.sources.forEach((source, index) => {
     lines.push("", `[${index + 1}] ${oneLine(source.title ?? source.url)}`, `URL: ${source.url}`);
     if (source.date) lines.push(`Date: ${source.date}`);
     lines.push(`Found by: ${source.from.map(searchServiceLabel).join(", ")}`);
     const excerpt = (source.text ?? source.snippet ?? "").trim();
-    if (excerpt) lines.push(excerpt.length > EXCERPT_CHARS ? `${excerpt.slice(0, EXCERPT_CHARS)}…` : excerpt);
+    if (excerpt) lines.push(excerpt.length > excerptChars ? `${excerpt.slice(0, excerptChars)}…` : excerpt);
   });
   return lines.join("\n");
 }
@@ -261,12 +284,14 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
   const input = asRecord(rawInput);
   const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
   if (!rawUrl) throw new Error("visit requires a non-empty url");
+  const start = partStart(input.start);
   const requested = config.options.allowPrivateAddresses ? new URL(rawUrl).href : validatePublicUrl(rawUrl);
   const target = readableAddress(requested);
   const started = Date.now();
   const cached = config.pages.get(target);
-  if (cached && Date.now() - cached.at < CACHE_MS) return visitResult(config, cached.page, cached.reader);
-  const failures: { service: SearchServiceId | "local"; message: string }[] = [];
+  if (cached && Date.now() - cached.at < CACHE_MS)
+    return visitResult(config, cached.page, cached.reader, cached.notes, start);
+  const failures: Failure[] = [];
   // A page with next to no readable text, such as a sign-in wall or a "loading" shell, is kept
   // only in case no reader does better; the longest one is then the answer.
   let short: { page: WebPage; reader: SearchServiceId | "local" } | undefined;
@@ -288,7 +313,8 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
           allowPrivateAddresses: config.options.allowPrivateAddresses
         })
       );
-      if (readableLength(page.content) >= SHORT_PAGE_CHARS) return remember(config, target, page, "local");
+      if (readableLength(page.content) >= SHORT_PAGE_CHARS)
+        return remember(config, target, start, page, "local");
       keepShort(page, "local");
       failures.push({ service: "local", message: "本机读到的正文很短，网页可能要运行脚本才显示内容。" });
     } catch (error) {
@@ -319,6 +345,7 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
         return remember(
           config,
           target,
+          start,
           page,
           provider.id,
           failures.filter((failure) => failure.service !== "local")
@@ -334,16 +361,17 @@ async function visitUrl(config: WebConfig, rawInput: unknown, signal: AbortSigna
       failures.push(failureOf(config, provider.id, error));
     }
   }
-  if (short) return remember(config, target, short.page, short.reader, failures);
+  if (short) return remember(config, target, start, short.page, short.reader, failures);
   throw new Error(safe(config, `没有读到这个网页：${reasons(failures) || "没有可用的读取方式"}。`));
 }
 
 function remember(
   config: WebConfig,
   key: string,
+  start: number,
   page: WebPage,
   reader: string,
-  notes: { service: string; message: string }[] = []
+  notes: Failure[] = []
 ): WebToolResult {
   // Keep only what a reader is shown; a long page would otherwise hold its whole text here.
   const kept =
@@ -351,37 +379,65 @@ function remember(
       ? { ...page, content: page.content.slice(0, config.maxContentChars), truncated: true }
       : page;
   config.pages.delete(key);
-  config.pages.set(key, { page: kept, reader, at: Date.now() });
+  config.pages.set(key, { page: kept, reader, notes, at: Date.now() });
   while (config.pages.size > CACHE_PAGES) config.pages.delete(config.pages.keys().next().value!);
-  return visitResult(config, kept, reader, notes);
+  return visitResult(config, kept, reader, notes, start);
 }
 
+function partStart(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw new Error("start must be a whole number of characters, 0 or more");
+  return value;
+}
+
+/** Where a part from `start` ends: at a line break near the end of its room, never inside a character pair. */
+function partEnd(text: string, start: number, room: number): number {
+  const end = start + room;
+  if (end >= text.length) return text.length;
+  const lineBreak = text.lastIndexOf("\n", end - 1);
+  if (lineBreak >= start + room * 0.8) return lineBreak + 1;
+  const code = text.charCodeAt(end - 1);
+  return code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
+}
+
+/** One part of a page `remember` kept; the first part also says what went wrong on the way. */
 function visitResult(
   config: WebConfig,
   page: WebPage,
   reader: string,
-  failures: { service: string; message: string }[] = []
+  failures: Failure[],
+  start: number
 ): WebToolResult {
-  const content = page.content.slice(0, config.maxContentChars);
-  const truncated = page.truncated || content.length < page.content.length;
+  const text = page.content;
+  if (start > 0 && start >= text.length)
+    throw new Error(`这个网页的正文只有 ${text.length} 字，start ${start} 超出了范围。`);
   const by = reader === "local" ? "this computer" : searchServiceLabel(reader as SearchServiceId);
-  const lines = [
+  const head = [
     ...(page.title ? [`Title: ${oneLine(page.title)}`] : []),
     `URL: ${page.url}`,
     `Read by: ${by}`,
-    ...(truncated ? ["Note: the page was cut short."] : []),
-    ...failures.map((failure) => `Note: ${failure.message}`),
-    "",
-    content
+    ...(page.truncated ? ["Note: the page was cut short."] : []),
+    ...(start === 0 ? failures.map((failure) => `Note: ${failure.message}`) : [])
   ];
+  const room = Math.max(PART_MIN_CHARS, RESULT_CHARS - head.join("\n").length - PART_LINES_CHARS);
+  const end = partEnd(text, start, room);
+  const whole = start === 0 && end === text.length;
+  if (!whole)
+    head.push(
+      `Part: characters ${start}–${end} of ${text.length}.${end < text.length ? ` Visit this URL with start ${end} for the next part.` : " This is the last part."}`
+    );
+  const content = text.slice(start, end);
+  const lines = [...head, "", content, ...(end < text.length ? ["", `[Continues at start ${end}.]`] : [])];
   const details = {
     url: page.url,
     ...(page.title ? { title: page.title } : {}),
     status: page.status,
     contentType: page.contentType,
-    truncated,
+    truncated: page.truncated,
     bytes: Buffer.byteLength(content),
-    reader
+    reader,
+    ...(whole ? {} : { start, end, length: text.length })
   };
   return sanitizeRecording({ text: lines.join("\n"), details }, config.secrets) as WebToolResult;
 }

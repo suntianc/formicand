@@ -41,7 +41,15 @@ export function registerWebSearchTools(
               query: Type.String(),
               numResults: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 }))
             })
-          : Type.Object({ url: Type.String(), goal: Type.Optional(Type.String()) }),
+          : Type.Object({
+              url: Type.String(),
+              start: Type.Optional(
+                Type.Integer({
+                  minimum: 0,
+                  description: "Where to read on in a long page, as the previous part gave it."
+                })
+              )
+            }),
       async execute(_id, params, signal) {
         const result = (await toolsNow().get(name)!.execute(params, signal)) as WebToolResult;
         return { content: [{ type: "text" as const, text: result.text }], details: result.details };

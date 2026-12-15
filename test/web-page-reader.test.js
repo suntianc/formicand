@@ -399,3 +399,53 @@ test("a frameset page is read through its frames", async (t) => {
   assert.match(page.text, /Formicand reads the main text/);
   assert.equal(web.scrapes.length, 0);
 });
+
+test("a long page comes in parts small enough to stay in the conversation, read on from the page kept", async (t) => {
+  const paragraphs = Array.from(
+    { length: 300 },
+    (_, index) => `段落 ${String(index).padStart(3, "0")}：${"长网页里的一句话，要从头读到尾。".repeat(8)}🐜`
+  );
+  const web = await site(t, {
+    "/long": () => ({
+      body: `<html><head><title>Long</title></head><body><article>${paragraphs.map((text) => `<p>${text}</p>`).join("")}</article></body></html>`
+    }),
+    "/short": () => ({ body: `<html><body><article>${ARTICLE}</article></body></html>` })
+  });
+  const url = `${web.base}/long`;
+  const { content: whole } = await readPageLocally(url, AbortSignal.timeout(10_000), {
+    maxPageBytes: 8_000_000,
+    allowPrivateAddresses: true
+  });
+  const visit = web.tools().get("visit");
+  const parts = [];
+  let start;
+  for (;;) {
+    const part = await visit.execute({ url, ...(start === undefined ? {} : { start }) });
+    // Past 20,000 characters the session would archive the result out of the model's sight.
+    assert.ok(part.text.length < 20_000, `${part.text.length} characters`);
+    parts.push(part);
+    const next = / with start (\d+) for the next part\./.exec(part.text)?.[1];
+    if (!next) break;
+    start = Number(next);
+  }
+  assert.ok(parts.length >= 3, `${parts.length} parts`);
+  const text = (part) =>
+    part.text.slice(part.text.indexOf("\n\n") + 2).replace(/\n\n\[Continues at start \d+\.\]$/, "");
+  assert.equal(parts.map(text).join(""), whole);
+  assert.match(
+    parts[0].text,
+    /^Part: characters 0–\d+ of \d+\. Visit this URL with start \d+ for the next part\.$/m
+  );
+  assert.match(parts.at(-1).text, /^Part: characters \d+–\d+ of \d+\. This is the last part\.$/m);
+  assert.deepEqual(
+    parts.map((part) => part.details.length),
+    parts.map(() => whole.length)
+  );
+  // The page was read once; the later parts came from the page kept.
+  assert.equal(web.hits.filter((hit) => hit.url === "/long").length, 2);
+  await assert.rejects(visit.execute({ url, start: whole.length }), /正文只有 \d+ 字/);
+  await assert.rejects(visit.execute({ url, start: -1 }), /start must be a whole number/);
+  const short = await visit.execute({ url: `${web.base}/short` });
+  assert.doesNotMatch(short.text, /Part:/);
+  assert.equal(short.details.start, undefined);
+});
