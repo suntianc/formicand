@@ -11,7 +11,7 @@ import {
   sampleCopyFeedback,
   sampleOccludedGlyph,
   sampleRequirementCheck,
-  sampleWalkingAnt
+  sampleGravity
 } from "../test/fixtures/motion-symbols.mjs";
 import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { dashboardWindow, developmentExecutable, quitDesktop } from "./desktop-runtime-helper.js";
@@ -88,8 +88,8 @@ test("Windows Composition draws the working conversation, controls and requireme
     await page.locator("#send-button").click();
     const badge = ".conversation-row formicand-spinner.conversation-activity";
     const realRing = page.locator(badge).first();
-    const ant = page.locator(".thinking-spinner.ant-mark").first();
-    await expect(ant).toBeVisible();
+    const mark = page.locator("formicand-thinking").first();
+    await expect(mark).toBeVisible();
     await expect(realRing).toHaveAttribute("data-native-motion", "ring");
     // A streaming reply scrolls its own pane, even while the pointer is stationary.
     // Count every handoff so an immediate reattachment cannot mask a flash.
@@ -120,11 +120,11 @@ test("Windows Composition draws the working conversation, controls and requireme
     });
     expect(changes.scrolls).toBeGreaterThan(1);
     expect(changes.handoffs, "scrolling the conversation must leave its sidebar ring spinning").toBe(0);
-    if (nativeSymbols) await expect(ant).toHaveAttribute("data-native-motion", "ant");
-    else await expect(ant).not.toHaveAttribute("data-native-motion", /.+/);
+    if (nativeSymbols) await expect(mark).toHaveAttribute("data-native-motion", "gravity");
+    else await expect(mark).not.toHaveAttribute("data-native-motion", /.+/);
     await expect
-      .poll(() => ant.locator(".ant-frames").evaluate((node) => node.getAnimations()[0]?.playState))
-      .toBe(nativeSymbols ? "paused" : "running");
+      .poll(() => mark.evaluate((node) => node.getAnimations({ subtree: true }).map((a) => a.playState)))
+      .toEqual(Array(3).fill(nativeSymbols ? "paused" : "running"));
     const preview = info.outputPath("conversation-running.png");
     [samples.continuousConversation] = await sampleScreen(app, page, probe, [badge], 216, preview);
     expect(
@@ -148,24 +148,18 @@ test("Windows Composition draws the working conversation, controls and requireme
       if (toggle.getAttribute("aria-checked") === "true") toggle.click();
     });
     await expect(page.locator("html")).toHaveAttribute("data-window-material", "none");
-    samples.walkingAnt = await sampleWalkingAnt({ app, page, probe, info, native: nativeSymbols });
-    samples.coveredAnt = await sampleOccludedGlyph({ app, page, probe }, ".thinking-spinner.ant-mark");
+    samples.gravity = await sampleGravity({ app, page, probe, info, native: nativeSymbols });
+    samples.coveredGravity = await sampleOccludedGlyph({ app, page, probe }, "formicand-thinking");
 
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(ant).not.toHaveAttribute("data-native-motion", /.+/);
-    await expect(ant.locator(".ant-frames")).toHaveCSS("animation-name", "none");
-    [samples.reducedAnt] = await sampleScreen(
-      app,
-      page,
-      probe,
-      [".thinking-spinner.ant-mark"],
-      6,
-      undefined,
-      { settle: true }
-    );
-    expect(samples.reducedAnt.frames.every((frame) => frame.ink > 0 && frame.maxDelta === 0)).toBe(true);
+    await expect(mark).not.toHaveAttribute("data-native-motion", /.+/);
+    await expect.poll(() => mark.evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0);
+    [samples.reducedGravity] = await sampleScreen(app, page, probe, ["formicand-thinking"], 6, undefined, {
+      settle: true
+    });
+    expect(samples.reducedGravity.frames.every((frame) => frame.ink > 0 && frame.maxDelta === 0)).toBe(true);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    if (nativeSymbols) await expect(ant).toHaveAttribute("data-native-motion", "ant");
+    if (nativeSymbols) await expect(mark).toHaveAttribute("data-native-motion", "gravity");
     samples.rendererScale = await page.evaluate(() => window.devicePixelRatio);
     expect(samples.rendererScale).toBeCloseTo(Number(process.env.FORMICAND_MOTION_TEST_SCALE || 1.25), 2);
     // Match the short color reference on the same settled window material as CSS.
@@ -188,7 +182,7 @@ test("Windows Composition draws the working conversation, controls and requireme
     })();
     try {
       await expect(realRing).not.toHaveAttribute("data-native-motion", /.+/);
-      samples.cssAnt = await sampleWalkingAnt({ app, page, probe, info, native: false });
+      samples.webGravity = await sampleGravity({ app, page, probe, info, native: false });
       [samples.cssConversation] = await sampleScreen(
         app,
         page,
@@ -384,8 +378,8 @@ test("Windows Composition draws the working conversation, controls and requireme
           .createRequire(path.join(root, "package.json"));
         const motion = require("./dist/desktop/motion.node");
         const handle = BrowserWindow.getAllWindows()[0].getNativeWindowHandle();
-        const atlas = path.join(root, "web/assets/brand/working-ant-20fps.png");
-        const missing = path.join(root, "missing-ant.png");
+        const atlas = path.join(root, "web/assets/brand/gravity.png");
+        const missing = path.join(root, "missing-gravity.png");
         const ring = {
           id: 1,
           kind: "ring",
@@ -399,7 +393,10 @@ test("Windows Composition draws the working conversation, controls and requireme
           accent: 0,
           top: false
         };
-        const scene = JSON.stringify([ring, { ...ring, id: 2, x: 20, kind: "ant", size: 14 }]);
+        const scene = JSON.stringify([
+          ring,
+          { ...ring, id: 2, x: 20, kind: "gravity", size: 14, variant: "skim", dark: false }
+        ]);
         motion.release(handle);
         try {
           const first = motion.update(handle, scene, missing, true);
@@ -415,7 +412,7 @@ test("Windows Composition draws the working conversation, controls and requireme
       expect(
         replies,
         "release the atlas at task end, keep it during scrolling, and isolate decode failures"
-      ).toEqual(["ant", true, true, "ant"]);
+      ).toEqual(["gravity", true, true, "gravity"]);
     }
   } finally {
     release();

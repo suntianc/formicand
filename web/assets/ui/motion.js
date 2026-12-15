@@ -1,7 +1,8 @@
+import { installThinkingMarks } from "./thinking-mark.js";
 import { installNativeMotion } from "./native-motion.js";
 
 /** Shared playback for the browser and Electron renderer. */
-let nativeSymbol;
+let nativeMotion;
 const activeTransitions = new Set();
 const STILL = Object.freeze({ finished: Promise.resolve(), cancel() {} });
 
@@ -45,7 +46,9 @@ export function installMotion() {
     (entries) => {
       for (const { target, intersectionRatio } of entries) {
         const visible = intersectionRatio > 0;
-        if (target.localName === "formicand-spinner") {
+        if (target.localName === "formicand-thinking") {
+          if (target.isConnected) target.setVisible(visible);
+        } else if (target.localName === "formicand-spinner") {
           if (target.isConnected) target.toggleAttribute("data-in-viewport", visible);
         } else {
           const group = loops.get(target);
@@ -79,7 +82,7 @@ export function installMotion() {
     if (!element || element.localName === "formicand-spinner") return;
     // A loop that moves in and out of its own clip (a light sweeping a line)
     // is seen while its host is; judged alone it would pause once clipped.
-    const host = element.closest(".ant-mark, [data-loop-host]") || element;
+    const host = element.closest("[data-loop-host]") || element;
     let group = loops.get(host);
     if (!group) {
       group = { visible: false, animations: new Set() };
@@ -118,11 +121,12 @@ export function installMotion() {
       for (const animation of group.animations) syncLoop(animation, group.visible);
     }
   };
-  nativeSymbol = installNativeMotion(
+  nativeMotion = installNativeMotion(
     window.formicandDesktop?.motion,
     reducedMotion,
     onMotionPreferenceChange
   );
+  installThinkingMarks({ viewport, reducedMotion, onMotionPreferenceChange, motionDuration, nativeMotion });
   syncPage();
   document.addEventListener("visibilitychange", syncPage);
   onMotionPreferenceChange((reduce) => {
@@ -163,7 +167,7 @@ export function playMotion(node, name, { frames, fill, order = 0, distance = 1 }
   const circleCheck =
     name === "checked" && globalThis.window?.formicandDesktop?.motion?.kinds?.includes("checked-circle");
   const glyph =
-    nativeSymbol &&
+    nativeMotion &&
     !frames &&
     (name === "copied" || name === "checked") &&
     node.matches("svg.ui-icon") &&
@@ -176,7 +180,7 @@ export function playMotion(node, name, { frames, fill, order = 0, distance = 1 }
     fill: fill ?? effect.fill ?? "none"
   });
   if (glyph)
-    nativeSymbol(animation, glyph.getAttribute("href") === "#i-circle-check" ? "checked-circle" : name);
+    nativeMotion(animation, glyph.getAttribute("href") === "#i-circle-check" ? "checked-circle" : name);
   activeTransitions.add(animation);
   const release = () => activeTransitions.delete(animation);
   animation.finished.then(release, release);

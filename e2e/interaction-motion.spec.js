@@ -122,18 +122,20 @@ test("reduced motion keeps every interaction still", async ({ page }) => {
   }
 });
 
-test("looping CSS effects sleep offscreen and the app motion setting overrides the OS", async ({ page }) => {
+test("looping effects sleep offscreen and the app motion setting overrides the OS", async ({ page }) => {
   const dashboard = await startConfiguredDashboard();
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(dashboard.base);
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
+      const { thinkingMark } = await import("/assets/ui/thinking-mark.js");
       window.formicandPreferences.setMotion("off");
       const host = document.createElement("div");
       host.id = "motion-probe";
       host.style.cssText = "position:fixed;top:0;left:0;width:100px;height:50px;overflow:auto";
       host.innerHTML =
-        '<div class="ant-mark thinking-spinner"><span class="ant-frames"></span></div><div class="app-dialog"><div class="dialog-actions"><button aria-busy="true">保存</button></div></div><div style="height:300px"></div>';
+        thinkingMark("test") +
+        '<div class="app-dialog"><div class="dialog-actions"><button aria-busy="true">保存</button></div></div><div style="height:300px"></div>';
       document.body.append(host);
     });
     const host = page.locator("#motion-probe");
@@ -141,15 +143,23 @@ test("looping CSS effects sleep offscreen and the app motion setting overrides t
       host.evaluate((node) =>
         node
           .getAnimations({ subtree: true })
-          .filter((a) => ["ant-frames", "ui-spin"].includes(a.animationName))
+          .filter((a) => a.effect.target.closest("formicand-thinking") || a.animationName === "ui-spin")
           .map((a) => a.playState)
           .sort()
       );
-    await expect.poll(states).toEqual(["running", "running"]);
+    await expect.poll(states).toEqual(Array(4).fill("running"));
     await host.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
-    await expect.poll(states).toEqual(["paused", "paused"]);
+    await expect.poll(states).toEqual(Array(4).fill("paused"));
+    // Changing the preference while the row is clipped also releases its tracks.
+    await page.evaluate(() => window.formicandPreferences.setMotion("on"));
+    await expect.poll(states).toEqual([]);
+    await page.evaluate(() => window.formicandPreferences.setMotion("off"));
+    await host.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await expect.poll(states).toEqual(Array(4).fill("running"));
     const detached = await host.evaluate(async (node) => {
       const effects = node.getAnimations({ subtree: true });
       node.remove();
@@ -158,14 +168,50 @@ test("looping CSS effects sleep offscreen and the app motion setting overrides t
       document.body.append(node);
       return states;
     });
-    expect(detached).toEqual(["idle", "idle"]);
+    expect(detached).toEqual(Array(4).fill("idle"));
     await host.evaluate((node) => {
       node.scrollTop = 0;
     });
-    await expect.poll(states).toEqual(["running", "running"]);
+    await expect.poll(states).toEqual(Array(4).fill("running"));
     await page.evaluate(() => window.formicandPreferences.setMotion("on"));
     await expect.poll(states).toEqual([]);
   } finally {
     await dashboard.stop();
   }
+});
+
+test.describe("local thinking motion", () => {
+  test.use({ timezoneId: "Asia/Kathmandu" });
+  test("a wait follows the viewer's clock across all three boundaries and midnight", async ({ page }) => {
+    const dashboard = await startConfiguredDashboard();
+    try {
+      const instant = (day, time) => new Date(`2026-12-${day}T${time}+05:45`);
+      await page.clock.install({ time: instant(15, "04:59:00") });
+      await page.goto(dashboard.base);
+      await page.evaluate(async () => {
+        const { thinkingMark } = await import("/assets/ui/thinking-mark.js");
+        const pair = document.createElement("div");
+        pair.id = "local-day-probe";
+        pair.style.cssText = "position:fixed;top:10px;left:10px;display:flex";
+        pair.innerHTML = thinkingMark("main") + thinkingMark("queen");
+        document.body.append(pair);
+      });
+      const pair = page.locator("#local-day-probe");
+      const periods = () =>
+        pair.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => a.effect.getTiming().duration));
+      const advance = async (day, time, duration) => {
+        await page.clock.fastForward(instant(day, time).getTime() - (await page.evaluate(() => Date.now())));
+        await expect.poll(periods).toEqual(Array(6).fill(duration));
+      };
+      await expect.poll(periods).toEqual(Array(6).fill(2110));
+      await advance(15, "05:00:00", 1570);
+      await advance(15, "12:00:00", 1810);
+      await advance(15, "18:00:00", 2110);
+      await advance(16, "00:00:00", 2110);
+      await advance(16, "05:00:00", 1570);
+      await pair.evaluate((el) => el.remove());
+    } finally {
+      await dashboard.stop();
+    }
+  });
 });

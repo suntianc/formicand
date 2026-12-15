@@ -3,6 +3,7 @@
 #include <cmath>
 #include <node_api.h>
 #include <string>
+#include "gravity-paths.h"
 
 @interface FormicandMotionView : NSView
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, CALayer *> *items;
@@ -76,7 +77,50 @@ static CAShapeLayer *arc(CGRect bounds, CGFloat radius, CGFloat stroke,
   return layer;
 }
 
-static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *strip) {
+// Share a single 64 x 16 texture. Each sphere follows a projected path in
+// the same 14pt coordinate system as the page, with AppKit's y axis flipped.
+static void gravityLayers(CALayer *parent, NSDictionary *item, NSImage *atlas) {
+  NSString *variant = item[@"variant"];
+  const auto &path = [variant isEqual:@"skip"] ? gravity::skip
+                     : [variant isEqual:@"chase"] ? gravity::chase
+                                                  : gravity::skim;
+  CGFloat unit = CGRectGetWidth(parent.bounds) / 14;
+  CGImageRef image = [atlas CGImageForProposedRect:nil context:nil hints:nil];
+  CFTimeInterval start = CACurrentMediaTime() -
+                         [item[@"duration"] doubleValue] * [item[@"phase"] doubleValue];
+  for (int index : {1, 0, 2}) {
+    CALayer *ball = [CALayer layer];
+    ball.bounds = CGRectMake(0, 0, 8 * unit, 8 * unit);
+    ball.contents = (__bridge id)image;
+    int tile = index == 0 && [item[@"dark"] boolValue] ? 3 : index;
+    ball.contentsRect = CGRectMake(tile * .25, 0, .25, 1);
+    [parent addSublayer:ball];
+    NSMutableArray *positions = [NSMutableArray array];
+    NSMutableArray *widths = [NSMutableArray array];
+    NSMutableArray *heights = [NSMutableArray array];
+    for (const auto &point : path[index]) {
+      NSPoint center = NSMakePoint(point.x * unit / 1000, (14 - point.y / 1000.0) * unit);
+      [positions addObject:[NSValue valueWithPoint:center]];
+      [widths addObject:@(point.width / 8000.0)];
+      [heights addObject:@(point.height / 8000.0)];
+    }
+    NSDictionary *tracks = @{@"position": positions, @"transform.scale.x": widths,
+                             @"transform.scale.y": heights};
+    for (NSString *key in tracks) {
+      CAKeyframeAnimation *motion = [CAKeyframeAnimation animationWithKeyPath:key];
+      motion.values = tracks[key];
+      motion.duration = [item[@"duration"] doubleValue];
+      motion.repeatCount = HUGE_VALF;
+      // At 14pt even the fastest pass advances about one point in 1/30s.
+      // Let Core Animation align with faster nearby effects or a zoomed page.
+      motion.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, unit > 1 ? 60 : 30);
+      motion.beginTime = [ball convertTime:start fromLayer:nil];
+      [ball addAnimation:motion forKey:key];
+    }
+  }
+}
+
+static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *atlas) {
   CGFloat size = [item[@"size"] doubleValue],
           stroke = [item[@"stroke"] doubleValue];
   CALayer *layer = [CALayer layer];
@@ -151,29 +195,8 @@ static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *strip) {
     group.beginTime = [layer convertTime:CACurrentMediaTime() fromLayer:nil] -
                       group.duration * [item[@"phase"] doubleValue];
     [layer addAnimation:group forKey:@"check"];
-  } else if ([kind isEqual:@"ant"]) {
-    // The stationary feelers stay in the DOM. Move the alpha mask by whole
-    // frames.
-    layer.backgroundColor = ink.CGColor;
-    CALayer *mask = [CALayer layer];
-    mask.frame = layer.bounds;
-    mask.contents =
-        (__bridge id)[strip CGImageForProposedRect:nil context:nil hints:nil];
-    mask.contentsRect = CGRectMake(0, 0, 1.0 / 24, 1);
-    layer.mask = mask;
-    CAKeyframeAnimation *frames =
-        [CAKeyframeAnimation animationWithKeyPath:@"contentsRect"];
-    NSMutableArray *values = [NSMutableArray array];
-    NSMutableArray *times = [NSMutableArray array];
-    for (int i = 0; i <= 24; i++) {
-      [values addObject:[NSValue valueWithRect:NSMakeRect((i % 24) / 24.0, 0,
-                                                          1.0 / 24, 1)]];
-      [times addObject:@(i / 24.0)];
-    }
-    frames.values = values;
-    frames.keyTimes = times;
-    frames.calculationMode = kCAAnimationDiscrete;
-    animate(mask, @"frames", frames, item);
+  } else if ([kind isEqual:@"gravity"]) {
+    gravityLayers(layer, item, atlas);
   } else if ([kind isEqual:@"head"]) {
     layer.backgroundColor = ink.CGColor;
     layer.cornerRadius = size / 2;
@@ -189,8 +212,6 @@ static CALayer *drawing(NSDictionary *item, CGFloat scale, NSImage *strip) {
 static void retime(CALayer *layer, double phase) {
   NSMutableArray *layers = [NSMutableArray arrayWithObject:layer];
   [layers addObjectsFromArray:layer.sublayers ?: @[]];
-  if (layer.mask)
-    [layers addObject:layer.mask];
   for (CALayer *part in layers)
     for (NSString *key in part.animationKeys ?: @[]) {
       CAAnimation *animation = [[part animationForKey:key] copy];
@@ -215,11 +236,11 @@ static NSString *stringArg(napi_env env, napi_value value, size_t limit) {
 }
 
 static napi_value update(napi_env env, napi_callback_info info) {
-  size_t argc = 3, length = 0;
-  napi_value args[3], result;
+  size_t argc = 4, length = 0;
+  napi_value args[4], result;
   void *bytes = nullptr;
   napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-  if (argc != 3 || !NSThread.isMainThread ||
+  if (argc < 3 || !NSThread.isMainThread ||
       napi_get_buffer_info(env, args[0], &bytes, &length) != napi_ok ||
       length != sizeof(void *)) {
     napi_throw_type_error(
@@ -233,23 +254,47 @@ static napi_value update(napi_env env, napi_callback_info info) {
                                                           options:0
                                                             error:nil]
                         : nil;
-  static NSImage *strip;
-  if (!strip)
-    strip =
-        [[NSImage alloc] initWithContentsOfFile:stringArg(env, args[2], 16384)];
-  bool ok = root.window && [scene isKindOfClass:NSArray.class] && strip;
+  bool retainAtlas = false, missingAtlas = false;
+  if (argc == 4)
+    napi_get_value_bool(env, args[3], &retainAtlas);
+  static NSImage *atlas;
+  bool ok = root.window && [scene isKindOfClass:NSArray.class];
   if (ok) {
+    for (NSDictionary *item in scene) {
+      if (![item[@"kind"] isEqual:@"gravity"]) continue;
+      if (!atlas) {
+        NSImage *image =
+            [[NSImage alloc] initWithContentsOfFile:stringArg(env, args[2], 16384)];
+        CGImageRef pixels =
+            [image CGImageForProposedRect:nil context:nil hints:nil];
+        if (pixels && CGImageGetWidth(pixels) == 64 && CGImageGetHeight(pixels) == 16)
+          atlas = image;
+      }
+      missingAtlas = !atlas;
+      retainAtlas = !missingAtlas;
+      break;
+    }
+    if (!retainAtlas)
+      atlas = nil;
     FormicandMotionView *view = nil;
     for (NSView *child in root.subviews)
       if ([child isKindOfClass:FormicandMotionView.class]) {
         view = (FormicandMotionView *)child;
         break;
       }
-    // An empty scene hides the layers instead of dropping them: scrolling hands
-    // drawings to the page and back many times, and the same drawing comes back
-    // with its layer and phase. Drawings left out of the next scene go then.
+    // Preserve layers during a scroll handoff. At the end of a wait release
+    // the sprite layers, even if the scene had already been hidden.
     BOOL resumed = view.hidden && scene.count;
     view.hidden = !scene.count;
+    if (!scene.count && !retainAtlas) {
+      for (NSNumber *key in view.appearances.allKeys) {
+        if (![view.appearances[key].firstObject isEqual:@"gravity"])
+          continue;
+        [view.items[key] removeFromSuperlayer];
+        [view.items removeObjectForKey:key];
+        [view.appearances removeObjectForKey:key];
+      }
+    }
     if (scene.count) {
       if (!view) {
         view = [[FormicandMotionView alloc] initWithFrame:root.bounds];
@@ -270,17 +315,19 @@ static napi_value update(napi_env env, napi_callback_info info) {
       NSMutableSet *stale = [NSMutableSet setWithArray:view.items.allKeys];
       CGFloat scale = root.window.backingScaleFactor;
       for (NSDictionary *item in scene) {
+        if (missingAtlas && [item[@"kind"] isEqual:@"gravity"])
+          continue;
         NSNumber *key = item[@"id"];
         [stale removeObject:key];
         NSArray *appearance = @[
           item[@"kind"], item[@"size"], item[@"stroke"], item[@"duration"],
           item[@"height"] ?: item[@"size"], item[@"color"], item[@"accent"],
-          item[@"top"], @(scale)
+          item[@"top"], @(scale), item[@"variant"] ?: @"", item[@"dark"] ?: @NO
         ];
         CALayer *layer = view.items[key];
         if (![appearance isEqual:view.appearances[key]]) {
           [layer removeFromSuperlayer];
-          layer = drawing(item, scale, strip);
+          layer = drawing(item, scale, atlas);
           view.appearances[key] = appearance;
           view.items[key] = layer;
           [view.layer addSublayer:layer];
@@ -300,7 +347,10 @@ static napi_value update(napi_env env, napi_callback_info info) {
       [CATransaction commit];
     }
   }
-  napi_get_boolean(env, ok, &result);
+  if (missingAtlas)
+    napi_create_string_utf8(env, "gravity", NAPI_AUTO_LENGTH, &result);
+  else
+    napi_get_boolean(env, ok, &result);
   return result;
 }
 

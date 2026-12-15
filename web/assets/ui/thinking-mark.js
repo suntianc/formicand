@@ -1,15 +1,119 @@
-/** Static feelers and a theme-colored strip of 24 walking frames. */
-const FEELERS =
-  '<g transform="translate(2.545 2.545)">' +
-  '<circle class="ant-feeler" cx="76.7366" cy="26.9299" r="5.155"/>' +
-  '<circle class="ant-feeler" cx="26.9299" cy="76.7366" r="5.155"/>' +
-  '<path class="ant-feeler" transform="translate(48.4495 28.7755)" d="M-.389 3.049l20.337-4.723 .777 3.348-20.336 4.722z"/>' +
-  '<path class="ant-feeler" transform="translate(65.4404 33.3486)" d="M7.607 1.061l-6.256 7.967-2.702-2.123 6.255-7.966z"/>' +
-  '<path class="ant-feeler" transform="translate(33.3486 65.4404)" d="M9.028 1.351l-7.967 6.256-2.122-2.703 7.966-6.255z"/>' +
-  '<path class="ant-feeler" transform="translate(35.0664 77.3704)" d="M.133-1.713l22.754 1.773-.267 3.426-22.753-1.773z"/>' +
-  "</g>";
+import { escapeHtml } from "./html.js";
+import { gravityByPeriod, gravityFrames } from "./gravity.js";
+import { localDay, nextPeriodDelay } from "./local-day.js";
 
-/** The mark: its SVG feelers and the three moving parts; the caller's element sizes it. */
-export const antMarkSvg =
-  `<svg class="ant-mark-svg" viewBox="16 16 96 96" aria-hidden="true" focusable="false">${FEELERS}</svg>` +
-  '<span class="ant-frames"></span>';
+export function thinkingMark(key) {
+  return `<formicand-thinking class="thinking-spinner" data-thinking-key="${escapeHtml(key)}" aria-hidden="true"><i class="gravity-ink"></i><i class="gravity-pearl"></i><i class="gravity-orange"></i></formicand-thinking>`;
+}
+
+// Each sprite is 8px wide and scales about its center. Sample only on a
+// change of motion. The browser compositor handles all intermediate frames.
+function tracks(variant) {
+  const frames = gravityFrames(variant);
+  return [0, 1, 2].map((i) =>
+    frames.map((frame) => {
+      const [x, y, w, h] = frame[i];
+      return { transform: `translate(${x - 4}px, ${y - 4}px) scale(${w / 8}, ${h / 8})` };
+    })
+  );
+}
+
+export function installThinkingMarks({
+  viewport,
+  reducedMotion,
+  onMotionPreferenceChange,
+  motionDuration,
+  nativeMotion
+}) {
+  const mounted = new Set();
+  let timer, current, keyframes;
+
+  function sync() {
+    clearTimeout(timer);
+    const reduce = reducedMotion();
+    const visible = [];
+    for (const mark of mounted) {
+      if (reduce) mark.stop();
+      else if (document.hidden || !mark.inViewport) mark.pause();
+      else visible.push(mark);
+    }
+    if (!visible.length) {
+      current = keyframes = undefined;
+      return;
+    }
+    const now = new Date();
+    const { period, until } = localDay(now);
+    const variant = gravityByPeriod[period];
+    if (current !== variant && visible.some((mark) => mark.variant !== variant)) {
+      current = variant;
+      keyframes = tracks(variant);
+    }
+    for (const mark of visible) mark.play(variant);
+    timer = setTimeout(sync, nextPeriodDelay(now, until));
+  }
+
+  customElements.define(
+    "formicand-thinking",
+    class extends HTMLElement {
+      motions = [];
+
+      connectedCallback() {
+        mounted.add(this);
+        viewport.observe(this);
+      }
+
+      connectedMoveCallback() {
+        // Keep the same clock when a keyed row moves.
+      }
+
+      disconnectedCallback() {
+        viewport.unobserve(this);
+        mounted.delete(this);
+        this.inViewport = false;
+        this.stop();
+        sync();
+      }
+
+      setVisible(show) {
+        this.inViewport = show;
+        sync();
+      }
+
+      play(variant) {
+        if (this.variant === variant) {
+          if (!this.hasAttribute("data-native-motion")) {
+            for (const motion of this.motions) if (motion.playState === "paused") motion.play();
+          }
+          return;
+        }
+        this.stop();
+        this.variant = variant;
+        const duration = motionDuration("--motion-gravity-" + variant, 1810);
+        this.motions = keyframes.map((frames, index) =>
+          this.children[index].animate(frames, {
+            id: index === 0 ? "gravity" : "",
+            duration,
+            iterations: Infinity
+          })
+        );
+        // One candidate represents all three layers for clipping and handoff.
+        nativeMotion?.(this.motions[0]);
+      }
+
+      pause() {
+        for (const motion of this.motions) motion.pause();
+      }
+
+      stop() {
+        for (const motion of this.motions) motion.cancel();
+        this.motions = [];
+        this.variant = undefined;
+      }
+    }
+  );
+  window.addEventListener("focus", sync);
+  window.addEventListener("pageshow", sync);
+  document.addEventListener("resume", sync);
+  document.addEventListener("visibilitychange", sync);
+  onMotionPreferenceChange(sync);
+}

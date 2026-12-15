@@ -83,7 +83,7 @@ test("returned async tools retain real work status through progress, callbacks a
     expect(second.top).toBeGreaterThanOrEqual(first.bottom - 0.5);
     expect(second.left).toBe(first.left);
     await expect(agent.locator(".subagent-status")).toHaveText("运行中");
-    await expect(agent.locator(".ant-mark")).toHaveCount(0);
+    await expect(agent.locator("formicand-thinking")).toHaveCount(0);
     await expect(agent.locator(".tool-status-dot")).toHaveCount(1);
     await expect(agent.locator("summary")).toHaveCount(0);
     for (const summary of await page.locator(".process-segment > summary").all()) await summary.click();

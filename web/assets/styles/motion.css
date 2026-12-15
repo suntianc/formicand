@@ -193,7 +193,7 @@
 }
 /* Keep each layout box and hit target while its drawing plays in the desktop compositor. */
 formicand-spinner[data-native-motion]::before,
-[data-native-motion="ant"] > .ant-frames,
+formicand-thinking[data-native-motion="gravity"] > i,
 [data-native-motion="head"]::before,
 [data-native-motion="loader"] > svg,
 :is([data-native-motion="checked"], [data-native-motion="copied"], [data-native-motion="checked-circle"])
@@ -338,19 +338,8 @@ formicand-spinner.action-spinner {
     transform: scale(1.12);
   }
 }
-html[data-theme] :is(.thinking-spinner, .workflow-progress-spinner).ant-mark {
+formicand-thinking.thinking-spinner {
   animation: none;
-}
-.ant-mark > .ant-frames {
-  animation: ant-frames var(--motion-ant) steps(24, end) infinite;
-}
-@keyframes ant-frames {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-100%);
-  }
 }
 
 .shimmer-text {

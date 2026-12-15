@@ -8,7 +8,7 @@ import { stopNativeBackend } from "../test/native-backend-fixture.mjs";
 import { modelProtocolFixture } from "../test/model-protocol-fixture.mjs";
 import { addProviderThroughUi, leaveSettings, setupDialog } from "./model-provider-ui.js";
 
-test("running conversation plays the ring and working ant in the desktop window and releases them when covered", async () => {
+test("running conversation plays the ring and thinking mark in the desktop window and releases them when covered", async () => {
   test.skip(process.platform !== "darwin", "Core Animation requires macOS");
   test.setTimeout(120000);
   const bundle = process.env.FORMICAND_DESKTOP_APP;
@@ -77,10 +77,11 @@ test("running conversation plays the ring and working ant in the desktop window 
     await page.locator("#composer-input").fill("运行测试");
     await page.locator("#send-button").click();
     const ring = page.locator("formicand-spinner.conversation-activity").first();
-    const ant = page.locator(".thinking-spinner.ant-mark").last();
+    const mark = page.locator("formicand-thinking").last();
     await expect(ring).toHaveAttribute("data-native-motion", "ring");
-    await expect(ant).toHaveAttribute("data-native-motion", "ant");
-    expect(await ant.locator(".ant-frames").evaluate((e) => e.getAnimations()[0].playState)).toBe("paused");
+    await expect(mark).toHaveAttribute("data-native-motion", "gravity");
+    const states = () => mark.evaluate((e) => e.getAnimations({ subtree: true }).map((a) => a.playState));
+    await expect.poll(states).toEqual(Array(3).fill("paused"));
     const presentation = () =>
       app.evaluate(({ BrowserWindow }, path) => {
         const inspect = process.getBuiltinModule("module").createRequire(path)(path);
@@ -91,12 +92,23 @@ test("running conversation plays the ring and working ant in the desktop window 
     await expect(shimmer).not.toHaveAttribute("data-native-motion", /.+/);
     const before = await presentation();
     const ringLayer = before.find((layer) => layer.spin);
-    const antLayer = before.find((layer) => layer.sprite);
+    const presentedMark = async () => (await presentation()).find((layer) => layer.balls.length === 3);
+    await expect.poll(presentedMark).toBeDefined();
+    const markLayer = await presentedMark();
+    const markBox = await mark.boundingBox();
+    expect(Math.abs(markLayer.x - markBox.x)).toBeLessThan(1);
+    expect(Math.abs(markLayer.y - markBox.y)).toBeLessThan(1);
+    expect(markLayer.size).toBe(14);
+    const dark = (await page.locator("html").getAttribute("data-theme")) === "dark";
+    expect(markLayer.balls.map((ball) => ball.tile)).toEqual([1, dark ? 3 : 0, 2]);
+    for (const ball of markLayer.balls) {
+      expect(Math.min(ball.w, ball.h)).toBeGreaterThan(2);
+      expect(Math.max(ball.w, ball.h)).toBeLessThan(8);
+    }
 
     const box = await ring.boundingBox();
     expect(Math.abs(ringLayer.x - box.x)).toBeLessThan(1);
     expect(Math.abs(ringLayer.y - box.y)).toBeLessThan(1);
-    expect(antLayer.hasImage).toBe(true);
     await expect
       .poll(async () =>
         (await presentation()).some((layer) => layer.spin && Math.abs(layer.angle - ringLayer.angle) > 0.3)
@@ -104,20 +116,46 @@ test("running conversation plays the ring and working ant in the desktop window 
       .toBe(true);
     await expect
       .poll(async () =>
-        (await presentation()).some((layer) => layer.sprite && layer.frame !== antLayer.frame)
+        (await presentedMark())?.balls.every((b, i) => {
+          const start = markLayer.balls[i];
+          return Math.hypot(b.x - start.x, b.y - start.y) > 0.1;
+        })
       )
       .toBe(true);
+    // Travel while the same model request is waiting. Changing just the
+    // renderer zone must replace all three native tracks on focus.
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      for (const [hour, period] of [
+        [8, 1.57],
+        [14, 1.81],
+        [21, 2.11]
+      ]) {
+        const offset = ((hour - new Date().getUTCHours() + 36) % 24) - 12;
+        const timezoneId = offset ? `Etc/GMT${offset < 0 ? "+" : "-"}${Math.abs(offset)}` : "UTC";
+        await cdp.send("Emulation.setTimezoneOverride", { timezoneId });
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect
+          .poll(async () => (await presentedMark())?.balls.map((ball) => ball.period))
+          .toEqual(Array(3).fill(period));
+        await expect.poll(states).toEqual(Array(3).fill("paused"));
+      }
+    } finally {
+      await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+      await cdp.detach();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    }
     // A taller composer moves the fade over the drawing. Only the page can mask it.
-    await ant.evaluate((host) => {
+    await mark.evaluate((host) => {
       const edge = host.closest(".chat-scroll").getBoundingClientRect().bottom;
       host.style.top = `${edge - host.getBoundingClientRect().bottom - 38}px`;
     });
     const composer = page.locator("#conversation + .composer-wrap");
     await composer.evaluate((node) => node.style.setProperty("margin-top", "22px"));
-    await expect(ant).not.toHaveAttribute("data-native-motion", "ant");
+    await expect(mark).not.toHaveAttribute("data-native-motion", "gravity");
     await composer.evaluate((node) => node.style.removeProperty("margin-top"));
-    await expect(ant).toHaveAttribute("data-native-motion", "ant");
-    await ant.evaluate((host) => host.style.removeProperty("top"));
+    await expect(mark).toHaveAttribute("data-native-motion", "gravity");
+    await mark.evaluate((host) => host.style.removeProperty("top"));
     await ring.evaluate((host) => {
       const rect = host.getBoundingClientRect();
       const strip = document.createElement("div");
@@ -137,13 +175,17 @@ test("running conversation plays the ring and working ant in the desktop window 
       cover.showModal();
     });
     await expect(ring).not.toHaveAttribute("data-native-motion", "ring");
-    await expect(ant).not.toHaveAttribute("data-native-motion", "ant");
+    await expect(mark).not.toHaveAttribute("data-native-motion", "gravity");
     await page.locator("#motion-test-cover").evaluate((e) => e.remove());
     await expect(ring).toHaveAttribute("data-native-motion", "ring");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(ring).not.toHaveAttribute("data-native-motion", "ring");
+    await expect(mark).not.toHaveAttribute("data-native-motion", "gravity");
+    await expect.poll(states).toEqual([]);
+    await expect.poll(presentedMark).toBeUndefined();
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await expect(ring).toHaveAttribute("data-native-motion", "ring");
+    await expect(mark).toHaveAttribute("data-native-motion", "gravity");
     // A wheel hands the ring to the page at once; the hidden layer comes back after.
     await page.mouse.move(box.x + 100, box.y);
     await page.mouse.wheel(0, 40);

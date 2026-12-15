@@ -1,20 +1,20 @@
 #pragma once
+#include "gravity-paths.h"
 
 #include <d3d11.h>
+#include <iterator>
 #include <wincodec.h>
 #include <windows.ui.composition.interop.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.UI.Composition.h>
 #include <vector>
 
-namespace ant {
+namespace gravity {
 using namespace winrt;
 using namespace Windows::UI::Composition;
 namespace interop = ABI::Windows::UI::Composition;
-constexpr unsigned frameCount = 24;
-
-// Upload the bundled alpha mask once. WARP is used only for this upload;
-// Windows Composition scales, tints and plays the strip for every instance.
+// Upload four 16px tiles once (ink, pearl, orange and dark-theme ink).
+// WARP is used only for the upload, never for animation.
 inline CompositionDrawingSurface load(const Compositor& compositor, const std::wstring& file) {
   const auto wic = create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
   com_ptr<IWICBitmapDecoder> decoder;
@@ -24,7 +24,7 @@ inline CompositionDrawingSurface load(const Compositor& compositor, const std::w
   check_hresult(decoder->GetFrame(0, frame.put()));
   UINT width, height;
   check_hresult(frame->GetSize(&width, &height));
-  if (!height || height > 256 || width != frameCount * height) throw hresult_invalid_argument();
+  if (height != 16 || width != 64) throw hresult_invalid_argument();
   com_ptr<IWICFormatConverter> converter;
   check_hresult(wic->CreateFormatConverter(converter.put()));
   check_hresult(converter->Initialize(frame.get(), GUID_WICPixelFormat32bppPBGRA,
@@ -54,31 +54,47 @@ inline CompositionDrawingSurface load(const Compositor& compositor, const std::w
 }
 
 inline Visual draw(const Compositor& compositor, const CompositionDrawingSurface& atlas,
-                   float size, Windows::UI::Color color, double duration, float phase) {
-  auto frame = compositor.CreateContainerVisual();
-  frame.Size({size, size});
-  frame.Clip(compositor.CreateInsetClip());
+                   float size, const hstring& variant, bool dark, double duration, float phase) {
+  const auto& path = variant == L"skip" ? skip : variant == L"chase" ? chase : skim;
+  const float unit = size / 14, side = unit * 8;
+  auto group = compositor.CreateContainerVisual();
+  group.Size({size, size});
   auto image = compositor.CreateSurfaceBrush(atlas);
   image.Stretch(CompositionStretch::Fill);
-  auto mask = compositor.CreateMaskBrush();
-  mask.Mask(image);
-  mask.Source(compositor.CreateColorBrush(color));
-  auto strip = compositor.CreateSpriteVisual();
-  strip.Size({frameCount * size, size});
-  strip.Brush(mask);
-  frame.Children().InsertAtTop(strip);
+  auto linear = compositor.CreateLinearEasingFunction();
 
-  auto hold = compositor.CreateStepEasingFunction(1);
-  hold.IsFinalStepSingleFrame(true);
-  auto frames = compositor.CreateScalarKeyFrameAnimation();
-  for (unsigned i = 0; i <= frameCount; ++i)
-    frames.InsertKeyFrame(float(i) / frameCount, -size * (i % frameCount), hold);
-  frames.Duration(Windows::Foundation::TimeSpan(std::llround(duration * 10000000)));
-  frames.IterationBehavior(AnimationIterationBehavior::Forever);
-  strip.StartAnimation(L"Offset.X", frames);
-  auto controller = strip.TryGetAnimationController(L"Offset.X");
-  if (!controller) throw hresult_error(E_UNEXPECTED);
-  controller.Progress(phase);
-  return frame;
+  for (int index : {1, 0, 2}) {
+    auto ball = compositor.CreateContainerVisual();
+    ball.Size({side, side});
+    ball.CenterPoint({side / 2, side / 2, 0});
+    ball.Clip(compositor.CreateInsetClip());
+    auto tile = compositor.CreateSpriteVisual();
+    tile.Brush(image);
+    tile.Size({side * 4, side});
+    tile.Offset({-side * (index == 0 && dark ? 3 : index), 0, 0});
+    ball.Children().InsertAtTop(tile);
+    group.Children().InsertAtTop(ball);
+
+    auto positions = compositor.CreateVector3KeyFrameAnimation();
+    auto scales = compositor.CreateVector3KeyFrameAnimation();
+    const auto& points = path[index];
+    for (size_t i = 0; i < std::size(points); ++i) {
+      float t = float(i) / float(std::size(points) - 1);
+      const auto& p = points[i];
+      positions.InsertKeyFrame(t, {(p.x / 1000.f - 4) * unit, (p.y / 1000.f - 4) * unit, 0}, linear);
+      scales.InsertKeyFrame(t, {p.width / 8000.f, p.height / 8000.f, 1}, linear);
+    }
+    auto start = [&](const hstring& key, const KeyFrameAnimation& animation) {
+      animation.Duration(Windows::Foundation::TimeSpan(std::llround(duration * 10000000)));
+      animation.IterationBehavior(AnimationIterationBehavior::Forever);
+      ball.StartAnimation(key, animation);
+      auto controller = ball.TryGetAnimationController(key);
+      if (!controller) throw hresult_error(E_UNEXPECTED);
+      controller.Progress(phase);
+    };
+    start(L"Offset", positions);
+    start(L"Scale", scales);
+  }
+  return group;
 }
-} // namespace ant
+} // namespace gravity

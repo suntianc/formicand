@@ -16,7 +16,7 @@
 #include <memory>
 #include <set>
 #include <string>
-#include "ant.h"
+#include "gravity.h"
 
 namespace {
 using namespace winrt;
@@ -26,7 +26,7 @@ using Windows::Data::Json::JsonObject;
 using Windows::UI::Composition::Desktop::DesktopWindowTarget;
 using DesktopInterop = ABI::Windows::UI::Composition::Desktop::ICompositorDesktopInterop;
 
-enum class Kind { Ring, Loader, Head, Ant, Copied, Checked, CheckedCircle };
+enum class Kind { Ring, Loader, Head, Gravity, Copied, Checked, CheckedCircle };
 
 struct Appearance {
   Kind kind;
@@ -34,6 +34,8 @@ struct Appearance {
   double duration;
   uint32_t color, accent;
   bool top;
+  hstring variant;
+  bool dark = false;
   bool operator==(const Appearance&) const = default;
 };
 
@@ -205,7 +207,7 @@ struct WindowScene {
   bool update(const JsonArray& items, const std::wstring& sprite, bool retainAtlas) {
     auto children = root.Children();
     std::set<int64_t> seen;
-    bool hasAnt = false, atlasAvailable = true;
+    bool hasGravity = false, atlasAvailable = true;
     for (const auto& entry : items) {
       auto item = entry.GetObject();
       auto name = item.GetNamedString(L"kind");
@@ -213,7 +215,7 @@ struct WindowScene {
       if (name == L"ring") kind = Kind::Ring;
       else if (name == L"loader") kind = Kind::Loader;
       else if (name == L"head") kind = Kind::Head;
-      else if (name == L"ant") kind = Kind::Ant;
+      else if (name == L"gravity") kind = Kind::Gravity;
       else if (name == L"copied") kind = Kind::Copied;
       else if (name == L"checked") kind = Kind::Checked;
       else if (name == L"checked-circle") kind = Kind::CheckedCircle;
@@ -224,18 +226,22 @@ struct WindowScene {
         uint32_t(item.GetNamedNumber(L"color")), uint32_t(item.GetNamedNumber(L"accent")),
         item.GetNamedBoolean(L"top")};
       auto id = int64_t(item.GetNamedNumber(L"id"));
-      if (kind == Kind::Ant) hasAnt = true;
+      if (kind == Kind::Gravity) {
+        hasGravity = true;
+        a.variant = item.GetNamedString(L"variant");
+        a.dark = item.GetNamedBoolean(L"dark");
+      }
       auto previous = drawings.find(id);
       if (previous == drawings.end() || previous->second.appearance != a) {
         const float phase = float(item.GetNamedNumber(L"phase"));
         Visual visual{nullptr};
-        if (kind == Kind::Ant) {
+        if (kind == Kind::Gravity) {
           if (!atlasAvailable) continue;
           try {
-            if (!atlas) atlas = ant::load(compositor, sprite);
-            visual = ant::draw(compositor, atlas, a.width, unpack(a.color), a.duration, phase);
+            if (!atlas) atlas = gravity::load(compositor, sprite);
+            visual = gravity::draw(compositor, atlas, a.width, a.variant, a.dark, a.duration, phase);
           } catch (const hresult_error&) {
-            // A missing image or unsupported upload device only returns the ant to the page.
+            // A missing image or unsupported upload device only returns the thinking mark to the page.
             atlasAvailable = false;
             continue;
           }
@@ -255,7 +261,7 @@ struct WindowScene {
         it = drawings.erase(it);
       }
     }
-    if ((!retainAtlas && !hasAnt) || !atlasAvailable) atlas = nullptr;
+    if ((!retainAtlas && !hasGravity) || !atlasAvailable) atlas = nullptr;
     return atlasAvailable;
   }
 };
@@ -324,7 +330,7 @@ napi_value call(napi_env env, napi_callback_info info, bool release) {
       if (argc == 4 && napi_get_value_bool(env, args[3], &retainAtlas) != napi_ok)
         throw hresult_invalid_argument();
       if (!host.update(hwnd, json, {reinterpret_cast<const wchar_t*>(path.data()), length}, retainAtlas)) {
-        napi_create_string_utf8(env, "ant", NAPI_AUTO_LENGTH, &result);
+        napi_create_string_utf8(env, "gravity", NAPI_AUTO_LENGTH, &result);
         return result;
       }
     }

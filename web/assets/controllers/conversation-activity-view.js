@@ -14,7 +14,7 @@ import { exchangeExecutionState } from "../conversation.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { icon } from "../ui/icons.js";
 import { executionElapsedMs, formatExecutionDuration } from "../execution-time.js";
-import { antMarkSvg } from "../ui/thinking-mark.js";
+import { thinkingMark } from "../ui/thinking-mark.js";
 import { completeMarkdown, hasOpenFence } from "../ui/stream-reveal.js";
 import { agentAvatar } from "../agent-names.js";
 
@@ -406,9 +406,9 @@ export function createConversationActivityView({
           const segmentOpen = Boolean(isActivityOpen(segmentKey));
           let summary;
           if (segmentLive) {
-            // Whatever Main is doing, the live row keeps the same ant and sweep;
+            // Whatever Main is doing, the live row keeps the same mark and sweep;
             // only the words say whether it is thinking or which call runs.
-            const spinner = `<span class="thinking-spinner ant-mark" data-thinking-key="${esc(`${segmentKey}:live`)}" aria-hidden="true">${antMarkSvg}</span>`;
+            const spinner = thinkingMark(`${segmentKey}:live`);
             const stateText =
               isLastSegment && retry
                 ? ui("正在恢复模型连接…")
@@ -567,9 +567,7 @@ export function createConversationActivityView({
       const label = turn.interrupted ? ui("思考已停止") : ui("思考中");
       const stateClass = turn.done ? "reasoning-state" : "reasoning-state shimmer-text";
       const sweepKey = turn.done ? "" : ` data-thinking-key="${esc(`${key}:label`)}"`;
-      const spinner = turn.done
-        ? ""
-        : `<span class="thinking-spinner ant-mark" data-thinking-key="${esc(key)}" aria-hidden="true">${antMarkSvg}</span>`;
+      const spinner = turn.done ? "" : thinkingMark(key);
       return `<div class="activity-step reasoning-step${turn.interrupted ? " is-interrupted" : ""}" data-view-key="${esc(key)}"><div class="activity-step-content"><div class="activity-step-head">${spinner}<strong class="${stateClass}"${sweepKey}>${esc(label)}</strong></div></div></div>`;
     }
     const stoppedHead = turn.interrupted
@@ -586,7 +584,7 @@ export function createConversationActivityView({
   // take: same place, mark and words, so nothing jumps when the thought arrives.
   // Between steps the same row waits at the end of the steps.
   function thinkingRow(key, label = ui("思考中"), announce = true) {
-    return `<div class="activity-step reasoning-step"><div class="activity-step-content"><div class="activity-step-head assistant-thinking"${announce ? ' role="status"' : ""}><span class="thinking-spinner ant-mark" data-thinking-key="${esc(`${key}:pending`)}" aria-hidden="true">${antMarkSvg}</span><strong class="reasoning-state shimmer-text" data-thinking-key="${esc(`${key}:pending-label`)}">${esc(label)}</strong></div></div></div>`;
+    return `<div class="activity-step reasoning-step"><div class="activity-step-content"><div class="activity-step-head assistant-thinking"${announce ? ' role="status"' : ""}>${thinkingMark(`${key}:pending`)}<strong class="reasoning-state shimmer-text" data-thinking-key="${esc(`${key}:pending-label`)}">${esc(label)}</strong></div></div></div>`;
   }
   function renderThinkingPlaceholder(key, label, announce) {
     return `<section class="live-workflow is-active"><div class="workflow-rail">${thinkingRow(key, label, announce)}</div></section>`;
@@ -633,7 +631,7 @@ export function createConversationActivityView({
           ...new Set([presentation.summary, resultContext].filter((value) => value && value !== subject))
         ].join(" · ");
     const sections = open ? presentation.detailSections || [] : [];
-    // The ant belongs to Main's own thinking, not to every call it makes.
+    // The mark belongs to Main's own thinking, not to every call it makes.
     const indicator = '<span class="tool-status-dot" aria-hidden="true"></span>';
     const body = open ? renderToolDetailsBody(sections, resolved.state, resolved.detailKey) : "";
     return `<div class="activity-step tool-step is-${statusClass}" data-view-key="${esc(key)}">

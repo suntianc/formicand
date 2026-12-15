@@ -2,13 +2,14 @@ import { icon } from "../ui/icons.js";
 import { ui } from "../ui/language.js";
 import { escapeHtml as esc } from "../ui/html.js";
 import { createMenu } from "../ui/menu.js";
+import { localDay } from "../ui/local-day.js";
 
 export function queenWelcome() {
-  const hour = new Date().getHours();
+  const { period } = localDay();
   const greeting =
-    hour < 5 || hour >= 18
+    period === "evening"
       ? ui("晚上好，今天想做点什么？")
-      : hour < 12
+      : period === "morning"
         ? ui("上午好，今天想做点什么？")
         : ui("下午好，今天想做点什么？");
   return `<div class="pa-welcome" data-view-key="pa-empty"><img src="/assets/brand/queen-welcome.webp" alt="" width="340" height="340" draggable="false"><h2>${esc(greeting)}</h2></div>`;

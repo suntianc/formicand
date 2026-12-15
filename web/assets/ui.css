@@ -21,7 +21,9 @@
   --motion-stagger: 70ms;
   --motion-scroll-hide: 360ms;
   --motion-spin-thinking: 850ms;
-  --motion-ant: 1.2s;
+  --motion-gravity-skip: 1570ms;
+  --motion-gravity-skim: 1810ms;
+  --motion-gravity-chase: 2110ms;
   --motion-ant-enter: 260ms;
   --motion-ant-return: 320ms;
   --motion-ant-step: 420ms;

@@ -204,9 +204,10 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     FORMICAND_AGENT_EXA_MCP_ENDPOINT: exa.endpoint,
     FORMICAND_AGENT_WEB_LOCAL_READ: "0"
   };
+  const firstAnswer = Promise.withResolvers();
   const model = await modelProtocolFixture(
     "openai-completions",
-    (body) => {
+    async (body) => {
       const last = body.messages.at(-1);
       if (
         last.role === "tool" &&
@@ -223,6 +224,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
         };
       const text =
         typeof last.content === "string" ? last.content : last.content.map((part) => part.text).join("");
+      if (text.includes("在吗")) await firstAnswer.promise;
       if (/I approved proposal/.test(text)) return { text: "notes 已接好" };
       // The view's block arrives in two pieces, and the reply goes on writing for a while after it.
       if (/画个图/.test(text)) {
@@ -376,9 +378,16 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     const conversation = page.locator("#personal-agent-conversation");
     await expect(conversation.locator(".chat-message.user")).toHaveText("在吗");
     await expect(welcome).toHaveCount(0);
+    const thinking = conversation.locator("formicand-thinking");
+    await expect(thinking).toBeVisible();
+    await expect
+      .poll(() => thinking.evaluate((mark) => mark.getAnimations({ subtree: true }).length))
+      .toBe(3);
+    firstAnswer.resolve();
     await expect(
       conversation.locator('.chat-message.main[data-answer-kind="final"] .markdown-body strong')
     ).toHaveText("你好", { timeout: 30_000 });
+    await expect(thinking).toHaveCount(0);
     await page.reload();
     nonce = await page.evaluate(() => window.formicandDesktop.transportNonce);
     await sidebar.locator(".pa-heading").click();
@@ -998,6 +1007,7 @@ test("a desktop pairs with its personal Agent, talks to it, answers a proposal a
     await dialog.getByRole("button", { name: "完成" }).click();
     await expect(settings).not.toContainText("Queen 是你的常驻个人助手，换台设备也能接着聊。");
   } finally {
+    firstAnswer.resolve();
     host.close();
     bridge.close();
     await dashboard.stop();

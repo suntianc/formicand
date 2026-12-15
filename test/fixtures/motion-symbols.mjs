@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { gravityFrames } from "../../web/assets/ui/gravity.js";
 import { sampleScreen } from "./motion-screen.mjs";
 
 export async function sampleOccludedGlyph({ app, page, probe }, selector) {
@@ -233,162 +234,108 @@ export async function sampleCopyFeedback({ app, page, probe, info, native }) {
   }
 }
 
-export async function sampleWalkingAnt({ app, page, probe, info, native }) {
-  const host = ".thinking-spinner.ant-mark";
-  const ant = page.locator(host).first();
-  if (native) {
-    await expect(ant).toHaveAttribute("data-native-motion", "ant");
-    await expect(ant.locator(".ant-frames")).toHaveCSS("opacity", "0");
-  } else {
-    await expect(ant).not.toHaveAttribute("data-native-motion", /.+/);
-    await expect(ant.locator(".ant-frames")).toHaveCSS("opacity", "1");
-  }
-  await expect(ant.locator(".ant-mark-svg")).toHaveCSS("opacity", "1");
-  await expect(ant.locator(".ant-feeler").first()).toHaveCSS("opacity", "0.45");
-  const [s] = await sampleScreen(
+export async function sampleGravity({ app, page, probe, info, native }) {
+  const selector = "formicand-thinking";
+  const mark = page.locator(selector).first();
+  if (native) await expect(mark).toHaveAttribute("data-native-motion", "gravity");
+  else await expect(mark).not.toHaveAttribute("data-native-motion", /.+/);
+  await expect(mark.locator(".gravity-ink")).toHaveCSS("opacity", native ? "0" : "1");
+  const [shot] = await sampleScreen(
     app,
     page,
     probe,
-    [host],
+    [selector],
     32,
-    info.outputPath(native ? "ant-native.png" : "ant-web.png"),
+    info.outputPath(native ? "gravity-native.png" : "gravity-web.png"),
     { pixels: true }
   );
-  const reference = await ant.evaluate(
-    async (el, layout) => {
+
+  // Draw one cycle of the reference artwork at the actual device scale.
+  // Native and Web samples need not arrive at the same instant.
+  const { width, height } = shot;
+  const variant = await mark.evaluate((el) => el.variant);
+  const references = await mark.evaluate(
+    async (el, { width, height, poses }) => {
       const box = el.getBoundingClientRect();
-      const strip = new Image();
-      strip.src = new URL(
-        "../brand/working-ant-20fps.png",
-        new URL("/assets/ui/native-motion.js", location.href)
-      ).href;
-      await strip.decode();
-      const px = devicePixelRatio;
-      const x = box.x * px - Math.round((box.x - 3) * px);
-      const y = box.y * px - Math.round((box.y - 3) * px);
-      const w = box.width * px,
-        h = box.height * px;
+      const atlas = new Image();
+      atlas.src = new URL("/assets/brand/gravity.png", location.href).href;
+      await atlas.decode();
+      const scale = devicePixelRatio;
+      const x = box.x * scale - Math.round((box.x - 3) * scale);
+      const y = box.y * scale - Math.round((box.y - 3) * scale);
+      const dark = document.documentElement.dataset.theme === "dark";
       const canvas = document.createElement("canvas");
-      canvas.width = layout.width;
-      canvas.height = layout.height;
-      const pen = canvas.getContext("2d", { willReadFrequently: true });
-      const frames = strip.naturalWidth / strip.naturalHeight;
-      const masks = [];
-      for (let i = 0; i < frames; i++) {
-        pen.clearRect(0, 0, canvas.width, canvas.height);
-        pen.drawImage(
-          strip,
-          i * strip.naturalHeight,
-          0,
-          strip.naturalHeight,
-          strip.naturalHeight,
-          x,
-          y,
-          w,
-          h
-        );
-        const rgba = pen.getImageData(0, 0, canvas.width, canvas.height).data;
-        masks.push(
-          Array.from(
-            rgba.filter((_, n) => n % 4 === 3),
-            (alpha) => alpha / 255
-          )
-        );
-      }
-      return {
-        x,
-        y,
-        w,
-        h,
-        masks,
-        color: getComputedStyle(el)
-          .color.match(/[\d.]+/g)
-          .slice(0, 3)
-          .map(Number)
-      };
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      return poses.map((pose) => {
+        context.clearRect(0, 0, width, height);
+        for (const index of [1, 0, 2]) {
+          const [cx, cy, w, h] = pose[index];
+          const tile = index === 0 && dark ? 3 : index;
+          context.drawImage(
+            atlas,
+            tile * 16,
+            0,
+            16,
+            16,
+            x + (cx - w / 2) * scale,
+            y + (cy - h / 2) * scale,
+            w * scale,
+            h * scale
+          );
+        }
+        return Array.from(context.getImageData(0, 0, width, height).data);
+      });
     },
-    { width: s.width, height: s.height }
+    { width, height, poses: gravityFrames(variant) }
   );
-  expect(reference.masks).toHaveLength(24);
-  const { x, y, w, h, color } = reference;
-  const tint = [],
-    similarity = [],
-    matches = [],
-    feelers = [];
-  for (const f of s.frames) {
-    const bg = [f.background >> 16, (f.background >> 8) & 255, f.background & 255];
-    const delta = color.map((v, i) => v - bg[i]);
-    const energy = delta.reduce((sum, v) => sum + v * v, 0);
-    const bytes = Buffer.from(f.bgra, "base64");
-    expect(bytes.length).toBe(s.width * s.height * 4);
-    const coverage = [];
-    for (let i = 0; i < s.width * s.height; i++) {
-      const rgb = [bytes[4 * i + 2], bytes[4 * i + 1], bytes[4 * i]];
-      const a = Math.max(0, Math.min(1, rgb.reduce((sum, v, c) => sum + (v - bg[c]) * delta[c], 0) / energy));
-      coverage.push(a);
-      const col = (i % s.width) + 0.5,
-        row = Math.floor(i / s.width) + 0.5;
-      if (col >= x && col < x + w && row >= y && row < y + h && a > 0.12)
-        tint.push(Math.max(...rgb.map((v, c) => Math.abs(v - bg[c] - a * delta[c]))));
-    }
-    // The separated bulb tips are stationary SVG circles. The walking atlas contains neither.
-    feelers.push(
-      ...[
-        [0.66, 0.14],
-        [0.14, 0.66]
-      ].map(([u, v]) => {
-        const col = Math.floor(x + w * u),
-          row = Math.floor(y + h * v);
-        return Math.max(
-          ...[-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => coverage[(row + dy) * s.width + col + dx]))
-        );
-      })
+
+  const matches = [];
+  for (const sample of shot.frames) {
+    const bg = [sample.background >> 16, (sample.background >> 8) & 255, sample.background & 255];
+    const bytes = Buffer.from(sample.bgra, "base64");
+    expect(bytes.length).toBe(width * height * 4);
+    const orange = bytes.some(
+      (v, i) => i % 4 === 2 && v > 180 && v - bytes[i - 1] > 75 && v - bytes[i - 2] > 95
     );
-    // Compare the central body against every original alpha mask. A one-pixel
-    // registration search accommodates compositing and Chromium's independent rounding.
-    let best = -1,
-      frame = -1;
-    for (const [index, mask] of reference.masks.entries()) {
+    expect(orange, "the orange sphere is visible").toBe(true);
+    // Compare the full RGB signal above each sample's own backdrop. Allow one
+    // physical pixel of registration error between the DOM and the compositor.
+    let best = { score: -1, index: -1 };
+    for (const [index, rgba] of references.entries()) {
       for (const dx of [-1, 0, 1])
         for (const dy of [-1, 0, 1]) {
-          let union = 0,
-            overlap = 0;
-          for (let row = Math.ceil(y + 0.22 * h); row < y + 0.97 * h; row++)
-            for (let col = Math.ceil(x + 0.22 * w); col < x + 0.97 * w; col++) {
-              const a = coverage[row * s.width + col],
-                b = mask[(row + dy) * s.width + col + dx] || 0;
-              union += Math.max(a, b);
-              overlap += Math.min(a, b);
+          let difference = 0,
+            signal = 0;
+          for (let row = 1; row < height - 1; row++)
+            for (let col = 1; col < width - 1; col++) {
+              const pixel = 4 * (row * width + col),
+                ref = pixel + 4 * (dy * width + dx);
+              for (let channel = 0; channel < 3; channel++) {
+                const a = bytes[pixel + 2 - channel] - bg[channel];
+                const b = ((rgba[ref + channel] - bg[channel]) * rgba[ref + 3]) / 255;
+                signal += Math.abs(a) + Math.abs(b);
+                difference += Math.abs(a - b);
+              }
             }
-          const score = overlap / union;
-          if (score > best) {
-            best = score;
-            frame = index;
-          }
+          const score = 1 - difference / signal;
+          if (score > best.score) best = { index, score };
         }
     }
-    similarity.push(best);
-    matches.push(frame);
-    delete f.bgra;
+    matches.push(best);
+    delete sample.bgra;
   }
-  const result = {
-    shot: s,
-    atlasMatches: matches,
-    minimumBodyOverlap: Math.min(...similarity),
-    maxHueError: Math.max(...tint),
-    minimumFeeler: Math.min(...feelers)
-  };
-  await info.attach(native ? "ant-native-atlas" : "ant-web-atlas", {
+  const result = { shot, variant, matches };
+  await info.attach(native ? "gravity-native-path" : "gravity-web-path", {
     body: JSON.stringify(result),
     contentType: "application/json"
   });
   expect(
-    result.minimumBodyOverlap,
-    "screen silhouette overlaps an original walking-ant frame"
-  ).toBeGreaterThan(0.55);
-  expect(new Set(matches).size, "different original atlas poses reach the screen").toBeGreaterThan(3);
-  expect(result.minimumFeeler, "stationary web feelers remain visible").toBeGreaterThan(0.12);
-  expect(result.maxHueError, "only theme-colored ant ink").toBeLessThan(12);
+    Math.min(...matches.map((m) => m.score)),
+    "colors and positions match a gravity pose"
+  ).toBeGreaterThan(0.65);
+  expect(new Set(matches.map((m) => m.index)).size, "the pose changes on screen").toBeGreaterThan(3);
   return result;
 }
 

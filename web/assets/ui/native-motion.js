@@ -1,7 +1,6 @@
 // Only independently drawable content can sit above a WebContents. Text,
 // interactive surfaces and layout-dependent transitions stay in their DOM stack.
 const drawings = {
-  "ant-frames": "ant",
   "runs-head-pulse": "head",
   "ui-spin": "ring"
 };
@@ -202,7 +201,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     element.prepend(indicator);
   }
   function collect(animation, symbol) {
-    const kind = symbol || drawings[animation.animationName];
+    const kind = symbol || (animation.id === "gravity" ? "gravity" : drawings[animation.animationName]);
     if (
       !kind ||
       (!symbol &&
@@ -214,12 +213,12 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     const element = animation.effect.target;
     if (!element) return;
     const host =
-      symbol || kind === "ant" || element.matches(".project-progress-icon > .ui-icon")
+      symbol || kind === "gravity" || element.matches(".project-progress-icon > .ui-icon")
         ? element.parentElement
         : element;
     const loader = element.matches(".project-progress-icon > .ui-icon");
     if (
-      (kind === "ant" && atlasUnavailable) ||
+      (kind === "gravity" && atlasUnavailable) ||
       (bridge.kinds && !bridge.kinds.includes(loader ? "loader" : kind))
     )
       return;
@@ -261,6 +260,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       area,
       kind: loader ? "loader" : kind,
       animation,
+      tracks: kind === "gravity" ? host.motions : [animation],
       target: element,
       symbol,
       id: nextId++,
@@ -285,12 +285,12 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
   function describe(host, item, ancestors) {
     const { kind, animation, id } = item;
     if (
-      // Expanded process rows move as tool output streams. Keep their ant in the same
+      // Expanded process rows move as tool output streams. Keep their mark in the same
       // scrolling surface as the text so each scroll does not hand it between two layers.
-      (kind === "ant" && host.closest(".process-segment[open], .execution-history[open]")) ||
+      (kind === "gravity" && host.closest(".process-segment[open], .execution-history[open]")) ||
       !item.unclipped ||
       !item.uncovered ||
-      (kind === "ant" && atlasUnavailable) ||
+      (kind === "gravity" && atlasUnavailable) ||
       !host.isConnected ||
       host.closest("[inert]") ||
       document.body.dataset.layoutAnimating
@@ -346,6 +346,9 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       x: rect.x + (rect.width - size) / 2,
       y: kind === "ring" ? rect.y : rect.y + (rect.height - size) / 2,
       size,
+      ...(kind === "gravity"
+        ? { variant: host.variant, dark: document.documentElement.dataset.theme === "dark" }
+        : {}),
       ...(kind === "ring" ? { height: rect.height } : {}),
       stroke,
       duration: timing.duration / 1000,
@@ -374,13 +377,18 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
     const ticket = ++sent;
     const settle = (ok) => {
       if (ticket !== sent) return;
-      if (ok === "ant" && !atlasUnavailable) {
+      if (ok === "gravity" && !atlasUnavailable) {
         atlasUnavailable = true;
         refresh();
         return;
       }
-      if (ok === true && bridge.waitForAtlas && !atlasReady && scene.some((item) => item.kind === "ant")) {
-        // Keep the Web strip visible through the first native decode and upload.
+      if (
+        ok === true &&
+        bridge.waitForAtlas &&
+        !atlasReady &&
+        scene.some((item) => item.kind === "gravity")
+      ) {
+        // Keep the Web sprites visible through the first native decode and upload.
         atlasReady = true;
         schedule();
       }
@@ -433,22 +441,26 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
       )
         release(host);
     }
-    if (!document.hidden && !reducedMotion() && !scrolling.has(document) && !refused) {
+    const enabled = !document.hidden && !reducedMotion();
+    if (enabled && !scrolling.has(document) && !refused) {
       for (const [host, item] of candidates) {
         if (scene.length === 64) break;
         if (scrolling.size && [...scrolling.keys()].some((scope) => scope.contains(host))) continue;
         const drawing = describe(host, item, ancestors);
         if (drawing) {
-          if (drawing.kind !== "ant" || !bridge.waitForAtlas || atlasReady) next.add(host);
+          if (drawing.kind !== "gravity" || !bridge.waitForAtlas || atlasReady) next.add(host);
           scene.push(drawing);
         }
       }
     }
     // Phase matters when starting a layer, never as a reason to send another IPC.
     const stamp = devicePixelRatio + JSON.stringify(scene.map(({ phase: _phase, ...drawing }) => drawing));
-    // Keep the uploaded strip through a scroll handoff and release it as soon
+    // Keep the uploaded atlas through a scroll handoff and release it as soon
     // as the last waiting indicator disappears, even if the native scene was empty.
-    const retainAtlas = !atlasUnavailable && [...candidates.values()].some((item) => item.kind === "ant");
+    const retainAtlas =
+      enabled &&
+      !atlasUnavailable &&
+      [...candidates.values()].some((item) => item.kind === "gravity" && item.visible);
     if (!retainAtlas) atlasReady = false;
     if (
       (stamp !== previous || retainAtlas !== retainingAtlas) &&
@@ -467,10 +479,13 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
         continue;
       }
       if (item?.started !== undefined) {
-        item.animation.currentTime = performance.now() - item.started;
+        const elapsed = performance.now() - item.started;
+        for (const track of item.tracks) track.currentTime = elapsed;
         delete item.started;
       }
-      if (item?.visible && !document.hidden && !reducedMotion()) item.animation.play();
+      if (item?.visible && !document.hidden && !reducedMotion()) {
+        for (const track of item.tracks) track.play();
+      }
     }
     for (const host of next) {
       if (active.has(host)) continue;
@@ -481,7 +496,7 @@ export function installNativeMotion(bridge, reducedMotion, onPreference) {
         item.animation.effect.target = null;
       } else {
         item.started = performance.now() - (item.animation.currentTime || 0);
-        item.animation.pause();
+        for (const track of item.tracks) track.pause();
       }
     }
     active = next;

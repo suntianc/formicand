@@ -521,7 +521,7 @@ test("continuous thought deltas retain the disclosure, spinner and existing para
   assert.match(paragraph.textContent, /然后读取约束，继续检查。/);
 });
 
-test("between steps the segment's own summary says it is thinking, with one ant whatever runs", () => {
+test("between steps the segment's own summary says it is thinking, with one thinking mark whatever runs", () => {
   const { document, state, render } = fixture("model-gaps");
   expandHistory(document, render);
   const waiting = () =>
@@ -532,7 +532,7 @@ test("between steps the segment's own summary says it is thinking, with one ant 
   // The open segment lists its steps only; its summary already says 思考中.
   assert.equal(waiting(), null);
   assert.match(summary().textContent, /思考中/);
-  assert.equal(summary().querySelectorAll(".ant-mark").length, 1);
+  assert.equal(summary().querySelectorAll("formicand-thinking").length, 1);
   assert.equal(document.querySelectorAll(".live-workflow-head").length, 0);
   state.detail.runtimeEvents.push(
     update("toolcall_end", 1, {
@@ -545,10 +545,10 @@ test("between steps the segment's own summary says it is thinking, with one ant 
   assert.equal(waiting(), null);
   assert.match(summary().textContent, /读取文件中/);
   assert.match(document.querySelector(".tool-action").textContent, /读取附件/);
-  // The running call shows a still dot beside its status, not the working ant.
-  assert.equal(document.querySelectorAll(".tool-step .ant-mark").length, 0);
+  // The running call shows a still dot beside its status, not the thinking mark.
+  assert.equal(document.querySelectorAll(".tool-step formicand-thinking").length, 0);
   assert.equal(document.querySelectorAll(".tool-step.is-running .tool-status-dot").length, 1);
-  assert.equal(summary().querySelectorAll(".ant-mark").length, 1);
+  assert.equal(summary().querySelectorAll("formicand-thinking").length, 1);
   assert.equal(summary().querySelectorAll(".process-segment-icon").length, 0);
   state.detail.runtimeEvents.push({
     type: "tool_execution_end",
@@ -913,7 +913,7 @@ test("a rejected finish acknowledgement remains waiting in the visible tool row"
   expandHistory(document, render);
   assert.equal(document.querySelector(".activity-status").textContent, "等待中");
   assert.equal(document.querySelector(".tool-step").classList.contains("is-done"), false);
-  assert.equal(document.querySelectorAll(".tool-step .ant-mark").length, 0);
+  assert.equal(document.querySelectorAll(".tool-step formicand-thinking").length, 0);
 });
 
 test("command exit evidence marks a failed tool while counting its returned call", () => {
@@ -1670,7 +1670,7 @@ test("a delegation row says who took the task and where it stands, without a clo
   assert.equal(row.querySelector(".tool-subject").textContent, "核对机构");
   assert.equal(row.querySelector(".subagent-status").textContent, "运行中");
   assert.equal(document.querySelector("[data-live-since]"), null);
-  assert.equal(row.querySelectorAll(".ant-mark").length, 0);
+  assert.equal(row.querySelectorAll("formicand-thinking").length, 0);
   // Main's own turn ends while Ara works; Ara's row keeps its running state.
   state.detail.runtime.active = false;
   render();

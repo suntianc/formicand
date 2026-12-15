@@ -1,44 +1,50 @@
-/* P4.5 conversation polish: the composer, the run pill, the working ant and
+/* P4.5 conversation polish: the composer, the run pill, the thinking mark and
    the streaming reply. Loaded last; geometry follows the 「对话 · 对话面板」 board in
    design/formicand-p4.5-ui.pen. */
 
-/* ------------------------------------------------------------ working ant */
-
-html[data-theme] :is(.thinking-spinner, .workflow-progress-spinner).ant-mark {
+/* The static pose also covers reduced motion and the first paint. */
+html[data-theme] formicand-thinking.thinking-spinner {
   position: relative;
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 14px;
+  display: inline-block;
+  isolation: isolate;
+  flex: 0 0 14px !important;
   width: 14px !important;
   height: 14px !important;
-  border: 0 !important;
+  border: 0;
   border-radius: 0;
-  background: none;
-  color: var(--color-text-2);
-  overflow: hidden;
-  /* The wrapper stays still while the strip advances inside it. */
 }
-.ant-mark::after {
+formicand-thinking.thinking-spinner::after {
   content: none !important;
 }
-.ant-mark-svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.ant-mark-svg * {
-  fill: currentColor;
-}
-.ant-mark-svg .ant-feeler {
-  opacity: 0.45;
-}
-/* 24 monochrome frames across 1.2 seconds, tinted by the current theme. */
-.ant-mark > .ant-frames {
+formicand-thinking > i {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 2400%;
-  background: currentColor;
-  mask: url("../brand/working-ant-20fps.png") center / 100% 100% no-repeat;
+  inset: 0 auto auto 0;
+  width: 8px;
+  height: 8px;
+  /* An opaque center stays visible even if a packaged texture cannot decode. */
+  background:
+    url("../brand/gravity.png") no-repeat 0 0 / 400% 100%,
+    radial-gradient(circle, var(--sphere-color) 54%, transparent 58%);
+}
+.gravity-ink {
+  --sphere-color: #282930;
+  z-index: 1;
+  transform: translate(1.05px, 2.43px) scale(0.8475);
+}
+html[data-theme="dark"] .gravity-ink {
+  --sphere-color: #646772;
+  background-position-x: 100%;
+}
+.gravity-pearl {
+  --sphere-color: #d7dbe1;
+  background-position-x: calc(100% / 3);
+  transform: translate(5.4px, 5.6px) scale(0.69125);
+}
+.gravity-orange {
+  --sphere-color: #ff601a;
+  z-index: 2;
+  background-position-x: calc(200% / 3);
+  transform: translate(6.64px, -0.72px) scale(0.5025);
 }
 
 /* A label that is working gets a light swept across it twice, then rests:

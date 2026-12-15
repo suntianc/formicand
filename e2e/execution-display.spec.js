@@ -30,6 +30,8 @@ async function executionFixture(page, base, command) {
       // Exercise the shipped DOM, CSS and conversation controller. These are
       // synthetic Pi records; no command, model or user task is executed.
       const { createConversationView } = await import("/assets/controllers/conversation-view.js");
+      const { installMotion } = await import("/assets/ui/motion.js");
+      installMotion();
       const epoch = 1_791_436_167_224;
       const runId = `main-${epoch}`;
       const taskId = "execution-display-fixture";
@@ -544,7 +546,7 @@ test("reduced motion retains actual busy state and tool progress without rotatin
     await page.locator(".process-segment > summary").click();
     await expect(page.locator(".process-live-state")).toHaveText("运行命令中");
     await expect(page.locator(".tool-step .activity-status").first()).toHaveText("执行中");
-    // A running command keeps the same ant as thinking; only the words change.
+    // A running command keeps the thinking mark and changes the label.
     await expect(page.locator(".process-segment.is-live > summary .thinking-spinner")).toHaveCount(1);
     await expect(page.locator(".process-segment.is-live > summary .process-segment-icon")).toHaveCount(0);
     await page.evaluate(() => window.executionFixture.append());

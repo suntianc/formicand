@@ -92,21 +92,25 @@ test("follow-up opens an assistant message before inference and animates each th
     expect(
       await pending.locator(".thinking-spinner").evaluate((el) => getComputedStyle(el).animationName)
     ).toBe("none");
-    const frames = pending.locator(".thinking-spinner .ant-frames");
-    await expect(frames).toHaveCSS("animation-name", "ant-frames");
-    await expect(frames).toHaveCSS("animation-duration", "1.2s");
-    await expect(frames).toHaveCSS("animation-timing-function", "steps(24)");
-    await expect(frames).toHaveCSS("animation-iteration-count", "infinite");
-    const frameCount = await frames.evaluate(async (el) => {
-      const strip = new Image();
-      strip.src = getComputedStyle(el).maskImage.match(/url\("([^"]+)"\)/)[1];
-      await strip.decode();
-      return strip.naturalWidth / strip.naturalHeight;
-    });
-    expect(frameCount).toBe(24);
+    const mark = pending.locator("formicand-thinking");
+    const tracks = () =>
+      mark.evaluate((node) =>
+        node.getAnimations({ subtree: true }).map((a) => ({
+          duration: a.effect.getTiming().duration,
+          looping: a.effect.getTiming().iterations === Infinity,
+          running: a.playState === "running"
+        }))
+      );
+    const hour = await page.evaluate(() => new Date().getHours());
+    const duration = hour < 5 || hour >= 18 ? 2110 : hour < 12 ? 1570 : 1810;
+    await expect.poll(tracks).toEqual(Array(3).fill({ duration, looping: true, running: true }));
+    await expect(mark).toHaveCSS("width", "14px");
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(frames).toHaveCSS("animation-name", "none");
+    await expect.poll(tracks).toEqual([]);
+    await expect(mark).toHaveCSS("width", "14px");
+    await expect(mark.locator("i")).toHaveCount(3);
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect.poll(tracks).toEqual(Array(3).fill({ duration, looping: true, running: true }));
     const thinkingSize = await pending
       .getByText("思考中", { exact: true })
       .evaluate((node) => getComputedStyle(node).fontSize);
@@ -130,20 +134,18 @@ test("follow-up opens an assistant message before inference and animates each th
         () => {}
       );
     });
-    const ant = liveProcess.locator(":scope > summary .ant-mark");
-    await expect(ant).toHaveAttribute("data-native-motion", "ant");
-    // Hiding the chat pane cancels the paused CSS animation while native motion owns
-    // the ant; returning must not revive the cancelled animation alongside the new one.
+    const liveMark = liveProcess.locator(":scope > summary formicand-thinking");
+    await expect(liveMark).toHaveAttribute("data-native-motion", "gravity");
+    // Returning to a hidden chat must not start a second copy of the motion.
     await page.locator("#entry-observe").click();
-    await expect(ant).toBeHidden();
+    await expect(liveMark).toBeHidden();
     await page.locator("#entry-work").click();
-    await expect(ant).toHaveAttribute("data-native-motion", "ant");
+    await expect(liveMark).toHaveAttribute("data-native-motion", "gravity");
     await liveProcess.locator(":scope > summary").click();
-    await expect(ant).not.toHaveAttribute("data-native-motion", "ant");
-    const playback = await ant.evaluate(async (host) => {
-      const strip = host.querySelector(".ant-frames");
-      const width = host.getBoundingClientRect().width;
-      const animation = strip.getAnimations()[0];
+    await expect(liveMark).not.toHaveAttribute("data-native-motion", "gravity");
+    const playback = await liveMark.evaluate(async (host) => {
+      const motions = () => host.getAnimations({ subtree: true });
+      const animation = motions()[0];
       const start = animation.currentTime;
       let transfers = 0;
       let misaligned = false;
@@ -155,17 +157,15 @@ test("follow-up opens an assistant message before inference and animates each th
         for (let i = 0; i < 4; i++) {
           host.closest("details").dispatchEvent(new Event("scroll"));
           for (let sample = 0; sample < 6; sample++) {
-            const tx = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41;
-            const off = ((-tx % width) + width) % width;
-            if (off > 0.25 && width - off > 0.25) misaligned = true;
+            if (motions().some((m) => Math.abs(m.currentTime - animation.currentTime) > 1)) misaligned = true;
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
         }
         return {
           transfers,
-          animations: strip.getAnimations().length,
+          animations: motions().length,
           misaligned,
-          same: strip.getAnimations()[0] === animation,
+          same: motions()[0] === animation,
           elapsed: animation.currentTime - start,
           state: animation.playState
         };
@@ -175,7 +175,7 @@ test("follow-up opens an assistant message before inference and animates each th
     });
     expect(playback).toMatchObject({
       transfers: 0,
-      animations: 1,
+      animations: 3,
       misaligned: false,
       same: true,
       state: "running"

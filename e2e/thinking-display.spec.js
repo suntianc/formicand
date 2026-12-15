@@ -16,6 +16,8 @@ async function renderSyntheticThought(page, base, firstThoughtInput) {
   await page.addStyleTag({ content: ".reasoning-copy { max-height:80px; overflow:auto; }" });
   await page.evaluate(async (initialThought) => {
     const { createConversationView } = await import("/assets/controllers/conversation-view.js");
+    const { installMotion } = await import("/assets/ui/motion.js");
+    installMotion();
     const update = (type, contentIndex, value = {}) => ({
       type: "message_update",
       assistantMessageEvent: { type, contentIndex, ...value }
@@ -343,7 +345,7 @@ test("progress animates before tokens, during retries and between tools until co
       await page.evaluate(() => window.thoughtFixture.poll());
       expect(await progress.evaluate((node) => node === window.savedProgressNode)).toBe(true);
       // The label's light sweeps twice and rests, and a repaint does not start it again;
-      // the ant keeps walking for the whole wait.
+      // the spheres keep moving throughout the wait.
       const sweep = summary.locator(".shimmer-text");
       const sweeping = () => sweep.evaluate((node) => node.getAnimations().length);
       await expect.poll(sweeping, { timeout: 8_000 }).toBe(0);
@@ -467,6 +469,13 @@ test("collapsed thinking uses one real sentence and dense streaming keeps its ro
       await expect(summary.locator(".process-live-state")).toHaveText("思考中");
       await expect(page.locator(".reasoning-copy")).toHaveCount(0);
       await expect(summary).not.toContainText("查看思考过程");
+      await expect
+        .poll(() =>
+          summary
+            .locator("formicand-thinking")
+            .evaluate((node) => node.getAnimations({ subtree: true }).length)
+        )
+        .toBe(3);
       const result = await page.evaluate(async () => {
         const row = () => document.querySelector(".process-segment.is-live > summary");
         const step = () => document.querySelector(".process-segment.is-live");

@@ -3,6 +3,28 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve, join } from "node:path";
+import { gravityByPeriod, gravityFrames } from "../web/assets/ui/gravity.js";
+
+// Bake the same 14px paths used by Web Animations into both native modules.
+// The renderer sends only a variant name, never keyframes or an asset path.
+function gravityHeader() {
+  const variants = Object.values(gravityByPeriod);
+  const paths = variants.map((name) => {
+    const frames = gravityFrames(name);
+    const tracks = [0, 1, 2].map((i) =>
+      frames.map((frame) => "{" + frame[i].map((n) => Math.round(n * 1000)).join(",") + "}").join(",\n")
+    );
+    return `inline constexpr Path ${name} = {{${tracks.join("},\n{")}}};`;
+  });
+  return `#pragma once
+#include <cstdint>
+namespace gravity {
+struct Point { std::uint16_t x, y, width, height; };
+using Path = Point[3][${gravityFrames(variants[0]).length}];
+${paths.join("\n")}
+}
+`;
+}
 
 function buildMotion() {
   const windows = process.platform === "win32";
@@ -15,6 +37,8 @@ function buildMotion() {
   const staging = mkdtempSync(join(output, ".motion-"));
   try {
     const binary = join(staging, "motion.node");
+    const paths = gravityHeader();
+    writeFileSync(join(staging, "gravity-paths.h"), paths);
     let fingerprint;
     if (windows) {
       const require = createRequire(import.meta.url);
@@ -23,7 +47,8 @@ function buildMotion() {
         JSON.stringify([process.arch, process.version, require("node-gyp/package.json").version])
       );
       digest.update(readFileSync(new URL(import.meta.url)));
-      for (const file of ["binding.gyp", "motion.cpp", "ant.h"]) {
+      digest.update(paths);
+      for (const file of ["binding.gyp", "motion.cpp", "gravity.h"]) {
         const source = readFileSync(join("desktop/windows-motion", file));
         digest.update(source);
         writeFileSync(join(staging, file), source);
@@ -58,6 +83,8 @@ function buildMotion() {
           "QuartzCore",
           "-I",
           resolve(process.execPath, "../../include/node"),
+          "-I",
+          staging,
           "desktop/motion.mm",
           "-o",
           binary

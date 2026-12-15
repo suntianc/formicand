@@ -18,7 +18,14 @@ test("desktop motion accepts bounded drawings and rejects malformed or ambiguous
   };
   assert.ok(motion.validMotionScene([ring]));
   assert.ok(motion.validMotionScene([]));
+  const mark = { ...ring, kind: "gravity", size: 14, variant: "skip", dark: false };
+  for (const variant of ["skip", "skim", "chase"]) {
+    assert.ok(motion.validMotionScene([{ ...mark, variant }]));
+  }
   for (const invalid of [
+    [{ ...mark, variant: "../path" }],
+    [{ ...mark, dark: "true" }],
+    [{ ...ring, kind: "gravity" }],
     Array(1),
     [null],
     [ring, ring],

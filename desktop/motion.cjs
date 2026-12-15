@@ -1,10 +1,11 @@
 const path = require("node:path");
 const { existsSync } = require("node:fs");
 const binary = path.join(__dirname, "../dist/desktop/motion.node");
-const sprite = path.join(__dirname, "../web/assets/brand/working-ant-20fps.png");
+const sprite = path.join(__dirname, "../web/assets/brand/gravity.png");
 const finite = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-const kinds = new Set(["ring", "ant", "head", "loader", "checked", "copied"]);
-const windowsKinds = new Set(["ring", "loader", "head", "ant", "copied", "checked", "checked-circle"]);
+const kinds = new Set(["ring", "gravity", "head", "loader", "checked", "copied"]);
+const windowsKinds = new Set([...kinds, "checked-circle"]);
+const variants = new Set(["skip", "skim", "chase"]);
 const color = (value) => Number.isInteger(value) && finite(value, 0, 0xffffffff);
 
 function validMotionScene(scene, supportedKinds = kinds) {
@@ -13,6 +14,8 @@ function validMotionScene(scene, supportedKinds = kinds) {
   for (const item of scene) {
     if (!item || !Number.isSafeInteger(item.id) || item.id < 1 || ids.has(item.id)) return false;
     ids.add(item.id);
+    if (item.kind === "gravity" && (!variants.has(item.variant) || typeof item.dark !== "boolean"))
+      return false;
     if (item.kind === "ring" && item.height !== undefined && !finite(item.height, 1, 96)) return false;
     if (!(
       supportedKinds.has(item.kind) &&
@@ -60,9 +63,10 @@ function installDesktopMotion(ipc, getWindow, trust) {
       const zoom = process.platform === "win32" ? pixelRatio : win.webContents.getZoomFactor();
       if (process.platform === "win32" && !finite(zoom, 0.01, 64)) return false;
       const items = scene.map(
-        ({ id, kind, x, y, size, stroke, duration, phase, color, accent, top, height }) => ({
+        ({ id, kind, x, y, size, stroke, duration, phase, color, accent, top, height, variant, dark }) => ({
           id,
           kind,
+          ...(kind === "gravity" ? { variant, dark } : {}),
           ...(kind === "ring" && height !== undefined ? { height: height * zoom } : {}),
           x: x * zoom,
           y: y * zoom,
@@ -77,9 +81,7 @@ function installDesktopMotion(ipc, getWindow, trust) {
       );
       const handle = win.getNativeWindowHandle();
       const json = JSON.stringify(items);
-      return process.platform === "win32"
-        ? native.update(handle, json, sprite, retainAtlas === true)
-        : native.update(handle, json, sprite);
+      return native.update(handle, json, sprite, retainAtlas === true);
     } catch (error) {
       console.warn("Desktop motion rejected:", error.message);
       return false;

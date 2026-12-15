@@ -27,16 +27,28 @@ static napi_value inspect(napi_env env, napi_callback_info info) {
         continue;
       CATransform3D matrix = shown.transform;
       NSRect pos = [root convertRect:layer.frame fromView:view];
+      NSMutableArray *balls = [NSMutableArray array];
+      for (CALayer *part in layer.sublayers) {
+        CALayer *live = part.presentationLayer;
+        if (!live || !part.contents || ![part animationForKey:@"position"])
+          continue;
+        [balls addObject:@{
+          @"tile" : @(part.contentsRect.origin.x * 4),
+          @"x" : @(live.position.x),
+          @"y" : @(NSHeight(layer.bounds) - live.position.y),
+          @"w" : @(live.transform.m11 * NSWidth(part.bounds)),
+          @"h" : @(live.transform.m22 * NSHeight(part.bounds)),
+          @"period" : @([part animationForKey:@"position"].duration)
+        }];
+      }
       [layers addObject:@{
         @"x" : @(NSMinX(pos)),
         @"y" :
             @(root.flipped ? NSMinY(pos) : NSHeight(root.bounds) - NSMaxY(pos)),
         @"size" : @(NSWidth(pos)),
         @"angle" : @(atan2(matrix.m12, matrix.m11)),
-        @"sprite" : @([layer.mask animationForKey:@"frames"] != nil),
         @"spin" : @([layer animationForKey:@"spin"] != nil),
-        @"frame" : @(shown.mask.contentsRect.origin.x),
-        @"hasImage" : @(layer.mask.contents != nil)
+        @"balls" : balls
       }];
     }
   }
